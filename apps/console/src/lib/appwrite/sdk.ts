@@ -10,6 +10,7 @@ import {
   Activities,
   Admin,
   Affiliates,
+  Ai,
   Analytics,
   Apps,
   Avatars,
@@ -56,7 +57,6 @@ import {
   Reviews,
 } from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
-import { AI } from '@/lib/appwrite/ai'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
 import { Mongo } from '@/lib/appwrite/mongo'
 import { Zero } from '@/lib/appwrite/zero'
@@ -515,6 +515,7 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   client: clientProject,
   account: new Account(clientProject),
   activities: new Activities(clientProject),
+  ai: new Ai(clientProject),
   alerts: new Alerts(clientProject),
   monitors: new Monitors(clientProject),
   analytics: new Analytics(clientProject),
@@ -541,8 +542,6 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   reviews: new Reviews(clientProject),
   // Hand-written until a Console SDK release carries the sandboxes service.
   sandboxes: new Sandboxes(clientProject),
-  // Hand-written until a Console SDK release carries the AI service.
-  ai: new AI(clientProject),
   migrations: new Migrations(clientProject),
   sites: new Sites(clientProject),
   tablesDB: new TablesDB(clientProject),

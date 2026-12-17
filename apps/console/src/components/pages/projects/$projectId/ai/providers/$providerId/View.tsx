@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Info, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
+import type { Models } from '@appwrite.io/console'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { Button } from '@/components/ui/button'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
-import type { AIModel } from '@/lib/appwrite/ai'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { useT } from '@/lib/i18n/translate'
 import { useAIModels, useUpdateAIProvider } from '@/lib/react-query/hooks'
@@ -50,7 +50,9 @@ export function View() {
     searchInput.trim(),
     SEARCH_DEBOUNCE_MS,
   )
-  const [selectedModel, setSelectedModel] = useState<AIModel | null>(null)
+  const [selectedModel, setSelectedModel] = useState<Models.AiModel | null>(
+    null,
+  )
   const updateMutation = useUpdateAIProvider(projectId)
 
   // A disabled provider refuses to list its models, so it is not asked.

@@ -4,7 +4,8 @@
  * to its details.
  */
 
-import type { AIGeneration, AITextRepairStatus } from '@/lib/appwrite/ai'
+import type { AITextRepairStatus } from '@appwrite.io/console'
+import type { AIGeneration } from '@/lib/ai/generations'
 import { buildConsoleUrl } from '@/lib/utils/context-menu'
 
 export type GenerationMode = 'async' | 'streamed' | 'sync'

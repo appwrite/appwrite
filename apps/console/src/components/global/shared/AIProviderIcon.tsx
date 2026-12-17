@@ -1,5 +1,5 @@
 import { Cpu } from 'lucide-react'
-import type { AIProviderType } from '@/lib/appwrite/ai'
+import type { AIProviderType } from '@appwrite.io/console'
 import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
 import { cn } from '@/lib/utils'
 

@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { KeyRound } from 'lucide-react'
 import { toast } from 'sonner'
+import { AIProviderType, AIRegion, type Models } from '@appwrite.io/console'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Button } from '@/components/ui/button'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import type { AIProvider } from '@/lib/appwrite/ai'
 import { DEFAULT_AI_DATA_POLICY } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import {
@@ -29,13 +29,13 @@ import {
 } from '../_components/use-ai-access'
 
 /** What the table shows behind the upgrade curtain. Sample data, never sent. */
-const PREVIEW_PROVIDERS: AIProvider[] = [
+const PREVIEW_PROVIDERS: Models.AiProvider[] = [
   {
     $id: 'appwrite',
     $createdAt: '',
     $updatedAt: '',
     name: 'Appwrite',
-    provider: 'appwrite',
+    provider: AIProviderType.Appwrite,
     enabled: true,
     models: [],
     endpoint: '',
@@ -49,13 +49,13 @@ const PREVIEW_PROVIDERS: AIProvider[] = [
     $createdAt: '',
     $updatedAt: '',
     name: 'OpenAI',
-    provider: 'openai',
+    provider: AIProviderType.Openai,
     enabled: true,
     models: [],
     endpoint: '',
     retention: false,
     training: false,
-    region: 'us',
+    region: AIRegion.Us,
     hint: 'sk-pro…x7Qd',
   },
   {
@@ -63,13 +63,13 @@ const PREVIEW_PROVIDERS: AIProvider[] = [
     $createdAt: '',
     $updatedAt: '',
     name: 'Anthropic',
-    provider: 'anthropic',
+    provider: AIProviderType.Anthropic,
     enabled: true,
     models: ['claude-sonnet-*'],
     endpoint: '',
     retention: false,
     training: false,
-    region: 'eu',
+    region: AIRegion.Eu,
     hint: 'sk-ant…f3a9',
   },
 ]
@@ -95,16 +95,15 @@ export function View() {
 
   const updateMutation = useUpdateAIProvider(pid)
   const deleteMutation = useDeleteAIProvider(pid)
-  const [providerToDelete, setProviderToDelete] = useState<AIProvider | null>(
-    null,
-  )
+  const [providerToDelete, setProviderToDelete] =
+    useState<Models.AiProvider | null>(null)
 
   const writeTooltip = canWriteProviders
     ? undefined
     : t("You don't have permission to add providers.")
   const hasOwnProviders = providers.length > 1
 
-  const handleToggleEnabled = (provider: AIProvider) => {
+  const handleToggleEnabled = (provider: Models.AiProvider) => {
     const type = getProviderUpdateType(provider)
     if (!type) return
     const enabled = !provider.enabled

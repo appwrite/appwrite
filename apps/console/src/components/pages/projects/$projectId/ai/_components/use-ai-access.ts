@@ -1,12 +1,17 @@
+import type { Models } from '@appwrite.io/console'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import type { AIProviderCreateType } from '@/lib/appwrite/ai'
 import {
   canSeeAIProviders,
   canWriteAIDataPolicy,
   canWriteAIGenerations,
   canWriteAIProviders,
 } from '@/lib/console-access-checks'
-import { APPWRITE_PROVIDER_ID, getAIProviderTypeInfo } from '@/lib/ai/providers'
+import {
+  AI_PROVIDER_CREATE_TYPES,
+  APPWRITE_PROVIDER_ID,
+  getAIProviderTypeInfo,
+  type AIProviderCreateType,
+} from '@/lib/ai/providers'
 import type { Translator } from '@/lib/i18n/translate'
 import { useOrganizationScopes, useProject } from '@/lib/react-query/hooks'
 
@@ -32,19 +37,12 @@ export function useAIAccess(projectId: string | null | undefined) {
  * The type a provider is updated through: each type has its own update route.
  * Null for `appwrite`, which is read-only.
  */
-export function getProviderUpdateType(provider: {
-  provider: string
-}): AIProviderCreateType | null {
-  switch (provider.provider) {
-    case 'openai':
-    case 'anthropic':
-    case 'gemini':
-    case 'openrouter':
-    case 'custom':
-      return provider.provider
-    default:
-      return null
-  }
+export function getProviderUpdateType(
+  provider: Pick<Models.AiProvider, 'provider'>,
+): AIProviderCreateType | null {
+  return (
+    AI_PROVIDER_CREATE_TYPES.find((type) => type === provider.provider) ?? null
+  )
 }
 
 export function isAppwriteProvider(providerId: string | null | undefined) {

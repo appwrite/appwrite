@@ -3,17 +3,19 @@ import { useQueryClient } from '@tanstack/react-query'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import type { AIGeneration, AIGenerationType } from '@/lib/appwrite/ai'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   AI_GENERATION_TYPE_ICONS,
   AI_GENERATION_TYPE_LABELS,
   AI_GENERATION_TYPES,
   AI_MEDIA_MODEL_SUGGESTIONS,
+  type AIGeneration,
+  type AIGenerationType,
 } from '@/lib/ai/generations'
 import { readStorageImageAsDataUrl } from '@/lib/ai/message-image'
 import { formatParamError } from '@/lib/ai/param-validation'
 import type { AITextParamKey, AITextParamValue } from '@/lib/ai/text-params'
+import { readTextGenerationStream } from '@/lib/ai/text-stream'
 import { splitModel } from '@/lib/ai/providers'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { aiKeys, useAIModel } from '@/lib/react-query/hooks'
@@ -99,13 +101,13 @@ async function sendRequest(
   onDelta: (content: string) => void,
   onReasoning: () => void,
   signal: AbortSignal,
-): Promise<AIGeneration> {
+) {
   const ai = sdk.forProject(projectId).ai
   switch (request.type) {
     case 'text':
       return request.stream
-        ? await ai.createTextGenerationStream(
-            request.params,
+        ? await readTextGenerationStream(
+            ai.createTextGenerationStream(request.params),
             { onDelta, onReasoning },
             signal,
           )
@@ -273,7 +275,7 @@ function CreateGenerationForm({
       // Stopped while the image was read: nothing was sent.
       if (controller.signal.aborted) throw new Error('Stopped')
 
-      const generation = await sendRequest(
+      const generation = (await sendRequest(
         projectId,
         request,
         (delta) => {
@@ -285,7 +287,7 @@ function CreateGenerationForm({
           schedule()
         },
         controller.signal,
-      )
+      )) as AIGeneration
       setResult({
         kind: 'generation',
         generation,

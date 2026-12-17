@@ -1,8 +1,8 @@
 import { Link } from '@tanstack/react-router'
+import { AIRegion, type Models } from '@appwrite.io/console'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Button } from '@/components/ui/button'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
-import type { AIModel } from '@/lib/appwrite/ai'
 import { DEFAULT_AI_DATA_POLICY, AI_PROVIDER_TYPES } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import {
@@ -17,7 +17,7 @@ import { ProviderHeaderPlaceholder } from './ProviderHeader'
 const PREVIEW_PARAMETERS = ['messages', 'maxOutputTokens', 'temperature']
 
 /** What the table shows behind the upgrade curtain. Sample data, never sent. */
-const PREVIEW_MODELS: AIModel[] = [
+const PREVIEW_MODELS: Models.AiModel[] = [
   AI_PROVIDER_TYPES.appwrite.exampleModel,
   AI_PROVIDER_TYPES.openai.exampleModel,
   AI_PROVIDER_TYPES.anthropic.exampleModel,
@@ -30,7 +30,7 @@ const PREVIEW_MODELS: AIModel[] = [
   supportedParameters: PREVIEW_PARAMETERS,
   retention: false,
   training: false,
-  region: 'eu',
+  region: AIRegion.Eu,
 }))
 
 interface ProviderPageFallbackProps {

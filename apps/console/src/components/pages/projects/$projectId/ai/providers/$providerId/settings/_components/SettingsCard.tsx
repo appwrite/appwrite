@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
-import type { AIProvider, AIProviderCreateType } from '@/lib/appwrite/ai'
+import type { AIProviderCreateType } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import {
   useUpdateAIProvider,
@@ -13,7 +14,7 @@ import { DisabledTooltip } from '../../../../_components/DisabledTooltip'
 /** What every settings card of a provider is given. */
 export interface ProviderSettingsCardProps {
   projectId: string
-  provider: AIProvider
+  provider: Models.AiProvider
   /** The type the provider is updated through. */
   type: AIProviderCreateType
   /** Whether the member may update providers. */

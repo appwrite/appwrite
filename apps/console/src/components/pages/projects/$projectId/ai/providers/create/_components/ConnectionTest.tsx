@@ -10,8 +10,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import type { AIProviderCreateType } from '@/lib/appwrite/ai'
-import { formatAIListTotal } from '@/lib/ai/providers'
+import {
+  formatAIListTotal,
+  type AIProviderCreateType,
+} from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import { useAIModels, useUpdateAIProvider } from '@/lib/react-query/hooks'
 import {

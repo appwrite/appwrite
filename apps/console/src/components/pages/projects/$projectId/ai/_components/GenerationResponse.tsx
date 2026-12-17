@@ -4,13 +4,14 @@ import { Loader2 } from 'lucide-react'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { StreamingMarkdown } from '@/components/global/shared/StreamingMarkdown'
 import { Button } from '@/components/ui/button'
-import type { AIGeneration } from '@/lib/appwrite/ai'
 import {
   formatGenerationDuration,
   getGenerationFile,
   getGenerationUsage,
+  type AIGeneration,
 } from '@/lib/ai/generations'
 import { useT } from '@/lib/i18n/translate'
+import { stringifyJsonForDisplay } from '@/lib/json-display'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { GenerationStatusBadge, GenerationUsage } from './GenerationCells'
 import { GenerationFile } from './GenerationFile'
@@ -81,7 +82,7 @@ function GenerationResult({
       <>
         {generation.json ? (
           <CodeBlock
-            code={JSON.stringify(generation.json, null, 2)}
+            code={stringifyJsonForDisplay(generation.json, 2)}
             language="json"
             wrapLines
           />
@@ -94,7 +95,7 @@ function GenerationResult({
         )}
         {hasToolCalls ? (
           <CodeBlock
-            code={JSON.stringify(generation.toolCalls, null, 2)}
+            code={stringifyJsonForDisplay(generation.toolCalls, 2)}
             language="json"
             label={t('Tool calls')}
             wrapLines

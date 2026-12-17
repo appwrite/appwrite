@@ -7,10 +7,7 @@
 
 import type { LucideIcon } from 'lucide-react'
 import { AudioLines, Image, Type, Video } from 'lucide-react'
-import type {
-  AIGeneration,
-  AIGenerationStatus,
-  AIGenerationType,
+import {
   AIImageQuality,
   AIReasoningEffort,
   AISpeechFormat,
@@ -19,8 +16,31 @@ import type {
   AITextVerbosity,
   AIVideoAspectRatio,
   AIVideoResolution,
-} from '@/lib/appwrite/ai'
+  type Ai,
+  type AIGenerationStatus,
+  type Models,
+} from '@appwrite.io/console'
 import { formatCompactCount } from '@/lib/usage/format-metric'
+
+export type AIGenerationType = 'text' | 'image' | 'speech' | 'video'
+
+/** The SDK types `type` as a string, which can't tell its generations apart. */
+export type AIGeneration =
+  | (Models.AiGenerationText & { type: 'text' })
+  | (Models.AiGenerationImage & { type: 'image' })
+  | (Models.AiGenerationSpeech & { type: 'speech' })
+  | (Models.AiGenerationVideo & { type: 'video' })
+
+/**
+ * The params object a method of the AI service takes. `Parameters` reads the
+ * last overload, which is the positional one.
+ */
+export type AIMethodParams<Method extends keyof Ai> = Ai[Method] extends {
+  (params: infer Params): unknown
+  (...args: never[]): unknown
+}
+  ? Params
+  : never
 
 export const AI_GENERATION_TYPES: AIGenerationType[] = [
   'text',
@@ -166,41 +186,14 @@ export const AI_GENERATION_ERROR_DESCRIPTIONS: Record<string, string> = {
 // Params: enums the API whitelists, and the limits of its numbers.
 // ---------------------------------------------------------------------------
 
-export const AI_TEXT_FORMATS: AITextFormat[] = ['text', 'json']
-export const AI_TEXT_TOOL_CHOICES: AITextToolChoice[] = [
-  'auto',
-  'none',
-  'required',
-]
-export const AI_TEXT_VERBOSITIES: AITextVerbosity[] = ['low', 'medium', 'high']
-export const AI_REASONING_EFFORTS: AIReasoningEffort[] = [
-  'none',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max',
-]
-export const AI_IMAGE_QUALITIES: AIImageQuality[] = [
-  'low',
-  'medium',
-  'high',
-  'auto',
-]
-export const AI_SPEECH_FORMATS: AISpeechFormat[] = [
-  'mp3',
-  'opus',
-  'aac',
-  'flac',
-  'wav',
-  'pcm',
-]
-export const AI_VIDEO_RESOLUTIONS: AIVideoResolution[] = [
-  '480p',
-  '720p',
-  '1080p',
-]
-export const AI_VIDEO_ASPECT_RATIOS: AIVideoAspectRatio[] = ['16:9', '9:16']
+export const AI_TEXT_FORMATS = Object.values(AITextFormat)
+export const AI_TEXT_TOOL_CHOICES = Object.values(AITextToolChoice)
+export const AI_TEXT_VERBOSITIES = Object.values(AITextVerbosity)
+export const AI_REASONING_EFFORTS = Object.values(AIReasoningEffort)
+export const AI_IMAGE_QUALITIES = Object.values(AIImageQuality)
+export const AI_SPEECH_FORMATS = Object.values(AISpeechFormat)
+export const AI_VIDEO_RESOLUTIONS = Object.values(AIVideoResolution)
+export const AI_VIDEO_ASPECT_RATIOS = Object.values(AIVideoAspectRatio)
 
 /** Limits of the API's numbers and strings, by param. */
 export const AI_PARAM_LIMITS = {

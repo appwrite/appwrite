@@ -18,12 +18,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import type { AIGeneration } from '@/lib/appwrite/ai'
 import {
   getGenerationConsoleUrl,
   getRepairStatusBadge,
 } from '@/lib/ai/generation-display'
-import { formatGenerationDuration } from '@/lib/ai/generations'
+import {
+  formatGenerationDuration,
+  type AIGeneration,
+} from '@/lib/ai/generations'
 import { useAIGeneration } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { copyResourceAsJson } from '@/lib/utils/context-menu'

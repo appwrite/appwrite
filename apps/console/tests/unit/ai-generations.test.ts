@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test'
-import type {
-  AIGenerationImage,
-  AIGenerationSpeech,
-  AIGenerationText,
-  AIGenerationVideo,
-} from '@/lib/appwrite/ai'
+import {
+  AIGenerationStatus,
+  AISpeechFormat,
+  type Models,
+} from '@appwrite.io/console'
 import {
   formatGenerationDuration,
   getGenerationFile,
   getGenerationStatusBadge,
   getGenerationUsage,
+  type AIGeneration,
 } from '@/lib/ai/generations'
 
 const base = {
@@ -17,7 +17,7 @@ const base = {
   $createdAt: '2026-12-16T10:00:00.000+00:00',
   $updatedAt: '2026-12-16T10:00:02.000+00:00',
   model: 'appwrite/gpt-5.2',
-  status: 'completed' as const,
+  status: AIGenerationStatus.Completed,
   error: '',
   async: false,
   duration: 1.42,
@@ -25,10 +25,9 @@ const base = {
   guardrailIds: [],
 }
 
-function text(fields: Partial<AIGenerationText> = {}): AIGenerationText {
+function text(fields: Partial<Models.AiGenerationText> = {}): AIGeneration {
   return {
     ...base,
-    type: 'text',
     content: '',
     reasoning: '',
     json: null,
@@ -37,42 +36,43 @@ function text(fields: Partial<AIGenerationText> = {}): AIGenerationText {
     repairs: 0,
     streamed: false,
     ...fields,
+    type: 'text',
   }
 }
 
-function image(fields: Partial<AIGenerationImage> = {}): AIGenerationImage {
+function image(fields: Partial<Models.AiGenerationImage> = {}): AIGeneration {
   return {
     ...base,
-    type: 'image',
     model: 'appwrite/gpt-image-2',
     bucketId: 'media',
     fileId: 'image-1',
     ...fields,
+    type: 'image',
   }
 }
 
-function speech(fields: Partial<AIGenerationSpeech> = {}): AIGenerationSpeech {
+function speech(fields: Partial<Models.AiGenerationSpeech> = {}): AIGeneration {
   return {
     ...base,
-    type: 'speech',
     model: 'appwrite/gpt-4o-mini-tts',
     bucketId: 'media',
     fileId: 'speech-1',
     voice: 'alloy',
-    format: 'mp3',
+    format: AISpeechFormat.Mp3,
     ...fields,
+    type: 'speech',
   }
 }
 
-function video(fields: Partial<AIGenerationVideo> = {}): AIGenerationVideo {
+function video(fields: Partial<Models.AiGenerationVideo> = {}): AIGeneration {
   return {
     ...base,
-    type: 'video',
     model: 'appwrite/sora-2',
     async: true,
     bucketId: 'media',
     fileId: 'video-1',
     ...fields,
+    type: 'video',
   }
 }
 
@@ -140,7 +140,9 @@ describe('getGenerationUsage', () => {
   })
 
   test('a text generation without tokens reports nothing', () => {
-    expect(getGenerationUsage(text({ status: 'processing' }))).toBeNull()
+    expect(
+      getGenerationUsage(text({ status: AIGenerationStatus.Processing })),
+    ).toBeNull()
     expect(
       getGenerationUsage(text({ inputTokens: null, outputTokens: null })),
     ).toBeNull()
@@ -186,7 +188,9 @@ describe('getGenerationUsage', () => {
 
   test('a video generation that made nothing yet reports nothing', () => {
     expect(
-      getGenerationUsage(video({ status: 'processing', fileId: '' })),
+      getGenerationUsage(
+        video({ status: AIGenerationStatus.Processing, fileId: '' }),
+      ),
     ).toBeNull()
     expect(getGenerationUsage(video({ outputDuration: null }))).toBeNull()
   })
@@ -246,10 +250,14 @@ describe('getGenerationFile', () => {
 
   test('a generation has no file until it has a file ID', () => {
     expect(
-      getGenerationFile(video({ status: 'processing', fileId: '' })),
+      getGenerationFile(
+        video({ status: AIGenerationStatus.Processing, fileId: '' }),
+      ),
     ).toBeNull()
     expect(
-      getGenerationFile(image({ status: 'failed', fileId: '' })),
+      getGenerationFile(
+        image({ status: AIGenerationStatus.Failed, fileId: '' }),
+      ),
     ).toBeNull()
     expect(getGenerationFile(speech({ bucketId: '' }))).toBeNull()
   })

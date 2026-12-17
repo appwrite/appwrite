@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
+import type { Models } from '@appwrite.io/console'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import {
@@ -10,7 +11,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { AIDataPolicy, AIProvider } from '@/lib/appwrite/ai'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { DataTermsBadges } from './DataTermsBadges'
@@ -26,14 +26,14 @@ const HEAD_CLASS =
 interface ProvidersTableProps {
   projectId: string
   /** The project's providers, `appwrite` first. */
-  providers: AIProvider[]
+  providers: Models.AiProvider[]
   /** The project's AI data policy, which a provider's terms are checked against. */
-  policy: Pick<AIDataPolicy, 'retention' | 'regions' | 'training'>
+  policy: Pick<Models.PolicyAiData, 'retention' | 'regions' | 'training'>
   /**
    * Row actions menu of a provider the project added. Without it the table is
    * a static preview: rows open nothing.
    */
-  renderActions?: (provider: AIProvider) => ReactNode
+  renderActions?: (provider: Models.AiProvider) => ReactNode
   className?: string
 }
 

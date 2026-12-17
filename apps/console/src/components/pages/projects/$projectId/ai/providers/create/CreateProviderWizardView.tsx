@@ -14,8 +14,11 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import type { AIProvider, AIProviderCreateType } from '@/lib/appwrite/ai'
-import { getAIProviderTypeInfo } from '@/lib/ai/providers'
+import type { Models } from '@appwrite.io/console'
+import {
+  getAIProviderTypeInfo,
+  type AIProviderCreateType,
+} from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import {
   useCreateAIProvider,
@@ -83,7 +86,7 @@ export function CreateProviderWizardView() {
   const [step, setStep] = useState<Step>('pick')
   const [type, setType] = useState<AIProviderCreateType | null>(null)
   const [values, setValues] = useState<ConfigureProviderValues>(EMPTY_VALUES)
-  const [created, setCreated] = useState<AIProvider | null>(null)
+  const [created, setCreated] = useState<Models.AiProvider | null>(null)
   const [models, setModels] = useState<string[]>(NO_MODELS)
 
   const createMutation = useCreateAIProvider(pid)

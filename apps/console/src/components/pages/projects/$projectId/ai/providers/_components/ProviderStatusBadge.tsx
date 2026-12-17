@@ -1,5 +1,5 @@
+import type { Models } from '@appwrite.io/console'
 import { Badge } from '@/components/ui/badge'
-import type { AIDataPolicy, AIProvider } from '@/lib/appwrite/ai'
 import { getAIDataPolicyViolation } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -7,14 +7,14 @@ import { isAppwriteProvider } from '../../_components/use-ai-access'
 
 interface ProviderStatusBadgeProps {
   provider: Pick<
-    AIProvider,
+    Models.AiProvider,
     '$id' | 'enabled' | 'retention' | 'training' | 'region'
   >
   /**
    * The project's AI data policy. With it, an enabled provider whose declared
    * terms the policy refuses reads as blocked.
    */
-  policy?: Pick<AIDataPolicy, 'retention' | 'regions' | 'training'>
+  policy?: Pick<Models.PolicyAiData, 'retention' | 'regions' | 'training'>
   className?: string
 }
 

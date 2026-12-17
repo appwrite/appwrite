@@ -1,9 +1,9 @@
 import { Trash2 } from 'lucide-react'
+import type { Models } from '@appwrite.io/console'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import { Button } from '@/components/ui/button'
-import type { AIProvider } from '@/lib/appwrite/ai'
 import { formatDateTime } from '@/lib/date-utils'
 import { useT } from '@/lib/i18n/translate'
 import { DisabledTooltip } from '../../../../_components/DisabledTooltip'
@@ -14,7 +14,11 @@ const FIELD_LABEL_CLASS =
   'mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground'
 
 /** What can't be changed about a provider: its ID, type and timestamps. */
-export function ProviderDetailsCard({ provider }: { provider: AIProvider }) {
+export function ProviderDetailsCard({
+  provider,
+}: {
+  provider: Models.AiProvider
+}) {
   const t = useT()
 
   return (
@@ -60,7 +64,7 @@ export function ProviderDetailsCard({ provider }: { provider: AIProvider }) {
 }
 
 interface ProviderDeleteCardProps {
-  provider: AIProvider
+  provider: Models.AiProvider
   /** Whether the member may delete providers. */
   canWrite: boolean
   isDeleting: boolean

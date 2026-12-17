@@ -55,11 +55,7 @@ const VALID_USAGE_CATEGORY_IDS = new Set(
 export function planSupportsAI(
   plan: Models.BillingPlan | null | undefined,
 ): boolean {
-  // Read as optional: the Console SDK's plan model does not have the flag yet.
-  return (
-    (plan as (Models.BillingPlan & { supportsAI?: boolean }) | null | undefined)
-      ?.supportsAI === true
-  )
+  return plan?.supportsAI === true
 }
 
 export function isValidUsageCategoryId(categoryId: string): boolean {

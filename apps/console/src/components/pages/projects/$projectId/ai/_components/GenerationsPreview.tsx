@@ -1,11 +1,14 @@
 import { useMemo } from 'react'
-import type {
-  AIGeneration,
-  AIGenerationImage,
-  AIGenerationSpeech,
-  AIGenerationText,
-  AIGenerationVideo,
-} from '@/lib/appwrite/ai'
+import {
+  AIGenerationStatus,
+  AIImageQuality,
+  AISpeechFormat,
+  AITextFinishReason,
+  AIVideoAspectRatio,
+  AIVideoResolution,
+  type Models,
+} from '@appwrite.io/console'
+import type { AIGeneration } from '@/lib/ai/generations'
 import { GenerationsTable } from './GenerationsTable'
 
 const NO_SELECTION = new Set<string>()
@@ -38,7 +41,7 @@ function sampleBase(
     $createdAt: createdAt,
     $updatedAt: createdAt,
     model,
-    status: 'completed',
+    status: AIGenerationStatus.Completed,
     error: '',
     async: false,
     duration,
@@ -50,17 +53,16 @@ function sampleBase(
 
 function sampleText(
   base: SampleBase,
-  overrides: Partial<AIGenerationText> = {},
-): AIGenerationText {
+  overrides: Partial<Models.AiGenerationText> = {},
+): AIGeneration {
   return {
     ...base,
-    type: 'text',
     content: '',
     reasoning: '',
     json: null,
     toolCalls: [],
     logprobs: [],
-    finishReason: 'stop',
+    finishReason: AITextFinishReason.Stop,
     repairs: 0,
     repairStatus: null,
     streamed: false,
@@ -71,43 +73,44 @@ function sampleText(
     cacheWriteTokens: 0,
     reasoningTokens: 0,
     ...overrides,
+    type: 'text',
   }
 }
 
 /** Sample rows for the plan gate. Nothing here comes from the API. */
 function buildSampleGenerations(): AIGeneration[] {
-  const image: AIGenerationImage = {
+  const image: AIGeneration = {
     ...sampleBase('6b4c1e0a7d3f52a9c804', 'appwrite/gpt-image-2', 14, 9.6),
     type: 'image',
     bucketId: 'generated',
     fileId: '6b4c1e0a7d3f52a9c805',
     size: '1024x1024',
-    quality: 'medium',
+    quality: AIImageQuality.Medium,
     inputTokens: 12,
     outputTokens: 1056,
   }
-  const speech: AIGenerationSpeech = {
+  const speech: AIGeneration = {
     ...sampleBase('6b4c1d77e2b9406fa1c3', 'appwrite/gpt-4o-mini-tts', 31, 1.9),
     type: 'speech',
     bucketId: 'generated',
     fileId: '6b4c1d77e2b9406fa1c4',
     voice: 'coral',
-    format: 'mp3',
+    format: AISpeechFormat.Mp3,
     speed: 1,
     inputCharacters: 420,
     outputDuration: 28,
   }
-  const video: AIGenerationVideo = {
+  const video: AIGeneration = {
     ...sampleBase('6b4c1c2f905e7b3d6a18', 'appwrite/sora-2', 2, 0, {
-      status: 'processing',
+      status: AIGenerationStatus.Processing,
       async: true,
     }),
     type: 'video',
     bucketId: 'generated',
     fileId: '',
     seconds: 8,
-    resolution: '720p',
-    aspectRatio: '16:9',
+    resolution: AIVideoResolution.P720,
+    aspectRatio: AIVideoAspectRatio.Landscape,
     outputDuration: null,
   }
   return [
@@ -126,7 +129,7 @@ function buildSampleGenerations(): AIGeneration[] {
     speech,
     sampleText(
       sampleBase('6b4c1b90a4d6e83f2c07', 'appwrite/gpt-5.2', 47, 0.21, {
-        status: 'failed',
+        status: AIGenerationStatus.Failed,
         error: 'ai_provider_rate_limited',
       }),
       {

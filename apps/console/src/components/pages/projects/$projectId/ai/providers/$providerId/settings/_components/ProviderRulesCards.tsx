@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import type { AIDataPolicy } from '@/lib/appwrite/ai'
+import type { Models } from '@appwrite.io/console'
 import {
   getAIDataPolicyViolation,
   getAIProviderTypeInfo,
@@ -70,7 +70,7 @@ export function ProviderModelsCard(props: ProviderSettingsCardProps) {
 
 interface ProviderDataTermsCardProps extends ProviderSettingsCardProps {
   /** The project's AI data policy, which the terms are checked against. */
-  policy: Pick<AIDataPolicy, 'retention' | 'regions' | 'training'>
+  policy: Pick<Models.PolicyAiData, 'retention' | 'regions' | 'training'>
   /** The policy is still being read: nothing is said about it yet. */
   isPolicyLoading: boolean
 }

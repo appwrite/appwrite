@@ -5,13 +5,13 @@
  * its fields from this list and sends only the params that were filled in.
  */
 
-import type { AITextGenerationParams } from '@/lib/appwrite/ai'
 import {
   AI_PARAM_LIMITS,
   AI_REASONING_EFFORTS,
   AI_TEXT_FORMATS,
   AI_TEXT_TOOL_CHOICES,
   AI_TEXT_VERBOSITIES,
+  type AIMethodParams,
 } from '@/lib/ai/generations'
 import {
   parseJsonObjectArrayParam,
@@ -22,7 +22,7 @@ import {
 
 /** Every param but the ones the form has fields of their own for. */
 export type AITextParamKey = Exclude<
-  keyof AITextGenerationParams,
+  keyof AIMethodParams<'createTextGeneration'>,
   'model' | 'messages' | 'async'
 >
 
@@ -297,7 +297,7 @@ export function getTextParamText(
   return typeof value === 'string' ? value : ''
 }
 
-type TextParams = Pick<AITextGenerationParams, AITextParamKey>
+type TextParams = Pick<AIMethodParams<'createTextGeneration'>, AITextParamKey>
 
 /**
  * The params the fields hold, with the ones left empty left out, or why some

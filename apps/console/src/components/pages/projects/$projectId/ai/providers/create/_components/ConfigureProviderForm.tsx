@@ -10,8 +10,10 @@ import {
 import { IdInput } from '@/components/ui/id-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { AIProviderCreateType } from '@/lib/appwrite/ai'
-import { RESERVED_PROVIDER_IDS } from '@/lib/ai/providers'
+import {
+  RESERVED_PROVIDER_IDS,
+  type AIProviderCreateType,
+} from '@/lib/ai/providers'
 import { useT, type Translator } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import {

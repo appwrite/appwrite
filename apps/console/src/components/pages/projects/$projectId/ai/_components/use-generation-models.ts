@@ -7,13 +7,8 @@
 
 import { useMemo } from 'react'
 import { useQueries, type UseQueryResult } from '@tanstack/react-query'
-import type {
-  AIDataPolicy,
-  AIGenerationType,
-  AIModel,
-  AIModelList,
-  AIProvider,
-} from '@/lib/appwrite/ai'
+import type { Models } from '@appwrite.io/console'
+import type { AIGenerationType } from '@/lib/ai/generations'
 import type { AIParamError } from '@/lib/ai/param-validation'
 import {
   APPWRITE_PROVIDER_ID,
@@ -35,13 +30,13 @@ import {
 /** How many models of each provider are suggested. The field takes any other. */
 const SUGGESTIONS_PER_PROVIDER = 100
 
-type ProviderModels = { models: AIModel[]; isPending: boolean }
+type ProviderModels = { models: Models.AiModel[]; isPending: boolean }
 
-const NO_PROVIDERS: AIProvider[] = []
+const NO_PROVIDERS: Models.AiProvider[] = []
 
 // A stable function, so the combined result changes only when a list does.
 function combineProviderModels(
-  results: UseQueryResult<AIModelList>[],
+  results: UseQueryResult<Models.AiModelList>[],
 ): ProviderModels[] {
   return results.map((result) => ({
     // A provider whose list fails contributes nothing.
@@ -51,11 +46,11 @@ function combineProviderModels(
 }
 
 export type GenerationModels = {
-  providers: AIProvider[]
+  providers: Models.AiProvider[]
   /** Whether the providers are listed, so a missing one is known to be missing. */
   providersReady: boolean
   /** Unknown while it loads, and when it can't be read. */
-  policy: AIDataPolicy | undefined
+  policy: Models.PolicyAiData | undefined
   /** `<providerId>/<model>` of the text models of every enabled provider. */
   textSuggestions: string[]
   /**
@@ -189,7 +184,7 @@ export function getModelWarning({
   type: AIGenerationType
   model: string
   models: GenerationModels
-  listedModel?: AIModel
+  listedModel?: Models.AiModel
 }): AIParamError | null {
   const { providerId, modelId } = splitModel(model.trim())
   if (!providerId || !models.providersReady) return null

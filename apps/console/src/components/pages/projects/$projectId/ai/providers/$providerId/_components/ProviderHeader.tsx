@@ -1,6 +1,7 @@
 import { useMemo, useState, type ComponentProps } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, ChevronDown } from 'lucide-react'
+import type { Models } from '@appwrite.io/console'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import { Button } from '@/components/ui/button'
@@ -17,7 +18,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import type { AIProvider } from '@/lib/appwrite/ai'
 import { useT } from '@/lib/i18n/translate'
 import { useAIProviders } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
@@ -57,7 +57,7 @@ function ProviderTitleSwitcher({
   activeTab,
 }: {
   projectId: string
-  provider: AIProvider
+  provider: Models.AiProvider
   activeTab: ProviderTabId
 }) {
   const t = useT()
@@ -137,7 +137,7 @@ type ProviderHeaderProps = Omit<
   'title' | 'tabs' | 'activeTab' | 'titleRightContent' | 'fullWidthBorder'
 > & {
   projectId: string
-  provider: AIProvider
+  provider: Models.AiProvider
   activeTab: ProviderTabId
   /** Whether the member may create generations. */
   canCreateGenerations: boolean

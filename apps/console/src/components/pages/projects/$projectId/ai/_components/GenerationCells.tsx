@@ -1,5 +1,4 @@
 import { Badge } from '@/components/ui/badge'
-import type { AIGeneration } from '@/lib/appwrite/ai'
 import {
   AI_GENERATION_MODE_LABELS,
   getGenerationMode,
@@ -10,6 +9,7 @@ import {
   formatGenerationCount,
   getGenerationStatusBadge,
   getGenerationUsage,
+  type AIGeneration,
 } from '@/lib/ai/generations'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
 import { useT } from '@/lib/i18n/translate'

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { AIDataPolicy, AIRegion } from '@/lib/appwrite/ai'
+import { AIRegion } from '@appwrite.io/console'
 import {
   AI_REGIONS,
   DEFAULT_AI_DATA_POLICY,
@@ -16,13 +16,15 @@ import {
 import { canSeeProjectNavItem } from '@/lib/console-access-checks'
 import { deriveAccessFromRolesScopes } from '@/lib/console-roles'
 
-function policy(fields: Partial<AIDataPolicy> = {}): AIDataPolicy {
+function policy(
+  fields: Partial<typeof DEFAULT_AI_DATA_POLICY> = {},
+): typeof DEFAULT_AI_DATA_POLICY {
   return { ...DEFAULT_AI_DATA_POLICY, ...fields }
 }
 
 /** Terms of a model that keeps nothing, never trains and runs in the EU. */
 function terms(fields: Partial<AIDataTerms> = {}): AIDataTerms {
-  return { retention: false, training: false, region: 'eu', ...fields }
+  return { retention: false, training: false, region: AIRegion.Eu, ...fields }
 }
 
 describe('getAIDataPolicyViolation', () => {
@@ -58,27 +60,36 @@ describe('getAIDataPolicyViolation', () => {
   })
 
   test('a list of regions allows only models that run in one of them', () => {
-    const regions: AIRegion[] = ['eu', 'uk']
+    const regions = [AIRegion.Eu, AIRegion.Uk]
     expect(
-      getAIDataPolicyViolation(policy({ regions }), terms({ region: 'eu' })),
+      getAIDataPolicyViolation(
+        policy({ regions }),
+        terms({ region: AIRegion.Eu }),
+      ),
     ).toBeNull()
     expect(
-      getAIDataPolicyViolation(policy({ regions }), terms({ region: 'uk' })),
+      getAIDataPolicyViolation(
+        policy({ regions }),
+        terms({ region: AIRegion.Uk }),
+      ),
     ).toBeNull()
     expect(
-      getAIDataPolicyViolation(policy({ regions }), terms({ region: 'us' })),
+      getAIDataPolicyViolation(
+        policy({ regions }),
+        terms({ region: AIRegion.Us }),
+      ),
     ).toBe('region')
   })
 
   test('a list of regions blocks a model that declares no region', () => {
     expect(
       getAIDataPolicyViolation(
-        policy({ regions: ['eu'] }),
+        policy({ regions: [AIRegion.Eu] }),
         terms({ region: null }),
       ),
     ).toBe('region')
     expect(
-      getAIDataPolicyViolation(policy({ regions: ['eu'] }), {
+      getAIDataPolicyViolation(policy({ regions: [AIRegion.Eu] }), {
         retention: false,
         training: false,
       }),
@@ -88,7 +99,10 @@ describe('getAIDataPolicyViolation', () => {
   test('every region listed still blocks a model that declares none', () => {
     const regions = AI_REGIONS.map((region) => region.id)
     expect(
-      getAIDataPolicyViolation(policy({ regions }), terms({ region: 'jp' })),
+      getAIDataPolicyViolation(
+        policy({ regions }),
+        terms({ region: AIRegion.Jp }),
+      ),
     ).toBeNull()
     expect(
       getAIDataPolicyViolation(policy({ regions }), terms({ region: null })),
@@ -122,25 +136,25 @@ describe('getAIDataPolicyViolation', () => {
   test('reports the first broken rule: retention, then region, then training', () => {
     const strict = policy({
       retention: false,
-      regions: ['eu'],
+      regions: [AIRegion.Eu],
       training: false,
     })
     expect(
       getAIDataPolicyViolation(
         strict,
-        terms({ retention: true, training: true, region: 'us' }),
+        terms({ retention: true, training: true, region: AIRegion.Us }),
       ),
     ).toBe('retention')
     expect(
       getAIDataPolicyViolation(
         strict,
-        terms({ retention: false, training: true, region: 'us' }),
+        terms({ retention: false, training: true, region: AIRegion.Us }),
       ),
     ).toBe('region')
     expect(
       getAIDataPolicyViolation(
         strict,
-        terms({ retention: false, training: true, region: 'eu' }),
+        terms({ retention: false, training: true, region: AIRegion.Eu }),
       ),
     ).toBe('training')
     expect(getAIDataPolicyViolation(strict, terms())).toBeNull()
@@ -284,8 +298,8 @@ describe('labels', () => {
 
   test('treats an unknown provider type as custom', () => {
     expect(getAIProviderTypeInfo('openrouter').name).toBe('OpenRouter')
-    expect(getAIProviderTypeInfo('something-new').id).toBe('custom')
-    expect(getAIProviderTypeInfo(null).id).toBe('custom')
+    expect(getAIProviderTypeInfo('something-new').name).toBe('Custom')
+    expect(getAIProviderTypeInfo(null).name).toBe('Custom')
   })
 })
 

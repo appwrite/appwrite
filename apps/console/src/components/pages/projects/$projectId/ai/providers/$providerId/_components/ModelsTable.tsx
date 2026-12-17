@@ -1,3 +1,4 @@
+import type { Models } from '@appwrite.io/console'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -9,7 +10,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatGenerationCount } from '@/lib/ai/generations'
-import type { AIDataPolicy, AIModel } from '@/lib/appwrite/ai'
 import { getAIDataPolicyViolation, joinModel } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -19,7 +19,7 @@ import { DataTermsBadges } from '../../_components/DataTermsBadges'
 const HEAD_CLASS =
   'px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground'
 
-type Policy = Pick<AIDataPolicy, 'retention' | 'regions' | 'training'>
+type Policy = Pick<Models.PolicyAiData, 'retention' | 'regions' | 'training'>
 
 /** A token limit, compact in the cell and exact on hover. `-` when the provider doesn't say. */
 export function TokenLimit({ tokens }: { tokens?: number | null }) {
@@ -34,7 +34,7 @@ export function ModelAvailabilityBadge({
   model,
   policy,
 }: {
-  model: AIModel
+  model: Models.AiModel
   policy: Policy
 }) {
   const t = useT()
@@ -53,7 +53,7 @@ interface ModelsTableProps {
   projectId: string
   providerId: string
   /** One page of the provider's models, in the provider's order. */
-  models: AIModel[]
+  models: Models.AiModel[]
   policy: Policy
   /** The policy is still being read: availability is not known yet. */
   isPolicyLoading?: boolean
@@ -63,7 +63,7 @@ interface ModelsTableProps {
    * Opens a model's details. Without it the table is a static preview: rows
    * open nothing and have no action.
    */
-  onOpenModel?: (model: AIModel) => void
+  onOpenModel?: (model: Models.AiModel) => void
   className?: string
 }
 

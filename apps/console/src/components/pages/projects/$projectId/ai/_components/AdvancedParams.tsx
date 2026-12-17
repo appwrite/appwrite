@@ -9,7 +9,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { InputTags } from '@/components/ui/input-tags'
 import { Textarea } from '@/components/ui/textarea'
-import type { AIGenerationType } from '@/lib/appwrite/ai'
+import type { AIGenerationType } from '@/lib/ai/generations'
 import { formatParamError } from '@/lib/ai/param-validation'
 import {
   AI_SAFETY_IDENTIFIER_PARAM,

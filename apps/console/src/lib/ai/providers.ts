@@ -6,12 +6,13 @@
  * can't be used before the user tries it.
  */
 
-import type {
-  AIDataPolicy,
-  AIProviderCreateType,
+import { AIProviderType, AIRegion, type Models } from '@appwrite.io/console'
+
+/** Types a project can create a provider of. `appwrite` is built in. */
+export type AIProviderCreateType = Exclude<
   AIProviderType,
-  AIRegion,
-} from '@/lib/appwrite/ai'
+  AIProviderType.Appwrite
+>
 
 /** The provider every project has built in, for the models Appwrite offers. */
 export const APPWRITE_PROVIDER_ID = 'appwrite'
@@ -38,37 +39,37 @@ export type AIProviderTypeInfo = {
 
 export const AI_PROVIDER_TYPES: Record<AIProviderType, AIProviderTypeInfo> = {
   appwrite: {
-    id: 'appwrite',
+    id: AIProviderType.Appwrite,
     name: 'Appwrite',
     description: 'Models hosted by Appwrite',
     exampleModel: 'gpt-5.2',
   },
   openai: {
-    id: 'openai',
+    id: AIProviderType.Openai,
     name: 'OpenAI',
     description: 'GPT and image models',
     exampleModel: 'gpt-6.1-terra',
   },
   anthropic: {
-    id: 'anthropic',
+    id: AIProviderType.Anthropic,
     name: 'Anthropic',
     description: 'Claude models',
     exampleModel: 'claude-sonnet-5-5',
   },
   gemini: {
-    id: 'gemini',
+    id: AIProviderType.Gemini,
     name: 'Gemini',
     description: 'Google Gemini models',
     exampleModel: 'gemini-3.5-flash',
   },
   openrouter: {
-    id: 'openrouter',
+    id: AIProviderType.Openrouter,
     name: 'OpenRouter',
     description: 'Many models, one key',
     exampleModel: 'anthropic/claude-sonnet-5.5',
   },
   custom: {
-    id: 'custom',
+    id: AIProviderType.Custom,
     name: 'Custom',
     description: 'Any OpenAI-compatible API',
     exampleModel: 'llama3.3-70b-instruct',
@@ -77,11 +78,11 @@ export const AI_PROVIDER_TYPES: Record<AIProviderType, AIProviderTypeInfo> = {
 
 /** The types a project can create, in the order the wizard offers them. */
 export const AI_PROVIDER_CREATE_TYPES: AIProviderCreateType[] = [
-  'openai',
-  'anthropic',
-  'gemini',
-  'openrouter',
-  'custom',
+  AIProviderType.Openai,
+  AIProviderType.Anthropic,
+  AIProviderType.Gemini,
+  AIProviderType.Openrouter,
+  AIProviderType.Custom,
 ]
 
 export function getAIProviderTypeInfo(
@@ -92,14 +93,14 @@ export function getAIProviderTypeInfo(
 
 /** Regions a provider or a model can declare, and a data policy can require. */
 export const AI_REGIONS: { id: AIRegion; label: string }[] = [
-  { id: 'eu', label: 'European Union' },
-  { id: 'us', label: 'United States' },
-  { id: 'uk', label: 'United Kingdom' },
-  { id: 'ca', label: 'Canada' },
-  { id: 'au', label: 'Australia' },
-  { id: 'jp', label: 'Japan' },
-  { id: 'sg', label: 'Singapore' },
-  { id: 'in', label: 'India' },
+  { id: AIRegion.Eu, label: 'European Union' },
+  { id: AIRegion.Us, label: 'United States' },
+  { id: AIRegion.Uk, label: 'United Kingdom' },
+  { id: AIRegion.Ca, label: 'Canada' },
+  { id: AIRegion.Au, label: 'Australia' },
+  { id: AIRegion.Jp, label: 'Japan' },
+  { id: AIRegion.Sg, label: 'Singapore' },
+  { id: AIRegion.In, label: 'India' },
 ]
 
 export function getAIRegionLabel(region: string | null | undefined): string {
@@ -114,7 +115,7 @@ export type AIDataTerms = {
 }
 
 /** The policy of a project without one: any model may be used. */
-export const DEFAULT_AI_DATA_POLICY: AIDataPolicy = {
+export const DEFAULT_AI_DATA_POLICY: Omit<Models.PolicyAiData, '$id'> = {
   retention: true,
   regions: [],
   training: true,
@@ -128,7 +129,7 @@ export type AIDataPolicyViolation = 'retention' | 'region' | 'training'
  * is allowed only while the policy names no regions.
  */
 export function getAIDataPolicyViolation(
-  policy: Pick<AIDataPolicy, 'retention' | 'regions' | 'training'>,
+  policy: Pick<Models.PolicyAiData, 'retention' | 'regions' | 'training'>,
   terms: AIDataTerms,
 ): AIDataPolicyViolation | null {
   if (!policy.retention && terms.retention) return 'retention'
@@ -195,8 +196,29 @@ export const GENERATION_PROVIDER_TYPES: Record<
   'text' | 'image' | 'speech' | 'video',
   AIProviderType[]
 > = {
-  text: ['appwrite', 'openai', 'anthropic', 'gemini', 'openrouter', 'custom'],
-  image: ['appwrite', 'openai', 'openrouter', 'custom'],
-  speech: ['appwrite', 'openai', 'openrouter', 'custom'],
-  video: ['appwrite', 'openrouter', 'custom'],
+  text: [
+    AIProviderType.Appwrite,
+    AIProviderType.Openai,
+    AIProviderType.Anthropic,
+    AIProviderType.Gemini,
+    AIProviderType.Openrouter,
+    AIProviderType.Custom,
+  ],
+  image: [
+    AIProviderType.Appwrite,
+    AIProviderType.Openai,
+    AIProviderType.Openrouter,
+    AIProviderType.Custom,
+  ],
+  speech: [
+    AIProviderType.Appwrite,
+    AIProviderType.Openai,
+    AIProviderType.Openrouter,
+    AIProviderType.Custom,
+  ],
+  video: [
+    AIProviderType.Appwrite,
+    AIProviderType.Openrouter,
+    AIProviderType.Custom,
+  ],
 }

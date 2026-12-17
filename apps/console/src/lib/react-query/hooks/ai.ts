@@ -12,21 +12,16 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { Query } from '@appwrite.io/console'
+import {
+  AIProviderType,
+  ProjectPolicyId,
+  Query,
+  type AIRegion,
+  type Models,
+} from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
-import type {
-  AIDataPolicy,
-  AIGeneration,
-  AIGenerationList,
-  AIModel,
-  AIModelList,
-  AIProvider,
-  AIProviderCreateParams,
-  AIProviderCreateType,
-  AIProviderList,
-  AIProviderUpdateParams,
-  AIRegion,
-} from '@/lib/appwrite/ai'
+import type { AIGeneration, AIMethodParams } from '@/lib/ai/generations'
+import type { AIProviderCreateType } from '@/lib/ai/providers'
 import {
   AI_GENERATIONS_DEFAULT_PAGE_SIZE,
   DEFAULT_PAGE_SIZE,
@@ -83,7 +78,7 @@ export async function fetchAIGenerations(
   filterQueries?: string[],
   sortBy: string = AI_GENERATIONS_DEFAULT_SORT_BY,
   sortOrder: 'asc' | 'desc' = AI_GENERATIONS_DEFAULT_SORT_ORDER,
-): Promise<AIGenerationList> {
+): Promise<{ total: number; generations: AIGeneration[] }> {
   if (!projectId) return { generations: [], total: 0 }
   const response = await sdk.forProject(projectId).ai.listGenerations({
     queries: [
@@ -94,7 +89,7 @@ export async function fetchAIGenerations(
     ],
   })
   return {
-    generations: response.generations ?? [],
+    generations: (response.generations ?? []) as AIGeneration[],
     total: response.total ?? 0,
   }
 }
@@ -106,19 +101,23 @@ export async function fetchAIGeneration(
   if (!projectId || !generationId) {
     throw new Error('Project ID and Generation ID are required')
   }
-  return await sdk.forProject(projectId).ai.getGeneration({ generationId })
+  return (await sdk
+    .forProject(projectId)
+    .ai.getGeneration({ generationId })) as AIGeneration
 }
 
 export async function fetchAIDataPolicy(
   projectId: string,
-): Promise<AIDataPolicy> {
-  return await sdk.forProject(projectId).ai.getDataPolicy()
+): Promise<Models.PolicyAiData> {
+  return (await sdk.forProject(projectId).project.getPolicy({
+    policyId: ProjectPolicyId.Aidata,
+  })) as Models.PolicyAiData
 }
 
 /** Query function to fetch the project's providers, `appwrite` first. */
 export async function fetchAIProviders(
   projectId: string,
-): Promise<AIProviderList> {
+): Promise<Models.AiProviderList> {
   if (!projectId) return { providers: [], total: 0 }
   const response = await sdk.forProject(projectId).ai.listProviders({
     queries: [Query.limit(PROVIDERS_LIMIT)],
@@ -129,7 +128,7 @@ export async function fetchAIProviders(
 export async function fetchAIProvider(
   projectId: string,
   providerId: string,
-): Promise<AIProvider> {
+): Promise<Models.AiProvider> {
   if (!projectId || !providerId) {
     throw new Error('Project ID and Provider ID are required')
   }
@@ -147,7 +146,7 @@ export async function fetchAIModels(
   page: number,
   limit: number,
   search?: string,
-): Promise<AIModelList> {
+): Promise<Models.AiModelList> {
   const term = search?.trim()
   const response = await sdk.forProject(projectId).ai.listModels({
     providerId,
@@ -164,7 +163,7 @@ export async function fetchAIModel(
   projectId: string,
   providerId: string,
   modelId: string,
-): Promise<AIModel> {
+): Promise<Models.AiModel> {
   return await sdk.forProject(projectId).ai.getModel({ providerId, modelId })
 }
 
@@ -443,20 +442,20 @@ export function useUpdateAIDataPolicy(projectId: string) {
       retention?: boolean
       regions?: AIRegion[]
       training?: boolean
-    }) => sdk.forProject(projectId).ai.updateDataPolicy(params),
+    }) => sdk.forProject(projectId).project.updateAIDataPolicy(params),
     onSuccess: (policy) => {
       queryClient.setQueryData(aiKeys.dataPolicy(projectId), policy)
     },
   })
 }
 
-export type CreateAIProviderData = AIProviderCreateParams & {
+export type CreateAIProviderData = AIMethodParams<'createOpenAIProvider'> & {
   type: AIProviderCreateType
   /** Custom providers only. */
   endpoint?: string
 }
 
-export type UpdateAIProviderData = AIProviderUpdateParams & {
+export type UpdateAIProviderData = AIMethodParams<'updateOpenAIProvider'> & {
   type: AIProviderCreateType
   /** Custom providers only. */
   endpoint?: string
@@ -466,18 +465,18 @@ export type UpdateAIProviderData = AIProviderUpdateParams & {
 export async function createAIProvider(
   projectId: string,
   { type, endpoint, ...params }: CreateAIProviderData,
-): Promise<AIProvider> {
+): Promise<Models.AiProvider> {
   const ai = sdk.forProject(projectId).ai
   switch (type) {
-    case 'openai':
+    case AIProviderType.Openai:
       return await ai.createOpenAIProvider(params)
-    case 'anthropic':
+    case AIProviderType.Anthropic:
       return await ai.createAnthropicProvider(params)
-    case 'gemini':
+    case AIProviderType.Gemini:
       return await ai.createGeminiProvider(params)
-    case 'openrouter':
+    case AIProviderType.Openrouter:
       return await ai.createOpenRouterProvider(params)
-    case 'custom':
+    case AIProviderType.Custom:
       return await ai.createCustomProvider({
         ...params,
         endpoint: endpoint ?? '',
@@ -489,18 +488,18 @@ export async function createAIProvider(
 export async function updateAIProvider(
   projectId: string,
   { type, endpoint, ...params }: UpdateAIProviderData,
-): Promise<AIProvider> {
+): Promise<Models.AiProvider> {
   const ai = sdk.forProject(projectId).ai
   switch (type) {
-    case 'openai':
+    case AIProviderType.Openai:
       return await ai.updateOpenAIProvider(params)
-    case 'anthropic':
+    case AIProviderType.Anthropic:
       return await ai.updateAnthropicProvider(params)
-    case 'gemini':
+    case AIProviderType.Gemini:
       return await ai.updateGeminiProvider(params)
-    case 'openrouter':
+    case AIProviderType.Openrouter:
       return await ai.updateOpenRouterProvider(params)
-    case 'custom':
+    case AIProviderType.Custom:
       return await ai.updateCustomProvider({ ...params, endpoint })
   }
 }

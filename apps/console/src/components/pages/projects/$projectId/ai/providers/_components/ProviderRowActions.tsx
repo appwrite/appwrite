@@ -11,6 +11,7 @@ import {
   ToggleRight,
   Trash2,
 } from 'lucide-react'
+import type { Models } from '@appwrite.io/console'
 import {
   MenuItemContent,
   MenuItemIcon,
@@ -29,7 +30,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import type { AIProvider } from '@/lib/appwrite/ai'
 import { useT } from '@/lib/i18n/translate'
 import { fetchAIProvider } from '@/lib/react-query/hooks'
 import {
@@ -44,15 +44,15 @@ import { getCreateGenerationSearch } from '../../_components/CreateGenerationBut
 
 interface ProviderRowActionsProps {
   projectId: string
-  provider: AIProvider
+  provider: Models.AiProvider
   /** Whether the member may update and delete providers. */
   canWrite: boolean
   /** Whether the member may create generations. */
   canCreateGenerations: boolean
   /** An enable or disable request is running. */
   togglePending?: boolean
-  onToggleEnabled: (provider: AIProvider) => void
-  onDelete: (provider: AIProvider) => void
+  onToggleEnabled: (provider: Models.AiProvider) => void
+  onDelete: (provider: Models.AiProvider) => void
 }
 
 /** Row actions menu of a provider the project added. `appwrite` has none. */

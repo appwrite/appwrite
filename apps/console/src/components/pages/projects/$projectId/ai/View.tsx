@@ -12,8 +12,10 @@ import {
   getActivityLogRetentionDaysFromPlan,
   hasFiniteActivityLogRetention,
 } from '@/lib/activity/activity-log-retention'
-import type { AIGenerationType } from '@/lib/appwrite/ai'
-import { AI_GENERATION_TYPES } from '@/lib/ai/generations'
+import {
+  AI_GENERATION_TYPES,
+  type AIGenerationType,
+} from '@/lib/ai/generations'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
 import { canSeeUsageNav } from '@/lib/console-access-checks'
 import {

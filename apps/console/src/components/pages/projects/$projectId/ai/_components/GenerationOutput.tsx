@@ -1,17 +1,18 @@
 import { useState } from 'react'
+import type { Models } from '@appwrite.io/console'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { StreamingMarkdown } from '@/components/global/shared/StreamingMarkdown'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import type { AIGeneration, AIGenerationText } from '@/lib/appwrite/ai'
-import { getGenerationFile } from '@/lib/ai/generations'
+import { getGenerationFile, type AIGeneration } from '@/lib/ai/generations'
 import { useT } from '@/lib/i18n/translate'
+import { stringifyJsonForDisplay } from '@/lib/json-display'
 import { GenerationFile } from './GenerationFile'
 import { GenerationErrorAlert, GenerationNote } from './GenerationNotices'
 
 type OutputTab = 'content' | 'reasoning' | 'json' | 'toolCalls'
 
-function firstOutputTab(generation: AIGenerationText): OutputTab {
+function firstOutputTab(generation: Models.AiGenerationText): OutputTab {
   if (generation.content) return 'content'
   if (generation.json) return 'json'
   if (generation.toolCalls.length > 0) return 'toolCalls'
@@ -28,7 +29,11 @@ function EmptyOutput({ children }: { children: string }) {
 }
 
 /** The answer an `async` text generation kept: its text, reasoning, JSON and tool calls. */
-function TextOutputTabs({ generation }: { generation: AIGenerationText }) {
+function TextOutputTabs({
+  generation,
+}: {
+  generation: Models.AiGenerationText
+}) {
   const t = useT()
   // Opens on the tab that has something. Keyed by generation, so a refresh of
   // the same one keeps the tab that was picked.
@@ -83,7 +88,7 @@ function TextOutputTabs({ generation }: { generation: AIGenerationText }) {
       <TabsContent value="json" className="mt-0">
         {generation.json ? (
           <CodeBlock
-            code={JSON.stringify(generation.json, null, 2)}
+            code={stringifyJsonForDisplay(generation.json, 2)}
             language="json"
             wrapLines
           />
@@ -95,7 +100,7 @@ function TextOutputTabs({ generation }: { generation: AIGenerationText }) {
       <TabsContent value="toolCalls" className="mt-0">
         {generation.toolCalls.length > 0 ? (
           <CodeBlock
-            code={JSON.stringify(generation.toolCalls, null, 2)}
+            code={stringifyJsonForDisplay(generation.toolCalls, 2)}
             language="json"
             wrapLines
           />

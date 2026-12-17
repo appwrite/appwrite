@@ -1,3 +1,4 @@
+import type { AIRegion } from '@appwrite.io/console'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -7,7 +8,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import type { AIRegion } from '@/lib/appwrite/ai'
 import { AI_REGIONS } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'

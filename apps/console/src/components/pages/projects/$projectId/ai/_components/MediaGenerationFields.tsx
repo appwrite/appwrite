@@ -1,13 +1,13 @@
 import { useEffect, useId, useMemo } from 'react'
 import { Link } from '@tanstack/react-router'
-import { SearchableSelect } from '@/components/global/shared/SearchableSelect'
-import { Textarea } from '@/components/ui/textarea'
 import type {
   AIImageQuality,
   AISpeechFormat,
   AIVideoAspectRatio,
   AIVideoResolution,
-} from '@/lib/appwrite/ai'
+} from '@appwrite.io/console'
+import { SearchableSelect } from '@/components/global/shared/SearchableSelect'
+import { Textarea } from '@/components/ui/textarea'
 import {
   AI_IMAGE_QUALITIES,
   AI_IMAGE_SIZE_SUGGESTIONS,

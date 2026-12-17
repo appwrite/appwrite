@@ -25,9 +25,11 @@ import {
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
-import type { AIGeneration } from '@/lib/appwrite/ai'
 import { getGenerationConsoleUrl } from '@/lib/ai/generation-display'
-import { formatGenerationDuration } from '@/lib/ai/generations'
+import {
+  formatGenerationDuration,
+  type AIGeneration,
+} from '@/lib/ai/generations'
 import { fetchAIGeneration } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'

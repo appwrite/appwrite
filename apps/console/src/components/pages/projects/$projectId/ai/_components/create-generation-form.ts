@@ -4,22 +4,17 @@
  * param that is not sent, so the API uses its default.
  */
 
-import type {
-  AIGenerationType,
-  AIImageGenerationParams,
-  AIImageQuality,
-  AIMessage,
+import {
   AISpeechFormat,
-  AISpeechGenerationParams,
-  AITextGenerationParams,
-  AITextGenerationStreamParams,
-  AIVideoAspectRatio,
-  AIVideoGenerationParams,
-  AIVideoResolution,
-} from '@/lib/appwrite/ai'
+  type AIImageQuality,
+  type AIVideoAspectRatio,
+  type AIVideoResolution,
+} from '@appwrite.io/console'
 import {
   AI_MEDIA_MODEL_SUGGESTIONS,
   AI_PARAM_LIMITS,
+  type AIGenerationType,
+  type AIMethodParams,
 } from '@/lib/ai/generations'
 import { parseNumberParam, type AIParamError } from '@/lib/ai/param-validation'
 import {
@@ -112,7 +107,7 @@ export function getInitialFormState(
     quality: '',
     text: '',
     voice: '',
-    format: 'mp3',
+    format: AISpeechFormat.Mp3,
     instructions: '',
     speed: '',
     seconds: '',
@@ -156,11 +151,19 @@ export function isFormComplete(state: CreateGenerationFormState): boolean {
 }
 
 export type CreateGenerationRequest =
-  | { type: 'text'; stream: true; params: AITextGenerationStreamParams }
-  | { type: 'text'; stream: false; params: AITextGenerationParams }
-  | { type: 'image'; params: AIImageGenerationParams }
-  | { type: 'speech'; params: AISpeechGenerationParams }
-  | { type: 'video'; params: AIVideoGenerationParams }
+  | {
+      type: 'text'
+      stream: true
+      params: AIMethodParams<'createTextGenerationStream'>
+    }
+  | {
+      type: 'text'
+      stream: false
+      params: AIMethodParams<'createTextGeneration'>
+    }
+  | { type: 'image'; params: AIMethodParams<'createImageGeneration'> }
+  | { type: 'speech'; params: AIMethodParams<'createSpeechGeneration'> }
+  | { type: 'video'; params: AIMethodParams<'createVideoGeneration'> }
 
 /** The fields a request can be refused for before it is sent. */
 export type CreateGenerationField = AITextParamKey | 'speed' | 'seconds'
@@ -171,8 +174,8 @@ export type CreateGenerationErrors = Partial<
 function buildMessages(
   state: CreateGenerationFormState,
   imageUrl: string | null,
-): AIMessage[] {
-  const messages: AIMessage[] = []
+): object[] {
+  const messages: object[] = []
   if (state.system.trim() !== '') {
     messages.push({ role: 'system', content: state.system })
   }

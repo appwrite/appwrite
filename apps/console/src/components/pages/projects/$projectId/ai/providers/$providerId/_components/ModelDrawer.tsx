@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react'
+import type { Models } from '@appwrite.io/console'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import { Badge } from '@/components/ui/badge'
-import type { AIDataPolicy, AIModel, AIProvider } from '@/lib/appwrite/ai'
 import { getAIDataPolicyViolation, joinModel } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -61,11 +61,11 @@ function quote(value: string): string {
 
 interface ModelDrawerProps {
   projectId: string
-  provider: AIProvider
+  provider: Models.AiProvider
   /** The model to show. The drawer is open while one is set. */
-  model: AIModel | null
+  model: Models.AiModel | null
   onOpenChange: (open: boolean) => void
-  policy: Pick<AIDataPolicy, 'retention' | 'regions' | 'training'>
+  policy: Pick<Models.PolicyAiData, 'retention' | 'regions' | 'training'>
   /** The policy is still being read: availability is not known yet. */
   isPolicyLoading?: boolean
   /** Whether the member may create generations. */

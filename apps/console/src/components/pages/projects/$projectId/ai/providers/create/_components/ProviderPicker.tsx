@@ -1,7 +1,10 @@
 import { ChevronRight } from 'lucide-react'
 import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
-import type { AIProviderCreateType } from '@/lib/appwrite/ai'
-import { AI_PROVIDER_CREATE_TYPES, AI_PROVIDER_TYPES } from '@/lib/ai/providers'
+import {
+  AI_PROVIDER_CREATE_TYPES,
+  AI_PROVIDER_TYPES,
+  type AIProviderCreateType,
+} from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { getProviderTypeName } from '../../../_components/use-ai-access'

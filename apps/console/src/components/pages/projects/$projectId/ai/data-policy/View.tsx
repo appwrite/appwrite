@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import type { AIRegion, Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
@@ -10,7 +11,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import type { AIDataPolicy, AIRegion } from '@/lib/appwrite/ai'
 import { AI_REGIONS, DEFAULT_AI_DATA_POLICY } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import { useAIDataPolicy, useUpdateAIDataPolicy } from '@/lib/react-query/hooks'
@@ -137,7 +137,7 @@ function DataPolicySettings({ projectId }: { projectId: string }) {
 }
 
 type DataPolicyCardsProps = {
-  policy: Pick<AIDataPolicy, 'retention' | 'regions' | 'training'>
+  policy: Pick<Models.PolicyAiData, 'retention' | 'regions' | 'training'>
   /** Controls can't be changed: no permission, or the preview behind the plan gate. */
   disabled: boolean
   /** Why, as a tooltip on the controls. */
