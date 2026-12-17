@@ -156,7 +156,7 @@ class Mailgun extends EmailAdapter
             foreach ($toEmails as $email) {
                 $response->addResult($email, $error, code: $statusCode);
             }
-        } elseif ($statusCode >= 400 && $statusCode < 500) {
+        } elseif ($statusCode >= 400) {
             foreach ($message->getTo() as $to) {
                 if (\is_string($result['response'])) {
                     $response->addResult($to['email'], $result['response']);
