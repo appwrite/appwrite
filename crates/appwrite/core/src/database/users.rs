@@ -122,14 +122,23 @@ pub async fn create_target(
 ) -> Result<Option<Target>> {
     match db.create_document("targets", new_target(user, provider_type, identifier)).await {
         Ok(target) => Ok(Some(Target::from(&target))),
-        Err(e) if e.is_a(Kind::Duplicate) => target_by_identifier(db, identifier).await,
+        Err(e) if e.is_a(Kind::Duplicate) => target_by_identifier(db, identifier, None).await,
         Err(e) => Err(e.into()),
     }
 }
 
-/// `findOne('targets', [equal('identifier', [$identifier])])`.
-pub async fn target_by_identifier(db: &Database, identifier: &str) -> Result<Option<Target>> {
-    let target = db.find_one("targets", vec![Query::equal("identifier", [identifier])]).await?;
+/// `findOne('targets', [equal('identifier', [$identifier])])` (of another user
+/// than `exclude_user_sequence`, when given).
+pub async fn target_by_identifier(
+    db: &Database,
+    identifier: &str,
+    exclude_user_sequence: Option<i64>,
+) -> Result<Option<Target>> {
+    let mut queries = vec![Query::equal("identifier", [identifier])];
+    if let Some(sequence) = exclude_user_sequence {
+        queries.push(Query::not_equal("userInternalId", sequence.to_string()));
+    }
+    let target = db.find_one("targets", queries).await?;
     Ok(if target.is_empty() { None } else { Some(Target::from(&target)) })
 }
 

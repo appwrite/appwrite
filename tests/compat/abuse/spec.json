@@ -59,6 +59,13 @@
             "covers": [
                 "Utopia\\Abuse\\Challenge\\ProofOfWork\\Result::__construct"
             ]
+        },
+        "key.render": {
+            "covers": [
+                "Utopia\\Abuse\\Adapter::withParams",
+                "Utopia\\Abuse\\Adapter::withParam",
+                "Utopia\\Abuse\\Adapter::key"
+            ]
         }
     }
 }

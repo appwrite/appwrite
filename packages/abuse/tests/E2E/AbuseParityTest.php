@@ -92,6 +92,10 @@ final class AbuseParityTest extends TestCase
     private static function challengeTypes(): array
     {
         $results = [];
+        $status = new ReflectionClass(Status::class);
+        self::assertTrue($status->isEnum());
+        self::assertTrue($status->isFinal());
+        $results[] = serialize($status->getModifiers());
         foreach (Status::cases() as $case) {
             self::assertSame($case, Status::from($case->value));
             self::assertSame($case, Status::tryFrom($case->value));
@@ -228,6 +232,16 @@ final class AbuseParityTest extends TestCase
             $results[] = $bucket->peek();
             $results[] = $bucket->check();
         }
+
+        $slow = new Fixed(2, 1.0e-20, 0.5, 1000.0)->check();
+        self::assertTrue($slow->limited);
+        self::assertSame(PHP_INT_MAX, $slow->reset);
+        $results[] = $slow;
+
+        $full = new Fixed(PHP_INT_MAX, 1.0, (float) PHP_INT_MAX, 1000.0)->peek();
+        self::assertFalse($full->limited);
+        self::assertSame(PHP_INT_MAX - 1, $full->remaining);
+        $results[] = $full;
 
         return array_map(serialize(...), $results);
     }

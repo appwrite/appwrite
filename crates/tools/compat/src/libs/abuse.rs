@@ -4,12 +4,13 @@ use std::hint::black_box;
 use php_std::Array;
 use serde_json::{Value, json};
 use utopia_abuse::challenge::{Outcome as ChallengeResult, proof_of_work::Outcome as ProofResult};
-use utopia_abuse::{Identity, ProofToken, Status, Token, Verdict};
+use utopia_abuse::{Identity, Key, ProofToken, Status, Token, Verdict};
 
 use crate::adapter::{Args, Fault, OpResult, Outcome, bytes_value};
 use crate::bench::Bench;
 
 pub const OPS: &[&str] = &[
+    "key.render",
     "outcome.new",
     "proof.outcome",
     "status.lookup",
@@ -24,6 +25,20 @@ pub const OPS: &[&str] = &[
 pub fn call(op: &str, args: &Value) -> OpResult {
     let a = Args(args);
     let verdict = match op {
+        "key.render" => {
+            let original = Key::new(a.str("pattern")?);
+            let params = a.value("params")?.as_object().ok_or_else(|| Fault::new("expected parameters"))?;
+            let params = params
+                .iter()
+                .map(|(name, value)| {
+                    let value = value.as_str().ok_or_else(|| Fault::new("expected string parameter"))?;
+                    Ok((name.as_str(), value))
+                })
+                .collect::<Result<Vec<_>, Fault>>()?;
+            let first = original.with_params(params);
+            let next = first.with_param(a.str("name")?, a.str("value")?);
+            return Ok(Outcome::ok(json!([original.as_str(), first.as_str(), next.as_str()])));
+        }
         "outcome.new" | "proof.outcome" => {
             let status = Status::from_value(a.str("status")?).ok_or_else(|| Fault::new("unknown status"))?;
             if op == "outcome.new" {

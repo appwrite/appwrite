@@ -6,16 +6,17 @@
 //! response models. The memberships apply the project's membership privacy
 //! policy as PHP does.
 //!
-//! The writes stay on PHP.
+//! The write contracts are exported for the SDK. Only PHP executes them.
 #![forbid(unsafe_code)]
 
-use appwrite_core::platform::{Group, Labels, Module, Route};
+use appwrite_core::platform::{Group, Labels, Module, Php, Route};
 use utopia_http::Method;
 
 /// The Teams module.
 pub struct Teams;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Teams];
+const WRITE: &[&str] = &["teams.write"];
 const READ: &[&str] = &["teams.read"];
 
 /// The team and membership reads start while the request is authenticated ([`read_ahead`]).
@@ -35,7 +36,8 @@ macro_rules! route {
         auth: $auth:expr,
         params: $params:ident,
         responses: $responses:expr,
-        action: $action:path
+        $(abuse: $abuse:expr,)?
+        action: $action:ident
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
@@ -44,7 +46,7 @@ macro_rules! route {
             sdk: $sdk,
             scopes: $scopes,
             groups: $crate::GROUPS,
-            labels: $crate::LABELS,
+            labels: route!(@labels $action $(, $abuse)?),
             summary: $summary,
             description: $description,
             group: $group,
@@ -54,6 +56,10 @@ macro_rules! route {
             action: $action,
         }
     };
+    (@labels php $(, $abuse:expr)?) => {
+        $crate::Labels { $(abuse: $abuse,)? ..$crate::Labels::NONE }
+    };
+    (@labels $action:ident) => { $crate::LABELS };
 }
 
 mod http;
@@ -66,6 +72,10 @@ impl Module for Teams {
 
     fn routes(&self) -> Vec<Route> {
         http::ROUTES.to_vec()
+    }
+
+    fn php_routes(&self) -> &'static [Route<Php>] {
+        http::WRITES
     }
 }
 

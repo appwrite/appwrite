@@ -13,7 +13,10 @@ use std::time::Duration;
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, Context, DefaultHooks, Group, Labels, Module, Platform, Route, State};
+use appwrite_core::platform::params::Uid;
+use appwrite_core::platform::{
+    ActionContext, Backends, Context, DefaultHooks, Group, Labels, Module, Platform, Route, State,
+};
 use appwrite_core::unported;
 use bytes::Bytes;
 use tower::Service;
@@ -556,16 +559,58 @@ impl Module for Commits {
     }
 
     fn routes(&self) -> Vec<Route> {
-        vec![appwrite_core::route! {
-            utopia_http::Method::POST, "/v1/commits",
-            namespace: "commits",
-            name: "createCommit",
-            sdk: "create",
-            scopes: &[],
-            groups: &[Group::Mock],
-            labels: Labels::NONE,
-            action: commits,
-        }]
+        vec![
+            appwrite_core::route! {
+                utopia_http::Method::POST, "/v1/commits",
+                namespace: "commits",
+                name: "createCommit",
+                sdk: "create",
+                scopes: &[],
+                groups: &[Group::Mock],
+                labels: Labels::NONE,
+                action: commits,
+            },
+            appwrite_core::route! {
+                utopia_http::Method::DELETE, "/v1/commits/:stage",
+                namespace: "commits",
+                name: "deleteCommit",
+                sdk: "delete",
+                scopes: &[],
+                groups: &[Group::Mock],
+                labels: Labels::NONE,
+                summary: "Delete commit",
+                description: "Exercise the typed action's fallback boundary.",
+                group: "commits",
+                auth: &[],
+                params: CommitParams,
+                responses: &[(204, "none")],
+                action: delete_commit,
+            },
+        ]
+    }
+}
+
+appwrite_core::params! { CommitParams {
+    stage: param!("stage", Uid, "When to decline the request."),
+} }
+
+async fn delete_commit(context: &mut ActionContext<'_>, params: CommitParams) -> appwrite_core::Result<Response> {
+    assert!(!context.is_shadow());
+    match params.stage.as_str() {
+        "decline" => Err(context.refuse(unported::Disabled)),
+        "early" => {
+            let error = context.refuse(unported::Disabled);
+            context.commit();
+            Err(error)
+        }
+        "late" => {
+            context.commit();
+            Err(context.refuse(unported::Disabled))
+        }
+        _ => {
+            context.commit();
+            Ok(context.no_content())
+        }
     }
 }
 
@@ -650,5 +695,19 @@ async fn a_committed_request_is_never_sent_to_php() {
     assert!(received.try_recv().is_err());
     assert_eq!(forwarded(), 2);
 
+    assert_eq!(send(&platform, "DELETE", "/v1/commits/decline", "{}").await, 200);
+    assert_eq!(received.try_recv().unwrap().as_slice(), b"{}");
+    assert_eq!(send(&platform, "DELETE", "/v1/commits/early", "{}").await, 405);
+    assert_eq!(send(&platform, "DELETE", "/v1/commits/late", "{}").await, 500);
+    assert!(received.try_recv().is_err());
+    assert_eq!(forwarded(), 3);
+
+    let mut service = platform.into_service();
+    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+    let request = utopia_http::Request::new("DELETE", "/v1/commits/success", [("host", "localhost")], Bytes::new());
+    let response = service.call(request).await.unwrap().into_http();
+    assert_eq!(response.status(), 204);
+    assert_eq!(response.headers()["content-type"], "text/html");
+    assert!(http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes().is_empty());
     remove_databases("commits");
 }
