@@ -216,7 +216,7 @@ With Appwrite, you get:
 - **One backend from prototype to production**, on Appwrite Cloud or self-hosted
 - **Managed PostgreSQL and MySQL** alongside TablesDB, DocumentsDB, and VectorsDB
 - **Isolated functions, messaging, and frontend hosting** in the same project
-- **Infrastructure handled for you**, so you don't manage servers, backups, or upgrades
+- **Infrastructure handled for you** on Appwrite Cloud, so you don't manage servers, backups, or upgrades
 
 [Start building on Appwrite Cloud](https://cloud.appwrite.io) for free, or compare more options:
 
