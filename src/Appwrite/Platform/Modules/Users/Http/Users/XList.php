@@ -34,6 +34,7 @@ class XList extends Action
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/users')
+            ->label('graphql.rust', true)
             ->desc('List users')
             ->groups(['api', 'users'])
             ->label('scope', 'users.read')
@@ -66,7 +67,7 @@ class XList extends Action
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
         }
 
-        if (!empty($search)) {
+        if ($search !== '') {
             $queries[] = Query::search('search', $search);
         }
 

@@ -84,6 +84,13 @@ class Swoole extends Adapter
 
     public function close(int $connection, int $code): void
     {
+        // close() only ends the TCP connection, so the client never gets the code and
+        // reports 1006 (abnormal closure). disconnect() sends a close frame first.
+        if ($this->isCloseCode($code) && $this->server->isEstablished($connection)) {
+            $this->server->disconnect($connection, $code);
+            return;
+        }
+
         $this->server->close($connection);
     }
 

@@ -1,0 +1,17 @@
+---
+layout: changelog
+title: "Delivery insights for Appwrite Messaging"
+date: 2026-12-01
+cover: /images/changelog/2026-12-01-1.avif
+tags: messaging, console
+---
+
+Appwrite Messaging now shows how your messages perform. **Messaging** opens on a new **Overview** with the messages delivered and failed in the last 24 hours, the delivery rate, and a breakdown by channel and by provider, next to your most recent messages. The full list moves to its own **Messages** tab.
+
+Every message you send opens on its own overview too: a chart of what was delivered and what failed in the minutes it went out, the providers that delivered it, the errors they returned, a preview of the content, and every topic, user, and target it was sent to. Drafts keep the editor.
+
+Topic subscribers now show each email address, phone number, or device with its user, channel, and provider, and mark push targets that expired. The **Messaging** section of the **Usage** page adds failed messages, top messages, channels, providers, and targets, and every provider's page shows the deliveries it handled.
+
+{% arrow_link href="/docs/products/messaging" %}
+Read the docs
+{% /arrow_link %}

@@ -82,7 +82,7 @@ export function View({ initialMigrationsData }: SettingsViewProps = {}) {
   }, [location.pathname])
 
   const { project } = useProject(projectId)
-  const { features } = useConsoleProfile()
+  const { features, isCloud } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
 
   // Update tabs with route paths
@@ -124,14 +124,19 @@ export function View({ initialMigrationsData }: SettingsViewProps = {}) {
         to: '/projects/$projectId/settings/smtp',
         params: { projectId: projectId as string },
       },
-      {
-        id: 'identity-servers',
-        label: t('Identity servers'),
-        to: '/projects/$projectId/settings/identity-servers/ldap',
-        params: { projectId: projectId as string },
-      },
+      // Identity servers (LDAP) are an Appwrite Cloud feature.
+      ...(isCloud
+        ? [
+            {
+              id: 'identity-servers',
+              label: t('Identity servers'),
+              to: '/projects/$projectId/settings/identity-servers/ldap',
+              params: { projectId: projectId as string },
+            },
+          ]
+        : []),
     ],
-    [projectId, t],
+    [projectId, t, isCloud],
   )
 
   const noDomainsPermission = !canWriteProjectDomains(access, features)

@@ -131,6 +131,7 @@ pub(super) fn error_message(code: c_int) -> Vec<u8> {
 }
 
 /// Whether `c` is in `\pL` or `\pN` by PCRE2's Unicode tables.
+#[cfg(feature = "filter")]
 pub(crate) fn is_letter_or_number(c: u32) -> bool {
     // SAFETY: a pure table lookup, bounds-checked in C.
     unsafe { ffi::php_std_pcre2_is_letter_or_number(c) != 0 }

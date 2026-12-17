@@ -38,7 +38,10 @@ export const MARKETING_PAGE_PATHS = [
   '/products/realtime',
   '/products/sites',
   '/products/analytics',
+  '/products/monitors',
+  '/products/beep',
   '/products/firewall',
+  '/products/reviews',
   ...ALTERNATIVE_PAGE_PATHS,
   ...SECRET_CAMPAIGN_PATHS,
   '/domains',
@@ -52,7 +55,7 @@ export const MARKETING_PAGE_PATHS = [
  * flag decides per request, and stay out of prerendering and the sitemap until
  * launch, when they leave this list.
  */
-export const UNLAUNCHED_MARKETING_PATHS: readonly string[] = ['/zero']
+export const UNLAUNCHED_MARKETING_PATHS: readonly string[] = []
 
 export function normalizeMarketingPath(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/'

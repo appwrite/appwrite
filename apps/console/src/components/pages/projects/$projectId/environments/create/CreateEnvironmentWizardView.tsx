@@ -474,7 +474,7 @@ function EnvironmentsPlanNotice({
   return (
     <Alert className="border-amber-500/30 bg-amber-500/5">
       <AlertCircle className="h-4 w-4 text-amber-500" />
-      <div className="flex flex-1 items-start justify-between gap-4">
+      <div className="flex flex-1 flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
         <div className="min-w-0 flex-1">
           <AlertTitle className="text-[13px] font-medium text-amber-600 dark:text-amber-400">
             {allowance.status === 'not-offered'
@@ -507,7 +507,7 @@ function EnvironmentsPlanNotice({
             <Link
               to="/upgrade"
               search={{ orgId }}
-              {...analyticsAttrs('upgrade-clicked')}
+              {...analyticsAttrs('environment-wizard-upgrade')}
             >
               {t('Upgrade')}
             </Link>

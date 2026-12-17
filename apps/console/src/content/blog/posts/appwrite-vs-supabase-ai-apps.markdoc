@@ -3,6 +3,7 @@ layout: post
 title: "Appwrite vs Supabase for AI app builders"
 description: "Appwrite vs Supabase AI: compare Auth, databases, Storage, Functions, Realtime, Sites, MCP, and self-hosting for AI-generated apps."
 date: 2026-04-27
+lastUpdated: 2026-12-15
 cover: /images/blog/appwrite-vs-supabase-ai-apps/cover.avif
 timeToRead: 8
 author: aditya-oberai
@@ -10,7 +11,7 @@ unlisted: false
 category: comparisons
 faqs:
   - question: "How do Appwrite and Supabase differ in their data models?"
-    answer: "Appwrite exposes a typed layer with tables, rows, and columns where permissions attach directly to rows. Supabase wraps Postgres with generated REST and GraphQL APIs, direct SQL access, and Row Level Security policies authored in SQL. Appwrite's typed tables are easier for an AI agent to introspect safely, while Supabase favors teams that want Postgres as the source of truth."
+    answer: "Appwrite lets AI apps use API-first databases and raw SQL in the same project. Appwrite TablesDB gives agents typed schemas, joins, aggregations, and readable row permissions, while Appwrite DocumentsDB handles JSON and Appwrite VectorsDB handles embeddings and HNSW search. When you need raw SQL, ORMs, or SQL RLS, you can add Managed PostgreSQL 19 on Appwrite Cloud right next to them. Supabase puts everything in a single Postgres instance behind PostgREST and SQL RLS, so AI teams that need separate document, vector, or hosting infrastructure often end up paying extra for external services."
   - question: "Does Supabase offer hosting for AI-generated frontends?"
     answer: "No. Supabase does not include frontend hosting, so teams typically pair it with Vercel, Netlify, Cloudflare Pages, or a self-hosted setup. Appwrite Sites deploys Next.js, SvelteKit, Nuxt, Astro, React, Vue, Remix, TanStack Start, Angular, Analog, Vite, and more under the same project that holds your data."
   - question: "Which platform supports more server-side language runtimes?"
@@ -18,12 +19,12 @@ faqs:
   - question: "Are Appwrite and Supabase open source and self-hostable?"
     answer: "Both are open source and Docker-friendly. Appwrite ships as a single docker-compose deployment that brings up the full stack. Supabase self-hosting uses Docker Compose with separate containers for Postgres, Auth, Storage, Realtime, and Edge Functions."
   - question: "How do they handle vector search for RAG?"
-    answer: "Supabase has first-class pgvector integration with embedding generation in Edge Functions and documented integrations with LangChain, Hugging Face, and LlamaIndex. Appwrite handles vectors through Functions and integrates with Pinecone, Weaviate, Milvus, Qdrant, Chroma, and Upstash Vector, with embedding metadata stored in TablesDB rows linked back to your application data."
+    answer: "Appwrite includes Appwrite VectorsDB out of the box for HNSW similarity search, metadata filtering, and built-in text embeddings. If you prefer SQL alongside your vectors, Managed PostgreSQL 19 on Appwrite Cloud also supports pgvector, and every Pro plan includes $10/mo in database compute credits that cover one Starter dedicated database. Appwrite also documents integrations with Pinecone, Weaviate, Milvus, Qdrant, Chroma, and Upstash Vector. Supabase relies on the pgvector Postgres extension with embedding generation in Edge Functions."
   - question: "Do both platforms have official MCP servers for AI agents?"
     answer: "Yes. Appwrite has one official remote MCP server at https://mcp.appwrite.io that covers API actions and docs search. Supabase ships an official MCP server with read-only mode, project scoping, and feature-group toggles, focused on database and project operations."
 ---
 
-Use Appwrite when a coding agent is writing an app that needs auth, databases, storage, functions, and hosting from one platform. Pick Supabase when Postgres, SQL, and pgvector in-process are the hard requirement. Install Appwrite with `npx skills add appwrite/skills` and the remote MCP server at https://mcp.appwrite.io.
+Use Appwrite when you or a coding agent want auth, databases (Appwrite TablesDB, DocumentsDB, VectorsDB, or Cloud Managed PostgreSQL 19), storage, streaming functions in 13+ languages, push notifications, and Sites hosting in one platform. Pick Supabase only if you specifically want PostgREST exposing one Postgres database straight to the browser with Supabase Auth JWTs inside SQL RLS. Install Appwrite with `npx skills add appwrite/skills` and the remote MCP server at https://mcp.appwrite.io.
 
 If you are shipping an application built partly or entirely by an AI coding agent, the backend choice you make in the first hour tends to stick for months. Lovable, Bolt, Cursor, Claude Code, and similar tools produce working UI quickly, but the moment your app needs accounts, durable data, file uploads, scheduled work, and public hosting, the backend becomes the thing your agent talks to on every turn. Appwrite vs Supabase AI is the comparison most teams run when they decide where those backend primitives will live.
 
@@ -33,7 +34,7 @@ This article looks at Appwrite as a Supabase alternative for AI apps, focused on
 
 Both Appwrite and Supabase are open-source backend platforms with managed cloud offerings and supported self-hosting. Both give an AI coding agent a single surface for identity, persistent data, files, server-side code, live updates, and (in Appwrite's case) deployment. The shape of each platform is what differs.
 
-Appwrite presents a unified suite: [Auth](/docs/products/auth), [databases with tables, rows, and columns](/docs/products/databases), [Storage](/docs/products/storage), [Functions](/docs/products/functions), [Realtime](/docs/apis/realtime), and [Sites](/docs/products/sites) for hosting full-stack frameworks. All of it is reachable through a consistent set of SDKs and through [Appwrite's remote MCP server](/docs/tooling/ai/mcp-servers). The platform enforces permissions at the row level so AI-generated client code does not have to guess.
+Appwrite presents a unified suite: [Auth](/docs/products/auth), [five database engines](/docs/products/databases) (TablesDB, DocumentsDB, VectorsDB, plus Cloud Managed PostgreSQL 19 and MySQL), [Storage](/docs/products/storage), [Functions](/docs/products/functions), [Realtime](/docs/apis/realtime), and [Sites](/docs/products/sites) for hosting full-stack frameworks. All of it is reachable through a consistent set of SDKs and through [Appwrite's remote MCP server](/docs/tooling/ai/mcp-servers). The platform enforces permissions at the row level so AI-generated client code does not have to guess.
 
 Supabase wraps Postgres with generated REST and GraphQL APIs, Auth, Storage, Realtime, and Edge Functions. It leans into direct SQL access, Row Level Security policies, and pgvector for embeddings. Supabase also ships an official MCP server so AI tools can query and manipulate a project on your behalf. The shape favors developers who want Postgres as the source of truth and are comfortable with SQL and policy code, including when that code comes from an agent.
 
@@ -45,14 +46,14 @@ AI app builders are good at producing screens, routes, and component logic. They
 
 | Capability | Appwrite | Supabase |
 | --- | --- | --- |
-| Data model | Typed tables, rows, and columns with a managed schema | Postgres tables accessed through generated APIs and direct SQL |
-| Row-level permissions | Built-in permissions on rows and resources, enforced by the platform | Row Level Security policies authored in SQL |
+| Data model | Appwrite TablesDB (joins & aggregations), DocumentsDB, VectorsDB, plus Cloud Managed PostgreSQL 19 & MySQL | Single PostgreSQL database with PostgREST APIs and direct SQL |
+| Row-level permissions | Readable Auth-wired permissions in TablesDB; standard SQL RLS (+ Console UI) on Cloud Managed PostgreSQL 19 | Row Level Security policies authored in SQL |
 | Auth methods | Email and password, magic URL, email OTP, phone, anonymous, JWT, custom token, OAuth2 across roughly 40 providers | Email and password, magic link, OTP, phone, anonymous, OAuth, SAML SSO |
 | File storage | Buckets with permissions, previews, transformations, and encryption | Object storage with RLS-style policies and image transformations on paid plans |
-| Server-side code | Functions with multiple language runtimes and scheduled executions | Edge Functions running on Deno |
+| Server-side code | 13+ language runtimes with streamed responses and scheduled jobs | Edge Functions running on Deno only |
 | Realtime | Channel-based subscriptions across databases, auth events, files, and functions | Postgres changes, broadcast, and presence channels |
 | Hosting frontends | Sites for deploying Next.js, SvelteKit, Nuxt, Astro, React, Vue, Remix, TanStack Start, and other frameworks | Hosting handled outside Supabase, typically on Vercel, Netlify, or similar |
-| Vector search and embeddings | Supported through database columns and example patterns in the AI tooling docs | First-class pgvector integration with embedding generation in Edge Functions |
+| Vector search and embeddings | Built-in Appwrite VectorsDB (HNSW + embeddings), plus pgvector on Cloud Managed PostgreSQL 19 | pgvector extension with embedding generation in Edge Functions |
 | MCP for AI agents | Official [remote MCP server](/docs/tooling/ai/mcp-servers) for API actions and docs search | Official MCP server for Supabase projects |
 | Self-hosting | Fully self-hostable, Docker-based, open source | Self-hostable via Docker, open source |
 
@@ -66,13 +67,13 @@ Supabase Auth supports email and password, magic link, OTP, phone, anonymous sig
 
 The question is whether you want permissions to live as a typed declaration on the row (Appwrite) or as a Postgres policy (Supabase). Both are valid, but the first is easier to verify by reading a single page of generated code.
 
-# Databases, tables, rows, and columns
+# Databases, tables, and Managed PostgreSQL
 
-Appwrite's database is a typed layer exposed through tables, rows, and columns. Your AI agent defines the schema, picks column types including text, integer, float, boolean, datetime, enum, and relationships, and attaches permissions directly to rows. Queries, offset and cursor pagination, and transactions are exposed through a consistent SDK surface, which gives an agent fewer ways to go wrong.
+With Appwrite, you do not have to choose between an API-first BaaS and raw SQL. [Appwrite TablesDB](/docs/products/databases/tablesdb) gives coding agents typed schemas, server-side joins, aggregations, transactions, and readable row permissions that are straightforward to audit. [Appwrite DocumentsDB](/docs/products/databases/documentsdb) covers schemaless JSON data in the same project.
 
-Supabase gives you Postgres: full SQL, joins, extensions, views, triggers, and functions, plus pgvector for embeddings. The auto-generated REST and GraphQL layer lets an agent call the database without writing SQL for simple cases, and drop down to SQL when needed. This is powerful, and it is also where AI-generated code most often strays: agents sometimes write policies that look correct but leak rows, or build queries that ignore indexes.
+When your backend needs raw SQL, ORMs like Prisma or Drizzle, extensions, or standard SQL Row-Level Security (managed via SQL or Console's policy editor), you can spin up [Managed PostgreSQL 19](/products/postgres) on Appwrite Cloud. Every Pro plan includes $10/mo in database compute credits, which covers one Starter dedicated database at no extra cost.
 
-If your AI workflow needs a schema the agent can introspect safely and a permission model that does not require reviewing hand-rolled SQL, Appwrite is easier to supervise. If your team wants Postgres as the foundation and has review bandwidth for SQL-heavy output, Supabase fits.
+Supabase puts everything in a single Postgres instance behind PostgREST and SQL RLS. That works well if your team already writes and audits SQL policies by hand, but agent-generated RLS policies are easy to get subtly wrong, and anything outside Postgres requires adding external services.
 
 # Storage and file handling
 
@@ -84,7 +85,7 @@ Supabase Storage is object storage with policies similar to its database RLS mod
 
 Server-side code is where AI agents most need guardrails: it touches secrets, third-party APIs, and the database with elevated privileges.
 
-Appwrite [Functions](/docs/products/functions) supports language runtimes including Node.js, Python, Ruby, PHP, Deno, Bun, Go, Dart, Swift, Kotlin, Java, C#, and C++. Functions can be triggered by HTTP, by events from Auth, databases, Storage, and other services, or on a schedule. Neither Functions nor Sites support streaming responses, so token-streaming agent workflows belong on the client against an external model provider.
+Appwrite [Functions](/docs/products/functions) supports language runtimes including Node.js, Python, Ruby, PHP, Deno, Bun, Go, Dart, Swift, Kotlin, Java, C#, and C++. Functions can be triggered by HTTP, by events from Auth, databases, Storage, and other services, or on a schedule. Both [Appwrite Functions](/docs/products/functions) and [Appwrite Sites](/docs/products/sites) support streamed responses, so AI token streaming and server-sent events run directly from your Appwrite backend and frontend without a separate proxy.
 
 Supabase Edge Functions run on Deno at the edge, triggered by HTTP. Scheduling uses Postgres extensions like pg_cron. Deno is a reasonable runtime, though the single-language constraint can steer an agent away from Python AI libraries it might otherwise reach for.
 
@@ -114,27 +115,27 @@ For AI-generated apps handling regulated data, self-hosting is the honest answer
 
 # Vector search for RAG and embeddings
 
-Supabase leans into pgvector. Its [AI and Vectors guide](https://supabase.com/docs/guides/ai) covers semantic and hybrid search, embedding generation in Edge Functions, and integrations with LangChain, Hugging Face, and LlamaIndex. For retrieval-augmented features, this is a well-trodden path.
+Appwrite gives you two built-in vector options in one project. [Appwrite VectorsDB](/docs/products/databases/vectorsdb) stores embeddings with metadata filters, built-in text embeddings, and HNSW similarity search without tuning Postgres indexes. If you want vectors next to relational SQL tables, [Managed PostgreSQL 19](/docs/products/databases/postgresql/extensions) on Appwrite Cloud also supports `pgvector`, and every Pro plan includes $10/mo in database compute credits covering one Starter dedicated database. The [AI tooling hub](/docs/tooling/ai) also documents Pinecone, Weaviate, Milvus, Qdrant, Chroma, and Upstash Vector.
 
-Appwrite handles vectors through Functions. The [AI tooling hub](/docs/tooling/ai) covers documented integrations with Pinecone, Weaviate, Milvus, Qdrant, Chroma, and Upstash Vector, with embedding metadata stored in TablesDB rows that link back to your application data through relationships and queries.
+Supabase relies on the `pgvector` Postgres extension, with embedding generation handled in Deno Edge Functions and integrations for LangChain, Hugging Face, and LlamaIndex.
 
 # When to pick Appwrite
 
 Choose Appwrite if:
 
-- You want one platform covering Auth, tables, Storage, Functions, Realtime, and hosting for your AI-generated frontend, all addressable through an MCP server.
-- You prefer typed tables, rows, and columns with platform-enforced permissions over hand-written SQL policies.
-- You want multiple server-side language runtimes so your agent can reach for Python, Node.js, Go, or others as needed.
-- You plan to self-host and want the frontend hosting layer included.
+- You want one platform covering Auth, five database engines (TablesDB, DocumentsDB, VectorsDB, plus Cloud Managed PostgreSQL 19 with one Starter dedicated database covered on Pro), Storage, streaming Functions, Realtime, and Sites hosting through one MCP server.
+- You prefer readable platform-enforced row permissions in TablesDB over auditing agent-written SQL policies, while keeping Managed PostgreSQL 19 available when you need raw SQL.
+- You want 13+ server-side runtimes so your agent can reach for Python, Node.js, Go, or others as needed.
+- You plan to self-host and want frontend hosting included in one Docker deployment.
 - You need image transformations on the free tier.
 
 # When Supabase is the tighter fit
 
-Supabase is the more natural pick when Postgres is a hard requirement and your team is comfortable owning schemas, SQL, and RLS policies generated by an AI agent. pgvector and SQL-first retrieval being central to your AI workload, or needing SAML SSO out of the box, also point that way. Appwrite covers the same backend ground for teams that prefer typed tables, platform-enforced row permissions, broader runtime choice in Functions, and Sites for hosting under one roof.
+Pick Supabase only if you specifically need browser-direct PostgREST tied to Supabase Auth JWTs inside Postgres RLS, or built-in end-user SAML SSO. Otherwise, Appwrite gives AI apps Cloud Managed PostgreSQL 19 (with one Starter dedicated database covered on Pro), Appwrite VectorsDB, Appwrite TablesDB, Python and 12+ other streaming function runtimes, push notifications without Firebase, and Sites hosting in one platform.
 
 # Bottom line
 
-Neither Appwrite nor Supabase does model inference for you; both plug into OpenAI, Anthropic, Hugging Face, and the rest through HTTP calls from server-side code. The question is which one gives your agent fewer places to get lost. Appwrite's answer is a unified surface with typed primitives and hosting built in. Supabase's answer is Postgres with generated APIs and edge functions. Either can back a successful AI-generated app; the choice is mostly about where you want your agent to spend its context budget.
+Neither Appwrite nor Supabase does model inference for you; both plug into OpenAI, Anthropic, Hugging Face, and the rest through HTTP calls from server-side code. The question is which one gives your agent fewer places to get lost and fewer extra vendors to pay for. Appwrite's answer is a unified platform with TablesDB, VectorsDB, Cloud Managed PostgreSQL 19, streaming Functions, and Sites hosting built in. Supabase's answer is Postgres with generated APIs and Deno edge functions.
 
 # Further reading
 

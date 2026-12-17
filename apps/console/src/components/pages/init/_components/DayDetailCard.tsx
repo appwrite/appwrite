@@ -9,7 +9,10 @@ import type {
   InitDisplayEvent,
 } from '@/lib/init/types'
 import type { ProductIcon } from '@/lib/products/types'
-import { isFilmPlayerRevealed } from '@/lib/init/types'
+import {
+  formatLaunchEventDayName,
+  isFilmPlayerRevealed,
+} from '@/lib/init/types'
 import { useInitPresenceActivity } from '@/lib/init/init-presence-context'
 import { buildInitDayPreviewActivity } from '@/lib/init/init-presence-day-activity'
 import { getInitDayCardId } from '@/lib/init/scroll-to-day-card'
@@ -137,7 +140,7 @@ function DayTitle({
       {leading ? <span>{leading}</span> : null}
       <span className="whitespace-nowrap">
         {lastWord}
-        <span className="text-[var(--brand-cta)]">_</span>
+        <span aria-hidden="true" className="heading-cursor" />
       </span>
     </h3>
   )
@@ -522,7 +525,7 @@ export function DayDetailCard({
       <header className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-border px-6 py-3">
         <span aria-hidden />
         <p className="text-center text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-          Day {day.day} / {day.weekdayLabel}
+          {formatLaunchEventDayName(day)} / {day.weekdayLabel}
         </p>
         <div className="flex items-center justify-end gap-2">
           {!isRecapMode && day.isLive ? (

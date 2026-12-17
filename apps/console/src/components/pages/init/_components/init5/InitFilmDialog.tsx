@@ -11,8 +11,8 @@ import { publicHlsPlaybackQueryOptions } from '@/lib/react-query/hooks/videos'
 import { cn } from '@/lib/utils'
 import { Init5Storm } from './Init5Storm'
 
-const loadPlayer = () => import('./InitFilmPlayer')
-const InitFilmPlayer = lazy(loadPlayer)
+const loadPlayer = () => import('@/components/global/shared/PublicVideoPlayer')
+const PublicVideoPlayer = lazy(loadPlayer)
 
 /**
  * Warm a day's films before the dialog opens: the player's code and each
@@ -78,7 +78,7 @@ export function InitFilmDialog({
         <div className="pe-10">
           <DialogTitle className="font-aeonik-pro text-[clamp(20px,2.2vw,28px)] font-normal leading-tight tracking-tight text-white">
             {title}
-            <span className="text-[var(--brand-cta)]">_</span>
+            <span aria-hidden="true" className="heading-cursor" />
           </DialogTitle>
           <DialogDescription className="sr-only">
             The launch film, played with the Appwrite player.
@@ -95,7 +95,12 @@ export function InitFilmDialog({
           <div className="absolute inset-px overflow-hidden rounded-[15px] bg-black">
             {open && film ? (
               <Suspense fallback={null}>
-                <InitFilmPlayer key={film.videoId} film={film} />
+                <PublicVideoPlayer
+                  key={film.videoId}
+                  projectId={film.projectId}
+                  videoId={film.videoId}
+                  title={film.label}
+                />
               </Suspense>
             ) : null}
           </div>

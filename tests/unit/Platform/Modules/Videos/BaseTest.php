@@ -7,9 +7,13 @@ namespace Tests\Unit\Platform\Modules\Videos;
 use Appwrite\Platform\Modules\Videos\Base;
 use Appwrite\Utopia\Request;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Swoole\Http\Request as SwooleRequest;
 use Utopia\Config\Config;
+use Utopia\Database\Database;
+use Utopia\Database\Document;
+use Utopia\Database\Query;
 
 final class BaseTest extends TestCase
 {
@@ -148,4 +152,55 @@ final class BaseTest extends TestCase
         $this->assertSame('video-proj1-vid1', Base::videoSurrogateKey('Proj1', 'Vid1'));
     }
 
+    /**
+     * A row last updated at 01:00 is older than a 14:00 cutoff on the same day.
+     * The row's date and the cutoff are written in different formats, and as
+     * strings the row would look newer.
+     */
+    public function testRowOlderThanACutoffOnTheSameDayIsWritten(): void
+    {
+        $db = $this->lockedRow('2026-11-29T01:00:00.000+00:00');
+        $db->expects($this->once())->method('updateDocument')->willReturn(new Document(['$id' => 'row1']));
+        $db->expects($this->once())->method('deleteDocument')->willReturn(true);
+
+        $queries = [
+            Query::equal('status', [Base::STATUS_STARTED]),
+            Query::lessThanEqual('$updatedAt', '2026-11-29 14:00:00.000'),
+        ];
+
+        $this->assertInstanceOf(Document::class, Base::updateDocumentIf($db, 'videosRenditions', 'row1', $queries, new Document(['status' => Base::STATUS_ABORTED])));
+        $this->assertTrue(Base::deleteDocumentIf($db, 'videosRenditions', 'row1', $queries));
+    }
+
+    public function testRowNewerThanTheCutoffIsLeftAlone(): void
+    {
+        $db = $this->lockedRow('2026-11-29T15:00:00.000+00:00');
+        $db->expects($this->never())->method('updateDocument');
+        $db->expects($this->never())->method('deleteDocument');
+
+        $queries = [
+            Query::equal('status', [Base::STATUS_STARTED]),
+            Query::lessThanEqual('$updatedAt', '2026-11-29 14:00:00.000'),
+        ];
+
+        $this->assertNull(Base::updateDocumentIf($db, 'videosRenditions', 'row1', $queries, new Document(['status' => Base::STATUS_ABORTED])));
+        $this->assertFalse(Base::deleteDocumentIf($db, 'videosRenditions', 'row1', $queries));
+    }
+
+    /**
+     * A database holding one started row, last updated at the given time.
+     */
+    private function lockedRow(string $updatedAt): Database&MockObject
+    {
+        $db = $this->createMock(Database::class);
+        $db->method('skipFilters')->willReturnCallback(static fn (callable $callback): mixed => $callback());
+        $db->method('withTransaction')->willReturnCallback(static fn (callable $callback): mixed => $callback());
+        $db->method('getDocument')->willReturn(new Document([
+            '$id' => 'row1',
+            '$updatedAt' => $updatedAt,
+            'status' => Base::STATUS_STARTED,
+        ]));
+
+        return $db;
+    }
 }

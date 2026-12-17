@@ -231,6 +231,7 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Spread the word': '広める',
   'Thank you for building with us.': '一緒に作ってくれてありがとう。',
   'Just now': 'たった今',
+  today: '今日',
   'Ago relative time': '前',
   'In relative time': '後',
   'Keep building': '開発を続ける',
@@ -509,7 +510,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'No rows to display.': '表示する行がありません。',
   'No matching settings': '一致する設定がありません',
   'Select project': 'プロジェクトを選択',
-  'Select date': '日付を選択',
   'Select date & time': '日付と時刻を選択',
   'Select branch': 'ブランチを選択',
   'Clone template': 'テンプレートをクローン',
@@ -875,8 +875,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Looking for product docs?': '製品ドキュメントをお探しですか?',
   'Browse documentation': 'ドキュメントを閲覧',
   // Cover generator backgrounds
-  'Light backgrounds': 'ライト背景',
-  'Dark backgrounds': 'ダーク背景',
   'Plain, bottom pink & purple': '無地、下部にピンクとパープル',
   'Plain, bottom teal ambient glow': '無地、下部にティールのグロー',
   'Plain, monochrome shade glow': '無地、モノクロのシェードグロー',
@@ -887,7 +885,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Plain dark background with soft corner washes in a darker shade of the same color.':
     '同じ色のより暗いシェードで角をやわらかく照らした無地のダーク背景。',
   // Screenshot frames (cover generator, perspective cards)
-  'Screenshot preview': 'スクリーンショットプレビュー',
   Green: 'グリーン',
   Amber: 'アンバー',
   Red: 'レッド',
@@ -1405,6 +1402,15 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Introducing Appwrite Monitors & Appwrite Beep':
     'Appwrite Monitors と Appwrite Beep のご紹介',
   'Introducing Appwrite Reviews': 'Appwrite Reviews のご紹介',
+  'One more thing': 'One more thing',
+  "What's next for TablesDB": 'TablesDB の次の一歩',
+  'Joins, aggregates and grouping in one query, and faster on every engine.':
+    '結合、集計、グループ化をひとつのクエリで。どのエンジンでも、より速く。',
+  'Init has one more thing to show you.':
+    'Init にはもうひとつお見せしたいものがあります。',
+  'Check back when the countdown ends.':
+    'カウントダウンが終わったら、またチェックしてください。',
+  'View launch': 'ローンチを見る',
   'Ask us anything': '何でも聞いてください',
   'Bring your questions about every Init 5 launch. The team answers live on r/appwrite.':
     'Init 5 のすべてのローンチについて質問をお寄せください。チームが r/appwrite でライブで回答します。',
@@ -1419,6 +1425,8 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Appwrite Videos': 'Appwrite Videos',
   'Transcode, stream, and caption videos.':
     '動画のトランスコード、配信、字幕付けを行います。',
+  'Appwrite Reviews': 'Appwrite Reviews',
+  'Review pull requests with AI.': 'AI でプルリクエストをレビューします。',
   'Repository not available': 'リポジトリを利用できません',
   "This Git installation can no longer reach the repository. If it was removed from the installation's repository access, add it back with Update repository access. If it was deleted or moved, connect it again.":
     'この Git インストールからリポジトリにアクセスできなくなりました。インストールのリポジトリアクセスから外された場合は、「リポジトリアクセスを更新」で追加し直してください。削除または移動された場合は、接続し直してください。',
@@ -1435,4 +1443,81 @@ export const jaSharedUiDictionary: Record<string, string> = {
     'お願いするのは今回だけ、約束します。あなたのビルドがいつもグリーンでありますように。',
   'Settings · Identity servers': '設定 · ID サーバー',
   'LDAP directory sign-in': 'LDAP ディレクトリでのサインイン',
+  // MongoDB collection tools (documents, indexes, aggregations, transfer)
+  'Matched {matched}, updated {modified}, inserted {inserted}':
+    '{matched} 件が一致、{modified} 件を更新、{inserted} 件を挿入しました',
+  'Matched {matched}, updated {modified}': '{matched} 件が一致、{modified} 件を更新しました',
+  '{count} documents deleted': '{count} 件のドキュメントを削除しました',
+  '{count} documents match this filter.': '{count} 件のドキュメントがこのフィルターに一致します。',
+  'The filter is empty, so every document is updated. Type the collection name to confirm.':
+    'フィルターが空のため、すべてのドキュメントが更新されます。確認のためコレクション名を入力してください。',
+  '1 existing document fails these rules.': '1 件の既存ドキュメントがこのルールを満たしていません。',
+  '{count} existing documents fail these rules.':
+    '{count} 件の既存ドキュメントがこのルールを満たしていません。',
+  '{locale}, strength {strength}': '{locale}、強度 {strength}',
+  'Scan the collection and its indexes for corruption and inconsistencies. Both checks lock the collection while they run, so reads and writes wait. A full check takes longer.':
+    'コレクションとそのインデックスをスキャンし、破損や不整合がないかを検査します。どちらの検査も実行中はコレクションをロックするため、読み取りと書き込みは待機します。完全検査はより時間がかかります。',
+  'An index can use only one of the text, 2dsphere, 2d, hashed and wildcard types.':
+    '1 つのインデックスで使えるのは、テキスト、2dsphere、2d、ハッシュ、ワイルドカードのうち 1 種類だけです。',
+  'An index can have only one hashed field.':
+    '1 つのインデックスに指定できるハッシュフィールドは 1 つだけです。',
+  'An index can have only one wildcard field.':
+    '1 つのインデックスに指定できるワイルドカードフィールドは 1 つだけです。',
+  'A 2d field must come first in the index.': '2d フィールドはインデックスの先頭に指定する必要があります。',
+  'A TTL index cannot be on the _id field.': 'TTL インデックスは _id フィールドには作成できません。',
+  'Wildcard indexes cannot be sparse.': 'ワイルドカードインデックスはスパースにできません。',
+  'Text and 2d indexes compare strings by binary value and do not support collation.':
+    'テキストインデックスと 2d インデックスは文字列をバイナリ値で比較するため、照合順序をサポートしていません。',
+  'A unique index checks every document, which adds time on large collections.':
+    '一意インデックスはすべてのドキュメントを検査するため、大きなコレクションでは時間が長くなります。',
+  'MongoDB builds the index while reads and writes continue, and locks the collection only briefly at the start and end. The build scans every document and adds load until it finishes.':
+    'MongoDB は読み取りと書き込みを止めずにインデックスをビルドし、コレクションをロックするのはビルドの開始時と終了時のごく短い間だけです。ビルドはすべてのドキュメントをスキャンするため、完了するまで負荷が増えます。',
+  '{count} documents exported. The export stopped early because the server cut a result short.':
+    '{count} 件のドキュメントをエクスポートしました。サーバーが結果を途中で打ち切ったため、エクスポートは途中で停止しました。',
+  '{count} documents exported': '{count} 件のドキュメントをエクスポートしました',
+  'up to {count}': '最大 {count}',
+  'Read {count} of {total}': '{total} 件中 {count} 件を読み取り済み',
+  'Document {number}': 'ドキュメント {number}',
+  '{count} documents imported': '{count} 件のドキュメントをインポートしました',
+  '{count} documents ready to import.': '{count} 件のドキュメントをインポートできます。',
+  'Sent {count} of {total}': '{total} 件中 {count} 件を送信済み',
+  '{inserted} imported, {failed} failed': '{inserted} 件をインポート、{failed} 件が失敗',
+  'Stage {number}: each stage is an object with one operator, such as { $match: {} }.':
+    'ステージ {number}: 各ステージは { $match: {} } のように演算子を 1 つ持つオブジェクトです。',
+  '{count} documents (sample)': '{count} 件のドキュメント (サンプル)',
+  'Stage {number}': 'ステージ {number}',
+  '{operator} must be the last stage.': '{operator} は最後のステージにする必要があります。',
+  'Pipeline ran. Results were written to {name}.':
+    'パイプラインを実行しました。結果は {name} に書き込まれました。',
+  '{operator} writes its input to a collection. It runs only when you run the pipeline.':
+    '{operator} は入力をコレクションに書き込みます。パイプラインを実行したときにのみ実行されます。',
+  'Run the whole pipeline ({shortcut} in an editor)':
+    'パイプライン全体を実行 (エディター内では {shortcut})',
+  'First {count} documents': '最初の {count} 件のドキュメント',
+  'This pipeline ends with {operator} and writes its results to {name}.':
+    'このパイプラインは {operator} で終わり、結果を {name} に書き込みます。',
+  '{percent} of documents': '{percent} のドキュメントに存在',
+  'Create an index to speed up queries on this collection.':
+    'インデックスを作成すると、このコレクションのクエリを高速化できます。',
+  'Item {index} is not a document.': '項目 {index} はドキュメントではありません。',
+  '{count} documents inserted': '{count} 件のドキュメントを挿入しました',
+  'This query scans the collection without an index. An index on the filtered fields lets MongoDB read only the matching documents.':
+    'このクエリはインデックスを使わずにコレクションをスキャンします。フィルター対象のフィールドにインデックスがあれば、MongoDB は一致するドキュメントだけを読み取れます。',
+  'Scanned 1 document without an index. An index on the filtered fields lets MongoDB read only the matching documents.':
+    'インデックスを使わずに 1 件のドキュメントをスキャンしました。フィルター対象のフィールドにインデックスがあれば、MongoDB は一致するドキュメントだけを読み取れます。',
+  'Scanned {count} documents without an index. An index on the filtered fields lets MongoDB read only the matching documents.':
+    'インデックスを使わずに {count} 件のドキュメントをスキャンしました。フィルター対象のフィールドにインデックスがあれば、MongoDB は一致するドキュメントだけを読み取れます。',
+  '{count} documents selected': '{count} 件のドキュメントを選択中',
+  'MongoDB cannot replace a single document in a time series collection.':
+    'MongoDB は時系列コレクション内のドキュメントを 1 件だけ置き換えることはできません。',
+  "{ field: -1 } or 'index_name'": "{ field: -1 } または 'index_name'",
+  'Mixed': '混在',
+  'Index build may take a few minutes on this collection':
+    'このコレクションではインデックスのビルドに数分かかる場合があります',
+  'Index build may take considerable time on this collection':
+    'このコレクションではインデックスのビルドに相当の時間がかかる場合があります',
+  'Index build may take a long time on this collection':
+    'このコレクションではインデックスのビルドに長時間かかる場合があります',
+  '4: also punctuation that levels 1 to 3 ignore': '4: レベル 1〜3 で無視される句読点も区別',
+  '5: identical, ties broken by code point': '5: 完全一致 (同順位はコードポイントで判定)',
 }

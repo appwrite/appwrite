@@ -1,7 +1,7 @@
 //! The AST's engines: `AST\Grammar`, `AST\Parser`, and `AST\Serializer` with its dialects
 //! `MySQL`, `MariaDB`, `PostgreSQL`, `SQLite` and `ClickHouse`.
 //!
-//! The nodes stay the package's own PHP classes: they are readonly data that PHP code builds,
+//! The nodes are readonly objects (some native with `query-types`) that PHP code builds,
 //! reads and matches with `instanceof`. The parser returns them and the serializers read them,
 //! both through their property slots. `AST\Walker` and the visitors stay PHP too, since a walk
 //! is calls into a PHP visitor and nothing else.
@@ -288,9 +288,7 @@ impl Classes {
     }
 }
 
-// ---------------------------------------------------------------------------------------
 // PHP nodes to the crate's
-// ---------------------------------------------------------------------------------------
 
 /// The declared property slots of `object`.
 pub(super) fn slots(object: &ZendObject) -> &[Zval] {
@@ -623,9 +621,7 @@ impl Reader<'_> {
     }
 }
 
-// ---------------------------------------------------------------------------------------
 // The crate's nodes to PHP
-// ---------------------------------------------------------------------------------------
 
 pub(super) fn null() -> Zval {
     let mut value = Zval::new();
@@ -859,9 +855,7 @@ impl Builder<'_> {
     }
 }
 
-// ---------------------------------------------------------------------------------------
 // The classes
-// ---------------------------------------------------------------------------------------
 
 /// `Utopia\Query\AST\Grammar`: what may stand as a function name or a cast type.
 #[php_class]

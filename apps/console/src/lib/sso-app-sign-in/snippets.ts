@@ -11,7 +11,7 @@
  *   POST /v1/account/sessions/token                  createSession (every SDK has it)
  *
  * The token flow is used everywhere, as the OAuth2 sign-in prompts do: the
- * success URL gets `userId`, `secret` and `state`, and the app trades them for
+ * success URL gets `tokenId`, `secret` and `state`, and the app trades them for
  * a session in its own context (browser, server or device). Nothing relies on
  * the API's own cookie, so it works on another site than the API and on a
  * server. The app binds the sign-in to the browser with `state`.
@@ -155,7 +155,7 @@ const SEND_DESCRIPTION =
   'With a fresh random state, so your app only accepts sign-ins it started.'
 const FINISH_TITLE = 'Create the session when it comes back'
 const FINISH_DESCRIPTION =
-  'The success URL gets userId, secret and state. Check the state, then trade the rest for the session.'
+  'The success URL gets tokenId, secret and state. Check the state, then trade the rest for the session.'
 const MANIFEST_TITLE = 'Handle the callback scheme'
 
 function webGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
@@ -229,7 +229,7 @@ export async function finishSSOSignIn() {
   }
 
   await account.createSession({
-    userId: params.get('userId')!,
+    tokenId: params.get('tokenId')!,
     secret: params.get('secret')!,
   })
   location.replace('/')
@@ -339,7 +339,7 @@ export async function GET(request: NextRequest) {
     .setProject(PROJECT_ID)
     .setKey(process.env.APPWRITE_API_KEY!)
   const session = await new Account(admin).createSession({
-    userId: params.get('userId')!,
+    tokenId: params.get('tokenId')!,
     secret: params.get('secret')!,
   })
 
@@ -431,7 +431,7 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
     .setProject(PROJECT_ID)
     .setKey(APPWRITE_API_KEY)
   const session = await new Account(admin).createSession({
-    userId: url.searchParams.get('userId')!,
+    tokenId: url.searchParams.get('tokenId')!,
     secret: url.searchParams.get('secret')!,
   })
 
@@ -555,7 +555,7 @@ Future<void> signInWithSSO(String providerId) async {
     throw Exception(jsonDecode(error)['message']);
   }
   await account.createSession(
-    userId: result.queryParameters['userId']!,
+    tokenId: result.queryParameters['tokenId']!,
     secret: result.queryParameters['secret']!,
   );
 }`,
@@ -689,7 +689,7 @@ export async function signInWithSSO(providerId: string) {
   if (error) throw new Error(JSON.parse(error).message)
 
   await account.createSession({
-    userId: params.get('userId')!,
+    tokenId: params.get('tokenId')!,
     secret: params.get('secret')!,
   })
 }`,
@@ -802,13 +802,13 @@ struct SSOButton: View {
         func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
 
         guard value("state") == state else { throw SSOError("This sign-in was not started here.") }
-        guard let userId = value("userId"), let secret = value("secret") else {
+        guard let tokenId = value("tokenId"), let secret = value("secret") else {
             // On failure, "error" holds JSON with message, type and code, "+" for spaces.
             let error = value("error")?.replacingOccurrences(of: "+", with: " ") ?? "{}"
             let json = try? JSONSerialization.jsonObject(with: Data(error.utf8)) as? [String: Any]
             throw SSOError(json?["message"] as? String ?? "Sign-in failed.")
         }
-        _ = try await account.createSession(userId: userId, secret: secret)
+        _ = try await account.createSession(tokenId: tokenId, secret: secret)
     }
 }
 
@@ -919,15 +919,15 @@ class SSOCallbackActivity : ComponentActivity() {
         lifecycleScope.launch {
             // On failure, "error" holds JSON with message, type and code.
             var error = data.getQueryParameter("error")?.let { JSONObject(it).optString("message") }
-            val userId = data.getQueryParameter("userId")
+            val tokenId = data.getQueryParameter("tokenId")
             val secret = data.getQueryParameter("secret")
             if (state == null || data.getQueryParameter("state") != state) {
                 error = "This sign-in was not started here."
-            } else if (userId != null && secret != null) {
+            } else if (tokenId != null && secret != null) {
                 val client = Client(applicationContext)
                     .setEndpoint(ENDPOINT)
                     .setProject(PROJECT_ID)
-                runCatching { Account(client).createSession(userId = userId, secret = secret) }
+                runCatching { Account(client).createSession(tokenId = tokenId, secret = secret) }
                     .onFailure { error = it.message }
             }
             // Show ssoError, when set, on your sign-in screen.
@@ -1039,7 +1039,7 @@ def sso_callback():
         os.environ['APPWRITE_API_KEY']
     )
     created = Account(admin).create_session(
-        user_id=request.args['userId'], secret=request.args['secret']
+        token_id=request.args['tokenId'], secret=request.args['secret']
     )
 
     # Later requests: Client()...set_session(cookie)
@@ -1112,7 +1112,7 @@ GET ${endpoint}/account/tokens/sso
 ${query}
 
 # It signs in at the identity provider, then comes back to one of:
-https://example.com/auth/sso/callback?userId=USER_ID&secret=SECRET&state=RANDOM_STATE
+https://example.com/auth/sso/callback?userId=USER_ID&tokenId=TOKEN_ID&secret=SECRET&state=RANDOM_STATE
 https://example.com/sign-in?error={"message":"…","type":"…","code":…}&state=RANDOM_STATE`,
       },
       {
@@ -1127,7 +1127,7 @@ X-Appwrite-Project: ${projectId}
 X-Appwrite-Key: API_KEY_WITH_SESSIONS_WRITE
 Content-Type: application/json
 
-{ "userId": "USER_ID", "secret": "SECRET" }
+{ "tokenId": "TOKEN_ID", "secret": "SECRET" }
 
 HTTP/1.1 201 Created
 Content-Type: application/json
@@ -1223,7 +1223,7 @@ export function buildSSOSignInPrompt(
     'How it works:',
     '1. GET /account/sessions/sso/providers?email=… with the X-Appwrite-Project header answers { total, providers: [{ $id, name }] }.',
     '2. The browser goes to /account/tokens/sso with project, providerId, success, failure and state query parameters.',
-    '3. It comes back to the success URL with userId, secret and state (or to the failure URL with error and state); userId + secret become a session with Account.createSession.',
+    '3. It comes back to the success URL with tokenId, secret and state (or to the failure URL with error and state); tokenId + secret become a session with Account.createSession.',
     'No Appwrite SDK has methods for steps 1 and 2 yet. Call those endpoints exactly as below and do not invent SDK methods such as listSSOProviders or createSSOToken. Use the SDK for createSession only.',
     '',
   ]

@@ -1647,6 +1647,7 @@ export const jaAuthStorageDictionary: Record<string, string> = {
   'Failed to update passkey settings': 'パスキー設定の更新に失敗しました',
   'Set a relying party ID and origins in passkey policies to enable.':
     '有効にするには、パスキーポリシーで Relying Party ID とオリジンを設定してください。',
+  'QR code': 'QR コード',
   'Passkey policies': 'パスキーポリシー',
   'Membership policies': 'メンバーシップポリシー',
   '1 to 30 minutes. Default: 10 minutes when empty.':

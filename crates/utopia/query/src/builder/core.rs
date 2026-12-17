@@ -947,12 +947,7 @@ impl<D: Dialect> Builder<D> {
         for having in &grouped.having {
             for value in having.values().values() {
                 let sub = query_value(value, "compileFilter")?;
-                match alias_to_expression.iter().find(|(alias, _)| alias == sub.attribute()) {
-                    Some((_, expression)) => clauses.push(
-                        self.step_string(Step::CompileHavingCondition, &[Arg::Query(sub), Arg::Str(expression)])?,
-                    ),
-                    None => clauses.push(self.step_string(Step::CompileFilter, &[Arg::Query(sub)])?),
-                }
+                clauses.push(self.compile_having_query(sub, &alias_to_expression)?);
             }
         }
         for raw in self.core.raw_havings.clone() {
@@ -963,6 +958,30 @@ impl<D: Dialect> Builder<D> {
             return Ok(String::new());
         }
         Ok(format!("HAVING {}", clauses.join(" AND ")))
+    }
+
+    fn compile_having_query(&mut self, query: &Query, alias_to_expression: &[(String, String)]) -> Result<String> {
+        let operator = match query.method() {
+            Method::And => "AND",
+            Method::Or => "OR",
+            _ => {
+                return match alias_to_expression.iter().find(|(alias, _)| alias == query.attribute()) {
+                    Some((_, expression)) => {
+                        self.step_string(Step::CompileHavingCondition, &[Arg::Query(query), Arg::Str(expression)])
+                    }
+                    None => self.step_string(Step::CompileFilter, &[Arg::Query(query)]),
+                };
+            }
+        };
+        let mut parts = Vec::with_capacity(query.values().len());
+        for value in query.values().values() {
+            let sub = query_value(value, "compileFilter")?;
+            parts.push(self.compile_having_query(sub, alias_to_expression)?);
+        }
+        if parts.is_empty() {
+            return Ok(if operator == "OR" { "1 = 0" } else { "1 = 1" }.into());
+        }
+        Ok(format!("({})", parts.join(&format!(" {operator} "))))
     }
 
     fn build_aggregation_alias_map(&mut self, grouped: &ParsedQuery) -> Result<Vec<(String, String)>> {

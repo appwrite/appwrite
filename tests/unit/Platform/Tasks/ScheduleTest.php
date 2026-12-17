@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
+use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
@@ -62,6 +63,7 @@ final class ScheduleTest extends TestCase
                 fn (): Database => $this->createStub(Database::class),
                 new NoTelemetry(),
                 fn (): array => [],
+                $this->createStub(DeletePublisher::class),
                 $this->createStub(MaintenancePublisher::class),
                 $this->createStub(Group::class),
                 $this->createStub(AlertPublisher::class),

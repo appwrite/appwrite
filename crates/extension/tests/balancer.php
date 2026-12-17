@@ -1,6 +1,8 @@
 <?php
 
-// Parity corpus for utopia-php/balancer: diff its stdout on PHP and on the extension (_APP_EXTENSION_LIBRARIES=balancer).
+// Parity corpus for utopia-php/balancer. The PHP classes are gone, so it runs on the utopia
+// extension's and its stdout is diffed against balancer.expected.jsonl, what it printed on the PHP
+// classes (appwrite/appwrite main 2335a8d178) before they were removed: every line must match.
 
 require __DIR__ . '/../../../vendor/autoload.php';
 
@@ -24,11 +26,8 @@ const CLASSES = [Option::class, Algorithm::class, First::class, Last::class, Ran
 const ALGORITHMS = [First::class, Last::class, Random::class, RoundRobin::class];
 
 $internal = (new ReflectionClass(Balancer::class))->isInternal();
-fwrite(STDERR, 'Utopia\\Balancer: ' . ($internal ? 'utopia extension' : 'PHP') . PHP_EOL);
-// A run meant for the extension that gets the PHP classes would compare PHP with PHP and pass.
-$requested = in_array('balancer', array_map(trim(...), explode(',', getenv('_APP_EXTENSION_LIBRARIES') ?: '')), true);
-if ($internal !== $requested) {
-    fwrite(STDERR, '_APP_EXTENSION_LIBRARIES ' . ($requested ? 'names' : 'does not name') . ' balancer, but the other implementation loaded' . PHP_EOL);
+if (!$internal) {
+    fwrite(STDERR, 'Utopia\\Balancer is not the utopia extension\'s: this corpus checks the extension against pinned PHP output' . PHP_EOL);
     exit(1);
 }
 foreach (CLASSES as $class) {
@@ -112,9 +111,35 @@ function outcome(callable $run): array
     return $result;
 }
 
+/** $line with this file's path as `(file)` and its line numbers as `(line)`, so the pinned output survives edits to it. */
+function unplaced(string $line): string
+{
+    $out = '';
+    $at = 0;
+    while (($found = strpos($line, __FILE__, $at)) !== false) {
+        $out .= substr($line, $at, $found - $at) . '(file)';
+        $at = $found + strlen(__FILE__);
+        foreach ([':', ' on line '] as $separator) {
+            $digits = strspn($line, '0123456789', $at + strlen($separator));
+            if (substr($line, $at, strlen($separator)) !== $separator || $digits === 0) {
+                continue;
+            }
+            $out .= $separator . '(line)';
+            $at += strlen($separator) + $digits;
+            while (substr($line, $at, 2) === '}:' && ($digits = strspn($line, '0123456789', $at + 2)) > 0) {
+                $out .= '}:(line)';
+                $at += 2 + $digits;
+            }
+            break;
+        }
+    }
+
+    return $out . substr($line, $at);
+}
+
 function emit(string $case, array $result): void
 {
-    echo json_encode([$case, $result], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR), PHP_EOL;
+    echo unplaced((string) json_encode([$case, $result], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR)), PHP_EOL;
 }
 
 function check(string $case, callable $run): void

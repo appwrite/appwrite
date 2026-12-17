@@ -14,15 +14,6 @@ import type { Models } from '@appwrite.io/console'
 
 export type ProductNavCategoryId = 'build' | 'deploy' | 'observe' | 'protect'
 
-/** SDK method keys tracked for registering an app platform. */
-export const ONBOARDING_PLATFORM_SDK_KEYS = [
-  'project.createWebPlatform',
-  'project.createAndroidPlatform',
-  'project.createApplePlatform',
-  'project.createWindowsPlatform',
-  'project.createLinuxPlatform',
-] as const
-
 /** SDK method keys tracked for creating a database (any DB API). */
 export const ONBOARDING_DATABASE_SDK_KEYS = [
   'tablesDB.create',
@@ -114,11 +105,7 @@ export type ProductGroupId =
   | 'review'
 
 /** Console feature flags that gate a product group, as in the sidebar. */
-export type OnboardingProductFeature =
-  | 'videos'
-  | 'analytics'
-  | 'alerts'
-  | 'reviews'
+export type OnboardingProductFeature = 'analytics' | 'reviews'
 
 export interface OnboardingSubStepDef {
   id: string
@@ -146,7 +133,7 @@ export interface OnboardingSubStepDef {
 export type OnboardingConnectDialogTab = 'cli' | 'mcp'
 
 export interface OnboardingConnectStepDef {
-  id: 'app' | 'apiKey' | 'cli' | 'mcp'
+  id: 'apiKey' | 'cli' | 'mcp'
   label: string
   hint: string
   cta: string
@@ -188,7 +175,7 @@ export const ONBOARDING_CONNECT: OnboardingConnectStepDef[] = [
   {
     id: 'mcp',
     label: 'Connect your coding agent',
-    hint: 'Install Appwrite MCP in Cursor, Claude Code, Codex, or VS Code so your agent can manage this project.',
+    hint: 'Install Appwrite MCP in Claude Code, Codex, Grok Build, or VS Code so your agent can manage this project.',
     cta: 'Install MCP',
     ctaDone: 'Open MCP',
     connectTab: 'mcp',
@@ -196,16 +183,6 @@ export const ONBOARDING_CONNECT: OnboardingConnectStepDef[] = [
       'Done when `mcp.install` is completed (first successful MCP API request) or skipped.',
     sdkKeys: ['mcp.install'],
     gatesProductSections: false,
-  },
-  {
-    id: 'app',
-    label: 'Register your app platform',
-    hint: "Map your app's hostname or bundle ID so the SDK can reach this project.",
-    cta: 'Add platform',
-    ctaDone: 'Manage apps',
-    to: '/projects/$projectId/apps',
-    debug: `Done when any of: ${ONBOARDING_PLATFORM_SDK_KEYS.join(', ')}.`,
-    sdkKeys: ONBOARDING_PLATFORM_SDK_KEYS,
   },
   {
     id: 'apiKey',
@@ -412,7 +389,6 @@ const GROUP_SITE: OnboardingProductGroupDef = {
 const GROUP_VIDEO: OnboardingProductGroupDef = {
   id: 'video',
   label: 'Videos',
-  feature: 'videos',
   description:
     'Upload video once and stream it everywhere, with adaptive renditions and captions.',
   subSteps: [
@@ -485,7 +461,6 @@ const GROUP_ANALYTICS: OnboardingProductGroupDef = {
 const GROUP_MONITOR: OnboardingProductGroupDef = {
   id: 'monitor',
   label: 'Monitors',
-  feature: 'alerts',
   description:
     'Watch your endpoints and usage, and get alerted the moment something needs you.',
   subSteps: [
@@ -729,7 +704,7 @@ export type OnboardingProductBreakdownRow = {
 }
 
 /**
- * Per-product progress: Connect (platform + API key) plus each product group
+ * Per-product progress: Connect (MCP, API key, CLI) plus each product group
  * shown in `categories`, using the same tracked-step rules as
  * {@link computeOnboardingProgress}.
  */

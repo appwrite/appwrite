@@ -12,6 +12,7 @@ use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Collection\Update as CollectionUpdate;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Permission;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Permissions;
@@ -68,8 +69,8 @@ class Update extends Action
             ->param('collectionId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Collection ID.', false, ['dbForProject'])
             ->param('name', null, new Text(128), 'Collection name. Max length: 128 chars.', true)
             ->param('permissions', null, new Nullable(new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE)), 'An array of permission strings. By default, the current permissions are inherited. [Learn more about permissions](https://appwrite.io/docs/permissions).', true)
-            ->param('documentSecurity', false, new Boolean(true), 'Enables configuring permissions for individual documents. A user needs one of document or collection level permissions to access a document. [Learn more about permissions](https://appwrite.io/docs/permissions).', true)
-            ->param('enabled', true, new Boolean(), 'Is collection enabled? When set to \'disabled\', users cannot access the collection but Server SDKs with and API key can still read and write to the collection. No data is lost when this is toggled.', true)
+            ->param('documentSecurity', null, new Nullable(new Boolean(true)), 'Enables configuring permissions for individual documents. A user needs one of document or collection level permissions to access a document. [Learn more about permissions](https://appwrite.io/docs/permissions).', true)
+            ->param('enabled', null, new Nullable(new Boolean()), 'Is collection enabled? When set to \'disabled\', users cannot access the collection but Server SDKs with and API key can still read and write to the collection. No data is lost when this is toggled.', true)
             ->param('purge', false, new Boolean(true), 'When true, purge all cached list responses for this collection as part of the update. Use this to force readers to see fresh data immediately instead of waiting for the cache TTL to expire.', true)
             ->param('description', null, new Nullable(new Text(1024, 0)), 'Optional description for the collection.', true)
             ->inject('response')
@@ -80,42 +81,42 @@ class Update extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $databaseId, string $collectionId, ?string $name, ?array $permissions, bool $documentSecurity, bool $enabled, bool $purge, ?string $description, UtopiaResponse $response, Database $dbForProject, callable $getDatabasesDB, Event $queueForEvents, Authorization $authorization): void
+    public function action(string $databaseId, string $collectionId, ?string $name, ?array $permissions, ?bool $documentSecurity, ?bool $enabled, bool $purge, ?string $description, UtopiaResponse $response, Database $dbForProject, callable $getDatabasesDB, Event $queueForEvents, Authorization $authorization): void
     {
         $database = $authorization->skip(fn () => $dbForProject->getDocument('databases', $databaseId));
         if ($database->isEmpty() || $this->isDatabaseTypeMismatch($database)) {
             throw new Exception(Exception::DATABASE_NOT_FOUND, params: [$databaseId]);
         }
 
-        $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
-        if ($collection->isEmpty()) {
-            throw new Exception($this->getNotFoundException(), params: [$collectionId]);
-        }
-
-        if ($name) {
-            $collection = $collection->setAttribute('name', $name);
-        }
-
-        if (!\is_null($description)) {
-            $collection = $collection->setAttribute('description', $description);
-        }
-
-        $searchName = $name ?? $collection->getAttribute('name');
-
-        $permissions ??= $collection->getPermissions();
-
         // Map aggregate permissions into the multiple permissions they represent.
         $permissions = Permission::aggregate($permissions);
 
-        $collection = $dbForProject->updateDocument(
-            'database_' . $database->getSequence(),
-            $collectionId,
-            $collection
-                ->setAttribute('$permissions', $permissions)
-                ->setAttribute('documentSecurity', $documentSecurity)
-                ->setAttribute('enabled', $enabled)
-                ->setAttribute('search', \implode(' ', [$collectionId, $searchName, $collection->getAttribute('description', '')]))
-        );
+        $updates = \array_filter([
+            'name' => $name ?: null,
+            'description' => $description,
+            '$permissions' => $permissions,
+            'documentSecurity' => $documentSecurity,
+            'enabled' => $enabled,
+        ], static fn (mixed $value): bool => $value !== null);
+
+        $collection = $dbForProject->withTransaction(function () use ($dbForProject, $database, $collectionId, $name, $description, $updates): Document {
+            $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId, forUpdate: true);
+            if ($collection->isEmpty()) {
+                throw new Exception($this->getNotFoundException(), params: [$collectionId]);
+            }
+
+            $searchName = $name ?: $collection->getAttribute('name');
+            $searchDescription = $description ?? $collection->getAttribute('description', '');
+
+            return $dbForProject->updateDocument(
+                'database_' . $database->getSequence(),
+                $collectionId,
+                new Document([
+                    ...$updates,
+                    'search' => \implode(' ', [$collectionId, $searchName, $searchDescription]),
+                ])
+            );
+        });
 
         $dbForDatabases = $getDatabasesDB($database, $collection);
         $dbForDatabases->updateCollection('database_' . $database->getSequence() . '_collection_' . $collection->getSequence(), new CollectionUpdate(permissions: $permissions, documentSecurity: $documentSecurity));

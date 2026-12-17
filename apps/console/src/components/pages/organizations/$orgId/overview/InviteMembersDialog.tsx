@@ -51,12 +51,14 @@ export const ROLE_OPTIONS = [
     label: 'Owner',
     icon: Shield,
     description: 'Full control over all aspects including team and billing.',
+    descriptionWithoutBilling: 'Full control over all aspects including team management.',
   },
   {
     value: 'developer',
     label: 'Developer',
     icon: Code,
     description: 'All resources except team management and billing writes.',
+    descriptionWithoutBilling: 'All resources except team management.',
   },
   {
     value: 'editor',
@@ -95,8 +97,12 @@ export function InviteMembersDialog({
           features.orgRoles ||
           role.value === 'owner' ||
           role.value === 'developer',
+      ).map((role) =>
+        !features.billing && 'descriptionWithoutBilling' in role
+          ? { ...role, description: role.descriptionWithoutBilling }
+          : role,
       ),
-    [features.orgRoles],
+    [features.orgRoles, features.billing],
   )
   const [invites, setInvites] = useState<InviteMember[]>([
     { email: '', role: 'owner' },
@@ -274,7 +280,10 @@ export function InviteMembersDialog({
                   {remainingSlots === 0 ? (
                     <>
                       {t('You have reached your member limit.')}{' '}
-                      <UpgradePlanLink orgId={organizationId} />{' '}
+                      <UpgradePlanLink
+                        orgId={organizationId}
+                        analytics="invite-members-dialog-upgrade"
+                      />{' '}
                       {t('to invite more members.')}
                     </>
                   ) : (

@@ -37,7 +37,7 @@ class Get extends Base
             ->setHttpPath('/v1/videos/:videoId/timeline')
             ->desc('Get timeline')
             ->groups(['api', 'videos'])
-            ->label('scope', ['videos.play', 'videos.read'])
+            ->label('scope', 'videos.read')
             ->label('resourceType', RESOURCE_TYPE_VIDEOS)
             ->label('usage.resource', 'video/{request.videoId}')
             ->label('sdk', new Method(

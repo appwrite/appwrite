@@ -107,13 +107,15 @@ class Create extends Base
         $this->assertCodecEnabled($codec);
         $this->assertCodecSupportsOutput($codec, $output);
 
-        $existing = $authorization->skip(fn () => $dbForProject->find('videosRenditions', [
-            Query::equal('videoInternalId', [$video->getSequence()]),
-            Query::equal('profileId', [$profile->getId()]),
-            Query::equal('output', [$output]),
-            Query::limit(1),
-        ]));
-        if (!empty($existing)) {
+        $existing = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->findOne('videosRenditions', [
+                Query::equal('videoInternalId', [$video->getSequence()]),
+                Query::equal('profileId', [$profile->getId()]),
+                Query::equal('output', [$output]),
+            ]),
+            APP_VIDEOS_SUBQUERIES,
+        ));
+        if (!$existing->isEmpty()) {
             throw new Exception(Exception::VIDEO_RENDITION_ALREADY_EXISTS);
         }
 
@@ -168,6 +170,9 @@ class Create extends Base
         } catch (DuplicateException) {
             throw new Exception(Exception::VIDEO_RENDITION_ALREADY_EXISTS);
         }
+
+        // A pending create is not part of the ready list, so it does not purge
+        // the video's cached playback data.
 
         $publisherForVideos->enqueue(new VideoMessage(
             project: $project,

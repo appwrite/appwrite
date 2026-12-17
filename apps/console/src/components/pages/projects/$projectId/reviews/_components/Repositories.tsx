@@ -17,6 +17,17 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
+import {
+  serviceHeaderIconOnlyButton,
+  serviceHeaderShowLabel,
+} from '../../shared/service-header-container'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { VcsProviderButtons } from '@/components/global/shared/VcsProviderButtons'
 import { GitInstallationReuseDialog } from '@/components/global/shared/GitInstallationReuseDialog'
@@ -225,54 +236,92 @@ export function RepositoriesScopeControls({
   )
 }
 
-/** The toolbar's actions on the chosen installation. */
+/**
+ * The toolbar's actions: review every repository of the chosen installation,
+ * or add repositories by connecting a Git provider installation.
+ */
 export function RepositoriesActions({
   scope,
   canWrite,
+  writeTooltip,
 }: {
   scope: RepositoriesScope
   canWrite: boolean
+  writeTooltip?: string
 }) {
   const t = useT()
   const { projectId } = useParams({ strict: false })
   const { data: reusable = [] } = useReusableVcsInstallations(projectId)
   const [reuseOpen, setReuseOpen] = useState(false)
-  if (scope.loading || scope.filter !== 'all' || !scope.installationId) {
+  if (scope.loading) {
     return null
   }
 
+  // Before a Git provider is connected, the page offers one per provider.
+  const canAdd = scope.connected && scope.connectProviders.length > 0
+  const add = (
+    <Button
+      variant="brandCta"
+      disabled={!canWrite}
+      className={cn(serviceHeaderIconOnlyButton, 'text-[13px] font-medium')}
+      aria-label={t('Add repository')}
+    >
+      <Plus className="h-4 w-4 shrink-0" />
+      <span className={serviceHeaderShowLabel}>{t('Add repository')}</span>
+      <span className="sr-only @[640px]:hidden">{t('Add repository')}</span>
+    </Button>
+  )
+
   return (
     <>
-      {scope.connectProviders.length > 0 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-9 text-[13px]">
-              <Plus className="h-4 w-4" />
-              {t('Add installation')}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {scope.connectProviders.map((provider) =>
-              provider.id === 'github' && reusable.length > 0 ? (
-                <DropdownMenuItem
-                  key={provider.id}
-                  onSelect={() => setReuseOpen(true)}
-                >
-                  <provider.Icon className="h-4 w-4" />
-                  {provider.label}
-                </DropdownMenuItem>
-              ) : (
-                <DropdownMenuItem key={provider.id} asChild>
-                  <a href={scope.connectUrl(provider.id)}>
+      {scope.filter === 'all' && scope.installationId && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 text-[13px]"
+          disabled={!canWrite}
+          onClick={() => scope.setReviewAllOpen(true)}
+        >
+          {t('Review all')}
+        </Button>
+      )}
+      {canAdd &&
+        (canWrite ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>{add}</DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {scope.connectProviders.map((provider) =>
+                provider.id === 'github' && reusable.length > 0 ? (
+                  <DropdownMenuItem
+                    key={provider.id}
+                    onSelect={() => setReuseOpen(true)}
+                  >
                     <provider.Icon className="h-4 w-4" />
                     {provider.label}
-                  </a>
-                </DropdownMenuItem>
-              ),
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem key={provider.id} asChild>
+                    <a href={scope.connectUrl(provider.id)}>
+                      <provider.Icon className="h-4 w-4" />
+                      {provider.label}
+                    </a>
+                  </DropdownMenuItem>
+                ),
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <TooltipProvider delayDuration={0}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div>{add}</div>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <p>{writeTooltip}</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        ))}
       <GitInstallationReuseDialog
         open={reuseOpen}
         onOpenChange={setReuseOpen}
@@ -284,15 +333,6 @@ export function RepositoriesActions({
           </a>
         }
       />
-      <Button
-        variant="outline"
-        size="sm"
-        className="h-9 text-[13px]"
-        disabled={!canWrite}
-        onClick={() => scope.setReviewAllOpen(true)}
-      >
-        {t('Review all')}
-      </Button>
     </>
   )
 }

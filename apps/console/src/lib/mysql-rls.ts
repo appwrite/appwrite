@@ -210,22 +210,6 @@ export function removeMysqlPolicyFormRole(
   return selectedRoles.filter((role) => role.trim().toLowerCase() !== key)
 }
 
-function resolveMysqlPolicyRolesForSql(rolesInput: string): string[] {
-  const roles = parseMysqlPolicyRoles(rolesInput)
-  if (roles.length === 0) return []
-
-  const hasNamedRole = roles.some(
-    (role) =>
-      !isMysqlPolicyPublicRole(role) &&
-      role !== 'CURRENT_USER' &&
-      role !== 'CURRENT_ROLE',
-  )
-
-  if (!hasNamedRole) return roles
-
-  return roles.filter((role) => !isMysqlPolicyPublicRole(role))
-}
-
 export function mapMysqlPolicyRowToFormState(
   policy: MysqlTablePolicyRow | Record<string, unknown>,
 ): MysqlPolicyFormState {

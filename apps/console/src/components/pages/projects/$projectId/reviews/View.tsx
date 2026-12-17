@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   useLocation,
   useNavigate,
@@ -35,12 +35,9 @@ import {
   reviewsFilterColumns,
   type CompactFilterKey,
 } from '@/lib/table-filters'
-import {
-  ServiceHeader,
-  type ServiceHeaderRef,
-  type Tab,
-} from '../shared/ServiceHeader'
+import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
 import { Credits } from './_components/Credits'
+import { Integration } from './_components/Integration'
 import { Learnings } from './_components/Learnings'
 import {
   Performance,
@@ -100,7 +97,9 @@ export function View() {
       ? 'learnings'
       : segments.includes('performance')
         ? 'performance'
-        : 'reviews'
+        : segments.includes('integration')
+          ? 'integration'
+          : 'reviews'
 
   const { project } = useProject(projectId)
   const { features } = useConsoleProfile()
@@ -204,13 +203,6 @@ export function View() {
       replace: true,
     })
 
-  // Repositories are added from an installation's list, found with the search.
-  const headerRef = useRef<ServiceHeaderRef>(null)
-  const addRepository = () => {
-    repositoriesScope.setFilter('all')
-    headerRef.current?.focusSearch()
-  }
-
   const tabs: Tab[] = useMemo(
     () => [
       {
@@ -237,6 +229,12 @@ export function View() {
         id: 'performance',
         label: t('Performance'),
         to: '/projects/$projectId/reviews/performance',
+        params: { projectId },
+      },
+      {
+        id: 'integration',
+        label: t('Integration'),
+        to: '/projects/$projectId/reviews/integration',
         params: { projectId },
       },
     ],
@@ -330,13 +328,13 @@ export function View() {
     !reviewsLoading &&
     total === 0
 
-  // Every tab has a toolbar; the product intro before the first repository has none.
+  // Every tab but Integration has a toolbar; the product intro before the first
+  // repository has none.
   const hasToolbar = !firstRun
 
   return (
     <div className="flex flex-col">
       <ServiceHeader
-        ref={headerRef}
         title={t('Review')}
         tabs={tabs}
         activeTab={activeTab}
@@ -357,15 +355,9 @@ export function View() {
                 <RepositoriesActions
                   scope={repositoriesScope}
                   canWrite={canWrite}
+                  writeTooltip={writeTooltip}
                 />
               ),
-              // Before a Git provider is connected, the page offers one per provider.
-              createLabel: repositoriesScope.connected
-                ? t('Add repository')
-                : undefined,
-              onCreate: addRepository,
-              createDisabled: !canWrite || repositoriesScope.loading,
-              createDisabledTooltip: writeTooltip,
             }
           : activeTab === 'learnings'
             ? {
@@ -432,6 +424,11 @@ export function View() {
             chooseDisabled={!canWrite}
             chooseDisabledTooltip={writeTooltip}
           />
+        ) : activeTab === 'integration' ? (
+          // The only tab with no toolbar, so it keeps its own gap under the tabs.
+          <div className="pt-4 sm:pt-6">
+            <Integration projectId={projectId} />
+          </div>
         ) : activeTab === 'performance' ? (
           <Performance projectId={projectId} filters={performanceFilters} />
         ) : activeTab === 'learnings' ? (

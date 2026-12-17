@@ -17,6 +17,17 @@ export const videosProductFeatures: ProductFeatureContent[] = [
     docsHref: '/docs/products/videos/profiles',
   },
   {
+    id: 'encoding',
+    title: 'Encode on CPU, or on dedicated GPUs',
+    description:
+      'Every plan encodes renditions on CPU in the background. On Enterprise, dedicated GPUs get long and 4K videos ready in a fraction of the time.',
+    layout: 'stacked',
+    centered: true,
+    hideVisual: true,
+    wideCompanion: true,
+    brandLight: 'orange',
+  },
+  {
     id: 'outputs',
     title: 'HLS, DASH, and CMAF from one source',
     description:
@@ -60,7 +71,7 @@ export const videosProductFeatures: ProductFeatureContent[] = [
     id: 'performance',
     title: 'Press play, see picture in under 100 ms',
     description:
-      'No waiting on the whole file. Streams open from a few kilobytes and one short segment, so picture lands before anyone notices.',
+      'No waiting on the whole file. Manifests are built from metadata held in memory, and every segment comes from the nearest of 120+ CDN PoPs, so picture lands before anyone notices.',
     layout: 'stacked',
     centered: true,
     hideVisual: true,

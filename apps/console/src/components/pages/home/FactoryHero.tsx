@@ -1,5 +1,4 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Megaphone } from 'lucide-react'
 import { FactoryStage } from '@/components/pages/home/FactoryStage'
 import { HomeSoftLights } from '@/components/pages/home/HomeSoftLights'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
@@ -25,31 +24,15 @@ export function FactoryHero() {
       <div className="relative z-[1] mx-auto w-full max-w-7xl px-4 pt-12 sm:px-6 sm:pt-16 lg:pointer-events-none lg:px-8 lg:pt-[clamp(3.5rem,7dvh,6rem)]">
         {/* On large screens the scene runs under the copy: only the copy itself takes the pointer, and the machines' holograms keep clear of the title and description (`data-factory-copy`), standing in front of whatever else they meet. */}
         <div className="max-w-xl xl:max-w-2xl">
-          <Button
-            variant="outline"
-            size="sm"
-            className="group h-7 rounded-full bg-background/70 px-3 text-[12px] backdrop-blur-sm lg:pointer-events-auto"
-            asChild
-          >
-            <MarketingSiteLink href="/init">
-              <Megaphone className="size-3.5" />
-              <span className="text-[var(--brand-cta)]">
-                {homeCopy.announcementNew}
-              </span>
-              {homeCopy.announcementText}
-              <ArrowRight className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" />
-            </MarketingSiteLink>
-          </Button>
-
           {/* Sized from the viewport so "Your software factory" always holds one line. */}
           <h1
             data-factory-copy
-            className="font-aeonik-pro mt-6 w-max lg:pointer-events-auto max-w-[calc(100vw-2rem)] pb-3 text-start text-[clamp(32px,8.4vw,48px)] font-normal leading-[1.04] tracking-[-0.025em] text-foreground sm:text-[clamp(48px,6.6vw,64px)] lg:text-[clamp(56px,5.3vw,80px)]"
+            className="font-aeonik-pro w-max lg:pointer-events-auto max-w-[calc(100vw-2rem)] pb-3 text-start text-[clamp(32px,8.4vw,48px)] font-normal leading-[1.04] tracking-[-0.025em] text-foreground sm:text-[clamp(48px,6.6vw,64px)] lg:text-[clamp(56px,5.3vw,80px)]"
           >
             {t('Your software factory')}
             <br />
             {t('starts here')}
-            <span className="text-[var(--brand-cta)]">_</span>
+            <span aria-hidden="true" className="heading-cursor" />
           </h1>
 
           <p

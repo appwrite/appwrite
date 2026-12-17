@@ -38,6 +38,8 @@ class GitHub extends Git
      */
     public const GITHUB_APP_JWT_EXPIRY = 60 * 9;
 
+    protected const string APP_JWT_ALGORITHM = 'RS256';
+
     #[\Override]
     protected string $endpoint = 'https://api.github.com';
 
@@ -351,6 +353,29 @@ class GitHub extends Git
             'items' => $repositoriesInRequestedPage,
             'total' => \count($repositories),
         ];
+    }
+
+    /**
+     * How many repositories the installation covers, as its own token lists them.
+     *
+     * @throws Exception
+     */
+    public function getInstallationRepositoryCount(): int
+    {
+        $response = $this->call(self::METHOD_GET, '/installation/repositories', ['Authorization' => "Bearer $this->accessToken"], [
+            'per_page' => 1,
+        ]);
+
+        $responseHeaders = $response['headers'] ?? [];
+        $statusCode = \is_array($responseHeaders) ? ($responseHeaders['status-code'] ?? 0) : 0;
+        $statusCode = \is_int($statusCode) ? $statusCode : 0;
+        $responseBody = $response['body'] ?? [];
+
+        if ($statusCode >= 400 || !\is_array($responseBody) || !\is_int($responseBody['total_count'] ?? null)) {
+            throw new Exception("Failed to count installation repositories: HTTP {$statusCode}", $statusCode);
+        }
+
+        return $responseBody['total_count'];
     }
 
     public function getInstallationRepository(string $repositoryName): array
@@ -682,8 +707,7 @@ class GitHub extends Git
             'iss' => \is_string($appId) && ctype_digit($appId) ? (int) $appId : $appId,
         ];
 
-        // generate access token
-        $jwt = new JWT($privateKeyObj, 'RS256');
+        $jwt = new JWT($privateKeyObj, self::APP_JWT_ALGORITHM);
         $token = $jwt->encode($payload);
         $this->jwtToken = $token;
         $response = $this->call(self::METHOD_POST, '/app/installations/' . $this->installationId . '/access_tokens', ['Authorization' => 'Bearer ' . $token]);

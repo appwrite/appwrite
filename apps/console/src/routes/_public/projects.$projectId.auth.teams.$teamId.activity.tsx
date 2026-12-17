@@ -17,13 +17,6 @@ export const Route = createFileRoute(
       })
     }
   },
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.team?.name ?? 'Team', 'Auth'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     // Only run on client side (SDK requires browser environment)
     if (typeof window === 'undefined') {
@@ -37,13 +30,21 @@ export const Route = createFileRoute(
       // Fetch project first so setProjectRegion runs and project-scoped calls use the correct regional endpoint
       await queryClient.ensureQueryData(projectQueryOptions(projectId))
       // Fetch team data - blocks navigation until ready
-      await queryClient.fetchQuery({
+      const team = await queryClient.fetchQuery({
         queryKey: ['team', 'project', projectId, teamId],
         queryFn: () => fetchTeam(projectId, teamId),
         staleTime: 30 * 1000, // 30 seconds
       })
+      return { team }
     }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.team?.name ?? 'Team', 'Auth'),
+      },
+    ],
+  }),
   component: TeamActivityPage,
 })
 

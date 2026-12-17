@@ -28,6 +28,7 @@ final class CycleTest extends TestCase
     {
         $cycle = Cycle::parse($period);
 
+        $this->assertSame((int) $period, $cycle->period);
         $this->assertSame($interval, $cycle->interval);
         $this->assertSame($slots, $cycle->slots);
         $this->assertSame($seconds, $cycle->seconds());

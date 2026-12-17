@@ -53,6 +53,15 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'פעולות ברמת החשבון, אימות CLI, סשנים. פרטי גישה אישיים לכל משתמש.',
   Abandoned: 'ננטש',
   'Action required': 'נדרשת פעולה',
+  'About processing payments': 'מידע על תשלומים בעיבוד',
+  Cancelled: 'בוטל',
+  Disputed: 'במחלוקת',
+  Due: 'לתשלום',
+  Overdue: 'באיחור',
+  Paid: 'שולם',
+  Refunded: 'הוחזר',
+  'Your bank is still processing this payment. It usually completes within a day. If it fails, you can retry it here.':
+    'הבנק שלכם עדיין מעבד את התשלום. בדרך כלל זה מסתיים תוך יום. אם התשלום ייכשל, תוכלו לנסות שוב כאן.',
   'Activating plan': 'מפעיל תוכנית',
   Active: 'פעיל',
   Add: 'הוספה',
@@ -110,6 +119,10 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'יש להוסיף לפחות פרויקט אחד כדי להעניק גישה.',
   'Remove project': 'הסרת פרויקט',
   'Specific projects': 'פרויקטים מסוימים',
+  'All resources except team management.':
+    'כל המשאבים מלבד ניהול הצוות.',
+  'Full control over all aspects including team management.':
+    'שליטה מלאה בכל ההיבטים כולל ניהול הצוות.',
   'All resources except team management and billing writes.':
     'כל המשאבים מלבד ניהול הצוות ופעולות כתיבה בחיוב.',
   'Allow OAuth2 Device Authorization Grant (RFC 8628).':
@@ -194,6 +207,17 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Billing address has been removed from': 'כתובת החיוב הוסרה מ',
   'Billing address removed': 'כתובת החיוב הוסרה',
   'Billing address updated': 'כתובת החיוב עודכנה',
+  'Add your billing address': 'הוספת כתובת החיוב שלכם',
+  'To comply with Indian government tax regulations, we are required to collect a valid billing address and a Goods and Services Tax Identification Number (GSTIN) from GST-registered businesses. Please provide accurate and up-to-date information to ensure correct tax calculation and invoicing.':
+    'כדי לעמוד בתקנות המס של ממשלת הודו, אנו נדרשים לאסוף כתובת חיוב תקינה ומספר זיהוי לצורכי מס סחורות ושירותים (GSTIN) מעסקים הרשומים ל-GST. אנא ספקו מידע מדויק ועדכני כדי להבטיח חישוב מס והפקת חשבוניות נכונים.',
+  'Add a billing address': 'הוספת כתובת חיוב',
+  'Billing address saved': 'כתובת החיוב נשמרה',
+  'Enter a valid 15-character GSTIN.': 'הזינו GSTIN תקין בן 15 תווים.',
+  'Enter a GSTIN to buy for a business.': 'הזינו GSTIN כדי לרכוש כעסק.',
+  GSTIN: 'GSTIN',
+  'Invoices use the billing address of the primary card.':
+    'החשבוניות משתמשות בכתובת החיוב של הכרטיס הראשי.',
+  'Postal code can be at most 10 characters.': 'המיקוד יכול להכיל עד 10 תווים.',
   'Billing alerts': 'התראות חיוב',
   'Billing and payment management only.': 'ניהול חיוב ותשלומים בלבד.',
   'Billing, team, cross-project. One key for the whole org.':
@@ -367,6 +391,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Credits expire': 'הקרדיטים פגים בתאריך',
   'Credits expire on the date shown for each code. Unused credits do not roll over after that date.':
     'תוקף הקרדיטים פג בתאריך המוצג לכל קוד. קרדיטים שלא נוצלו אינם נצברים לאחר תאריך זה.',
+  'These credits apply when you upgrade to a paid plan. Each expires on the date shown.':
+    'הקרדיטים האלה ינוצלו כשתשדרגו לתוכנית בתשלום. כל אחד מהם בתוקף עד התאריך המוצג.',
   Current: 'נוכחי',
   'Current Plan': 'תוכנית נוכחית',
   'Current billing cycle': 'מחזור חיוב נוכחי',
@@ -453,6 +479,7 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Email is required': 'אימייל הוא שדה חובה',
   'Enable auto renewal': 'הפעלת חידוש אוטומטי',
   'Enable budget cap': 'הפעלת תקרת תקציב',
+  'Enable WHOIS privacy': 'הפעלת פרטיות WHOIS',
   'Enable budget cap to configure billing alerts.':
     'הפעילו תקרת תקציב כדי להגדיר התראות חיוב.',
   'Enable budget cap to prevent unexpected charges from additional usage beyond your plan limits.':
@@ -551,6 +578,14 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Failed to start transfer out': 'התחלת ההעברה החוצה נכשלה',
   'Failed to transfer domain': 'העברת הדומיין נכשלה',
   'Failed to update auto renewal': 'עדכון החידוש האוטומטי נכשל',
+  'Failed to update WHOIS privacy': 'עדכון פרטיות WHOIS נכשל',
+  'Could not load this setting. Try again later.':
+    'לא ניתן לטעון את ההגדרה. נסו שוב מאוחר יותר.',
+  'WHOIS privacy': 'פרטיות WHOIS',
+  'WHOIS privacy has been disabled': 'פרטיות WHOIS הושבתה',
+  'WHOIS privacy has been enabled': 'פרטיות WHOIS הופעלה',
+  "Hide the registrant's contact details from public WHOIS lookups. Free, for domain extensions that support it.":
+    'הסתרת פרטי הקשר של בעל הדומיין מחיפושי WHOIS ציבוריים. ללא תשלום, בסיומות דומיין שתומכות בכך.',
   'Failed to update backup payment method': 'עדכון אמצעי התשלום לגיבוי נכשל',
   'Failed to update billing address': 'עדכון כתובת החיוב נכשל',
   'Failed to update budget cap': 'עדכון תקרת התקציב נכשל',
@@ -631,7 +666,6 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'תוויות אופציונליות לגילוי בשוק האפליקציות.',
   'Only PNG, JPEG, or WebP images are supported':
     'נתמכות רק תמונות PNG, JPEG או WebP',
-  'Upload image': 'העלאת תמונה',
   Tags: 'תגיות',
   Import: 'ייבוא',
   'Import Zone File': 'ייבוא קובץ Zone',
@@ -736,7 +770,20 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Name must be no longer than': 'השם חייב להיות באורך של עד',
   Nameserver: 'שרת שמות',
   Nameservers: 'שרתי שמות',
+  'DNS managed by Appwrite': 'ה-DNS מנוהל על ידי Appwrite',
+  'Renews automatically': 'מתחדש אוטומטית',
+  'Auto renewal off': 'חידוש אוטומטי כבוי',
+  'Expires in {count} days': 'פג בעוד {count} ימים',
+  'Expires tomorrow': 'פג מחר',
   'Nameservers not pointed to Appwrite': 'שרתי השמות לא מצביעים על Appwrite',
+  'Registrant verification pending': 'אימות בעל הדומיין ממתין',
+  'Registrant verification overdue': 'אימות בעל הדומיין באיחור',
+  "Verify the registrant's email address":
+    'אמתו את כתובת האימייל של בעל הדומיין',
+  'A verification link was sent to {email}. Open it by {date}, or the domain can be suspended.':
+    'קישור אימות נשלח אל {email}. פתחו אותו עד {date}, אחרת הדומיין עלול להיות מושעה.',
+  'A verification link was sent to {email} and was due by {date}. The domain can be suspended until the link is opened.':
+    'קישור אימות נשלח אל {email} והיה צריך להיפתח עד {date}. הדומיין עלול להיות מושעה עד לפתיחת הקישור.',
   'Appwrite nameservers': 'שרתי השמות של Appwrite',
   'External nameservers': 'שרתי שמות חיצוניים',
   'Nameservers updated. Please wait for DNS propagation.':
@@ -1331,6 +1378,12 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'You will lose access to premium features and organization members beyond the free limit will be removed.':
     'תאבדו גישה לתכונות פרימיום, וחברי ארגון מעבר למגבלה החינמית יוסרו.',
   "You'll pay": 'תשלמו',
+  'Start another app or a separate environment.':
+    'התחילו אפליקציה נוספת או סביבה נפרדת.',
+  'Need more projects?':
+    'צריכים עוד פרויקטים?',
+  "You've used all the projects your plan includes.":
+    'ניצלתם את כל הפרויקטים שכלולים בתוכנית שלכם.',
   "You've reached the limit for projects on your plan":
     'הגעתם למגבלת הפרויקטים בתוכנית שלכם',
   "You've reached the limit of": 'הגעתם למגבלה של',
@@ -1340,6 +1393,10 @@ export const heOrganizationsDictionary: Record<string, string> = {
   "Your default payment method has failed and you don't have a backup method. Please add a new payment method to continue using our services.":
     'אמצעי התשלום שהוגדר כברירת מחדל נכשל ואין לכם אמצעי גיבוי. הוסיפו אמצעי תשלום חדש כדי להמשיך להשתמש בשירותים שלנו.',
   'Your feedback': 'המשוב שלכם',
+  'Could you add a bit more detail? A sentence on what went wrong helps us fix it.': 'תוכלו להוסיף עוד קצת פרטים? משפט על מה שהשתבש עוזר לנו לתקן את זה.',
+  'How likely are you to recommend Appwrite to someone else?': 'עד כמה סביר שתמליצו על Appwrite למישהו אחר?',
+  'Not likely': 'לא סביר',
+  'Very likely': 'סביר מאוד',
   'Your last payment attempt failed. Please update your payment method and try again.':
     'ניסיון התשלום האחרון שלכם נכשל. עדכנו את אמצעי התשלום ונסו שוב.',
   'Your card issuer needs you to confirm this payment. Use Authorize on the invoice in payment history.':
@@ -1840,7 +1897,6 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Search scopes': 'חיפוש הרשאות גישה',
   'The app is created in your current organization. Switch organizations to create it in another one.': 'האפליקציה נוצרת בארגון הנוכחי. כדי ליצור אותה בארגון אחר, יש לעבור לארגון אחר.',
   'Store this secret in your deployment environment before continuing.': 'יש לשמור את הסוד בסביבת הפריסה לפני שממשיכים.',
-  'This app has no installation scopes to grant yet.': 'לאפליקציה הזו עדיין אין הרשאות גישה להתקנה.',
   'App installed': 'האפליקציה הותקנה',
   'Failed to install app': 'התקנת האפליקציה נכשלה',
   'Values have a maximum length of {count} characters': 'האורך המרבי של ערך הוא {count} תווים',
@@ -1853,4 +1909,156 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'DNS changes can take time to propagate.':
     'שינויי DNS עשויים לקחת זמן עד שיתעדכנו.',
   'Verify & claim': 'אימות והעברה',
+  'Review what is deleted before you continue.':
+    'בדקו מה יימחק לפני שתמשיכו.',
+  'Tell us what made you leave. The Appwrite team reads every answer.':
+    'ספרו לנו למה אתם עוזבים. צוות Appwrite קורא כל תשובה.',
+  'Confirm deletion':
+    'אישור מחיקה',
+  'Step {current} of {total}':
+    'שלב {current} מתוך {total}',
+  'Why are you deleting this organization?':
+    'למה אתם מוחקים את הארגון הזה?',
+  'This permanently deletes the organization and everything in it. It cannot be undone.':
+    'פעולה זו מוחקת לצמיתות את הארגון ואת כל מה שבו. לא ניתן לבטל אותה.',
+  'Downgrade instead?':
+    'רוצים לשנמך במקום זאת?',
+  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+    'עברו לתוכנית Free כדי להפסיק לשלם ולשמור על הפרויקטים שלכם. אם אתם מעבר למגבלות של תוכנית Free, תהליך השנמוך ידריך אתכם מה להסיר.',
+  '1 project is deleted, with all its databases, files, functions, sites, and users.':
+    'פרויקט אחד יימחק, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלו.',
+  '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
+    '{count} פרויקטים יימחקו, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלהם.',
+  '+{count} more':
+    '+{count} נוספים',
+  'All {count} members, including you, lose access.':
+    'כל {count} החברים, כולל אתכם, יאבדו את הגישה.',
+  'You lose access to this organization.':
+    'תאבדו את הגישה לארגון הזה.',
+  'The {plan} plan ends and billing for this organization stops.':
+    'תוכנית {plan} תסתיים והחיוב של הארגון הזה ייפסק.',
+  'What could we have done better?':
+    'מה יכולנו לעשות טוב יותר?',
+  'Checking projects...':
+    'בודקים את הפרויקטים...',
+  "Couldn't load this organization's projects":
+    'לא הצלחנו לטעון את הפרויקטים של הארגון',
+  'Check which projects are deleted before you continue.':
+    'בדקו אילו פרויקטים יימחקו לפני שתמשיכו.',
+  '{amount} in credits expire today.':
+    'קרדיטים בשווי {amount} יפוגו היום.',
+  '{amount} in credits expire tomorrow.':
+    'קרדיטים בשווי {amount} יפוגו מחר.',
+  '{amount} in credits expire in {days} days.':
+    'קרדיטים בשווי {amount} יפוגו בעוד {days} ימים.',
+  'Credits only apply to paid plans. Upgrade before {date} to use them.':
+    'קרדיטים חלים רק על תוכניות בתשלום. שדרגו לפני {date} כדי לנצל אותם.',
+  'View credits': 'צפייה בקרדיטים',
+  'Plan usage': 'שימוש בתוכנית',
+  'Resets {date}': 'מתאפס {date}',
+  'Near limit': 'קרוב למגבלה',
+  'Limit reached': 'הגעת למגבלה',
+  'Usage could not be loaded.': 'לא ניתן לטעון את נתוני השימוש.',
+  // Upgrade checkout
+  'Buying for a business': 'רכישה עבור עסק',
+  'Add your tax ID to every invoice for this organization.': 'הוסיפו את מספר זיהוי המס לכל חשבונית של הארגון.',
+  'VAT, GST, EIN or ABN number': 'מספר מע"מ, GST, EIN או ABN',
+  '{plan} plan': 'תוכנית {plan}',
+  'Credits and taxes are applied when your card is added.': 'קרדיטים ומסים יחושבו לאחר הוספת הכרטיס.',
+  'Due today': 'לתשלום היום',
+  'Then {amount} / month, plus usage beyond your plan': 'לאחר מכן {amount} לחודש, בתוספת שימוש מעבר לתוכנית',
+  'Renews monthly. Change or cancel your plan any time.': 'מתחדש מדי חודש. אפשר לשנות או לבטל את התוכנית בכל עת.',
+  'Usage beyond the included amounts is billed at the end of each cycle.': 'שימוש מעבר לכמויות הכלולות מחויב בסוף כל מחזור חיוב.',
+  'Payment method not eligible': 'אמצעי התשלום אינו מתאים',
+  'Estimate unavailable': 'הסכום המשוער אינו זמין',
+  'Select a different payment method, or choose another plan.': 'בחרו אמצעי תשלום אחר, או תוכנית אחרת.',
+  'Add coupon code': 'הוספת קוד קופון',
+  'Stop usage charges past a monthly limit.': 'עצירת חיובי שימוש מעבר למגבלה חודשית.',
+  'Monthly budget cap': 'תקרת תקציב חודשית',
+  'Saved cards': 'כרטיסים שמורים',
+  'New card': 'כרטיס חדש',
+  'Compare all features': 'השוואת כל התכונות',
+  'Downgrade to {plan}': 'שנמוך ל-{plan}',
+  'Back to plans': 'חזרה לתוכניות',
+  'Continue with {plan}': 'המשך עם {plan}',
+  'Create free organization': 'יצירת ארגון חינמי',
+  'No longer available.': 'כבר לא זמין.',
+  'Enter an organization name.': 'הזינו שם לארגון.',
+  'Pick a card, or add a new one.': 'בחרו כרטיס, או הוסיפו כרטיס חדש.',
+  'Payment authentication is required but the server did not return a client secret.': 'נדרש אימות תשלום, אך השרת לא החזיר client secret.',
+  'Create organization · Pay {amount}': 'יצירת ארגון · תשלום {amount}',
+  'Upgrade to {plan} · Pay {amount}': 'שדרוג ל-{plan} · תשלום {amount}',
+  'Saving card...': 'שומר את הכרטיס...',
+  'Creating organization...': 'יוצר ארגון...',
+  'Upgrading...': 'משדרג...',
+  'Confirming payment...': 'מאשר את התשלום...',
+  'Activating {plan}...': 'מפעיל את {plan}...',
+  'Finishing up...': 'מסיים...',
+  'Upgrade complete': 'השדרוג הושלם',
+  'Organization created': 'הארגון נוצר',
+  '{organization} is on {plan}': '{organization} בתוכנית {plan}',
+  'Billed to {card}. Invoices are in billing.': 'החיוב יבוצע בכרטיס {card}. החשבוניות נמצאות בדף החיוב.',
+  'Invoices are in billing.': 'החשבוניות נמצאות בדף החיוב.',
+  'Now included': 'כלול בתוכנית',
+  'Go to organization': 'מעבר לארגון',
+
+  // Compliance page (/compliance)
+  'You aren\'t a member of any organization yet.':
+    'עדיין אינכם חברים באף ארגון.',
+  'Agreements and guides':
+    'הסכמים ומדריכים',
+  'Everything your legal and security teams usually ask for.':
+    'כל מה שצוותי המשפט והאבטחה שלכם מבקשים בדרך כלל.',
+  'Sign it and send a copy to':
+    'חתמו עליו ושלחו עותק אל',
+  'Need more for your security review?':
+    'צריכים עוד לסקירת האבטחה?',
+  'Explore Enterprise':
+    'הכירו את Enterprise',
+  'HIPAA on Appwrite':
+    'HIPAA ב-Appwrite',
+  'Shared responsibilities and how to set up projects that store PHI.':
+    'אחריות משותפת ואיך להגדיר פרויקטים שמאחסנים PHI.',
+  'Read the guide':
+    'לקריאת המדריך',
+  'How Appwrite processes personal data of EU residents on your behalf.':
+    'איך Appwrite מעבדת בשמכם מידע אישי של תושבי האיחוד האירופי.',
+  'How data is encrypted in transit and at rest.':
+    'איך הנתונים מוצפנים בהעברה ובאחסון.',
+  'Only organization owners can manage compliance.':
+    'רק בעלי הארגון יכולים לנהל תאימות.',
+  'Ends with this billing cycle':
+    'מסתיים בסוף מחזור החיוב הנוכחי',
+  'Waiting for payment confirmation':
+    'ממתין לאישור התשלום',
+  'Review payment':
+    'בדיקת התשלום',
+  'Not on this plan':
+    'לא כלול בתוכנית',
+  'Requires a plan upgrade':
+    'נדרש שדרוג תוכנית',
+  'Contact sales to add a BAA':
+    'פנו למכירות כדי להוסיף BAA',
+  'What the audit covers and how to add the report to an organization.':
+    'מה הביקורת כוללת ואיך להוסיף את הדוח לארגון.',
+  'Paid add-on':
+    'תוסף בתשלום',
+  'Priced and enabled by sales':
+    'התמחור וההפעלה דרך צוות המכירות',
+  'Request add-on':
+    'בקשת התוסף',
+  'Add a business associate agreement, single sign-on, or the SOC 2 report to any of your organizations, and get the documents your security review needs.':
+    'הוסיפו הסכם שותף עסקי, התחברות יחידה (SSO) או את דוח SOC 2 לכל אחד מהארגונים שלכם, וקבלו את המסמכים שסקירת האבטחה שלכם דורשת.',
+  'Add the BAA to each organization that stores, processes, or transmits protected health information (PHI), single sign-on to sign your team in through your identity provider, and the SOC 2 report when your customers or auditors ask for it.':
+    'הוסיפו את ה-BAA לכל ארגון שמאחסן, מעבד או מעביר מידע רפואי מוגן (PHI), התחברות יחידה כדי שהצוות שלכם יתחבר דרך ספק הזהויות שלכם, ואת דוח SOC 2 כשהלקוחות או המבקרים שלכם מבקשים אותו.',
+  'Each add-on is billed to its organization\'s subscription. You\'ll see the price before you confirm. Only organization owners can enable add-ons.':
+    'כל תוסף מחויב במינוי של הארגון שלו. המחיר יוצג לפני האישור. רק בעלי הארגון יכולים להפעיל תוספים.',
+  'Custom agreements, help with security questionnaires, and SLAs, with SOC 2, the BAA, and SSO included. Our team will walk you through Enterprise.':
+    'הסכמים מותאמים, עזרה בשאלוני אבטחה ו-SLA, כולל SOC 2, BAA ו-SSO. הצוות שלנו ילווה אתכם בתוכנית Enterprise.',
+  'Ready when your next billing cycle starts':
+    'זמין עם תחילת מחזור החיוב הבא',
+  'Contact sales to add single sign-on':
+    'פנו למכירות כדי להוסיף התחברות יחידה',
+  'Enable SSO':
+    'הפעלת SSO',
 }

@@ -33,7 +33,7 @@ final class JobsTest extends TestCase
         $this->assertSame(1, $jobs['databases']['coroutines']);
         $this->assertSame(1, $this->config['videos']['coroutines']);
         $this->assertSame(1, $jobs['videos']['coroutines']);
-        $this->assertSame(8, $jobs['functions']['coroutines']);
+        $this->assertSame(8, $jobs['deletes']['coroutines']);
         $this->assertSame('database_db_main', $jobs['databases']['queue']);
     }
 
@@ -52,12 +52,12 @@ final class JobsTest extends TestCase
     public function testDedicatedNonDatabasesAllowsGlobalOverride(): void
     {
         $jobs = Jobs::resolve(
-            ['functions'],
+            ['deletes'],
             $this->config,
             $this->env(['_APP_WORKER_MAX_COROUTINES' => '99']),
         );
 
-        $this->assertSame(99, $jobs['functions']['coroutines']);
+        $this->assertSame(99, $jobs['deletes']['coroutines']);
     }
 
     public function testDedicatedDatabasesWithoutOverrideStaysAtOne(): void
@@ -74,13 +74,13 @@ final class JobsTest extends TestCase
     public function testPartialCombinedStillPinsDatabases(): void
     {
         $jobs = Jobs::resolve(
-            ['databases', 'functions'],
+            ['databases', 'deletes'],
             $this->config,
             $this->env(['_APP_WORKER_MAX_COROUTINES' => '50']),
         );
 
         $this->assertSame(1, $jobs['databases']['coroutines']);
-        $this->assertSame(8, $jobs['functions']['coroutines']);
+        $this->assertSame(8, $jobs['deletes']['coroutines']);
     }
 
     public function testQueueEnvOverrideStillApplies(): void
@@ -97,28 +97,28 @@ final class JobsTest extends TestCase
 
     public function testDedicatedWorkerResolvesIndependentLimits(): void
     {
-        $jobs = Jobs::resolve(['functions'], $this->config, $this->env([
+        $jobs = Jobs::resolve(['deletes'], $this->config, $this->env([
             '_APP_WORKER_MAX_COROUTINES' => '30',
             '_APP_WORKER_PREFETCH' => '8',
             '_APP_WORKER_MAX_IN_FLIGHT' => '90',
         ]));
 
-        $this->assertSame(30, $jobs['functions']['coroutines']);
-        $this->assertSame(8, $jobs['functions']['prefetch']);
-        $this->assertSame(90, $jobs['functions']['maxInFlight']);
+        $this->assertSame(30, $jobs['deletes']['coroutines']);
+        $this->assertSame(8, $jobs['deletes']['prefetch']);
+        $this->assertSame(90, $jobs['deletes']['maxInFlight']);
     }
 
     public function testCombinedWorkerKeepsPerQueueLimits(): void
     {
-        $this->config['functions']['prefetch'] = 3;
-        $this->config['functions']['maxInFlight'] = 20;
-        $jobs = Jobs::resolve(['databases', 'functions'], $this->config, $this->env([
+        $this->config['deletes']['prefetch'] = 3;
+        $this->config['deletes']['maxInFlight'] = 20;
+        $jobs = Jobs::resolve(['databases', 'deletes'], $this->config, $this->env([
             '_APP_WORKER_PREFETCH' => '100',
             '_APP_WORKER_MAX_IN_FLIGHT' => '200',
         ]));
 
-        $this->assertSame(3, $jobs['functions']['prefetch']);
-        $this->assertSame(20, $jobs['functions']['maxInFlight']);
+        $this->assertSame(3, $jobs['deletes']['prefetch']);
+        $this->assertSame(20, $jobs['deletes']['maxInFlight']);
         $this->assertSame(1, $jobs['databases']['prefetch']);
         $this->assertSame(1, $jobs['databases']['maxInFlight']);
     }

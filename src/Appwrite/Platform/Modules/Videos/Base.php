@@ -296,7 +296,10 @@ abstract class Base extends Action
         }
     }
 
-    /** Videos one project may create within ENCODE_PERIOD. */
+    /**
+     * Videos one caller may create within ENCODE_PERIOD: the project's API keys and console admins share one
+     * budget, and each signed-in user has a budget of their own.
+     */
     public const VIDEO_LIMIT = 10;
 
     /**
@@ -479,24 +482,183 @@ abstract class Base extends Action
     }
 
     /**
+     * Conditional write of one document. Locks the row, then updates it only
+     * when every query still matches, so a pending→started claim cannot race
+     * a delete.
+     *
+     * @param array<Query> $queries
+     */
+    public static function updateDocumentIf(
+        Database $dbForProject,
+        string $collection,
+        string $id,
+        array $queries,
+        Document $data
+    ): ?Document {
+        return $dbForProject->skipFilters(
+            fn () => $dbForProject->withTransaction(function () use ($dbForProject, $collection, $id, $queries, $data): ?Document {
+                $current = $dbForProject->getDocument($collection, $id, forUpdate: true);
+                if ($current->isEmpty() || !self::matches($current, $queries)) {
+                    return null;
+                }
+
+                return $dbForProject->updateDocument($collection, $id, $data);
+            }),
+            APP_VIDEOS_SUBQUERIES,
+        );
+    }
+
+    /**
+     * Conditional delete of one document. Same lock as {@see updateDocumentIf}.
+     *
+     * @param array<Query> $queries
+     */
+    public static function deleteDocumentIf(
+        Database $dbForProject,
+        string $collection,
+        string $id,
+        array $queries
+    ): bool {
+        return $dbForProject->skipFilters(
+            fn () => $dbForProject->withTransaction(function () use ($dbForProject, $collection, $id, $queries): bool {
+                $current = $dbForProject->getDocument($collection, $id, forUpdate: true);
+                if ($current->isEmpty() || !self::matches($current, $queries)) {
+                    return false;
+                }
+
+                return $dbForProject->deleteDocument($collection, $id);
+            }),
+            APP_VIDEOS_SUBQUERIES,
+        );
+    }
+
+    /**
+     * Deletes every document matching `$queries` one row at a time.
+     *
+     * @param array<Query> $queries
+     */
+    public static function deleteMatchingDocuments(
+        Database $dbForProject,
+        string $collection,
+        array $queries
+    ): int {
+        return $dbForProject->skipFilters(function () use ($dbForProject, $collection, $queries): int {
+            $deleted = 0;
+
+            while (true) {
+                $documents = $dbForProject->find($collection, [
+                    ...$queries,
+                    Query::limit(1000),
+                ]);
+                if ($documents === []) {
+                    return $deleted;
+                }
+
+                foreach ($documents as $document) {
+                    if ($dbForProject->deleteDocument($collection, $document->getId())) {
+                        $deleted++;
+                    }
+                }
+            }
+        }, APP_VIDEOS_SUBQUERIES);
+    }
+
+    /**
+     * @param array<Query> $queries
+     */
+    private static function matches(Document $document, array $queries): bool
+    {
+        foreach ($queries as $query) {
+            if (!self::match($document, $query)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function match(Document $document, Query $query): bool
+    {
+        $attribute = $query->getAttribute();
+        $actual = match ($attribute) {
+            '$id' => $document->getId(),
+            '$updatedAt' => $document->getUpdatedAt(),
+            default => $document->getAttribute($attribute),
+        };
+        $values = $query->getValues();
+        $method = $query->getMethod();
+
+        // A document carries its dates with a `T` and an offset, a cutoff from
+        // DateTime::addSeconds() with a space and none. Compared as strings the
+        // two disagree whenever they share a calendar day, so compare instants.
+        if (
+            \in_array($attribute, ['$createdAt', '$updatedAt'], true)
+            && \in_array($method, [QueryMethod::LessThan, QueryMethod::LessThanEqual, QueryMethod::GreaterThan, QueryMethod::GreaterThanEqual], true)
+            && \is_string($actual)
+            && \is_string($values[0] ?? null)
+        ) {
+            $utc = new \DateTimeZone('UTC');
+            $actual = new \DateTime($actual, $utc);
+            $values = [new \DateTime($values[0], $utc)];
+        }
+
+        return match ($method) {
+            QueryMethod::Equal => self::inValues($actual, $values),
+            QueryMethod::NotEqual => !self::inValues($actual, $values),
+            QueryMethod::LessThanEqual => $values !== [] && $actual <= $values[0],
+            QueryMethod::LessThan => $values !== [] && $actual < $values[0],
+            QueryMethod::GreaterThanEqual => $values !== [] && $actual >= $values[0],
+            QueryMethod::GreaterThan => $values !== [] && $actual > $values[0],
+            default => false,
+        };
+    }
+
+    /**
+     * @param array<mixed> $values
+     */
+    private static function inValues(mixed $actual, array $values): bool
+    {
+        foreach ($values as $expected) {
+            if ($actual === $expected) {
+                return true;
+            }
+            if (\is_bool($expected) && (bool) $actual === $expected) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Loads a video enforcing document `$permissions` for sessions.
      *
      * Privileged users and API keys skip authorization. Empty → VIDEO_NOT_FOUND.
      * Static so play routes and the shared response-cache hook in
      * `app/controllers/shared/api.php` share the same check.
+     *
+     * The video comes back without its renditions and captions lists unless
+     * `$nested` is set. Only the master manifests read them.
      */
     public static function getAuthorizedVideo(
         Database $dbForProject,
         Authorization $authorization,
         User $user,
-        string $videoId
+        string $videoId,
+        bool $nested = false
     ): Document {
         $isAPIKey = $user->isKey($authorization->getRoles());
         $isPrivilegedUser = $user->isPrivileged($authorization->getRoles());
 
-        $video = ($isAPIKey || $isPrivilegedUser)
+        $read = fn () => ($isAPIKey || $isPrivilegedUser)
             ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId))
             : $dbForProject->getDocument('videos', $videoId);
+
+        // Every other read skips the list filters, so it neither loads the child
+        // rows nor fills the cache slot the manifests read.
+        $video = $nested
+            ? $read()
+            : $dbForProject->skipFilters($read, APP_VIDEOS_SUBQUERIES);
 
         if ($video->isEmpty()) {
             throw new Exception(Exception::VIDEO_NOT_FOUND);
@@ -558,14 +720,26 @@ abstract class Base extends Action
      * `Modules/Storage/Http/Buckets/Files/View/Get.php` — the legacy version
      * gated bucket access on `$mode !== APP_MODE_ADMIN` rather than on roles,
      * which let any admin-mode request through.
+     *
+     * The video routes only require videos scopes, and keys run with document
+     * authorization disabled, so the caller must also hold files.read: the
+     * file's bytes are served back through the video. Email attachments
+     * require the same scope.
+     *
+     * @param array<string> $scopes Scopes of the calling request
      */
     public static function assertFileAccess(
         Database $dbForProject,
         Authorization $authorization,
         User $user,
+        array $scopes,
         string $bucketId,
         string $fileId
     ): Document {
+        if (!\in_array('files.read', $scopes, true)) {
+            throw new Exception(Exception::GENERAL_UNAUTHORIZED_SCOPE, 'Video and caption source files require the files.read scope.');
+        }
+
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
 
         $isAPIKey = $user->isKey($authorization->getRoles());
@@ -605,11 +779,18 @@ abstract class Base extends Action
         Document $project,
         Document $rendition
     ): void {
-        $deleted = $authorization->skip(fn () => $dbForProject->deleteDocument('videosRenditions', $rendition->getId()));
+        // The delete reads the row first; skipped, it does not load every segment.
+        $deleted = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->deleteDocument('videosRenditions', $rendition->getId()),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if (!$deleted) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove video rendition from DB');
         }
+
+        // The video carries its renditions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $rendition->getAttribute('videoId', ''));
 
         $publisherForDeletes->enqueue(new DeleteMessage(
             project: $project,
@@ -622,7 +803,7 @@ abstract class Base extends Action
      * Enqueues lazy cleanup of a caption's segments and files.
      *
      * The caller must already have removed the caption row with a status-scoped
-     * deleteDocuments so the pending→started claim cannot race past a 409.
+     * deleteDocumentIf so the pending→started claim cannot race past a 409.
      */
     protected function deleteCaption(
         Database $dbForProject,

@@ -19,6 +19,7 @@ use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Span\Span;
 use Utopia\Storage\Device;
 use Utopia\Validator\WhiteList;
 
@@ -38,7 +39,7 @@ class Get extends Base
             ->setHttpPath('/v1/videos/:videoId/outputs/:output/captions/:captionId/manifest')
             ->desc('Get caption manifest')
             ->groups(['api', 'videos'])
-            ->label('scope', ['videos.play', 'videos.read'])
+            ->label('scope', 'videos.read')
             ->label('resourceType', RESOURCE_TYPE_VIDEOS)
             ->label('usage.resource', 'video/{request.videoId}')
             ->label('sdk', new Method(
@@ -82,7 +83,12 @@ class Get extends Base
     ): void {
         $video = $this->authorizeVideo($dbForProject, $authorization, $user, $videoId);
 
-        $caption = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+        // The HLS playlist is built from the caption's own segments list. DASH
+        // and CMAF serve the file itself and have no use for it.
+        $read = fn () => $dbForProject->getDocument('videosCaptions', $captionId);
+        $caption = $authorization->skip(fn () => $output === self::OUTPUT_HLS
+            ? $read()
+            : $dbForProject->skipFilters($read, APP_VIDEOS_SUBQUERIES));
 
         if (
             $caption->isEmpty()
@@ -113,7 +119,11 @@ class Get extends Base
             return;
         }
 
-        $segments = $this->getSegments($dbForProject, $authorization, 'videosCaptionsSegments', [
+        // No default: null means the list was not loaded, and the query runs.
+        $segments = $caption->getAttribute('segments');
+        Span::add('video.nested', $segments !== null);
+
+        $segments ??= $this->getSegments($dbForProject, $authorization, 'videosCaptionsSegments', [
             Query::equal('captionInternalId', [$caption->getSequence()]),
         ]);
 

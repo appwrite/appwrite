@@ -5,11 +5,14 @@
 
 use std::cell::Cell;
 
-use ext_php_rs::exception::PhpException;
 use ext_php_rs::prelude::*;
 use ext_php_rs::zend::ce;
 
+use crate::libraries::Library;
 use crate::string::{Bytes, PhpString};
+
+/// `domains`: `Utopia\Domains\Domain`.
+pub const LIBRARY: Library = Library { name: "domains", classes: |module| module.class::<Domain>(), ..Library::NONE };
 
 const TLD: u8 = 1;
 const SUFFIX: u8 = 2;
@@ -105,7 +108,7 @@ impl Domain {
 
     pub fn __construct(domain: PhpString<'_>) -> PhpResult<Self> {
         let domain = utopia_domains::Domain::new(domain.bytes())
-            .map_err(|error| PhpException::new(error.to_string(), 0, ce::exception()))?;
+            .map_err(|error| crate::emails::throwable(ce::exception(), error.to_string().as_bytes()))?;
         Ok(Self { domain, set: Cell::new(0) })
     }
 

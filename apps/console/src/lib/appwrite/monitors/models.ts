@@ -19,7 +19,31 @@ import type {
   MonitorType as Kind,
 } from '@appwrite.io/console'
 
-export type AlertMetric = `${Metric}`
+/**
+ * Metrics the server registers that the SDK's enum does not list yet, until
+ * it is regenerated from a spec that has them.
+ */
+type RegisteredMetric =
+  | 'functions.executions'
+  | 'sites.executions'
+  | 'compute.mbSeconds'
+  | 'functions.mbSeconds'
+  | 'sites.mbSeconds'
+  | 'network.bandwidth'
+  | 'realtime.messages.sent'
+  | 'realtime.bandwidth'
+  | 'webhooks'
+  | 'collections'
+  | 'documents'
+  | 'topics'
+  | 'renditions.success'
+  | 'renditions.failed'
+  | 'videos.mbSeconds'
+  | 'videos'
+  | 'videos.storage'
+  | 'files.imagesTransformed'
+
+export type AlertMetric = `${Metric}` | RegisteredMetric
 
 export type AlertResourceType = `${MonitorResourceType}`
 

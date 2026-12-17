@@ -18,6 +18,13 @@ final class Release
     private const string CONSOLE_SUFFIX = '-self-hosted';
     private const string IMAGE = 'appwrite/appwrite';
     private const string CONSTANTS = 'app/init/constants.php';
+    /**
+     * Rust copies of APP_VERSION_STABLE, as the line that holds the version.
+     */
+    private const array CRATES = [
+        'crates/appwrite/core/src/lib.rs' => 'pub const VERSION: &str = "%s";', // the Rust API
+        'apps/worker-functions/src/runtimes.rs' => 'pub const APP_VERSION_STABLE: &str = "%s";', // the Rust functions worker
+    ];
     private const string COMPOSE = 'docker-compose.yml';
     private const string MIGRATION = 'src/Appwrite/Migration/Migration.php';
     private const array READMES = ['README.md', 'README-CN.md'];
@@ -29,6 +36,16 @@ final class Release
      */
     private const array INTERNAL = [
         '_APP_MQTT_WS_PORT', // broker's internal listener; Traefik routes to it by number
+        '_APP_REGION', // Cloud region label on spans and metrics
+        '_APP_LOGGING_SERVICE_IDENTIFIER', // server name on Sentry events; the container hostname by default
+        '_APP_TELEMETRY_ENDPOINT_METRICS', // Cloud's metrics exporter
+        '_APP_CONNECTIONS_CACHE', // Cloud's cache connection list; self-hosted uses _APP_REDIS_*
+        '_APP_CONNECTIONS_QUEUE', // Cloud's queue connection list (NATS); self-hosted uses _APP_REDIS_*
+        '_APP_CONNECTIONS_QUEUE_MAILS', // Cloud's mails queue DSN; self-hosted uses _APP_REDIS_*
+        '_APP_CONNECTIONS_QUEUE_EXECUTIONS', // Cloud's executions queue DSN; self-hosted uses _APP_REDIS_*
+        '_APP_MAILS_QUEUE_NAME', // queue name shared by the API and mails worker; both must agree
+        '_APP_RUST_ASSETS', // the code path inside the image
+        '_APP_MAILS_TEMPLATES_DIR', // extra templates for Cloud's mails worker; self-hosted ships its templates in the image
     ];
 
     /**
@@ -98,6 +115,12 @@ final class Release
         $current = $this->stable();
         $this->replace(self::CONSTANTS, "const APP_VERSION_STABLE = '{$current}';", "const APP_VERSION_STABLE = '{$version}';");
         $this->out("APP_VERSION_STABLE {$current} → {$version}");
+        foreach (self::CRATES as $crate => $line) {
+            if (is_file($crate)) {
+                $this->replace($crate, sprintf($line, $current), sprintf($line, $version));
+                $this->out("{$crate} {$current} → {$version}");
+            }
+        }
 
         foreach (self::READMES as $readme) {
             $count = $this->replace($readme, self::IMAGE . ":{$current}", self::IMAGE . ":{$version}");
@@ -130,7 +153,7 @@ final class Release
             $this->warn($problem);
         }
 
-        $this->sh('git add ' . implode(' ', array_map(escapeshellarg(...), [self::CONSTANTS, self::COMPOSE, self::MIGRATION, ...self::READMES])));
+        $this->sh('git add ' . implode(' ', array_map(escapeshellarg(...), [self::CONSTANTS, self::COMPOSE, self::MIGRATION, ...self::READMES, ...array_filter(array_keys(self::CRATES), is_file(...))])));
         $this->sh('git commit --quiet -m ' . escapeshellarg($this->title($version)));
 
         $draft = $this->draft($version);
@@ -248,12 +271,15 @@ final class Release
             $this->fail(self::IMAGE . ":{$version} is already on Docker Hub; published versions are immutable, ship the next patch");
         }
 
-        $this->confirm("Publish {$version} on {$sha} as the latest release?", $version);
+        // A patch on an older line, such as 2.7.6 after 2.8.0, must not take GitHub's Latest badge.
+        $newest = $this->previous('999999.0.0');
+        $latest = version_compare($version, $newest, '>=');
+        $this->confirm("Publish {$version} on {$sha} as " . ($latest ? 'the latest release' : "a release older than {$newest}") . '?', $version);
         $this->out($this->sh('gh release create ' . escapeshellarg($version) . ' -R ' . self::REPOSITORY
             . ' --target ' . escapeshellarg($sha)
             . ' --title ' . escapeshellarg($version)
             . ' --notes-file ' . escapeshellarg($file)
-            . ' --latest'));
+            . ($latest ? ' --latest' : ' --latest=false')));
         $this->out('published; watch it with: gh run list -R ' . self::REPOSITORY . ' --workflow=release.yml --limit 1');
     }
 
@@ -614,6 +640,13 @@ final class Release
 
         if ($this->stable($commit) !== $version) {
             $problems[] = 'APP_VERSION_STABLE is ' . $this->stable($commit) . ", expected {$version}";
+        }
+
+        foreach (self::CRATES as $crate => $line) {
+            $exists = $commit === null ? is_file($crate) : $this->sh('git ls-tree --name-only ' . escapeshellarg($commit) . ' ' . escapeshellarg($crate)) !== '';
+            if ($exists && !str_contains($this->read($crate, $commit), sprintf($line, $version))) {
+                $problems[] = "{$crate} version is not {$version}";
+            }
         }
 
         foreach (self::READMES as $readme) {

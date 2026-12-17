@@ -2,7 +2,12 @@
  * Onboarding checklist: shared query for sidebar progress + onboarding page.
  */
 
-import { useQuery, useMutation, useQueryClient, queryOptions } from '@tanstack/react-query'
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  queryOptions,
+} from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
@@ -21,7 +26,9 @@ import {
   type ProjectOnboardingSnapshot,
 } from '@/lib/onboarding/project-onboarding'
 
-export function onboardingSnapshotQueryOptions(projectId: string | null | undefined) {
+export function onboardingSnapshotQueryOptions(
+  projectId: string | null | undefined,
+) {
   return queryOptions({
     queryKey: ['onboarding', 'snapshot', 'project', projectId],
     queryFn: () => fetchProjectOnboardingSnapshot(projectId!),
@@ -35,7 +42,9 @@ export function onboardingSnapshotQueryOptions(projectId: string | null | undefi
   })
 }
 
-export function useProjectOnboardingSnapshot(projectId: string | null | undefined) {
+export function useProjectOnboardingSnapshot(
+  projectId: string | null | undefined,
+) {
   return useQuery(onboardingSnapshotQueryOptions(projectId))
 }
 
@@ -54,9 +63,7 @@ export function useOnboardingProductCategories(
   return useMemo(
     () =>
       getOnboardingProductCategories((feature) =>
-        feature === 'reviews'
-          ? features.reviews && reviewsEnabled
-          : features[feature],
+        feature === 'reviews' ? reviewsEnabled : features[feature],
       ),
     [features, reviewsEnabled],
   )
@@ -93,7 +100,9 @@ function emptyStepStateMap(): Map<string, OnboardingStepState> {
   return map
 }
 
-export function useOnboardingStepStates(snapshot: ProjectOnboardingSnapshot | undefined) {
+export function useOnboardingStepStates(
+  snapshot: ProjectOnboardingSnapshot | undefined,
+) {
   return useMemo(() => {
     if (!snapshot) {
       return emptyStepStateMap()

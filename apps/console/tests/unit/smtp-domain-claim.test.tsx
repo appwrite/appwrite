@@ -22,6 +22,7 @@ const hooksPath = join(consoleRoot, 'src/lib/react-query/hooks/index.ts')
 const proxyDomainsPath = join(consoleRoot, 'src/lib/utils/proxy-domains.ts')
 // Copy the real module now: the namespace import is live and points at the mock once it is set.
 const realProxyDomains = { ...actualProxyDomains }
+const realConsoleProfiles = { ...actualConsoleProfiles }
 const inputPath = join(consoleRoot, 'src/components/ui/input.tsx')
 const docsRouteLinkPath = join(
   consoleRoot,
@@ -55,6 +56,10 @@ function installMocks() {
     ...actualRouter,
     useNavigate: () => () => {},
     useParams: () => ({ projectId: 'project1', functionId: 'function1' }),
+    useLocation: (opts?: { select?: (location: { pathname: string }) => unknown }) => {
+      const location = { pathname: '/project1/functions/function1/domains' }
+      return opts?.select ? opts.select(location) : location
+    },
   }))
 
   mock.module(consoleProfilePath, () => ({
@@ -107,6 +112,7 @@ afterAll(async () => {
   mock.restore()
   // mock.restore leaves module mocks in place
   mock.module(proxyDomainsPath, () => realProxyDomains)
+  mock.module(consoleProfilesPath, () => realConsoleProfiles)
   await GlobalRegistrator.unregister()
 })
 

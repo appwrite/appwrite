@@ -3,8 +3,8 @@
 namespace Appwrite\Platform\Modules\Functions\Http\Executions;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Bus\Events\ExecutionCompleted;
 use Appwrite\Bus\Events\ExecutionScheduled;
 use Appwrite\Deployment\Deployments;
@@ -229,7 +229,7 @@ class Create extends Base
 
             if (!$current->isEmpty()) {
                 $jwtExpiry = $function->getAttribute('timeout', 900) + 60; // 1min extra to account for possible cold-starts
-                $jwtObj = new JWT(EncryptionKey::current(), 'HS256', $jwtExpiry, 0);
+                $jwtObj = new JWT(SigningKey::current(), 'HS256', $jwtExpiry, 0);
                 $jwt = $jwtObj->encode([
                     'projectId' => $project->getId(),
                     'userId' => $user->getId(),
@@ -242,7 +242,7 @@ class Create extends Base
         }
 
         $jwtExpiry = $function->getAttribute('timeout', 900) + 60; // 1min extra to account for possible cold-starts
-        $jwtObj = new JWT(EncryptionKey::current(), 'HS256', $jwtExpiry, 0);
+        $jwtObj = new JWT(SigningKey::current(), 'HS256', $jwtExpiry, 0);
         $apiKey = $jwtObj->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
@@ -318,6 +318,7 @@ class Create extends Base
                     user: $user,
                     function: $function,
                     functionId: $function->getId(),
+                    deployment: $deployment,
                     execution: $execution,
                     type: 'http',
                     jwt: $jwt,
@@ -446,7 +447,7 @@ class Create extends Base
 
         try {
             $version = $function->getAttribute('version', 'v2');
-            $command = Deployments::startCommand($deployment, $runtime['startCommand']);
+            $command = Deployments::startCommand($deployment, Deployments::defaultStartCommand($function, $deployment, $runtime));
 
             $source = $deployment->getAttribute('buildPath', '');
             $command = $version === 'v2' ? '' : "nohup helpers/start.sh \"$command\"";
@@ -515,7 +516,7 @@ class Create extends Base
                 ->setAttribute('duration', \microtime(true) - $durationStart)
                 ->setAttribute('status', 'failed')
                 ->setAttribute('responseStatusCode', 500)
-                ->setAttribute('errors', $th->getMessage() . '\nError Code: ' . $th->getCode());
+                ->setAttribute('errors', $th->getMessage() . "\nError Code: " . $th->getCode());
             Console::error($th->getMessage());
 
             if ($th instanceof AppwriteException) {

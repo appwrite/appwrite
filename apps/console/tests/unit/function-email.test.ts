@@ -25,10 +25,15 @@ describe('buildFunctionEmailAddress', () => {
     ).toBe('contact@fnabc-myproject.appwrite.email')
   })
 
-  test('keeps hyphens in the project ID', () => {
+  test('returns null when the project ID has a hyphen', () => {
+    // `sendmail-my-app` also reads as function `sendmail-my` in project
+    // `app`, so Cloud refuses the pair and Edge would reject the mail.
     expect(
       buildFunctionEmailAddress('my-app', 'sendmail', 'appwrite.email'),
-    ).toBe('contact@sendmail-my-app.appwrite.email')
+    ).toBeNull()
+    expect(
+      buildFunctionEmailAddress('mailroom-desk', 'inbound', 'appwrite.email'),
+    ).toBeNull()
   })
 
   test('accepts a label of exactly 63 characters', () => {
@@ -41,10 +46,10 @@ describe('buildFunctionEmailAddress', () => {
     ).toBe(`contact@${'f'.repeat(31)}-${'p'.repeat(31)}.appwrite.email`)
   })
 
-  test('keeps hyphens in the function ID', () => {
+  test('returns null when the function ID has a hyphen', () => {
     expect(
-      buildFunctionEmailAddress('my-app', 'send-mail', 'appwrite.email'),
-    ).toBe('contact@send-mail-my-app.appwrite.email')
+      buildFunctionEmailAddress('myapp', 'send-mail', 'appwrite.email'),
+    ).toBeNull()
   })
 
   test('returns null when the IDs do not fit one DNS label', () => {

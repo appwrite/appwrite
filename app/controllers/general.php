@@ -1,6 +1,6 @@
 <?php
 
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 
 require_once __DIR__ . '/../init.php';
 
@@ -21,6 +21,7 @@ use Appwrite\Geo\Geo;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
 use Appwrite\Platform\Appwrite;
+use Appwrite\Platform\Modules\Proxy\Action as ProxyAction;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -58,6 +59,7 @@ use Appwrite\Utopia\Response\Filters\V27 as ResponseV27;
 use Appwrite\Utopia\Response\Filters\V28 as ResponseV28;
 use Appwrite\Utopia\Response\Filters\V29 as ResponseV29;
 use Appwrite\Utopia\Response\Filters\V30 as ResponseV30;
+use Appwrite\Utopia\Response\Filters\V31 as ResponseV31;
 use Appwrite\Utopia\View;
 use Executor\Exception\Timeout as ExecutorTimeout;
 use Executor\Executor;
@@ -104,6 +106,10 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
                 Query::limit(1)
             ])
         )[0] ?? new Document();
+    }
+
+    if ($rule->getAttribute('status') !== RULE_STATUS_VERIFIED && $rule->getAttribute('owner') !== RULE_OWNER_APPWRITE && ProxyAction::isContested($rule)) {
+        $rule = new Document();
     }
 
     $errorView = __DIR__ . '/../views/general/error.phtml';
@@ -216,6 +222,11 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             }
         }
 
+        // A rule can outlive its project; an empty project would resolve to the platform database.
+        if ($project->isEmpty()) {
+            throw new AppwriteException(AppwriteException::RULE_NOT_FOUND, 'This domain is not connected to any Appwrite resources. Visit domains tab under function/site settings to configure it.', view: $errorView);
+        }
+
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
 
@@ -282,7 +293,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             if (!empty($cookie)) {
                 $payload = [];
                 try {
-                    $payload = EncryptionKey::decode($cookie);
+                    $payload = SigningKey::decode($cookie);
                 } catch (JWTException $error) {
                     // Authorized remains false
                 }
@@ -435,7 +446,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
         $headers['x-appwrite-client-ip'] = $ip;
 
         $jwtExpiry = $resource->getAttribute('timeout', 900) + 60; // 1min extra to account for possible cold-starts
-        $jwtObj = new JWT(EncryptionKey::current(), 'HS256', $jwtExpiry, 0);
+        $jwtObj = new JWT(SigningKey::current(), 'HS256', $jwtExpiry, 0);
         $jwtKey = $jwtObj->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
@@ -672,20 +683,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             };
             $source = $deployment->getAttribute('buildPath', '');
 
-            $startCommand = $runtime['startCommand'];
-            if ($type === 'site') {
-                $frameworks = Config::getParam('frameworks', []);
-                $framework = $frameworks[$resource->getAttribute('framework', '')] ?? null;
-
-                if (!is_null($framework)) {
-                    $adapter = ($framework['adapters'] ?? [])[$deployment->getAttribute('adapter', '')] ?? null;
-                    if (!is_null($adapter) && isset($adapter['startCommand'])) {
-                        $startCommand = $adapter['startCommand'];
-                    }
-                }
-            }
-
-            $startCommand = Deployments::startCommand($deployment, $startCommand);
+            $startCommand = Deployments::startCommand($deployment, Deployments::defaultStartCommand($resource, $deployment, $runtime));
 
             $runtimeEntrypoint = match ($version) {
                 'v2' => '',
@@ -850,7 +848,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
                 ->setAttribute('duration', \microtime(true) - $durationStart)
                 ->setAttribute('responseStatusCode', 500)
                 ->setAttribute('status', 'failed')
-                ->setAttribute('errors', $th->getMessage() . '\nError Code: ' . $th->getCode());
+                ->setAttribute('errors', $th->getMessage() . "\nError Code: " . $th->getCode());
 
             Console::error($th->getMessage());
 
@@ -1088,8 +1086,7 @@ Http::init()
                 $request->addFilter(new RequestV19());
             }
             if (version_compare($requestFormat, '1.8.0', '<')) {
-                $dbForProject = $getProjectDB($project);
-                $request->addFilter(new RequestV20($dbForProject, $params));
+                $request->addFilter(new RequestV20(fn (): Database => $getProjectDB($project), $params));
             }
             if (version_compare($requestFormat, '1.9.0', '<')) {
                 $request->addFilter(new RequestV21());
@@ -1116,6 +1113,9 @@ Http::init()
                 $request->addFilter(new RequestV28());
             }
         }
+        if (!$requestFormat || version_compare($requestFormat, '2.8.0', '>=')) {
+            $request->addFilter(new RequestV28());
+        }
 
         $localeParam = (string) $request->getParam('locale', $request->getHeaderLine('x-appwrite-locale', ''));
         if (\in_array($localeParam, $localeCodes)) {
@@ -1139,6 +1139,9 @@ Http::init()
          */
         $responseFormat = $request->getHeaderLine('x-appwrite-response-format', System::getEnv('_APP_SYSTEM_RESPONSE_FORMAT', ''));
         if ($responseFormat) {
+            if (version_compare($responseFormat, '2.9.0', '<')) {
+                $response->addFilter(new ResponseV31());
+            }
             if (version_compare($responseFormat, '2.8.0', '<')) {
                 $response->addFilter(new ResponseV30());
             }
@@ -1853,5 +1856,5 @@ if (!empty(Method::getErrors())) {
 
 // Modules
 
-$platform = new Appwrite();
+$platform = $specPlatform ?? new Appwrite();
 $platform->init(Service::TYPE_HTTP);

@@ -26,9 +26,9 @@ import {
   useUsageResourceBreakdownLookups,
 } from '@/lib/react-query/hooks'
 import { useRefresh } from '@/components/global/shared/RefreshContext'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { StorageMetricBentoCard } from './_components/StorageMetricBentoCard'
 import { getUsageChartLoadingProps } from '@/lib/usage/usage-chart-loading'
+import type { AlertMetric } from '@/lib/appwrite/monitors'
 
 const STORAGE_CHART_GRADIENT_IDS: Record<StorageBreakdownType, string> = {
   buckets: 'usage-storage-buckets-gradient',
@@ -36,6 +36,19 @@ const STORAGE_CHART_GRADIENT_IDS: Record<StorageBreakdownType, string> = {
   functions: 'usage-storage-functions-gradient',
   sites: 'usage-storage-sites-gradient',
   videos: 'usage-storage-videos-gradient',
+}
+
+/**
+ * Project-wide monitor metric for each storage chart. Functions and sites have
+ * none: their charts add up every function's or site's reading, which a
+ * monitor reads one resource at a time.
+ */
+const STORAGE_MONITOR_METRICS: Partial<
+  Record<StorageBreakdownType, AlertMetric>
+> = {
+  buckets: 'files.storage',
+  databases: 'databases.storage',
+  videos: 'videos.storage',
 }
 
 type StorageSectionProps = {
@@ -52,8 +65,6 @@ export function StorageSection({
   const queryClient = useQueryClient()
   const { registerRefreshHandler, unregisterRefreshHandler } = useRefresh()
   const showBreakdown = true
-  const { features } = useConsoleProfile()
-  const showVideos = Boolean(features.videos)
 
   // One query per resource family of the unified `storage` gauge. Listed
   // explicitly rather than mapped so hook order stays fixed.
@@ -86,12 +97,12 @@ export function StorageSection({
     chartInterval,
   )
   // Video bytes are billed as one row per project, so this panel has no
-  // breakdown and is shown only while the Videos product is enabled.
+  // breakdown.
   const videosQuery = useProjectStorageResourceTypeUsage(
     'videos',
     projectId,
     dateRange,
-    showVideos,
+    true,
     chartInterval,
     false,
   )
@@ -117,7 +128,7 @@ export function StorageSection({
     () =>
       [
         ...OVERVIEW_STORAGE_BREAKDOWN_OPTIONS,
-        ...(showVideos ? [VIDEOS_STORAGE_BREAKDOWN_OPTION] : []),
+        VIDEOS_STORAGE_BREAKDOWN_OPTION,
       ].map((option) => {
         const query = storageQueries[option.value]
         const hasBreakdown = option.value !== 'videos'
@@ -136,7 +147,7 @@ export function StorageSection({
               : topConsumersToBreakdownItems(query.data?.topConsumers ?? []),
         }
       }),
-    [storageQueries, showVideos],
+    [storageQueries],
   )
 
   const imageTransformationsPoints = imageTransformationsQuery.isError
@@ -209,6 +220,7 @@ export function StorageSection({
             description={option.description}
             unitLabel="bytes"
             chartGradientId={STORAGE_CHART_GRADIENT_IDS[option.value]}
+            monitorMetric={STORAGE_MONITOR_METRICS[option.value]}
             chartPoints={chartPoints}
             total={getStorageGaugeDisplayTotal(chartPoints)}
             changePercent={query.data?.changePercent ?? 0}
@@ -241,6 +253,7 @@ export function StorageSection({
         description={IMAGE_TRANSFORMATIONS_DESCRIPTION}
         unitLabel="origin images"
         chartGradientId="usage-storage-image-transformations-gradient"
+        monitorMetric="files.imagesTransformed"
         chartPoints={imageTransformationsPoints}
         total={getStorageGaugeDisplayTotal(imageTransformationsPoints)}
         changePercent={imageTransformationsQuery.data?.changePercent ?? 0}

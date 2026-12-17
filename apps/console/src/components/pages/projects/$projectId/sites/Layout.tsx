@@ -12,6 +12,7 @@ import {
   useIsFetching,
 } from '@tanstack/react-query'
 import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
+import { MonitorMenu } from '../monitors/_components/MonitorMenu'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -333,16 +334,6 @@ function SiteLayoutContent() {
         to: '/projects/$projectId/sites/$siteId/deployments',
         params: { projectId: projectId!, siteId: siteId! },
       },
-      ...(showReviewsTab
-        ? [
-            {
-              id: 'reviews' as const,
-              label: t('Reviews'),
-              to: '/projects/$projectId/sites/$siteId/reviews',
-              params: { projectId: projectId!, siteId: siteId! },
-            },
-          ]
-        : []),
       {
         id: 'domains',
         label: t('Domains'),
@@ -372,6 +363,16 @@ function SiteLayoutContent() {
               id: 'usage' as const,
               label: t('Usage'),
               to: '/projects/$projectId/sites/$siteId/usage',
+              params: { projectId: projectId!, siteId: siteId! },
+            },
+          ]
+        : []),
+      ...(showReviewsTab
+        ? [
+            {
+              id: 'reviews' as const,
+              label: t('Reviews'),
+              to: '/projects/$projectId/sites/$siteId/reviews',
               params: { projectId: projectId!, siteId: siteId! },
             },
           ]
@@ -531,6 +532,17 @@ function SiteLayoutContent() {
                   'aria-label': t('Back to sites'),
                 }}
               />
+            }
+            titleRightContent={
+              projectId && site ? (
+                <MonitorMenu
+                  projectId={projectId}
+                  resourceType="site"
+                  resourceId={site.$id}
+                  resourceName={site.name || site.$id}
+                  deploymentId={site.deploymentId}
+                />
+              ) : undefined
             }
             tabs={tabs}
             activeTab={activeTab}

@@ -61,6 +61,12 @@ $avatar = (new Canvas(new Blank(256, 256, '#4f4f4f')))
     ->encode(Format::Png);
 ```
 
+Stripping EXIF, XMP, IPTC, GPS, and comments without re-encoding pixels (while keeping the ICC color profile and orientation):
+
+```php
+$clean = Canvas::stripMetadata(\file_get_contents('photo.jpg'));
+```
+
 ### Safe by default
 
 - **Limits.** Every canvas is bounded by a `Limits`: 16,000 pixels a side and 512 MiB of decoded pixels unless you pass your own. A file past them is refused from its header, before any pixel is decoded. There is no global setting and no way to switch limits off.
@@ -74,7 +80,7 @@ $avatar = (new Canvas(new Blank(256, 256, '#4f4f4f')))
 
 ## System requirements
 
-PHP 8.2 or later and the `utopia` extension. The tests also need GD, which they use to build and inspect images.
+PHP 8.5 or later and the `utopia` extension. The tests also need GD, which they use to build and inspect images.
 
 ## Testing
 

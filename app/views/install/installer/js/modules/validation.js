@@ -16,6 +16,14 @@
         return value.length >= 8 && /\S/.test(value);
     };
 
+    // Mirrors Appwrite\Platform\Installer\Validator\ServicePassword.
+    const SERVICE_PASSWORD_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~';
+    const isValidServicePassword = (value) => {
+        if (!value) return true;
+        if (value.length < 16 || value.length > 128 || value.startsWith('-')) return false;
+        return [...value].every((character) => SERVICE_PASSWORD_CHARACTERS.includes(character));
+    };
+
     const isValidIPv4 = (host) => {
         if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
         return host.split('.').every((part) => {
@@ -144,6 +152,7 @@
         isValidPublishedPort,
         extractPort,
         isValidPassword,
+        isValidServicePassword,
         isValidHostnameInput,
         extractHostname,
         isLocalHost,
