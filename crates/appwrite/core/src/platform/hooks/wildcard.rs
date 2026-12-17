@@ -3,7 +3,7 @@
 //!
 //! A path PHP serves that Rust has no route for reaches this process through a prefix rule, so
 //! the 404 is declined ([`NotFound`]) where something reads that: a live process with a fallback
-//! has PHP serve it (a `GET` or `HEAD` alone), and a shadow tee counts it as unported. Without
+//! has PHP serve it for any method, and a shadow tee counts it as unported. Without
 //! either, the answer is as it always was.
 
 use http::Method;
