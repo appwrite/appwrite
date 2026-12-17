@@ -31,7 +31,10 @@ import { S3ConnectSection } from '@/components/pages/projects/$projectId/shared/
 import { AIConnectSection } from '@/components/pages/projects/$projectId/shared/AIConnectSection'
 import { useProjectSupportsAI } from '@/components/pages/projects/$projectId/shared/AIPlanGate'
 import { TerraformConnectSection } from '@/components/pages/projects/$projectId/shared/TerraformConnectSection'
-import { ApiKeyDrawer } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
+import {
+  ApiKeyDrawer,
+  type ApiKeyFormData,
+} from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { ConnectCodeExample } from '@/components/global/shared/ConnectCodeExample'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import {
@@ -287,11 +290,7 @@ export function ConnectProject({
     setTimeout(() => setCopiedField(null), 2000)
   }
 
-  const handleCreateApiKey = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreateApiKey = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
         toast.success(t('API key created successfully'))
@@ -718,6 +717,7 @@ export function ConnectProject({
         createdKeySecret={createdKeySecret}
         onCopy={handleCopyKey}
         copiedField={copiedField}
+        projectId={projectId}
         initialName={t(SDK_API_KEY_DEFAULT_NAME)}
       />
     </>

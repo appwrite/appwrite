@@ -13,7 +13,10 @@ import {
 } from '@/lib/storage-s3'
 import { useCreateApiKey, useProject, useOrganizationScopes } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
-import { ApiKeyDrawer } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
+import {
+  ApiKeyDrawer,
+  type ApiKeyFormData,
+} from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { canCreateKey } from '@/lib/console-access-checks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -173,11 +176,7 @@ export function S3ConnectSection({
     setTimeout(() => setCopiedField(null), 2000)
   }
 
-  const handleCreateApiKey = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreateApiKey = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
         toast.success(t('API key created successfully'))
@@ -282,6 +281,7 @@ export function S3ConnectSection({
         createdKeySecret={createdKeySecret}
         onCopy={handleCopyKey}
         copiedField={copiedField}
+        projectId={projectId}
         initialName={initialApiKeyName}
         initialScopes={[...S3_STORAGE_API_KEY_SCOPES]}
       />

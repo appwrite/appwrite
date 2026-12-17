@@ -13,7 +13,10 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConnectCodeExample } from '@/components/global/shared/ConnectCodeExample'
 import { PostgresCopyableField } from '@/components/pages/projects/$projectId/databases/postgres/_components/PostgresCopyableField'
-import { ApiKeyDrawer } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
+import {
+  ApiKeyDrawer,
+  type ApiKeyFormData,
+} from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   AI_CONNECT_API_KEY_SCOPES,
@@ -160,11 +163,7 @@ export function AIConnectSection({
     setTimeout(() => setCopiedField(null), 2000)
   }
 
-  const handleCreateApiKey = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreateApiKey = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
         toast.success(t('API key created successfully'))
@@ -388,6 +387,7 @@ export function AIConnectSection({
         createdKeySecret={createdKeySecret}
         onCopy={handleCopyKey}
         copiedField={copiedField}
+        projectId={projectId}
         initialName={t('AI')}
         initialScopes={initialApiKeyScopes}
       />

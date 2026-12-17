@@ -4,7 +4,7 @@ import { useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ServiceHeader } from '../shared/ServiceHeader'
 import { ApiKeysList } from '../shared/ApiKeysList'
-import { ApiKeyDrawer } from './ApiKeyDrawer'
+import { ApiKeyDrawer, type ApiKeyFormData } from './ApiKeyDrawer'
 import { ApiKeysEmptyState } from './_components/ApiKeysEmptyState'
 import {
   useApiKeys,
@@ -97,11 +97,7 @@ export function View({ initialData }: ViewProps = {}) {
   // Delete mutation
   const deleteMutation = useDeleteApiKey(projectId)
 
-  const handleCreate = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreate = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
         toast.success(t('API key created successfully'))
@@ -123,11 +119,7 @@ export function View({ initialData }: ViewProps = {}) {
     setUpdateDrawerOpen(true)
   }
 
-  const handleUpdateSubmit = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleUpdateSubmit = (data: ApiKeyFormData) => {
     if (!selectedKeyId) return
 
     updateMutation.mutate(
@@ -299,6 +291,7 @@ export function View({ initialData }: ViewProps = {}) {
         createdKeySecret={createdKeySecret}
         onCopy={handleCopy}
         copiedField={copiedField}
+        projectId={projectId}
       />
 
       {/* Update Drawer */}
@@ -316,6 +309,7 @@ export function View({ initialData }: ViewProps = {}) {
         apiKey={updateKeyData}
         onCopy={handleCopy}
         copiedField={copiedField}
+        projectId={projectId}
       />
 
       {/* Delete Confirmation Dialog */}
