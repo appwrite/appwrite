@@ -193,10 +193,6 @@ Choose Appwrite when:
 
 Radar, a book discovery app, is a good example. Its team found that [early prototypes with PocketBase proved unsustainable](/blog/post/customer-story-radar) and moved its backend entirely to Appwrite.
 
-# When PocketBase can still make sense
-
-PocketBase can be a good fit for prototypes, hobby projects, internal tools, and small to midsize applications that can run on a single server. If you need managed infrastructure, greater scalability, or a broader set of backend services, Appwrite offers more flexibility as your application grows.
-
 # How to migrate from PocketBase to Appwrite
 
 Moving from PocketBase to Appwrite takes seven steps:
