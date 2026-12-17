@@ -91,8 +91,16 @@ final class SpecParityTest extends TestCase
     {
         $names = \array_column($this->loadRustDeclarations()['databases'], 'name');
         foreach (['Databases' => '', 'TablesDB' => 'Tables', 'DocumentsDB' => 'DocumentsDB', 'VectorsDB' => 'VectorsDB'] as $api => $database) {
-            foreach (['Create', 'Update', 'Delete'] as $class) {
-                $name = \lcfirst($class) . $database . 'Database';
+            $contracts = [
+                'Create' => "create{$database}Database",
+                'Update' => "update{$database}Database",
+                'Delete' => "delete{$database}Database",
+            ];
+            if (\in_array($api, ['DocumentsDB', 'VectorsDB'], true)) {
+                $contracts['Get'] = "get{$database}Database";
+                $contracts['XList'] = "list{$database}Databases";
+            }
+            foreach ($contracts as $class => $name) {
                 $this->assertContains($name, $names);
                 $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\$class", false), $name);
             }
