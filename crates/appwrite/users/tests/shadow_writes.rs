@@ -1185,9 +1185,23 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
         ("PATCH", "/v1/users/u1/targets/t-email", r#"{"name":"Other"}"#),
         ("DELETE", "/v1/users/u1/targets/t-email", ""),
         ("DELETE", "/v1/users/u1/sessions/s1", ""),
+        ("PATCH", "/v1/users/u1/passkeys/pk1", r#"{"name":"Other"}"#),
+        ("DELETE", "/v1/users/u1/passkeys/pk1", ""),
     ] {
         let denied = rig.dry_run(method, path, body).await;
         assert_eq!(denied["status"], 404);
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
+    for (method, path, body) in [
+        ("POST", "/v1/users/u2/tokens", r#"{"length":3}"#),
+        ("POST", "/v1/users/u2/tokens", r#"{"expire":59}"#),
+        ("POST", "/v1/users/u2/jwts", r#"{"duration":3601}"#),
+        ("DELETE", "/v1/users/u2/mfa/authenticators/unknown", ""),
+    ] {
+        let denied = rig.dry_run(method, path, body).await;
+        assert_eq!(denied["status"], 400, "{path}");
         assert!(writes(&denied).is_empty());
     }
     rig.assert_untouched(&untouched).await;
