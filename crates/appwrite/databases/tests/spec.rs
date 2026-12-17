@@ -146,6 +146,32 @@ fn every_route_is_its_php_action() {
         assert_eq!(action.resource_type.as_deref(), Some(constant), "{at}");
         assert_eq!(route.labels().resource_type, Some(value), "{at}");
         assert_eq!(action.usage_resource, route.labels().usage_resource, "{at}");
+        assert_eq!(action.event.as_deref(), route.event(), "{at}");
+        assert_eq!(action.audit, route.audit().map(|a| (a.event.to_owned(), a.resource.to_owned())), "{at}");
+        let limits: Vec<(i64, i64)> = route.labels().abuse.iter().map(|l| (l.limit, l.seconds)).collect();
+        assert_eq!(action.abuse, limits, "{at}");
+        for limit in route.labels().abuse {
+            let by: Vec<String> = limit.by.iter().map(ToString::to_string).collect();
+            assert_eq!(by, ["ip", "method", "url", "userId"], "{at}");
+        }
+
+        // PHP-served reads declare their parameters independently of the typed Rust handlers.
+        if !route.is_rust() && route.method().as_str() == "GET" {
+            let spec = route.spec().expect("PHP reads declare their SDK contract");
+            let fields = spec["params"].as_array().unwrap();
+            let names: Vec<_> = fields.iter().map(|field| field["name"].as_str().unwrap()).collect();
+            assert_eq!(action.params, names, "{at}");
+            assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+            if sdk == "getTransaction" {
+                assert_eq!(fields[0]["validator"], "UID", "{at}");
+                assert!(fields[0].get("injections").is_none(), "{at}");
+                assert_eq!(spec["responses"][0]["model"], "transaction", "{at}");
+            } else if sdk == "listTransactions" {
+                assert_eq!(spec["responses"][0]["model"], "transactionList", "{at}");
+            }
+            continue;
+        }
+
         let api = if route.namespace() == "tablesDB" { Api::Tables } else { Api::Collections };
         let (group, resource) = (api.group_param(), api.resource_param());
         let spec = route.spec();
@@ -154,11 +180,7 @@ fn every_route_is_its_php_action() {
                 let spec = spec.as_ref().expect("transaction reads declare their SDK contract");
                 let model = if sdk == "getTransaction" {
                     assert_eq!(spec["params"][0]["validator"], "UID", "{at}");
-                    if matches!(action.namespace, "databases" | "tablesDB") {
-                        assert_eq!(spec["params"][0]["injections"][0], "dbForProject", "{at}");
-                    } else {
-                        assert!(spec["params"][0].get("injections").is_none(), "{at}");
-                    }
+                    assert_eq!(spec["params"][0]["injections"][0], "dbForProject", "{at}");
                     "transaction"
                 } else {
                     "transactionList"
@@ -327,10 +349,6 @@ fn every_route_is_its_php_action() {
             "POST" if route.path().ends_with("/transactions") => vec!["ttl"],
             "POST" if route.path().ends_with("/operations") => vec!["transactionId", "operations"],
             _ if route.path().ends_with("/transactions/:transactionId") => vec!["transactionId"],
-            "GET" if !route.is_rust() => {
-                let spec = spec.as_ref().expect("PHP reads declare their SDK contract");
-                spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
-            }
             "GET" if route.sdk_method() == "list" => vec!["queries", "search", "total"],
             "GET" if route.sdk_method() == "get" => vec!["databaseId"],
             "GET" if matches!(route.name(), "listCollections" | "listTables") => {
@@ -355,14 +373,6 @@ fn every_route_is_its_php_action() {
             _ => vec!["databaseId", group, resource, "transactionId"],
         };
         assert_eq!(action.params, params, "{at}");
-        assert_eq!(action.event.as_deref(), route.event(), "{at}");
-        assert_eq!(action.audit, route.audit().map(|a| (a.event.to_owned(), a.resource.to_owned())), "{at}");
-        let limits: Vec<(i64, i64)> = route.labels().abuse.iter().map(|l| (l.limit, l.seconds)).collect();
-        assert_eq!(action.abuse, limits, "{at}");
-        for limit in route.labels().abuse {
-            let by: Vec<String> = limit.by.iter().map(ToString::to_string).collect();
-            assert_eq!(by, ["ip", "method", "url", "userId"], "{at}");
-        }
     }
 }
 
