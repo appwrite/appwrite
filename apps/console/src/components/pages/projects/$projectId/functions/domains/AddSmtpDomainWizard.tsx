@@ -29,6 +29,7 @@ import {
 } from '@/lib/react-query/hooks'
 import {
   ensureApexDomainInOrganization,
+  isApexDomainInUse,
   getDomainClaimReason,
   type DomainClaimReason,
   isValidDomain,
@@ -38,6 +39,7 @@ import {
   type FunctionWithEmail,
 } from '@/lib/function-email'
 import type { SmtpProxyRule } from '@/lib/function-smtp-domain'
+import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -63,8 +65,9 @@ export function AddSmtpDomainWizard() {
   const [verificationError, setVerificationError] =
     useState<DomainVerificationError | null>(null)
   const [rule, setRule] = useState<SmtpProxyRule | null>(null)
-  // The organization apex this wizard registered, removed again on Change
-  const [apexDomainId, setApexDomainId] = useState<string | null>(null)
+  // Organization apexes this wizard registered, removed again on Change
+  const [createdApexes, setCreatedApexes] = useState<Models.Domain[]>([])
+  const [removing, setRemoving] = useState(false)
   const [claimDomain, setClaimDomain] = useState<string | null>(null)
   const [claimReason, setClaimReason] = useState<DomainClaimReason>('pointed')
   const [registering, setRegistering] = useState(false)
@@ -72,6 +75,7 @@ export function AddSmtpDomainWizard() {
   const fallbackPath = `/projects/${projectId}/functions/${functionId}/domains`
   const isPending =
     registering ||
+    removing ||
     createMutation.isPending ||
     verifyMutation.isPending ||
     deleteMutation.isPending ||
@@ -136,11 +140,12 @@ export function AddSmtpDomainWizard() {
 
     setRegistering(true)
     try {
-      setApexDomainId(
-        await ensureApexDomainInOrganization(project?.teamId ?? '', d, {
-          region: project?.region,
-        }),
+      const created = await ensureApexDomainInOrganization(
+        project?.teamId ?? '',
+        d,
+        { region: project?.region },
       )
+      if (created) setCreatedApexes((prev) => [...prev, created])
     } catch (err: unknown) {
       const e = err as { type?: string }
       if (e?.type !== 'domain_already_exists') {
@@ -196,15 +201,23 @@ export function AddSmtpDomainWizard() {
   const handleChange = async () => {
     if (!rule) return
     setVerificationError(null)
+    setRemoving(true)
     try {
       await deleteMutation.mutateAsync(rule.$id)
       setRule(null)
-      if (apexDomainId) {
-        await deleteApexMutation.mutateAsync(apexDomainId)
-        setApexDomainId(null)
+      // Includes apexes of earlier attempts whose rule create failed
+      for (const apex of createdApexes) {
+        if (
+          !(await isApexDomainInUse(projectId!, project?.region, apex.domain))
+        ) {
+          await deleteApexMutation.mutateAsync(apex.$id)
+        }
+        setCreatedApexes((prev) => prev.filter((d) => d.$id !== apex.$id))
       }
     } catch {
       toast.error(t('Failed to remove domain'))
+    } finally {
+      setRemoving(false)
     }
   }
 

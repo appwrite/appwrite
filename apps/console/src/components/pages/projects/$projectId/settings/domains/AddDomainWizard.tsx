@@ -32,6 +32,7 @@ import {
 import {
   domainFieldError,
   ensureApexDomainInOrganization,
+  isApexDomainInUse,
   getDomainClaimReason,
   type DomainClaimReason,
   isValidDomain,
@@ -68,8 +69,9 @@ export function AddDomainWizard({
   const [submitError, setSubmitError] = useState('')
   const domainError = domainFieldError(domain, domainTouched, t) || submitError
   const [rule, setRule] = useState<Models.ProxyRule | null>(null)
-  // The organization apex this wizard registered, removed again on Change
-  const [apexDomainId, setApexDomainId] = useState<string | null>(null)
+  // Organization apexes this wizard registered, removed again on Change
+  const [createdApexes, setCreatedApexes] = useState<Models.Domain[]>([])
+  const [removing, setRemoving] = useState(false)
   // A verify, failed or not, saves the checked records on the stored rule.
   const { rule: liveRule } = useProjectDomain(projectId, region, rule?.$id)
   // Set while the create waits for the domain's ownership TXT record
@@ -82,6 +84,7 @@ export function AddDomainWizard({
   const fallbackPath = `/projects/${projectId}/settings/domains`
   const isPending =
     registering ||
+    removing ||
     createMutation.isPending ||
     verifyMutation.isPending ||
     deleteMutation.isPending ||
@@ -118,11 +121,12 @@ export function AddDomainWizard({
     setRegistering(true)
     try {
       if (project?.teamId) {
-        setApexDomainId(
-          await ensureApexDomainInOrganization(project.teamId, d, {
-            region: project.region,
-          }),
+        const created = await ensureApexDomainInOrganization(
+          project.teamId,
+          d,
+          { region: project.region },
         )
+        if (created) setCreatedApexes((prev) => [...prev, created])
       }
     } catch (err: unknown) {
       const e = err as { type?: string }
@@ -189,15 +193,21 @@ export function AddDomainWizard({
   const handleChange = async () => {
     if (!rule) return
     setVerificationError(null)
+    setRemoving(true)
     try {
       await deleteMutation.mutateAsync(rule.$id)
       setRule(null)
-      if (apexDomainId) {
-        await deleteApexMutation.mutateAsync(apexDomainId)
-        setApexDomainId(null)
+      // Includes apexes of earlier attempts whose rule create failed
+      for (const apex of createdApexes) {
+        if (!(await isApexDomainInUse(projectId!, region, apex.domain))) {
+          await deleteApexMutation.mutateAsync(apex.$id)
+        }
+        setCreatedApexes((prev) => prev.filter((d) => d.$id !== apex.$id))
       }
     } catch {
       toast.error(t('Failed to remove domain'))
+    } finally {
+      setRemoving(false)
     }
   }
 
