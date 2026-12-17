@@ -117,6 +117,9 @@ final class SpecParityTest extends TestCase
     public function testUsersContentTypesAndBooleanCoercionBeforeRendering(): void
     {
         $routes = $this->loadRustDeclarations();
+        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Users\\Http\\'));
+        $this->assertSame([], $loaded);
+
         $registered = Http::getRoutes();
         $actions = (new UsersService())->getActions();
         $this->assertEqualsCanonicalizing(\array_keys($actions), \array_column($routes['users'], 'name'));
