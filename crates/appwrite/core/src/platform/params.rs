@@ -162,6 +162,70 @@ impl<'a> ActionContext<'a> {
         self.0.render()
     }
 
+    pub fn session(&self) -> Option<&crate::database::documents::Session> {
+        self.0.session.as_ref()
+    }
+
+    pub fn user_mut(&mut self) -> Option<&mut User> {
+        self.0.user.as_mut()
+    }
+
+    pub fn password_dictionary(&self) -> &std::collections::HashSet<String> {
+        &self.0.state.dictionary
+    }
+
+    pub async fn is_pwned(&self, password: &str) -> Result<bool> {
+        self.0.state.pwned.is_pwned(password).await
+    }
+
+    pub fn check_email_policy(&self, meta: &crate::database::users::Metadata) -> Result<()> {
+        crate::database::users::check_email_policy(self.0, meta)
+    }
+
+    pub async fn validate_password(&self, password: &str, user: Option<&User>) -> Result<()> {
+        self.0.state.hooks.password_validator(self.0, password, user).await
+    }
+
+    pub fn user_agent(&self, default: &str) -> String {
+        self.0.user_agent(default)
+    }
+
+    pub fn events(&mut self) -> &mut super::EventState {
+        &mut self.0.events
+    }
+
+    pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
+        self.0.event_param(key, value);
+    }
+
+    pub fn event_payload<T: Serialize>(&mut self, payload: &T) {
+        self.0.event_payload(payload);
+    }
+
+    pub fn event_payload_sensitive<T: Serialize>(&mut self, payload: &T, sensitive: &[&'static str]) {
+        self.0.event_payload_sensitive(payload, sensitive);
+    }
+
+    pub async fn mqtt_revoke(&self, user_id: &str) {
+        self.0.mqtt_revoke(user_id).await;
+    }
+
+    pub async fn delete_presences(&mut self, user: &User) {
+        self.0.delete_presences(user).await;
+    }
+
+    pub fn clear_fallback_cookies(&self, response: &mut super::Reply) {
+        self.0.clear_fallback_cookies(response);
+    }
+
+    pub fn clear_session_cookies(&self, response: &mut super::Reply) {
+        self.0.clear_session_cookies(response);
+    }
+
+    pub fn created<T: Serialize>(&self, model: &T) -> super::Reply {
+        self.0.created(model)
+    }
+
     pub fn no_content(&self) -> super::Reply {
         self.0.no_content()
     }
@@ -412,7 +476,15 @@ macro_rules! params {
 pub type Field = fn() -> Value;
 
 #[derive(Clone, Copy, Debug)]
+pub enum SdkOptions {
+    Default,
+    /// The deprecated SDK spelling remains visible in generated documentation.
+    PublicAlias,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Contract {
+    pub options: SdkOptions,
     /// PHP preserves a list label even when only the current SDK method remains.
     pub sdk_aliases: Option<&'static [(&'static str, &'static str)]>,
     /// Account keeps the first (legacy) PHP SDK name for runtime labels.
@@ -473,7 +545,7 @@ impl Route {
                     json!({
                         "sdk": name,
                         "deprecated": {"since": since, "replaceWith": format!("{}.{}", self.namespace, current)},
-                        "public": false,
+                        "public": matches!(contract.options, SdkOptions::PublicAlias),
                     })
                 })
                 .collect();
