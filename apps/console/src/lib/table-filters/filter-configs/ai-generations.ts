@@ -59,6 +59,13 @@ export const aiGenerationsFilterColumns: FilterColumn[] = [
   { id: 'async', title: 'Async', type: 'boolean' },
   { id: 'duration', title: 'Duration (seconds)', type: 'double' },
   { id: 'apiKeyId', title: 'API key ID', type: 'string' },
+  // An array: the API finds the generations it contains an ID in.
+  {
+    id: 'guardrailIds',
+    title: 'Guardrail ID',
+    type: 'string',
+    allowedOperators: ['contains'],
+  },
   { id: 'inputTokens', title: 'Input tokens', type: 'integer' },
   { id: 'outputTokens', title: 'Output tokens', type: 'integer' },
   { id: 'cacheReadTokens', title: 'Cache read tokens', type: 'integer' },

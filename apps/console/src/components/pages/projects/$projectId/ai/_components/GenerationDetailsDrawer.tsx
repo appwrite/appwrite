@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
 import { Check, FileJson, Link2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
@@ -26,7 +27,7 @@ import {
   formatGenerationDuration,
   type AIGeneration,
 } from '@/lib/ai/generations'
-import { useAIGeneration } from '@/lib/react-query/hooks'
+import { useAIGeneration, useAIGuardrails } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { copyResourceAsJson } from '@/lib/utils/context-menu'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -37,6 +38,7 @@ import {
   GenerationType,
 } from './GenerationCells'
 import { GenerationOutput } from './GenerationOutput'
+import { useAIAccess } from './use-ai-access'
 
 interface GenerationDetailsDrawerProps {
   open: boolean
@@ -92,6 +94,45 @@ function DetailText({
     >
       {value}
     </p>
+  )
+}
+
+/**
+ * The guardrails that found something, by name. One deleted since, or that the
+ * member may not read, is only its ID.
+ */
+function GuardrailsFound({
+  projectId,
+  guardrailIds,
+}: {
+  projectId: string
+  guardrailIds: string[]
+}) {
+  const { canSeeGuardrails } = useAIAccess(projectId)
+  const { guardrails } = useAIGuardrails(canSeeGuardrails ? projectId : null)
+
+  return (
+    <ul className="space-y-1">
+      {guardrailIds.map((guardrailId) => {
+        const guardrail = guardrails.find((item) => item.$id === guardrailId)
+        return (
+          <li key={guardrailId} className="min-w-0 truncate text-[14px]">
+            {guardrail ? (
+              <Link
+                to="/projects/$projectId/ai/guardrails"
+                params={{ projectId }}
+                search={{ guardrailId }}
+                className="link-neutral"
+              >
+                {guardrail.name}
+              </Link>
+            ) : (
+              <DetailText value={guardrailId} mono />
+            )}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -353,6 +394,20 @@ export function GenerationDetailsDrawer({
                           <DetailText value={null} />
                         )}
                       </DetailItem>
+
+                      {/* Guardrails check text generations only. */}
+                      {generation.type === 'text' && (
+                        <DetailItem label={t('Triggered guardrails')}>
+                          {generation.guardrailIds?.length ? (
+                            <GuardrailsFound
+                              projectId={projectId}
+                              guardrailIds={generation.guardrailIds}
+                            />
+                          ) : (
+                            <DetailText value={null} />
+                          )}
+                        </DetailItem>
+                      )}
 
                       {generation.type === 'image' && (
                         <>
