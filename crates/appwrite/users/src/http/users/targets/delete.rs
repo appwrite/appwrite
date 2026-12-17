@@ -26,6 +26,7 @@ pub const ROUTE: Route = route!(
     description: "Delete a messaging target.",
     group: "targets",
     auth: &["Key", "Admin"],
+    content_type: "",
     params: Params,
     responses: &[(204, "none")],
     event: "users.[userId].targets.[targetId].delete",
