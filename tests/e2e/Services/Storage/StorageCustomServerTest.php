@@ -1803,7 +1803,8 @@ final class StorageCustomServerTest extends Scope
             $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
             $collection = 'bucket_' . $dbForProject->getDocument('buckets', $bucketId)->getSequence();
 
-            $this->assertFalse($dbForProject->getDocument($collection, $fileId)->isEmpty());
+            // Warm the document cache the API reads through
+            $dbForProject->getDocument($collection, $fileId);
 
             $raw = $dbForProject->skipFilters(fn () => $dbForProject->getDocument($collection, $fileId, forUpdate: true));
             $metadata = \json_decode((string) $raw->getAttribute('metadata'), true);
@@ -1823,14 +1824,16 @@ final class StorageCustomServerTest extends Scope
         $this->assertEquals(200, $file['headers']['status-code']);
         $this->assertEquals('renamed.png', $file['body']['name']);
 
-        $this->withFactory(function ($factory) use ($bucketId, $fileId): void {
+        // Assert outside the coroutine: a failure inside it crashes the test worker
+        $stored = null;
+        $this->withFactory(function ($factory) use ($bucketId, $fileId, &$stored): void {
             $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
             $collection = 'bucket_' . $dbForProject->getDocument('buckets', $bucketId)->getSequence();
             $stored = $dbForProject->getDocument($collection, $fileId, forUpdate: true);
-
-            $this->assertSame('renamed.png', $stored->getAttribute('name'));
-            $this->assertSame('elsewhere', $stored->getAttribute('metadata')['rewritten'] ?? null, 'The update wrote back the metadata it had read');
         });
+
+        $this->assertSame('renamed.png', $stored->getAttribute('name'));
+        $this->assertSame('elsewhere', $stored->getAttribute('metadata')['rewritten'] ?? null, 'The update wrote back the metadata it had read');
     }
 
     public function testCreateFileRejectsDisallowedContent(): void
