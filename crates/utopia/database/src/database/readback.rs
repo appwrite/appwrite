@@ -4,8 +4,11 @@
 
 use std::cell::RefCell;
 
+use utopia_query::schema::ColumnType;
+
 use super::Database;
 use super::filters::{key_text, values_equal};
+use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::datetime::format_tz;
 use crate::document::Document;
@@ -126,6 +129,25 @@ impl Mismatch {
     }
 }
 
+/// PATCH can echo an integer where the writer returns a double. Compare
+/// exactly in a wider integer type so rounding beyond 2^53 or saturating
+/// at i64::MAX cannot hide a different stored value.
+fn patch_value_matches(attribute: &Attribute, stored: &Value, expected: &Value) -> bool {
+    if !matches!(attribute.kind, ColumnType::Float | ColumnType::Double) {
+        return values_equal(stored, expected);
+    }
+    let same = |actual: &Value, input: &Value| match (actual, input) {
+        (Value::Float(f), Value::Int(i)) => f.fract() == 0.0 && *f as i128 == i128::from(*i),
+        _ => values_equal(actual, input),
+    };
+    if attribute.array
+        && let (Value::Array(a), Value::Array(b)) = (stored, expected)
+    {
+        return a.len() == b.len() && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && same(va, vb));
+    }
+    same(stored, expected)
+}
+
 fn physical_grants(row: &mut Document) -> Result<Option<Vec<String>>> {
     let Some(rows) = row.remove("$readbackGrants") else { return Ok(None) };
     let pairs: Vec<(String, String)> = match rows {
@@ -232,7 +254,7 @@ impl Snapshot {
                     }
                     continue;
                 }
-                if !values_equal(stored, expected.get_or(key, &Value::Null)) {
+                if !patch_value_matches(attribute, stored, expected.get_or(key, &Value::Null)) {
                     fields.push(("attribute", key.clone()));
                 }
                 if attribute.filters.iter().any(|f| f == "encrypt") {
