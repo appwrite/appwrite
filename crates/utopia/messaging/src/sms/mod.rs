@@ -60,6 +60,8 @@ mod vonage;
 pub use vonage::{Vonage, VonageConfig};
 mod textmagic;
 pub use textmagic::{TextMagic, TextMagicConfig};
+mod telesign;
+pub use telesign::{Telesign, TelesignConfig};
 fn basic(user: &str, key: &str) -> String {
     format!("Basic {}", STANDARD.encode(format!("{user}:{key}")))
 }
@@ -149,6 +151,9 @@ impl Sender {
             Provider::TextMagic { username, key, from } => {
                 Ok(Self(Box::new(TextMagic::new(TextMagicConfig { username, key, from })?)))
             }
+            Provider::Telesign { customer_id, key } => {
+                Ok(Self(Box::new(Telesign::new(TelesignConfig { customer_id, key })?)))
+            }
             provider => {
                 if let Provider::Bird { key, .. } = &provider {
                     bird_region(key)?;
@@ -207,19 +212,6 @@ impl Vendor for Provider {
         let fallback = message.from.as_deref();
         let first = to.first().ok_or(Error::EmptyMessage)?;
         match self {
-            Provider::Telesign { customer_id, key } => {
-                let recipients = to
-                    .iter()
-                    .map(|n| format!("{n}:{}", php_std::system::uniqid("", false)))
-                    .collect::<Vec<_>>()
-                    .join(",");
-                Ok(form(
-                    client
-                        .post("https://rest-ww.telesign.com/v1/verify/bulk_sms")
-                        .header("authorization", basic(customer_id, key)),
-                    &[("template", Some(text)), ("recipients", Some(&recipients))],
-                ))
-            }
             Provider::Inforu { sender_id, token } => {
                 let recipients: Vec<_> = to.iter().map(|n| json!({"Phone":n.trim_start_matches('+')})).collect();
                 let mut body = json!({"Data":{"Message":text,"Recipients":null,"Settings":{"Sender":sender_id}}});
@@ -331,7 +323,7 @@ impl Vendor for Provider {
         let accepted = match self {
             Provider::Inforu { .. } => status == 200 && body["StatusId"] == 1,
             Provider::Fast2Sms { .. } => status == 200 && body["return"] == true,
-            Provider::Telesign { .. } | Provider::Msg91 { .. } | Provider::Mock { .. } => status == 200,
+            Provider::Msg91 { .. } | Provider::Mock { .. } => status == 200,
             _ => ok,
         };
         if accepted {
@@ -340,7 +332,6 @@ impl Vendor for Provider {
         let detail = match self {
             Provider::Fast2Sms { .. } if body["message"].is_null() => &body["status_code"],
             Provider::Fast2Sms { .. } => &body["message"],
-            Provider::Telesign { .. } => &body["errors"][0]["description"],
             Provider::Inforu { .. } => &body["StatusDescription"],
             Provider::Bird { .. } => &body["error"],
             _ => &Value::Null,
@@ -383,7 +374,6 @@ impl Vendor for Provider {
     }
     fn name(&self) -> &'static str {
         match self {
-            Provider::Telesign { .. } => "Telesign",
             Provider::Inforu { .. } => "Inforu",
             Provider::Fast2Sms { .. } => "Fast2SMS",
             Provider::Msg91 { .. } => "Msg91",
@@ -394,7 +384,6 @@ impl Vendor for Provider {
     }
     fn limit(&self) -> usize {
         match self {
-            Provider::Telesign { .. } => 1000,
             Provider::Inforu { .. } => 100,
             Provider::Fast2Sms { .. } => 1000,
             Provider::Msg91 { .. } => 100,
