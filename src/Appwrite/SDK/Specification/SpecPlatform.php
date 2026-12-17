@@ -3,6 +3,7 @@
 namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
@@ -12,6 +13,7 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response;
+use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
@@ -22,8 +24,12 @@ use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\UID;
+use Utopia\Emails\Validator\Email;
 use Utopia\Platform\Action;
+use Utopia\Validator\ArrayList;
+use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Text;
 
@@ -70,7 +76,7 @@ final class SpecPlatform extends Appwrite
                 ], true)) {
                     continue;
                 }
-                if (\in_array('GET', $action->getHttpMethods(), true) && !isset($registered[$name])) {
+                if (!isset($registered[$name]) && ($module === 'teams' || \in_array('GET', $action->getHttpMethods(), true))) {
                     throw new \LogicException("Missing Rust $module declaration for $name");
                 }
             }
@@ -132,6 +138,12 @@ final class SpecPlatform extends Appwrite
         foreach ($definition['params'] as $param) {
             $validator = match ($param['validator']) {
                 'UID' => new UID(),
+                'CustomId' => new CustomId(),
+                'Assoc' => new Assoc(),
+                'Email' => new Email(),
+                'Phone' => new Phone(),
+                'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
+                'Redirect' => static fn ($redirectValidator) => $redirectValidator,
                 'Text' => new Text($param['max']),
                 'Boolean' => new Boolean(true),
                 'Teams' => new Teams(),
