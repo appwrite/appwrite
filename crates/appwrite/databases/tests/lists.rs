@@ -432,6 +432,8 @@ async fn php_serves_what_rust_declines() {
 
     // A module rollback sends transaction creates and operation batches to PHP once on both APIs.
     let rollback = platform(Some(php.clone()), &["databases"], &[]).await;
+    let batch_route = "POST /v1/databases/transactions/:transactionId/operations";
+    let partial = platform(Some(php.clone()), &["databases"], &[batch_route]).await;
     let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let silent = platform(Some(support::silent_php(received.clone())), &["databases"], &[]).await;
     let writer = support::key(&["documents.write", "rows.write"]);
@@ -479,6 +481,17 @@ async fn php_serves_what_rust_declines() {
         assert_eq!((lost.status, lost.kind()), (405, "general_not_implemented"));
         assert_eq!(lost.headers["x-appwrite-unported-reason"], "disabled");
         assert_forwarded_once(&mut received.lock().unwrap());
+
+        // Retiring one batch route leaves the TablesDB route and both creates on PHP during rollback.
+        let answer = support::send_json(&partial, "POST", path, &[auth], Some(&body)).await;
+        if path == "/v1/databases/transactions/t1/operations" {
+            assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"));
+            assert_eq!(answer.headers["x-appwrite-unported-reason"], "disabled");
+            assert!(sent.lock().unwrap().is_empty(), "{path}");
+        } else {
+            assert_eq!(answer.body, json!({"php":true}));
+            assert_forwarded_once(&mut sent.lock().unwrap());
+        }
     }
 
     // Test for FAILURE
