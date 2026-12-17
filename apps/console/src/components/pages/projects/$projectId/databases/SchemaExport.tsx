@@ -104,7 +104,7 @@ export function SchemaExportDialog({
           <DialogTitle>{t('Export Database Schema')}</DialogTitle>
           <DialogDescription className="text-[13px] mt-2">
             {t(
-              'Export your database structure in a format suitable for AI agents and IDEs like Cursor or Lovable.',
+              'Export your database structure in a format suitable for AI agents and IDEs like Grok Build or Lovable.',
             )}
           </DialogDescription>
         </DialogHeader>

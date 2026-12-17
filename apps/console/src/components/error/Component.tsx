@@ -71,12 +71,10 @@ export function ErrorComponent({
   const isProjectRoute = location.pathname.startsWith('/projects/')
   const errorMessage = error.message || ''
   const lowerMessage = errorMessage.toLowerCase()
-  const errorWithCode = error as unknown as {
-    code?: number
-    status?: number
-    type?: string
-  }
-  const errorCode = errorWithCode.code
+  const errorCode =
+    'code' in error && typeof error.code === 'number' ? error.code : undefined
+  const errorType =
+    'type' in error && typeof error.type === 'string' ? error.type : undefined
 
   // A missing user/team/etc. inside a live project is not a missing project.
   const resourceNotFound = formatResourceNotFoundError(error)
@@ -88,7 +86,7 @@ export function ErrorComponent({
     isProjectRoute &&
     !resourceNotFound &&
     (isApiError
-      ? errorWithCode.type === 'project_not_found'
+      ? errorType === 'project_not_found'
       : error.name === 'NotFoundError' ||
         lowerMessage.includes('not found') ||
         lowerMessage.includes('404') ||
@@ -179,7 +177,8 @@ export function ErrorComponent({
   // Capture error in Sentry with full context (no-op when VITE_SENTRY_DSN is not set; skipped in preview).
   // Deduped if router onCatch already reported the same error object.
   // Skip 401 Unauthorized - we redirect to login and don't want these in Sentry
-  const isUnauthorized = errorCode === 401 || errorWithCode.status === 401
+  const isUnauthorized =
+    errorCode === 401 || ('status' in error && error.status === 401)
   useEffect(() => {
     if (preview || isUnauthorized || isConnectivityError || isStaleChunkError)
       return
@@ -190,8 +189,8 @@ export function ErrorComponent({
       // Error metadata
       errorId: randomErrorId.current,
       errorName: error.name,
-      errorCode: errorWithCode.code,
-      errorType: errorWithCode.type,
+      errorCode,
+      errorType,
       // Component stack trace
       componentStack: info?.componentStack,
       // URL information
@@ -220,6 +219,8 @@ export function ErrorComponent({
     preview,
     isUnauthorized,
     error,
+    errorCode,
+    errorType,
     info,
     location.href,
     location.pathname,

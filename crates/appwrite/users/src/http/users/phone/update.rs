@@ -30,7 +30,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let number = context.required_str("number", &Phone { allow_empty: true })?;
     let user = base::user_for_change(context, &user_id, &[]).await?;
     let db = context.db()?;
-    if !number.is_empty() && base::target_by_identifier(&db, &number).await?.is_some() {
+    if !number.is_empty() && base::target_by_identifier(&db, &number, Some(user.sequence)).await?.is_some() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
     // Null rather than empty, so the unique index allows many users without one.

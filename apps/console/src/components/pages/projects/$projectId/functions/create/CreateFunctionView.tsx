@@ -538,17 +538,14 @@ export function CreateFunctionView() {
     ),
   })
 
-  const starterTemplates = starterPage?.templates ?? []
-  const browseTemplates = browsePage?.templates ?? []
-
   const quickStartTemplates = useMemo(
-    () => starterTemplates.slice(0, 6),
-    [starterTemplates],
+    () => starterPage?.templates.slice(0, 6) ?? [],
+    [starterPage?.templates],
   )
 
   const allTemplatesForHighlighted = useMemo(
-    () => browseTemplates.slice(0, 20),
-    [browseTemplates],
+    () => browsePage?.templates.slice(0, 20) ?? [],
+    [browsePage?.templates],
   )
 
   const { templateByLanguage, highlighted } = useMemo(() => {
@@ -583,19 +580,12 @@ export function CreateFunctionView() {
 
   const hasInstallations = installations.length > 0
 
-  const handleSelectRepository = (repo: {
-    id: string
-    organization?: string
-    name?: string
-    url?: string
-    pushedAt?: string
-  }) => {
+  const handleSelectRepository = (repo: Models.ProviderRepository) => {
     updateFormData({
       installationId: selectedInstallationId,
       providerRepositoryId: repo.id,
       repositoryOwner: repo.organization,
       repositoryName: repo.name,
-      repositoryUrl: repo.url,
       functionName: repo.name || '',
     })
     const repositoryParam = encodeURIComponent(
@@ -743,15 +733,7 @@ export function CreateFunctionView() {
                     )}
                   >
                     {repositories.map(
-                      (repo: {
-                        id: string
-                        name?: string
-                        organization?: string
-                        url?: string
-                        pushedAt?: string
-                        private?: boolean
-                        runtime?: string
-                      }) => (
+                      (repo) => (
                         <div
                           key={repo.id}
                           className="flex w-full items-center gap-3 px-4 py-3.5 hover:bg-accent/50 transition-colors"

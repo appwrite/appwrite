@@ -8,6 +8,8 @@
 //! A value with a `key`, `"<projectInternalId>:<projectKeyVersion>"`, is
 //! encrypted with that project key instead (AES-256-GCM, [`open_with_project_key`]),
 //! which is stored wrapped under `_APP_OPENSSL_KEY_V<n>` ([`unwrap_project_key`]).
+//! Such a value is `{"data":<base64>,"iv":<hex>,"tag":<hex>,"key":<id>}`, with no
+//! `method` or `version`.
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce, Tag};
@@ -35,12 +37,12 @@ struct Envelope {
 
 /// Encrypts `plain` into the stored JSON document, recording the key's
 /// `version` for decryption.
-pub fn encrypt(key: &str, version: &str, plain: &str) -> String {
+pub fn encrypt(key: &str, version: &str, plain: &[u8]) -> String {
     let cipher = Aes128Gcm::new(&key_bytes(key).into());
     let mut iv = [0u8; 12];
     let fresh = utopia_auth::random_bytes(iv.len());
     iv.copy_from_slice(&fresh);
-    let mut buffer = plain.as_bytes().to_vec();
+    let mut buffer = plain.to_vec();
     let tag = cipher
         .encrypt_in_place_detached(Nonce::from_slice(&iv), b"", &mut buffer)
         .expect("AES-GCM encryption cannot fail for in-memory buffers");
@@ -60,14 +62,15 @@ pub fn fields(stored: &str) -> Option<Map<String, Value>> {
     serde_json::from_str(stored).ok()
 }
 
-/// Decrypts a stored JSON document. `keys` resolves `version` to key material.
-/// A value naming a project key is not decrypted here.
-pub fn decrypt(stored: &str, keys: impl Fn(&str) -> Option<String>) -> Option<String> {
+/// Decrypts a stored JSON document into the exact bytes it was made from, which need not be
+/// UTF-8. `keys` resolves `version` to key material. A value naming a project key is not
+/// decrypted here.
+pub fn decrypt(stored: &str, keys: impl Fn(&str) -> Option<String>) -> Option<Vec<u8>> {
     decrypt_fields(fields(stored)?, keys)
 }
 
 /// [`decrypt`] of the [`fields`] of a stored document.
-pub fn decrypt_fields(fields: Map<String, Value>, keys: impl Fn(&str) -> Option<String>) -> Option<String> {
+pub fn decrypt_fields(fields: Map<String, Value>, keys: impl Fn(&str) -> Option<String>) -> Option<Vec<u8>> {
     if fields.contains_key("key") {
         return None;
     }
@@ -82,9 +85,9 @@ pub fn decrypt_fields(fields: Map<String, Value>, keys: impl Fn(&str) -> Option<
     if iv.len() != 12 || tag.len() != 16 {
         return None;
     }
-    let mut buffer = base64::engine::general_purpose::STANDARD.decode(envelope.data.as_bytes()).ok()?;
+    let mut buffer = decode(envelope.data.as_bytes())?;
     cipher.decrypt_in_place_detached(Nonce::from_slice(&iv), b"", &mut buffer, Tag::from_slice(&tag)).ok()?;
-    String::from_utf8(buffer).ok()
+    Some(buffer)
 }
 
 /// `openssl_decrypt($data, 'aes-256-gcm', $key, 0, $iv, $tag, $aad)`: the value encrypted
@@ -156,16 +159,18 @@ pub fn seal_encoded(key: &str, plain: &[u8]) -> (Vec<u8>, [u8; 12], [u8; 16]) {
 }
 
 /// `openssl_decrypt($data, 'aes-128-gcm', $key, 0, $iv, $tag)`: [`open`] of
-/// base64-encoded ciphertext ([`seal_encoded`]'s output). OpenSSL's decoder
-/// skips line breaks.
+/// base64-encoded ciphertext ([`seal_encoded`]'s output).
 pub fn open_encoded(key: &str, data: &[u8], iv: &[u8], tag: &[u8]) -> Option<Vec<u8>> {
-    let decoded = if data.iter().any(|b| matches!(b, b'\n' | b'\r')) {
-        let compact: Vec<u8> = data.iter().copied().filter(|b| !matches!(b, b'\n' | b'\r')).collect();
-        base64::engine::general_purpose::STANDARD.decode(compact)
-    } else {
-        base64::engine::general_purpose::STANDARD.decode(data)
-    };
-    open(key, &decoded.ok()?, iv, tag)
+    open(key, &decode(data)?, iv, tag)
+}
+
+/// The base64 `openssl_decrypt()` reads under options `0`: not strict, so missing padding and
+/// bytes outside the alphabet are no failure. The tag still refuses any other ciphertext.
+fn decode(data: &[u8]) -> Option<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()
+        .or_else(|| php_std::encoding::base64_decode(data, false))
 }
 
 /// The cipher of `key`, kept: expanding a key costs more than decrypting
@@ -196,7 +201,7 @@ pub fn env_key(version: &str) -> Option<String> {
 }
 
 /// Decrypts with keys from the environment.
-pub fn decrypt_env(stored: &str) -> Option<String> {
+pub fn decrypt_env(stored: &str) -> Option<Vec<u8>> {
     decrypt(stored, env_key)
 }
 
@@ -209,7 +214,7 @@ pub fn key_version() -> String {
 
 /// Encrypts with the current key, `_APP_OPENSSL_KEY_V<current>`. A key that
 /// is not configured refuses to encrypt, with PHP's message.
-pub fn encrypt_env(plain: &str) -> Result<String, String> {
+pub fn encrypt_env(plain: &[u8]) -> Result<String, String> {
     let version = key_version();
     match env_key(&version).filter(|key| !key.is_empty()) {
         Some(key) => Ok(encrypt(&key, &version, plain)),
@@ -223,14 +228,14 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let stored = encrypt("your-secret-key", "1", "hello/world");
+        let stored = encrypt("your-secret-key", "1", b"hello/world");
         assert!(stored.contains("\"method\":\"aes-128-gcm\""));
-        assert_eq!(decrypt(&stored, |_| Some("your-secret-key".to_owned())).as_deref(), Some("hello/world"));
+        assert_eq!(decrypt(&stored, |_| Some("your-secret-key".to_owned())).as_deref(), Some(&b"hello/world"[..]));
         assert!(decrypt(&stored, |_| Some("other-key".to_owned())).is_none());
-        let rotated = encrypt("next-key", "2", "hello");
+        let rotated = encrypt("next-key", "2", b"hello");
         assert!(rotated.contains("\"version\":\"2\""));
         let keys = |v: &str| (v == "2").then(|| "next-key".to_owned());
-        assert_eq!(decrypt(&rotated, keys).as_deref(), Some("hello"));
+        assert_eq!(decrypt(&rotated, keys).as_deref(), Some(&b"hello"[..]));
     }
 
     #[test]
@@ -238,7 +243,7 @@ mod tests {
         // PHP writes it with `JSON_UNESCAPED_SLASHES`; base64 data has `/` in
         // about one envelope in four for a short value, so try many.
         for _ in 0..200 {
-            let stored = encrypt("your-secret-key", "1", "a value long enough for several base64 groups");
+            let stored = encrypt("your-secret-key", "1", b"a value long enough for several base64 groups");
             assert!(!stored.contains("\\/"), "{stored}");
             assert!(stored.starts_with("{\"data\":\""), "{stored}");
         }
@@ -254,6 +259,23 @@ mod tests {
         let tag = hex::decode(PHP_TAG).unwrap();
         let plain = open_encoded("your-secret-key", PHP_FILE, b"0123456789ab", &tag);
         assert_eq!(plain.as_deref(), Some(&b"hello appwrite storage"[..]));
+        // What PHP 8.5 opens and refuses of the same file, damaged.
+        let opens = |data: &[u8]| open_encoded("your-secret-key", data, b"0123456789ab", &tag) == plain;
+        for data in [
+            &b"yQlXnzXsDqUCvH1HemkVjNzVMip7lw"[..],
+            b"yQlXnzXsDqUCvH1HemkVjNzVMip7lw=",
+            b"yQlXnzXsDqUCvH1HemkVjNzVMip7lw=====",
+            b"yQlXnzXsDqUCvH1H emkVjNzVMip7lw==",
+            b"yQlXnzXsDqUCvH1H=emkVjNzVMip7lw==",
+            b"yQlXnzXsDqUCvH1H!emkVjNzVMip7lw==\t",
+            b"yQlXnzXs\r\nDqUCvH1H\r\nemkVjNzV\r\nMip7lw==\r\n",
+            b"yQlXnzXsDqUCvH1HemkVjNzVMip7lw==\0\xff",
+        ] {
+            assert!(opens(data), "{}", data.escape_ascii());
+        }
+        for data in [&b""[..], b"yQlXnzXsDqUCvH1HemkVjNzVMip7", b"yQlXnzXsDqUCvH1HemkVjNzVMip7lw==AAAA"] {
+            assert!(!opens(data), "{}", data.escape_ascii());
+        }
         // Raw ciphertext is not what PHP's options `0` reads.
         assert!(open("your-secret-key", PHP_FILE, b"0123456789ab", &tag).is_none());
     }

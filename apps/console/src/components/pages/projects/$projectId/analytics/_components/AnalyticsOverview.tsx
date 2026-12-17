@@ -545,7 +545,7 @@ export function AnalyticsOverview({
   const t = useT()
   const [hasRevealed, setHasRevealed] = useState(false)
   const isComparing = comparisonRange !== null
-  const { features, isCloud } = useConsoleProfile()
+  const { isCloud } = useConsoleProfile()
   // Hooks can't be conditional: with comparison off, pass a null property ID
   // so the comparison queries stay disabled, and any range as a placeholder.
   const comparePropertyId = isComparing ? propertyId : null
@@ -622,7 +622,6 @@ export function AnalyticsOverview({
   // Monitors read the project's metered analytics usage, which only Cloud records.
   const alertMetric =
     isCloud &&
-    features.alerts &&
     (activeMetric.key === 'pageviews' || activeMetric.key === 'events')
       ? (`analytics.${activeMetric.key}` as const)
       : undefined

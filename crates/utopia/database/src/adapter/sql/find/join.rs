@@ -182,7 +182,10 @@ impl Sql {
     /// columns the halves project and the joined groups qualified by alias
     /// (see [`Sql::full_outer_join_result_names`]). Its aggregates and
     /// groups are qualified in `queries` itself.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn full_outer_join_aggregation(
         &self,
         collection: &Collection,
@@ -501,7 +504,10 @@ impl Sql {
 
     /// `applyFullOuterJoinOrderProjection()`: each half of an emulated full
     /// outer join projects the columns the union is ordered by.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn apply_full_outer_join_order_projection(
         &self,
         builder: &mut SqlBuilder,

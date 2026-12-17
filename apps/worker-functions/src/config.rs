@@ -187,6 +187,10 @@ pub struct RedisConfig {
     #[key(env = "_APP_CACHE_NAMESPACE", path = "redis.cache_namespace", default = "")]
     pub cache_namespace: String,
 
+    /// The shared cache's writer (`utopia_cache::AnyCodec::named`): igbinary when empty.
+    #[key(env = "_APP_CACHE_CODEC", path = "redis.cache_codec", default = "")]
+    pub cache_codec: String,
+
     #[key(env = "_APP_CONNECTIONS_LOCKS", path = "redis.locks")]
     pub locks: Option<Secret<String>>,
 
@@ -360,12 +364,11 @@ impl Config {
 }
 
 /// Loads all `_APP_OPENSSL_KEY_V<n>` environment variables, which decrypt stored values, and
-/// resolves the key tokens are signed with.
+/// the key tokens are signed with, which must be set.
 #[derive(Debug, Clone)]
 pub struct OpenSslKeys {
     pub versions: HashMap<String, String>,
-    /// `SigningKey::current()`: `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>` when it is set,
-    /// otherwise `_APP_OPENSSL_KEY_V<_APP_OPENSSL_KEY_CURRENT>`.
+    /// `SigningKey::current()`: `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`, required.
     pub signing: String,
 }
 
@@ -393,13 +396,14 @@ impl OpenSslKeys {
                 signing_version = v;
             }
         }
-        let current = versions
+        versions
             .get(current_version)
             .or_else(|| versions.get("1"))
-            .cloned()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| format!("missing _APP_OPENSSL_KEY_V{current_version}"))?;
-        let signing = signing_versions.remove(&signing_version).unwrap_or(current);
+        let signing = signing_versions
+            .remove(&signing_version)
+            .ok_or_else(|| format!("_APP_SIGNING_KEY_V{signing_version} is not set. Set it to sign tokens."))?;
         Ok(Self { versions, signing })
     }
 }
@@ -561,6 +565,7 @@ mod tests {
             ("_APP_CONNECTIONS_QUEUE_WEBHOOKS", "queue-nats-t2"),
             ("_APP_CONNECTIONS_CACHE", "cache=redis-multiplexing://:s%40cret@cache:6379?readTimeout=0.1"),
             ("_APP_CACHE_NAMESPACE", "v2:"),
+            ("_APP_CACHE_CODEC", "msgpack"),
             ("_APP_CONNECTIONS_DB_PROJECT", "db_a=mysql://u:p@h1:3306/appwrite,db_b=mysql://u:p@h2:3306/appwrite"),
             ("_APP_DATABASE_SHARED_TABLES", "database_db_a,db_b"),
             ("_APP_DATABASE_MIGRATION_MAPPING", "db_a=db_b"),
@@ -579,6 +584,7 @@ mod tests {
         assert_eq!(config.resolve_redis_dsn(config.redis.cache.as_ref()), "redis://:s%40cret@cache:6379");
         assert_eq!(config.resolve_pubsub_dsn().as_deref(), Some("redis://redis:6379"));
         assert_eq!(config.redis.cache_namespace, "v2:");
+        assert_eq!(config.redis.cache_codec, "msgpack");
         assert_eq!(config.platform_namespace(), "console15x");
         assert_eq!(
             config.project_db_dsns(),
@@ -610,14 +616,13 @@ mod tests {
     }
 
     #[test]
-    fn loads_openssl_keys_and_selects_current_version() {
-        let keys = OpenSslKeys::from_iter(
+    fn refuses_to_start_without_a_signing_key() {
+        let error = OpenSslKeys::from_iter(
             "2",
             vec![("_APP_OPENSSL_KEY_V1".into(), "key-one".into()), ("_APP_OPENSSL_KEY_V2".into(), "key-two".into())],
         )
-        .unwrap();
-        assert_eq!(keys.versions.get("1").map(String::as_str), Some("key-one"));
-        assert_eq!(keys.signing, "key-two", "Without a signing key the current encryption key signs");
+        .unwrap_err();
+        assert_eq!(error, "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
     }
 
     #[test]

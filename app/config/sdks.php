@@ -13,7 +13,7 @@ $platforms = [
             [
                 'key' => 'web',
                 'name' => 'Web',
-                'version' => '30.0.0',
+                'version' => '30.1.0',
                 'url' => 'https://github.com/appwrite/sdk-for-web',
                 'package' => 'https://www.npmjs.com/package/appwrite',
                 'enabled' => true,
@@ -211,7 +211,7 @@ $platforms = [
             [
                 'key' => 'web',
                 'name' => 'Console',
-                'version' => '24.0.0',
+                'version' => '25.1.0',
                 'url' => '',
                 'package' => '',
                 'enabled' => true,

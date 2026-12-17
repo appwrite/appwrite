@@ -1,3 +1,4 @@
+import { toRowCellValue } from '@/lib/database-row-inline-edits'
 import { cn } from '@/lib/utils'
 import { getColumnIcon } from '@/lib/utils/column-icons'
 import type { PostgresTableColumnRow } from '@/lib/postgres-sql'
@@ -409,7 +410,7 @@ export function PostgresRowsSpreadsheet({
                             rowKey={rowKey}
                             column={column}
                             identity={identity}
-                            originalValue={rawValue as never}
+                            originalValue={toRowCellValue(rawValue)}
                             canWrite={canWrite}
                             className={
                               isLastColumn ? 'border-e-0' : undefined

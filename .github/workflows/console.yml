@@ -21,10 +21,15 @@ permissions:
 jobs:
   changes:
     name: Console / Changes
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-console-changes/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      console: ${{ steps.changes.outputs.console }}
+      console: >-
+        ${{ github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x')
+        || steps.changes.outputs.console == 'true' }}
       session: ${{ steps.session.outputs.session }}
     steps:
       - name: Checkout repository
@@ -37,15 +42,13 @@ jobs:
           filter: blob:none
           sparse-checkout: .github
 
-      - name: Compute changes
+      - name: Filter the changed files
         id: changes
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
-        run: node .github/scripts/changes.mjs
+        if: github.event_name != 'workflow_dispatch' && !endsWith(github.ref, '.x')
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/filters.yml
+          base: ${{ github.event.merge_group.base_sha }}
 
       # E2E runs against a live backend with the shared test account, so it
       # needs repository secrets: same-repository pull requests only. Every
@@ -81,9 +84,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # HEAD^1 is the base commit, whose type baseline this one must not exceed.
-          fetch-depth: 2
-          # Only the console's files, which the base baseline is read from too.
           filter: blob:none
           sparse-checkout: |
             apps/console
@@ -118,12 +118,11 @@ jobs:
       - name: Check for preview SDK pins
         run: bun run lint:sdk-pins
 
-      # Errors only: react-hooks/exhaustive-deps stays a warning.
       - name: ESLint
-        run: bunx eslint --quiet
+        run: bunx eslint --max-warnings=0
 
-      - name: Check types against the baseline
-        run: bun run lint:types --against HEAD^1
+      - name: Check types
+        run: bun run lint:types
 
       - name: Unit tests
         run: bun run test:unit
@@ -355,7 +354,7 @@ jobs:
     name: Console
     if: always()
     needs: [changes, checks, e2e]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-console-gate/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
         if: ${{ always() && needs.changes.outputs.session != '' }}

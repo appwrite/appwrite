@@ -13,25 +13,21 @@ function asRouteMetaTags(tags: readonly MetaTag[]): MetaTag[] {
 }
 
 export function getThreadsIndexRouteMetaTags() {
-  return asRouteMetaTags(buildThreadsIndexMetaTags() as unknown as MetaTag[])
+  return asRouteMetaTags(buildThreadsIndexMetaTags())
 }
 
 export function getThreadsThreadRouteMetaTags(
   thread: DiscordThread,
   canonicalUrl: string,
 ) {
-  return asRouteMetaTags(
-    buildThreadsThreadMetaTags(thread, canonicalUrl) as unknown as MetaTag[],
-  )
+  return asRouteMetaTags(buildThreadsThreadMetaTags(thread, canonicalUrl))
 }
 
 export function getThreadsAuthorRouteMetaTags(
   author: DiscordAuthor,
   canonicalUrl: string,
 ) {
-  return asRouteMetaTags(
-    buildThreadsAuthorMetaTags(author, canonicalUrl) as unknown as MetaTag[],
-  )
+  return asRouteMetaTags(buildThreadsAuthorMetaTags(author, canonicalUrl))
 }
 
 export function getThreadsIndexRouteHead() {

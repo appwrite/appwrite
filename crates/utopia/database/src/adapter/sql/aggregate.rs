@@ -273,7 +273,10 @@ impl Sql {
 
     /// `configureCountBuilder()`: the rows a joined count or sum reads, one
     /// per joined row (`1`, or the summed column as `sum_attr`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn configure_count_builder(
         &self,
         collection: &Collection,
@@ -398,7 +401,10 @@ impl Sql {
     /// `fetchAggregate()`: the row of a count or sum written out: the
     /// filters, the tenant and the permission condition, each as its hook
     /// writes it.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn fetch_aggregate(
         &self,
         collection: &Collection,

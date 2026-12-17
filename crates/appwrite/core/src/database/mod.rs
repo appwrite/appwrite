@@ -20,7 +20,7 @@ pub mod targets;
 pub mod users;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use utopia_cache::Cache;
 use utopia_database::adapter::overlay::{Buffer, Overlay};
@@ -94,10 +94,15 @@ impl Connections {
     }
 }
 
+type ProjectHandle = Box<dyn Fn(&Project, &Database) -> Result<()> + Send + Sync>;
+
 /// Platform (`_console`) and project databases (`Appwrite\Database\Factory`).
 pub struct Databases {
     pools: HashMap<String, Connections>,
     cache: Arc<Cache>,
+    /// Same backend and namespace, with a refill grace window for dedicated compute only. Set once at
+    /// startup, after the state shares its databases with the `encrypt` filter.
+    pub(crate) dedicated_cache: OnceLock<Arc<Cache>>,
     /// The platform database's namespace (`Factory`'s `$platformNamespace`).
     platform_namespace: String,
     /// Where the image installs server-ce's `filters.php` ([`filters::register`]).
@@ -120,6 +125,7 @@ pub struct Databases {
     platform_hooks: Vec<Hook>,
     /// The edition's hooks on every project database ([`Databases::with_project_hooks`]).
     project_hooks: Vec<Hook>,
+    project_handle: Option<ProjectHandle>,
     /// The edition's hooks on the databases of one tenant, by tenant
     /// ([`Databases::with_tenant_hooks`]).
     tenant_hooks: HashMap<i64, Vec<Hook>>,
@@ -146,6 +152,7 @@ impl Databases {
         Self {
             pools,
             cache,
+            dedicated_cache: OnceLock::new(),
             platform_namespace: platform_namespace.to_owned(),
             filters_path: filters_path.to_owned(),
             shared_tables,
@@ -157,6 +164,7 @@ impl Databases {
             engines: HashMap::new(),
             platform_hooks: Vec::new(),
             project_hooks: Vec::new(),
+            project_handle: None,
             tenant_hooks: HashMap::new(),
             platform_cache_writer_timeout: None,
         }
@@ -204,6 +212,11 @@ impl Databases {
     /// which has the platform hooks instead.
     pub fn with_project_hooks(mut self, hooks: Vec<Hook>) -> Self {
         self.project_hooks = hooks;
+        self
+    }
+
+    pub(crate) fn with_project_handle(mut self, hook: ProjectHandle) -> Self {
+        self.project_handle = Some(hook);
         self
     }
 
@@ -321,6 +334,12 @@ impl Databases {
         Ok(database)
     }
 
+    /// The `scope` of `database`'s metadata, next to its `host` and `project`: what its
+    /// statements are run for, written into their comments (`api.<METHOD>.<path>` for a request).
+    pub fn scope(database: &Database, scope: &str) {
+        database.set_metadata("scope", Value::from(scope));
+    }
+
     /// An authorization that checks nothing, for work done outside a
     /// request's permissions (PHP wraps it in `$authorization->skip()`).
     pub fn unchecked() -> Arc<Authorization> {
@@ -396,7 +415,11 @@ impl Databases {
             database.set_shared_tables(false).set_tenant(Value::Null);
             database.set_namespace(&format!("_{}", project.sequence));
         }
-        self.project_hooks(self.hooks(database)?)
+        let database = self.project_hooks(self.hooks(database)?)?;
+        if let Some(opened) = &self.project_handle {
+            opened(project, &database)?;
+        }
+        Ok(database)
     }
 
     /// `getDatabasesDB($database)` (`Factory::tenant()`): the database a database of the
@@ -467,6 +490,11 @@ impl Databases {
         database.set_shared_tables(false).set_tenant(Value::Null);
         database.set_namespace("");
         database.set_cache_name(cache_name);
+        if self.guard.is_none()
+            && let Some(cache) = self.dedicated_cache.get()
+        {
+            database.set_cache(cache.clone());
+        }
         database.set_replay_reads(true);
         let database = self.project_hooks(self.hooks(database)?)?;
         database.set_drop_unknown_attributes(false);
@@ -500,6 +528,46 @@ fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_handle_runs_once_per_open_on_the_projects_server() {
+        filters::tests::serial(async {
+            use utopia_database::adapter::sql::Sql;
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let opened = calls.clone();
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await.with_project_handle(
+                Box::new(move |project, db| {
+                    assert_eq!(project.id, "p1");
+                    assert_eq!(db.namespace(), "_7");
+                    opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Ok(())
+                }),
+            );
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            let _copy = db.clone();
+            assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
+            databases.tenant("", &project, Databases::unchecked()).unwrap().unwrap();
+            assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 2);
+            databases.project(&Project::empty(), Databases::unchecked()).unwrap();
+            let adapter = Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory());
+            databases
+                .dedicated(
+                    Arc::new(adapter.await.unwrap()),
+                    Engine::Sqlite,
+                    "default",
+                    "dedicated",
+                    &project,
+                    Databases::unchecked(),
+                )
+                .unwrap();
+            assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 2);
+        });
+    }
 
     /// Databases over pools of in-memory SQLite connections: the cache keys
     /// name the pool, which a database reads once it knows its adapter has
@@ -810,6 +878,60 @@ mod tests {
         }
     }
 
+    /// A user read again through the cache is the same kept copy, so it is typed once; a write
+    /// makes a new copy, typed anew.
+    #[test]
+    fn a_cached_user_is_typed_once_per_kept_copy() {
+        filters::tests::serial(async {
+            use super::documents::{typed_user, typed_user_kept};
+            use utopia_database::{Attribute, Collection, Document};
+            // No statement timeout: SQLite has none.
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await;
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            db.create(None).await.unwrap();
+            let users = Collection::create(
+                "users",
+                "users",
+                vec![Attribute::string("name", 255)],
+                Vec::new(),
+                Some(vec!["read(\"any\")".to_owned()]),
+                false,
+                utopia_database::Array::new(),
+            )
+            .unwrap();
+            db.create_collection(users).await.unwrap();
+            let mut user = Document::default();
+            user.put("$id", Value::from("memo-u1"));
+            user.put("name", Value::from("Ada"));
+            db.create_document("users", user).await.unwrap();
+            let read = || async { db.get_document("users", "memo-u1", Vec::new(), false).await.unwrap() };
+
+            read().await;
+            let (first, second) = (read().await, read().await);
+            assert!(first.as_array().shares(second.as_array()), "a kept copy is read as the same elements");
+            assert_eq!(typed_user(&first).name.as_deref(), Some("Ada"));
+            assert!(typed_user_kept(&second), "the second read finds the first's typed user");
+            assert_eq!(typed_user(&second).name.as_deref(), Some("Ada"));
+
+            let mut changed = second.clone();
+            changed.put("name", Value::from("Grace"));
+            db.update_document("users", "memo-u1", changed).await.unwrap();
+            let updated = read().await;
+            assert!(!typed_user_kept(&updated), "a write makes a new copy");
+            assert_eq!(typed_user(&updated).name.as_deref(), Some("Grace"));
+            let (third, fourth) = (read().await, read().await);
+            assert!(third.as_array().shares(fourth.as_array()));
+            assert_eq!(typed_user(&third).name.as_deref(), Some("Grace"));
+            assert!(typed_user_kept(&fourth), "the new copy's typed user, found again");
+            assert!(!typed_user_kept(&second), "and not the old one's");
+        });
+    }
+
     /// An edition's project hooks are on the project's database and on each database it keeps
     /// its collections in, on the project's server or a dedicated one: a query hook there rewrites a read before it is planned, so the
     /// statement orders by what the hook asked for ahead of the `_id` tie break, and the row
@@ -971,14 +1093,9 @@ mod tests {
             use utopia_database::adapter::sql::{Engine, Sql};
             // No statement timeout: SQLite has none.
             let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
-            let databases = Databases::new(
-                HashMap::new(),
-                cache,
-                "_console",
-                filters::FILTERS_PHP,
-                Vec::new(),
-                std::time::Duration::ZERO,
-            );
+            let mut databases = databases_with(cache.clone(), "_console", std::time::Duration::ZERO).await;
+            let dedicated = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let _ = databases.dedicated_cache.set(dedicated.clone());
             let host = "db-0123456789ab.fra.example.net";
             let config = utopia_database::adapter::sql::driver::Config::memory().hostname(host);
             let adapter: Arc<dyn Adapter> = Arc::new(Sql::connect(Engine::Sqlite, config).await.unwrap());
@@ -990,6 +1107,16 @@ mod tests {
             let db = databases
                 .dedicated(adapter, Engine::MySql, "default", &cache_name, &project, Databases::unchecked())
                 .unwrap();
+            assert!(Arc::ptr_eq(&db.cache(), &dedicated));
+            // A project with its own namespace on a shared server still uses the ordinary cache.
+            for shared in [false, true] {
+                if shared {
+                    databases.shared_tables.push(project.database.clone());
+                }
+                let tenant = databases.tenant("", &project, Databases::unchecked()).unwrap().unwrap();
+                assert_eq!(tenant.shared_tables(), shared);
+                assert!(Arc::ptr_eq(&tenant.cache(), &cache));
+            }
             assert_eq!(db.namespace(), "");
             assert!(!db.shared_tables());
             assert!(db.replays_reads(), "a dedicated database replays a read that lost its connection");

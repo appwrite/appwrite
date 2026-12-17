@@ -3,12 +3,14 @@ import type { DateRange } from 'react-day-picker'
 import {
   Query,
   type Models,
-  type UsageGaugeDimension,
+  UsageGaugeDimension,
+  UsageOrderDirection,
 } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import {
   DEFAULT_USAGE_CHART_INTERVAL,
+  toUsageInterval,
   USAGE_CHART_INTERVAL_MS,
 } from '@/lib/usage/chart-interval'
 import { scaleGaugeList } from '@/lib/usage/gauge-scale'
@@ -58,15 +60,12 @@ export interface ProjectUsageGaugeOverview {
  */
 export type UsageGaugeAggregate = 'last' | 'max'
 
-/** Closed listGauges dimension contract used at the SDK boundary. */
-export type UsageGaugeApiDimension = `${UsageGaugeDimension}`
-
 interface ListUsageGaugeGroupsParams {
   metrics: readonly string[]
   interval?: UsageChartInterval
   startAt: string
   endAt: string
-  dimensions?: UsageGaugeApiDimension[]
+  dimensions?: UsageGaugeDimension[]
   queries?: string[]
   resourceId?: string
   resourceType?: string
@@ -152,37 +151,15 @@ async function listUsageGaugeGroupsByMetric(
     hasDimensions: (params.dimensions?.length ?? 0) > 0,
     limit: params.limit,
   })
-  const request: {
-    metrics: string[]
-    interval?: UsageChartInterval
-    startAt: string
-    endAt: string
-    dimensions?: UsageGaugeApiDimension[]
-    queries?: string[]
-    orderBy?: 'time' | 'value'
-    orderDir?: 'asc' | 'desc'
-    limit?: number
-    aggregate?: UsageGaugeAggregate
-  } = {
+  const request = {
     metrics: [...params.metrics],
-    startAt: params.startAt,
-    endAt: params.endAt,
     orderBy,
     orderDir,
     limit,
-  }
-
-  if (params.interval) {
-    request.interval = params.interval
-  }
-  if (params.dimensions?.length) {
-    request.dimensions = params.dimensions
-  }
-  if (queries.length > 0) {
-    request.queries = queries
-  }
-  if (params.aggregate) {
-    request.aggregate = params.aggregate
+    interval: params.interval && toUsageInterval(params.interval),
+    dimensions: params.dimensions?.length ? params.dimensions : undefined,
+    queries: queries.length ? queries : undefined,
+    aggregate: params.aggregate,
   }
 
   const result = new Map<string, Models.UsageDataPoint[]>(
@@ -238,7 +215,7 @@ async function listUsageGaugeGroupsByMetric(
   const step = params.interval ? USAGE_CHART_INTERVAL_MS[params.interval] : 0
   const pageable = step > 0 && params.limit === undefined
   if (pageable || params.newestPage) {
-    request.orderDir = 'desc'
+    request.orderDir = UsageOrderDirection.Desc
   }
 
   const readRange = async (startAt: string, endAt: string): Promise<void> => {
@@ -339,13 +316,12 @@ const GAUGE_BREAKDOWN_TYPE_ONLY_KEY_PREFIX = '__type__\0'
 
 function mapGaugeBreakdownGroups(
   groups: Models.UsageDataPoint[],
-  dimensions: readonly UsageGaugeApiDimension[],
+  dimensions: readonly UsageGaugeDimension[],
   limit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
 ): UsageTopEndpoint[] {
   const useResourceDimensions =
-    dimensions.includes('resourceId') && dimensions.includes('resourceType')
-  const dimension =
-    dimensions[0] === 'resourceType' ? 'resourceType' : 'resourceId'
+    dimensions.includes(UsageGaugeDimension.ResourceId) &&
+    dimensions.includes(UsageGaugeDimension.ResourceType)
   const latestByKey = new Map<
     string,
     { value: number; timeMs: number; resourceType?: string }
@@ -362,7 +338,7 @@ function mapGaugeBreakdownGroups(
           : resourceType
             ? `${GAUGE_BREAKDOWN_TYPE_ONLY_KEY_PREFIX}${resourceType}`
             : undefined
-      : dimension === 'resourceType'
+      : dimensions[0] === UsageGaugeDimension.ResourceType
         ? resourceType
         : resourceId
     if (!key || !group.time) continue
@@ -473,7 +449,7 @@ export async function fetchUsageGaugeBreakdown(
   metric: string,
   startAt: Date,
   endAt: Date,
-  dimensions: readonly UsageGaugeApiDimension[],
+  dimensions: readonly UsageGaugeDimension[],
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   queries?: string[],
 ): Promise<UsageTopEndpoint[]> {
@@ -650,7 +626,10 @@ export async function fetchProjectUsageGaugeChartSeriesByResourceType(
     ...(queries ?? []),
     Query.equal('resourceType', resourceTypes),
   ]
-  const dimensions: UsageGaugeApiDimension[] = ['resourceType', 'resourceId']
+  const dimensions = [
+    UsageGaugeDimension.ResourceType,
+    UsageGaugeDimension.ResourceId,
+  ]
   // The previous period takes one page plus, when that page is cut, one read
   // per series it left out - at most one read per series in all.
   const previousReads = comparisonMode === 'prior_window' ? series.length : 0
@@ -911,7 +890,7 @@ export async function fetchProjectUsageGaugeSnapshotOverview(
   metric: string,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   breakdown?: {
-    dimensions: readonly UsageGaugeApiDimension[]
+    dimensions: readonly UsageGaugeDimension[]
     limit?: number
   },
   options?: {

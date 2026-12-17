@@ -4,11 +4,14 @@
 //! filters already applied (encrypted attributes decrypted, JSON decoded,
 //! dates in the API format, sub-queries resolved).
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::num::NonZeroUsize;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
+use lru::LruCache;
 use serde_json::Value as Json;
 use utopia_database::datetime::Timestamp;
-use utopia_database::value::{Array, as_document, to_long, to_text};
+use utopia_database::value::{Array, as_document, list, to_long, to_text};
 use utopia_database::{Database, Document, Value};
 
 use crate::{Error, Result};
@@ -80,6 +83,23 @@ impl Attributes for Document {
     }
 }
 
+/// Keep the database values for edits. The string view is only for reading.
+pub(crate) fn entries(document: &Document, key: &str) -> Vec<Value> {
+    match document.get(key) {
+        Some(Value::Array(items)) => items.values().cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// PHP arrays keep their numeric entries when a named field is added.
+pub(crate) fn json_fields(document: &Document, key: &str) -> Option<serde_json::Map<String, Json>> {
+    match document.json(key)? {
+        Json::Object(fields) => Some(fields),
+        Json::Array(items) => Some(items.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect()),
+        _ => None,
+    }
+}
+
 /// A user (project `users` or platform `users`), with its sub-queries.
 #[derive(Debug, Clone, Default)]
 pub struct User {
@@ -93,7 +113,7 @@ pub struct User {
     pub phone: Option<String>,
     pub status: Option<bool>,
     pub labels: Vec<String>,
-    pub password_history: Vec<String>,
+    pub password_history: Vec<Value>,
     pub password: Option<String>,
     pub hash: Option<String>,
     pub hash_options: Option<Json>,
@@ -134,7 +154,7 @@ impl From<&Document> for User {
             phone: d.string("phone"),
             status: d.boolean("status"),
             labels: d.strings("labels"),
-            password_history: d.strings("passwordHistory"),
+            password_history: entries(d, "passwordHistory"),
             password: d.string("password"),
             hash: d.string("hash"),
             hash_options: d.json("hashOptions"),
@@ -164,6 +184,52 @@ impl From<&Document> for User {
 }
 
 impl User {
+    /// Load the targets for one authorized page together, without per-user limits.
+    pub fn page_targets(users: &[Self]) -> Vec<utopia_database::Query> {
+        let sequences: Vec<_> = users.iter().map(|user| user.sequence.to_string()).collect();
+        vec![
+            utopia_database::Query::equal("userInternalId", sequences.as_slice()),
+            utopia_database::Query::limit(i64::MAX),
+        ]
+    }
+
+    /// Match each target to its user by internal sequence.
+    pub fn attach_targets(users: &mut [Self], targets: Vec<Target>) {
+        let mut positions = HashMap::with_capacity(users.len());
+        for user in users {
+            positions.entry(user.sequence.to_string()).or_insert(user);
+        }
+        for target in targets {
+            if let Some(user) = positions.get_mut(&target.user_internal_id) {
+                user.targets.push(target);
+            }
+        }
+    }
+
+    /// Resolve a target only among the targets loaded for this user.
+    pub fn target(&self, id: &str) -> Option<&Target> {
+        self.targets.iter().find(|target| target.id == id)
+    }
+
+    /// Keep a target list scoped to its user even with caller-supplied filters.
+    pub fn target_filter(&self) -> utopia_database::Query {
+        utopia_database::Query::equal("userId", [self.id.as_str()])
+    }
+
+    /// The strings used by the password reuse check.
+    pub fn history_strings(&self) -> Vec<String> {
+        self.password_history.iter().filter(|v| matches!(v, Value::Str(_))).map(to_text).collect()
+    }
+
+    /// Apply the history limit to the stored entries, including any non-strings.
+    pub fn update_history(&self, updates: &mut Document, hash: &str, limit: i64) {
+        if limit > 0 {
+            let start = self.password_history.len().saturating_sub(limit as usize - 1);
+            let kept = self.password_history[start..].iter().cloned();
+            updates.put("passwordHistory", list(kept.chain([Value::from(hash)])));
+        }
+    }
+
     /// The user in queue messages (PHP's `UserContext::toArray()`): its
     /// main fields, the empty ones left out (`[]` when all are).
     pub fn message_payload(&self) -> Json {
@@ -192,12 +258,23 @@ impl User {
     /// second factor (a verified address or a verified first TOTP
     /// authenticator), else 1.
     pub fn minimum_factors(&self) -> usize {
-        let totp = self
-            .authenticators
-            .iter()
-            .find(|a| a.kind.as_deref() == Some("totp"))
-            .is_some_and(|a| a.verified == Some(true));
-        if self.mfa == Some(true) && (self.verified() || totp) { 2 } else { 1 }
+        if self.mfa == Some(true) && (self.verified() || self.has_verified_totp()) { 2 } else { 1 }
+    }
+
+    /// The first TOTP authenticator is the newest one.
+    fn has_verified_totp(&self) -> bool {
+        self.authenticators.iter().find(|a| a.kind.as_deref() == Some("totp")).is_some_and(|a| a.verified == Some(true))
+    }
+
+    /// The member's `mfa`, as the membership shows it: on, and with a second
+    /// factor to enforce (a verified TOTP authenticator, a verified email or a
+    /// verified phone).
+    pub fn membership_mfa(&self) -> bool {
+        let filled = |value: &Option<String>| value.as_deref().is_some_and(|v| !v.is_empty() && v != "0");
+        self.mfa == Some(true)
+            && (self.has_verified_totp()
+                || (filled(&self.email) && self.email_verification == Some(true))
+                || (filled(&self.phone) && self.phone_verification == Some(true)))
     }
 
     /// `User::getRoles()` for a session user.
@@ -450,6 +527,18 @@ impl From<&Document> for Session {
 pub const MFA_RECENT: i64 = 1800;
 
 impl Session {
+    /// Append newly verified factors without rebuilding the stored list from the response model.
+    pub fn with_factors(&self, additions: &[&str]) -> Value {
+        let mut factors = entries(&self.document, "factors");
+        for &factor in additions {
+            let value = Value::from(factor);
+            if !factors.contains(&value) {
+                factors.push(value);
+            }
+        }
+        list(factors)
+    }
+
     /// `User::sessionChallengeRecent()`: an MFA challenge completed on this
     /// session within `MFA_RECENT_DURATION`.
     pub fn challenge_recent(&self) -> bool {
@@ -473,6 +562,12 @@ pub struct Device {
     pub cookie: String,
     /// The document as stored.
     pub document: Document,
+}
+
+impl Device {
+    pub fn matches_id(&self, id: Option<&str>) -> bool {
+        id == Some("current") || id == Some(self.id.as_str())
+    }
 }
 
 impl From<&Document> for Device {
@@ -566,6 +661,12 @@ pub struct Identity {
     pub provider_id_token: Option<String>,
 }
 
+impl Identity {
+    pub fn for_user(user: &User) -> utopia_database::Query {
+        utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])
+    }
+}
+
 impl From<&Document> for Identity {
     fn from(d: &Document) -> Self {
         Self {
@@ -599,6 +700,32 @@ pub struct Membership {
     pub joined: Option<Timestamp>,
     pub confirm: Option<bool>,
     pub secret: Option<String>,
+}
+
+impl Membership {
+    pub fn for_user(user: &User) -> utopia_database::Query {
+        utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])
+    }
+
+    /// Memberships link to teams by internal sequence.
+    pub fn belongs_to(&self, team: &Team) -> bool {
+        self.team_internal_id == team.sequence.to_string()
+    }
+
+    pub fn for_team(team: &Team) -> utopia_database::Query {
+        utopia_database::Query::equal("teamInternalId", [team.sequence.to_string()])
+    }
+
+    /// The member can see their own profile regardless of project privacy settings.
+    pub fn is_member(&self, user: &User) -> bool {
+        self.user_internal_id == user.sequence.to_string()
+    }
+
+    /// `!empty($membership->getAttribute('userId'))`: a membership left without
+    /// its user is neither listed nor found.
+    pub fn names_user(&self) -> bool {
+        !self.user_id.is_empty() && self.user_id != "0"
+    }
 }
 
 impl From<&Document> for Membership {
@@ -665,6 +792,13 @@ pub struct Challenge {
     pub expire: Option<Timestamp>,
 }
 
+impl Challenge {
+    /// A custom challenge belongs to its recipient through the expiration instant.
+    pub fn is_current_for(&self, user: &User, now: Timestamp) -> bool {
+        self.user_id == user.id && self.kind.as_deref() == Some("custom") && self.expire.is_some_and(|end| end >= now)
+    }
+}
+
 impl From<&Document> for Challenge {
     fn from(d: &Document) -> Self {
         Self {
@@ -689,6 +823,24 @@ pub struct Authenticator {
     pub verified: Option<bool>,
     pub name: Option<String>,
     pub accessed_at: Option<Timestamp>,
+}
+
+impl Authenticator {
+    const PASSKEY: &'static str = "passkey";
+
+    /// The cursor must be a passkey of this user. Verification filters the page.
+    pub fn is_passkey_of(&self, user: &User) -> bool {
+        self.kind.as_deref() == Some(Self::PASSKEY) && self.user_internal_id == user.sequence.to_string()
+    }
+
+    pub fn verified_passkeys(user: &User) -> [utopia_database::Query; 3] {
+        use utopia_database::Query;
+        [
+            Query::equal("userInternalId", [user.sequence.to_string()]),
+            Query::equal("type", [Self::PASSKEY]),
+            Query::equal("verified", [true]),
+        ]
+    }
 }
 
 impl From<&Document> for Authenticator {
@@ -728,8 +880,79 @@ pub async fn get<T: for<'a> From<&'a Document>>(db: &Database, collection: &str,
 }
 
 /// Loads a user with its sessions, memberships, targets and authenticators.
+///
+/// The typed user is kept in process for the cached copy it was read from ([`typed_user`]), so a
+/// request reading the same copy again skips `User::from`.
 pub async fn load_user(db: &Database, id: &str) -> Result<Option<User>> {
-    get::<User>(db, "users", id).await
+    let document = db.get_document("users", id, Vec::new(), false).await.map_err(Error::from)?;
+    Ok(if document.is_empty() { None } else { Some(typed_user(&document)) })
+}
+
+/// Typed users kept at most: the database keeps the documents it built for at most 512 cached
+/// copies, and a typed user is only found again while its copy is one of them.
+const TYPED_USERS: usize = 512;
+
+/// Users with more sessions than this are typed on every read and never kept: their sessions'
+/// list stays shared with the cached copy only while the cache keeps that copy, so a kept typed
+/// user holds at most this many sessions alive after the copy is gone (until the next one is kept).
+const TYPED_USER_SESSIONS: usize = 32;
+
+/// A typed user and the cached copy it was read from, which the entry does not keep alive.
+type TypedUser = (php_std::types::WeakArray<utopia_database::value::Ext>, Arc<User>);
+
+/// Typed users by tenant and ID, least recently read first out.
+static TYPED: LazyLock<Mutex<LruCache<String, TypedUser>>> =
+    LazyLock::new(|| Mutex::new(LruCache::new(NonZeroUsize::new(TYPED_USERS).unwrap_or(NonZeroUsize::MIN))));
+
+/// `User::from(document)`, kept for `document`'s cached copy: a document the cache keeps is
+/// shared by every read of it (the decoded payload, then the database's built document), so the
+/// same elements mean the same stored user, and a purge or a new write means new elements. A
+/// document no other value shares (read from the database, or in a transaction) is typed and not
+/// kept, nor is a user with more than [`TYPED_USER_SESSIONS`] sessions.
+pub fn typed_user(document: &Document) -> User {
+    let attributes = document.as_array();
+    if !attributes.is_shared() {
+        return User::from(document);
+    }
+    let key = format!("{}\0{}", document.tenant().map(|t| format!("{t:?}")).unwrap_or_default(), document.id());
+    let kept = {
+        let mut typed = TYPED.lock().unwrap_or_else(|e| e.into_inner());
+        typed.get(&key).filter(|(source, _)| source.is(attributes)).map(|(_, user)| Arc::clone(user))
+    };
+    // Cloned outside the lock, so requests reading other users never wait on this copy.
+    if let Some(user) = kept {
+        return User::clone(&user);
+    }
+    let user = User::from(document);
+    if user.sessions.count() <= TYPED_USER_SESSIONS {
+        let mut typed = TYPED.lock().unwrap_or_else(|e| e.into_inner());
+        // A user whose copy the cache no longer keeps is never found again: it goes, so what is
+        // kept stays within what the cache keeps.
+        let gone: Vec<String> =
+            typed.iter().filter(|(_, (source, _))| !source.is_alive()).map(|(key, _)| key.clone()).collect();
+        for key in gone {
+            typed.pop(&key);
+        }
+        typed.put(key, (attributes.downgrade(), Arc::new(user.clone())));
+    }
+    user
+}
+
+/// Whether a typed user is kept for `document`'s cached copy.
+#[cfg(test)]
+pub(crate) fn typed_user_kept(document: &Document) -> bool {
+    let key = format!("{}\0{}", document.tenant().map(|t| format!("{t:?}")).unwrap_or_default(), document.id());
+    let mut typed = TYPED.lock().unwrap_or_else(|e| e.into_inner());
+    typed.get(&key).is_some_and(|(source, _)| source.is(document.as_array()))
+}
+
+/// Read a collection as typed documents under the caller's permissions.
+pub async fn find<T: for<'a> From<&'a Document>>(
+    db: &Database,
+    collection: &str,
+    queries: Vec<utopia_database::Query>,
+) -> Result<Vec<T>> {
+    Ok(all(&db.find(collection, queries, utopia_database::PermissionType::Read).await?))
 }
 
 /// The values of a list as documents' typed views.
@@ -762,6 +985,21 @@ pub fn query_value(value: Option<&Value>) -> utopia_query::Value {
 /// The `$sequence` of a document as text.
 pub fn sequence_text(document: &Document) -> String {
     document.sequence().map(to_text).unwrap_or_default()
+}
+
+/// `$document->getAttribute($key) === $text`: a string equal to `text`.
+pub fn is_text(document: &Document, key: &str, text: &str) -> bool {
+    matches!(document.get(key), Some(Value::Str(value)) if value.as_bytes() == text.as_bytes())
+}
+
+/// `Query::equal('resourceInternalId', [$resource->getSequence()])`, as PHP casts it.
+pub fn resource_internal_id(resource: &Document) -> utopia_database::Query {
+    utopia_database::Query::equal("resourceInternalId", [sequence_text(resource)])
+}
+
+/// A query value as text (`(string)`).
+pub fn query_text(value: &utopia_query::Value) -> String {
+    to_text(&utopia_database::value::from_query(value))
 }
 
 impl User {
@@ -933,6 +1171,84 @@ impl User {
 mod tests {
     use super::*;
 
+    #[test]
+    fn list_edits_preserve_the_original_entries() {
+        let binary = Value::Str(utopia_database::value::Str::copy_from(b"x\xff"));
+        let mut row = Document::default();
+        row.put("passwordHistory", list(["old".into(), Value::Int(7), binary.clone()]));
+        let user = User::from(&row);
+        let mut updates = Document::default();
+        user.update_history(&mut updates, "new", 0);
+        assert!(!updates.has("passwordHistory"));
+        user.update_history(&mut updates, "new", 3);
+        assert_eq!(updates.get("passwordHistory"), Some(&list([Value::Int(7), binary, "new".into()])));
+        user.update_history(&mut updates, "new", 1);
+        assert_eq!(updates.get("passwordHistory"), Some(&list(["new".into()])));
+
+        row.put("factors", list([Value::Int(7), "email".into()]));
+        let session = Session::from(&row);
+        assert_eq!(session.with_factors(&["email", "phone"]), list([Value::Int(7), "email".into(), "phone".into()]));
+    }
+
+    /// PHP's updateDocument skips unchanged lists but validates every entry after an edit.
+    #[utopia_async::test]
+    async fn edited_string_lists_reject_integers_without_losing_the_stored_entries() {
+        use crate::database::{Databases, project::Key};
+        use utopia_database::{Attribute, Collection, Kind};
+
+        let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+        let db = Database::new(Arc::new(utopia_database::adapter::memory::Memory::new()), cache);
+        db.set_authorization(Databases::unchecked());
+        db.set_database("appwrite").set_namespace("lists");
+        db.create(None).await.unwrap();
+        for (collection, field, size) in
+            [("users", "passwordHistory", 16384), ("sessions", "factors", 256), ("keys", "sdks", 255)]
+        {
+            let attribute = Attribute::string(field, size).array(true).required(field == "sdks");
+            db.create_collection(
+                Collection::create(collection, collection, vec![attribute], vec![], None, false, Default::default())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            for (id, first) in [("mixed", Value::Int(7)), ("strings", Value::from("7"))] {
+                let original = list([first.clone(), "old".into()]);
+                let mut row = Document::default();
+                row.put("$id", id.into()).put(field, original.clone());
+                // Only the seed bypasses validation, to simulate a legacy row.
+                db.skip_validation(db.create_document(collection, row)).await.unwrap();
+                let mut updates = Document::default();
+                updates.put(field, original.clone());
+                let stored = db.update_document(collection, id, updates).await.unwrap();
+                assert_eq!(stored.get(field), Some(&original));
+
+                let mut edit = Document::default();
+                match field {
+                    "passwordHistory" => User::from(&stored).update_history(&mut edit, "new", 3),
+                    "factors" => {
+                        edit.put(field, Session::from(&stored).with_factors(&["new"]));
+                    }
+                    "sdks" => {
+                        edit.put(field, Key::from(&stored).with_new_sdk("new").unwrap());
+                    }
+                    _ => unreachable!(),
+                }
+                let result = db.update_document(collection, id, edit).await;
+                let expected = if id == "mixed" {
+                    let error = result.unwrap_err();
+                    assert_eq!(error.kind(), Kind::Structure);
+                    assert!(error.message().contains(&format!("{field}['0']")), "{error}");
+                    original
+                } else {
+                    result.unwrap();
+                    list([first, "old".into(), "new".into()])
+                };
+                let saved = db.get_document(collection, id, vec![], false).await.unwrap();
+                assert_eq!(saved.get(field), Some(&expected), "{field} {id}");
+            }
+        }
+    }
+
     fn totp(verified: bool) -> Authenticator {
         Authenticator { kind: Some("totp".to_owned()), verified: Some(verified), ..Authenticator::default() }
     }
@@ -966,6 +1282,47 @@ mod tests {
         assert_eq!(changed.sessions.count(), 4);
         assert_eq!(typed.sessions.count(), 3);
         assert_eq!(user.nested("sessions").len(), 3, "the user read is unchanged");
+    }
+
+    /// A user read from a copy only it holds is typed and not kept; one the cache keeps is kept,
+    /// unless it has more than `TYPED_USER_SESSIONS` sessions.
+    #[test]
+    fn a_typed_user_is_kept_only_for_a_shared_copy_with_few_sessions() {
+        let user = |id: &str, sessions: usize| {
+            let session = |n: usize| {
+                let mut d = Document::default();
+                d.put("$id", Value::from(format!("s{n}").as_str()));
+                Value::from(d)
+            };
+            let mut d = Document::default();
+            d.put("$id", Value::from(id));
+            d.put("name", Value::from("Ada"));
+            d.put("sessions", utopia_database::value::list((0..sessions).map(session)));
+            d
+        };
+        let alone = user("typed-alone", 1);
+        assert_eq!(typed_user(&alone).name.as_deref(), Some("Ada"));
+        assert!(!typed_user_kept(&alone), "a copy nothing shares is not kept");
+
+        let kept = user("typed-kept", TYPED_USER_SESSIONS);
+        let cached = kept.clone();
+        let typed = typed_user(&kept);
+        assert!(typed_user_kept(&cached), "the cache's copy");
+        let again = typed_user(&cached);
+        assert_eq!((again.id.as_str(), again.sessions.count()), ("typed-kept", TYPED_USER_SESSIONS));
+        assert_eq!(again.name, typed.name);
+
+        let many = user("typed-many", TYPED_USER_SESSIONS + 1);
+        let many_cached = many.clone();
+        assert_eq!(typed_user(&many).sessions.count(), TYPED_USER_SESSIONS + 1);
+        assert!(!typed_user_kept(&many_cached), "more sessions than the cap are typed every time");
+
+        drop((kept, cached, again, many, many_cached));
+        let next = user("typed-next", 1);
+        let _shared = next.clone();
+        typed_user(&next);
+        let typed = TYPED.lock().unwrap();
+        assert!(!typed.contains("\0typed-kept"), "a copy the cache let go is not kept");
     }
 
     #[test]

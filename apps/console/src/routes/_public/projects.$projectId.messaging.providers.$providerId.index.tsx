@@ -6,13 +6,6 @@ import { pageTitle } from '@/lib/utils/page-title'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/messaging/providers/$providerId/',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.provider?.name ?? 'Provider', 'Messaging'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     // Only run on client side (SDK requires browser environment)
     if (typeof window === 'undefined') {
@@ -23,15 +16,19 @@ export const Route = createFileRoute(
     const { queryClient } = context
 
     if (projectId && providerId) {
-      await queryClient.ensureQueryData(
+      const provider = await queryClient.ensureQueryData(
         providerQueryOptions(projectId, providerId),
-      )
-      const provider = queryClient.getQueryData<{ name?: string }>(
-        providerQueryOptions(projectId, providerId).queryKey,
       )
       return { provider }
     }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.provider?.name ?? 'Provider', 'Messaging'),
+      },
+    ],
+  }),
   component: ProviderDetailPage,
 })
 

@@ -40,7 +40,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     context.state.hooks.password_validator(context, &password, Some(&user)).await?;
 
     let db = context.db()?;
-    if db.authorization().skip(target_by_identifier(&db, &phone)).await?.is_some() {
+    if db.authorization().skip(target_by_identifier(&db, &phone, Some(user.sequence))).await?.is_some() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
     let mut updates = Document::default();
@@ -50,9 +50,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         first_password(context, &mut updates, &password, pwned).await?;
     }
 
-    let user = match change_address(&db, &user, "phone", &phone, updates, first).await {
-        Ok(Some(user)) => user,
-        Ok(None) => return Err(Error::new(ErrorType::UserNotFound)),
+    let user = match change_address(&db, &user, &password, "phone", &phone, updates, first).await {
+        Ok(user) => user?,
         Err(e) if e.is_a(utopia_database::Kind::Duplicate) => {
             return Err(Error::new(ErrorType::UserPhoneAlreadyExists));
         }

@@ -1157,7 +1157,7 @@ fn limit_of(limit: i64) -> usize {
 }
 
 /// Runs one compiled-or-failed regex over a subject (`php_pcre_replace()`).
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "mirrors the PHP engine function it ports, argument for argument")]
 fn replace_one(
     func: &str,
     regex: &[u8],

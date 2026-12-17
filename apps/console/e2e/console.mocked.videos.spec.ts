@@ -639,12 +639,12 @@ async function mockAppwriteApi(
   return calls
 }
 
-/** Videos ship behind a console feature flag; turn it on for these specs. */
-async function enableVideos(page: Page) {
+/** These specs run on the self-hosted profile. */
+async function selectSelfHostedProfile(page: Page) {
   await page.addInitScript(() => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'self-hosted', features: { videos: true } }),
+      JSON.stringify({ id: 'self-hosted', features: {} }),
     )
   })
 }
@@ -678,7 +678,7 @@ const profileRow = (page: Page, name: string) =>
 
 test.describe('videos (mocked API)', () => {
   test('lists the profiles of every enabled codec', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(page)
     await open(page, '/profiles', (page) => profileRow(page, '720p'))
 
@@ -706,7 +706,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('creates a profile with the chosen codec', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(page)
     await open(page, '/profiles', (page) => profileRow(page, '720p'))
 
@@ -734,7 +734,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('creates several preset profiles at once', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(page)
     await open(page, '/profiles', (page) => profileRow(page, '720p'))
 
@@ -769,7 +769,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('locks the player until a rendition is ready', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(page, VIDEO, [
       {
         ...RENDITIONS[0],
@@ -796,7 +796,7 @@ test.describe('videos (mocked API)', () => {
   test('keeps the overview player size for a letterboxed video', async ({
     page,
   }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     // A 2.39:1 source in 16:9 renditions decodes as a padded 16:9 frame.
     await mockAppwriteApi(
       page,
@@ -838,7 +838,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('keeps the player size when the stream loads', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     // Rendition sizes round, so the 16:9 stream is a hair off the source
     // ratio. The frame keeps the source ratio it rendered with first.
     await mockAppwriteApi(
@@ -859,7 +859,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('shows encoding progress on every video tab', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page, VIDEO, [
       {
         ...RENDITIONS[0],
@@ -890,7 +890,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('shows rendition status right after the ID', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
     const headers = page.getByRole('columnheader')
 
@@ -907,7 +907,7 @@ test.describe('videos (mocked API)', () => {
   test('docks a small player while scrolling the overview', async ({
     page,
   }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await page.setViewportSize({ width: 1280, height: 720 })
     await mockAppwriteApi(page)
     await open(page, `/${VIDEO_ID}`, (page) => page.locator('video'))
@@ -961,7 +961,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('times the first frame from the loaded manifest', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page, VIDEO, RENDITIONS, PROFILES, true)
     // A slow manifest is not counted; a slow first segment is.
     const delays: Record<string, number> = {
@@ -999,7 +999,7 @@ test.describe('videos (mocked API)', () => {
     test(`lets a project member watch a private video on the player page (${status})`, async ({
       page,
     }) => {
-      await enableVideos(page)
+      await selectSelfHostedProfile(page)
       const calls = await mockAppwriteApi(
         page,
         VIDEO,
@@ -1087,7 +1087,7 @@ test.describe('videos (mocked API)', () => {
   test('plays a private video as the app user its JWT names', async ({
     page,
   }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page, VIDEO, RENDITIONS, PROFILES)
     const requests = await serveToAppUser(page)
     await page.goto(
@@ -1118,7 +1118,7 @@ test.describe('videos (mocked API)', () => {
   test('shows a private video as private when its JWT is refused', async ({
     page,
   }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page, VIDEO, RENDITIONS, PROFILES, true)
     const requests = await serveToAppUser(page)
     await page.goto(
@@ -1140,7 +1140,7 @@ test.describe('videos (mocked API)', () => {
   test('plays the player page with the options in its query string', async ({
     page,
   }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page, VIDEO, RENDITIONS, PROFILES, true)
     await page.goto(
       `/player/${VIDEO_ID}?project=${PROJECT_ID}&muted=1&loop=1&controls=0`,
@@ -1168,7 +1168,7 @@ test.describe('videos (mocked API)', () => {
   test('edits the player through its query string from Preview', async ({
     page,
   }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
     // The page header's Preview, after the one under the sidebar thumbnail.
     const preview = page
@@ -1215,7 +1215,7 @@ test.describe('videos (mocked API)', () => {
       page,
     }) => {
       await page.setViewportSize(viewport)
-      await enableVideos(page)
+      await selectSelfHostedProfile(page)
       await mockAppwriteApi(page)
       // The Preview under the sidebar thumbnail, which sits lowest.
       const preview = page
@@ -1246,7 +1246,7 @@ test.describe('videos (mocked API)', () => {
   }
 
   test('warns that a video is private', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
     const warning = page.getByText('This video is private', { exact: true })
 
@@ -1265,7 +1265,7 @@ test.describe('videos (mocked API)', () => {
   test('opens the video permissions from the private warning', async ({
     page,
   }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(page, {
       ...VIDEO,
       $permissions: ['read("users")', 'update("users")'],
@@ -1297,7 +1297,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('shows no private warning for a public video', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page, { ...VIDEO, $permissions: ['read("any")'] })
 
     await open(page, `/${VIDEO_ID}/settings`, (page) =>
@@ -1311,7 +1311,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('asks for a rendition when a video has none', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(page, VIDEO, [])
     await open(page, `/${VIDEO_ID}`, (page) =>
       page.getByText('Create a rendition to play this video.'),
@@ -1324,7 +1324,7 @@ test.describe('videos (mocked API)', () => {
   test('reloads buckets each time the create wizard opens', async ({
     page,
   }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(page)
     await open(page, '', (page) =>
       page.getByRole('button', { name: 'Create video' }).first(),
@@ -1350,7 +1350,7 @@ test.describe('videos (mocked API)', () => {
   test('creates profiles from the wizard when there are none', async ({
     page,
   }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(page, VIDEO, RENDITIONS, [])
     await open(page, '', (page) =>
       page.getByRole('button', { name: 'Create video' }).first(),
@@ -1377,7 +1377,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('shows the timeline from its thumbnail sheets', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(page)
     await open(page, `/${VIDEO_ID}/timeline`, (page) =>
       page.getByText('Timeline file', { exact: true }),
@@ -1425,7 +1425,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('downloads the timeline file and thumbnails', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
     await open(page, `/${VIDEO_ID}/timeline`, (page) =>
       page.getByText('Timeline file', { exact: true }),
@@ -1457,7 +1457,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('skips a black opening frame for the poster', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
     // Later routes win: the first sheet frame is black, the second detailed.
     await page.route(`**/v1/videos/${VIDEO_ID}/thumbnails/**`, (route) =>
@@ -1477,7 +1477,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('letterboxes list thumbnails in black', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
     const frame = page
       .locator(
@@ -1494,7 +1494,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('reports a timeline that failed', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page, {
       ...VIDEO,
       timelineStatus: VideoTimelineStatus.Error,
@@ -1510,7 +1510,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('shows an audio-only video has no timeline', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page, {
       ...VIDEO,
       width: 0,
@@ -1524,7 +1524,7 @@ test.describe('videos (mocked API)', () => {
   })
 
   test('shows why a caption failed', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(page)
     await open(page, `/${VIDEO_ID}/captions`, (page) =>
       page.getByRole('link', { name: 'Hebrew', exact: true }),
@@ -1612,7 +1612,7 @@ test.describe('videos (mocked API)', () => {
       viewer: Viewer,
       where: 'console' | 'embedded' = 'console',
     ) {
-      await enableVideos(page)
+      await selectSelfHostedProfile(page)
       const calls = await mockAppwriteApi(
         page,
         video,
@@ -1651,7 +1651,7 @@ test.describe('videos (mocked API)', () => {
     test(`plays a private video in the Console's Player preview (${output})`, async ({
       page,
     }) => {
-      await enableVideos(page)
+      await selectSelfHostedProfile(page)
       await mockAppwriteApi(
         page,
         VIDEO,
@@ -1743,7 +1743,7 @@ test.describe('videos (mocked API)', () => {
   // Shaka lets go of the `<video>` asynchronously. A stream loaded into it
   // before that finished lost its source and stayed loading, with no error.
   test('reloads a DASH stream', async ({ page }) => {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     await mockAppwriteApi(
       page,
       VIDEO,
@@ -1774,7 +1774,7 @@ test.describe('videos (mocked API)', () => {
 
   /** Opens a video whose DASH stream has these audio tracks and two renditions. */
   async function openAudioTracks(page: Page, tracks: AudioTrack[]) {
-    await enableVideos(page)
+    await selectSelfHostedProfile(page)
     const calls = await mockAppwriteApi(
       page,
       VIDEO,

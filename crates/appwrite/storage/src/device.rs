@@ -174,6 +174,24 @@ pub fn files(project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
     settings.device(&format!("{UPLOADS}/app-{project_id}"), client.clone())
 }
 
+/// `APP_STORAGE_CACHE`: the response cache's root, on its device as on the filesystem.
+pub const CACHE: &str = "/storage/cache";
+
+/// The device of the response cache's entries of project `project_id`, `getDevice(APP_STORAGE_CACHE
+/// . '/app-' . $project->getId(), $connection)` with `_APP_CONNECTIONS_STORAGE_CACHE`: `None`
+/// when that is unset, so the entries stay on the filesystem. The connection is authoritative,
+/// whatever `_APP_STORAGE_DEVICE` says.
+pub fn cache(project_id: &str) -> Option<utopia_storage::Result<Arc<dyn Device>>> {
+    static CONNECTION: OnceLock<String> = OnceLock::new();
+    let connection = CONNECTION.get_or_init(|| env("_APP_CONNECTIONS_STORAGE_CACHE").unwrap_or_default());
+    if connection.is_empty() {
+        return None;
+    }
+    let (settings, client) = shared();
+    let settings = Settings { device: String::new(), connection: connection.clone(), ..settings.clone() };
+    Some(settings.device(&format!("{CACHE}/app-{project_id}"), client.clone()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
