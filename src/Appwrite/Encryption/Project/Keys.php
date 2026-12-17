@@ -154,7 +154,7 @@ final class Keys
 
         // The row names the cipher its key is for; one this server does not know is refused, never guessed
         if ($row->getAttribute('algorithm') !== self::ALGORITHM) {
-            throw new \RuntimeException('Project key ' . $id . ' is for ' . $row->getAttribute('algorithm') . ', which this server does not support.');
+            throw new \RuntimeException('Project key ' . $row->getId() . ' is for ' . $row->getAttribute('algorithm') . ', which this server does not support.');
         }
 
         return $this->wrapper->unwrap(
