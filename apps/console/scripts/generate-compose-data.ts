@@ -78,10 +78,17 @@ const OMITTED_ENV_KEYS = [
 const BLANKED_ENV_KEYS = ['_APP_REVIEWS_SECRET']
 
 // Keys whose upstream .env value suits development only. The docs ship the value
-// the installer writes for a new install instead:
-//   - _APP_SMTP_SECURE is empty upstream for the plaintext Maildev server. An
-//     empty value is deprecated plaintext; a new install requires STARTTLS.
-const INSTALL_ENV_VALUES: Record<string, string> = { _APP_SMTP_SECURE: 'tls' }
+// the installer writes for a new install (app/config/variables.php) instead:
+//   - _APP_SMTP_* point upstream at the plaintext Maildev server, which the docs
+//     compose does not run. A new install sends no mail until a host is set, and
+//     requires STARTTLS once it is.
+const INSTALL_ENV_VALUES: Record<string, string> = {
+  _APP_SMTP_HOST: '',
+  _APP_SMTP_PORT: '',
+  _APP_SMTP_SECURE: 'tls',
+  _APP_SMTP_USERNAME: '',
+  _APP_SMTP_PASSWORD: '',
+}
 
 /**
  * Removes the OMITTED_ENV_KEYS entries, pass-through or with a value, from a
