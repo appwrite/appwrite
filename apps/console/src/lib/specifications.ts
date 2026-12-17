@@ -63,7 +63,7 @@ export function isSpecificationAllowedInPlan(
   return spec.enabled !== false
 }
 
-function formatSpecificationMemory(memory: number): string {
+export function formatSpecificationMemory(memory: number): string {
   if (memory < 1024) return `${memory} MB`
   const binaryGb = memory / 1024
   const decimalGb = memory / 1000

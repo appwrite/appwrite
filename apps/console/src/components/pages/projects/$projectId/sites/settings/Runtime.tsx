@@ -70,7 +70,7 @@ export function View() {
     {
       id: 'specification',
       search: {
-        title: 'Specification',
+        title: 'Runtime specification',
         keywords: ['vcpu', 'memory', 'cpu'],
       },
       node: (

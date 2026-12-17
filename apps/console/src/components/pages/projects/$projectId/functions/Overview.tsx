@@ -78,7 +78,7 @@ export function View() {
               value: runtimeLabel ? t(runtimeLabel) : '—',
             },
             {
-              label: t('Specification'),
+              label: t('Runtime specification'),
               value: specificationLabel ?? '—',
               loading: specificationsLoading && !specificationLabel,
             },
