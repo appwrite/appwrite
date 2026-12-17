@@ -890,7 +890,7 @@ export function PaymentMethodForm({
         className={cn(
           'flex items-center justify-end gap-2',
           variant === 'dialog' &&
-            '-mx-6 -mb-4 px-6 py-4 border-t border-border bg-muted/30 flex-col-reverse sm:flex-row sm:justify-end',
+            'sticky bottom-0 z-10 -mx-6 -mb-4 px-6 py-4 border-t border-border bg-[color-mix(in_oklch,var(--muted)_30%,var(--background))] flex-col-reverse sm:flex-row sm:justify-end',
           embedded && 'hidden',
         )}
       >
