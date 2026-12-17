@@ -1,5 +1,5 @@
 //! Rule-table models rendered as `Response::output()` renders a model, for the services that
-//! answer with `php_std` arrays (Functions, Sites, Messaging): the model's `filter()`, then each
+//! answer with `php_std` arrays (Functions, Sites): the model's `filter()`, then each
 //! rule in order, the document's value as it holds it or the rule's default, `null` for an
 //! optional rule it does not hold, a nested model's document through that model, sensitive rules
 //! blanked for callers who may not see them, dates given their offset, and an edition's extra

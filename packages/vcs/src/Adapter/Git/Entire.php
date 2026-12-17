@@ -59,6 +59,8 @@ class Entire extends Git
      */
     public const PLUGIN_JWT_SKEW = 30;
 
+    protected const string JWT_ALGORITHM = 'EdDSA';
+
     /**
      * How long a minted installation token is reused. Tokens last about 45
      * minutes and are dropped five minutes before their own expiry.
@@ -414,7 +416,7 @@ class Entire extends Git
         $secretKey = $this->ed25519SecretKey($privateKey);
 
         $iat = time() - self::PLUGIN_JWT_SKEW;
-        $header = ['alg' => 'EdDSA', 'typ' => 'JWT'];
+        $header = ['alg' => self::JWT_ALGORITHM, 'typ' => 'JWT'];
         $claims = [
             'iss' => $this->issuer,
             'aud' => ($core === '' ? $this->coreEndpoint : $core) . '/api/authz/sts',
@@ -614,7 +616,7 @@ class Entire extends Git
             throw new Exception('Installation receipt ' . lcfirst($e->getMessage()), $e->getCode(), $e);
         }
 
-        if (($header['alg'] ?? '') !== 'EdDSA') {
+        if (($header['alg'] ?? '') !== self::JWT_ALGORITHM) {
             throw new Exception('Installation receipt has an unexpected algorithm');
         }
 
@@ -846,7 +848,7 @@ class Entire extends Git
             return false;
         }
 
-        if (($header['alg'] ?? '') !== 'EdDSA') {
+        if (($header['alg'] ?? '') !== self::JWT_ALGORITHM) {
             return false;
         }
 

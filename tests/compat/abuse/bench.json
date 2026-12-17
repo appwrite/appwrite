@@ -1,0 +1,372 @@
+{
+  "lib": "abuse",
+  "environment": {
+    "date": "2026-12-17T02:30:30Z",
+    "commit": "41f54cedb1",
+    "machine": {
+      "os": "linux",
+      "arch": "x86_64",
+      "cpu": "Intel(R) Xeon(R) 6975P-C"
+    },
+    "php": {
+      "version": "8.5.12",
+      "opcache": true,
+      "jit": "tracing",
+      "runs": "in an isolated Ubuntu container with PHP CLI and tests/compat/php/driver.php",
+      "image": null,
+      "os": "Ubuntu 22.04.5 LTS",
+      "kernel": "7.0.0-1017-aws"
+    },
+    "rust": {
+      "version": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+      "profile": "release",
+      "runs": "natively on the host",
+      "image": null,
+      "os": "Ubuntu 24.04.5 LTS",
+      "kernel": "7.0.0-1017-aws"
+    }
+  },
+  "results": [
+    {
+      "name": "outcome",
+      "description": "Construct and check a challenge result",
+      "php": {
+        "ns": 87.54324731145373,
+        "min": 85.15167664358056,
+        "max": 113.16216545435562,
+        "samples": 15,
+        "calls": 229864,
+        "cpu": 91.7768767619114,
+        "peak": 3008.0,
+        "retained": 0.00010904998897899048,
+        "rss": 57528320.0
+      },
+      "rust": {
+        "ns": 3.970901115521262,
+        "min": 3.8970072092057406,
+        "max": 4.4329885772955775,
+        "samples": 15,
+        "calls": 4972115,
+        "cpu": 4.045287086079063,
+        "rss": 12877824.0,
+        "allocations": 1.4748921401321839e-7,
+        "bytes": 0.000037985176663586154,
+        "peak": 1658.0,
+        "retained": 0.000022284279426360816
+      },
+      "speedup": 22.04619172440961,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "proofResult",
+      "description": "Construct and check a proof result",
+      "php": {
+        "ns": 127.9067195508603,
+        "min": 123.08013459152599,
+        "max": 131.1415654723862,
+        "samples": 15,
+        "calls": 159594,
+        "cpu": 127.39827311803703,
+        "peak": 3008.0,
+        "retained": 0.00015706521966155787,
+        "rss": 57528320.0
+      },
+      "rust": {
+        "ns": 3.831449073367211,
+        "min": 3.757122004197391,
+        "max": 3.9548513544966526,
+        "samples": 15,
+        "calls": 5095546,
+        "cpu": 3.8518608473622518,
+        "rss": 13008896.0,
+        "allocations": 1.4391653678199221e-7,
+        "bytes": 0.00003706504988212581,
+        "peak": 1658.0,
+        "retained": 0.00002174448037560646
+      },
+      "speedup": 33.383379787024396,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "status",
+      "description": "Look up a challenge status",
+      "php": {
+        "ns": 21.33738118298646,
+        "min": 20.695265859227742,
+        "max": 22.39969611826242,
+        "samples": 15,
+        "calls": 938523,
+        "cpu": 21.292321374471733,
+        "peak": 3008.0,
+        "retained": 0.000026708633317102156,
+        "rss": 57528320.0
+      },
+      "rust": {
+        "ns": 2.8971124700088415,
+        "min": 2.8489629685013917,
+        "max": 3.0225200981129463,
+        "samples": 15,
+        "calls": 6874526,
+        "cpu": 2.907223974423837,
+        "rss": 13008896.0,
+        "allocations": 1.0667402135555722e-7,
+        "bytes": 0.000027473409318208508,
+        "peak": 1658.0,
+        "retained": 0.00001611747486299419
+      },
+      "speedup": 7.365051030594383,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "token",
+      "description": "Construct a challenge token",
+      "php": {
+        "ns": 42.7771005424385,
+        "min": 41.86558779175763,
+        "max": 47.26720610412118,
+        "samples": 15,
+        "calls": 444290,
+        "cpu": 43.62210868276726,
+        "peak": 123576.0,
+        "retained": 0.000056419605813020026,
+        "rss": 57528320.0
+      },
+      "rust": {
+        "ns": 28.253350052209566,
+        "min": 27.525941581410738,
+        "max": 28.981064248041957,
+        "samples": 15,
+        "calls": 677079,
+        "cpu": 28.134272465497624,
+        "rss": 13008896.0,
+        "allocations": 1.0000010830838548,
+        "bytes": 7.000278943323699,
+        "peak": 1658.0,
+        "retained": 0.0001636441242454721
+      },
+      "speedup": 1.5140541020229596,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "proof",
+      "description": "Construct a proof token",
+      "php": {
+        "ns": 77.46887294223968,
+        "min": 73.81496635865037,
+        "max": 93.99812205405001,
+        "samples": 15,
+        "calls": 241221,
+        "cpu": 78.55645514555809,
+        "peak": 115336.0,
+        "retained": 0.00010391577294956354,
+        "rss": 57528320.0
+      },
+      "rust": {
+        "ns": 56.851233202159584,
+        "min": 56.13952833747122,
+        "max": 58.32559802282311,
+        "samples": 15,
+        "calls": 355254,
+        "cpu": 57.061008180062714,
+        "rss": 13008896.0,
+        "allocations": 2.000002064250743,
+        "bytes": 13.000531638395815,
+        "peak": 1658.0,
+        "retained": 0.0003118895213002528
+      },
+      "speedup": 1.3626594988144762,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "ipv4",
+      "description": "Compute an IPv4 prefix",
+      "php": {
+        "ns": 296.86374615294716,
+        "min": 278.9164166893919,
+        "max": 408.90451517394524,
+        "samples": 15,
+        "calls": 51338,
+        "cpu": 308.6862233303466,
+        "peak": 3008.0,
+        "retained": 0.0004882673003752906,
+        "rss": 57659392.0
+      },
+      "rust": {
+        "ns": 105.04809327677711,
+        "min": 103.22192168193274,
+        "max": 107.43807503944592,
+        "samples": 15,
+        "calls": 195204,
+        "cpu": 105.08929120304911,
+        "rss": 13008896.0,
+        "allocations": 1.0000037567536184,
+        "bytes": 48.00096753481827,
+        "peak": 1658.0,
+        "retained": 0.0005676113194401754
+      },
+      "speedup": 2.825979386134889,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "ipv6",
+      "description": "Compute an IPv6 prefix",
+      "php": {
+        "ns": 641.2169157461556,
+        "min": 607.449859215941,
+        "max": 689.6746444300051,
+        "samples": 15,
+        "calls": 27702,
+        "cpu": 642.5215989218589,
+        "peak": 3008.0,
+        "retained": 0.0009048684812167593,
+        "rss": 57659392.0
+      },
+      "rust": {
+        "ns": 343.3665020309312,
+        "min": 330.22117126566104,
+        "max": 366.59850492953717,
+        "samples": 15,
+        "calls": 52439,
+        "cpu": 345.79197798076495,
+        "rss": 13008896.0,
+        "allocations": 5.000013984502629,
+        "bytes": 108.00360164508604,
+        "peak": 1658.0,
+        "retained": 0.0021129312153168444
+      },
+      "speedup": 1.8674416751590792,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "agent",
+      "description": "Hash a User-Agent",
+      "php": {
+        "ns": 129.3154345804708,
+        "min": 126.48170099472202,
+        "max": 134.5104656529912,
+        "samples": 15,
+        "calls": 149489,
+        "cpu": 129.79371949329604,
+        "peak": 3008.0,
+        "retained": 0.00016768234897996954,
+        "rss": 57659392.0
+      },
+      "rust": {
+        "ns": 94.66415678331077,
+        "min": 93.94035911366885,
+        "max": 97.4529527018713,
+        "samples": 15,
+        "calls": 211298,
+        "cpu": 94.90742426967284,
+        "rss": 13008896.0,
+        "allocations": 1.0000034706118057,
+        "bytes": 64.00089384029506,
+        "peak": 1658.0,
+        "retained": 0.0005243778928338176
+      },
+      "speedup": 1.3660443294971494,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "fixed",
+      "description": "Compute a fixed window verdict below the limit",
+      "php": {
+        "ns": 88.84710305388879,
+        "min": 85.77212275426695,
+        "max": 92.96709266441562,
+        "samples": 15,
+        "calls": 227153,
+        "cpu": 89.13434263836857,
+        "peak": 3008.0,
+        "retained": 0.0001103514664858781,
+        "rss": 57659392.0
+      },
+      "rust": {
+        "ns": 1.3274146318026052,
+        "min": 1.3028418838439455,
+        "max": 1.4726195784226421,
+        "samples": 15,
+        "calls": 15235211,
+        "cpu": 1.3626444512867812,
+        "rss": 13008896.0,
+        "allocations": 4.813411073422832e-8,
+        "bytes": 0.000012396721428188074,
+        "peak": 1658.0,
+        "retained": 7.272626549117042e-6
+      },
+      "speedup": 66.93244215127869,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "sliding",
+      "description": "Compute a sliding window verdict at the limit",
+      "php": {
+        "ns": 92.76171450175735,
+        "min": 88.9383643806332,
+        "max": 96.59000294058616,
+        "samples": 15,
+        "calls": 214243,
+        "cpu": 93.40950851758673,
+        "peak": 3008.0,
+        "retained": 0.00011700109999704385,
+        "rss": 57659392.0
+      },
+      "rust": {
+        "ns": 1.3423154547460738,
+        "min": 1.3069042972385725,
+        "max": 1.365267774136929,
+        "samples": 15,
+        "calls": 14826824,
+        "cpu": 1.3398423739748084,
+        "rss": 13008896.0,
+        "allocations": 4.94599068103414e-8,
+        "bytes": 0.0000127381741812452,
+        "peak": 1658.0,
+        "retained": 7.472942283526128e-6
+      },
+      "speedup": 69.10574870741179,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "bucket",
+      "description": "Compute a token bucket verdict after a fractional refill",
+      "php": {
+        "ns": 117.08533653156437,
+        "min": 111.78275939241261,
+        "max": 123.3446170443525,
+        "samples": 15,
+        "calls": 174263,
+        "cpu": 116.8138579809445,
+        "peak": 178328.0,
+        "retained": 0.0001438438834788031,
+        "rss": 57659392.0
+      },
+      "rust": {
+        "ns": 8.182421793029652,
+        "min": 7.901422935158176,
+        "max": 9.24371508939198,
+        "samples": 15,
+        "calls": 2497092,
+        "cpu": 8.239617870173252,
+        "rss": 13008896.0,
+        "allocations": 2.936749360189105e-7,
+        "bytes": 0.00007563464488559759,
+        "peak": 1658.0,
+        "retained": 0.00004437161306031176
+      },
+      "speedup": 14.309374350672766,
+      "bound": null,
+      "compat": null
+    }
+  ]
+}

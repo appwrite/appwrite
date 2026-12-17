@@ -61,9 +61,24 @@
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "service")]
 pub mod challenge;
 mod error;
+#[cfg(feature = "identity")]
+#[path = "challenge/identity.rs"]
+mod identity;
+#[cfg(feature = "identity")]
+pub use identity::Identity;
 mod key;
+#[path = "challenge/proof_of_work/token.rs"]
+mod proof_token;
+#[path = "challenge/status.rs"]
+mod status;
+#[path = "challenge/token.rs"]
+mod token;
+pub use proof_token::Token as ProofToken;
+pub use status::Status;
+pub use token::Token;
 #[cfg(feature = "recaptcha")]
 pub mod recaptcha;
 #[cfg(feature = "redis")]
@@ -104,6 +119,35 @@ pub struct Verdict {
     /// When the window resets (or the bucket is full again), as a Unix
     /// timestamp.
     pub reset: i64,
+}
+
+impl Verdict {
+    /// A fixed or sliding window given the count before this request.
+    pub fn window(limit: i64, used: i64, window: i64, seconds: i64) -> Result<Self> {
+        Ok(Self {
+            limited: used >= limit,
+            limit,
+            remaining: remaining(limit, used)?,
+            reset: add(window, seconds, "reset")?,
+        })
+    }
+
+    /// A token bucket given the balance before this request and whether to spend a token.
+    pub fn bucket(tokens: i64, refill_rate: f64, available: f64, now: f64, consumed: bool) -> Result<Verdict> {
+        let limited = available < 1.0;
+        let balance = if consumed && !limited { available - 1.0 } else { available };
+        if refill_rate == 0.0 {
+            return Err(Error::DivisionByZero("Division by zero".into()));
+        }
+        let floor = php_std::format::dval_to_lval(available.floor());
+        let full = now + (tokens as f64 - balance) / refill_rate;
+        Ok(Verdict {
+            limited,
+            limit: tokens,
+            remaining: floor.checked_sub(1).unwrap_or(0).max(0),
+            reset: php_std::format::dval_to_lval(full.ceil()),
+        })
+    }
 }
 
 /// A rate limit on one key.

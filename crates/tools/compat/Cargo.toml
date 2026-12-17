@@ -32,6 +32,7 @@ redis.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+utopia-abuse = { workspace = true, features = ["service"] }
 utopia-async.workspace = true
 # The runner snapshots PostgreSQL schemas (`postgres@<service>`).
 tokio-postgres.workspace = true

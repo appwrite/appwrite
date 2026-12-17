@@ -1,5 +1,7 @@
 //! Route parameters share their validation rules and SDK metadata.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, Query};
@@ -10,9 +12,10 @@ use crate::database::{
     LIMIT_COUNT, Project,
     collections::Schema,
     cursor,
-    documents::{self, Team, User},
+    documents::{self, Device, Team, User},
 };
 use crate::response::{Extension, ModelAttribute, Render};
+use crate::share::Share;
 
 /// Services available to a typed action. Only the dispatcher validates request
 /// input. Deliberately no Deref or accessor to the underlying Context.
@@ -61,6 +64,15 @@ impl<'a> ActionContext<'a> {
         self.0.db()
     }
 
+    /// Reserve the project's share before taking a connection. Shadow reads
+    /// already have a separate pool that bounds their concurrency.
+    pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {
+        if self.0.state.is_shadow() {
+            return Ok(None);
+        }
+        self.0.state.shares.take(db, &self.0.project.id, self.0.route.path).await
+    }
+
     pub fn project(&self) -> &Project {
         &self.0.project
     }
@@ -69,12 +81,45 @@ impl<'a> ActionContext<'a> {
         self.0.user.as_ref()
     }
 
+    pub fn roles_user(&self) -> Option<&User> {
+        self.0.roles_user()
+    }
+
+    /// The actor is exposed only when the account belongs to an impersonated user.
+    pub fn impersonator_id(&self) -> Option<&str> {
+        self.0.target_user.as_ref().and(self.user()).map(|actor| actor.id.as_str())
+    }
+
+    pub fn account_model<'b>(&'b self, user: &'b User) -> impl Future<Output = Result<Extension>> + Send + 'b {
+        self.0.state.hooks.account_model(self.0, user)
+    }
+
+    pub fn session_id(&self) -> Option<&str> {
+        self.0.session.as_ref().map(|session| session.id.as_str())
+    }
+
+    pub async fn auth_device(&mut self) -> Result<Option<Device>> {
+        self.0.auth_device().await
+    }
+
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.0.scopes.iter().any(|granted| granted == scope)
+    }
+
     pub fn is_key(&self) -> bool {
         self.0.is_key()
     }
 
     pub fn is_privileged(&self) -> bool {
         self.0.is_privileged()
+    }
+
+    pub fn country_name(&self, code: &str) -> String {
+        self.0.country_name(code)
+    }
+
+    pub fn session_attributes(&self) -> &'static [&'static str] {
+        self.0.state.hooks.session_attributes(self.0)
     }
 
     pub fn team_attributes(&self) -> &'static [ModelAttribute] {
@@ -96,14 +141,14 @@ impl<'a> ActionContext<'a> {
 
 pub trait Input {
     type Output;
-    fn read(&self, context: &Context, name: &str) -> Result<Self::Output>;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output>;
     fn metadata(&self) -> Value;
 }
 
 pub struct Uid;
 impl Input for Uid {
     type Output = String;
-    fn read(&self, context: &Context, name: &str) -> Result<String> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         context.required_str(name, &crate::validators::uid())
     }
     fn metadata(&self) -> Value {
@@ -111,10 +156,46 @@ impl Input for Uid {
     }
 }
 
+/// UID length depends on the project database adapter.
+pub struct ProjectUid;
+impl Input for ProjectUid {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.db()?;
+        context.required_str(name, &crate::validators::uid_for(&db))
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "UID", "injections": ["dbForProject"]})
+    }
+}
+
+/// Session and device routes accept the current resource as their default.
+pub struct CurrentUid;
+impl Input for CurrentUid {
+    type Output = Option<String>;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        context.optional_str(name, "current", &crate::validators::uid())
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": "current", "validator": "UID", "optional": true})
+    }
+}
+
+pub struct RequiredText(pub usize);
+impl Input for RequiredText {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &utopia_validators::object::Text::new(self.0))
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Text", "max": self.0})
+    }
+}
+
 pub struct Bool(pub bool);
 impl Input for Bool {
     type Output = bool;
-    fn read(&self, context: &Context, name: &str) -> Result<bool> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
         context.optional_bool(name, self.0)
     }
     fn metadata(&self) -> Value {
@@ -125,7 +206,7 @@ impl Input for Bool {
 pub struct Text(pub usize, pub &'static str);
 impl Input for Text {
     type Output = String;
-    fn read(&self, context: &Context, name: &str) -> Result<String> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         let validator = utopia_validators::object::Text::new(self.0);
         Ok(context.optional_str(name, self.1, &validator)?.unwrap_or_default())
     }
@@ -137,7 +218,7 @@ impl Input for Text {
 pub struct QueryList(pub &'static Schema, pub &'static str);
 impl Input for QueryList {
     type Output = Queries;
-    fn read(&self, context: &Context, name: &str) -> Result<Queries> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
         context.named_queries(name, &self.0.validator()).map(Queries)
     }
     fn metadata(&self) -> Value {
@@ -194,7 +275,7 @@ pub struct Param<K> {
 }
 
 impl<K: Input> Param<K> {
-    pub fn read(&self, context: &Context) -> Result<K::Output> {
+    pub fn read(&self, context: &mut Context) -> Result<K::Output> {
         self.input.read(context, self.name)
     }
 
@@ -258,7 +339,8 @@ macro_rules! params {
             $(pub $field: <$kind as $crate::platform::params::Input>::Output,)*
         }
         impl $params {
-            pub fn read(context: &$crate::platform::Context) -> $crate::Result<Self> {
+            pub fn read(context: &mut $crate::platform::Context) -> $crate::Result<Self> {
+                let _ = context;
                 Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc).read(context)?,)* })
             }
             pub const FIELDS: &'static [$crate::platform::params::Field] = &[
@@ -272,6 +354,10 @@ pub type Field = fn() -> Value;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Contract {
+    /// PHP preserves a list label even when only the current SDK method remains.
+    pub sdk_aliases: Option<&'static [(&'static str, &'static str)]>,
+    /// Account keeps the first (legacy) PHP SDK name for runtime labels.
+    pub sdk_current: Option<&'static str>,
     pub summary: &'static str,
     pub description: &'static str,
     pub group: &'static str,
@@ -319,6 +405,20 @@ impl Route {
         let contract = self.labels.contract?;
         let mut spec = self.runtime_metadata();
         spec["name"] = self.name.into();
+        let current = contract.sdk_current.unwrap_or(self.sdk_method);
+        spec["sdk"] = current.into();
+        if let Some(aliases) = contract.sdk_aliases {
+            spec["sdkAliases"] = aliases
+                .iter()
+                .map(|(name, since)| {
+                    json!({
+                        "sdk": name,
+                        "deprecated": {"since": since, "replaceWith": format!("{}.{}", self.namespace, current)},
+                        "public": false,
+                    })
+                })
+                .collect();
+        }
         spec["summary"] = contract.summary.into();
         spec["description"] = contract.description.into();
         spec["group"] = contract.group.into();

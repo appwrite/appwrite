@@ -69,6 +69,9 @@ utopia.libraries = "validators,dsn,domains"
 
 | Name          | Classes                                                                          |
 |---------------|----------------------------------------------------------------------------------|
+| `abuse-challenge-types` | `Utopia\Abuse\Challenge\Status`, `Token`, `Result`, `ProofOfWork\Token` and `ProofOfWork\Result` (switchable) |
+| `abuse-identity` | `Utopia\Abuse\Challenge\Identity` (switchable) |
+| `abuse-result` | `Utopia\Abuse\Result` (switchable) |
 | `auth`        | `Utopia\Auth\Hash`, `Utopia\Auth\Hashes\*`                                       |
 | `balancer`    | `Utopia\Balancer\*`                                                              |
 | `compression` | `Utopia\Compression\*`                                                           |
@@ -123,6 +126,10 @@ utopia.libraries = "validators,dsn,domains"
 CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
 (`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
 `_APP_EXTENSION_LIBRARIES` names its library. Use `query-types` for the optional types described below.
+The optional switch `abuse-result` registers `Utopia\Abuse\Result`.
+Fixed and sliding windows pass their counts to it and token buckets pass their available balance.
+The independent `abuse-identity` switch registers `Utopia\Abuse\Challenge\Identity` for IP prefixes and User-Agent hashes.
+PHP retains the clocks, keys and storage adapters.
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
 default too, but their PHP stays in `vendor/`: see
@@ -154,7 +161,10 @@ from `php --ri utopia`. For `query-types`, PHPUnit runs the query package with t
 `QueryTypesIntegrationTest` starts a separate PHP process with the opposite selection and compares both
 implementations. The extension job fails on skips and excludes the other query E2E tests, which
 require database servers. Run the full package with the services in `packages/query/docker-compose.yml`
-before enabling the library. Older switchable libraries use `tests/<name>.php` alongside their package tests.
+before enabling the library.
+For `abuse-result`, `abuse-identity` and `abuse-challenge-types`, `packages/abuse/tests/E2E/AbuseParityTest.php` compares the two selections in PHPUnit.
+The full abuse suite also needs MySQL, Redis, a Redis cluster and a disposable Appwrite project.
+Older switchable libraries use `tests/<name>.php` alongside their package tests.
 
 `tests/libraries.php` then checks `utopia.libraries`: with it unset, the extension must register
 exactly the classes listed in `tests/libraries.expected` (a class added to a default library adds

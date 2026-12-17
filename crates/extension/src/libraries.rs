@@ -30,7 +30,7 @@ use ext_php_rs::{
 
 use crate::ffi::cfg_get_entry;
 use crate::{
-    auth, balancer, canvas, compression, database, database_validators, detector, domains, dsn, emails,
+    abuse, auth, balancer, canvas, compression, database, database_validators, detector, domains, dsn, emails,
     emails_validators, geo, http_router, locale, query, system, user_agent, validators,
 };
 
@@ -71,7 +71,7 @@ impl Library {
 }
 
 /// Every library, each after the libraries it needs.
-pub static LIBRARIES: [&Library; 19] = [
+pub static LIBRARIES: [&Library; 22] = [
     &canvas::LIBRARY,
     &dsn::LIBRARY,
     &domains::LIBRARY,
@@ -91,6 +91,9 @@ pub static LIBRARIES: [&Library; 19] = [
     &system::LIBRARY,
     &http_router::LIBRARY,
     &geo::LIBRARY,
+    &abuse::LIBRARY,
+    &abuse::identity::LIBRARY,
+    &abuse::challenge_types::LIBRARY,
 ];
 
 /// The setting's name.
