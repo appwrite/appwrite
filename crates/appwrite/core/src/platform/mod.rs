@@ -806,6 +806,22 @@ pub trait Hooks: Send + Sync + 'static {
     fn tenant_hooks(&self, _config: &Config) -> HashMap<i64, Vec<utopia_database::database::Hook>> {
         HashMap::new()
     }
+
+    /// The `Cache-Control` header for a Storage preview (`cacheControlForStorage`).
+    ///
+    /// CE always answers `private, max-age={max_age}`. An edition may answer `public,
+    /// max-age={max_age}` for projects it caches at a CDN when the response is not negotiated
+    /// (`output=auto`), carries no resource token, and grants public read access.
+    fn storage_cache_control(
+        &self,
+        _context: &Context,
+        _bucket: &utopia_database::Document,
+        _file: &utopia_database::Document,
+        max_age: i64,
+        _negotiated: bool,
+    ) -> String {
+        format!("private, max-age={max_age}")
+    }
 }
 
 /// A list of a database's documents, as [`Hooks::after_query`] sees it.
