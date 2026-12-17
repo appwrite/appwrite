@@ -93,7 +93,7 @@ fn migrated_account_actions_are_exported_in_service_order() {
 /// PHP can still supply undeclared writes during migration. Check the actual export
 /// independently of the rendered files so a missing contract cannot fall back silently.
 #[test]
-fn users_profile_writes_are_exported() {
+fn users_writes_are_exported() {
     let exported = routes();
     let users = exported["users"].as_array().expect("Users SDK declarations");
     for (name, method) in [
@@ -103,6 +103,12 @@ fn users_profile_writes_are_exported() {
         ("updateUserImpersonator", "PATCH"),
         ("updateUserEmailVerification", "PATCH"),
         ("updateUserPhoneVerification", "PATCH"),
+        ("createUserTarget", "POST"),
+        ("updateUserTarget", "PATCH"),
+        ("deleteUserTarget", "DELETE"),
+        ("createUserSession", "POST"),
+        ("deleteUserSession", "DELETE"),
+        ("deleteUserSessions", "DELETE"),
     ] {
         assert!(users.iter().any(|route| route["name"] == name && route["method"] == method), "missing {name}");
     }

@@ -1180,6 +1180,18 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
 async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it() {
     let rig = Rig::new("current").await;
     let untouched = rig.stores().await;
+    // These records belong to u2. A request through u1 must not mutate them.
+    for (method, path, body) in [
+        ("PATCH", "/v1/users/u1/targets/t-email", r#"{"name":"Other"}"#),
+        ("DELETE", "/v1/users/u1/targets/t-email", ""),
+        ("DELETE", "/v1/users/u1/sessions/s1", ""),
+    ] {
+        let denied = rig.dry_run(method, path, body).await;
+        assert_eq!(denied["status"], 404);
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
     let name = r#"{"name":"Bob"}"#;
 
     let envelope = rig.dry_run("PATCH", "/v1/users/u1/name", name).await;
