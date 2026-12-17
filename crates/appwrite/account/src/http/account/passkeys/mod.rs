@@ -1,9 +1,11 @@
 //! The verified passkeys of the account (authenticators of type `passkey`).
 
+pub mod create;
 pub mod delete;
 pub mod get;
 pub mod list;
 pub mod update;
+pub mod verification;
 
 use appwrite_core::database::documents::Authenticator;
 use appwrite_core::platform::Context;

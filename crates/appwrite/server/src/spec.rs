@@ -36,3 +36,37 @@ pub(crate) fn routes() -> Value {
     }
     output
 }
+
+/// PHP can still fill missing SDK declarations during the migration.
+#[test]
+fn migrated_account_actions_are_exported_in_service_order() {
+    let exported = routes();
+    let entries = exported["account"].as_array().expect("Account SDK declarations");
+    let names: Vec<_> = entries.iter().map(|entry| entry["name"].as_str().unwrap()).collect();
+    let expected = [
+        "get",
+        "listSessions",
+        "getSession",
+        "createDevice",
+        "getDevice",
+        "updateDeviceSession",
+        "deleteDevice",
+        "getPrefs",
+        "listIdentities",
+        "listMFAFactors",
+        "getMFARecoveryCodes",
+        "createIdTokenSession",
+        "createPasskey",
+        "updatePasskeyVerification",
+        "listPasskeys",
+        "getPasskey",
+        "listMemberships",
+        "createPasskeyToken",
+        "updatePasskeyToken",
+        "createQRToken",
+        "getQRToken",
+        "updateQRTokenStatus",
+        "getQRTokenStatus",
+    ];
+    assert_eq!(names, expected);
+}

@@ -28,10 +28,13 @@ use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\Platform\Action;
+use Utopia\Platform\Enum;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Range;
 use Utopia\Validator\Text;
+use Utopia\Validator\WhiteList;
 
 /** Register documentation in service order without constructing the corresponding HTTP actions. */
 final class SpecPlatform extends Appwrite
@@ -69,10 +72,10 @@ final class SpecPlatform extends Appwrite
             }
             // A missing declaration must never compare PHP to itself.
             foreach ($service->getActions() as $name => $action) {
-                // OAuth GETs participate in sign-in. QR tokens are still PHP-only.
+                // OAuth GETs participate in sign-in.
                 if ($module === 'account' && \in_array($name, [
                     'createOAuth2Session', 'getOAuth2Callback', 'getOAuth2Redirect',
-                    'createOAuth2Token', 'getQRToken', 'getQRTokenStatus',
+                    'createOAuth2Token',
                 ], true)) {
                     continue;
                 }
@@ -137,6 +140,8 @@ final class SpecPlatform extends Appwrite
 
         foreach ($definition['params'] as $param) {
             $validator = match ($param['validator']) {
+                'Range' => new Range($param['min'], $param['max']),
+                'WhiteList' => new WhiteList($param['values'], true),
                 'UID' => new UID(),
                 'CustomId' => new CustomId(),
                 'Assoc' => new Assoc(),
@@ -165,6 +170,7 @@ final class SpecPlatform extends Appwrite
                 $param['description'],
                 $param['optional'] ?? false,
                 $param['injections'] ?? [],
+                enum: isset($param['enum']) ? new Enum(...$param['enum']) : null,
                 deprecated: $param['deprecated'] ?? false,
                 example: $param['example'] ?? '',
             );
