@@ -1003,13 +1003,24 @@ async fn a_replay_reads_a_row_as_php_s_mariadb_adapter_gives_it() {
     rig.assert_untouched(&untouched).await;
 
     // The other three routes of the first phase read the same row.
-    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new"]}"#, &state, &[]).await;
+    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new","beta"]}"#, &state, &[]).await;
     assert_eq!(labels["status"], 200, "{labels}");
     assert_eq!(labels["body"]["labels"], json!(["beta", "new"]));
     assert_eq!(labels["body"]["name"], row["name"]);
     let prefs = rig.replay("PATCH", "/v1/users/php1/prefs", r#"{"prefs":{"theme":"light"}}"#, &state, &[]).await;
     assert_eq!(prefs["status"], 200, "{prefs}");
     assert_eq!(prefs["body"], json!({ "theme": "light" }));
+    for input in [r#"{"prefs":{}}"#, r#"{"prefs":[]}"#] {
+        let empty = rig.replay("PATCH", "/v1/users/php1/prefs", input, &state, &[]).await;
+        assert_eq!(empty["status"], 200);
+        assert_eq!(empty["body"], json!({}));
+    }
+    let cleared = rig.replay("PATCH", "/v1/users/php1/name", r#"{"name":""}"#, &state, &[]).await;
+    assert_eq!(cleared["status"], 200);
+    assert_eq!(cleared["body"]["name"], "");
+    let invalid =
+        rig.replay("PATCH", "/v1/users/php1/verification", r#"{"emailVerification":"true"}"#, &state, &[]).await;
+    assert_eq!(invalid["status"], 400);
     let status = rig.replay("PATCH", "/v1/users/php1/status", r#"{"status":false}"#, &state, &[]).await;
     assert_eq!(status["status"], 200, "{status}");
     assert_eq!(status["body"]["status"], false);
