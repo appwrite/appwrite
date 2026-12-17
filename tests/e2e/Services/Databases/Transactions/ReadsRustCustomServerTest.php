@@ -231,6 +231,51 @@ final class ReadsRustCustomServerTest extends Scope
         }
     }
 
+    public function testGetItemsAcrossBothApis(): void
+    {
+        $key = $this->headers + $this->getHeaders();
+        $denied = $this->headers + ['x-appwrite-key' => $this->getNewKey(['databases.read'])];
+        $database = Id::unique();
+        $rows = $this->rows([
+            ['key' => 'position', 'type' => 'integer', 'required' => true],
+            ['key' => 'label', 'type' => 'varchar', 'size' => 32],
+        ], $database);
+        $documents = "/databases/$database/collections/books/documents";
+        $created = $this->php->call(Client::METHOD_POST, $rows, $key, [
+            'rowId' => 'stored',
+            'data' => ['position' => 3, 'label' => 'first'],
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+
+        foreach ([$documents, $rows] as $path) {
+            foreach ([
+                [$key, 'stored', [], 200],
+                [$key, 'stored', ['queries' => [Query::select(['position'])->toString()]], 200],
+                [$key, 'absent', [], 404],
+                [$denied, 'stored', [], 401],
+            ] as [$headers, $id, $params, $status]) {
+                $reference = $this->php->call(Client::METHOD_GET, "$path/$id", $headers, $params, followRedirects: false);
+                $actual = $this->rust->call(Client::METHOD_GET, "$path/$id", $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+                $this->assertSame($status, $reference['headers']['status-code']);
+                $this->assertSame($status, $actual['headers']['status-code']);
+                if ($status !== 200) {
+                    $this->assertSame($reference['body']['type'], $actual['body']['type']);
+                    continue;
+                }
+
+                $this->assertSame(3, $actual['body']['position']);
+                if ($params === []) {
+                    $this->assertSame('first', $actual['body']['label']);
+                } else {
+                    $this->assertArrayNotHasKey('label', $actual['body']);
+                }
+                \ksort($reference['body']);
+                \ksort($actual['body']);
+                $this->assertSame($reference['body'], $actual['body']);
+            }
+        }
+    }
+
     public function testStageOperationsAcrossBothApis(): void
     {
         $headers = $this->headers + $this->getHeaders();
