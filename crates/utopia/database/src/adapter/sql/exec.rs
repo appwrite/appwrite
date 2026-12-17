@@ -661,6 +661,18 @@ mod tests {
     use super::{Param, ParamType, Prepared, format_float};
     use crate::value::Value;
 
+    /// A scan of the values bound so far takes minutes at this size, a lookup well under a second.
+    #[test]
+    fn many_values_bind_in_one_pass() {
+        let started = std::time::Instant::now();
+        let mut prepared = Prepared::new(String::new());
+        for n in 1..=200_000 {
+            prepared.bind_value(n, Value::Int(1), ParamType::Int).unwrap();
+        }
+        assert_eq!(prepared.params.len(), 200_000);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
     #[test]
     fn binding_a_parameter_again_replaces_its_value_in_place() {
         let mut prepared = Prepared::new("SELECT ?, :a, ?".to_owned());

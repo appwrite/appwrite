@@ -43,6 +43,7 @@ const ORGANIZATION = {
   billingPlan: 'tier-1',
   billingEmail: ACCOUNT.email,
   paymentMethodId: 'pm-doc-1',
+  billingAddressId: 'addr-doc-1',
   status: 'active',
 } satisfies Partial<Models.Organization<Models.Preferences>>
 

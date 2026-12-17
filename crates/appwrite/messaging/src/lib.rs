@@ -27,21 +27,28 @@ macro_rules! route {
         name: $name:literal,
         scopes: $scopes:expr,
         resource: $resource:literal,
+        summary: $summary:literal,
+        description: $description:literal,
+        group: $group:literal,
+        params: $params:ident,
+        responses: $responses:expr,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: "messaging",
-            sdk_method: $name,
+            name: $name,
+            sdk: $name,
             scopes: $scopes,
-            event: None,
-            audit: None,
             groups: $crate::GROUPS,
             labels: $crate::Labels { resource_type: Some($resource), ..$crate::Labels::NONE },
-            action: appwrite_core::action!($action),
+            summary: $summary,
+            description: $description,
+            group: $group,
+            auth: &["Admin", "Key"],
+            params: $params,
+            responses: $responses,
+            action: $action,
         }
     };
 }

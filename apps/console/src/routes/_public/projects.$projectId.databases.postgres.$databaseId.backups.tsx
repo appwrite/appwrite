@@ -11,6 +11,7 @@ import {
   POSTGRES_BACKUPS_PAGE_SIZE,
   postgresBackupPoliciesQueryOptions,
   postgresBackupsQueryOptions,
+  postgresLatestPolicyBackupsQueryOptions,
 } from '@/lib/react-query/hooks'
 
 export const Route = createFileRoute(
@@ -44,9 +45,19 @@ export const Route = createFileRoute(
       databaseId,
     )
     await Promise.all([
-      queryClient.ensureQueryData(
-        postgresBackupPoliciesQueryOptions(projectId, databaseId),
-      ),
+      queryClient
+        .ensureQueryData(
+          postgresBackupPoliciesQueryOptions(projectId, databaseId),
+        )
+        .then(({ policies }) =>
+          queryClient.ensureQueryData(
+            postgresLatestPolicyBackupsQueryOptions(
+              projectId,
+              databaseId,
+              policies,
+            ),
+          ),
+        ),
       queryClient.ensureQueryData(
         postgresBackupsQueryOptions(
           projectId,

@@ -8,7 +8,7 @@ use utopia_database::{Database, Document, Query, Value};
 use utopia_validators::object::Validator;
 
 use appwrite_core::auth::proofs;
-use appwrite_core::database::documents::{self, Attributes, User};
+use appwrite_core::database::documents::{self, User};
 use appwrite_core::database::filters;
 use appwrite_core::platform::Context;
 use appwrite_core::validators::{PasswordDictionary, PasswordStrength, personal_data_ok};
@@ -32,6 +32,44 @@ pub(crate) async fn verifies(user: &User, password: &str) -> Result<bool> {
 /// `!empty($user->getAttribute('passwordUpdate'))`: the account has set a password.
 pub(crate) fn has_password(user: &User) -> bool {
     user.password_update.is_some()
+}
+
+/// `LockedUser::lockUser()`: locks the user's row in the transaction that changes their
+/// credentials, and checks again what the request was let in on. Hashing a password takes long
+/// enough for the account to be blocked, or its password to be reset, since. `verified` is the
+/// stored password `password` was checked against, empty when the user had none.
+///
+/// The inner error refuses the request (`USER_NOT_FOUND`, `USER_BLOCKED`,
+/// `USER_INVALID_CREDENTIALS`).
+pub(crate) async fn lock_user(
+    db: &Database,
+    id: &str,
+    password: &str,
+    verified: &str,
+) -> utopia_database::Result<Result<User>> {
+    let current = db.authorization().skip(db.get_document("users", id, Vec::new(), true)).await?;
+    if current.is_empty() {
+        return Ok(Err(Error::new(ErrorType::UserNotFound)));
+    }
+    let current = User::from(&current);
+    if current.status == Some(false) {
+        return Ok(Err(Error::new(ErrorType::UserBlocked)));
+    }
+    // A sign-in can store the same password under a newer hash, so a changed one is checked
+    // rather than refused.
+    let stored = current.password.as_deref().unwrap_or_default();
+    if stored != verified {
+        let matches = match stored.is_empty() {
+            true => Ok(false),
+            false => verifies(&current, password).await,
+        };
+        match matches {
+            Ok(true) => {}
+            Ok(false) => return Ok(Err(Error::new(ErrorType::UserInvalidCredentials))),
+            Err(e) => return Ok(Err(e)),
+        }
+    }
+    Ok(Ok(current))
 }
 
 /// The current password, checked only when the account has one (`USER_INVALID_CREDENTIALS`).
@@ -123,16 +161,17 @@ pub(crate) async fn first_password(
 /// `channel` (`email` or `phone`) moves to `address` with `updates`, under the user row lock:
 /// the target of the address the locked row held follows it, the proofs bound to the old
 /// address are voided when it changed, and a first password voids the recovery tokens.
-/// `None` when the account is gone. A unique index refusing the address is the database's
+/// The inner error is [`lock_user`]'s. A unique index refusing the address is the database's
 /// `Duplicate`.
 pub(crate) async fn change_address(
     db: &Database,
     user: &User,
+    password: &str,
     channel: &'static str,
     address: &str,
     updates: Document,
     first_password: bool,
-) -> utopia_database::Result<Option<User>> {
+) -> utopia_database::Result<Result<User>> {
     let unchecked = db.authorization();
     let changed = Box::pin(db.with_transaction(|| {
         let db = db.clone();
@@ -140,12 +179,17 @@ pub(crate) async fn change_address(
         let id = user.id.clone();
         let updates = updates.clone();
         let address = address.to_owned();
+        let password = password.to_owned();
+        let verified = user.password.clone().unwrap_or_default();
         Box::pin(async move {
-            let current = unchecked.skip(db.get_document("users", &id, Vec::new(), true)).await?;
-            if current.is_empty() {
-                return Ok(None);
-            }
-            let locked = current.string(channel);
+            let current = match lock_user(&db, &id, &password, &verified).await? {
+                Ok(current) => current,
+                Err(refused) => return Ok(Err(refused)),
+            };
+            let locked = match channel {
+                "email" => current.email,
+                _ => current.phone,
+            };
             let mut updated = db.update_document("users", &id, updates).await?;
             let targets = filters::sub_query(&db, "subQueryTargets", &updated).await?;
             updated.put("targets", targets);
@@ -162,11 +206,11 @@ pub(crate) async fn change_address(
             if first_password {
                 unchecked.skip(delete_recovery_tokens(&db, user.sequence)).await?;
             }
-            Ok(Some(user))
+            Ok(Ok(user))
         })
     }))
     .await?;
-    if let Some(user) = &changed {
+    if let Ok(user) = &changed {
         db.purge_cached_document("users", &user.id).await?;
     }
     Ok(changed)

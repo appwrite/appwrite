@@ -10,6 +10,7 @@ import { sdk } from '@/lib/appwrite/sdk'
 import { useAvatarEmailHash } from '@/lib/avatar-email-hash'
 import { getConsoleAccountFromSingleton } from '@/lib/console-account-get'
 import {
+  isScreenshotModeActive,
   resolveScreenshotModeUserPhotoSrc,
   subscribeScreenshotMode,
 } from '@/lib/screenshot-mode'
@@ -24,7 +25,11 @@ import {
   withUserPhotoVersion,
 } from '@/lib/user-photo'
 import { cn } from '@/lib/utils'
-import { InitialsAvatar, type AvatarSize } from './InitialsAvatar'
+import {
+  InitialsAvatar,
+  squareRadiusClasses,
+  type AvatarSize,
+} from './InitialsAvatar'
 export { InitialsAvatar }
 
 interface PhotoAvatarProps {
@@ -128,17 +133,15 @@ export function PhotoAvatar({
   className,
 }: PhotoAvatarProps) {
   const [failed, setFailed] = useState(false)
-  const [screenshotModeEpoch, setScreenshotModeEpoch] = useState(0)
+  const screenshotMode = useSyncExternalStore(
+    subscribeScreenshotMode,
+    isScreenshotModeActive,
+    () => false,
+  )
   const [photoVersion, setPhotoVersion] = useState(getUserPhotoVersion)
   const trimmedUserId = userId?.trim() || ''
   const trimmedProjectId = projectId?.trim() || ''
   const pixels = sizePixels[size]
-
-  useEffect(() => {
-    return subscribeScreenshotMode(() => {
-      setScreenshotModeEpoch((epoch) => epoch + 1)
-    })
-  }, [])
 
   useEffect(() => subscribeUserPhotoVersion(setPhotoVersion), [])
 
@@ -150,13 +153,15 @@ export function PhotoAvatar({
     const currentUserId = consoleScoped
       ? getConsoleAccountFromSingleton()?.$id
       : undefined
-    const screenshotSrc = resolveScreenshotModeUserPhotoSrc({
-      userId: trimmedUserId,
-      useCurrentUser: consoleScoped && useCurrentUser,
-      isCurrentUser: consoleScoped && isCurrentUser,
-      currentUserId,
-    })
-    if (screenshotSrc) return screenshotSrc
+    if (screenshotMode) {
+      const screenshotSrc = resolveScreenshotModeUserPhotoSrc({
+        userId: trimmedUserId,
+        useCurrentUser: consoleScoped && useCurrentUser,
+        isCurrentUser: consoleScoped && isCurrentUser,
+        currentUserId,
+      })
+      if (screenshotSrc) return screenshotSrc
+    }
 
     const isSelf =
       consoleScoped &&
@@ -193,7 +198,7 @@ export function PhotoAvatar({
     trimmedProjectId,
     useCurrentUser,
     isCurrentUser,
-    screenshotModeEpoch,
+    screenshotMode,
     photoVersion,
   ])
 
@@ -305,15 +310,25 @@ export function TeamAvatar({
     )
   }, [teamId, trimmedProjectId, pixels, version])
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  // An organization (no projectId) is a rounded square; a project's team stays round
+  const shape = trimmedProjectId ? 'circle' : 'square'
 
   if (failedSrc === src) {
-    return <InitialsAvatar name={name} size={size} className={className} />
+    return (
+      <InitialsAvatar
+        name={name}
+        size={size}
+        shape={shape}
+        className={className}
+      />
+    )
   }
 
   return (
     <span
       className={cn(
-        'relative flex shrink-0 overflow-hidden rounded-full bg-zinc-200 dark:bg-accent',
+        'relative flex shrink-0 overflow-hidden bg-zinc-200 dark:bg-accent',
+        shape === 'square' ? squareRadiusClasses[size] : 'rounded-full',
         sizeClasses[size],
         className,
       )}
@@ -322,7 +337,7 @@ export function TeamAvatar({
         <InitialsAvatar
           name={name}
           size={size}
-          className="pointer-events-none absolute inset-0 h-full w-full"
+          className="pointer-events-none absolute inset-0 h-full w-full rounded-none"
         />
       ) : null}
       <img
@@ -332,7 +347,7 @@ export function TeamAvatar({
         height={pixels}
         decoding="async"
         onError={() => setFailedSrc(src)}
-        className="relative z-[1] h-full w-full rounded-full object-cover"
+        className="relative z-[1] h-full w-full object-cover"
       />
     </span>
   )

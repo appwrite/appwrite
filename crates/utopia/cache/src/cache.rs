@@ -437,6 +437,12 @@ impl<A: Adapter + ?Sized> Cache<A> {
         self.adapter.supports_versioning()
     }
 
+    /// Whether another reader's leased fill would currently be refused.
+    /// The result never substitutes for the version check at save time.
+    pub async fn refill_blocked(&self, key: &str) -> Result<bool> {
+        self.adapter.refill_blocked(&self.key(key)).await
+    }
+
     /// The key's version, captured before reading the source of truth and
     /// presented to [`Cache::save_with_lease`]; `""` for adapters without
     /// versions.

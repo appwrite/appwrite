@@ -40,7 +40,9 @@
 //! });
 //! ```
 //!
-//! PHP: ports `utopia-php/pools`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/pools`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -57,6 +59,7 @@
 //! | `\InvalidArgumentException`, `\Exception` | [`Error::InvalidArgument`], [`Error::Exhausted`], [`Error::NotFound`], [`Error::Empty`]; `init`'s own error is [`Error::Init`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod adapter;
 mod group;

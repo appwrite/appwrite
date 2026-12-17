@@ -30,6 +30,13 @@ class FileExt extends Validator
      */
     public function __construct(protected array $allowed)
     {
+        // Normalize the allowed list the same way file extensions are
+        // normalized in isValid(), so entries saved as "PNG" or ".png"
+        // (e.g. via the API/SDKs) still match "photo.png" uploads.
+        $this->allowed = \array_map(
+            static fn ($ext) => \strtolower(\ltrim(\trim((string) $ext), '.')),
+            $allowed
+        );
     }
 
     /**
@@ -52,7 +59,7 @@ class FileExt extends Validator
         }
         $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
 
-        return \in_array($ext, $this->allowed);
+        return \in_array($ext, $this->allowed, true);
     }
 
     /**

@@ -101,9 +101,13 @@ jobs:
             config_file: .env
             copy_to: .
             create: npx -y create-vite@latest "$APP_DIR" --template react-ts
-            configure: 'true'
+            configure: |
+              mv capacitor.config.ts.in capacitor.config.ts
+              mv src/main.tsx.in src/main.tsx
             install: npm install && npm install appwrite @ionic/react @capacitor/core @capacitor/cli @capacitor/ios
-            build: npm run build && npx cap add ios && npx cap sync ios && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+            build: >-
+              npx tsc --ignoreConfig --strict --noEmit --skipLibCheck --types node capacitor.config.ts &&
+              npm run build && npx cap add ios && npx cap sync ios && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO
             app_search: build/Build/Products/Debug-iphonesimulator
 
           - id: tauri

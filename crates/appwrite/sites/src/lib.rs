@@ -5,10 +5,11 @@
 //! parameters and validators (in declaration order), groups, scopes, labels, status codes, errors
 //! and response models, through the client's response format. Logs are executions, read from the
 //! executions store ([`appwrite_core::executions`]) as PHP reads them. The models are the ones
-//! Functions renders ([`appwrite_functions::model`]).
+//! Functions renders ([`appwrite_compute::model`]).
 //!
 //! The writes, the downloads, the builds, the frameworks, templates and specifications stay on
 //! PHP.
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
@@ -34,19 +35,15 @@ macro_rules! route {
         usage: $usage:literal,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: "sites",
-            sdk_method: $sdk,
+            name: $name,
+            sdk: $sdk,
             scopes: $scopes,
-            event: None,
-            audit: None,
             groups: $crate::GROUPS,
             labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
 }

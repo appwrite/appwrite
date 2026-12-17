@@ -1,5 +1,5 @@
-//! CloudEvents v1.0 pull-based event feeds (`http-feeds.org`), wire-compatible with
-//! `utopia-php/feed`.
+//! CloudEvents v1.0 pull-based event feeds (`http-feeds.org`) over Redis Streams, memory and
+//! HTTP.
 //!
 //! A producer appends CloudEvents v1.0 entries to an [`Appendable`] store ([`RedisStore`] over
 //! Redis Streams or [`MemoryStore`]). A [`Server`] serves batches over `http-feeds.org` query
@@ -7,6 +7,15 @@
 //! `Cache-Control` headers for full historical pages. A [`Consumer`] reads from any [`Readable`]
 //! feed — local store or [`Remote`] HTTP endpoint — and tracks its position in a [`Cursor`]
 //! ([`RedisCursor`], [`MemoryCursor`], or [`NoneCursor`]).
+//!
+//! In Redis, a feed's events live in a stream under `feed:<name>` and a consumer's position under
+//! `feed:<name>:cursor:<consumer>` ([`key`]).
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/feed`. It is wire-compatible with it, down to the Redis Stream
+//! layout (`feed:<name>`) and the cursor keys (`feed:<name>:cursor:<consumer>`), so Rust and PHP
+//! services share a feed.
 //!
 //! | PHP (`utopia-php/feed`) | Rust (`utopia-feed`) |
 //! |---|---|
@@ -22,6 +31,7 @@
 //! | `Utopia\Feed\Id`, `Key`, `Extensions` | [`id`], [`key`], [`filter_extensions`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod batch;
 mod consumer;

@@ -49,6 +49,7 @@ trait DatabasesBase
     use Totals;
     use DottedPaths;
     use ErrorMessages;
+    use RelationshipIndexes;
 
     /**
      * Static caches for test data - keyed by project ID to support parallel test runs
@@ -4993,6 +4994,147 @@ trait DatabasesBase
         }, 60000, 500);
 
         $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+    }
+
+    public function testDeleteColumnOfProcessingIndex(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Processing index column deletion',
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'ProcessingIndex',
+        ]);
+
+        $this->assertEquals(201, $container['headers']['status-code']);
+        $containerId = $container['body']['$id'];
+
+        foreach (['email', 'shop'] as $key) {
+            $column = $this->createAttribute($databaseId, $containerId, ColumnType::String->value, [
+                'key' => $key,
+                'size' => 128,
+                'required' => false,
+            ]);
+
+            $this->assertEquals(202, $column['headers']['status-code']);
+        }
+
+        $this->waitForAllAttributes($databaseId, $containerId);
+
+        $index = $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $headers, [
+            'key' => 'emailShop',
+            'type' => IndexType::Unique->value,
+            $this->getIndexAttributesParam() => ['email', 'shop'],
+        ]);
+
+        $this->assertEquals(202, $index['headers']['status-code']);
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $containerId, '', 'shop'), $headers);
+
+        $this->assertEquals(409, $deleted['headers']['status-code']);
+
+        $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+    }
+
+    /**
+     * Creating an index and deleting one of its columns at the same time interleave differently on every run, so
+     * each run checks the end state: an accepted index is never built over a column that is gone, and an
+     * available index never lists one.
+     */
+    public function testCreateIndexWhileDeletingColumn(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Concurrent index and column deletion',
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        for ($run = 0; $run < 10; $run++) {
+            $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+                $this->getContainerIdParam() => Id::unique(),
+                'name' => 'Concurrent' . $run,
+            ]);
+
+            $this->assertEquals(201, $container['headers']['status-code']);
+            $containerId = $container['body']['$id'];
+
+            foreach (['email', 'shop'] as $key) {
+                $column = $this->createAttribute($databaseId, $containerId, ColumnType::String->value, [
+                    'key' => $key,
+                    'size' => 128,
+                    'required' => false,
+                ]);
+
+                $this->assertEquals(202, $column['headers']['status-code']);
+            }
+
+            $this->waitForAllAttributes($databaseId, $containerId);
+
+            [$created, $deleted] = $this->client->callConcurrently([
+                [Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $headers, [
+                    'key' => 'emailShop',
+                    'type' => IndexType::Unique->value,
+                    $this->getIndexAttributesParam() => ['email', 'shop'],
+                ]],
+                [Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $containerId, '', 'shop'), $headers, []],
+            ]);
+
+            $this->assertContains($created['headers']['status-code'], [202, 400], \json_encode($created['body']));
+            $this->assertContains($deleted['headers']['status-code'], [204, 409], \json_encode($deleted['body']));
+
+            $this->assertEventually(function () use ($databaseId, $containerId, $headers, $created, $deleted) {
+                $container = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
+                $this->assertNotContains('deleting', \array_column($container['body'][$this->getSchemaResource()], 'status'));
+                $columns = \array_column($container['body'][$this->getSchemaResource()], 'key');
+
+                $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId, 'emailShop'), $headers);
+
+                if ($created['headers']['status-code'] === 400) {
+                    $this->assertEquals(404, $index['headers']['status-code']);
+                    return;
+                }
+
+                // A unique index that loses a column is dropped, so only a delete that went ahead removes it.
+                if ($deleted['headers']['status-code'] === 204 && $index['headers']['status-code'] === 404) {
+                    return;
+                }
+
+                $this->assertEquals(200, $index['headers']['status-code']);
+                $this->assertEquals('available', $index['body']['status'], \json_encode($index['body']));
+                $this->assertSame([], \array_values(\array_diff($index['body'][$this->getIndexAttributesParam()], $columns)));
+            }, 60000, 500);
+
+            $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+        }
     }
 
     /**

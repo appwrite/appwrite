@@ -18,7 +18,10 @@ import {
 } from '@/lib/react-query/hooks/constants'
 import { listSearchSchema } from '@/lib/table-filters/search-schema'
 import { parseListSearch } from '@/lib/table-filters/url'
-import { omitDatabaseTypeFilters } from '@/lib/table-filters'
+import {
+  getDatabasesFilterQueries,
+  omitDatabaseTypeFilters,
+} from '@/lib/table-filters'
 import { pageTitle } from '@/lib/utils/page-title'
 
 const DEFAULT_PAGE = 1
@@ -31,7 +34,8 @@ export const Route = createFileRoute('/_public/projects/$projectId/databases/')(
   {
     head: () => ({ meta: [{ title: pageTitle('Databases') }] }),
     validateSearch: databasesSearchSchema,
-    loader: async ({ params, context, search: routeSearch }) => {
+    loaderDeps: ({ search }) => search,
+    loader: async ({ params, context, deps: routeSearch }) => {
       if (typeof window === 'undefined') return
 
       const { projectId } = params
@@ -43,11 +47,11 @@ export const Route = createFileRoute('/_public/projects/$projectId/databases/')(
         page,
         limit,
         filterMap,
-        filterQueries,
       } = parseListSearch(routeSearch, {
         page: DEFAULT_PAGE,
         limit: GRID_DEFAULT_PAGE_SIZE,
       })
+      const filterQueries = getDatabasesFilterQueries(filterMap)
       const tablesDbFilterMap = omitDatabaseTypeFilters(filterMap)
       const tablesDbFilterQueries =
         tablesDbFilterMap.size > 0

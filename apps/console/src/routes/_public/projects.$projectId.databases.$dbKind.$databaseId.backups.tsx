@@ -20,7 +20,7 @@ export const Route = createFileRoute(
   beforeLoad: ({ params }) => {
     if (!getActiveProfileFeatures().databaseBackups) {
       throw redirect({
-        to: '/projects/$projectId/databases/$dbKind/$databaseId/',
+        to: '/projects/$projectId/databases/$dbKind/$databaseId',
         params: {
           projectId: params.projectId,
           dbKind: params.dbKind,
@@ -30,13 +30,6 @@ export const Route = createFileRoute(
       })
     }
   },
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.database?.name ?? 'Database', 'Databases'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
 
@@ -90,6 +83,13 @@ export const Route = createFileRoute(
     )
     return { database }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.database?.name ?? 'Database', 'Databases'),
+      },
+    ],
+  }),
   component: BackupsPage,
 })
 

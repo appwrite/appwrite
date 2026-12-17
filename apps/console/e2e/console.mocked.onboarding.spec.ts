@@ -48,20 +48,35 @@ async function mockApi(
     variant?: 'current' | 'signup'
     /** Claims that fail with a 500 before Cloud answers (a transient error). */
     failingClaims?: number
+    /**
+     * What earns credits, picked in Debug → A/B tests so the account's own
+     * split never decides: the community actions by default.
+     */
+    credits?: 'community' | 'activation'
   },
 ) {
   const baseURL = String(test.info().project.use.baseURL)
-  await page.addInitScript((variant) => {
-    localStorage.setItem('screenshot:modeOpen', 'false')
-    localStorage.setItem(
-      'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud' }),
-    )
-    // The sign-up flow is the default; only the classic one is picked.
-    if (variant !== 'signup') {
-      localStorage.setItem('debug:onboardingVariant', variant)
-    }
-  }, options.variant ?? 'signup')
+  await page.addInitScript(
+    ({ variant, credits }) => {
+      localStorage.setItem('screenshot:modeOpen', 'false')
+      localStorage.setItem(
+        'debug:consoleProfile',
+        JSON.stringify({ id: 'cloud' }),
+      )
+      // The sign-up flow is the default; only the classic one is picked.
+      if (variant !== 'signup') {
+        localStorage.setItem('debug:onboardingVariant', variant)
+      }
+      localStorage.setItem(
+        'debug:abTests',
+        JSON.stringify({ 'onboarding-credits-2026-12': credits }),
+      )
+    },
+    {
+      variant: options.variant ?? 'signup',
+      credits: options.credits ?? 'community',
+    },
+  )
   await page.context().addCookies([
     {
       name: CONSOLE_SESSION_COOKIE_NAME,
@@ -126,6 +141,8 @@ async function mockApi(
   /** Every claim the console sent, in order. */
   const claims: string[] = []
   let failingClaims = options.failingClaims ?? 0
+  /** OAuth2 consents: a coding agent signed in to Appwrite MCP. */
+  const consents: Record<string, unknown>[] = []
 
   // Community cards open in a new tab; keep those off the network.
   await page
@@ -181,7 +198,11 @@ async function mockApi(
         return failure(409, 'reward_already_claimed')
       }
       credits.push(couponId)
-      return json(201, { $id: `credit-${body.rewardId}`, couponId, credits: 2 })
+      return json(201, {
+        $id: `credit-${body.rewardId}`,
+        couponId,
+        credits: ['mcp', 'api'].includes(body.rewardId) ? 5 : 2,
+      })
     }
     if (path === `/organizations/${ORGANIZATION_ID}/credits`) {
       return json(200, {
@@ -193,7 +214,7 @@ async function mockApi(
       return json(200, { total: 0, sessions: [] })
     }
     if (path === '/account/consents') {
-      return json(200, { total: 0, consents: [] })
+      return json(200, { total: consents.length, consents })
     }
     if (path === '/locale') {
       return json(200, {
@@ -249,6 +270,19 @@ async function mockApi(
     claims,
     onboarding: () =>
       JSON.parse(String(account.prefs['console.onboarding'] ?? '{}')),
+    /** A coding agent signs in to Appwrite MCP. */
+    connectAgent: () => {
+      consents.push({
+        $id: 'consent-cursor',
+        appId: 'cursor',
+        cimdUrl: '',
+        scopes: ['account'],
+      })
+    },
+    /** The project receives its first request from outside the Console. */
+    receiveRequest: () => {
+      if (projects[0]) projects[0].firstAccessedAt = new Date().toISOString()
+    },
   }
 }
 
@@ -298,7 +332,9 @@ test('a new account goes through onboarding and lands in its first project', asy
   await expect(page.getByRole('button', { name: 'Skip' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page
-    .getByRole('radio', { name: 'Coding agent (Claude Code, Cursor, Codex)' })
+    .getByRole('radio', {
+      name: 'Coding agent (Claude Code, Codex, Grok Build)',
+    })
     .click()
   await page
     .getByLabel('Your prompt')
@@ -598,4 +634,77 @@ test('the first prompt is written for the platform picked in it', async ({
   expect(prompt).toContain('Build a blog with Remix in my Appwrite project')
   await page.getByRole('tab', { name: 'Task board' }).click()
   await expect(field).toHaveValue('Remix')
+})
+
+test('with activation credits, every step shows them pending and the welcome cards pay nothing', async ({
+  page,
+}) => {
+  await mockApi(page, {
+    createdAgoMs: 60_000,
+    credits: 'activation',
+  })
+
+  // Step 1 mentions them only in the header; its cards earn nothing.
+  await page.goto('/onboarding?step=community')
+  await expect(
+    page.getByRole('status').filter({ hasText: '$10 in credits pending' }),
+  ).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Credits' })).toHaveCount(0)
+  await expect(page.getByText('+$2 credits')).toHaveCount(0)
+  await expect(page.getByText(/in credits for each/)).toHaveCount(0)
+
+  // The header keeps them in view on the steps after it.
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(
+    'Welcome to Appwrite',
+  )
+  await expect(page.getByRole('region', { name: 'Credits' })).toHaveCount(0)
+  await expect(
+    page.getByRole('status').filter({ hasText: '$10 in credits pending' }),
+  ).toBeVisible()
+})
+
+test('activation credits stay pending on the connect step until the agent connects and the first request lands', async ({
+  page,
+}) => {
+  const api = await mockApi(page, {
+    createdAgoMs: 60_000,
+    resumeAt: 'connect',
+    credits: 'activation',
+  })
+
+  await page.goto('/onboarding?step=connect')
+  const credits = page.getByRole('region', { name: 'Credits' })
+  await expect(credits).toContainText('$10 in credits pending')
+  await expect(credits).toContainText('0 of 2 done')
+
+  await expect(credits.getByRole('button')).toHaveCount(0)
+
+  await page.getByRole('radio', { name: /With an AI agent/ }).click()
+  await expect(page.getByText('Waiting for your agent')).toBeVisible()
+  await expect(page.getByText('Waiting for your first request')).toBeVisible()
+  // Two in the checklist, one beside each section.
+  await expect(page.getByText('$5 pending', { exact: true })).toHaveCount(4)
+  expect(api.claims).toEqual([])
+
+  // The step checks every few seconds: the agent signs in, then builds.
+  api.connectAgent()
+  await expect(page.getByText('Connected')).toBeVisible({ timeout: 15_000 })
+  await expect(credits).toContainText('$5 in credits pending')
+  await expect(credits).toContainText('1 of 2 done')
+  await expect(page.getByText('$5 added', { exact: true })).toHaveCount(2)
+  await expect(page.getByText('$5 pending', { exact: true })).toHaveCount(2)
+
+  api.receiveRequest()
+  await expect(page.getByText('Request received')).toBeVisible({
+    timeout: 15_000,
+  })
+  await expect(credits).toContainText('$10 in credits added')
+  await expect(credits).toContainText('2 of 2 done')
+  await expect(credits.getByRole('button')).toHaveCount(0)
+  await expect(page.getByText('$5 added', { exact: true })).toHaveCount(4)
+  await expect(
+    page.getByRole('status').filter({ hasText: '$10 in credits added' }),
+  ).toHaveCount(2)
+  expect(api.claims).toEqual(['mcp', 'api'])
 })

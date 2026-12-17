@@ -228,6 +228,60 @@ final class UsersCustomServerTest extends Scope
     }
 
     /**
+     * A browser Origin that is not one of the project's platforms is refused
+     * with general_unknown_origin, unless a valid API key authenticates the
+     * request (general.php's CSRF check, Rust's security hook). Users on Rust
+     * runs this suite against both, so they must agree on each case.
+     */
+    public function testCreateUserJWTFromAnUnregisteredOrigin(): void
+    {
+        $project = $this->getProject();
+        $user = $this->client->call(Client::METHOD_POST, '/users', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ], $this->getHeaders()), [
+            'userId' => Id::unique(),
+            'email' => 'jwt-origin-' . Id::unique() . '@appwrite.io',
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $user['headers']['status-code']);
+        $path = '/users/' . $user['body']['$id'] . '/jwts';
+        $unregistered = [
+            'origin' => 'https://unregistered.example',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ];
+
+        /**
+         * Test for SUCCESS
+         */
+        // A key skips the origin check.
+        $minted = $this->client->call(Client::METHOD_POST, $path, array_merge($unregistered, [
+            'x-appwrite-key' => $project['apiKey'],
+        ]));
+        $this->assertSame(201, $minted['headers']['status-code']);
+        $this->assertNotEmpty($minted['body']['jwt']);
+
+        /**
+         * Test for FAILURE
+         */
+        // No credentials: the origin is refused before the missing scope.
+        $guest = $this->client->call(Client::METHOD_POST, $path, $unregistered);
+        $this->assertSame(403, $guest['headers']['status-code']);
+        $this->assertSame('general_unknown_origin', $guest['body']['type']);
+        $this->assertArrayNotHasKey('jwt', $guest['body']);
+
+        // A console session in admin mode is not a key, so its origin is checked too.
+        $admin = $this->client->call(Client::METHOD_POST, $path, array_merge($unregistered, [
+            'x-appwrite-mode' => 'admin',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ]));
+        $this->assertSame(403, $admin['headers']['status-code']);
+        $this->assertSame('general_unknown_origin', $admin['body']['type']);
+        $this->assertArrayNotHasKey('jwt', $admin['body']);
+    }
+
+    /**
      * Minting credentials for an existing user takes users.write; a key scoped
      * to sessions.write cannot reach those routes.
      */

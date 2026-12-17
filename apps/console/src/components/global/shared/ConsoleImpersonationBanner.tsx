@@ -1,7 +1,6 @@
 import { Share, UserRound } from 'lucide-react'
 import type { Models } from '@appwrite.io/console'
 import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import {
   HeaderAlertBar,
@@ -109,7 +108,10 @@ function ConsoleImpersonationBannerFull({ className }: { className?: string }) {
     const url = buildConsoleImpersonationShareUrl(targetEmail, window.location)
     if (!url) return
     const copied = await copyToClipboard('Link', url, { showToast: false })
-    if (copied) toast.success(t('Link copied'))
+    if (copied) {
+      const { toast } = await import('sonner')
+      toast.success(t('Link copied'))
+    }
   }
 
   return (

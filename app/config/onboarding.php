@@ -19,6 +19,9 @@ return [
     // Connect — CLI / MCP (x-sdk-name mcp | cli | Command Line, or x-sdk-language cli).
     'cli.install' => true,
     'mcp.install' => true,
+    // Connect — the project's own app or server code made its first successful request. Counted
+    // like the project's request usage: any caller except the Console team (not an SDK method).
+    'app.request' => true,
 
     // Auth
     'users.create' => true,
@@ -72,6 +75,7 @@ return [
     'messaging.createMsg91Provider' => true,
     'messaging.createTelesignProvider' => true,
     'messaging.createTextmagicProvider' => true,
+    'messaging.createTelnyxProvider' => true,
     'messaging.createTwilioProvider' => true,
     'messaging.createVonageProvider' => true,
     'messaging.createBirdSMSProvider' => true,

@@ -3,6 +3,7 @@ import { setAnalyticsPageProps } from '@/lib/analytics'
 import { getAbTestReportedId, getAbTestVariant } from '@/lib/ab-tests'
 import {
   UPGRADE_EXPERIMENT,
+  type UpgradePageEntry,
   getDurationBucket,
   getLoadBucket,
   getUpgradeFailureReason,
@@ -12,6 +13,40 @@ import {
 
 /** How far a visit got. `failed`: its last submission failed. */
 type UpgradeStage = 'viewed' | 'ready' | 'submitted' | 'failed'
+
+type UpgradeVisit = {
+  entry: UpgradePageEntry
+  /** What the page opened with: the plan change itself updates the org. */
+  opened: { mode: string; fromPlan: string } | null
+  viewedAt: number
+  stage: UpgradeStage
+  done: boolean
+  left: boolean
+  leaveTimer: number | undefined
+}
+
+/**
+ * The visit in progress. The plan cards hand a downgrade to the plan change
+ * wizard in the same commit: the wizard carries on this visit (its source,
+ * view and stage) instead of starting one, and the cards don't leave.
+ */
+let openVisit: UpgradeVisit | null = null
+
+function claimVisit(): UpgradeVisit {
+  if (openVisit && !openVisit.left) return openVisit
+  const visit: UpgradeVisit = {
+    entry: getUpgradePageEntry(),
+    opened: null,
+    viewedAt: 0,
+    stage: 'viewed',
+    done: false,
+    left: false,
+    leaveTimer: undefined,
+  }
+  // The server renders the page too; only the browser keeps a visit open.
+  if (typeof window !== 'undefined') openVisit = visit
+  return visit
+}
 
 /** The plan change a selection or submission is about. */
 export type UpgradeAttempt = {
@@ -53,37 +88,30 @@ export function useUpgradePageAnalytics({
   hasCoupon,
   blocker,
 }: UpgradePageAnalyticsOptions) {
-  const [entry] = useState(() => getUpgradePageEntry())
+  const [visit] = useState(claimVisit)
+  const { entry } = visit
   const variant = useMemo(
     () => getAbTestVariant(UPGRADE_EXPERIMENT, accountId),
     [accountId],
   )
-  const visit = useRef({
-    viewedAt: 0,
-    stage: 'viewed' as UpgradeStage,
-    done: false,
-    left: false,
-    leaveTimer: undefined as number | undefined,
-  })
   const blockerRef = useRef(blocker)
   blockerRef.current = blocker
-  /** What the page opened with: the plan change itself updates the org. */
-  const opened = useRef<{ mode: string; fromPlan: string } | null>(null)
 
   useEffect(() => {
     if (!ready) return
-    opened.current ??= { mode, fromPlan }
+    visit.opened ??= { mode, fromPlan }
     setAnalyticsPageProps({
       source: entry.source,
-      mode: opened.current.mode,
-      from_plan: opened.current.fromPlan,
+      from: entry.from,
+      mode: visit.opened.mode,
+      from_plan: visit.opened.fromPlan,
       experiment: getAbTestReportedId(UPGRADE_EXPERIMENT),
       variant,
     })
-  }, [ready, entry.source, mode, fromPlan, variant])
+  }, [ready, visit, entry, mode, fromPlan, variant])
 
   useEffect(() => {
-    const current = visit.current
+    const current = visit
     if (!ready || current.viewedAt) return
     current.viewedAt = Date.now()
     // The return from 3DS finishes an earlier visit; it is not a new one.
@@ -99,6 +127,7 @@ export function useUpgradePageAnalytics({
     })
   }, [
     ready,
+    visit,
     paymentReturn,
     entry.startedAt,
     preselectedPlan,
@@ -107,15 +136,16 @@ export function useUpgradePageAnalytics({
   ])
 
   useEffect(() => {
-    const current = visit.current
+    const current = visit
     if (ready && blocker === 'none' && current.stage === 'viewed') {
       current.stage = 'ready'
     }
-  }, [ready, blocker])
+  }, [ready, visit, blocker])
 
   useEffect(() => {
-    const current = visit.current
-    // StrictMode runs cleanup and setup back to back: keep the visit open.
+    const current = visit
+    // The wizard taking over from the cards, or StrictMode running cleanup
+    // and setup back to back: the visit goes on.
     window.clearTimeout(current.leaveTimer)
 
     const leave = () => {
@@ -135,9 +165,10 @@ export function useUpgradePageAnalytics({
       current.leaveTimer = window.setTimeout(() => {
         leave()
         setAnalyticsPageProps(null)
+        if (openVisit === current) openVisit = null
       }, 0)
     }
-  }, [])
+  }, [visit])
 
   const planSelected = useCallback((attempt: UpgradeAttempt) => {
     trackUpgradePageEvent('upgrade-page-plan-selected', {
@@ -171,7 +202,7 @@ export function useUpgradePageAnalytics({
       attempt: UpgradeAttempt,
       details: { coupon: boolean; budget: boolean; taxId: boolean },
     ) => {
-      visit.current.stage = 'submitted'
+      visit.stage = 'submitted'
       trackUpgradePageEvent('upgrade-page-submitted', {
         to_plan: attempt.toPlan,
         direction: attempt.direction,
@@ -180,7 +211,7 @@ export function useUpgradePageAnalytics({
         has_tax_id: details.taxId,
       })
     },
-    [],
+    [visit],
   )
 
   const authentication = useCallback((attempt: UpgradeAttempt) => {
@@ -199,7 +230,7 @@ export function useUpgradePageAnalytics({
         organizationDeleted?: boolean
       },
     ) => {
-      const current = visit.current
+      const current = visit
       current.done = true
       trackUpgradePageEvent('upgrade-page-completed', {
         to_plan: attempt.toPlan,
@@ -212,13 +243,13 @@ export function useUpgradePageAnalytics({
         ),
       })
     },
-    [entry.startedAt],
+    [visit, entry.startedAt],
   )
 
   /** `cause` is the error, or a reason code when nothing was thrown. */
   const failed = useCallback(
     (attempt: UpgradeAttempt, step: string, cause: unknown) => {
-      visit.current.stage = 'failed'
+      visit.stage = 'failed'
       trackUpgradePageEvent('upgrade-page-failed', {
         to_plan: attempt.toPlan,
         direction: attempt.direction,
@@ -227,7 +258,7 @@ export function useUpgradePageAnalytics({
           typeof cause === 'string' ? cause : getUpgradeFailureReason(cause),
       })
     },
-    [],
+    [visit],
   )
 
   return useMemo(

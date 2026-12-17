@@ -8,7 +8,7 @@ import {
   DOMAINS_DEFAULT_SORT_BY,
   DOMAINS_DEFAULT_SORT_ORDER,
 } from '@/lib/react-query/hooks'
-import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
+import { DOMAINS_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { listSearchSchema } from '@/lib/table-filters/search-schema'
 import { parseListSearch } from '@/lib/table-filters/url'
 
@@ -29,7 +29,7 @@ export const Route = createFileRoute('/_public/organizations/$orgId/domains/')({
       routeSearch,
       {
         page: DEFAULT_PAGE,
-        limit: GRID_DEFAULT_PAGE_SIZE,
+        limit: DOMAINS_DEFAULT_PAGE_SIZE,
       },
     )
     const sortBy = sort?.sortBy ?? DOMAINS_DEFAULT_SORT_BY

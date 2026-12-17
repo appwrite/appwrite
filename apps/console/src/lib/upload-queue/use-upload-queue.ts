@@ -32,7 +32,7 @@ export function useUploadQueue(
 
     let mounted = true
 
-    async function loadUploads() {
+    const loadUploads = async () => {
       try {
         const items = await uploadManager.getBucketUploads(projectId, bucketId)
         if (mounted) {

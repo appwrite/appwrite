@@ -470,7 +470,7 @@ mod tests {
     use crate::query::Query;
     use crate::value::Value;
 
-    /// The keys PHP (utopia-php/database 10.4.0) computes for the same database (recorded with
+    /// The keys PHP (utopia-php/database 10.5.0) computes for the same database (recorded with
     /// `Adapter\Memory`, which has no connection, as the stub).
     #[test]
     fn cache_keys_match_php() {
@@ -483,13 +483,13 @@ mod tests {
             let keys = db.cache_keys("users", Some("u1"), &selects).await.unwrap();
             assert_eq!(keys.0, "default-cache-:appwrite:_1::collection:users");
             assert_eq!(keys.1, "default-cache-:appwrite:_1::collection:users:u1");
-            assert_eq!(keys.2, "default-cache-:appwrite:_1::collection:users:u1:28a853e3789f47ab389a25fbabff42bd");
+            assert_eq!(keys.2, "default-cache-:appwrite:_1::collection:users:u1:90a8eb83d105059fa34e8a2232fcb90c");
 
             db.authorization().add_role("any");
             db.authorization().add_role("user:x");
             let queries = vec![Query::equal("name", ["a"]), Query::limit(5), Query::order_desc("x", None)];
             let field = db.query_cache_field(None, &queries, "documents", PermissionType::Read).unwrap();
-            assert_eq!(field.as_deref(), Some(":97cae9d93cfd44108b339b21dd197eff:documents"));
+            assert_eq!(field.as_deref(), Some(":4516b8a66297f3a766cb2c778ec24f2d:documents"));
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
                 "default-cache-:appwrite:_1::collection:users:query"
@@ -498,7 +498,7 @@ mod tests {
             db.set_tenant(Value::Int(3));
             let keys = db.cache_keys("users", Some("u1"), &[]).await.unwrap();
             assert_eq!(keys.0, "default-cache-:appwrite:_1:3:collection:users");
-            assert_eq!(keys.2, "default-cache-:appwrite:_1:3:collection:users:u1:1184cf50bcfd03b33764241019430120");
+            assert_eq!(keys.2, "default-cache-:appwrite:_1:3:collection:users:u1:cfde4fb61744da37626a754734301c4d");
         });
     }
 
