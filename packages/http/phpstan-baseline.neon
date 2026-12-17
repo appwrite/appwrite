@@ -711,7 +711,7 @@ parameters:
 		-
 			message: '#^Cannot call method getCookie\(\) on Utopia\\Http\\Adapter\\FPM\\Request\|null\.$#'
 			identifier: method.nonObject
-			count: 4
+			count: 5
 			path: tests/RequestTest.php
 
 		-
