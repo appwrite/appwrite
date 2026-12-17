@@ -8,6 +8,18 @@ use appwrite_core::platform::Route;
 
 pub const ROUTES: &[Route] = &[
     // Providers
+    providers::mailgun::create::ROUTE,
+    providers::mailgun::update::ROUTE,
+    providers::sendgrid::create::ROUTE,
+    providers::sendgrid::update::ROUTE,
+    providers::ses::create::ROUTE,
+    providers::ses::update::ROUTE,
+    providers::resend::create::ROUTE,
+    providers::resend::update::ROUTE,
+    providers::smtp::create::ROUTE,
+    providers::smtp::update::ROUTE,
+    providers::bird_email::create::ROUTE,
+    providers::bird_email::update::ROUTE,
     providers::list::ROUTE,
     providers::get::ROUTE,
     // Topics
