@@ -1036,6 +1036,16 @@ readonly class Deployments
         return \array_values(\array_unique(\array_merge($resource->getAttribute('scopes', []), $granted)));
     }
 
+    /**
+     * The claim that names the function or site an ephemeral key is minted for.
+     *
+     * @return array<string, string>
+     */
+    public static function claims(Document $resource): array
+    {
+        return [$resource->getCollection() === 'sites' ? 'siteId' : 'functionId' => $resource->getId()];
+    }
+
     protected static function runtime(Document $resource, string $version): array
     {
         $key = $resource->getAttribute($resource->getCollection() === 'sites' ? 'buildRuntime' : 'runtime');
@@ -1084,6 +1094,7 @@ readonly class Deployments
             'projectId' => $project->getId(),
             'projectSequence' => $project->getSequence(),
             'scopes' => static::scopes($resource),
+            ...static::claims($resource),
         ]);
 
         $prefix = $resource->getCollection() === 'sites' ? 'SITE' : 'FUNCTION';

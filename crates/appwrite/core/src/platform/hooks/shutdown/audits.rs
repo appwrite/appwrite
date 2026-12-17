@@ -195,6 +195,8 @@ mod tests {
             team_id: String::new(),
             expired: false,
             disabled_metrics: Vec::new(),
+            function_id: String::new(),
+            site_id: String::new(),
             stored: stored.then(|| Key {
                 id: "key1".to_owned(),
                 sequence: 7,
