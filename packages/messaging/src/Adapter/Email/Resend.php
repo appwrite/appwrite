@@ -13,6 +13,20 @@ class Resend extends EmailAdapter
 
     protected const MAX_ATTACHMENT_BYTES = 40 * 1024 * 1024;
 
+    private const TEMPORARY_REFUSALS = [
+        'throttl',
+        'rate exceeded',
+        'rate limit',
+        'too many requests',
+        '429',
+        'quota',
+        'service unavailable',
+        '503',
+        'timed out',
+        'timeout',
+        'temporarily',
+    ];
+
     /**
      * @param  string  $apiKey  Your Resend API key to authenticate with the API.
      */
@@ -177,10 +191,8 @@ class Resend extends EmailAdapter
                     // Only an indexed refusal proves this recipient was not accepted.
                     // Preserve transient refusals without returning provider text.
                     $reason = $error['message'] ?? null;
-                    $temporary = \is_string($reason) && preg_match(
-                        '/throttl|rate exceeded|rate limit|too many requests|429|quota|service unavailable|503|timed out|timeout|temporarily/i',
-                        $reason,
-                    );
+                    $reason = \is_string($reason) ? strtolower($reason) : '';
+                    $temporary = array_any(self::TEMPORARY_REFUSALS, static fn (string $hint): bool => str_contains($reason, $hint));
                     $failed[$index] = $temporary ? 'Resend temporarily refused recipient' : 'Resend rejected recipient';
                 }
             }
