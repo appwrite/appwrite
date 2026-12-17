@@ -28,7 +28,7 @@ pub const ROUTE: Route = route!(
     auth: &["Admin", "Session", "Key", "JWT"],
     params: Params,
     responses: &[ok!("membership")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/teams/:teamId/memberships/:membershipId`.

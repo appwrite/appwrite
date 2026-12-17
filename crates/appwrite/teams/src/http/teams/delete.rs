@@ -1,5 +1,5 @@
+use appwrite_core::platform::Route;
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Php, Route};
 use appwrite_core::{param, params};
 
 use crate::WRITE;
@@ -8,7 +8,7 @@ params! { spec Params {
     param!("teamId", Uid, "Team ID."),
 } }
 
-pub const ROUTE: Route<Php> = route!(
+pub const ROUTE: Route = route!(
     DELETE "/v1/teams/:teamId",
     name: "deleteTeam",
     sdk: "delete",
@@ -19,5 +19,5 @@ pub const ROUTE: Route<Php> = route!(
     auth: &["Admin", "Session", "Key", "JWT"],
     params: Params,
     responses: &[(204, "none")],
-    action: php
+    serve: Php
 );

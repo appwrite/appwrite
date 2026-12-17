@@ -29,7 +29,7 @@ pub const ROUTE: Route = route!(
     auth: &["Session", "JWT"],
     params: Params,
     responses: &[ok!("membershipList")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/account/memberships`: the caller's own, also while impersonating.
