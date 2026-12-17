@@ -3,6 +3,10 @@
 namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Validator\Hash\Argon2;
+use Appwrite\Auth\Validator\Hash\Bcrypt;
+use Appwrite\Auth\Validator\Hash\PHPass;
+use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
@@ -10,10 +14,15 @@ use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\SDK\AuthType;
+use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
+use Appwrite\SDK\MethodType;
 use Appwrite\SDK\Response;
+use Appwrite\SDK\Specification\Validator\PasswordFormat;
+use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
@@ -24,14 +33,25 @@ use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Utopia\Database\Validator\Datetime;
 use Utopia\Database\Validator\Key;
+use Utopia\Database\Validator\Roles;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\Platform\Action;
+use Utopia\Platform\Enum;
+use Utopia\Platform\Service;
+use Utopia\System\System;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Integer;
+use Utopia\Validator\JSON\FCM;
+use Utopia\Validator\JSON\ObjectValidator;
+use Utopia\Validator\Nullable;
+use Utopia\Validator\Range;
 use Utopia\Validator\Text;
+use Utopia\Validator\WhiteList;
 
 /** Register documentation in service order without constructing the corresponding HTTP actions. */
 final class SpecPlatform extends Appwrite
@@ -61,24 +81,11 @@ final class SpecPlatform extends Appwrite
                 throw new \LogicException("Missing Rust $module declarations");
             }
 
-            $registered = [];
+            $service = new class () extends Service {
+            };
+            $service->setType(Service::TYPE_HTTP);
             foreach ($this->routes[$module] as $definition) {
-                // Replacing an entry keeps its position and avoids resolving its PHP class.
-                $registered[$definition['name']] = $this->declaration($definition);
-                $service->addAction($definition['name'], $registered[$definition['name']]);
-            }
-            // A missing declaration must never compare PHP to itself.
-            foreach ($service->getActions() as $name => $action) {
-                // OAuth GETs participate in sign-in. QR tokens are still PHP-only.
-                if ($module === 'account' && \in_array($name, [
-                    'createOAuth2Session', 'getOAuth2Callback', 'getOAuth2Redirect',
-                    'createOAuth2Token', 'getQRToken', 'getQRTokenStatus',
-                ], true)) {
-                    continue;
-                }
-                if (!isset($registered[$name]) && ($module === 'teams' || \in_array('GET', $action->getHttpMethods(), true))) {
-                    throw new \LogicException("Missing Rust $module declaration for $name");
-                }
+                $service->addAction($definition['name'], $this->declaration($definition));
             }
             parent::initHttp([$service]);
         }
@@ -96,6 +103,9 @@ final class SpecPlatform extends Appwrite
             responses: array_map(fn (array $response) => new Response(...$response), $definition['responses']),
             deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
             requestExamples: $definition['requestExamples'] ?? [],
+            contentType: isset($definition['contentType']) ? ContentType::from($definition['contentType']) : ContentType::JSON,
+            type: isset($definition['type']) ? MethodType::from($definition['type']) : null,
+            hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : ($definition['previewOnlyPlatforms'] ?? false),
             public: $definition['public'] ?? true,
         );
     }
@@ -116,7 +126,11 @@ final class SpecPlatform extends Appwrite
             foreach ($definition['sdkAliases'] as $alias) {
                 $sdk[] = $this->method($alias + $definition);
             }
-            $sdk[] = $this->method($definition);
+            if ($definition['currentFirst'] ?? false) {
+                \array_unshift($sdk, $this->method($definition));
+            } else {
+                $sdk[] = $this->method($definition);
+            }
         } else {
             $sdk = $this->method($definition);
         }
@@ -137,15 +151,30 @@ final class SpecPlatform extends Appwrite
 
         foreach ($definition['params'] as $param) {
             $validator = match ($param['validator']) {
+                'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, 0)),
+                'Range' => new Range($param['min'], $param['max']),
+                'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
+                'KeywordId' => new KeywordId($param['keyword']),
                 'UID' => new UID(),
                 'CustomId' => new CustomId(),
                 'Assoc' => new Assoc(),
-                'Email' => new Email(),
-                'Phone' => new Phone(),
+                'Argon2' => new Argon2(),
+                'Bcrypt' => new Bcrypt(),
+                'PHPass' => new PHPass(),
+                'Password' => new Password(allowEmpty: $param['allowEmpty'] ?? false),
+                'CompoundUID' => new CompoundUID(),
+                'FutureDatetime' => new Datetime(requireDateInFuture: true),
+                'Integer' => new Integer(),
+                'JSONObject' => new ObjectValidator(),
+                'FCM' => new FCM(),
+                'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
+                'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
+                'SubscriptionRoles' => new Roles($param['max']),
                 'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
                 'Redirect' => static fn ($redirectValidator) => $redirectValidator,
-                'Text' => new Text($param['max']),
-                'Boolean' => new Boolean(true),
+                'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
+                'Text' => new Text($param['max'], $param['min'] ?? 1),
+                'Boolean' => new Boolean($param['loose'] ?? true),
                 'Teams' => new Teams(),
                 'Topics' => new Topics(),
                 'Users' => new Users(),
@@ -158,6 +187,12 @@ final class SpecPlatform extends Appwrite
                 'Memberships' => new Memberships(),
                 default => throw new \LogicException('Unknown SDK parameter validator'),
             };
+            if (isset($param['arrayMax'])) {
+                $validator = new ArrayList($validator, $param['arrayMax']);
+            }
+            if ($param['nullable'] ?? false) {
+                $validator = new Nullable($validator);
+            }
             $route->param(
                 $param['name'],
                 $param['default'],
@@ -165,6 +200,7 @@ final class SpecPlatform extends Appwrite
                 $param['description'],
                 $param['optional'] ?? false,
                 $param['injections'] ?? [],
+                enum: isset($param['enum']) ? new Enum(...$param['enum']) : null,
                 deprecated: $param['deprecated'] ?? false,
                 example: $param['example'] ?? '',
             );

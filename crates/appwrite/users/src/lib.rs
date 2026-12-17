@@ -35,8 +35,10 @@ macro_rules! route {
             description: $description:literal,
             group: $group:literal,
             auth: $auth:expr,
+            $(content_type: $content_type:literal,)?
             params: $params:ident,
             responses: $responses:expr,
+            $(public: $public:literal,)?
             $(sdk_aliases: $sdk_aliases:expr,)?
         )?
         $(event: $event:literal,)?
@@ -60,8 +62,10 @@ macro_rules! route {
                 description: $description,
                 group: $group,
                 auth: $auth,
+                $(content_type: $content_type,)?
                 params: $params,
                 responses: $responses,
+                $(public: $public,)?
                 $(sdk_aliases: $sdk_aliases,)?
             )?
             $(serve: $serve $(($handler))?,)?
@@ -96,8 +100,8 @@ mod tests {
     #[test]
     fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
         for route in Users.routes() {
-            let write = route.method.as_str() != "GET";
-            assert_eq!(route.labels.dry_run, write, "{} {}", route.method.as_str(), route.path);
+            let write = route.method().as_str() != "GET";
+            assert_eq!(route.labels().dry_run, write, "{} {}", route.method().as_str(), route.path());
         }
     }
 
@@ -105,7 +109,7 @@ mod tests {
     fn routes_keep_their_order() {
         let routes = Users.routes();
         let routes: Vec<(&str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name)).collect();
+            routes.iter().map(|route| (route.method().as_str(), route.path(), route.name())).collect();
         let expected = [
             ("POST", "/v1/users", "createUser"),
             ("POST", "/v1/users/argon2", "createArgon2User"),

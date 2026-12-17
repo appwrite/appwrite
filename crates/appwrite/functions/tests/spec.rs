@@ -46,20 +46,20 @@ fn every_route_is_its_php_action() {
     assert_eq!(routes.len(), files.len());
     for (route, (file, params)) in routes.iter().zip(files) {
         let source = php(file);
-        assert_eq!(quoted(&source, "->setHttpPath('"), [route.path], "{file}");
+        assert_eq!(quoted(&source, "->setHttpPath('"), [route.path()], "{file}");
         assert!(
-            source.contains(&format!("setHttpMethod(Action::HTTP_REQUEST_METHOD_{})", route.method.as_str()))
+            source.contains(&format!("setHttpMethod(Action::HTTP_REQUEST_METHOD_{})", route.method().as_str()))
                 || source.contains("setHttpMethod(self::HTTP_REQUEST_METHOD_GET)"),
             "{file}"
         );
         let name = source.split_once("function getName()").map(|(_, rest)| quoted(rest, "return '")[0].clone());
-        assert_eq!(name.as_deref(), Some(route.name), "{file}");
+        assert_eq!(name.as_deref(), Some(route.name()), "{file}");
         let sdk = source.split_once("new Method(").map(|(_, rest)| quoted(rest, "name: '")[0].clone());
-        assert_eq!(sdk.as_deref(), Some(route.sdk_method), "{file}");
-        assert_eq!(label(&source, "scope"), route.scopes, "{file}");
+        assert_eq!(sdk.as_deref(), Some(route.sdk_method()), "{file}");
+        assert_eq!(label(&source, "scope"), route.scopes(), "{file}");
         assert_eq!(label(&source, "resourceType"), ["RESOURCE_TYPE_FUNCTIONS"], "{file}");
         let usage = label(&source, "usage.resource").into_iter().next().unwrap_or_default();
-        assert_eq!(usage, route.labels.usage_resource, "{file}");
+        assert_eq!(usage, route.labels().usage_resource, "{file}");
         assert!(source.contains("->groups(['api', 'functions'])"), "{file}");
         assert_eq!(quoted(&source, "->param('"), params, "{file}");
     }

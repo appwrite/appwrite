@@ -62,7 +62,6 @@ import {
   FileText,
   AlertTriangle,
   GitPullRequest,
-  Joystick,
   type LucideIcon,
 } from 'lucide-react'
 import { ProjectSelector } from '@/components/pages/projects/$projectId/shared/ProjectSelector'
@@ -137,7 +136,6 @@ interface SidebarCopy {
     apps: string
     agents: string
     apiKeys: string
-    playground: string
     auth: string
     databases: string
     storage: string
@@ -202,12 +200,6 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           label: sidebarCopy.items.apiKeys,
           icon: Key,
           path: `/projects/${projectId}/api-keys`,
-        },
-        {
-          id: 'playground',
-          label: sidebarCopy.items.playground,
-          icon: Joystick,
-          path: `/projects/${projectId}/playground`,
         },
       ],
     },

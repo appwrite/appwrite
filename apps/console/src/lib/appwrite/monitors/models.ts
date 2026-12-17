@@ -42,6 +42,7 @@ type RegisteredMetric =
   | 'videos'
   | 'videos.storage'
   | 'files.imagesTransformed'
+  | 'sandboxes.mbSeconds'
 
 export type AlertMetric = `${Metric}` | RegisteredMetric
 

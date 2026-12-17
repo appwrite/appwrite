@@ -1,4 +1,5 @@
-import type { Models } from '@appwrite.io/console'
+import { Client, Waf, type Models } from '@appwrite.io/console'
+import { getActiveLanguage } from '@/lib/i18n/active-language'
 import { sdk } from './sdk'
 
 /**
@@ -8,6 +9,8 @@ import { sdk } from './sdk'
  * `sdk.forAdmin().createOrganizationMembership()` and the rest instead and
  * delete this file.
  */
+
+const wafServices = new Map<string, Waf>()
 
 /** Icon the notification center shows a notification with. */
 export type NotificationType = 'info' | 'warning' | 'error'
@@ -32,6 +35,27 @@ function call<T>(
 }
 
 export const adminPreview = {
+  /**
+   * The Console's own WAF rules, on `/v1/admin/waf/rules`. Cloud serves each
+   * admin route by extending its project route (`/v1/waf/rules`), so the
+   * params, models and method names are the same: the project `Waf` service
+   * on a client whose endpoint ends in `/admin` calls exactly these routes.
+   */
+  waf(): Waf {
+    const { config } = sdk.forAdmin().client
+    const endpoint = `${config.endpoint}/admin`
+    let waf = wafServices.get(endpoint)
+    if (!waf) {
+      const client = new Client()
+        .setEndpoint(endpoint)
+        .setProject(config.project)
+        .setLocale(getActiveLanguage())
+      waf = new Waf(client)
+      wafServices.set(endpoint, waf)
+    }
+    return waf
+  },
+
   /**
    * `POST /v1/admin/organizations/:organizationId/memberships`: the console
    * user joins confirmed, with no invitation or email. A pending invitation of
