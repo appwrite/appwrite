@@ -68,6 +68,7 @@ macro_rules! route {
             auth: $auth:expr,
             params: $params:ident,
             responses: $responses:expr,
+            $(sdk_options: $options:expr,)?
             $(sdk_current: $sdk_current:literal,)?
             $(sdk_aliases: $sdk_aliases:expr,)?
         )?
@@ -92,6 +93,7 @@ macro_rules! route {
                 auth: $auth,
                 params: $params,
                 responses: $responses,
+                $(sdk_options: $options,)?
                 $(sdk_current: $sdk_current,)?
                 $(sdk_aliases: $sdk_aliases,)?
             )?

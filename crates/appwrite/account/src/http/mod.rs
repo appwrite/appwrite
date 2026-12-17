@@ -3,6 +3,7 @@
 pub mod account;
 
 mod fields;
+mod inputs;
 
 use appwrite_core::platform::Route;
 

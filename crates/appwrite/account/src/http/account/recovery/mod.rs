@@ -154,7 +154,7 @@ pub(crate) async fn reset(
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
         }
     }
-    let pwned = crate::changes::pwned(context, password).await?;
+    let pwned = crate::changes::pwned(&appwrite_core::platform::ActionContext::new(context), password).await?;
     // The request's user, as PHP's hook gets it (`Recovery/Update.php` passes `&$user`).
     let requester = context.user.clone();
     context.state.hooks.password_validator(context, password, requester.as_ref()).await?;
