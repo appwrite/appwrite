@@ -1,0 +1,124 @@
+{
+  "lib": "abuse",
+  "environment": {
+    "date": "2026-12-16T19:53:57Z",
+    "commit": "416f70a451",
+    "machine": {
+      "os": "linux",
+      "arch": "x86_64",
+      "cpu": "Intel(R) Xeon(R) 6975P-C"
+    },
+    "php": {
+      "version": "8.5.12",
+      "opcache": true,
+      "jit": "tracing",
+      "runs": "in an isolated Ubuntu container with PHP CLI and tests/compat/php/driver.php",
+      "image": null,
+      "os": "Ubuntu 22.04.5 LTS",
+      "kernel": "7.0.0-1017-aws"
+    },
+    "rust": {
+      "version": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+      "profile": "release",
+      "runs": "natively on the host",
+      "image": null,
+      "os": "Ubuntu 24.04.5 LTS",
+      "kernel": "7.0.0-1017-aws"
+    }
+  },
+  "results": [
+    {
+      "name": "fixed",
+      "description": "Compute a fixed window verdict below the limit",
+      "php": {
+        "ns": 149.63619013404585,
+        "min": 89.19127167673321,
+        "max": 157.88839990719327,
+        "samples": 15,
+        "calls": 133611,
+        "cpu": 130.9492980867344,
+        "peak": 3008.0,
+        "retained": 0.00018760930362520052,
+        "rss": 55939072.0
+      },
+      "rust": {
+        "ns": 2.3009776401390005,
+        "min": 1.649163583276379,
+        "max": 2.5100716297732037,
+        "samples": 15,
+        "calls": 9419826,
+        "cpu": 2.2505622644551324,
+        "rss": 13156352.0,
+        "allocations": 7.784998717952256e-8,
+        "bytes": 0.000020049910334507948,
+        "peak": 1658.0,
+        "retained": 0.000011762425335669682
+      },
+      "speedup": 65.03157072182867,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "sliding",
+      "description": "Compute a sliding window verdict at the limit",
+      "php": {
+        "ns": 144.16622557003257,
+        "min": 91.66535642696066,
+        "max": 158.1411613630669,
+        "samples": 15,
+        "calls": 127712,
+        "cpu": 127.82197444249562,
+        "peak": 3008.0,
+        "retained": 0.0001962749519752777,
+        "rss": 55939072.0
+      },
+      "rust": {
+        "ns": 1.624679620991317,
+        "min": 1.5625561536669939,
+        "max": 1.7647949430681593,
+        "samples": 15,
+        "calls": 11485225,
+        "cpu": 1.6297377601802896,
+        "rss": 13332480.0,
+        "allocations": 6.385014950367392e-8,
+        "bytes": 0.00001644431577671893,
+        "peak": 1658.0,
+        "retained": 9.64717713410055e-6
+      },
+      "speedup": 88.73517197320902,
+      "bound": null,
+      "compat": null
+    },
+    {
+      "name": "bucket",
+      "description": "Compute a token bucket verdict after a fractional refill",
+      "php": {
+        "ns": 119.61360865334065,
+        "min": 113.34962919048311,
+        "max": 144.30305148827168,
+        "samples": 15,
+        "calls": 178798,
+        "cpu": 123.57483491612508,
+        "peak": 3008.0,
+        "retained": 0.00014019545334213284,
+        "rss": 55939072.0
+      },
+      "rust": {
+        "ns": 7.997399133219549,
+        "min": 7.867354042771561,
+        "max": 8.311443288406352,
+        "samples": 15,
+        "calls": 2283854,
+        "cpu": 8.05955348575989,
+        "rss": 13332480.0,
+        "allocations": 3.210946642532024e-7,
+        "bytes": 0.00008269647125721113,
+        "peak": 1658.0,
+        "retained": 0.00004851448472625658
+      },
+      "speedup": 14.956563585339932,
+      "bound": null,
+      "compat": null
+    }
+  ]
+}

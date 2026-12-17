@@ -63,10 +63,10 @@ The utopia PHP extension serves this crate as `Utopia\Domains\Domain`, which no 
 
 ### Public Suffix List
 
-`data/public-suffix-list.txt` is `packages/domains/data/data.php` in the crate's format. After refreshing the package's list, regenerate it from the repository root:
+`data/public-suffix-list.txt` is the embedded Public Suffix List in the crate's format. Refresh it from the repository root with:
 
 ```bash
-php crates/utopia/domains/data/export.php > crates/utopia/domains/data/public-suffix-list.txt
+php packages/domains/data/import.php
 ```
 
 ## Optional features

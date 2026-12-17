@@ -229,7 +229,19 @@ pub fn declare_property(
     if declared.promoted {
         flags |= ACC_PROMOTED;
     }
-    let ty = match ty {
+    declare_typed(class, property, property_type(ty), flags, default);
+}
+
+/// PHP 8.4+ gives a public readonly property protected write access by default.
+pub fn declare_public_readonly(class: &mut ClassEntry, property: &Property, ty: PropertyType) {
+    const ACC_PROTECTED_SET: i32 = 1 << 11;
+    let public: i32 = PropertyFlags::Public.bits().try_into().expect("property flags fit an int");
+    let flags = public | ACC_PROMOTED | ACC_READONLY | ACC_PROTECTED_SET;
+    declare_typed(class, property, property_type(ty), flags, None);
+}
+
+fn property_type(ty: PropertyType) -> zend_type {
+    match ty {
         PropertyType::Mask(mask) => zend_type { ptr: std::ptr::null_mut(), type_mask: mask },
         // SAFETY: called in MINIT: the name is interned and persistent, as a type must hold it.
         PropertyType::Class { name, nullable } => unsafe {
@@ -237,8 +249,7 @@ pub fn declare_property(
             let name = init(name.as_ptr().cast(), name.len(), true);
             zend_type { ptr: name.cast(), type_mask: TYPE_NAME_BIT | if nullable { MAY_BE_NULL } else { 0 } }
         },
-    };
-    declare_typed(class, property, ty, flags, default);
+    }
 }
 
 fn declare_typed(class: &mut ClassEntry, property: &Property, ty: zend_type, flags: i32, default: Option<Zval>) {

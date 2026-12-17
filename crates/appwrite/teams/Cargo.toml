@@ -13,7 +13,6 @@ appwrite-core.workspace = true
 futures-util.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
-utopia-validators = { workspace = true, features = ["object"] }
 
 [dev-dependencies]
 async-trait.workspace = true

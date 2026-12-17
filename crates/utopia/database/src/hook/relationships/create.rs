@@ -668,12 +668,13 @@ impl Relationships {
             }
             db.create_document(related_collection.id(), relation).await?
         } else if attributes_differ(&related, &relation) {
-            let mut related = related;
+            // Only what the caller sent: `related` was read without a lock, so
+            // writing it back would undo another write to it.
+            let mut changes = Document::default();
             for (key, value) in relation.attributes() {
-                related.as_array_mut().set(key, value);
+                changes.as_array_mut().set(key, value);
             }
-            let id = related.id().to_owned();
-            db.update_document(related_collection.id(), &id, related).await?
+            db.update_linked_document(related_collection.id(), related.id(), changes).await?
         } else {
             related
         };
@@ -755,7 +756,7 @@ impl Relationships {
             self.write_prepared(db, prepared).await?;
         }
 
-        let mut related = db
+        let related = db
             .skip_relationships(db.skip_query_hooks(db.get_document(
                 related_collection.id(),
                 relation_id,
@@ -788,9 +789,8 @@ impl Relationships {
                 false
             }
         };
-        if back {
-            related.put(two_way_key, value::string(document_id));
-            db.skip_relationships(db.update_document(related_collection.id(), relation_id, related)).await?;
+        if back && !related.is_empty() {
+            self.link_related_document(db, related_collection, relation_id, two_way_key, document_id).await?;
         }
         Ok(())
     }

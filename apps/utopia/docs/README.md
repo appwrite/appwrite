@@ -21,7 +21,7 @@ bun run generate
 bun run dev
 ```
 
-The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate.ts`) writes `data/` (not committed); `bun run build` runs it first, then `bun run start` serves the production build. It needs the whole repository and network access to docs.rs, not Rust; rustdoc JSON is cached in `node_modules/.cache/rustdoc`. A crate not yet on crates.io is left off the site until its release.
+The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate.ts`) writes `data/` (not committed); `bun run build` runs it first, then `bun run start` serves the production build. It needs the whole repository and network access to docs.rs (and to GitHub, for the crates' stars), not Rust; rustdoc JSON is cached in `node_modules/.cache/rustdoc`. A crate not yet on crates.io is left off the site until its release.
 
 ## Deploy
 
@@ -39,6 +39,7 @@ The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate
 | Size | lines in the crate's `src/` and in the PHP package's `src/` |
 | Overview, modules, items, examples | the crate's rustdoc JSON from docs.rs (`https://docs.rs/crate/<name>/<version>/json`); the crate docs' closing `# PHP` section goes to the library's vs PHP page instead |
 | Getting started | `guide.md` next to the crate's `Cargo.toml` |
+| GitHub repository and stars | the crate's mirror, `utopia-rs/<name>` (its package name without `utopia-`), where its release pushes it, and that repository's stars from the GitHub API at build time; left off when GitHub does not answer |
 | Benchmarks | `tests/compat/<lib>/bench.json` from `bin/compat bench`, else the snapshot in `content/benchmarks/<lib>.json` |
 | Dependencies and the map | the crates' manifests and `Cargo.lock`, the packages' `composer.json`, and the Appwrite server's imports in `app/` and `src/Appwrite` |
 | The home page's board | each part of Appwrite (API modules, workers, schedulers, realtime, MQTT) with the libraries its files import |
