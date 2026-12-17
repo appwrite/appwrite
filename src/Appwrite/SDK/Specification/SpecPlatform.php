@@ -7,7 +7,6 @@ use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
-use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Deprecated;
@@ -28,6 +27,8 @@ use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\Platform\Action;
+use Utopia\Platform\Module;
+use Utopia\Platform\Service;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
@@ -42,13 +43,43 @@ final class SpecPlatform extends Appwrite
         parent::__construct();
     }
 
+    protected function teamsModule(): Module
+    {
+        if (empty($this->routes['teams'])) {
+            throw new \LogicException('Missing Rust teams declarations');
+        }
+
+        $service = new class () extends Service {
+        };
+        $service->setType(Service::TYPE_HTTP);
+        $paths = [];
+        foreach ($this->routes['teams'] as $definition) {
+            $name = $definition['name'];
+            if ($service->getAction($name) !== null) {
+                throw new \LogicException("Duplicate Rust teams declaration for $name");
+            }
+            foreach ([$definition['path'], ...$definition['aliases']] as $path) {
+                // Parameter names do not distinguish two routes with the same shape.
+                $key = $definition['method'] . ' ' . \preg_replace('~:[^/]+~', ':', $path);
+                if (isset($paths[$key])) {
+                    throw new \LogicException("Conflicting Rust teams routes for {$paths[$key]} and $name");
+                }
+                $paths[$key] = $name;
+            }
+            $service->addAction($name, $this->declaration($definition));
+        }
+
+        $module = new class () extends Module {
+        };
+        return $module->addService('http', $service);
+    }
+
     protected function initHttp(array $services): void
     {
         foreach ($services as $service) {
             $module = match (true) {
                 $service instanceof AccountService => 'account',
                 $service instanceof MessagingService => 'messaging',
-                $service instanceof TeamsService => 'teams',
                 $service instanceof UsersService => 'users',
                 default => null,
             };
@@ -76,7 +107,7 @@ final class SpecPlatform extends Appwrite
                 ], true)) {
                     continue;
                 }
-                if (!isset($registered[$name]) && ($module === 'teams' || \in_array('GET', $action->getHttpMethods(), true))) {
+                if (!isset($registered[$name]) && \in_array('GET', $action->getHttpMethods(), true)) {
                     throw new \LogicException("Missing Rust $module declaration for $name");
                 }
             }

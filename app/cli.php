@@ -50,7 +50,7 @@ require_once __DIR__ . '/controllers/general.php';
 global $register;
 global $container;
 
-$platform = new Appwrite();
+$platform = $specPlatform ?? new Appwrite();
 $args = $_SERVER['argv'] ?? [];
 
 \array_shift($args);
