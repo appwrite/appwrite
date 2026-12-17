@@ -17,6 +17,7 @@ pub(super) enum Field {
     TransactionTtl,
     TransactionFlag,
     Queries,
+    DocumentQueries,
     CollectionQueries,
     IndexQueries,
     IndexKey,
@@ -56,6 +57,11 @@ impl Parameter for Field {
                 json!({"default": false, "validator": "Boolean", "loose": false, "optional": true})
             }
             Self::Queries => json!({"default": [], "validator": "Databases", "optional": true}),
+            Self::DocumentQueries => json!({
+                "default": [], "optional": true, "validator": "Text", "max": 4096,
+                "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
+                "example": r#"["{\"method\":\"equal\",\"attribute\":\"$id\",\"values\":[\"<DOCUMENT_ID>\"]}"]"#,
+            }),
             Self::CollectionQueries => json!({"default": [], "validator": "Collections", "optional": true}),
             Self::IndexQueries => json!({"default": [], "validator": "Indexes", "optional": true}),
             Self::IndexCreateKey => json!({"default": null, "validator": "Key", "injections": ["dbForProject"]}),

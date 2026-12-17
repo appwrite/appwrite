@@ -115,6 +115,8 @@ final class SpecParityTest extends TestCase
                 $contracts['Collections\\XList'] = "list{$database}Collections";
                 $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
+                $contracts['Collections\\Documents\\Delete'] = "delete{$database}Document";
+                $contracts['Collections\\Documents\\Bulk\\Delete'] = "delete{$database}Documents";
             }
             if ($api === 'DocumentsDB') {
                 $contracts['Collections\\Documents\\Attribute\\Increment'] = 'incrementDocumentsDBDocumentAttribute';

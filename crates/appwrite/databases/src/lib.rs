@@ -539,6 +539,34 @@ mod tests {
                 "documentsDB",
                 "decrementDocumentAttribute",
             ),
+            (
+                "DELETE",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId",
+                "deleteDocumentsDBDocument",
+                "documentsDB",
+                "deleteDocument",
+            ),
+            (
+                "DELETE",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents",
+                "deleteDocumentsDBDocuments",
+                "documentsDB",
+                "deleteDocuments",
+            ),
+            (
+                "DELETE",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId",
+                "deleteVectorsDBDocument",
+                "vectorsDB",
+                "deleteDocument",
+            ),
+            (
+                "DELETE",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents",
+                "deleteVectorsDBDocuments",
+                "vectorsDB",
+                "deleteDocuments",
+            ),
         ];
         assert_eq!(routes, expected);
     }
@@ -559,7 +587,7 @@ mod tests {
                 (write || post_query)
                     && (route.is_rust()
                         || transaction
-                        || matches!(route.sdk_method(), "incrementDocumentAttribute" | "decrementDocumentAttribute")),
+                        || route.scopes().iter().any(|scope| scope.ends_with(".documents.write"))),
                 "{}",
                 route.path()
             );

@@ -164,13 +164,25 @@ fn every_route_is_its_php_action() {
             }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
-                if route.method().as_str() == "DELETE" {
+                if sdk == "deleteDocuments" {
+                    assert_eq!(spec["contentType"], "application/json", "{at}");
+                    assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+                    assert_eq!(spec["responses"][0]["model"], "documentList", "{at}");
+                    assert_eq!(spec["params"][2]["arrayMax"], 100, "{at}");
+                    assert_eq!(spec["params"][2]["max"], 4096, "{at}");
+                    assert_eq!(spec["params"][3]["optional"], true, "{at}");
+                } else if route.method().as_str() == "DELETE" {
                     assert_eq!(spec["contentType"], "", "{at}");
                     assert_eq!(spec["responses"][0]["code"], 204, "{at}");
                     if sdk != "delete" {
                         let project = matches!(action.namespace, "databases" | "tablesDB");
                         for param in spec["params"].as_array().unwrap() {
-                            assert_eq!(param["default"], "", "{at}");
+                            if sdk == "deleteDocument" && param["name"] == "transactionId" {
+                                assert_eq!(param["default"], serde_json::Value::Null, "{at}");
+                                assert_eq!(param["optional"], true, "{at}");
+                            } else {
+                                assert_eq!(param["default"], "", "{at}");
+                            }
                             assert_eq!(param.get("injections").is_some(), project, "{at}");
                         }
                     }
