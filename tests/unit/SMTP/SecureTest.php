@@ -22,14 +22,13 @@ final class SecureTest extends TestCase
     }
 
     #[DataProvider('values')]
-    public function testReadsTheValue(string $value, Secure $expected, bool $plaintext): void
+    public function testReadsTheValue(string $value, Secure $expected, bool $warned): void
     {
         $secure = Secure::from($value);
 
         $this->assertSame($expected, $secure);
         $this->assertSame($value, $secure->value, 'the value is the prefix the SMTP adapter takes');
-        $this->assertSame($plaintext, $secure->isPlaintext());
-        $this->assertSame($plaintext, $secure->warning() !== null, 'only a plaintext server is warned about');
+        $this->assertSame($warned, $secure->warning() !== null, 'only a plaintext server is warned about');
     }
 
     /**
@@ -45,6 +44,15 @@ final class SecureTest extends TestCase
     public function testRejectsAnUnknownValue(string $value): void
     {
         $this->assertNull(Secure::tryFrom($value));
+    }
+
+    public function testWarnsOnlyWhenAHostIsConfigured(): void
+    {
+        $this->assertNull(Secure::warningFor('', ''), 'no SMTP host means no instance mail to warn about');
+        $this->assertSame(Secure::Legacy->warning(), Secure::warningFor('smtp.example.com', ''));
+        $this->assertSame(Secure::None->warning(), Secure::warningFor('smtp.example.com', 'none'));
+        $this->assertNull(Secure::warningFor('smtp.example.com', 'tls'));
+        $this->assertNull(Secure::warningFor('smtp.example.com', 'starttls'), 'an unknown value is left to the SMTP adapter to refuse');
     }
 
     public function testTheLegacyWarningCallsTheEmptyValueDeprecated(): void

@@ -380,7 +380,7 @@ $register->set('smtp', function () {
             port: (int) System::getEnv('_APP_SMTP_PORT', 25),
             username: $username,
             password: $password,
-            smtpSecure: Secure::from(System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value))->value,
+            smtpSecure: System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value),
             smtpAutoTLS: false,
             xMailer: 'Appwrite Mailer',
             timeout: 10,

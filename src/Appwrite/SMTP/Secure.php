@@ -13,12 +13,9 @@ enum Secure: string
     case None = 'none';
     case Legacy = '';
 
-    public function isPlaintext(): bool
+    public static function warningFor(string $host, string $value): ?string
     {
-        return match ($this) {
-            self::Tls, self::Ssl => false,
-            self::None, self::Legacy => true,
-        };
+        return $host === '' ? null : self::tryFrom($value)?->warning();
     }
 
     public function warning(): ?string

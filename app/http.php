@@ -44,7 +44,7 @@ if (EncryptionKey::isInsecure(System::getEnv('_APP_EXECUTOR_SECRET'))) {
     Console::warning('_APP_EXECUTOR_SECRET is the public default "' . EncryptionKey::PLACEHOLDER . '". Set a unique secret.');
 }
 
-$smtpWarning = System::getEnv('_APP_SMTP_HOST', '') === '' ? null : Secure::tryFrom(System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value))?->warning();
+$smtpWarning = Secure::warningFor(System::getEnv('_APP_SMTP_HOST', ''), System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value));
 if ($smtpWarning !== null) {
     Console::warning($smtpWarning);
 }

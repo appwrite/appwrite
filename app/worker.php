@@ -149,7 +149,7 @@ $combined = $workerName === 'all';
 Console::title($combined ? 'Worker V1 (combined)' : 'Worker V1 (' . $workerName . ')');
 Console::success(APP_NAME . ' worker v1 has started');
 
-$smtpWarning = System::getEnv('_APP_SMTP_HOST', '') === '' ? null : Secure::tryFrom(System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value))?->warning();
+$smtpWarning = Secure::warningFor(System::getEnv('_APP_SMTP_HOST', ''), System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value));
 if ($smtpWarning !== null) {
     Console::warning($smtpWarning);
 }
