@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Specs;
 
+use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\Platform\Tasks\Specs;
@@ -59,29 +60,58 @@ final class SpecParityTest extends TestCase
         $stderr = '';
         $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Specs CLI failed');
         $this->assertSame($reference, $this->collect($directory, 'rust'));
+
+        if ($mode === 'normal') {
+            $spec = \json_decode(\file_get_contents("$directory/rust/open-api3-$version.json"), true, flags: JSON_THROW_ON_ERROR);
+            $this->assertNullableParameterSchemas($spec['paths']);
+        }
     }
 
+    /** @param array<string, mixed> $paths */
+    private function assertNullableParameterSchemas(array $paths): void
+    {
+        // A second Nullable wrapper hides the inner validator from the OpenAPI renderer.
+        foreach ([
+            ['/account/sessions/email', 'duration', 'integer', 'int32', 60],
+            ['/users', 'email', 'string', 'email', 'email@example.com'],
+            ['/users', 'phone', 'string', 'phone', '+12065550100'],
+            ['/users', 'password', 'string', 'password', 'password'],
+        ] as [$path, $name, $type, $format, $example]) {
+            $param = $paths[$path]['post']['requestBody']['content']['application/json']['schema']['properties'][$name];
+            $this->assertTrue($param['nullable'], "$path $name");
+            $this->assertSame($type, $param['type'], "$path $name");
+            $this->assertSame($format, $param['format'], "$path $name");
+            $this->assertSame($example, $param['example'], "$path $name");
+        }
+    }
+
+    public static function completeServices(): \Generator
+    {
+        yield 'Teams' => ['Teams', TeamsService::class];
+        yield 'Users' => ['Users', UsersService::class];
+        yield 'Messaging' => ['Messaging', MessagingService::class];
+    }
+
+    /** @param class-string<Service> $service */
+    #[DataProvider('completeServices')]
     #[RunInSeparateProcess]
-    public function testTeamsContractsCoverTheServiceWithoutLoadingItsActions(): void
+    public function testServiceContractsBeforeRendering(string $module, string $service): void
     {
         $routes = $this->loadRustDeclarations();
-        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Teams\\Http\\'));
+        $prefix = "Appwrite\\Platform\\Modules\\$module\\Http\\";
+        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, $prefix));
         $this->assertSame([], $loaded);
 
-        // Only now resolve PHP's reference actions. A missing write must not compare PHP to itself.
-        $this->assertEqualsCanonicalizing(
-            \array_keys((new TeamsService())->getActions()),
-            \array_column($routes['teams'], 'name'),
-        );
-    }
-
-    #[RunInSeparateProcess]
-    public function testUsersContentTypesAndBooleanCoercionBeforeRendering(): void
-    {
-        $routes = $this->loadRustDeclarations();
+        // Only resolve the reference actions after checking that the exporter did not load them.
         $registered = Http::getRoutes();
-        $actions = (new UsersService())->getActions();
-        $this->assertEqualsCanonicalizing(\array_keys($actions), \array_column($routes['users'], 'name'));
+        $actions = (new $service())->getActions();
+        $names = \array_column($routes[\strtolower($module)], 'name');
+        if ($module === 'Messaging') {
+            $this->assertSame(\array_keys($actions), $names);
+        } else {
+            // Teams and Users retain their HTTP dispatch order.
+            $this->assertEqualsCanonicalizing(\array_keys($actions), $names);
+        }
 
         foreach ($actions as $name => $action) {
             [$path] = Router::preparePath($action->getHttpPath());

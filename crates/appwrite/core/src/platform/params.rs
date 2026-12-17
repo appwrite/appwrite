@@ -584,6 +584,8 @@ pub enum SdkOptions {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Contract {
+    /// Build named request examples only when the SDK export is requested.
+    pub request_examples: Option<fn() -> Value>,
     pub options: SdkOptions,
     /// Visibility of the current SDK method, independent of deprecated spellings.
     pub public: bool,
@@ -668,6 +670,9 @@ impl Route {
                     })
                 })
                 .collect();
+        }
+        if let Some(examples) = contract.request_examples {
+            spec["requestExamples"] = examples();
         }
         spec["summary"] = contract.summary.into();
         spec["description"] = contract.description.into();

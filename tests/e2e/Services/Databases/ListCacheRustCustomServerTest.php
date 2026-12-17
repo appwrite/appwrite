@@ -132,9 +132,19 @@ final class ListCacheRustCustomServerTest extends Scope
         // TablesDB lists rows through the same cache.
         $this->crossRead($databaseId, $secured, $key, [], $this->rust, $php, 'rows', '', true);
 
+        $paths = [
+            'documents' => $this->getRecordUrl($databaseId, $secured),
+            'rows' => "/tablesdb/$databaseId/tables/$secured/rows",
+        ];
+        foreach ($paths as $field => $path) {
+            foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
+                $this->redis->del($this->keyOf($secured) ?? 'none');
+                $this->crossReadQuery($writer, $reader, $key, $path, $field, $secured);
+            }
+        }
+
         // A permission write purges the collection: its version changes, so what was cached
         // before is read by neither runtime.
-        // The rows read above left the same fields (same roles and queries) behind.
         $this->redis->del($this->keyOf($secured) ?? 'none');
         $target = $this->target($databaseId, $secured, [], '');
         $this->assertSame('miss', $this->read($php, $target, $key)['headers']['x-appwrite-cache'] ?? null);
@@ -191,6 +201,38 @@ final class ListCacheRustCustomServerTest extends Scope
         $this->assertSame($fields, $this->fields($collectionId), $case);
     }
 
+    private function crossReadQuery(Client $writer, Client $reader, array $headers, string $path, string $field, string $collectionId): void
+    {
+        $params = ['queries' => [Query::limit(1)->toString()], 'ttl' => 86400];
+        $posted = $this->read($writer, "$path/query", $headers, $params);
+        $this->assertSame(200, $posted['headers']['status-code'], $path);
+        $this->assertSame('miss', $posted['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertNotEmpty($posted['body'][$field]);
+        $served = $this->read($reader, $path . '?' . \http_build_query($params), $headers);
+        $this->assertSame(200, $served['headers']['status-code'], $path);
+        $this->assertSame('hit', $served['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertSame($posted['body'], $served['body'], $path);
+
+        $params['queries'] = [Query::limit(2)->toString()];
+        $counted = $this->read($writer, $path . '?' . \http_build_query($params), $headers);
+        $this->assertSame(200, $counted['headers']['status-code'], $path);
+        $this->assertSame('miss', $counted['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertGreaterThan(0, $counted['body']['total']);
+        $fields = $this->fields($collectionId);
+        $uncounted = $this->read($reader, "$path/query", $headers, $params + ['total' => false]);
+        $this->assertSame(200, $uncounted['headers']['status-code'], $path);
+        $this->assertSame('hit', $uncounted['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertSame(0, $uncounted['body']['total']);
+        $this->assertSame($counted['body'][$field], $uncounted['body'][$field], $path);
+
+        // A reader that skips the count must leave the cached total intact.
+        $again = $this->read($reader, $path . '?' . \http_build_query($params), $headers);
+        $this->assertSame(200, $again['headers']['status-code'], $path);
+        $this->assertSame('hit', $again['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertSame($counted['body'], $again['body'], $path);
+        $this->assertSame($fields, $this->fields($collectionId), $path);
+    }
+
     private function target(string $databaseId, string $collectionId, array $queries, string $extra, bool $rows = false): string
     {
         $path = $rows
@@ -201,14 +243,14 @@ final class ListCacheRustCustomServerTest extends Scope
         return $path . '?ttl=600' . ($query === '' ? '' : '&' . $query) . $extra;
     }
 
-    private function read(Client $client, string $target, array $headers): array
+    private function read(Client $client, string $target, array $headers, ?array $body = null): array
     {
         $headers['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
         if ($client === $this->rust) {
             $headers['x-appwrite-fallback'] = '1';
         }
 
-        return $client->call(Client::METHOD_GET, $target, $headers, followRedirects: false);
+        return $client->call($body === null ? Client::METHOD_GET : Client::METHOD_POST, $target, $headers, $body ?? [], followRedirects: false);
     }
 
     /** The collection's cache key: the hash of its cached lists. */
