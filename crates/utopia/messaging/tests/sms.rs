@@ -263,6 +263,42 @@ async fn vonage_text_status_distinguishes_success_throttling_and_permanent_refus
 }
 
 #[tokio::test]
+async fn typed_fast2sms_and_sender_share_php_request_bytes() {
+    use utopia_messaging::sms::{Fast2Sms, Fast2SmsConfig};
+
+    for (use_dlt, expected) in [
+        (false, r#"{"numbers":"000,001","flash":0,"route":"q","message":"a + b"}"#),
+        (
+            true,
+            r#"{"numbers":"000,001","flash":0,"route":"dlt","sender_id":"FSTSMS","message":"template","variables_values":"a + b"}"#,
+        ),
+    ] {
+        let dlt = || use_dlt.then(|| Dlt { sender_id: "FSTSMS".into(), message_id: "template".into() });
+        let accepted = || MockClient::json(200, r#"{"return":true}"#);
+        let mock = MockClient::new(vec![accepted(), accepted()]);
+        let typed = Fast2Sms::new(Fast2SmsConfig { key: "test".into(), dlt: dlt() })
+            .unwrap()
+            .with_client(Client::with_adapter(mock.clone()));
+        let legacy = sender(Provider::Fast2Sms { key: "test".into(), dlt: dlt() }, &mock);
+        let adapters: [&dyn Adapter<Sms>; 2] = [&typed, &legacy];
+        for adapter in adapters {
+            assert_eq!(adapter.max_messages_per_request(), 1000);
+            let result = send(adapter, &sms(), &["+91000".into(), "+91001".into()]).await.unwrap();
+            assert_eq!(result.delivered_to(), 2);
+        }
+        let requests = mock.requests();
+        assert_eq!(requests.len(), 2);
+        let (a, b) = (&requests[0], &requests[1]);
+        assert!(a.method == b.method && a.uri == b.uri && a.headers == b.headers && a.body == b.body);
+        assert!(a.method == "POST" && a.uri == "https://www.fast2sms.com/dev/bulkV2");
+        assert!(a.headers["authorization"] == "test");
+        assert!(a.headers["user-agent"] == "Appwrite Fast2SMS Message Sender");
+        assert!(a.headers["content-type"] == "application/json" && a.headers["accept"] == "application/json");
+        assert!(a.body == expected);
+    }
+}
+
+#[tokio::test]
 async fn fast2sms_timeout_text_without_return_never_replays() {
     let mock = MockClient::new(vec![MockClient::json(200, r#"{"message":"request timed out"}"#)]);
     let adapter = sender(Provider::Fast2Sms { key: "test".into(), dlt: None }, &mock);
