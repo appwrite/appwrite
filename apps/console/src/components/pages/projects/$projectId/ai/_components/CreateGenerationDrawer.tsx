@@ -25,6 +25,7 @@ import {
   buildCreateGenerationRequest,
   getInitialFormState,
   isFormComplete,
+  isStreamed,
   type CreateGenerationErrors,
   type CreateGenerationFormState,
   type CreateGenerationInitial,
@@ -251,7 +252,12 @@ function CreateGenerationForm({
     abortController.current = controller
     setErrors({})
     setIsRunning(true)
-    setResult({ kind: 'pending' })
+    // A stream can be stopped from the start, before the model writes anything.
+    setResult(
+      isStreamed(state)
+        ? { kind: 'streaming', content: '', reasoning: false }
+        : { kind: 'pending' },
+    )
 
     // Text arrives in small pieces: the response is drawn once a frame.
     let content = ''

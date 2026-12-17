@@ -324,6 +324,39 @@ test.describe('ai create generation', () => {
     await expect(page.locator('tbody tr')).toHaveCount(9)
   })
 
+  test('stops a stream before the model writes anything', async ({ page }) => {
+    const state = await open(page, AI, createAIState({ streamEnd: 'pending' }))
+    const drawer = await openCreateDrawer(page)
+    await expect(drawer.getByLabel('Model')).toHaveValue('appwrite/gpt-5.2')
+    await drawer.getByLabel('Message', { exact: true }).fill('Say hello.')
+
+    const closed = page.waitForEvent('requestfailed', (request) =>
+      request.url().endsWith('/ai/generations/text/stream'),
+    )
+    await drawer.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(drawer).toContainText('Waiting for the model...')
+    await drawer.getByRole('button', { name: 'Stop' }).click()
+
+    // The connection is closed, and the form can be sent again.
+    expect((await closed).failure()?.errorText).toBe('net::ERR_ABORTED')
+    await expect(drawer).toContainText('the generation is logged as canceled')
+    await expect(
+      drawer.getByRole('button', { name: 'Create', exact: true }),
+    ).toBeEnabled()
+    expect(sent(state, 'POST', '/ai/generations/text/stream')).toHaveLength(1)
+  })
+
+  test('shows the error a stream ends with', async ({ page }) => {
+    await open(page, AI, createAIState({ streamEnd: 'error' }))
+    const drawer = await openCreateDrawer(page)
+    await expect(drawer.getByLabel('Model')).toHaveValue('appwrite/gpt-5.2')
+    await drawer.getByLabel('Message', { exact: true }).fill('Say hello.')
+    await drawer.getByRole('button', { name: 'Create', exact: true }).click()
+
+    await expect(drawer).toContainText('ai_provider_unavailable')
+    await expect(drawer.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+  })
+
   test('sends only the advanced params that were filled in', async ({
     page,
   }) => {

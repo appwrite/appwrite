@@ -410,6 +410,11 @@ export type AIState = {
   /** Text the stream route writes, a few characters per event. */
   streamAnswer: string
   /**
+   * How the stream ends: with its generation, with an `error` event after the
+   * text, or never, as a model that has not written anything yet.
+   */
+  streamEnd: 'generation' | 'error' | 'pending'
+  /**
    * Calls no mock answered, as `METHOD /path`. The Console asks for more than
    * this mock knows on every project page, so read `unansweredProductCalls`.
    */
@@ -459,6 +464,7 @@ export function createAIState(overrides: Partial<AIState> = {}): AIState {
     requests: [],
     streamAnswer:
       "Welcome aboard! Add your first task and let's get things done together.",
+    streamEnd: 'generation',
     unhandled: [],
     ...overrides,
   }
@@ -712,6 +718,7 @@ export async function mockAIApi(
       return json(200, { total, generations: rows })
     }
     if (apiPath === '/ai/generations/text/stream') {
+      if (state.streamEnd === 'pending') return
       const generation = text(
         `gen-stream-${state.generations.length}`,
         0,
@@ -725,7 +732,15 @@ export async function mockAIApi(
           (content) => `event: delta\ndata: ${JSON.stringify({ content })}\n\n`,
         ),
         ': ping\n\n',
-        `event: generation\ndata: ${JSON.stringify(generation)}\n\n`,
+        state.streamEnd === 'error'
+          ? `event: error\ndata: ${JSON.stringify(
+              error(
+                502,
+                'ai_provider_unavailable',
+                'The provider stopped answering.',
+              ),
+            )}\n\n`
+          : `event: generation\ndata: ${JSON.stringify(generation)}\n\n`,
       ]
       return route.fulfill({
         status: 200,
