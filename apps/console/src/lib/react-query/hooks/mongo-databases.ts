@@ -27,10 +27,14 @@ import { requireOperationalDatabase } from '@/lib/databases/dedicated-database-w
 import { isMongoEngine } from '@/lib/databases/native-database-engines'
 import {
   isEJsonObject,
-  serializeCommand,
+  numberValue,
+  toCanonical,
   type EJsonObject,
 } from '@/lib/mongo/ejson'
-import type { MongoCommand } from '@/lib/mongo/commands'
+import {
+  assertMongoExecutionCommand,
+  type MongoCommand,
+} from '@/lib/mongo/commands'
 
 export { isMongoEngine }
 
@@ -113,16 +117,27 @@ export type MongoExecution = Models.DedicatedDatabaseExecution & {
   rows: EJsonObject[]
 }
 
-/** Run one database command; rows come back as canonical Extended JSON. */
+/**
+ * Run one database command; rows come back as canonical Extended JSON. A
+ * command the API refuses throws `MongoCommandUnavailableError` without a
+ * request.
+ */
 export async function executeMongoCommand(
   projectId: string,
   databaseId: string,
   command: MongoCommand,
   timeoutSeconds?: number,
 ): Promise<MongoExecution> {
+  assertMongoExecutionCommand(command)
+  // One `runCommand` document as canonical Extended JSON, which keeps every
+  // BSON type on the way in. The API reads `maxTimeMS` only as a plain number
+  // and puts its own limit in place of anything else.
+  const document = toCanonical(command) as EJsonObject
+  const maxTimeMS = numberValue(document.maxTimeMS)
+  if (maxTimeMS !== null) document.maxTimeMS = maxTimeMS
   const execution = await sdk.forProject(projectId).mongo.createExecution({
     databaseId,
-    command: serializeCommand(command),
+    command: document,
     timeoutSeconds,
   })
   return {
