@@ -4,39 +4,49 @@ use php_std::value as php;
 use serde_json::Value;
 use utopia_database::{Document, Kind, Value as DbValue};
 use utopia_http::Response;
-use utopia_validators::object::Text;
 
 use appwrite_core::database::documents::{self, Attributes, Target};
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::platform::params::{OptionalUid, Text, Uid};
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::TargetModel;
-use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::{ok, params};
 
 use crate::base;
 use crate::http::users::targets::{owned_target, provider, validate_identifier};
 use crate::{WRITE, audit};
+
+params! { Params {
+    user_id: param!("userId", Uid, "User ID."),
+    target_id: param!("targetId", Uid, "Target ID."),
+    identifier: param!("identifier", Text(255, ""), "The target identifier (token, email, phone etc.)"),
+    provider_id: param!("providerId", OptionalUid, "Provider ID. Message will be sent to this target from the specified provider ID. If no provider ID is set the first setup provider will be used."),
+    name: param!("name", Text(128, ""), "Target name. Max length: 128 chars. For example: My Awesome App Galaxy S23."),
+} }
 
 pub const ROUTE: Route = route!(
     PATCH "/v1/users/:userId/targets/:targetId",
     name: "updateUserTarget",
     sdk: "updateTarget",
     scopes: WRITE,
+    summary: "Update user target",
+    description: "Update a messaging target.",
+    group: "targets",
+    auth: &["Key", "Admin"],
+    params: Params,
+    responses: &[ok!("target")],
     event: "users.[userId].targets.[targetId].update",
     audit: audit("target.update", "target/{response.$id}"),
     dry_run: true,
-    action: action
+    serve: Rust(action)
 );
 
 /// `PATCH /v1/users/:userId/targets/:targetId`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let user_id = context.required_str("userId", &uid())?;
-    let target_id = context.required_str("targetId", &uid())?;
-    let identifier = context.optional_str("identifier", "", &Text::new(255))?.unwrap_or_default();
-    let provider_id = context.optional_str("providerId", "", &uid())?.unwrap_or_default();
-    let name = context.optional_str("name", "", &Text::new(128))?.unwrap_or_default();
-
-    let user = base::user_for_change(context, &user_id, &[]).await?;
-    let mut target = owned_target(context, &user.id, &target_id).await?;
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { user_id, target_id, identifier, provider_id, name } = params;
+    let db = context.db()?;
+    let user = base::load_for_change(&db, &user_id, &[]).await?;
+    let mut target = owned_target(&db, &user.id, &target_id).await?;
     let truthy = |s: &str| php::truthy(&Value::String(s.to_owned()));
     if truthy(&identifier) {
         validate_identifier(&target.string_or_empty("providerType"), &identifier)?;
@@ -60,7 +70,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     for key in ["identifier", "expired", "providerId", "providerInternalId", "name"] {
         updates.put(key, target.get(key).cloned().unwrap_or(DbValue::Null));
     }
-    let db = context.db()?;
+    context.commit();
     let updated = match db.update_document("targets", target.id(), updates).await {
         Ok(updated) => Target::from(&updated),
         Err(e) if e.is_a(Kind::Duplicate) => return Err(Error::new(ErrorType::UserTargetAlreadyExists)),

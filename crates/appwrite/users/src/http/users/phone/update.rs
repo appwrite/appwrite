@@ -5,31 +5,44 @@ use utopia_http::Response;
 
 use appwrite_core::database::documents::{self, User, text};
 use appwrite_core::database::filters;
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::validators::{Phone, uid};
+use appwrite_core::platform::params::Uid;
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::{ok, params};
 
 use crate::base;
 use crate::http::users::respond;
 use crate::{WRITE, audit};
+
+use crate::http::users::inputs::{ContactKind, UpdatedContact};
+
+params! { Params {
+    user_id: param!("userId", Uid, "User ID."),
+    number: param!("number", UpdatedContact(ContactKind::Phone), "User phone number."),
+} }
 
 pub const ROUTE: Route = route!(
     PATCH "/v1/users/:userId/phone",
     name: "updateUserPhone",
     sdk: "updatePhone",
     scopes: WRITE,
+    summary: "Update phone",
+    description: "Update the user phone by its unique ID.",
+    group: "users",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("user")],
     event: "users.[userId].update.phone",
     audit: audit("user.update", "user/{response.$id}"),
     dry_run: true,
-    action: action
+    serve: Rust(action)
 );
 
 /// `PATCH /v1/users/:userId/phone`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let user_id = context.required_str("userId", &uid())?;
-    let number = context.required_str("number", &Phone { allow_empty: true })?;
-    let user = base::user_for_change(context, &user_id, &[]).await?;
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
+    let number = params.number;
+    let user = base::load_for_change(&db, &params.user_id, &[]).await?;
     if !number.is_empty() && base::target_by_identifier(&db, &number, Some(user.sequence)).await?.is_some() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
@@ -41,6 +54,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 
     // Under the user's row lock: the number it had then moves (or loses)
     // its target, and a change of number voids the proofs sent to the old one.
+    context.commit();
     let locked = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let id = user.id.clone();
@@ -90,7 +104,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         Err(e) => return Err(e.into()),
     };
     db.purge_cached_document("users", &updated.id).await?;
-    respond(context, &updated).await
+    respond(context, &updated)
 }
 
 /// The stored phone of `number`: none when it is empty.

@@ -18,9 +18,6 @@ pub enum Unported {
     /// A file that is not an image, or one larger than the preview limit: PHP previews the
     /// type's logo instead.
     Logo,
-    /// A Cloud preview whose `Cache-Control` the edition may make public
-    /// (`cacheControlForStorage`): readable by anyone, not negotiated, without a token.
-    PublicCache,
     /// An image past the resolution limits, which PHP's error names by its declared size.
     Resolution,
     /// The plan blocks image transformations (`imageTransformations` = -1): Cloud's billing
@@ -29,12 +26,11 @@ pub enum Unported {
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 7] = [
+pub const ALL: [Unported; 6] = [
     Unported::Autogravity,
     Unported::Transformation,
     Unported::Codec,
     Unported::Logo,
-    Unported::PublicCache,
     Unported::Resolution,
     Unported::Plan,
 ];
@@ -46,7 +42,6 @@ impl Reason for Unported {
             Unported::Transformation => "previewTransformation",
             Unported::Codec => "previewCodec",
             Unported::Logo => "previewLogo",
-            Unported::PublicCache => "previewPublicCache",
             Unported::Resolution => "previewResolution",
             Unported::Plan => "previewPlan",
         }
@@ -58,7 +53,6 @@ impl Reason for Unported {
             Unported::Transformation => "Previews with this transformation are not served here yet.",
             Unported::Codec => "Previews of AVIF or HEIC images are not served here yet.",
             Unported::Logo => "Previews of this file are not served here yet.",
-            Unported::PublicCache => "Public previews are not served here yet.",
             Unported::Resolution => "Previews of images past the resolution limits are not served here yet.",
             Unported::Plan => "Previews on this plan are not served here yet.",
         }
@@ -79,7 +73,6 @@ mod tests {
                 "previewTransformation",
                 "previewCodec",
                 "previewLogo",
-                "previewPublicCache",
                 "previewResolution",
                 "previewPlan"
             ]

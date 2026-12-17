@@ -3,6 +3,9 @@
 namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Validator\Hash\Argon2;
+use Appwrite\Auth\Validator\Hash\Bcrypt;
+use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
@@ -33,6 +36,7 @@ use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
+use Utopia\Platform\Service;
 use Utopia\System\System;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
@@ -70,6 +74,13 @@ final class SpecPlatform extends Appwrite
                 throw new \LogicException("Missing Rust $module declarations");
             }
 
+            // Only partially declared services still need PHP actions.
+            if (!\in_array($module, ['users', 'messaging'], true)) {
+                $service = new class () extends Service {
+                };
+                $service->setType(Service::TYPE_HTTP);
+            }
+
             $registered = [];
             foreach ($this->routes[$module] as $definition) {
                 // Replacing an entry keeps its position and avoids resolving its PHP class.
@@ -78,13 +89,7 @@ final class SpecPlatform extends Appwrite
             }
             // A missing declaration must never compare PHP to itself.
             foreach ($service->getActions() as $name => $action) {
-                // OAuth callbacks are live routes without SDK methods.
-                if ($module === 'account' && \in_array($name, [
-                    'getOAuth2Callback', 'getOAuth2Redirect',
-                ], true)) {
-                    continue;
-                }
-                if (!isset($registered[$name]) && ($module === 'teams' || \in_array('GET', $action->getHttpMethods(), true))) {
+                if (!isset($registered[$name]) && \in_array('GET', $action->getHttpMethods(), true)) {
                     throw new \LogicException("Missing Rust $module declaration for $name");
                 }
             }
@@ -127,7 +132,11 @@ final class SpecPlatform extends Appwrite
             foreach ($definition['sdkAliases'] as $alias) {
                 $sdk[] = $this->method($alias + $definition);
             }
-            $sdk[] = $this->method($definition);
+            if ($definition['currentFirst'] ?? false) {
+                \array_unshift($sdk, $this->method($definition));
+            } else {
+                $sdk[] = $this->method($definition);
+            }
         } else {
             $sdk = $this->method($definition);
         }
@@ -148,19 +157,23 @@ final class SpecPlatform extends Appwrite
 
         foreach ($definition['params'] as $param) {
             $validator = match ($param['validator']) {
-                'Password' => new Password(),
                 'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, 0)),
                 'Range' => new Range($param['min'], $param['max']),
                 'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
                 'UID' => new UID(),
                 'CustomId' => new CustomId(),
                 'Assoc' => new Assoc(),
-                'Email' => new Email(),
-                'Phone' => new Phone(),
+                'Argon2' => new Argon2(),
+                'Bcrypt' => new Bcrypt(),
+                'PHPass' => new PHPass(),
+                'Password' => new Password(allowEmpty: $param['allowEmpty'] ?? false),
+                'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
+                'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
                 'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
                 'Redirect' => static fn ($redirectValidator) => $redirectValidator,
-                'Text' => new Text($param['max']),
-                'Boolean' => new Boolean(true),
+                'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
+                'Text' => new Text($param['max'], $param['min'] ?? 1),
+                'Boolean' => new Boolean($param['loose'] ?? true),
                 'Teams' => new Teams(),
                 'Topics' => new Topics(),
                 'Users' => new Users(),
@@ -182,7 +195,7 @@ final class SpecPlatform extends Appwrite
             $route->param(
                 $param['name'],
                 $param['default'],
-                $validator,
+                ($param['nullable'] ?? false) ? new Nullable($validator) : $validator,
                 $param['description'],
                 $param['optional'] ?? false,
                 $param['injections'] ?? [],

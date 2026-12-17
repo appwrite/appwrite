@@ -122,7 +122,7 @@ mod tests {
         let routes = Databases.routes();
         let routes: Vec<(&str, &str, &str, &str, &str)> = routes
             .iter()
-            .map(|route| (route.method.as_str(), route.path, route.name, route.namespace, route.sdk_method))
+            .map(|route| (route.method().as_str(), route.path(), route.name(), route.namespace(), route.sdk_method()))
             .collect();
         let expected = [
             (
@@ -308,15 +308,15 @@ mod tests {
     #[test]
     fn every_route_is_of_the_database_group_and_only_writes_run_dry() {
         for route in Databases.routes() {
-            let post_query = route.sdk_method == "createQuery";
-            let write = route.method.as_str() != "GET" && !post_query;
-            let transaction = route.groups.contains(&Group::Transactions);
-            assert_eq!(route.groups[..2], [Group::Api, Group::Database], "{}", route.path);
-            assert_eq!(route.labels.resource_type, Some("databases"), "{}", route.path);
-            assert_eq!(route.labels.dry_run, write, "{}", route.path);
+            let post_query = route.sdk_method() == "createQuery";
+            let write = route.method().as_str() != "GET" && !post_query;
+            let transaction = route.groups().contains(&Group::Transactions);
+            assert_eq!(route.groups()[..2], [Group::Api, Group::Database], "{}", route.path());
+            assert_eq!(route.labels().resource_type, Some("databases"), "{}", route.path());
+            assert_eq!(route.labels().dry_run, write, "{}", route.path());
             // PHP audits no write of a transaction.
-            assert_eq!(route.audit.is_some(), write && !transaction, "{}", route.path);
-            assert_eq!(!route.labels.abuse.is_empty(), write || post_query, "{}", route.path);
+            assert_eq!(route.audit().is_some(), write && !transaction, "{}", route.path());
+            assert_eq!(!route.labels().abuse.is_empty(), write || post_query, "{}", route.path());
         }
     }
 }

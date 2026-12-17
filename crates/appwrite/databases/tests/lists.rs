@@ -516,10 +516,9 @@ async fn php_serves_what_rust_declines() {
 }
 
 /// A path PHP serves that Rust has no route for, under a prefix Rust serves: with a fallback,
-/// PHP answers a `GET` or `HEAD` of it; a write, and any request without a fallback, gets the
-/// 404 it always did.
+/// PHP answers any method. Without one, the wildcard still answers 404.
 #[utopia_async::test]
-async fn php_serves_a_read_rust_has_no_route_for() {
+async fn php_serves_requests_rust_has_no_route_for() {
     let pools = support::pools("unrouted").await;
     support::seed(&pools).await;
     let redis = support::fake_redis(support::Commands::default());
@@ -547,10 +546,26 @@ async fn php_serves_a_read_rust_has_no_route_for() {
         assert_eq!(answer.status, 200, "{method}: {}", answer.raw);
         assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "{method}");
         let request = sent.lock().unwrap().pop().unwrap();
-        assert!(request.starts_with(&format!("{method} {unrouted} HTTP/1.1\r\n")), "{request}");
+        assert!(request.starts_with(&format!("{method} {unrouted} HTTP/1.1\r\n")));
     }
     assert_eq!(support::get(&live, unrouted, &headers).await.raw, r#"{"php":true}"#);
     sent.lock().unwrap().clear();
+
+    let target = format!("{unrouted}?limit=2&offset=1");
+    let body = br#"{ "data": { "n": 42 } }"#;
+    for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        let answer = support::send_raw(&live, method, &target, &headers, "application/json", body).await;
+        assert_eq!(answer.status, 200, "{method}");
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"));
+        let request = sent.lock().unwrap().pop().unwrap();
+        let (head, received) = request.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with(&format!("{method} {target} HTTP/1.1\r\n")));
+        for header in ["x-appwrite-fallback: 1", "x-appwrite-project: p1", "content-type: application/json"] {
+            assert!(head.lines().any(|line| line.eq_ignore_ascii_case(header)));
+        }
+        assert!(head.lines().any(|line| line.strip_prefix("x-appwrite-key: ") == Some(key.as_str())));
+        assert!(received.as_bytes() == body);
+    }
 
     // Test for FAILURE
     let before = platform(None).await;
@@ -565,14 +580,18 @@ async fn php_serves_a_read_rust_has_no_route_for() {
     assert!(unknown.raw.contains("<span class='type'>project_not_found</span>"), "{}", unknown.raw);
 
     for method in ["POST", "PUT", "PATCH", "DELETE"] {
-        let answer = support::send_json(&live, method, unrouted, &headers, Some(&json!({}))).await;
+        let answer = support::send_json(&before, method, unrouted, &headers, Some(&json!({}))).await;
+        assert_eq!(answer.status, 404);
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"));
+        let marked = [headers[0], ("x-appwrite-fallback", "1")];
+        let answer = support::send_json(&live, method, unrouted, &marked, Some(&json!({}))).await;
         assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()), "{method}");
         assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("notFound"));
     }
     let unreachable = platform(Some("http://127.0.0.1:1".to_owned())).await;
-    let answer = support::get(&unreachable, unrouted, &headers).await;
+    let answer = support::send_json(&unreachable, "PATCH", unrouted, &headers, Some(&json!({}))).await;
     assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()));
-    assert!(sent.lock().unwrap().is_empty(), "PHP was sent a write or a request without a fallback");
+    assert!(sent.lock().unwrap().is_empty(), "unexpected extra request to PHP");
     remove_databases("unrouted");
 }
 
