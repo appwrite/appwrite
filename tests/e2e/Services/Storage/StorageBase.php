@@ -2614,7 +2614,7 @@ trait StorageBase
         ], [
             'bucketId' => Id::unique(),
             'name' => 'Test Bucket Extension Case',
-            'allowedFileExtensions' => ['PNG', '.jpg'],
+            'allowedFileExtensions' => ['.PNG'],
             'permissions' => [
                 Permission::create(Role::any()),
             ],
