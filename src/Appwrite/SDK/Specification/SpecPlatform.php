@@ -5,11 +5,13 @@ namespace Appwrite\SDK\Specification;
 use Appwrite\Abuse\Limit;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
+use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
+use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
@@ -28,25 +30,38 @@ final class SpecPlatform extends Appwrite
     protected function initHttp(array $services): void
     {
         foreach ($services as $service) {
-            if (!$service instanceof TeamsService) {
+            $module = match (true) {
+                $service instanceof TeamsService => 'teams',
+                $service instanceof UsersService => 'users',
+                default => null,
+            };
+            if ($module === null) {
                 parent::initHttp([$service]);
                 continue;
             }
 
-            if (empty($this->routes['teams'])) {
-                throw new \LogicException('Missing Rust Teams declarations');
+            if (empty($this->routes[$module])) {
+                throw new \LogicException("Missing Rust $module declarations");
             }
 
             $registered = [];
-            foreach ($this->routes['teams'] as $definition) {
+            foreach ($this->routes[$module] as $definition) {
                 // Replacing an entry keeps its position and avoids resolving its PHP class.
                 $registered[$definition['name']] = $this->declaration($definition);
                 $service->addAction($definition['name'], $registered[$definition['name']]);
             }
-            // All Teams reads are live. A missing declaration must never compare PHP to itself.
-            foreach ($service->getActions() as $name => $action) {
-                if (\in_array('GET', $action->getHttpMethods(), true) && !isset($registered[$name])) {
-                    throw new \LogicException("Missing Rust Teams declaration for $name");
+            // A missing declaration must never compare PHP to itself.
+            if ($module === 'users') {
+                foreach (['getUser', 'getUserPrefs', 'getUserTarget', 'listUserTargets'] as $name) {
+                    if (!isset($registered[$name])) {
+                        throw new \LogicException("Missing Rust Users declaration for $name");
+                    }
+                }
+            } else {
+                foreach ($service->getActions() as $name => $action) {
+                    if (\in_array('GET', $action->getHttpMethods(), true) && !isset($registered[$name])) {
+                        throw new \LogicException("Missing Rust Teams declaration for $name");
+                    }
                 }
             }
             parent::initHttp([$service]);
@@ -92,6 +107,7 @@ final class SpecPlatform extends Appwrite
                 'Text' => new Text($param['max']),
                 'Boolean' => new Boolean(true),
                 'Teams' => new Teams(),
+                'Targets' => new Targets(),
                 'Memberships' => new Memberships(),
                 default => throw new \LogicException('Unknown SDK parameter validator'),
             };

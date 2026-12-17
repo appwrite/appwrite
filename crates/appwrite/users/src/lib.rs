@@ -30,6 +30,14 @@ macro_rules! route {
         name: $name:literal,
         sdk: $sdk:literal,
         scopes: $scopes:expr,
+        $(
+            summary: $summary:literal,
+            description: $description:literal,
+            group: $group:literal,
+            auth: $auth:expr,
+            params: $params:ident,
+            responses: $responses:expr,
+        )?
         $(event: $event:literal,)?
         $(audit: $audit:expr,)?
         $(dry_run: $dry_run:literal,)?
@@ -45,6 +53,14 @@ macro_rules! route {
             audit: route!(@audit $($audit)?),
             groups: $crate::GROUPS,
             labels: route!(@labels $($dry_run)?),
+            $(
+                summary: $summary,
+                description: $description,
+                group: $group,
+                auth: $auth,
+                params: $params,
+                responses: $responses,
+            )?
             action: $action,
         }
     };

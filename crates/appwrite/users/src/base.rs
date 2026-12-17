@@ -43,8 +43,11 @@ pub(crate) fn skipped(keep: &[&str]) -> Vec<String> {
 /// `getDocument('users', $userId)`, or `user_not_found`: the whole document,
 /// sub-queries included, as PHP reads it, so a miss fills PHP's cache entry.
 pub async fn user_or_404(context: &mut Context, id: &str) -> Result<User> {
-    let db = context.db()?;
-    let user = documents::load_user(&db, id).await?;
+    load_user(&context.db()?, id).await
+}
+
+pub async fn load_user(db: &Database, id: &str) -> Result<User> {
+    let user = documents::load_user(db, id).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
 }
 
