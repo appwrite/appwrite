@@ -1,0 +1,89 @@
+{
+    "source": "packages/abuse/tests/Challenge/IdentityTest.php",
+    "cases": [
+        {
+            "name": "trim",
+            "op": "identity.prefix",
+            "args": {
+                "v4": 24,
+                "v6": 48,
+                "ip": " 203.0.113.45 "
+            },
+            "expect": "203.0.113.0/24"
+        },
+        {
+            "name": "partial",
+            "op": "identity.prefix",
+            "args": {
+                "v4": 20,
+                "v6": 48,
+                "ip": "203.0.127.45"
+            },
+            "expect": "203.0.112.0/20"
+        },
+        {
+            "name": "ipv6",
+            "op": "identity.prefix",
+            "args": {
+                "v4": 24,
+                "v6": 36,
+                "ip": "2001:db8:abcd::1"
+            },
+            "expect": "2001:db8:a000::/36"
+        },
+        {
+            "name": "zero",
+            "op": "identity.prefix",
+            "args": {
+                "v4": 0,
+                "v6": 0,
+                "ip": "2001:db8::1"
+            },
+            "expect": "::/0"
+        },
+        {
+            "name": "mapped",
+            "op": "identity.prefix",
+            "args": {
+                "v4": 24,
+                "v6": 128,
+                "ip": "::ffff:192.0.2.1"
+            },
+            "expect": "::ffff:192.0.2.1/128"
+        },
+        {
+            "name": "malformed",
+            "op": "identity.prefix",
+            "args": {
+                "v4": 24,
+                "v6": 48,
+                "ip": " invalid "
+            },
+            "expect": "invalid"
+        },
+        {
+            "name": "agent 0",
+            "op": "identity.hash",
+            "args": {
+                "agent": ""
+            },
+            "expect": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+            "name": "agent 1",
+            "op": "identity.hash",
+            "args": {
+                "agent": "Mozilla/5.0"
+            },
+            "expect": "1066b48224bb188ceb955605f4fcff98893be2688d7e965afb04d36d17e7f0d7"
+        },
+        {
+            "name": "agent 2",
+            "op": "identity.hash",
+            "args": {
+                "agent": "test\u0000agent"
+            },
+            "expect": "192b5018857184aecba9cfc082a24719d4a256fce764870dc73eeda6139aede0"
+        }
+    ]
+}

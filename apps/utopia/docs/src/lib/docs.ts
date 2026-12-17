@@ -296,9 +296,9 @@ export async function loadLibrary(slug: string): Promise<Library | null> {
 
 export const STATUS: Record<Status, { label: string; note: string }> = {
   rust: { label: 'Rust', note: 'Appwrite runs the Rust crate: the PHP extension serves the library and none of its PHP is left.' },
-  partial: { label: 'Partly Rust', note: 'Appwrite runs some of its classes from the Rust crate; the rest are still PHP.' },
+  partial: { label: 'Partly Rust', note: 'The Rust crate is published and runs in Appwrite alongside the remaining PHP classes.' },
   switchable: { label: 'Rust, switchable', note: 'The Rust crate serves the PHP classes when switched on; the PHP source is still there to fall back to.' },
-  planned: { label: 'PHP', note: 'Written in PHP; no Rust crate yet.' },
+  planned: { label: 'PHP', note: 'Appwrite runs the PHP package.' },
 }
 
 /** Furthest along first. */

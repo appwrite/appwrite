@@ -1,6 +1,6 @@
 //! `GET /v1/users` end to end: the user its cursor names is read to order the list, so none of the
 //! user sub-queries runs for it, and the list after it is what the cursor selects; the page and its
-//! total are read at once; a project's lists hold a quarter of its pool.
+//! total are read at once; a project's lists share a configurable fraction of its pool.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use appwrite_core::config::Config;
+use appwrite_core::config::{Config, project_share_percent};
 use appwrite_core::database::{Connections, Databases, Project, filters};
 use appwrite_core::platform::{Backends, Context, Hooks, Platform, State};
 use bytes::Bytes;
@@ -184,15 +184,26 @@ async fn pools_of(test: &str, size: usize) -> HashMap<String, Connections> {
         let users = Collection::create("users", "users", attributes, search, None, false, Default::default()).unwrap();
         project.create_collection(users).await.unwrap();
         for owned in ["sessions", "targets"] {
-            project.create_collection(collection(owned, vec![Attribute::string("userInternalId", 64)])).await.unwrap();
+            let mut attributes = vec![Attribute::string("userInternalId", 64)];
+            if owned == "targets" {
+                attributes.push(Attribute::string("userId", 64));
+            }
+            project.create_collection(collection(owned, attributes)).await.unwrap();
         }
-        for user in ["u1", "u2", "u3"] {
-            let user =
-                document(&[("$id", Value::from(user)), ("name", Value::from(user)), ("search", Value::from(user))]);
+        for user_id in ["u1", "u2", "u3"] {
+            let user = document(&[
+                ("$id", Value::from(user_id)),
+                ("name", Value::from(user_id)),
+                ("search", Value::from(user_id)),
+            ]);
             let user = project.create_document("users", user).await.unwrap();
             let sequence = user.sequence().map(utopia_database::value::to_text).unwrap_or_default();
             for owned in ["sessions", "targets"] {
-                let of_user = document(&[("userInternalId", Value::from(sequence.as_str()))]);
+                let mut of_user = document(&[("userInternalId", Value::from(sequence.as_str()))]);
+                if owned == "targets" {
+                    of_user.put("$id", Value::from(format!("target-{user_id}").as_str()));
+                    of_user.put("userId", Value::from(user_id));
+                }
                 project.create_document(owned, of_user).await.unwrap();
             }
         }
@@ -252,7 +263,7 @@ async fn platform<T: utopia_database::hook::Lifecycle + 'static>(
     pools: &HashMap<String, Connections>,
     hook: Arc<T>,
 ) -> Platform {
-    platform_with(pools, Arc::new(Watching(hook)), Arc::new(MemoryTelemetry::new())).await
+    platform_with(pools, Arc::new(Watching(hook)), Arc::new(MemoryTelemetry::new()), Config::from_env()).await
 }
 
 /// The Users service over `pools` with the edition's `hooks`, recording into `telemetry`.
@@ -260,8 +271,8 @@ async fn platform_with(
     pools: &HashMap<String, Connections>,
     hooks: Arc<dyn Hooks>,
     telemetry: Arc<MemoryTelemetry>,
+    mut config: Config,
 ) -> Platform {
-    let mut config = Config::from_env();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = Duration::ZERO;
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{}/", fake_redis())).unwrap();
@@ -285,14 +296,49 @@ async fn list(platform: &Platform, query: &str) -> (u16, serde_json::Value) {
 
 /// [`list`] in `project`.
 async fn list_of(platform: &Platform, project: &str, query: &str) -> (u16, serde_json::Value) {
+    get(platform, project, &format!("/v1/users?{query}")).await
+}
+
+async fn get(platform: &Platform, project: &str, path: &str) -> (u16, serde_json::Value) {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let headers = [("host", "localhost"), ("x-appwrite-project", project), ("x-appwrite-key", KEY)];
-    let request = utopia_http::Request::new("GET", &format!("/v1/users?{query}"), headers, Bytes::new());
+    let request = utopia_http::Request::new("GET", path, headers, Bytes::new());
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
     (status, serde_json::from_slice(&body).unwrap_or_default())
+}
+
+#[utopia_async::test]
+async fn target_reads_stay_scoped_to_the_requested_user() {
+    let pools = pools("target-reads").await;
+    let platform = platform(&pools, Arc::new(Finds::default())).await;
+    let path = "/v1/users/u1/targets";
+    let (status, page) = get(&platform, "p1", path).await;
+    assert_eq!(status, 200);
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["targets"].as_array().unwrap().len(), 1);
+    assert_eq!(page["targets"][0]["$id"], "target-u1");
+
+    let (status, target) = get(&platform, "p1", &format!("{path}/target-u1")).await;
+    assert_eq!(status, 200);
+    assert_eq!(target, page["targets"][0]);
+    let (status, error) = get(&platform, "p1", &format!("{path}/target-u2")).await;
+    assert_eq!(status, 404);
+    assert_eq!(error["type"], "user_target_not_found");
+
+    let (status, page) = get(&platform, "p1", &format!("{path}?total=false")).await;
+    assert_eq!(status, 200);
+    assert_eq!(page["total"], 0);
+    assert_eq!(page["targets"][0]["$id"], "target-u1");
+
+    let cursor = "queries[]=%7B%22method%22%3A%22cursorAfter%22%2C%22values%22%3A%5B%22target-u1%22%5D%7D";
+    let (status, page) = get(&platform, "p1", &format!("{path}?{cursor}")).await;
+    assert_eq!(status, 200);
+    assert_eq!(page["total"], 1);
+    assert!(page["targets"].as_array().unwrap().is_empty());
+    remove_databases("target-reads");
 }
 
 #[utopia_async::test]
@@ -309,6 +355,8 @@ async fn the_cursor_of_a_users_list_is_read_without_the_user_sub_queries() {
     let users = body["users"].as_array().unwrap();
     assert_eq!(users.iter().map(|u| u["$id"].as_str().unwrap()).collect::<Vec<_>>(), ["u2", "u3"], "{body}");
     assert!(users.iter().all(|u| u["targets"].as_array().unwrap().len() == 1), "{body}");
+    assert_eq!(users[0]["targets"][0]["$id"], "target-u2");
+    assert_eq!(users[1]["targets"][0]["$id"], "target-u3");
     // The list's users, and their targets read for all of them at once.
     assert_eq!(*finds.0.lock().unwrap(), ["users", "targets"]);
 
@@ -342,6 +390,11 @@ async fn a_users_list_counts_its_total_while_it_reads_the_page() {
     assert_eq!(body["total"], 1, "{body}");
     assert_eq!(body["users"][0]["$id"], "u2", "{body}");
     assert!(!overlap.overlapped.load(Ordering::SeqCst), "a search read its page and its total at once");
+
+    let (status, body) = list(&platform, "total=false").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["total"], 0);
+    assert_eq!(body["users"].as_array().unwrap().len(), 3);
 
     remove_databases("total");
 }
@@ -420,14 +473,35 @@ fn waits(telemetry: &MemoryTelemetry) -> (f64, f64) {
     (of("waited"), of("timeout"))
 }
 
-/// Six slow lists of one project at once, on a pool of four: one reads, the others wait without
-/// a connection and are refused as by an exhausted pool, and another project's list is served.
+/// Six slow lists share four connections. Raising the percentage admits a second
+/// list without growing the pool or blocking a different project.
 #[utopia_async::test]
 async fn a_project_with_slow_lists_leaves_the_pool_to_the_others() {
-    let pools = pools_of("share", 4).await;
+    let read = |value: &str| {
+        project_share_percent(&|name| {
+            assert_eq!(name, "_APP_RUST_DB_PROJECT_SHARE_PERCENT");
+            Some(value.to_owned())
+        })
+    };
+    let mut config = Config::from_env();
+    assert_eq!(config.db_project_share_percent, project_share_percent(&|name| std::env::var(name).ok()));
+    config.db_project_share_percent = project_share_percent(&|_| None);
+    assert_eq!(config.db_project_share_percent, 25);
+    for invalid in ["", "0", "-1", "100", "3.5", "invalid"] {
+        assert_eq!(read(invalid), 25);
+    }
+    assert_eq!((read("1"), read("99")), (1, 99));
+    check_share("share", config.clone(), 1).await;
+    config.db_project_share_percent = read(" 50 ");
+    assert_eq!(config.db_project_share_percent, 50);
+    check_share("half", config, 2).await;
+}
+
+async fn check_share(name: &str, config: Config, admitted: usize) {
+    let pools = pools_of(name, 4).await;
     let slow = Slow::new(&pools);
     let telemetry = Arc::new(MemoryTelemetry::new());
-    let platform = platform_with(&pools, Arc::new(SlowProject(slow.clone())), telemetry.clone()).await;
+    let platform = platform_with(&pools, Arc::new(SlowProject(slow.clone())), telemetry.clone(), config).await;
 
     let lists: Vec<_> = (0..6)
         .map(|_| {
@@ -435,23 +509,25 @@ async fn a_project_with_slow_lists_leaves_the_pool_to_the_others() {
             utopia_async::spawn(async move { list(&platform, "total=false").await.0 })
         })
         .collect();
-    until("five lists wait", || slow.reached() == 1 && waits(&telemetry).0 == 5.0).await;
+    let waiting = (6 - admitted) as f64;
+    until("excess lists wait", || slow.reached() == admitted && waits(&telemetry).0 == waiting).await;
 
     let (status, body) = list_of(&platform, "p2", "").await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["total"], 3, "{body}");
-    assert_eq!(slow.reached(), 1, "a list past the project's share read");
+    assert_eq!(slow.reached(), admitted, "a list past the project's share read");
 
-    until("five lists time out", || waits(&telemetry) == (5.0, 5.0)).await;
-    slow.go.add_permits(1);
+    until("excess lists time out", || waits(&telemetry) == (waiting, waiting)).await;
+    slow.go.add_permits(admitted);
     let mut statuses = Vec::new();
     for list in lists {
         statuses.push(list.await.unwrap());
     }
     statuses.sort_unstable();
-    assert_eq!(statuses, [200, 500, 500, 500, 500, 500]);
+    assert_eq!(&statuses[..admitted], vec![200; admitted]);
+    assert_eq!(&statuses[admitted..], vec![500; 6 - admitted]);
 
-    remove_databases("share");
+    remove_databases(name);
 }
 
 /// A list whose client leaves while its statement runs keeps its share until the statement ends;
@@ -461,7 +537,8 @@ async fn a_list_left_by_its_client_keeps_its_share_until_its_statement_ends() {
     let pools = pools_of("left", 4).await;
     let slow = Slow::new(&pools);
     let telemetry = Arc::new(MemoryTelemetry::new());
-    let platform = platform_with(&pools, Arc::new(SlowProject(slow.clone())), telemetry.clone()).await;
+    let platform =
+        platform_with(&pools, Arc::new(SlowProject(slow.clone())), telemetry.clone(), Config::from_env()).await;
     let reading = || {
         let platform = platform.clone();
         utopia_async::spawn(async move { list(&platform, "total=false").await.0 })

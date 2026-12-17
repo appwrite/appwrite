@@ -27,6 +27,11 @@ macro_rules! route {
         name: $name:literal,
         scopes: $scopes:expr,
         resource: $resource:literal,
+        summary: $summary:literal,
+        description: $description:literal,
+        group: $group:literal,
+        params: $params:ident,
+        responses: $responses:expr,
         action: $action:path
     ) => {
         appwrite_core::route! {
@@ -37,6 +42,12 @@ macro_rules! route {
             scopes: $scopes,
             groups: $crate::GROUPS,
             labels: $crate::Labels { resource_type: Some($resource), ..$crate::Labels::NONE },
+            summary: $summary,
+            description: $description,
+            group: $group,
+            auth: &["Admin", "Key"],
+            params: $params,
+            responses: $responses,
             action: $action,
         }
     };

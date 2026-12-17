@@ -59,7 +59,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     if first {
         first_password(context, &mut updates, &password, pwned).await?;
     }
-    if db.authorization().skip(target_by_identifier(&db, &email)).await?.is_some() {
+    if db.authorization().skip(target_by_identifier(&db, &email, Some(user.sequence))).await?.is_some() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
 

@@ -297,6 +297,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "http-body-util",
+ "serde",
  "serde_json",
  "tower",
  "utopia-async",
@@ -305,7 +306,6 @@ dependencies = [
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
- "utopia-validators",
 ]
 
 [[package]]
@@ -406,7 +406,6 @@ dependencies = [
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
- "utopia-validators",
 ]
 
 [[package]]
@@ -1139,6 +1138,7 @@ dependencies = [
  "sha2 0.10.9",
  "time",
  "tokio-postgres",
+ "utopia-abuse",
  "utopia-async",
  "utopia-cache",
  "utopia-circuit-breaker",
@@ -5407,7 +5407,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-async"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "futures-util",
@@ -5534,7 +5534,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -5708,6 +5708,7 @@ dependencies = [
  "mimalloc",
  "psm",
  "stacker",
+ "utopia-abuse",
  "utopia-auth",
  "utopia-balancer",
  "utopia-compression",

@@ -65,6 +65,9 @@ signing keys and intercept all provider requests.
 
 ### Custom SMS adapters
 
+Run `cargo add async-trait@0.1` in your crate. The example uses the
+`#[async_trait::async_trait]` macro, which requires a direct dependency.
+
 Implement `Adapter<Sms>` for one attempt and return a status for each destination
 in input order. This example accepts messages locally.
 

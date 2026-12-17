@@ -153,6 +153,39 @@ async fn oversized_lists_do_not_send() {
 }
 
 #[tokio::test]
+async fn lost_single_replies_keep_legacy_delivery_errors_and_mailgun_bytes() {
+    // Drop each connection after reading the entire body. This pins the
+    // existing untracked default separately from tracked batch sends.
+    let (url, requests) = server(vec![(0, ""); 3]).await;
+    let message = mail();
+    let resend = ResendTransport::new(ResendConfig::new("test").with_base_url(&url));
+    let grid = SendGridTransport::new(SendGridConfig::new("test").with_base_url(&url));
+    let gun = MailgunTransport::new(MailgunConfig::new("test", "example.org", false).with_base_url(url));
+    for result in [resend.send(&message).await, grid.send(&message).await, gun.send(&message).await] {
+        assert!(matches!(result, Err(TransportError::Delivery(e)) if e.code == 0 && !e.permanent));
+    }
+    let requests = requests.await.unwrap();
+    let (headers, body) = &requests[2];
+    assert!(headers.starts_with("POST /v3/example.org/messages HTTP/1.1\r\n"));
+    assert!(headers.contains("authorization: Basic YXBpOnRlc3Q=\r\n"));
+    let boundary = headers.split_once("multipart/form-data; boundary=").unwrap().1.lines().next().unwrap();
+    assert!(boundary.starts_with("utopia-mg-"));
+    let mut expected = String::new();
+    for (name, value) in [
+        ("from", "from@example.org"),
+        ("to", "a@example.org"),
+        ("subject", "Hello"),
+        ("html", "<b>hi</b>"),
+        ("h:Reply-To", "from@example.org"),
+    ] {
+        expected
+            .push_str(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"));
+    }
+    expected.push_str(&format!("--{boundary}--\r\n"));
+    assert!(body == &expected);
+}
+
+#[tokio::test]
 async fn refused_single_send_remains_retryable() {
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", socket.local_addr().unwrap());
@@ -321,4 +354,34 @@ async fn gateway_timeout_only_affects_the_current_attachment_copy() {
     assert_eq!(result.results[1].code, Some(504));
     assert_eq!(result.results[2].status, DeliveryStatus::Success);
     assert_eq!(requests.await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn diagnostics_hide_provider_echoes_and_recipient_addresses() {
+    let echo = r#"{"message":"private-sentinel","errors":[{"message":"private-sentinel"}]}"#;
+    let (url, requests) = server([(422, echo), (403, "private-sentinel"), (500, echo)].repeat(3)).await;
+    let transports: Vec<Box<dyn Transport>> = vec![
+        Box::new(ResendTransport::new(ResendConfig::new("test").with_base_url(&url))),
+        Box::new(SendGridTransport::new(SendGridConfig::new("test").with_base_url(&url))),
+        Box::new(MailgunTransport::new(MailgunConfig::new("test", "example.org", false).with_base_url(&url))),
+    ];
+    for transport in transports {
+        for code in [422, 403, 500] {
+            let error = transport.send(&mail()).await.unwrap_err();
+            assert!(!format!("{error} {error:?}").contains("private-sentinel"));
+            match error {
+                TransportError::Rejected(_) => assert_eq!(code, 422),
+                TransportError::Delivery(f) => {
+                    assert_eq!(f.code, code);
+                    assert_eq!(f.permanent, code == 403);
+                }
+                _ => panic!("unexpected failure class"),
+            }
+        }
+    }
+    assert_eq!(requests.await.unwrap().len(), 9);
+    let mut outcome = utopia_emails::SendOutcome::success_for(&mail());
+    outcome.results[0].error = Some("private-sentinel".into());
+    let debug = format!("{outcome:?}");
+    assert!(!debug.contains("private-sentinel") && !debug.contains("a@example.org"));
 }

@@ -40,7 +40,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     context.state.hooks.password_validator(context, &password, Some(&user)).await?;
 
     let db = context.db()?;
-    if db.authorization().skip(target_by_identifier(&db, &phone)).await?.is_some() {
+    if db.authorization().skip(target_by_identifier(&db, &phone, Some(user.sequence))).await?.is_some() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
     let mut updates = Document::default();
