@@ -176,9 +176,11 @@ jobs:
           git -C "$mirror" tag "$VERSION"
           git -C "$mirror" push --quiet origin HEAD "refs/tags/$VERSION"
 
+  # The crate is live once the artifact step has run, so a later failure in publish, such as
+  # the mirror push, must not skip its attestation: a dispatch to recover never attests.
   attest:
     needs: publish
-    if: needs.publish.outputs.attest == 'true'
+    if: ${{ !cancelled() && needs.publish.outputs.attest == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       id-token: write
