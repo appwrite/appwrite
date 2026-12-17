@@ -3,6 +3,7 @@
 mod client_identifier_url;
 mod par;
 mod redirect_uris;
+mod resource_indicators;
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -199,6 +200,7 @@ fn register() -> ext_php_rs::error::Result<()> {
     client_identifier_url::register()?;
     par::register()?;
     redirect_uris::register()?;
+    resource_indicators::register()?;
 
     // An ordinary PHP object preserves the package's private readonly array across clones and serialization.
     leaf::class(CLASS_NAME, METHODS)

@@ -213,6 +213,11 @@ if (class_exists(\Utopia\Auth\OAuth2\PAR::class)) {
     {
     }
 }
+if (class_exists(\Utopia\Auth\OAuth2\ResourceIndicators::class)) {
+    class ExtendsUtopiaAuthOAuth2ResourceIndicators extends \Utopia\Auth\OAuth2\ResourceIndicators
+    {
+    }
+}
 if (class_exists(\Utopia\Auth\OAuth2\RedirectUris::class)) {
     class ExtendsUtopiaAuthOAuth2RedirectUris extends \Utopia\Auth\OAuth2\RedirectUris
     {

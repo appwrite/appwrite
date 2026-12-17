@@ -1,0 +1,20 @@
+{
+  "source": ["packages/auth/tests/OAuth2/ResourceIndicatorsTest.php"],
+  "cases": [
+    {"name": "absent", "op": "resources.parse", "args": {"resources": null, "audience": null}, "expect": [[], ["default"], true, false]},
+    {"name": "empty string", "op": "resources.parse", "args": {"resources": "", "audience": null}, "expect": [[], ["default"], true, false]},
+    {"name": "single", "op": "resources.parse", "args": {"resources": "https://api.example/", "audience": null}, "expect": [["https://api.example/"], ["https://api.example/"], true, false]},
+    {"name": "audience only", "op": "resources.parse", "args": {"resources": null, "audience": "https://files.example/"}, "expect": [["https://files.example/"], ["https://files.example/"], true, false]},
+    {"name": "duplicates and order", "op": "resources.parse", "args": {"resources": ["https://files.example/", "https://api.example/", "https://files.example/"], "audience": "https://api.example/"}, "expect": [["https://files.example/", "https://api.example/"], ["https://files.example/", "https://api.example/"], true, true]},
+    {"name": "same set", "op": "resources.parse", "args": {"resources": ["https://api.example/", "https://files.example/"], "audience": null}, "expect": [["https://api.example/", "https://files.example/"], ["https://api.example/", "https://files.example/"], true, true]},
+    {"name": "different set", "op": "resources.parse", "args": {"resources": ["https://other.example/"], "audience": null}, "expect": [["https://other.example/"], ["https://other.example/"], false, false]},
+    {"name": "fragment", "op": "resources.parse", "args": {"resources": "https://api.example.com/#section"}, "expect": {"$error": {"class": "Utopia\\Auth\\OAuth2\\InvalidResourceException", "message": "resource must be an absolute HTTP(S) URI with no fragment component."}}},
+    {"name": "relative URI", "op": "resources.parse", "args": {"resources": "/relative"}, "expect": {"$error": {"class": "Utopia\\Auth\\OAuth2\\InvalidResourceException", "message": "resource must be an absolute HTTP(S) URI with no fragment component."}}},
+    {"name": "urn URI", "op": "resources.parse", "args": {"resources": "urn:example:resource"}, "expect": {"$error": {"class": "Utopia\\Auth\\OAuth2\\InvalidResourceException", "message": "resource must be an absolute HTTP(S) URI with no fragment component."}}},
+    {"name": "file URI", "op": "resources.parse", "args": {"resources": "file:///etc/passwd"}, "expect": {"$error": {"class": "Utopia\\Auth\\OAuth2\\InvalidResourceException", "message": "resource must be an absolute HTTP(S) URI with no fragment component."}}},
+    {"name": "javascript URI", "op": "resources.parse", "args": {"resources": "javascript:alert(1)"}, "expect": {"$error": {"class": "Utopia\\Auth\\OAuth2\\InvalidResourceException", "message": "resource must be an absolute HTTP(S) URI with no fragment component."}}},
+    {"name": "non-string", "op": "resources.parse", "args": {"resources": ["https://api.example.com/", 42]}, "expect": {"$error": {"class": "Utopia\\Auth\\OAuth2\\InvalidResourceException", "message": "resource must be a non-empty absolute URI."}}},
+    {"name": "invalid audience", "op": "resources.parse", "args": {"resources": [], "audience": "not-a-uri"}, "expect": {"$error": {"class": "Utopia\\Auth\\OAuth2\\InvalidResourceException", "message": "resource must be an absolute HTTP(S) URI with no fragment component."}}},
+    {"name": "audience outside resources", "op": "resources.parse", "args": {"resources": ["https://api.example.com/"], "audience": "https://files.example.com/"}, "expect": {"$error": {"class": "Utopia\\Auth\\OAuth2\\InvalidResourceException", "message": "audience must match one of the resource values when both parameters are provided."}}}
+  ]
+}

@@ -16,6 +16,7 @@ use Utopia\Auth\OAuth2\InvalidResourceException;
 use Utopia\Auth\OAuth2\PAR;
 use Utopia\Auth\OAuth2\Prompts;
 use Utopia\Auth\OAuth2\RedirectUris;
+use Utopia\Auth\OAuth2\ResourceIndicators;
 
 final class Adapter implements Base, Benchmarks
 {
@@ -43,6 +44,16 @@ final class Adapter implements Base, Benchmarks
             'par.from_request_uri' => static function (array $args) {
                 $par = PAR::fromRequestUri($args['prefix'], $args['requestUri']);
                 return [$par->id(), $par->requestUri()];
+            },
+            'resources.parse' => static function (array $args) {
+                $requested = ResourceIndicators::from($args['resources'], $args['audience'] ?? null);
+                $granted = ResourceIndicators::from(['https://api.example/', 'https://files.example/']);
+                return [
+                    $requested->toArray(),
+                    $requested->audience('default'),
+                    $requested->isSubsetOf($granted),
+                    $requested->equals($granted),
+                ];
             },
             'redirect.match' => static function (array $args) {
                 $uris = RedirectUris::from($args['registered']);
@@ -89,6 +100,15 @@ final class Adapter implements Base, Benchmarks
                     $parsed = PAR::fromRequestUri($prefix, $uri);
                     return [$parsed->id(), $parsed->requestUri()];
                 };
+            }],
+            'resources.parse' => ['Normalize three resources with one duplicate and a matching audience', static function () {
+                $values = ['https://api.example/', 'https://files.example/', 'https://api.example/'];
+                $audience = $values[0];
+                $parsed = ResourceIndicators::from($values, $audience);
+                if ($parsed->toArray() !== [$audience, $values[1]]) {
+                    throw new \LogicException('Unexpected resource normalization');
+                }
+                return static fn () => ResourceIndicators::from($values, $audience)->toArray();
             }],
             'redirect.match' => ['Match a registered loopback URI with an ephemeral port', static function () {
                 $uris = RedirectUris::from(['https://client.example/cb', 'http://localhost:3118/callback']);

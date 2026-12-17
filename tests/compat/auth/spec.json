@@ -32,6 +32,10 @@
       "doc": "Parse a pushed authorization request URI with the configured prefix.",
       "covers": ["Utopia\\Auth\\OAuth2\\PAR::fromRequestUri"]
     },
+    "resources.parse": {
+      "doc": "Normalize requested resources, build an audience and compare with granted resources.",
+      "covers": ["Utopia\\Auth\\OAuth2\\ResourceIndicators::from", "Utopia\\Auth\\OAuth2\\ResourceIndicators::audience", "Utopia\\Auth\\OAuth2\\ResourceIndicators::isSubsetOf", "Utopia\\Auth\\OAuth2\\ResourceIndicators::equals", "Utopia\\Auth\\OAuth2\\ResourceIndicators::toArray"]
+    },
     "redirect.match": {
       "doc": "Filter stored redirect URIs and compare the presented value with optional loopback port matching.",
       "covers": ["Utopia\\Auth\\OAuth2\\RedirectUris::from", "Utopia\\Auth\\OAuth2\\RedirectUris::matches", "Utopia\\Auth\\OAuth2\\RedirectUris::toArray"]

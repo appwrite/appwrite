@@ -5,7 +5,9 @@ use std::hint::black_box;
 use serde_json::{Value, json};
 use utopia_auth::Error;
 use utopia_auth::jwt::{Claim, Header};
-use utopia_auth::oauth2::{AuthorizationDetail, ClientIdentifierUrl, Par, Prompt, Prompts, RedirectUris};
+use utopia_auth::oauth2::{
+    AuthorizationDetail, ClientIdentifierUrl, Par, Prompt, Prompts, RedirectUris, ResourceIndicators, Resources,
+};
 
 use crate::{
     adapter::{Fault, OpResult, Outcome, bytes, bytes_value},
@@ -23,12 +25,14 @@ pub const OPS: &[&str] = &[
     "prompts.parse",
     "prompt.try_from",
     "redirect.match",
+    "resources.parse",
 ];
 
 pub const BENCHES: &[(&str, &str)] = &[
     ("client.parse", "Parse a client identifier URL and read its value and host"),
     ("enums.lookup", "Look up a claim, a header and an authorization detail"),
     ("par.parse", "Parse and serialize a pushed authorization request URI"),
+    ("resources.parse", "Normalize three resources with one duplicate and a matching audience"),
     ("redirect.match", "Match a registered loopback URI with an ephemeral port"),
     ("prompts.parse", "Parse and serialize a repeated OIDC prompt list"),
 ];
@@ -75,6 +79,42 @@ pub fn call(op: &str, args: &Value) -> OpResult {
             Ok(par) => Outcome::ok(json!([bytes_value(par.id()), bytes_value(&par.request_uri())])),
             Err(error) => Outcome::err_bytes(error.php_class(), error.message_bytes()),
         });
+    }
+    if op == "resources.parse" {
+        let list;
+        let input = match &args["resources"] {
+            Value::Null => Resources::None,
+            Value::String(value) => Resources::One(value.as_bytes()),
+            Value::Array(values) => {
+                let items = values
+                    .iter()
+                    .map(|value| match value {
+                        Value::String(s) => Ok(php_std::Value::from(s.as_str())),
+                        Value::Number(n) => {
+                            n.as_i64().map(php_std::Value::Int).ok_or_else(|| Fault::new("auth: expected integer"))
+                        }
+                        _ => Err(Fault::new("auth: unsupported resource fixture type")),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                list = php_std::Array::from_list(items);
+                Resources::Many(&list)
+            }
+            _ => return Err(Fault::new("auth: expected resources")),
+        };
+        let audience = args["audience"].as_str().map(str::as_bytes);
+        let requested = match ResourceIndicators::from(input, audience) {
+            Ok(resources) => resources,
+            Err(error) => return Ok(Outcome::err_bytes(error.php_class(), error.message_bytes())),
+        };
+        let granted = php_std::Array::from_list(vec!["https://api.example/".into(), "https://files.example/".into()]);
+        let granted = ResourceIndicators::from(Resources::Many(&granted), None).expect("valid granted resources");
+        let strings = |values: &[Vec<u8>]| values.iter().map(|s| bytes_value(s)).collect::<Vec<_>>();
+        return Ok(Outcome::ok(json!([
+            strings(requested.to_vec()),
+            strings(&requested.audience(b"default")),
+            requested.is_subset_of(&granted),
+            requested.equals(&granted),
+        ])));
     }
     if op == "redirect.match" {
         let registered = args
@@ -155,6 +195,23 @@ pub fn bench(name: &str) -> Result<Bench, Fault> {
             Ok(Bench::sync(move || {
                 let parsed = Par::from_request_uri(black_box(prefix), black_box(uri)).expect("valid PAR fixture");
                 black_box((parsed.id(), parsed.request_uri()));
+            }))
+        }
+        "resources.parse" => {
+            let input = php_std::Array::from_list(vec![
+                "https://api.example/".into(),
+                "https://files.example/".into(),
+                "https://api.example/".into(),
+            ]);
+            let audience = b"https://api.example/";
+            let parse = move || {
+                ResourceIndicators::from(Resources::Many(black_box(&input)), Some(black_box(audience)))
+                    .expect("valid resources")
+            };
+            assert_eq!(parse().to_vec(), &[b"https://api.example/".to_vec(), b"https://files.example/".to_vec()]);
+            Ok(Bench::sync(move || {
+                let parsed = parse();
+                black_box(parsed.to_vec());
             }))
         }
         "redirect.match" => {

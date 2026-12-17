@@ -23,6 +23,7 @@ use Utopia\Auth\OAuth2\InvalidResourceException;
 use Utopia\Auth\OAuth2\PAR;
 use Utopia\Auth\OAuth2\Prompts;
 use Utopia\Auth\OAuth2\RedirectUris;
+use Utopia\Auth\OAuth2\ResourceIndicators;
 
 final class PromptsTest extends TestCase
 {
@@ -143,6 +144,29 @@ final class PromptsTest extends TestCase
             $restored->matches('http://localhost:54155/other', allowLoopback: true),
             RedirectUris::from([])->toArray(),
         ];
+
+        self::assertSame($native, new ReflectionClass(ResourceIndicators::class)->isInternal(), ResourceIndicators::class);
+        $api = 'https://api.example/';
+        $files = 'https://files.example/';
+        $granted = ResourceIndicators::from([$api, $files]);
+        foreach ([[null, null], [null, $api], [$api, null], [[$files, $api, $files], $api], [[$api], $files], ['relative', null]] as [$value, $audience]) {
+            try {
+                $requested = ResourceIndicators::from(value: $value, audience: $audience);
+                $serialized = serialize($requested);
+                $restored = unserialize($serialized, ['allowed_classes' => [ResourceIndicators::class]]);
+                self::assertInstanceOf(ResourceIndicators::class, $restored);
+                $results[] = [
+                    $serialized,
+                    $restored->toArray(),
+                    $restored->audience('default'),
+                    $restored->isSubsetOf($granted),
+                    $granted->isSubsetOf($restored),
+                    $restored->equals($granted),
+                ];
+            } catch (InvalidResourceException $error) {
+                $results[] = [$error::class, $error->getMessage()];
+            }
+        }
 
         foreach (['', 'login consent select_account consent', 'none', 'login unknown', 'none consent'] as $input) {
             try {
