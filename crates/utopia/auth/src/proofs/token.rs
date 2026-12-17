@@ -3,6 +3,7 @@
 use super::{Proof, proof_hash};
 use crate::hash::random_bytes;
 use crate::hashes::Argon2;
+use crate::random::ProofFormat;
 use crate::{Error, Hash};
 
 /// A random hex token, 256 characters by default.
@@ -33,10 +34,7 @@ pub struct Token {
 }
 
 fn check(length: i64) -> Result<i64, Error> {
-    if length <= 0 {
-        return Err(Error::Exception("Token length must be greater than 0".into()));
-    }
-    Ok(length)
+    ProofFormat::Token.check(length).map_err(|message| Error::Exception(message.into()))
 }
 
 impl Token {
@@ -94,7 +92,7 @@ impl Token {
 impl Default for Token {
     /// Tokens of 256 characters, hashed with Argon2.
     fn default() -> Self {
-        Self { length: 256, hash: Box::new(Argon2::new()) }
+        Self { length: ProofFormat::Token.default_length(), hash: Box::new(Argon2::new()) }
     }
 }
 

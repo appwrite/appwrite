@@ -1,4 +1,6 @@
 //! A proof keeps its selected PHP Hash instance, including any user overrides.
+mod lengths;
+
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ext_php_rs::flags::{ClassFlags, DataType, MethodFlags};
@@ -74,7 +76,8 @@ pub(super) fn register() -> ext_php_rs::error::Result<()> {
                 }
             }
         })
-        .register()
+        .register()?;
+    lengths::register()
 }
 
 fn hash_arg(ex: &mut ExecuteData, arg: &Zval) -> Option<Zval> {
@@ -86,18 +89,21 @@ fn hash_arg(ex: &mut ExecuteData, arg: &Zval) -> Option<Zval> {
     Some(value.shallow_clone())
 }
 
+fn default_hash() -> Option<Zval> {
+    let class = ClassEntry::try_find("Utopia\\Auth\\Hashes\\Argon2").expect("hashes registered before proofs");
+    let mut object = ZendObject::new(class);
+    engine::call_own_method(&mut object, "__construct", &[])?;
+    let mut value = Zval::new();
+    value.set_object(&mut object);
+    Some(value)
+}
+
 fn construct(ex: &mut ExecuteData, _: &mut Zval) {
     let hash = if let Some(arg) = engine::arg(ex, 0) {
         let Some(value) = hash_arg(ex, arg) else { return };
         value
     } else {
-        let class = ClassEntry::try_find("Utopia\\Auth\\Hashes\\Argon2").expect("hashes registered before proofs");
-        let mut object = ZendObject::new(class);
-        if engine::call_own_method(&mut object, "__construct", &[]).is_none() {
-            return;
-        }
-        let mut value = Zval::new();
-        value.set_object(&mut object);
+        let Some(value) = default_hash() else { return };
         value
     };
     if let Some(this) = leaf::this(ex) {

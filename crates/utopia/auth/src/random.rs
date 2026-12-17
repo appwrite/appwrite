@@ -1,8 +1,5 @@
-//! Randomness drawn as PHP draws it, for the hashes the utopia PHP extension serves:
-//! straight from the operating system on every call.
-//!
-//! The hashes and proofs of this crate draw from [`crate::random_bytes`] instead, the
-//! thread's CSPRNG keyed from the same source.
+//! Operating-system randomness for the PHP extension, including after a fork.
+//! Rust services use the thread-local generator in the hash module.
 
 /// The operating system could not provide random bytes.
 ///
@@ -38,6 +35,58 @@ pub fn random_bytes(length: usize) -> Result<Vec<u8>, RandomError> {
 pub fn password_salt(length: usize) -> Result<Vec<u8>, RandomError> {
     let encoded = php_std::encoding::base64_encode(&random_bytes(length * 3 / 4 + 1)?);
     Ok(encoded.bytes().take(length).map(|b| if b == b'+' { b'.' } else { b }).collect())
+}
+
+/// The two length-based proof formats in the Auth package.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProofFormat {
+    Code,
+    Token,
+}
+
+impl ProofFormat {
+    /// The length used when the constructor is called without arguments.
+    pub const fn default_length(self) -> i64 {
+        match self {
+            Self::Code => 6,
+            Self::Token => 256,
+        }
+    }
+
+    /// The constructor and setter reject the same lengths.
+    pub fn check(self, length: i64) -> Result<i64, &'static str> {
+        if length > 0 {
+            return Ok(length);
+        }
+        Err(match self {
+            Self::Code => "Code length must be greater than 0",
+            Self::Token => "Token length must be greater than 0",
+        })
+    }
+
+    /// Generate a PHP proof from OS randomness. A token takes the high nibble
+    /// of the last byte for odd lengths, just as substr(bin2hex(...)) does.
+    pub fn generate(self, length: usize) -> Result<Vec<u8>, RandomError> {
+        match self {
+            Self::Token => {
+                let mut token = php_std::encoding::bin2hex(&random_bytes(length.div_ceil(2))?).into_bytes();
+                token.truncate(length);
+                Ok(token)
+            }
+            Self::Code => {
+                let mut digits = Vec::with_capacity(length);
+                let mut buf = [0; 128];
+                while digits.len() < length {
+                    let count = (length - digits.len()).min(buf.len());
+                    let chunk = &mut buf[..count];
+                    getrandom::fill(chunk).map_err(|_| RandomError)?;
+                    // Each digit has 25 representatives in 0..250.
+                    digits.extend(chunk.iter().copied().filter(|&b| b < 250).map(|b| b'0' + b % 10));
+                }
+                Ok(digits)
+            }
+        }
+    }
 }
 
 #[cfg(test)]

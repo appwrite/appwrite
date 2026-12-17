@@ -10,6 +10,10 @@
     "crate": "crates/utopia/auth"
   },
   "ops": {
+    "proof.generate": {
+      "doc": "Compare the length and alphabet of generated codes and tokens without exposing random output.",
+      "covers": ["Utopia\\Auth\\Proofs\\Code::__construct", "Utopia\\Auth\\Proofs\\Code::getLength", "Utopia\\Auth\\Proofs\\Code::setLength", "Utopia\\Auth\\Proofs\\Code::generate", "Utopia\\Auth\\Proofs\\Token::__construct", "Utopia\\Auth\\Proofs\\Token::getLength", "Utopia\\Auth\\Proofs\\Token::setLength", "Utopia\\Auth\\Proofs\\Token::generate"]
+    },
     "store.merge": {
       "doc": "Merge encoded properties into a store and read its data, key and one property.",
       "covers": ["Utopia\\Auth\\Store::getProperty", "Utopia\\Auth\\Store::setProperty", "Utopia\\Auth\\Store::getKey", "Utopia\\Auth\\Store::setKey", "Utopia\\Auth\\Store::encode", "Utopia\\Auth\\Store::decode"]

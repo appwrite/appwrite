@@ -8,6 +8,7 @@ use utopia_auth::oauth2::{
     AuthorizationDetail, AuthorizationDetails, ClientIdMetadataDocument, ClientIdentifierUrl, Par, Prompt, Prompts,
     RedirectUris, ResourceIndicators, Resources,
 };
+use utopia_auth::random::ProofFormat;
 use utopia_auth::{Error, Store};
 
 use crate::{
@@ -28,12 +29,15 @@ pub const OPS: &[&str] = &[
     "prompts.contains",
     "prompts.parse",
     "prompt.try_from",
+    "proof.generate",
     "redirect.match",
     "resources.parse",
     "store.merge",
 ];
 
 pub const BENCHES: &[(&str, &str)] = &[
+    ("proof.code", "Generate a six-digit proof"),
+    ("proof.token", "Generate a 32-character hexadecimal proof"),
     ("store.merge", "Decode and encode a store with three properties"),
     ("client.parse", "Parse a client identifier URL and read its value and host"),
     ("details.grants", "Check an action on a typed authorization entry"),
@@ -46,6 +50,27 @@ pub const BENCHES: &[(&str, &str)] = &[
 ];
 
 pub fn call(op: &str, args: &Value) -> OpResult {
+    if op == "proof.generate" {
+        let format = match args["format"].as_str() {
+            Some("code") => ProofFormat::Code,
+            Some("token") => ProofFormat::Token,
+            _ => return Err(Fault::new("auth: expected code or token")),
+        };
+        let mut length = format.default_length();
+        for field in ["length", "change"] {
+            if let Some(value) = args.get(field) {
+                let n = value.as_i64().ok_or_else(|| Fault::new("auth: expected length"))?;
+                length = match format.check(n) {
+                    Ok(n) => n,
+                    Err(message) => return Ok(Outcome::err_bytes("Exception", message.as_bytes())),
+                };
+            }
+        }
+        let value = format.generate(length as usize).map_err(|_| Fault::new("auth: randomness unavailable"))?;
+        let valid =
+            value.iter().all(|b| b.is_ascii_digit() || (format == ProofFormat::Token && (b'a'..=b'f').contains(b)));
+        return Ok(Outcome::ok(json!([length, value.len(), valid])));
+    }
     if op == "store.merge" {
         let mut store = Store::new();
         store.set_key(args["key"].as_str().map(str::as_bytes));
@@ -265,6 +290,12 @@ pub fn call(op: &str, args: &Value) -> OpResult {
 
 pub fn bench(name: &str) -> Result<Bench, Fault> {
     match name {
+        "proof.code" | "proof.token" => {
+            let (format, length) = if name == "proof.code" { (ProofFormat::Code, 6) } else { (ProofFormat::Token, 32) };
+            Ok(Bench::sync(move || {
+                black_box(format.generate(length).expect("OS randomness"));
+            }))
+        }
         "store.merge" => {
             let encoded = php_std::encoding::base64_encode(br#"{"name":"example","active":true,"scores":[1,2,3]}"#);
             assert_eq!(Store::new().decode(encoded.as_bytes()).encode().expect("valid store"), encoded);

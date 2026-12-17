@@ -213,6 +213,16 @@ if (class_exists(\Utopia\Auth\OAuth2\PAR::class)) {
     {
     }
 }
+if (class_exists(\Utopia\Auth\Proofs\Code::class)) {
+    class ExtendsUtopiaAuthProofsCode extends \Utopia\Auth\Proofs\Code
+    {
+    }
+}
+if (class_exists(\Utopia\Auth\Proofs\Token::class)) {
+    class ExtendsUtopiaAuthProofsToken extends \Utopia\Auth\Proofs\Token
+    {
+    }
+}
 if (class_exists(\Utopia\Auth\Proof::class)) {
     abstract class ExtendsUtopiaAuthProof extends \Utopia\Auth\Proof
     {

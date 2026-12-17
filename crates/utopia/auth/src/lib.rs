@@ -61,7 +61,6 @@ mod options;
 pub mod passkeys;
 #[cfg(feature = "service")]
 pub mod proofs;
-#[cfg(feature = "service")]
 pub mod random;
 #[cfg(feature = "store")]
 mod store;

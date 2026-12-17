@@ -19,6 +19,8 @@ use Utopia\Auth\OAuth2\PAR;
 use Utopia\Auth\OAuth2\Prompts;
 use Utopia\Auth\OAuth2\RedirectUris;
 use Utopia\Auth\OAuth2\ResourceIndicators;
+use Utopia\Auth\Proofs\Code;
+use Utopia\Auth\Proofs\Token;
 use Utopia\Auth\Store;
 
 final class Adapter implements Base, Benchmarks
@@ -31,6 +33,16 @@ final class Adapter implements Base, Benchmarks
             'details.restrict' => static fn (array $args) => new AuthorizationDetails($args['raw'])
                 ->restrict('identifiers', static fn (string $type, array $values): ?array => $args['allowed'][$type] ?? null, $args['wildcard'] ?? null)
                 ->toArray(),
+            'proof.generate' => static function (array $args) {
+                $class = $args['format'] === 'code' ? Code::class : Token::class;
+                $proof = isset($args['length']) ? new $class($args['length']) : new $class();
+                if (isset($args['change'])) {
+                    $proof->setLength($args['change']);
+                }
+                $value = $proof->generate();
+                $pattern = $args['format'] === 'code' ? '/^[0-9]+$/D' : '/^[0-9a-f]+$/D';
+                return [$proof->getLength(), \strlen($value), preg_match($pattern, $value) === 1];
+            },
             'store.merge' => static function (array $args) {
                 $store = new Store()->setKey($args['key']);
                 foreach ($args['properties'] as [$name, $value]) {
@@ -127,6 +139,14 @@ final class Adapter implements Base, Benchmarks
                 'Look up a claim, a header and an authorization detail',
                 static fn () => static fn () => [Claim::tryFrom('client_id'), Header::tryFrom('kid'), AuthorizationDetail::tryFrom('actions')],
             ],
+            'proof.code' => ['Generate a six-digit proof', static function () {
+                $proof = new Code();
+                return static fn () => $proof->generate();
+            }],
+            'proof.token' => ['Generate a 32-character hexadecimal proof', static function () {
+                $proof = new Token(32);
+                return static fn () => $proof->generate();
+            }],
             'store.merge' => ['Decode and encode a store with three properties', static function () {
                 $encoded = base64_encode('{"name":"example","active":true,"scores":[1,2,3]}');
                 if (new Store()->decode($encoded)->encode() !== $encoded) {
