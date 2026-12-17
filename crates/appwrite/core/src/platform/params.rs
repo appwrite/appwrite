@@ -1,5 +1,7 @@
 //! Route parameters share their validation rules and SDK metadata.
 
+mod account;
+
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -480,6 +482,10 @@ pub enum SdkOptions {
     Default,
     /// The deprecated SDK spelling remains visible in generated documentation.
     PublicAlias,
+    Deprecated {
+        since: &'static str,
+        replacement: &'static str,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -538,6 +544,9 @@ impl Route {
         spec["name"] = self.name.into();
         let current = contract.sdk_current.unwrap_or(self.sdk_method);
         spec["sdk"] = current.into();
+        if let SdkOptions::Deprecated { since, replacement } = contract.options {
+            spec["deprecated"] = json!({"since": since, "replaceWith": replacement});
+        }
         if let Some(aliases) = contract.sdk_aliases {
             spec["sdkAliases"] = aliases
                 .iter()

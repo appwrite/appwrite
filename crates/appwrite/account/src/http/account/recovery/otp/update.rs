@@ -4,6 +4,7 @@ use utopia_http::Response;
 use utopia_validators::object::Text;
 
 use appwrite_core::auth::proofs;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
@@ -33,7 +34,9 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let token_id = context.required_str("tokenId", &uid())?;
     let secret = context.required_str("secret", &Text::new(256))?;
     let password = new_password(context)?;
-    let (profile, verified) = verify_token(context, &token_id, &secret, Some(proofs::TOKEN_TYPE_RECOVERY_OTP)).await?;
+    let (profile, verified) =
+        verify_token(&mut ActionContext::new(context), &token_id, &secret, Some(proofs::TOKEN_TYPE_RECOVERY_OTP))
+            .await?;
     let Some(verified) = verified else {
         return Err(Error::new(ErrorType::UserInvalidToken));
     };

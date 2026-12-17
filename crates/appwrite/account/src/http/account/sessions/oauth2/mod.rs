@@ -14,6 +14,7 @@ use utopia_http::{Cookie, Response, StatusCode, same_site};
 use utopia_validators::object::{ArrayList, Text, WhiteList};
 
 use appwrite_core::auth::proofs;
+use appwrite_core::database::Project;
 use appwrite_core::platform::Context;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -65,18 +66,18 @@ pub(crate) fn provider_param(context: &Context) -> Result<String> {
 }
 
 /// `$project->getAttribute('oAuthProviders', [])[$key] ?? $default`.
-fn setting<'a>(context: &'a Context, key: &str) -> Option<&'a Json> {
-    context.project.oauth_providers.get(key).filter(|value| !value.is_null())
+fn setting<'a>(project: &'a Project, key: &str) -> Option<&'a Json> {
+    project.oauth_providers.get(key).filter(|value| !value.is_null())
 }
 
 /// `[$provider . 'Appid'] ?? ''` as the string the provider is built with.
-pub(crate) fn app_id(context: &Context, provider: &str) -> String {
-    setting(context, &format!("{provider}Appid")).map(oauth2::text).unwrap_or_default()
+pub(crate) fn app_id(project: &Project, provider: &str) -> String {
+    setting(project, &format!("{provider}Appid")).map(oauth2::text).unwrap_or_default()
 }
 
 /// `[$provider . 'Secret'] ?? '{}'`, as stored.
-pub(crate) fn app_secret(context: &Context, provider: &str) -> Json {
-    setting(context, &format!("{provider}Secret")).cloned().unwrap_or_else(|| Json::String("{}".to_owned()))
+pub(crate) fn app_secret(project: &Project, provider: &str) -> Json {
+    setting(project, &format!("{provider}Secret")).cloned().unwrap_or_else(|| Json::String("{}".to_owned()))
 }
 
 /// `[$provider . 'Enabled'] ?? false`, as a condition.
@@ -170,8 +171,8 @@ pub(crate) async fn start(context: &mut Context, token: bool) -> Result<Response
             "This provider is disabled. Please enable the provider from your Appwrite console to continue.",
         ));
     }
-    let app_id = app_id(context, &provider);
-    let app_secret = decrypt_secret(&app_secret(context, &provider));
+    let app_id = app_id(&context.project, &provider);
+    let app_secret = decrypt_secret(&app_secret(&context.project, &provider));
     if php_std::value::empty(&Json::String(app_id.clone())) || oauth2::empty(Some(&app_secret)) {
         return Err(Error::with_message(
             ErrorType::ProjectProviderDisabled,

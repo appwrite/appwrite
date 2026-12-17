@@ -17,6 +17,7 @@ use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::Token;
 use appwrite_core::database::users::{Metadata, check_email_policy, check_user_limit, identity_email_taken};
 use appwrite_core::mail::{self, Mail};
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::Context;
 use appwrite_core::response::TokenModel;
 use appwrite_core::{Error, ErrorType, Result};
@@ -37,7 +38,7 @@ pub(crate) enum Recipient {
 /// one with `user_id`, once the project's user limit, the identities and the email policies
 /// allow it.
 pub(crate) async fn register(context: &mut Context, user_id: &str, email: &str, kind: Recipient) -> Result<Document> {
-    if let Some(found) = base::user_by(context, "email", email).await? {
+    if let Some(found) = base::user_by(&mut ActionContext::new(context), "email", email).await? {
         return Ok(found);
     }
     check_user_limit(context, false).await?;
@@ -79,9 +80,9 @@ pub(crate) async fn register(context: &mut Context, user_id: &str, email: &str, 
     user.put("search", Value::from(format!("{user_id} {email}").as_str()));
     user.put("accessedAt", now);
     meta.apply(&mut user);
-    let created = store_user(context, user).await?;
+    let created = store_user(&mut ActionContext::new(context), user).await?;
     if kind == Recipient::Otp {
-        store_target(context, &created, "email", email).await?;
+        store_target(&mut ActionContext::new(context), &created, "email", email).await?;
         db.purge_cached_document("users", created.id()).await?;
     }
     Ok(created)

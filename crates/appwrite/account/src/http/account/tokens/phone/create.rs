@@ -8,6 +8,7 @@ use utopia_http::Response;
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::{Attributes, Token};
 use appwrite_core::database::users::check_user_limit;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::{Authentication, Context, Labels, Limit, Part, Route};
 use appwrite_core::template::{Template, strip_tags};
 use appwrite_core::validators::{CustomId, Phone, calling_code};
@@ -46,7 +47,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
     let user_id = if user_id == "unique()" { appwrite_core::database::unique_id() } else { user_id };
 
-    let recipient = match base::user_by(context, "phone", &phone).await? {
+    let recipient = match base::user_by(&mut ActionContext::new(context), "phone", &phone).await? {
         Some(found) => found,
         None => register(context, &user_id, &phone).await?,
     };
@@ -133,8 +134,8 @@ async fn register(context: &mut Context, user_id: &str, phone: &str) -> Result<D
     for key in ["emailCanonical", "emailIsCanonical", "emailIsCorporate", "emailIsDisposable", "emailIsFree"] {
         user.put(key, Value::Null);
     }
-    let created = store_user(context, user).await?;
-    store_target(context, &created, "sms", phone).await?;
+    let created = store_user(&mut ActionContext::new(context), user).await?;
+    store_target(&mut ActionContext::new(context), &created, "sms", phone).await?;
     context.db()?.purge_cached_document("users", created.id()).await?;
     Ok(created)
 }

@@ -9,6 +9,7 @@ use utopia_validators::object::Validator;
 
 use appwrite_core::auth::{self, device, jwt, proofs};
 use appwrite_core::database::documents::{self, Attributes, Session, User};
+use appwrite_core::platform::ActionContext;
 use appwrite_core::platform::{Context, Labels, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::{Error, ErrorType, Result};
@@ -153,8 +154,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let mut default_state = Map::new();
     default_state.insert("success".into(), Json::String(context.project.url.clone()));
     default_state.insert("failure".into(), Json::String(String::new()));
-    let app_id = super::app_id(context, &provider);
-    let app_secret = super::app_secret(context, &provider);
+    let app_id = super::app_id(&context.project, &provider);
+    let app_secret = super::app_secret(&context.project, &provider);
     let provider_enabled = super::enabled(context, &provider);
 
     let Some(definition) = config::definition(&provider) else {
@@ -505,7 +506,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             document.put("search", Value::from([user_id.as_str(), email.as_str(), name.as_str()].join(" ").as_str()));
             document.put("accessedAt", now);
             parsed.apply(&mut document);
-            let created = match store_user(context, document).await {
+            let created = match store_user(&mut ActionContext::new(context), document).await {
                 Ok(created) => created,
                 Err(error) if error.kind == ErrorType::UserAlreadyExists => {
                     return Err(failing.fail(context, error));
@@ -595,7 +596,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         Parts::parse(&success_url).ok_or_else(|| Error::internal(format!("Invalid URL: {success_url}")))?;
     let mut query = parse_query(success.query.as_deref().unwrap_or(""));
 
-    let duration = base::max_duration(context);
+    let duration = base::max_duration(&ActionContext::new(context));
     let expire = Timestamp::now().add_seconds(duration);
     let token_flow = state.get("token").is_some_and(php_std::value::truthy);
     let device = context.auth_device().await?;
@@ -613,9 +614,16 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         )
     } else {
         secret = proofs::session_secret();
-        let mut session =
-            base::new_session(context, &user, device.as_ref(), &provider, &["email", "oauth2"], &secret, expire)
-                .await?;
+        let mut session = base::new_session(
+            &ActionContext::new(context),
+            &user,
+            device.as_ref(),
+            &provider,
+            &["email", "oauth2"],
+            &secret,
+            expire,
+        )
+        .await?;
         session.put("$permissions", owner_permissions(&user.id));
         session.put("providerUid", Value::from(oauth2_id.as_str()));
         session.put("providerAccessToken", Value::from(access_token.as_str()));

@@ -34,6 +34,7 @@ use Utopia\Platform\Enum;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
@@ -167,6 +168,9 @@ final class SpecPlatform extends Appwrite
                 'Memberships' => new Memberships(),
                 default => throw new \LogicException('Unknown SDK parameter validator'),
             };
+            if ($param['nullable'] ?? false) {
+                $validator = new Nullable($validator);
+            }
             $route->param(
                 $param['name'],
                 $param['default'],
