@@ -572,25 +572,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createSubscriber": [
             "topicId",
@@ -1002,7 +1009,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
@@ -1423,10 +1433,12 @@
             "total"
         ],
         "console.listOrganizationScopes": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.listProjectScopes": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.variables": [],
         "databases.create": [
@@ -2328,7 +2340,8 @@
             "total"
         ],
         "functions.listRuntimes": [
-            "total"
+            "total",
+            "queries"
         ],
         "functions.listSpecifications": [
             "type",
@@ -2405,25 +2418,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createAPNSProvider": [
             "providerId",
@@ -2633,6 +2653,13 @@
             "name",
             "from",
             "customerId",
+            "apiKey",
+            "enabled"
+        ],
+        "messaging.createTelnyxProvider": [
+            "providerId",
+            "name",
+            "from",
             "apiKey",
             "enabled"
         ],
@@ -2923,6 +2950,13 @@
             "name",
             "enabled",
             "customerId",
+            "apiKey",
+            "from"
+        ],
+        "messaging.updateTelnyxProvider": [
+            "providerId",
+            "name",
+            "enabled",
             "apiKey",
             "from"
         ],
@@ -4153,7 +4187,8 @@
             "total"
         ],
         "sites.listFrameworks": [
-            "total"
+            "total",
+            "queries"
         ],
         "sites.listLogs": [
             "siteId",
@@ -5592,7 +5627,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
@@ -6925,7 +6963,8 @@
             "total"
         ],
         "functions.listRuntimes": [
-            "total"
+            "total",
+            "queries"
         ],
         "functions.listSpecifications": [
             "type",
@@ -6995,25 +7034,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createAPNSProvider": [
             "providerId",
@@ -7223,6 +7269,13 @@
             "name",
             "from",
             "customerId",
+            "apiKey",
+            "enabled"
+        ],
+        "messaging.createTelnyxProvider": [
+            "providerId",
+            "name",
+            "from",
             "apiKey",
             "enabled"
         ],
@@ -7513,6 +7566,13 @@
             "name",
             "enabled",
             "customerId",
+            "apiKey",
+            "from"
+        ],
+        "messaging.updateTelnyxProvider": [
+            "providerId",
+            "name",
+            "enabled",
             "apiKey",
             "from"
         ],
@@ -8667,7 +8727,8 @@
             "total"
         ],
         "sites.listFrameworks": [
-            "total"
+            "total",
+            "queries"
         ],
         "sites.listLogs": [
             "siteId",
@@ -10013,7 +10074,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",

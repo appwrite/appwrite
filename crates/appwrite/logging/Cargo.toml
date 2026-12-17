@@ -14,3 +14,6 @@ utopia-span = { workspace = true, features = ["http"] }
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[lints]
+workspace = true

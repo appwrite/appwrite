@@ -758,7 +758,10 @@ fn strip_meta_container(data: &[u8], top_boxes: &[BoxSpan<'_>]) -> Result<Vec<u8
 /// Allowlists structural children of `meta`, dropping `xml `, `bxml`, `ilst`,
 /// `keys`, `udta`, `dinf`, `uuid`, `XMP `, `jumb`, `c2pa`, `free`, `skip`, and
 /// any unknown metadata boxes.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 fn build_meta_children(
     meta_children: &[BoxSpan<'_>],
     infe_entries: &(u8, [u8; 3], Vec<InfeEntry<'_>>),
@@ -1001,7 +1004,10 @@ fn strip_moov_only_sequence(ftyp: &[u8], top_boxes: &[BoxSpan<'_>]) -> Result<Ve
 /// allowlist-copies only kept visual track chunks and kept `iloc` items into a fresh
 /// zeroed `mdat` (eliminating slack space, dropped tracks, and removed items),
 /// rebuilds `idat` cleanly, and shifts `stco`/`co64` and `iloc` offsets.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 fn strip_meta_with_moov(
     ftyp: &[u8],
     top_boxes: &[BoxSpan<'_>],
@@ -2935,7 +2941,10 @@ fn filter_iprp(
     make_box(b"iprp", &body)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 fn parse_and_filter_ipma(
     payload: &[u8],
     kept_ids: &HashSet<u32>,

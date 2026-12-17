@@ -58,6 +58,7 @@ import {
   formatDedicatedDatabasePercentValue,
   formatDedicatedDatabaseStorageTotal,
   formatDedicatedDatabaseStorageValue,
+  getDatabaseChartPoints,
   getDedicatedDatabaseGaugeHeadline,
   getDedicatedDatabaseRateHeadline,
   mergeDualUsageChartSeries,
@@ -306,46 +307,26 @@ export function DatabaseMonitorView({
     })
   }, [])
 
-  const readsPoints = readsQuery.isError
-    ? []
-    : (readsQuery.data?.chartPoints ?? [])
-  const writesPoints = writesQuery.isError
-    ? []
-    : (writesQuery.data?.chartPoints ?? [])
+  const readsPoints = getDatabaseChartPoints(readsQuery)
+  const writesPoints = getDatabaseChartPoints(writesQuery)
 
-  const cpuPoints = dedicatedMetrics.cpu.isError
-    ? []
-    : (dedicatedMetrics.cpu.data?.chartPoints ?? [])
-  const memoryPoints = dedicatedMetrics.memory.isError
-    ? []
-    : (dedicatedMetrics.memory.data?.chartPoints ?? [])
-  const storagePoints = dedicatedMetrics.storage.isError
-    ? []
-    : (dedicatedMetrics.storage.data?.chartPoints ?? [])
-  const connectionsPoints = dedicatedMetrics.connections.isError
-    ? []
-    : (dedicatedMetrics.connections.data?.chartPoints ?? [])
-  const qpsPoints = dedicatedMetrics.qps.isError
-    ? []
-    : (dedicatedMetrics.qps.data?.chartPoints ?? [])
-  const iopsReadPoints = dedicatedMetrics.iopsRead.isError
-    ? []
-    : (dedicatedMetrics.iopsRead.data?.chartPoints ?? [])
-  const iopsWritePoints = dedicatedMetrics.iopsWrite.isError
-    ? []
-    : (dedicatedMetrics.iopsWrite.data?.chartPoints ?? [])
-  const networkInboundPoints = dedicatedMetrics.networkInbound.isError
-    ? []
-    : (dedicatedMetrics.networkInbound.data?.chartPoints ?? [])
-  const networkOutboundPoints = dedicatedMetrics.networkOutbound.isError
-    ? []
-    : (dedicatedMetrics.networkOutbound.data?.chartPoints ?? [])
-  const networkComputePoints = dedicatedMetrics.networkCompute.isError
-    ? []
-    : (dedicatedMetrics.networkCompute.data?.chartPoints ?? [])
-  const coldStartsPoints = dedicatedMetrics.coldStarts.isError
-    ? []
-    : (dedicatedMetrics.coldStarts.data?.chartPoints ?? [])
+  const cpuPoints = getDatabaseChartPoints(dedicatedMetrics.cpu)
+  const memoryPoints = getDatabaseChartPoints(dedicatedMetrics.memory)
+  const storagePoints = getDatabaseChartPoints(dedicatedMetrics.storage)
+  const connectionsPoints = getDatabaseChartPoints(dedicatedMetrics.connections)
+  const qpsPoints = getDatabaseChartPoints(dedicatedMetrics.qps)
+  const iopsReadPoints = getDatabaseChartPoints(dedicatedMetrics.iopsRead)
+  const iopsWritePoints = getDatabaseChartPoints(dedicatedMetrics.iopsWrite)
+  const networkInboundPoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkInbound,
+  )
+  const networkOutboundPoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkOutbound,
+  )
+  const networkComputePoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkCompute,
+  )
+  const coldStartsPoints = getDatabaseChartPoints(dedicatedMetrics.coldStarts)
 
   const iopsDualPoints = useMemo(
     () => mergeDualUsageChartSeries(iopsReadPoints, iopsWritePoints),

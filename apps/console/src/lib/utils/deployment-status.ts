@@ -5,6 +5,7 @@
  * If a deployment is not 'ready' or 'failed' after 30 minutes, it's marked as 'timeout'.
  */
 
+import { DeploymentStatus, type Models } from '@appwrite.io/console'
 import {
   CheckCircle2,
   CircleDashed,
@@ -216,15 +217,69 @@ export function patchResourceAfterRedeploy<
   }
 }
 
-export function keepNewerLatestDeployment<
-  T extends {
-    live?: boolean
-    latestDeploymentId?: string | null
-    latestDeploymentStatus?: string
-    latestDeploymentCreatedAt?: string
-  },
->(previous: T | undefined, incoming: T): T {
-  if (!previous || incoming.live) return incoming
+type LatestDeployment = Partial<
+  Pick<
+    Models.Function | Models.Site,
+    | 'live'
+    | 'latestDeploymentId'
+    | 'latestDeploymentStatus'
+    | 'latestDeploymentCreatedAt'
+  >
+>
+
+function hasDeployment(value: unknown): value is LatestDeployment {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    ('latestDeploymentCreatedAt' in value || 'live' in value) &&
+    (!('latestDeploymentCreatedAt' in value) ||
+      typeof value.latestDeploymentCreatedAt === 'string') &&
+    (!('latestDeploymentStatus' in value) ||
+      typeof value.latestDeploymentStatus === 'string') &&
+    (!('latestDeploymentId' in value) ||
+      typeof value.latestDeploymentId === 'string') &&
+    (!('live' in value) || typeof value.live === 'boolean')
+  )
+}
+
+export function shareLatestDeployment(previous: unknown, incoming: unknown) {
+  if (!hasDeployment(previous) || !hasDeployment(incoming)) return incoming
+  return keepNewerLatestDeployment(previous, incoming)
+}
+
+const deploymentPhase = new Map<string, number>([
+  [DeploymentStatus.Waiting, 1],
+  [DeploymentStatus.Processing, 2],
+  [DeploymentStatus.Building, 3],
+  [DeploymentStatus.Ready, 4],
+  [DeploymentStatus.Failed, 4],
+  [DeploymentStatus.Canceled, 4],
+])
+
+export function keepNewerLatestDeployment<T extends LatestDeployment>(
+  previous: T | undefined,
+  incoming: T,
+): T {
+  if (!previous) return incoming
+
+  // A build's creation time stays fixed. A delayed settings response can
+  // still carry an earlier status for that same build.
+  if (
+    previous.latestDeploymentId &&
+    previous.latestDeploymentId === incoming.latestDeploymentId
+  ) {
+    const current = deploymentPhase.get(previous.latestDeploymentStatus ?? '')
+    const next = deploymentPhase.get(incoming.latestDeploymentStatus ?? '')
+    if (current !== undefined && next !== undefined && current > next) {
+      return {
+        ...incoming,
+        latestDeploymentStatus: previous.latestDeploymentStatus,
+      }
+    }
+    return incoming
+  }
+
+  if (incoming.live) return incoming
 
   const newerCreatedAt = newerTimestamp(
     previous.latestDeploymentCreatedAt,

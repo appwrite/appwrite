@@ -1,6 +1,7 @@
 //! Error reporting shared by Appwrite's Rust processes (PHP: `app/init/span.php`): the Sentry
 //! span exporter `_APP_LOGGING_CONFIG` names. The API and the queue workers install it next to
 //! their own exporters, so a span that finishes with an error becomes a Sentry issue.
+#![forbid(unsafe_code)]
 
 use utopia_dsn::Dsn;
 use utopia_span::Sentry;

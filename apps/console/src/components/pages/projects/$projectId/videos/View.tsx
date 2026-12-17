@@ -1,5 +1,5 @@
 import type { Models } from '@appwrite.io/console'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Link,
   useLocation,
@@ -108,7 +108,7 @@ export function View() {
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [search, location.pathname, location.search, projectId])
+  }, [search, location])
 
   const urlPage = listParams.page
   const urlLimit = listParams.limit
@@ -167,29 +167,33 @@ export function View() {
     return map.size > 0 ? Array.from(map.values()) : undefined
   }, [displayed.filterQueryString])
 
-  const navigateToList = (params: VideosListSearch) => {
-    navigate({
-      to: '/projects/$projectId/videos',
-      params: { projectId },
-      search: (prev: Record<string, unknown>) => {
-        const built = buildListSearchParams({
-          search: 'search' in params ? params.search : (urlSearch ?? undefined),
-          query:
-            'query' in params ? params.query : filterQueryString || undefined,
-          page: params.page ?? 1,
-          limit: params.limit ?? urlLimit,
-          sort: 'sort' in params ? params.sort : encodedSort,
-        })
-        const next = { ...prev, ...built }
-        if (params.page === 1) delete next.page
-        if ('query' in params && params.query === undefined) delete next.query
-        if ('search' in params && !params.search) delete next.search
-        if ('sort' in params && params.sort === undefined) delete next.sort
-        return next
-      },
-      replace: true,
-    })
-  }
+  const navigateToList = useCallback(
+    (params: VideosListSearch) => {
+      navigate({
+        to: '/projects/$projectId/videos',
+        params: { projectId },
+        search: (prev: Record<string, unknown>) => {
+          const built = buildListSearchParams({
+            search:
+              'search' in params ? params.search : (urlSearch ?? undefined),
+            query:
+              'query' in params ? params.query : filterQueryString || undefined,
+            page: params.page ?? 1,
+            limit: params.limit ?? urlLimit,
+            sort: 'sort' in params ? params.sort : encodedSort,
+          })
+          const next = { ...prev, ...built }
+          if (params.page === 1) delete next.page
+          if ('query' in params && params.query === undefined) delete next.query
+          if ('search' in params && !params.search) delete next.search
+          if ('sort' in params && params.sort === undefined) delete next.sort
+          return next
+        },
+        replace: true,
+      })
+    },
+    [navigate, projectId, urlSearch, filterQueryString, urlLimit, encodedSort],
+  )
 
   useEffect(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
@@ -202,8 +206,7 @@ export function View() {
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchInput, urlSearch])
+  }, [searchInput, urlSearch, navigateToList])
 
   // Requested page: drives the fetch for what the user asked for.
   const requested = useProjectVideos(

@@ -18,14 +18,17 @@ static HELD: AtomicIsize = AtomicIsize::new(0);
 
 struct Counting;
 
+// SAFETY: every call goes to `System` unchanged; counting the bytes does not touch the allocation.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         HELD.fetch_add(layout.size() as isize, Ordering::Relaxed);
+        // SAFETY: `layout` meets `GlobalAlloc::alloc`'s contract, which the caller upholds and `System` shares.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         HELD.fetch_sub(layout.size() as isize, Ordering::Relaxed);
+        // SAFETY: `ptr` came from `alloc` above, so from `System.alloc` with this `layout`.
         unsafe { System.dealloc(ptr, layout) }
     }
 }

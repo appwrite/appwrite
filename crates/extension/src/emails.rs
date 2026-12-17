@@ -31,15 +31,28 @@ pub(crate) fn string(bytes: &[u8]) -> Zval {
 /// throws is the error.
 pub(crate) fn construct(class: &ClassEntry, arguments: &mut [Zval]) -> PhpResult<ZBox<ZendObject>> {
     let mut object = class.new();
+    call_constructor(class, &mut object, arguments);
+    thrown()?;
+    Ok(object)
+}
+
+/// Invoke the built-in Exception constructor on a subclass, bypassing its override.
+pub(crate) fn construct_exception(object: &mut ZendObject, arguments: &mut [Zval; 3]) {
+    assert!(object.instance_of(ce::exception()));
+    call_constructor(ce::exception(), object, arguments);
+}
+
+fn call_constructor(class: &ClassEntry, object: &mut ZendObject, arguments: &mut [Zval]) {
     if !class.constructor.is_null() {
+        let called_scope = object.ce;
         let mut result = Zval::new();
-        // SAFETY: the constructor is the class's own, called on a new object of that class
+        // SAFETY: the constructor is the class's own, called on an instance of it
         // with initialized arguments that outlive the call, as the `NEW` opcode does.
         unsafe {
             ext_php_rs::ffi::zend_call_known_function(
                 class.constructor,
-                std::ptr::from_mut(&mut *object),
-                std::ptr::from_ref(class).cast_mut(),
+                std::ptr::from_mut(object),
+                called_scope,
                 &raw mut result,
                 u32::try_from(arguments.len()).unwrap_or(u32::MAX),
                 arguments.as_mut_ptr(),
@@ -47,8 +60,6 @@ pub(crate) fn construct(class: &ClassEntry, arguments: &mut [Zval]) -> PhpResult
             );
         }
     }
-    thrown()?;
-    Ok(object)
 }
 
 /// The exception a PHP call left pending, rethrown as itself.

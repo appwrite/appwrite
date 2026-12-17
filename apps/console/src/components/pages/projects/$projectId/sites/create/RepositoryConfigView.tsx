@@ -50,7 +50,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { sdk } from '@/lib/appwrite/sdk'
-import { VCSDetectionType, ID } from '@appwrite.io/console'
+import { ID, VCSDetectionType, VCSReferenceType } from '@appwrite.io/console'
 import {
   useRepository,
   useCreateSite,
@@ -67,8 +67,11 @@ import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { EnvironmentGitNotice } from '@/components/global/shared/EnvironmentGitNotice'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { AnalyticsToggle } from './AnalyticsToggle'
-import { getVcsProvider } from '@/lib/vcs/providers'
-import { getVcsInstallationErrorKind } from '@/lib/utils/error-formatting'
+import { getRepositoryUrl, getVcsProvider } from '@/lib/vcs/providers'
+import {
+  getErrorMessage,
+  getVcsInstallationErrorKind,
+} from '@/lib/utils/error-formatting'
 import { useVcsInstallationReconnect } from '@/lib/vcs/use-installation-reconnect'
 import { cn } from '@/lib/utils'
 import { validateVariables } from '@/lib/variables'
@@ -178,10 +181,12 @@ export function RepositoryConfigView({
   // repository in its path and re-derives the rest on mount, so the deep URL
   // survives the redirect better than the wizard entry route would.
   const {
+    installation,
     provider: installationProvider,
     organization: installationOrganization,
     reconnectUrl,
   } = useVcsInstallationReconnect(projectId, installationId || null)
+  const repositoryUrl = getRepositoryUrl(repository, installation)
 
   // Fall back to what the previous step already told us, so a failed lookup
   // leaves the repository header naming the repo instead of a bare slash.
@@ -190,8 +195,7 @@ export function RepositoryConfigView({
   const { Icon: RepositoryProviderIcon, label: repositoryProviderLabel } =
     getVcsProvider(repository?.provider ?? installationProvider)
   useEffect(() => {
-    if (repoName && !siteName) setSiteName(repoName)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (repoName) setSiteName((current) => current || repoName)
   }, [repoName])
 
   // Framework detection via VCS service (createRepositoryDetection type=framework)
@@ -211,7 +215,7 @@ export function RepositoryConfigView({
       })
     },
     onSuccess: (data) => {
-      // Use detection API response: framework key + install/build/output from backend
+      if ('runtime' in data) return
       const detectedFramework = data.framework ?? ''
       if (detectedFramework) {
         setFramework(detectedFramework)
@@ -273,26 +277,31 @@ export function RepositoryConfigView({
   }, [refetchRepository, runFrameworkDetection])
 
   // Run VCS framework detection when we have URL params (repo selected) or root directory changes
+  const { mutate: detectFramework } = detectFrameworkMutation
   useEffect(() => {
     if (!installationId || !providerRepositoryId || !projectId) return
-    detectFrameworkMutation.mutate({
+    detectFramework({
       installationId,
       providerRepositoryId,
       rootDirectory: rootDirectory || './',
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, installationId, providerRepositoryId, rootDirectory])
+  }, [
+    projectId,
+    installationId,
+    providerRepositoryId,
+    rootDirectory,
+    detectFramework,
+  ])
 
   // Prefill build settings from SDK framework defaults when framework changes
   useEffect(() => {
     if (framework) {
       const defaults = getFrameworkDefaults(framework)
-      if (!installCommand) setInstallCommand(defaults.installCommand)
-      if (!buildCommand) setBuildCommand(defaults.buildCommand)
-      if (!outputDirectory) setOutputDirectory(defaults.outputDirectory)
-      if (!fallbackFile) setFallbackFile(defaults.fallbackFile)
+      setInstallCommand((current) => current || defaults.installCommand)
+      setBuildCommand((current) => current || defaults.buildCommand)
+      setOutputDirectory((current) => current || defaults.outputDirectory)
+      setFallbackFile((current) => current || defaults.fallbackFile)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [framework, getFrameworkDefaults])
 
   // Generate domain when site name changes
@@ -383,7 +392,7 @@ export function RepositoryConfigView({
       // 4. Create VCS deployment
       const deployment = await createDeploymentMutation.mutateAsync({
         siteId: site.$id,
-        type: 'branch',
+        type: VCSReferenceType.Branch,
         reference: branch,
         activate: true,
       })
@@ -406,7 +415,7 @@ export function RepositoryConfigView({
         search: { siteId: site.$id, deploymentId: deployment.$id },
       })
     } catch (error: unknown) {
-      toast.error(error.message || t('Failed to create site'))
+      toast.error(getErrorMessage(error, t('Failed to create site')))
       // The site exists by now. Leaving the owner on this form would make
       // the next attempt create a second one, so open the site instead.
       if (createdSiteId) {
@@ -489,9 +498,9 @@ export function RepositoryConfigView({
               )}
             </p>
           </div>
-          {repository?.url && (
+          {repositoryUrl && (
             <a
-              href={repository.url}
+              href={repositoryUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"

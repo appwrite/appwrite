@@ -1,6 +1,6 @@
 //! The tokenizers: `Tokenizer\Tokenizer` and its dialects `MySQL`, `MariaDB`, `PostgreSQL`,
-//! `SQLite` and `ClickHouse`. The tokens they return are the package's own `Token` objects,
-//! made by its PHP constructor with the cases of its `TokenType` enum.
+//! `SQLite` and `ClickHouse`. The tokens are `Token` objects made with the cases
+//! of `TokenType`. Both types are native when `query-types` is enabled.
 
 use ext_php_rs::convert::IntoZval;
 use ext_php_rs::exception::PhpException;

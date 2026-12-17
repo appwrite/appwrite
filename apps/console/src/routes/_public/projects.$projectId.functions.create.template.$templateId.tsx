@@ -26,7 +26,7 @@ export const Route = createFileRoute(
 
 function TemplateConfigPage() {
   const { templateId } = Route.useParams()
-  const { runtime: runtimeFromSearch } = Route.useSearch({ strict: false })
+  const { runtime: runtimeFromSearch } = Route.useSearch()
   return (
     <TemplateConfigView
       templateId={templateId}

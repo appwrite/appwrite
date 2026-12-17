@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Check, ThumbsDown, ThumbsUp } from 'lucide-react'
@@ -43,27 +43,18 @@ export function DocsFeedback() {
     comment.length <= MAX_COMMENT_LENGTH &&
     (!commentRequired || comment.trim().length > 0)
 
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setComment('')
     setFeedbackType(null)
     setSubmitted(false)
     setError(null)
-    if (!hasAccountEmail) {
-      setEmail('')
-    }
-  }
-
-  useEffect(() => {
-    if (accountEmail) {
-      setEmail(accountEmail)
-    }
-  }, [accountEmail])
+    setEmail('')
+  }, [])
 
   useEffect(() => {
     setShowForm(false)
     resetForm()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when the docs page changes
-  }, [pathname])
+  }, [pathname, resetForm])
 
   useEffect(() => {
     if (!showForm || !feedbackType || submitted) return

@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { VideoOutput, type Models } from '@appwrite.io/console'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -75,12 +76,14 @@ export function CreateRenditions({
     setOutput(VideoOutput.Cmaf)
   }, [open])
 
+  const selectDefaults = useEventCallback(() => {
+    setSelected(
+      getDefaultProfileSelection(profiles, source, existingProfileIds),
+    )
+  })
   useEffect(() => {
-    if (!open) return
-    setSelected(getDefaultProfileSelection(profiles, source, existingProfileIds))
-    // Reset the selection when the dialog opens or the output changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, output, profiles.length])
+    if (open) selectDefaults()
+  }, [open, output, profiles.length, selectDefaults])
 
   const handleSubmit = () => {
     if (selected.size === 0) return

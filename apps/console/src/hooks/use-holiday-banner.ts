@@ -1,6 +1,8 @@
 import type { Models } from '@appwrite.io/console'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { useScreenshotMode } from '@/components/global/providers/ScreenshotMode'
+import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
+import { useMarketingIdleReady } from '@/hooks/use-marketing-idle-ready'
 import { useVisitorCountryCode } from '@/hooks/use-visitor-country'
 import {
   getConsoleBannerById,
@@ -17,7 +19,9 @@ export function useHolidayBanner(bannerId: string): boolean {
   const { account } = useAuth()
   const { isScreenshotModeActive } = useScreenshotMode()
   const { isPreviewEnabled } = useDebugConsoleBannerPreviews()
-  const country = useVisitorCountryCode()
+  const isMarketing = useIsMarketingPage()
+  const localeReady = useMarketingIdleReady(!isMarketing)
+  const country = useVisitorCountryCode({ enabled: localeReady })
   const banner = getConsoleBannerById(bannerId)
 
   return (

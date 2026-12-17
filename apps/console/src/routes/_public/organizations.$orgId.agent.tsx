@@ -42,12 +42,9 @@ export const Route = createFileRoute('/_public/organizations/$orgId/agent')({
       `/organizations/${params.orgId}/agent`,
       origin,
     )
-    return asRouteHead(
-      getAgentPageMetaTags(params.orgId, origin) as unknown as Array<
-        Record<string, string>
-      >,
-      { canonicalHref: canonical },
-    )
+    return asRouteHead(getAgentPageMetaTags(params.orgId, origin), {
+      canonicalHref: canonical,
+    })
   },
   loader: async ({ context, params }) => {
     if (typeof window === 'undefined') return

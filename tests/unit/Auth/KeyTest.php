@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Auth;
 
 use Ahc\Jwt\JWT;
+use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
@@ -626,9 +627,9 @@ final class KeyTest extends TestCase
         $variables = ['_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_OLDEST', '_APP_SIGNING_KEY_V1'];
         $previous = \array_map(\getenv(...), $variables);
         $project = new Document(['$id' => 'test']);
-        // Keys signed with the encryption key, as before a signing key is configured
-        \putenv('_APP_SIGNING_KEY_V1');
-        $old = self::generateKey('test', false, ['documents.read']);
+        \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');
+        // Signed with the encryption key, as before a signing key was configured
+        $old = self::generateKey('test', false, ['documents.read'], key: EncryptionKey::current());
 
         try {
             \putenv('_APP_OPENSSL_KEY_V2=unit-test-next-key');
@@ -657,16 +658,16 @@ final class KeyTest extends TestCase
         $variables = ['_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT', '_APP_SIGNING_KEY_V1'];
         $previous = \array_map(\getenv(...), $variables);
         $project = new Document(['$id' => 'test']);
-        \putenv('_APP_SIGNING_KEY_V1');
-        $first = self::generateKey('test', false, ['documents.read']);
+        // Keys signed with the encryption key, as before a signing key was configured
+        $first = self::generateKey('test', false, ['documents.read'], key: EncryptionKey::current());
 
         try {
             \putenv('_APP_OPENSSL_KEY_V2=unit-test-second-key');
             \putenv('_APP_OPENSSL_KEY_CURRENT=2');
-            $second = self::generateKey('test', false, ['documents.read']);
+            $second = self::generateKey('test', false, ['documents.read'], key: EncryptionKey::current());
             \putenv('_APP_OPENSSL_KEY_V3=unit-test-third-key');
             \putenv('_APP_OPENSSL_KEY_CURRENT=3');
-            $third = self::generateKey('test', false, ['documents.read']);
+            $third = self::generateKey('test', false, ['documents.read'], key: EncryptionKey::current());
             \putenv('_APP_OPENSSL_KEY_CURRENT=2');
             \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');
             $signed = self::generateKey('test', false, ['documents.read']);
@@ -694,10 +695,11 @@ final class KeyTest extends TestCase
         array $scopes,
         int $maxAge = 86400,
         ?int $timestamp = null,
-        array $extra = []
+        array $extra = [],
+        ?string $key = null
     ): string {
         $jwt = new JWT(
-            key: SigningKey::current(),
+            key: $key ?? SigningKey::current(),
             algo: 'HS256',
             maxAge: $maxAge,
             leeway: 0,

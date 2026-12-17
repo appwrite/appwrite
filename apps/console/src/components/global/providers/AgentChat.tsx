@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import {
   memo,
   useCallback,
@@ -2745,7 +2746,10 @@ export function AgentPanelContent({
     isFetching: isFetchingMessages,
     isLoading: messagesLoading,
   } = useAssistantMessages(activeConversationId, messagesLimit)
-  const messages: AssistantMessage[] = messagesData?.messages ?? []
+  const messages = useMemo<AssistantMessage[]>(
+    () => messagesData?.messages ?? [],
+    [messagesData?.messages],
+  )
   const totalMessages = messagesData?.total ?? messages.length
   const hasOlderMessages = totalMessages > messages.length
   const messagesReady =
@@ -2802,30 +2806,17 @@ export function AgentPanelContent({
     ),
   })
 
-  // Sync picker when switching agents / route project only. Do not reset on
-  // activeConversation object updates (e.g. after sending a message).
+  // The picker follows navigation. Background conversation updates must leave
+  // a project selected by the user alone.
+  const syncContextProject = useEventCallback(() => {
+    const projectId = activeConversationId
+      ? (assistantConversationProjectId(activeConversation) ?? routeProjectId)
+      : routeProjectId
+    if (projectId) setSelectedContextProjectId(projectId)
+  })
   useEffect(() => {
-    const fromConversation = assistantConversationProjectId(activeConversation)
-
-    // New agent (no conversation yet): default to the project currently in view.
-    if (!activeConversationId) {
-      if (routeProjectId) {
-        setSelectedContextProjectId(routeProjectId)
-      }
-      return
-    }
-
-    if (fromConversation) {
-      setSelectedContextProjectId(fromConversation)
-      return
-    }
-
-    // Conversation has no project yet: fall back to the project in view.
-    if (routeProjectId) {
-      setSelectedContextProjectId(routeProjectId)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally sync only on id/route change
-  }, [activeConversationId, routeProjectId])
+    syncContextProject()
+  }, [activeConversationId, routeProjectId, syncContextProject])
 
   useEffect(() => {
     if (selectedContextProjectId) return
@@ -3511,7 +3502,9 @@ export function AgentPanelContent({
     }
   }, [isFetchingMessages, isLoadingOlderMessages])
 
-  const resolveConversationProjectId = async (): Promise<string | null> => {
+  const resolveConversationProjectId = useCallback(async (): Promise<
+    string | null
+  > => {
     // New agents prefer the project currently in view; existing agents prefer
     // the composer selection / conversation project.
     const directContextProjectId = !activeConversationId
@@ -3525,7 +3518,13 @@ export function AgentPanelContent({
     if (directContextProjectId) return directContextProjectId
 
     return fetchFirstAccessibleProjectId()
-  }
+  }, [
+    activeConversation,
+    activeConversationId,
+    conversations,
+    routeProjectId,
+    selectedContextProjectId,
+  ])
 
   const handleCreateConversation = async () => {
     if (interactionsDisabled) return
@@ -4002,10 +4001,12 @@ export function AgentPanelContent({
       createConversationMutation,
       createMessageMutation,
       location.pathname,
+      navigateToAgent,
       params.orgId,
       params.projectId,
       params.teamId,
       project?.teamId,
+      resolveConversationProjectId,
       resolveModelTempForSelection,
       scrollMessagesToBottom,
       selectedContextProjectId,

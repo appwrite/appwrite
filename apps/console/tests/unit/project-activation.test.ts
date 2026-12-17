@@ -73,7 +73,6 @@ describe('buildProjectFirstPrompt', () => {
       projectName: 'Acme',
       building: [],
       analytics: false,
-      videos: false,
     })
     expect(prompt.startsWith('Build a team task board with TanStack Start')).toBe(true)
     expect(prompt).toContain('my Appwrite project "Acme"')
@@ -87,7 +86,6 @@ describe('buildProjectFirstPrompt', () => {
       projectName: 'Acme',
       building: ['website'],
       analytics: true,
-      videos: false,
     })
     expect(prompt.startsWith('Build a blog with TanStack Start')).toBe(true)
     expect(prompt).toContain('server-side rendering')
@@ -99,7 +97,6 @@ describe('buildProjectFirstPrompt', () => {
       projectName: 'Acme',
       building: [],
       analytics: false,
-      videos: false,
       translate: (text) => `[${text}]`,
     })
     expect(prompt.startsWith('[Build a team task board [with TanStack Start]')).toBe(
