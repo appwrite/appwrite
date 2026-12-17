@@ -166,7 +166,7 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        let mut state = Self::with_backends(config, hooks, shadow, backends).await?;
+        let state = Self::with_backends(config, hooks, shadow, backends).await?;
         if let Some(dedicated) = dedicated {
             let _ = state.databases.dedicated_cache.set(dedicated);
         }
