@@ -74,7 +74,7 @@
     "benchmark:init-memory": "bun run scripts/benchmark-init-memory.ts"
   },
   "dependencies": {
-    "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@5bcf22c",
+    "@appwrite.io/console": "https://pkg.vc/-/@appwrite/@appwrite.io/console@4f03b0a",
     "@appwrite.io/specs": "github:appwrite/specs#3d0b7f4294022cfa5f8adbfc049ee605972feeca",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",

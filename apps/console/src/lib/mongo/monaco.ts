@@ -8,7 +8,7 @@
  * come from our own parser (`ShellParseError`) as model markers.
  */
 import type * as Monaco from 'monaco-editor'
-import { MONGO_STAGE_OPERATORS } from './commands'
+import { isMongoExecutionCommand, MONGO_STAGE_OPERATORS } from './commands'
 import { quoteShellString, type ShellParseError } from './ejson'
 
 export const MONGOSH_LANGUAGE_ID = 'mongosh'
@@ -265,6 +265,34 @@ export const MONGO_SHELL_DATABASE_METHODS = [
   'killOp',
   'dropDatabase',
 ] as const
+
+/**
+ * The command a helper sends, where it may be one the API refuses. Those
+ * helpers still parse, and say why they cannot run, but are not offered.
+ */
+const COLLECTION_METHOD_COMMANDS: Partial<Record<string, string>> = {
+  renameCollection: 'renameCollection',
+  validate: 'validate',
+}
+const DATABASE_METHOD_COMMANDS: Partial<Record<string, string>> = {
+  adminCommand: 'adminCommand',
+  stats: 'dbStats',
+  version: 'buildInfo',
+  serverBuildInfo: 'buildInfo',
+  hello: 'hello',
+  getProfilingStatus: 'profile',
+  setProfilingLevel: 'profile',
+  currentOp: 'currentOp',
+  killOp: 'killOp',
+  dropDatabase: 'dropDatabase',
+}
+
+function offered(commands: Partial<Record<string, string>>) {
+  return (name: string) => {
+    const command = commands[name]
+    return command === undefined || isMongoExecutionCommand(command)
+  }
+}
 
 /** Cursor methods after `find()`. */
 export const MONGO_SHELL_CURSOR_METHODS = [
@@ -577,7 +605,9 @@ export function registerMongoshLanguage(monaco: typeof Monaco): void {
               range,
               sortText: `0${name}`,
             })),
-            ...MONGO_SHELL_DATABASE_METHODS.map((name) => ({
+            ...MONGO_SHELL_DATABASE_METHODS.filter(
+              offered(DATABASE_METHOD_COMMANDS),
+            ).map((name) => ({
               label: name,
               kind: monaco.languages.CompletionItemKind.Method,
               detail: 'db',
@@ -605,9 +635,11 @@ export function registerMongoshLanguage(monaco: typeof Monaco): void {
               }),
             )
           : 'collection'
-        const names =
+        const names: readonly string[] =
           members === 'collection'
-            ? MONGO_SHELL_COLLECTION_METHODS
+            ? MONGO_SHELL_COLLECTION_METHODS.filter(
+                offered(COLLECTION_METHOD_COMMANDS),
+              )
             : members === 'aggregation'
               ? MONGO_SHELL_AGGREGATION_CURSOR_METHODS
               : MONGO_SHELL_CURSOR_METHODS
