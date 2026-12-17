@@ -1002,7 +1002,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
@@ -1423,10 +1426,12 @@
             "total"
         ],
         "console.listOrganizationScopes": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.listProjectScopes": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.variables": [],
         "databases.create": [
@@ -2328,7 +2333,8 @@
             "total"
         ],
         "functions.listRuntimes": [
-            "total"
+            "total",
+            "queries"
         ],
         "functions.listSpecifications": [
             "type",
@@ -5607,7 +5613,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
@@ -6940,7 +6949,8 @@
             "total"
         ],
         "functions.listRuntimes": [
-            "total"
+            "total",
+            "queries"
         ],
         "functions.listSpecifications": [
             "type",
@@ -10043,7 +10053,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
