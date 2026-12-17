@@ -1567,7 +1567,7 @@
             },
             {
                 "name": "_APP_JOBS_ENDPOINT",
-                "description": "Internal Appwrite endpoint the jobs-service (and the containers it spawns) use to reach the API over the Docker network for presigned artifact + callback URLs.",
+                "description": "Internal Appwrite endpoint the jobs-service (and the containers it spawns) use to reach the API over the Docker network for presigned artifact + callback URLs. When HTTPS is forced or router protection is enabled, requests to this endpoint's host that reach the API without an X-Forwarded-Proto header (directly on the Docker network, not through the proxy) are still served over plain HTTP. Use an internal hostname, not a public domain.",
                 "introduction": "1.9.0",
                 "default": "http://appwrite",
                 "required": false,
@@ -2387,7 +2387,7 @@
         "variables": [
             {
                 "name": "_APP_MIGRATION_HOST",
-                "description": "Internal hostname the migrations worker uses to reach this instance's API (for migrations and CSV/JSON imports & exports). Defaults to 'appwrite', the API service name in the standard Docker Compose setup. Only change this for non-standard deployments.",
+                "description": "Internal hostname the migrations worker uses to reach this instance's API (for migrations and CSV/JSON imports & exports). Defaults to 'appwrite', the API service name in the standard Docker Compose setup. Only change this for non-standard deployments. When HTTPS is forced, requests to this host are served over plain HTTP only when they reach the API without an X-Forwarded-Proto header (directly on the Docker network, not through the proxy). Use an internal hostname, not a public domain.",
                 "introduction": "1.9.0",
                 "default": "appwrite",
                 "required": false,

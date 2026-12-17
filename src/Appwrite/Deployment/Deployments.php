@@ -569,14 +569,7 @@ readonly class Deployments
         }
         $memory = \max((int) ($spec['memory'] ?? APP_COMPUTE_MEMORY_DEFAULT), $minMemory);
 
-        // The jobs-service (and the containers it spawns) reach Appwrite over
-        // the internal Docker network, so the presigned + callback URLs use an
-        // internal endpoint, falling back to the platform hostname. That traffic
-        // stays on plain HTTP regardless of _APP_OPTIONS_FORCE_HTTPS — TLS
-        // terminates at the public proxy, not on the internal network — so the
-        // fallback scheme is always http. Deriving it from FORCE_HTTPS produced
-        // an https:// URL the sidecar could not reach (port 80 only), leaving the
-        // deployment stuck in waiting.
+        // Plain HTTP even when HTTPS is forced: TLS terminates at the public proxy and the sidecar only reaches port 80.
         $endpoint = System::getEnv('_APP_JOBS_ENDPOINT', "http://{$platform['apiHostname']}");
 
         // Source artifacts, all ending in /mnt/code/source:
