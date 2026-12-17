@@ -283,15 +283,18 @@ describe('AI connect snippets', () => {
     )
   })
 
-  test('the Appwrite SDK sample calls the AI service, and the REST one streams', () => {
-    const node = fileOf('appwrite', 'Node.js').code
-    expect(node).toContain("import { Client, AI } from 'node-appwrite';")
-    expect(node).toContain('ai.createTextGeneration({')
-    const stream = fileOf('appwrite', 'Streaming (REST)').code
-    expect(stream).toContain(`fetch('${endpoint}/ai/generations/text/stream'`)
-    expect(stream).toContain(`'X-Appwrite-Project': '${projectId}'`)
-    expect(stream).toContain(
-      `'X-Appwrite-Key': '${AI_CONNECT_API_KEY_PLACEHOLDER}'`,
+  test('the Appwrite SDK samples call the AI service, and one streams', () => {
+    for (const [label, method] of [
+      ['Node.js', 'await ai.createTextGeneration({'],
+      ['Streaming', 'ai.createTextGenerationStream({'],
+    ]) {
+      const { code } = fileOf('appwrite', label)
+      expect(code).toContain("import { Client, Ai } from 'node-appwrite';")
+      expect(code).toContain(`.setKey('${AI_CONNECT_API_KEY_PLACEHOLDER}')`)
+      expect(code).toContain(method)
+    }
+    expect(fileOf('appwrite', 'Streaming').code).toContain(
+      'for await (const event of stream)',
     )
   })
 

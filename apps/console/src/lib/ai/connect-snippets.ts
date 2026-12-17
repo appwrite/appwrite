@@ -70,14 +70,14 @@ const SDK_ENTRIES: AIConnectEntry[] = [
       {
         label: 'Node.js',
         language: 'javascript',
-        code: `import { Client, AI } from 'node-appwrite';
+        code: `import { Client, Ai } from 'node-appwrite';
 
 const client = new Client()
   .setEndpoint('${endpoint}')
   .setProject('${projectId}')
   .setKey('${KEY}');
 
-const ai = new AI(client);
+const ai = new Ai(client);
 
 const generation = await ai.createTextGeneration({
   model: '${model}',
@@ -87,24 +87,27 @@ const generation = await ai.createTextGeneration({
 console.log(generation.content);`,
       },
       {
-        label: 'Streaming (REST)',
+        label: 'Streaming',
         language: 'javascript',
-        code: `// SDKs do not stream yet, so this calls the REST API.
-const response = await fetch('${endpoint}/ai/generations/text/stream', {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    'X-Appwrite-Project': '${projectId}',
-    'X-Appwrite-Key': '${KEY}',
-  },
-  body: JSON.stringify({
-    model: '${model}',
-    messages: [{ role: 'user', content: 'Hello!' }],
-  }),
+        code: `import { Client, Ai } from 'node-appwrite';
+
+const client = new Client()
+  .setEndpoint('${endpoint}')
+  .setProject('${projectId}')
+  .setKey('${KEY}');
+
+const ai = new Ai(client);
+
+const stream = ai.createTextGenerationStream({
+  model: '${model}',
+  messages: [{ role: 'user', content: 'Hello!' }],
 });
 
-// The response is server-sent events: delta, reasoning,
-// then generation or error.`,
+for await (const event of stream) {
+  if (event.name === 'delta') {
+    process.stdout.write(event.data.content);
+  }
+}`,
       },
     ],
   },
