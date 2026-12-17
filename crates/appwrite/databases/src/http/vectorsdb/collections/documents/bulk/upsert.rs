@@ -10,7 +10,7 @@ use crate::{GROUPS, LABELS};
 params! { spec Params {
     param!("databaseId", Uid, "Database ID."),
     param!("collectionId", Uid, "Collection ID."),
-    param!("documents", Field::DocumentBatch(r#"[{"$id":"example1","embeddings":[0.12,-0.55,0.88,1.02],"metadata":{"name":"First document"}}]"#), "Array of document data as JSON objects. May contain partial documents."),
+    param!("documents", Field::DocumentBatch(super::super::DOCUMENTS_EXAMPLE), "Array of document data as JSON objects. May contain partial documents."),
     param!("transactionId", Field::TransactionId, "Transaction ID for staging the operation."),
 } }
 

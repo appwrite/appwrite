@@ -164,7 +164,23 @@ fn every_route_is_its_php_action() {
             }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
-                if matches!(sdk, "updateDocument" | "upsertDocument") {
+                if sdk == "createDocument" {
+                    let methods = spec["sdkMethods"].as_array().unwrap();
+                    assert_eq!(methods.len(), 2, "{at}");
+                    assert_eq!(methods[0]["sdk"], "createDocument", "{at}");
+                    assert_eq!(methods[1]["sdk"], "createDocuments", "{at}");
+                    assert_eq!(methods[1]["responses"][0]["model"], "documentList", "{at}");
+                    for method in methods {
+                        for param in method["parameters"].as_array().unwrap() {
+                            assert!(
+                                spec["params"].as_array().unwrap().iter().any(|field| field["name"] == param["name"]),
+                                "{at}"
+                            );
+                        }
+                    }
+                    assert_eq!(spec["params"][5]["optional"], true, "{at}");
+                    assert_eq!(methods[1]["parameters"][2]["optional"], false, "{at}");
+                } else if matches!(sdk, "updateDocument" | "upsertDocument") {
                     let custom = action.namespace == "vectorsDB" && sdk == "upsertDocument";
                     assert_eq!(spec["params"][2]["validator"], if custom { "CustomId" } else { "UID" }, "{at}");
                     assert_eq!(spec["params"][2].get("injections").is_some(), custom, "{at}");

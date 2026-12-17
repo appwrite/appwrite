@@ -19,6 +19,7 @@ use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\MethodType;
+use Appwrite\SDK\Parameter;
 use Appwrite\SDK\Response;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
@@ -111,6 +112,8 @@ final class SpecPlatform extends Appwrite
             namespace: $definition['namespace'],
             group: $definition['group'],
             name: $definition['sdk'],
+            summary: $definition['sdkSummary'] ?? '',
+            parameters: array_map(static fn (array $param) => new Parameter(...$param), $definition['parameters'] ?? []),
             description: $definition['description'],
             auth: array_map(AuthType::from(...), $definition['auth']),
             responses: array_map(fn (array $response) => new Response(...$response), $definition['responses']),
@@ -134,7 +137,9 @@ final class SpecPlatform extends Appwrite
         }
 
         // A list label preserves the SDK order, including deprecated spellings.
-        if (isset($definition['sdkAliases'])) {
+        if (isset($definition['sdkMethods'])) {
+            $sdk = array_map(fn (array $method) => $this->method($method + $definition), $definition['sdkMethods']);
+        } elseif (isset($definition['sdkAliases'])) {
             $sdk = [];
             foreach ($definition['sdkAliases'] as $alias) {
                 $sdk[] = $this->method($alias + $definition);

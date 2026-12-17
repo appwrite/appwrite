@@ -623,6 +623,20 @@ mod tests {
                 "vectorsDB",
                 "upsertDocument",
             ),
+            (
+                "POST",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents",
+                "createDocumentsDBDocument",
+                "documentsDB",
+                "createDocument",
+            ),
+            (
+                "POST",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents",
+                "createVectorsDBDocument",
+                "vectorsDB",
+                "createDocument",
+            ),
         ];
         assert_eq!(routes, expected);
     }

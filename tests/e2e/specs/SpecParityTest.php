@@ -116,6 +116,7 @@ final class SpecParityTest extends TestCase
                 $contracts['Collections\\XList'] = "list{$database}Collections";
                 $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
+                $contracts['Collections\\Documents\\Create'] = "create{$database}Document";
                 $contracts['Collections\\Documents\\Delete'] = "delete{$database}Document";
                 $contracts['Collections\\Documents\\Update'] = "update{$database}Document";
                 $contracts['Collections\\Documents\\Upsert'] = "upsert{$database}Document";
@@ -184,14 +185,14 @@ final class SpecParityTest extends TestCase
 
             // OpenAPI removes response content for 204 and omits Boolean coercion rules.
             $this->assertSame(
-                $this->contentTypes($action->getLabels()['sdk']),
-                $this->contentTypes($route->getLabel('sdk', [])),
+                $this->methodMetadata($action->getLabels()['sdk']),
+                $this->methodMetadata($route->getLabel('sdk', [])),
                 $name,
             );
             foreach ($action->getParams() as $key => $param) {
                 $expected = $param['validator'];
                 // Rendered schemas cannot prove that the plan controls the batch size.
-                if ($key === 'documents' && \in_array($name, ['upsertDocumentsDBDocuments', 'upsertVectorsDBDocuments'], true)) {
+                if ($key === 'documents' && \in_array($name, ['upsertDocumentsDBDocuments', 'upsertVectorsDBDocuments', 'createDocumentsDBDocument', 'createVectorsDBDocument'], true)) {
                     $actual = $route->getParams()[$key]['validator'];
                     $this->assertIsCallable($actual);
                     $documents = [['name' => 'first'], ['name' => 'second']];
@@ -229,14 +230,23 @@ final class SpecParityTest extends TestCase
     }
 
     /** @param Method|list<Method> $sdk */
-    private function contentTypes(Method|array $sdk): array
+    private function methodMetadata(Method|array $sdk): array
     {
-        $types = [];
+        $methods = [];
         foreach (\is_array($sdk) ? $sdk : [$sdk] as $method) {
-            $types[$method->getMethodName()] = $method->getContentType();
+            $metadata = ['contentType' => $method->getContentType()];
+            // A shared route can expose different required inputs and auth for each SDK method.
+            if ($method->getParameters() !== []) {
+                $metadata['summary'] = $method->getSummary();
+                $metadata['auth'] = $method->getAuth();
+                foreach ($method->getParameters() as $parameter) {
+                    $metadata['parameters'][] = [$parameter->getName(), $parameter->getOptional()];
+                }
+            }
+            $methods[$method->getMethodName()] = $metadata;
         }
 
-        return $types;
+        return $methods;
     }
 
     /** @return array<string, list<array<string, mixed>>> */

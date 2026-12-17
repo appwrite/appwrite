@@ -19,6 +19,9 @@ pub(super) enum Field {
     Queries,
     DocumentQueries { example: bool },
     DocumentData,
+    CreateDocumentId,
+    CreateDocumentData(&'static str),
+    CreateDocuments(&'static str),
     DocumentPermissions,
     DocumentBatch(&'static str),
     CollectionQueries,
@@ -72,6 +75,17 @@ impl Parameter for Field {
                 field
             }
             Self::DocumentData => json!({"default": [], "optional": true, "validator": "JSONObject"}),
+            Self::CreateDocumentId => json!({"default": "", "optional": true, "validator": "CustomId"}),
+            Self::CreateDocumentData(example) => {
+                let mut field = Self::DocumentData.metadata();
+                field["example"] = json!(example);
+                field
+            }
+            Self::CreateDocuments(example) => {
+                let mut field = Self::DocumentBatch(example).metadata();
+                field["optional"] = json!(true);
+                field
+            }
             Self::DocumentPermissions => json!({
                 "default": null, "optional": true, "validator": "Permissions", "max": LIMIT_ARRAY_PARAMS_SIZE,
                 "allowed": crate::write::ALLOWED.map(|kind| kind.as_str()),
