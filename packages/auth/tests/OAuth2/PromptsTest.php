@@ -94,6 +94,9 @@ final class PromptsTest extends TestCase
     {
         $prompts = Prompts::fromString('login consent select_account consent');
 
+        $values = $prompts->toArray();
+        $this->assertSame('select_account', array_pop($values));
+        $this->assertSame(['login', 'consent'], $values);
         $this->assertSame(['login', 'consent', 'select_account'], $prompts->toArray());
         $this->assertSame('login consent select_account', $prompts->toString());
         $this->assertTrue($prompts->contains(Prompt::Login));
