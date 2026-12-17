@@ -84,6 +84,11 @@ fn users_writes_are_exported() {
         ("createSHAUser", "POST"),
         ("createScryptUser", "POST"),
         ("createScryptModifiedUser", "POST"),
+        ("updateUserEmail", "PATCH"),
+        ("updateUserPhone", "PATCH"),
+        ("updateUserPassword", "PATCH"),
+        ("updateUserStatus", "PATCH"),
+        ("deleteUser", "DELETE"),
     ] {
         assert!(users.iter().any(|route| route["name"] == name && route["method"] == method), "missing {name}");
     }

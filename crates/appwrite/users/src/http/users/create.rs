@@ -11,7 +11,7 @@ use appwrite_core::response::UserModel;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::{self, NewUser};
-use crate::http::users::creation::{Contact, ContactKind, NewPassword};
+use crate::http::users::inputs::{Contact, ContactKind, NewPassword};
 use crate::{WRITE, audit};
 
 params! { Params {

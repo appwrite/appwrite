@@ -8,8 +8,8 @@ use appwrite_core::platform::params::{CustomId, Text};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Error, Result};
 
-use crate::http::users::creation::{Email, HashKind, ImportedPassword, ShaVersion};
 use crate::http::users::import_user;
+use crate::http::users::inputs::{Email, HashKind, ImportedPassword, ShaVersion};
 use crate::{WRITE, audit};
 
 params! { Params {
