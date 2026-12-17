@@ -4,6 +4,7 @@ namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
 use Appwrite\Platform\Appwrite;
+use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\SDK\AuthType;
@@ -34,6 +35,7 @@ final class SpecPlatform extends Appwrite
     {
         foreach ($services as $service) {
             $module = match (true) {
+                $service instanceof AccountService => 'account',
                 $service instanceof TeamsService => 'teams',
                 $service instanceof UsersService => 'users',
                 default => null,
@@ -55,6 +57,13 @@ final class SpecPlatform extends Appwrite
             }
             // A missing declaration must never compare PHP to itself.
             foreach ($service->getActions() as $name => $action) {
+                // OAuth GETs participate in sign-in. QR tokens are still PHP-only.
+                if ($module === 'account' && \in_array($name, [
+                    'createOAuth2Session', 'getOAuth2Callback', 'getOAuth2Redirect',
+                    'createOAuth2Token', 'getQRToken', 'getQRTokenStatus',
+                ], true)) {
+                    continue;
+                }
                 if (\in_array('GET', $action->getHttpMethods(), true) && !isset($registered[$name])) {
                     throw new \LogicException("Missing Rust $module declaration for $name");
                 }
