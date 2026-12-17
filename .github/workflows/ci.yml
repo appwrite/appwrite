@@ -1577,9 +1577,7 @@ jobs:
             --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
             --exclude-group responseCacheOutage
 
-      # The proxy serves list reads through Rust. The cache suite calls both runtimes
-      # directly so each must serve lists cached by the other in the shared Redis.
-      - name: Run list cache, SQL readback and transaction staging tests against PHP and Rust
+      - name: Run SQL readback and transaction staging tests against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 15
         run: |
@@ -1587,18 +1585,19 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
-              /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
 
-      - name: Compare model bytes and transaction reads against PHP and Rust
+      # Both runtimes must serve lists cached by the other on every engine.
+      - name: Compare list cache, model bytes and transaction reads against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 5
         run: >-
           docker compose exec -T
           -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
           -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1
-          appwrite test tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
+          appwrite test tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
+          tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
           tests/e2e/Services/SerializerRustCustomServerTest.php
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 
