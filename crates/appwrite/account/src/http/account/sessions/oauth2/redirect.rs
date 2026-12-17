@@ -36,7 +36,7 @@ pub const ROUTE: Route = Route {
         audit: audit("session.create", "user/{user.$id}"),
         groups: GROUPS_SESSION,
         labels: Labels { abuse: LIMITS, session_allow_active: true, error_page: true, ..Labels::NONE },
-        action: action
+        serve: Rust(action)
     )
 };
 

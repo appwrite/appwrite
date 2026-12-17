@@ -6,16 +6,22 @@ use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents;
-use appwrite_core::platform::ActionContext;
-use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
+use appwrite_core::params;
+use appwrite_core::platform::params::SdkOptions;
+use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
 use appwrite_core::template::with_query;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::verifications::{issue, respond};
-use crate::links::{LinkMail, Redirect, base_template, link_mail};
+use crate::http::inputs::RedirectUrl;
+use crate::links::{LinkMail, base_template, link_mail};
 use crate::{ACCOUNT, audit};
 
 const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::UserId], 10, 3600)];
+
+params! { Params {
+    url: param!("url", RedirectUrl(false), "URL to redirect the user back to your app from the verification email. Only URLs from hostnames in your project platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API."),
+} }
 
 pub const ROUTE: Route = route!(
     POST "/v1/account/verifications/email",
@@ -27,18 +33,26 @@ pub const ROUTE: Route = route!(
     audit: audit("verification.create", "user/{response.userId}"),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Create email verification",
+    description: "/docs/references/account/create-email-verification.md",
+    group: "verification",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(201, "token")],
+    sdk_options: SdkOptions::CurrentFirst,
+    sdk_current: "createEmailVerification",
+    sdk_aliases: &[("createVerification", "1.8.0")],
+    serve: Rust(action)
 );
 
 /// `POST /v1/account/verifications/email`: a link that proves the account's address, mailed to
 /// it, back to `url` on an allowed host.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let redirect = Redirect::of(context);
-    let url = context.required_str("url", &redirect)?;
-    if context.state.config.smtp_host.is_empty() {
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let url = params.url;
+    if context.config().smtp_host.is_empty() {
         return Err(Error::with_message(ErrorType::GeneralSmtpDisabled, "SMTP Disabled"));
     }
-    let Some(user) = context.user.clone() else {
+    let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserNotFound));
     };
     let email = user.email.clone().unwrap_or_default().to_lowercase();
@@ -52,7 +66,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let secret = proofs::token(256)?;
     let expire = Timestamp::now().add_seconds(proofs::TOKEN_EXPIRATION_CONFIRM).format_tz();
     let token = crate::base::token_document(
-        &ActionContext::new(context),
+        context,
         &user.id,
         documents::internal_id(user.sequence),
         proofs::TOKEN_TYPE_VERIFICATION,
@@ -62,9 +76,9 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let token = issue(context, &user, &email, token).await?;
 
     let link = with_query(&url, &[("userId", &user.id), ("secret", &secret), ("expire", &expire)]);
-    let base = base_template(&ActionContext::new(context))?;
+    let base = base_template(context)?;
     let mail = link_mail(
-        &ActionContext::new(context),
+        context,
         LinkMail {
             kind: "verification",
             template: "verification",
@@ -76,6 +90,6 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             heading: true,
         },
     )?;
-    mail.enqueue(context).await;
+    context.enqueue_mail(&mail).await;
     Ok(respond(context, &token, Some(&secret), "", true))
 }

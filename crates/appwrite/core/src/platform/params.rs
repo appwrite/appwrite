@@ -487,6 +487,8 @@ pub enum SdkOptions {
     Default,
     /// The deprecated SDK spelling remains visible in generated documentation.
     PublicAlias,
+    /// The current name precedes its deprecated alias.
+    CurrentFirst,
     Deprecated {
         since: &'static str,
         replacement: &'static str,
@@ -555,6 +557,9 @@ impl Route {
         spec["sdk"] = current.into();
         if let SdkOptions::Deprecated { since, replacement } = contract.options {
             spec["deprecated"] = json!({"since": since, "replaceWith": replacement});
+        }
+        if matches!(contract.options, SdkOptions::CurrentFirst) {
+            spec["currentFirst"] = true.into();
         }
         if let Some(aliases) = contract.sdk_aliases {
             spec["sdkAliases"] = aliases
