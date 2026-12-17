@@ -31,6 +31,7 @@ pub const ROUTE: Route = route!(
 
 /// `GET /v1/users/:userId`.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    let user = base::load_user(context, &params.user_id).await?;
+    let db = context.db()?;
+    let user = base::load_user(&db, &params.user_id).await?;
     Ok(context.ok(&UserModel { user: &user, render: context.render() }))
 }

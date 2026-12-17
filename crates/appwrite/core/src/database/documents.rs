@@ -183,6 +183,16 @@ impl From<&Document> for User {
 }
 
 impl User {
+    /// Resolve a target only among the targets loaded for this user.
+    pub fn target(&self, id: &str) -> Option<&Target> {
+        self.targets.iter().find(|target| target.id == id)
+    }
+
+    /// Keep a target list scoped to its user even with caller-supplied filters.
+    pub fn target_filter(&self) -> utopia_database::Query {
+        utopia_database::Query::equal("userId", [self.id.as_str()])
+    }
+
     /// The strings used by the password reuse check.
     pub fn history_strings(&self) -> Vec<String> {
         self.password_history.iter().filter(|v| matches!(v, Value::Str(_))).map(to_text).collect()

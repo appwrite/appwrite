@@ -5,7 +5,7 @@ use utopia_http::Response;
 use appwrite_core::Result;
 use appwrite_core::platform::params::Uid;
 use appwrite_core::platform::{ActionContext, Route};
-use appwrite_core::response::prefs_value;
+use appwrite_core::response::PreferencesModel;
 use appwrite_core::{ok, params};
 
 use crate::READ;
@@ -31,6 +31,7 @@ pub const ROUTE: Route = route!(
 
 /// `GET /v1/users/:userId/prefs`.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    let user = base::load_user(context, &params.user_id).await?;
-    Ok(context.ok(&prefs_value(&user.prefs)))
+    let db = context.db()?;
+    let user = base::load_user(&db, &params.user_id).await?;
+    Ok(context.ok(&PreferencesModel::from(&user.prefs)))
 }
