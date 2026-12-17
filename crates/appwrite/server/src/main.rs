@@ -42,8 +42,8 @@ fn routes<'a>(modules: impl Iterator<Item = &'a dyn Module>) -> Vec<(String, &'s
     modules
         .flat_map(|module| module.rust_routes())
         .flat_map(|r| {
-            let method = r.method.to_string();
-            std::iter::once(r.path).chain(r.aliases.iter().copied()).map(move |path| (method.clone(), path))
+            let method = r.method().to_string();
+            std::iter::once(r.path()).chain(r.aliases().iter().copied()).map(move |path| (method.clone(), path))
         })
         .collect()
 }
@@ -212,9 +212,9 @@ mod tests {
             for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
                 count += 1;
                 let exported = docs[module.name()].as_array().expect("missing module");
-                assert!(exported.iter().any(|entry| entry["name"] == route.name), "{}", route.name);
-                for path in std::iter::once(route.path).chain(route.aliases.iter().copied()) {
-                    assert!(!routes.contains(&(route.method.to_string(), path)), "{path}");
+                assert!(exported.iter().any(|entry| entry["name"] == route.name()), "{}", route.name());
+                for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
+                    assert!(!routes.contains(&(route.method().to_string(), path)), "{path}");
                 }
             }
         }

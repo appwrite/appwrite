@@ -8,8 +8,8 @@ use appwrite_core::params;
 use appwrite_core::platform::params::{CustomId, RequiredText, Text};
 use appwrite_core::platform::{ActionContext, Route};
 
-use crate::http::users::creation::{Email, HashKind, ImportedPassword, ScryptCost};
 use crate::http::users::import_user;
+use crate::http::users::inputs::{Email, HashKind, ImportedPassword, ScryptCost};
 use crate::http::users::scrypt::argument;
 use crate::{WRITE, audit};
 

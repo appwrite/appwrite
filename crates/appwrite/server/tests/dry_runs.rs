@@ -26,11 +26,11 @@ fn listed() -> BTreeSet<String> {
 fn compare_lists_every_route_a_shadow_dry_runs() {
     let mut served = BTreeSet::new();
     let routes = appwrite_server::MODULES.iter().flat_map(|(module, _)| module.rust_routes());
-    for route in routes.filter(|route| route.labels.dry_run) {
-        let method = route.method.as_str();
-        served.insert(format!("{method} {}", route.path));
-        for alias in route.aliases {
-            served.insert(format!("{method} {alias} -> {}", route.path));
+    for route in routes.filter(|route| route.labels().dry_run) {
+        let method = route.method().as_str();
+        served.insert(format!("{method} {}", route.path()));
+        for alias in route.aliases() {
+            served.insert(format!("{method} {alias} -> {}", route.path()));
         }
     }
     let listed = listed();

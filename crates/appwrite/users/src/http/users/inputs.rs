@@ -1,4 +1,4 @@
-//! Input rules shared by user creation and the hash import routes.
+//! Validation and SDK metadata for Users inputs.
 
 use serde_json::{Value, json};
 use utopia_emails::EmailValidator;
@@ -56,16 +56,7 @@ impl Parameter for NewPassword {
 impl Input for NewPassword {
     type Output = Option<String>;
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        let validator = Nullable(AllOf::new(vec![
-            Box::new(PasswordStrength::from_policy(context.project.auth("passwordStrength"), false))
-                as Box<dyn Validator + '_>,
-            Box::new(PasswordDictionary {
-                dictionary: &context.state.dictionary,
-                enabled: context.project.auth_bool("passwordDictionary", false),
-                allow_empty: false,
-                deny_list: context.project.auth_strings("passwordDictionaryDenyList"),
-            }),
-        ]));
+        let validator = Nullable(password_validator(context, false));
         let value = context.optional(name, Value::String(String::new()), &validator)?;
         Ok(value.as_str().map(str::to_owned))
     }
@@ -140,5 +131,64 @@ impl Input for ShaVersion {
     type Output = Option<String>;
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         context.optional_str(name, "", &WhiteList::new(Self::VERSIONS))
+    }
+}
+
+fn password_validator(context: &Context, allow_empty: bool) -> AllOf<'_> {
+    AllOf::new(vec![
+        Box::new(PasswordStrength::from_policy(context.project.auth("passwordStrength"), allow_empty))
+            as Box<dyn Validator + '_>,
+        Box::new(PasswordDictionary {
+            dictionary: &context.state.dictionary,
+            enabled: context.project.auth_bool("passwordDictionary", false),
+            allow_empty,
+            deny_list: context.project.auth_strings("passwordDictionaryDenyList"),
+        }),
+    ])
+}
+
+pub(super) struct UpdatedPassword;
+impl Parameter for UpdatedPassword {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Password", "allowEmpty": true})
+    }
+}
+impl Input for UpdatedPassword {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &password_validator(context, true))
+    }
+}
+
+pub(super) struct UpdatedContact(pub ContactKind);
+impl Parameter for UpdatedContact {
+    fn metadata(&self) -> Value {
+        let validator = match self.0 {
+            ContactKind::Email => "Email",
+            ContactKind::Phone => "Phone",
+        };
+        json!({"default": "", "validator": validator, "allowEmpty": true})
+    }
+}
+impl Input for UpdatedContact {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        match self.0 {
+            ContactKind::Email => context.required_str(name, &EmailValidator { allow_empty: true }),
+            ContactKind::Phone => context.required_str(name, &Phone { allow_empty: true }),
+        }
+    }
+}
+
+pub(super) struct Status;
+impl Parameter for Status {
+    fn metadata(&self) -> Value {
+        json!({"default": null, "validator": "Boolean", "loose": true})
+    }
+}
+impl Input for Status {
+    type Output = bool;
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
+        appwrite_core::platform::params::RequiredBool(utopia_validators::object::Boolean::LOOSE).read(context, name)
     }
 }

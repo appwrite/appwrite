@@ -121,64 +121,64 @@ fn every_route_is_its_php_action() {
     for route in Databases.routes() {
         let matches: Vec<&Action> = php
             .iter()
-            .filter(|(path, action)| path == route.path && action.method == route.method.as_str())
+            .filter(|(path, action)| path == route.path() && action.method == route.method().as_str())
             .map(|(_, a)| a)
             .collect();
-        let [action] = matches[..] else { panic!("{}: {} PHP actions", route.path, matches.len()) };
+        let [action] = matches[..] else { panic!("{}: {} PHP actions", route.path(), matches.len()) };
         let at = action.file.display();
-        assert_eq!(action.method, route.method.as_str(), "{at}");
-        assert_eq!(action.name, route.name, "{at}");
+        assert_eq!(action.method, route.method().as_str(), "{at}");
+        assert_eq!(action.name, route.name(), "{at}");
         let sdk = action.sdk.as_deref().unwrap_or(&action.name);
-        assert_eq!(sdk, route.sdk_method, "{at}");
-        assert_eq!(action.namespace, route.namespace, "{at}");
-        assert_eq!(action.scopes, route.scopes, "{at}");
-        let groups: Vec<String> = route.groups.iter().map(|g| format!("{g:?}").to_lowercase()).collect();
+        assert_eq!(sdk, route.sdk_method(), "{at}");
+        assert_eq!(action.namespace, route.namespace(), "{at}");
+        assert_eq!(action.scopes, route.scopes(), "{at}");
+        let groups: Vec<String> = route.groups().iter().map(|g| format!("{g:?}").to_lowercase()).collect();
         assert_eq!(action.groups, groups, "{at}");
         assert_eq!(action.resource_type.as_deref(), Some("RESOURCE_TYPE_DATABASES"), "{at}");
-        assert_eq!(route.labels.resource_type, Some("databases"), "{at}");
-        assert_eq!(action.usage_resource, route.labels.usage_resource, "{at}");
-        let api = if route.namespace == "tablesDB" { Api::Tables } else { Api::Collections };
+        assert_eq!(route.labels().resource_type, Some("databases"), "{at}");
+        assert_eq!(action.usage_resource, route.labels().usage_resource, "{at}");
+        let api = if route.namespace() == "tablesDB" { Api::Tables } else { Api::Collections };
         let (group, resource) = (api.group_param(), api.resource_param());
         let spec = route.spec();
-        let params: Vec<&str> = match route.method.as_str() {
+        let params: Vec<&str> = match route.method().as_str() {
             "GET" if sdk == "listTransactions" => {
                 let spec = spec.as_ref().expect("transaction lists declare their SDK contract");
                 assert_eq!(spec["responses"][0]["code"], 200, "{at}");
                 assert_eq!(spec["responses"][0]["model"], "transactionList", "{at}");
                 spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
-            "POST" if route.path.ends_with("/transactions") => vec!["ttl"],
-            "POST" if route.path.ends_with("/operations") => vec!["transactionId", "operations"],
-            _ if route.path.ends_with("/transactions/:transactionId") => vec!["transactionId"],
-            "GET" if route.sdk_method == "list" => vec!["queries", "search", "total"],
-            "GET" if route.sdk_method == "get" => vec!["databaseId"],
-            "GET" if matches!(route.name, "listCollections" | "listTables") => {
+            "POST" if route.path().ends_with("/transactions") => vec!["ttl"],
+            "POST" if route.path().ends_with("/operations") => vec!["transactionId", "operations"],
+            _ if route.path().ends_with("/transactions/:transactionId") => vec!["transactionId"],
+            "GET" if route.sdk_method() == "list" => vec!["queries", "search", "total"],
+            "GET" if route.sdk_method() == "get" => vec!["databaseId"],
+            "GET" if matches!(route.name(), "listCollections" | "listTables") => {
                 vec!["databaseId", "queries", "search", "total"]
             }
-            "GET" if matches!(route.name, "getCollection" | "getTable") => vec!["databaseId", group],
+            "GET" if matches!(route.name(), "getCollection" | "getTable") => vec!["databaseId", group],
             "GET" if matches!(sdk, "listAttributes" | "listColumns" | "listIndexes") => {
                 vec!["databaseId", group, "queries", "total"]
             }
             "GET" if matches!(sdk, "getAttribute" | "getColumn" | "getIndex") => vec!["databaseId", group, "key"],
-            "GET" | "POST" if route.name.starts_with("list") || sdk == "createQuery" => {
+            "GET" | "POST" if route.name().starts_with("list") || sdk == "createQuery" => {
                 vec!["databaseId", group, "queries", "transactionId", "total", "ttl"]
             }
             "GET" => vec!["databaseId", group, resource, "queries", "transactionId"],
             "POST" => vec!["databaseId", resource, group, "data", "permissions", api.sdk_group(), "transactionId"],
-            "PATCH" if route.name.starts_with("increment") || route.name.starts_with("decrement") => {
+            "PATCH" if route.name().starts_with("increment") || route.name().starts_with("decrement") => {
                 let field = if api == Api::Collections { "attribute" } else { "column" };
-                let limit = if route.name.starts_with("increment") { "max" } else { "min" };
+                let limit = if route.name().starts_with("increment") { "max" } else { "min" };
                 vec!["databaseId", group, resource, field, "value", limit, "transactionId"]
             }
             "PATCH" | "PUT" => vec!["databaseId", group, resource, "data", "permissions", "transactionId"],
             _ => vec!["databaseId", group, resource, "transactionId"],
         };
         assert_eq!(action.params, params, "{at}");
-        assert_eq!(action.event.as_deref(), route.event, "{at}");
-        assert_eq!(action.audit, route.audit.map(|a| (a.event.to_owned(), a.resource.to_owned())), "{at}");
-        let limits: Vec<(i64, i64)> = route.labels.abuse.iter().map(|l| (l.limit, l.seconds)).collect();
+        assert_eq!(action.event.as_deref(), route.event(), "{at}");
+        assert_eq!(action.audit, route.audit().map(|a| (a.event.to_owned(), a.resource.to_owned())), "{at}");
+        let limits: Vec<(i64, i64)> = route.labels().abuse.iter().map(|l| (l.limit, l.seconds)).collect();
         assert_eq!(action.abuse, limits, "{at}");
-        for limit in route.labels.abuse {
+        for limit in route.labels().abuse {
             let by: Vec<String> = limit.by.iter().map(ToString::to_string).collect();
             assert_eq!(by, ["ip", "method", "url", "userId"], "{at}");
         }
@@ -191,7 +191,8 @@ fn every_route_is_its_php_action() {
 fn the_routes_left_on_php_are_known() {
     let mut php = Vec::new();
     actions(&root().join("src/Appwrite/Platform/Modules/Databases/Http"), &mut php);
-    let served: Vec<String> = Databases.routes().iter().map(|r| format!("{} {}", r.method.as_str(), r.path)).collect();
+    let served: Vec<String> =
+        Databases.routes().iter().map(|r| format!("{} {}", r.method().as_str(), r.path())).collect();
     let reads = php
         .iter()
         .filter(|(path, action)| {
