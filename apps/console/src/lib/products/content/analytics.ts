@@ -100,7 +100,7 @@ export const analyticsProductContent: ProductPageContent = {
     {
       question: 'How long is data kept, and how do I delete it?',
       answer:
-        'Reports cover the last 30 days on Free, 90 days on Pro, and 180 days on Scale. Raw events are deleted after 180 days, and daily totals are kept. Deleting a property permanently purges all of its data.',
+        'Reports cover the last 30 days on Free, 90 days on Pro, and 180 days on Scale. Raw events are deleted after 180 days, and daily totals are kept for 5 years. Deleting a property permanently purges all of its data.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {
