@@ -681,8 +681,9 @@ final class WriteReadbackRustCustomServerTest extends Scope
      */
     private function plaintext(?string $value, string $table): ?string
     {
-        if ($value === null) {
-            return null;
+        // PHP stores an empty value as it is, unencrypted
+        if ($value === null || $value === '') {
+            return $value;
         }
         $box = json_decode($value, true, flags: JSON_THROW_ON_ERROR);
         // PHP writes with the project's key; the Rust API still writes with the server key
