@@ -14,6 +14,11 @@ use ReflectionClass;
 use TypeError;
 use Utopia\Abuse\Adapter\SlidingWindow;
 use Utopia\Abuse\Challenge\Identity;
+use Utopia\Abuse\Challenge\ProofOfWork\Result as ProofResult;
+use Utopia\Abuse\Challenge\ProofOfWork\Token as ProofToken;
+use Utopia\Abuse\Challenge\Result as ChallengeResult;
+use Utopia\Abuse\Challenge\Status;
+use Utopia\Abuse\Challenge\Token;
 use Utopia\Abuse\Result;
 use Utopia\Abuse\Tests\TimeLimit\Memory;
 use Utopia\Abuse\Tests\TimeLimit\Store;
@@ -22,18 +27,39 @@ use ValueError;
 
 final class AbuseParityTest extends TestCase
 {
+    private const array LIBRARIES = [
+        Result::class => 'abuse-result',
+        Identity::class => 'abuse-identity',
+        Status::class => 'abuse-challenge-types',
+        Token::class => 'abuse-challenge-types',
+        ProofToken::class => 'abuse-challenge-types',
+        ChallengeResult::class => 'abuse-challenge-types',
+        ProofResult::class => 'abuse-challenge-types',
+    ];
+
     private static string|false $original;
+
+    /** @return array<class-string, bool> */
+    private static function backends(): array
+    {
+        $backends = [];
+        foreach (self::LIBRARIES as $class => $library) {
+            $backends[$class] = new ReflectionClass($class)->isInternal();
+        }
+
+        return $backends;
+    }
 
     public static function setUpBeforeClass(): void
     {
         self::$original = getenv('_APP_EXTENSION_LIBRARIES');
-        $libraries = array_diff(array_map(trim(...), explode(',', (string) self::$original)), ['', 'abuse-result', 'abuse-identity']);
-        if (!new ReflectionClass(Result::class)->isInternal()) {
-            $libraries[] = 'abuse-result';
+        $libraries = array_diff(array_map(trim(...), explode(',', (string) self::$original)), [''], self::LIBRARIES);
+        foreach (self::backends() as $class => $internal) {
+            if (!$internal) {
+                $libraries[] = self::LIBRARIES[$class];
+            }
         }
-        if (!new ReflectionClass(Identity::class)->isInternal()) {
-            $libraries[] = 'abuse-identity';
-        }
+        $libraries = array_unique($libraries);
         self::assertTrue(putenv('_APP_EXTENSION_LIBRARIES=' . implode(',', $libraries)));
     }
 
@@ -42,22 +68,84 @@ final class AbuseParityTest extends TestCase
         putenv(self::$original === false ? '_APP_EXTENSION_LIBRARIES' : '_APP_EXTENSION_LIBRARIES=' . self::$original);
     }
 
-    /** @return array{bool, bool, list<string>, list<string>} */
+    /** @return array{array<class-string, bool>, list<string>, list<string>, list<string>} */
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function testIsolatedResults(): array
     {
-        return [new ReflectionClass(Result::class)->isInternal(), new ReflectionClass(Identity::class)->isInternal(), self::results(), self::identities()];
+        return [self::backends(), self::results(), self::identities(), self::challengeTypes()];
     }
 
-    /** @param array{bool, bool, list<string>, list<string>} $other */
+    /** @param array{array<class-string, bool>, list<string>, list<string>, list<string>} $other */
     #[Depends('testIsolatedResults')]
     public function testPhpAndExtensionAgree(array $other): void
     {
-        self::assertNotSame($other[0], new ReflectionClass(Result::class)->isInternal());
-        self::assertNotSame($other[1], new ReflectionClass(Identity::class)->isInternal());
-        self::assertSame($other[2], self::results());
-        self::assertSame($other[3], self::identities());
+        foreach (self::backends() as $class => $internal) {
+            self::assertNotSame($other[0][$class], $internal, $class);
+        }
+        self::assertSame($other[1], self::results());
+        self::assertSame($other[2], self::identities());
+        self::assertSame($other[3], self::challengeTypes());
+    }
+
+    /** @return list<string> */
+    private static function challengeTypes(): array
+    {
+        $results = [];
+        foreach (Status::cases() as $case) {
+            self::assertSame($case, Status::from($case->value));
+            self::assertSame($case, Status::tryFrom($case->value));
+            $result = new ChallengeResult($case);
+            self::assertSame($case === Status::Valid, $result->isValid());
+            $results[] = serialize($result);
+            $results[] = serialize(new ProofResult($case));
+            $results[] = serialize([$case->name, $case->value, $case]);
+        }
+        $results[] = serialize(Status::tryFrom('unknown'));
+
+        $custom = new readonly class (Status::Valid) extends ChallengeResult {
+        };
+        self::assertTrue($custom->isValid());
+        $results[] = serialize(get_object_vars($custom));
+
+        $error = new InvalidArgumentException('synthetic');
+        $claims = ['nested' => [0, false, "a\0b"], 7 => null];
+        $failed = new ProofResult(Status::Unavailable, error: $error);
+        self::assertSame($error, $failed->error);
+        self::assertFalse($failed->isValid());
+        $results[] = serialize([$failed->claims, $failed->difficulty, $failed->elapsedMs]);
+        $passed = new ProofResult(Status::Valid, $claims, elapsedMs: 42, difficulty: 8);
+        $claims['nested'][0] = 5;
+        self::assertTrue($passed->isValid());
+        $results[] = serialize(clone $passed);
+        $results[] = serialize(get_object_vars($passed));
+
+        $base = new Token(value: "a\0b");
+        $subclass = new readonly class ($base->value) extends Token {
+        };
+        $results[] = $subclass->value;
+        $proof = new ProofToken(difficulty: 9, nonce: "n\xff", value: $base->value);
+        foreach ([$base, $proof] as $token) {
+            $results[] = serialize($token);
+            $results[] = serialize(clone $token);
+            $results[] = serialize(get_object_vars($token));
+        }
+        foreach ([Token::class, ProofToken::class, ChallengeResult::class, ProofResult::class] as $class) {
+            $reflection = new ReflectionClass($class);
+            self::assertTrue($reflection->isReadOnly());
+            foreach ($reflection->getMethod('__construct')->getParameters() as $param) {
+                $results[] = serialize([
+                    $param->getName(), $param->isPromoted(), (string) $param->getType(),
+                    $param->isDefaultValueAvailable(), $param->isDefaultValueAvailable() ? $param->getDefaultValue() : null,
+                ]);
+            }
+            foreach ($reflection->getProperties() as $property) {
+                self::assertTrue($property->isPromoted());
+                self::assertTrue($property->isReadOnly());
+            }
+        }
+
+        return $results;
     }
 
     /** @return list<string> */

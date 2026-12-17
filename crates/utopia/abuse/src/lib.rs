@@ -70,6 +70,15 @@ mod identity;
 #[cfg(feature = "identity")]
 pub use identity::Identity;
 mod key;
+#[path = "challenge/proof_of_work/token.rs"]
+mod proof_token;
+#[path = "challenge/status.rs"]
+mod status;
+#[path = "challenge/token.rs"]
+mod token;
+pub use proof_token::Token as ProofToken;
+pub use status::Status;
+pub use token::Token;
 #[cfg(feature = "recaptcha")]
 pub mod recaptcha;
 #[cfg(feature = "redis")]

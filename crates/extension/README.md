@@ -69,6 +69,7 @@ utopia.libraries = "validators,dsn,domains"
 
 | Name          | Classes                                                                          |
 |---------------|----------------------------------------------------------------------------------|
+| `abuse-challenge-types` | `Utopia\Abuse\Challenge\Status`, `Token`, `Result`, `ProofOfWork\Token` and `ProofOfWork\Result` (switchable) |
 | `abuse-identity` | `Utopia\Abuse\Challenge\Identity` (switchable) |
 | `abuse-result` | `Utopia\Abuse\Result` (switchable) |
 | `auth`        | `Utopia\Auth\Hash`, `Utopia\Auth\Hashes\*`                                       |
@@ -161,7 +162,7 @@ from `php --ri utopia`. For `query-types`, PHPUnit runs the query package with t
 implementations. The extension job fails on skips and excludes the other query E2E tests, which
 require database servers. Run the full package with the services in `packages/query/docker-compose.yml`
 before enabling the library.
-For `abuse-result` and `abuse-identity`, `packages/abuse/tests/E2E/AbuseParityTest.php` compares the two selections in PHPUnit.
+For `abuse-result`, `abuse-identity` and `abuse-challenge-types`, `packages/abuse/tests/E2E/AbuseParityTest.php` compares the two selections in PHPUnit.
 The full abuse suite also needs MySQL, Redis, a Redis cluster and a disposable Appwrite project.
 Older switchable libraries use `tests/<name>.php` alongside their package tests.
 

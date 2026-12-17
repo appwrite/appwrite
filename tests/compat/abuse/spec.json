@@ -1,6 +1,6 @@
 {
     "lib": "abuse",
-    "description": "Window and token bucket verdicts, challenge identity prefixes and hashes.",
+    "description": "Rate-limit verdicts, challenge identity, statuses, tokens and outcomes.",
     "complete": false,
     "php": {
         "src": [
@@ -32,6 +32,32 @@
         "identity.hash": {
             "covers": [
                 "Utopia\\Abuse\\Challenge\\Identity::userAgentHash"
+            ]
+        },
+        "status.lookup": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Status::tryFrom"
+            ]
+        },
+        "token.new": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Token::__construct"
+            ]
+        },
+        "proof.new": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\ProofOfWork\\Token::__construct"
+            ]
+        },
+        "outcome.new": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Result::__construct",
+                "Utopia\\Abuse\\Challenge\\Result::isValid"
+            ]
+        },
+        "proof.outcome": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\ProofOfWork\\Result::__construct"
             ]
         }
     }
