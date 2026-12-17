@@ -314,7 +314,7 @@ pub struct Config {
     pub telemetry_service: String,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
-    /// Temporary Cloud create verification fraction. Zero disables readback.
+    /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
     pub create_readback_rate: f64,
     /// `_APP_RUST_FALLBACK_ENDPOINT`: the PHP API that serves what this process declines
     /// ([`crate::fallback`]); `None` answers the refusal.
@@ -458,7 +458,7 @@ fn list(value: Option<String>) -> Vec<String> {
 }
 
 impl Config {
-    /// Sample Cloud creates independently of route selection and shadow traffic.
+    /// Sample Cloud creates and PATCH independently of route selection and shadow traffic.
     pub fn sample_create_readback(&self) -> bool {
         let rate = self.create_readback_rate;
         rate == 1.0 || (rate > 0.0 && getrandom::u32().is_ok_and(|n| f64::from(n) < rate * 4294967296.0))
