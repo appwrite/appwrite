@@ -11,7 +11,7 @@ use utopia_database::{Database, Document, Kind, Query, Value};
 
 use appwrite_core::database::documents::{self, Attributes, User, text};
 use appwrite_core::database::filters;
-use appwrite_core::platform::{ActionContext, Context};
+use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 
 pub use appwrite_core::auth::proofs::{hash_options, hash_password, proof, session_store, token_hash};
@@ -38,10 +38,6 @@ pub(crate) fn skipped(keep: &[&str]) -> Vec<String> {
 
 /// `getDocument('users', $userId)`, or `user_not_found`: the whole document,
 /// sub-queries included, as PHP reads it, so a miss fills PHP's cache entry.
-pub async fn user_or_404(context: &mut Context, id: &str) -> Result<User> {
-    load_user(&context.db()?, id).await
-}
-
 pub async fn load_user(db: &Database, id: &str) -> Result<User> {
     let user = documents::load_user(db, id).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
@@ -50,10 +46,6 @@ pub async fn load_user(db: &Database, id: &str) -> Result<User> {
 /// The user an action changes, running only the sub-queries in `keep`, or
 /// `user_not_found`. A hit serves PHP's whole entry; a miss reads less and
 /// fills nothing, and the change purges the entry anyway.
-pub async fn user_for_change(context: &mut Context, id: &str, keep: &[&str]) -> Result<User> {
-    load_for_change(&context.db()?, id, keep).await
-}
-
 pub async fn load_for_change(db: &Database, id: &str, keep: &[&str]) -> Result<User> {
     let skipped = skipped(keep);
     let user = db.skip_filters(Some(skipped.as_slice()), documents::load_user(db, id)).await?;
@@ -62,13 +54,9 @@ pub async fn load_for_change(db: &Database, id: &str, keep: &[&str]) -> Result<U
 
 /// `updateDocument('users', $id, $updates)`: the user as stored, decoded
 /// with the sub-queries in `keep` (the response's `targets`, and what the
-/// action reads from it). The update runs none ([`user_or_404`]): it would
+/// action reads from it). The update runs none ([`load_user`]): it would
 /// run them on its locked read of the user too. The kept ones run once on
 /// its result, as its decode would.
-pub async fn update_user(context: &mut Context, id: &str, updates: Document, keep: &[&str]) -> Result<User> {
-    store_user(&context.db()?, id, updates, keep).await
-}
-
 pub async fn store_user(db: &Database, id: &str, updates: Document, keep: &[&str]) -> Result<User> {
     let skipped = skipped(&[]);
     let mut updated = db.skip_filters(Some(skipped.as_slice()), db.update_document("users", id, updates)).await?;

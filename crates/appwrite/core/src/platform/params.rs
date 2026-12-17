@@ -103,6 +103,14 @@ impl<'a> ActionContext<'a> {
         self.0.state.shares.take(db, &self.0.project.id, self.0.route.path()).await
     }
 
+    pub fn session_jwt(&self, user_id: &str, session_id: &str, duration: i64) -> String {
+        let mut claims = serde_json::Map::new();
+        claims.insert("projectId".into(), Value::String(self.project().id.clone()));
+        claims.insert("userId".into(), Value::String(user_id.to_owned()));
+        claims.insert("sessionId".into(), Value::String(session_id.to_owned()));
+        crate::auth::jwt::encode(&self.0.state.config.signing_key, claims, duration)
+    }
+
     pub fn project(&self) -> &Project {
         &self.0.project
     }
@@ -577,6 +585,8 @@ pub enum SdkOptions {
 #[derive(Clone, Copy, Debug)]
 pub struct Contract {
     pub options: SdkOptions,
+    /// Visibility of the current SDK method, independent of deprecated spellings.
+    pub public: bool,
     /// PHP preserves a list label even when only the current SDK method remains.
     pub sdk_aliases: Option<&'static [(&'static str, &'static str)]>,
     /// Account keeps the first (legacy) PHP SDK name for runtime labels.
@@ -643,6 +653,9 @@ impl Route {
         }
         if matches!(contract.options, SdkOptions::CurrentFirst) {
             spec["currentFirst"] = true.into();
+        }
+        if !contract.public {
+            spec["public"] = false.into();
         }
         if let Some(aliases) = contract.sdk_aliases {
             spec["sdkAliases"] = aliases

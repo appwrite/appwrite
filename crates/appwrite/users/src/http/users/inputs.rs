@@ -192,3 +192,18 @@ impl Input for Status {
         appwrite_core::platform::params::RequiredBool(utopia_validators::object::Boolean::LOOSE).read(context, name)
     }
 }
+
+pub(super) struct OptionalRange(pub i64, pub i64, pub i64);
+
+impl Parameter for OptionalRange {
+    fn metadata(&self) -> Value {
+        json!({"default": self.2, "validator": "Range", "min": self.0, "max": self.1, "optional": true})
+    }
+}
+impl Input for OptionalRange {
+    type Output = i64;
+    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
+        let value = context.optional(name, json!(self.2), &Range::new(self.0, self.1))?;
+        Ok(Range::value(&value).unwrap_or(self.2))
+    }
+}

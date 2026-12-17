@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Tests\E2E\Specs;
 
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
+use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\Platform\Tasks\Specs;
 use Appwrite\Runtimes\Runtimes;
+use Appwrite\SDK\Method;
 use Appwrite\SDK\Specification\SpecPlatform;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -14,7 +16,10 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
+use Utopia\Http\Http;
+use Utopia\Http\Router;
 use Utopia\Platform\Service;
+use Utopia\Validator\Boolean;
 
 final class SpecParityTest extends TestCase
 {
@@ -59,13 +64,7 @@ final class SpecParityTest extends TestCase
     #[RunInSeparateProcess]
     public function testTeamsContractsCoverTheServiceWithoutLoadingItsActions(): void
     {
-        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes');
-        $stdout = '';
-        $stderr = '';
-        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
-        $routes = \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
-        (new SpecPlatform($routes))->init(Service::TYPE_HTTP);
-
+        $routes = $this->loadRustDeclarations();
         $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Teams\\Http\\'));
         $this->assertSame([], $loaded);
 
@@ -74,6 +73,62 @@ final class SpecParityTest extends TestCase
             \array_keys((new TeamsService())->getActions()),
             \array_column($routes['teams'], 'name'),
         );
+    }
+
+    #[RunInSeparateProcess]
+    public function testUsersContentTypesAndBooleanCoercionBeforeRendering(): void
+    {
+        $routes = $this->loadRustDeclarations();
+        $registered = Http::getRoutes();
+        $actions = (new UsersService())->getActions();
+        $this->assertEqualsCanonicalizing(\array_keys($actions), \array_column($routes['users'], 'name'));
+
+        foreach ($actions as $name => $action) {
+            [$path] = Router::preparePath($action->getHttpPath());
+            $route = $registered[$action->getHttpMethods()[0]][$path];
+
+            // OpenAPI removes response content for 204 and omits Boolean coercion rules.
+            $this->assertSame(
+                $this->contentTypes($action->getLabels()['sdk']),
+                $this->contentTypes($route->getLabel('sdk', [])),
+                $name,
+            );
+            foreach ($action->getParams() as $key => $param) {
+                $expected = $param['validator'];
+                if (!$expected instanceof Boolean) {
+                    continue;
+                }
+                $actual = $route->getParams()[$key]['validator'];
+                $this->assertInstanceOf(Boolean::class, $actual);
+                foreach ([true, false, 'true', 'false', 0, 1] as $value) {
+                    $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key");
+                }
+            }
+        }
+    }
+
+    /** @param Method|list<Method> $sdk */
+    private function contentTypes(Method|array $sdk): array
+    {
+        $types = [];
+        foreach (\is_array($sdk) ? $sdk : [$sdk] as $method) {
+            $types[$method->getMethodName()] = $method->getContentType();
+        }
+
+        return $types;
+    }
+
+    /** @return array<string, list<array<string, mixed>>> */
+    private function loadRustDeclarations(): array
+    {
+        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes');
+        $stdout = '';
+        $stderr = '';
+        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
+        $routes = \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
+        (new SpecPlatform($routes))->init(Service::TYPE_HTTP);
+
+        return $routes;
     }
 
     /** @return list<string> */
