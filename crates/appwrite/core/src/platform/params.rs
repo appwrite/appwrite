@@ -139,10 +139,14 @@ impl<'a> ActionContext<'a> {
     }
 }
 
-pub trait Input {
+/// A validator's SDK declaration. Only Rust handlers need a runtime input reader.
+pub trait Parameter {
+    fn metadata(&self) -> Value;
+}
+
+pub trait Input: Parameter {
     type Output;
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output>;
-    fn metadata(&self) -> Value;
 }
 
 pub struct Uid;
@@ -151,6 +155,8 @@ impl Input for Uid {
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         context.required_str(name, &crate::validators::uid())
     }
+}
+impl Parameter for Uid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID"})
     }
@@ -164,6 +170,8 @@ impl Input for ProjectUid {
         let db = context.db()?;
         context.required_str(name, &crate::validators::uid_for(&db))
     }
+}
+impl Parameter for ProjectUid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID", "injections": ["dbForProject"]})
     }
@@ -176,6 +184,8 @@ impl Input for CurrentUid {
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         context.optional_str(name, "current", &crate::validators::uid())
     }
+}
+impl Parameter for CurrentUid {
     fn metadata(&self) -> Value {
         json!({"default": "current", "validator": "UID", "optional": true})
     }
@@ -187,6 +197,8 @@ impl Input for RequiredText {
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         context.required_str(name, &utopia_validators::object::Text::new(self.0))
     }
+}
+impl Parameter for RequiredText {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "Text", "max": self.0})
     }
@@ -198,6 +210,8 @@ impl Input for Bool {
     fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
         context.optional_bool(name, self.0)
     }
+}
+impl Parameter for Bool {
     fn metadata(&self) -> Value {
         json!({"default": self.0, "validator": "Boolean", "optional": true})
     }
@@ -210,6 +224,8 @@ impl Input for Text {
         let validator = utopia_validators::object::Text::new(self.0);
         Ok(context.optional_str(name, self.1, &validator)?.unwrap_or_default())
     }
+}
+impl Parameter for Text {
     fn metadata(&self) -> Value {
         json!({"default": self.1, "validator": "Text", "max": self.0, "optional": true})
     }
@@ -221,6 +237,8 @@ impl Input for QueryList {
     fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
         context.named_queries(name, &self.0.validator()).map(Queries)
     }
+}
+impl Parameter for QueryList {
     fn metadata(&self) -> Value {
         json!({"default": [], "validator": self.1, "optional": true})
     }
@@ -278,7 +296,9 @@ impl<K: Input> Param<K> {
     pub fn read(&self, context: &mut Context) -> Result<K::Output> {
         self.input.read(context, self.name)
     }
+}
 
+impl<K: Parameter> Param<K> {
     pub fn metadata(&self) -> Value {
         let mut value = self.input.metadata();
         value["name"] = self.name.into();
@@ -334,6 +354,13 @@ macro_rules! param {
 /// ```
 #[macro_export]
 macro_rules! params {
+    // PHP supplies the runtime validator. Emit only the ordered field declarations.
+    (spec $params:ident { $($param:expr),* $(,)? }) => {
+        struct $params;
+        impl $params {
+            const FIELDS: &'static [$crate::platform::params::Field] = &[$(|| $param.metadata(),)*];
+        }
+    };
     ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(($($arg:expr),*))?, $doc:literal)),* $(,)? }) => {
         pub struct $params {
             $(pub $field: <$kind as $crate::platform::params::Input>::Output,)*
@@ -373,7 +400,7 @@ macro_rules! ok {
     };
 }
 
-impl Route {
+impl<A> Route<A> {
     /// SDK fields shared by typed routes and modules still migrating their declarations.
     pub fn runtime_metadata(&self) -> Value {
         let limits: Vec<_> = self

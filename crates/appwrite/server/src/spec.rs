@@ -1,4 +1,4 @@
-//! SDK metadata for migrated routes. PHP still owns actions without a Rust handler.
+//! SDK metadata for migrated routes. PHP-only contracts never enter the HTTP router.
 
 use serde_json::{Value, json};
 
@@ -26,6 +26,12 @@ pub(crate) fn routes() -> Value {
                     )
             })
             .map(|route| route.spec().unwrap_or_else(|| panic!("missing SDK declarations for {}", route.name)))
+            .chain(
+                module
+                    .php_routes()
+                    .iter()
+                    .map(|route| route.spec().unwrap_or_else(|| panic!("missing SDK declarations for {}", route.name))),
+            )
             .collect();
     }
     output
