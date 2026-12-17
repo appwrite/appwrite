@@ -335,6 +335,11 @@ final class VideosCustomServerTest extends Scope
         $this->assertCount(0, $none['body']['codecs']);
         $this->assertEquals(0, $none['body']['total']);
 
+        $uncounted = $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->headers(), ['total' => false]);
+        $this->assertEquals(200, $uncounted['headers']['status-code']);
+        $this->assertEquals(0, $uncounted['body']['total']);
+        $this->assertCount(1, $uncounted['body']['codecs']);
+
         // Test for FAILURE
         $unknown = $list([Query::equal('enabled', [true])]);
         $this->assertEquals(400, $unknown['headers']['status-code']);
