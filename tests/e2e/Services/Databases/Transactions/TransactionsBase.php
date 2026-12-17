@@ -1978,7 +1978,7 @@ trait TransactionsBase
             $this->assertEquals(200, $winner['headers']['status-code'], 'Commit or rollback must succeed: ' . $statuses);
             $this->assertEquals(400, $loser['headers']['status-code'], 'Commit and rollback must not both succeed: ' . $statuses);
             $this->assertEquals(Exception::TRANSACTION_NOT_READY, $loser['body']['type']);
-            $this->assertEquals($committed ? 'committed' : 'failed', $winner['body']['status']);
+            $this->assertEquals($committed ? 'committed' : 'rolled_back', $winner['body']['status']);
 
             if ($committed) {
                 $commits++;
