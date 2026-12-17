@@ -14,8 +14,8 @@
 //! `data/data.php` by `data/export.php`) and parsed once, on first use,
 //! unless a list is installed with [`PublicSuffixList::install`].
 //!
-//! PHP: the registrars and validators of `utopia-php/domains` are not ported
-//! here; the registrars make network calls, which stay in PHP.
+//! Enable `validators` for public and registrable domain checks, or `registrar`
+//! for registration operations and an in-memory registrar.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
@@ -30,3 +30,8 @@ pub use error::Error;
 #[cfg(doctest)]
 #[doc = include_str!("../guide.md")]
 pub struct GettingStarted;
+
+#[cfg(feature = "registrar")]
+pub mod registrar;
+#[cfg(feature = "validators")]
+pub mod validator;

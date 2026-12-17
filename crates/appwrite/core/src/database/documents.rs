@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use lru::LruCache;
 use serde_json::Value as Json;
 use utopia_database::datetime::Timestamp;
-use utopia_database::value::{Array, as_document, to_long, to_text};
+use utopia_database::value::{Array, as_document, list, to_long, to_text};
 use utopia_database::{Database, Document, Value};
 
 use crate::{Error, Result};
@@ -82,6 +82,23 @@ impl Attributes for Document {
     }
 }
 
+/// Keep the database values for edits. The string view is only for reading.
+pub(crate) fn entries(document: &Document, key: &str) -> Vec<Value> {
+    match document.get(key) {
+        Some(Value::Array(items)) => items.values().cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// PHP arrays keep their numeric entries when a named field is added.
+pub(crate) fn json_fields(document: &Document, key: &str) -> Option<serde_json::Map<String, Json>> {
+    match document.json(key)? {
+        Json::Object(fields) => Some(fields),
+        Json::Array(items) => Some(items.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect()),
+        _ => None,
+    }
+}
+
 /// A user (project `users` or platform `users`), with its sub-queries.
 #[derive(Debug, Clone, Default)]
 pub struct User {
@@ -95,7 +112,7 @@ pub struct User {
     pub phone: Option<String>,
     pub status: Option<bool>,
     pub labels: Vec<String>,
-    pub password_history: Vec<String>,
+    pub password_history: Vec<Value>,
     pub password: Option<String>,
     pub hash: Option<String>,
     pub hash_options: Option<Json>,
@@ -136,7 +153,7 @@ impl From<&Document> for User {
             phone: d.string("phone"),
             status: d.boolean("status"),
             labels: d.strings("labels"),
-            password_history: d.strings("passwordHistory"),
+            password_history: entries(d, "passwordHistory"),
             password: d.string("password"),
             hash: d.string("hash"),
             hash_options: d.json("hashOptions"),
@@ -166,6 +183,20 @@ impl From<&Document> for User {
 }
 
 impl User {
+    /// The strings used by the password reuse check.
+    pub fn history_strings(&self) -> Vec<String> {
+        self.password_history.iter().filter(|v| matches!(v, Value::Str(_))).map(to_text).collect()
+    }
+
+    /// Apply the history limit to the stored entries, including any non-strings.
+    pub fn update_history(&self, updates: &mut Document, hash: &str, limit: i64) {
+        if limit > 0 {
+            let start = self.password_history.len().saturating_sub(limit as usize - 1);
+            let kept = self.password_history[start..].iter().cloned();
+            updates.put("passwordHistory", list(kept.chain([Value::from(hash)])));
+        }
+    }
+
     /// The user in queue messages (PHP's `UserContext::toArray()`): its
     /// main fields, the empty ones left out (`[]` when all are).
     pub fn message_payload(&self) -> Json {
@@ -452,6 +483,18 @@ impl From<&Document> for Session {
 pub const MFA_RECENT: i64 = 1800;
 
 impl Session {
+    /// Append newly verified factors without rebuilding the stored list from the response model.
+    pub fn with_factors(&self, additions: &[&str]) -> Value {
+        let mut factors = entries(&self.document, "factors");
+        for &factor in additions {
+            let value = Value::from(factor);
+            if !factors.contains(&value) {
+                factors.push(value);
+            }
+        }
+        list(factors)
+    }
+
     /// `User::sessionChallengeRecent()`: an MFA challenge completed on this
     /// session within `MFA_RECENT_DURATION`.
     pub fn challenge_recent(&self) -> bool {
@@ -1011,6 +1054,84 @@ impl User {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_edits_preserve_the_original_entries() {
+        let binary = Value::Str(utopia_database::value::Str::copy_from(b"x\xff"));
+        let mut row = Document::default();
+        row.put("passwordHistory", list(["old".into(), Value::Int(7), binary.clone()]));
+        let user = User::from(&row);
+        let mut updates = Document::default();
+        user.update_history(&mut updates, "new", 0);
+        assert!(!updates.has("passwordHistory"));
+        user.update_history(&mut updates, "new", 3);
+        assert_eq!(updates.get("passwordHistory"), Some(&list([Value::Int(7), binary, "new".into()])));
+        user.update_history(&mut updates, "new", 1);
+        assert_eq!(updates.get("passwordHistory"), Some(&list(["new".into()])));
+
+        row.put("factors", list([Value::Int(7), "email".into()]));
+        let session = Session::from(&row);
+        assert_eq!(session.with_factors(&["email", "phone"]), list([Value::Int(7), "email".into(), "phone".into()]));
+    }
+
+    /// PHP's updateDocument skips unchanged lists but validates every entry after an edit.
+    #[utopia_async::test]
+    async fn edited_string_lists_reject_integers_without_losing_the_stored_entries() {
+        use crate::database::{Databases, project::Key};
+        use utopia_database::{Attribute, Collection, Kind};
+
+        let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+        let db = Database::new(Arc::new(utopia_database::adapter::memory::Memory::new()), cache);
+        db.set_authorization(Databases::unchecked());
+        db.set_database("appwrite").set_namespace("lists");
+        db.create(None).await.unwrap();
+        for (collection, field, size) in
+            [("users", "passwordHistory", 16384), ("sessions", "factors", 256), ("keys", "sdks", 255)]
+        {
+            let attribute = Attribute::string(field, size).array(true).required(field == "sdks");
+            db.create_collection(
+                Collection::create(collection, collection, vec![attribute], vec![], None, false, Default::default())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            for (id, first) in [("mixed", Value::Int(7)), ("strings", Value::from("7"))] {
+                let original = list([first.clone(), "old".into()]);
+                let mut row = Document::default();
+                row.put("$id", id.into()).put(field, original.clone());
+                // Only the seed bypasses validation, to simulate a legacy row.
+                db.skip_validation(db.create_document(collection, row)).await.unwrap();
+                let mut updates = Document::default();
+                updates.put(field, original.clone());
+                let stored = db.update_document(collection, id, updates).await.unwrap();
+                assert_eq!(stored.get(field), Some(&original));
+
+                let mut edit = Document::default();
+                match field {
+                    "passwordHistory" => User::from(&stored).update_history(&mut edit, "new", 3),
+                    "factors" => {
+                        edit.put(field, Session::from(&stored).with_factors(&["new"]));
+                    }
+                    "sdks" => {
+                        edit.put(field, Key::from(&stored).with_new_sdk("new").unwrap());
+                    }
+                    _ => unreachable!(),
+                }
+                let result = db.update_document(collection, id, edit).await;
+                let expected = if id == "mixed" {
+                    let error = result.unwrap_err();
+                    assert_eq!(error.kind(), Kind::Structure);
+                    assert!(error.message().contains(&format!("{field}['0']")), "{error}");
+                    original
+                } else {
+                    result.unwrap();
+                    list([first, "old".into(), "new".into()])
+                };
+                let saved = db.get_document(collection, id, vec![], false).await.unwrap();
+                assert_eq!(saved.get(field), Some(&expected), "{field} {id}");
+            }
+        }
+    }
 
     fn totp(verified: bool) -> Authenticator {
         Authenticator { kind: Some("totp".to_owned()), verified: Some(verified), ..Authenticator::default() }

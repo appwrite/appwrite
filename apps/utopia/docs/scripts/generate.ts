@@ -70,7 +70,7 @@ const git = async (...args: string[]) => (await $`git -C ${root} ${args}`.quiet(
 
 /** `user-agent` → `User agent`, `http` → `HTTP`. */
 function title(slug: string) {
-  const named: Record<string, string> = { openapi: 'OpenAPI', psr7: 'PSR-7', 'php-std': 'PHP standard library' }
+  const named: Record<string, string> = { openapi: 'OpenAPI' }
   if (named[slug]) return named[slug]
   if (['http', 'dns', 'dsn', 'cdn', 'cli', 'smtp', 'mqtt', 'nats', 'vcs', 'di'].includes(slug)) return slug.toUpperCase()
   const words = slug.split('-').join(' ')
@@ -576,6 +576,14 @@ function manifest(dir: string) {
   }
 }
 
+const taxonomy = JSON.parse(readFileSync(join(app, 'content/categories.json'), 'utf8')) as {
+  categories: Omit<Category, 'libraries'>[]
+  libraries: Record<string, string>
+  unlisted: string[]
+}
+// Libraries left off the site, crate or PHP package: no page, card, map node, board entry or share of the totals.
+const unlisted = new Set(taxonomy.unlisted)
+
 // Published crates only: a crate's page is its docs.rs reference, so one not yet on crates.io waits for its release.
 const docs = new Map<string, Rustdoc>()
 const crates = []
@@ -585,6 +593,7 @@ const every = []
 for (const dir of readdirSync(join(root, 'crates/utopia')).map((d) => `crates/utopia/${d}`).filter((d) => exists(`${d}/Cargo.toml`)).sort()) {
   const c = manifest(dir)
   every.push(c)
+  if (unlisted.has(c.slug)) continue
   const doc = await rustdoc(c.name, c.version)
   if (!doc) {
     console.warn(`${c.name}: not on docs.rs yet, left off the site`)
@@ -602,8 +611,6 @@ for (const entry of read('Cargo.lock').split('[[package]]').slice(1)) {
   const version = entry.match(/^version = "(.+)"$/m)?.[1]
   if (name && version) locked.set(name, [...(locked.get(name) ?? []), version])
 }
-
-const taxonomy = JSON.parse(readFileSync(join(app, 'content/categories.json'), 'utf8')) as { categories: Omit<Category, 'libraries'>[]; libraries: Record<string, string> }
 
 // What the extension serves: each binding module's `Library`. Stable: always; `switchable: true`: when
 // switched on, the PHP classes still exist.
@@ -641,6 +648,8 @@ for (const [slug, { composer }] of packages) for (const prefix of Object.keys(co
 // A library whose PHP package is gone keeps its namespace: `Utopia\DSN\` is `dsn`.
 for (const { slug } of every) if (!packages.has(slug)) namespaces.push([`Utopia\\${slug.split('-').join('')}\\`.toLowerCase(), slug])
 namespaces.sort((a, b) => b[0].length - a[0].length)
+// Unlisted libraries keep their namespaces, so their imports are not taken for another library's, and drop out of the rest.
+for (const slug of unlisted) packages.delete(slug)
 const libraryOf = (name: string) => namespaces.find(([prefix]) => `${name}\\`.toLowerCase().startsWith(prefix.toLowerCase()))?.[1] ?? null
 
 // The PHP classes Rust serves, by library.
@@ -655,7 +664,7 @@ for (const name of read('crates/extension/tests/libraries.expected').split('\n')
 const usage = new Map<string, number>()
 const components = new Map<string, AppwriteComponent>()
 for (const file of [...files('app', '.php'), ...files('src/Appwrite', '.php')]) {
-  const used = new Set(imports(read(file)).map(libraryOf).filter((s): s is string => !!s))
+  const used = new Set(imports(read(file)).map(libraryOf).filter((s): s is string => !!s && !unlisted.has(s)))
   const part = component(file)
   for (const slug of used) {
     usage.set(slug, (usage.get(slug) ?? 0) + 1)

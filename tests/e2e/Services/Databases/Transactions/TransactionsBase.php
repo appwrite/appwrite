@@ -589,6 +589,132 @@ trait TransactionsBase
         } while (\microtime(true) < $deadline);
     }
 
+    /**
+     * `unique()` is stored as a generated ID, the one the create answered, not as that text.
+     */
+    public function testCreatesOfUniqueStoreTheirGeneratedId(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $answered = [];
+        foreach (['Unique route 1', 'Unique route 2'] as $name) {
+            $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+                $this->getRecordIdParam() => 'unique()',
+                'data' => ['name' => $name],
+                'transactionId' => $transactionId,
+            ]);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $answered[$name] = $created['body']['$id'];
+        }
+
+        $operation = ['databaseId' => $databaseId, $this->getContainerIdParam() => $collectionId];
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => [
+                [...$operation, 'action' => 'create', $this->getRecordIdParam() => 'unique()', 'data' => ['name' => 'Unique operation 1']],
+                [...$operation, 'action' => 'create', $this->getRecordIdParam() => 'unique()', 'data' => ['name' => 'Unique operation 2']],
+                [...$operation, 'action' => 'bulkCreate', 'data' => [
+                    ['$id' => 'unique()', 'name' => 'Unique bulk 1'],
+                    ['$id' => 'unique()', 'name' => 'Unique bulk 2'],
+                ]],
+            ],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+        $this->assertSame(200, $commit['headers']['status-code']);
+
+        foreach ($answered as $name => $id) {
+            $record = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $id), $headers);
+            $this->assertSame(200, $record['headers']['status-code']);
+            $this->assertSame($name, $record['body']['name']);
+        }
+
+        $list = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+            'queries' => [Query::equal('name', [...\array_keys($answered), 'Unique operation 1', 'Unique operation 2', 'Unique bulk 1', 'Unique bulk 2'])->toString()],
+        ]);
+        $this->assertSame(200, $list['headers']['status-code']);
+        $ids = \array_column($list['body'][$this->getRecordResource()], '$id', 'name');
+        $this->assertCount(6, $ids);
+        $this->assertNotContains('unique()', $ids);
+    }
+
+    /**
+     * A document stored under the text `unique()` is not what a later operation on `unique()` means.
+     */
+    public function testOperationsOnUniqueLeaveAStoredOneAlone(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $operation = ['databaseId' => $databaseId, $this->getContainerIdParam() => $collectionId];
+        $unique = [...$operation, $this->getRecordIdParam() => 'unique()'];
+        $begin = function () use ($headers): string {
+            $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+            $this->assertSame(201, $transaction['headers']['status-code']);
+            return $transaction['body']['$id'];
+        };
+        $stage = fn (string $transactionId, array ...$operations): array => $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => $operations,
+        ]);
+        $commit = function (string $transactionId) use ($headers): void {
+            $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+            $this->assertSame(200, $commit['headers']['status-code']);
+        };
+        $stored = function () use ($databaseId, $collectionId, $headers): array {
+            $list = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+                'queries' => [Query::equal('$id', ['unique()'])->toString()],
+            ]);
+            $this->assertSame(200, $list['headers']['status-code']);
+            return \array_column($list['body'][$this->getRecordResource()], 'name');
+        };
+
+        $transactionId = $begin();
+        $this->assertSame(201, $stage($transactionId, [...$unique, 'action' => 'upsert', 'data' => ['name' => 'Stored']])['headers']['status-code']);
+        $commit($transactionId);
+        $this->assertSame(['Stored'], $stored());
+
+        $create = [...$unique, 'action' => 'create', 'data' => ['name' => 'Beside the stored one']];
+        $counter = $this->getRecordIdParam() === 'rowId' ? 'column' : 'attribute';
+        foreach ([
+            [...$unique, 'action' => 'update', 'data' => ['name' => 'Changed']],
+            [...$unique, 'action' => 'delete'],
+            [...$unique, 'action' => 'increment', 'data' => [$counter => 'name', 'value' => 1]],
+            [...$unique, 'action' => 'decrement', 'data' => [$counter => 'name', 'value' => 1]],
+        ] as $later) {
+            $transactionId = $begin();
+            foreach ([[$create, $later], [$create], [$later]] as $index => $operations) {
+                $staged = $stage($transactionId, ...$operations);
+                $this->assertSame($index === 1 ? 201 : 400, $staged['headers']['status-code'], $later['action']);
+                if ($index !== 1) {
+                    $this->assertSame(Exception::GENERAL_ARGUMENT_INVALID, $staged['body']['type']);
+                }
+            }
+            $commit($transactionId);
+            $this->assertSame(['Stored'], $stored(), $later['action']);
+        }
+
+        // Selected by a query, it can still be removed.
+        $transactionId = $begin();
+        $removed = $stage($transactionId, [...$operation, 'action' => 'bulkDelete', 'data' => ['queries' => [Query::equal('$id', ['unique()'])->toString()]]]);
+        $this->assertSame(201, $removed['headers']['status-code']);
+        $commit($transactionId);
+        $this->assertSame([], $stored());
+    }
+
     public function testCommitInvalidRelationship(): void
     {
         if (!$this->getSupportForRelationships()) {

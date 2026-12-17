@@ -17,18 +17,6 @@ use appwrite_server::MODULES;
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
 const DIFFERENCES: &[(&str, &str, &str)] = &[
-    // `$this->getSDKNamespace()` picks `databases` or `tablesDB` at runtime; `appwrite-databases`'
-    // spec test checks the namespace against the action's directory.
-    ("GET", "/v1/databases/:databaseId/collections/:collectionId/documents", "sdk.namespace"),
-    ("GET", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
-    ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
-    ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
-    ("POST", "/v1/databases/:databaseId/collections/:collectionId/documents", "sdk.namespace"),
-    ("PATCH", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
-    ("DELETE", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
-    ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
-    ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
-    ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
     // The preview loads and writes its own response cache, which reads the storage device tier
     // (`_APP_CONNECTIONS_STORAGE_CACHE`) that core's filesystem-only cache hooks lack; the
     // `cache` labels stay off so those hooks do not run on it too.
@@ -149,6 +137,13 @@ fn returned(source: &str, method: &str) -> Option<String> {
 
 fn evaluate(source: &str, action: &str, constants: &BTreeMap<String, String>) -> Value {
     let source = source.trim();
+    if source == "$this->getSDKNamespace()" {
+        for (namespace, sdk) in [(r"Databases\Http\Databases", "databases"), (r"Databases\Http\TablesDB", "tablesDB")] {
+            if action.contains(&format!(r"namespace Appwrite\Platform\Modules\{namespace}")) {
+                return Value::Text(sdk.to_owned());
+            }
+        }
+    }
     if let Some(text) = source.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\''))
         && !text.contains('\'')
     {
