@@ -39,8 +39,10 @@ use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Transactions;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Utopia\Database\PermissionType;
 use Utopia\Database\Validator\Datetime;
 use Utopia\Database\Validator\Key;
+use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\Roles;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
@@ -178,6 +180,7 @@ final class SpecPlatform extends Appwrite
                 'Integer' => new Integer(),
                 'Numeric' => new Numeric(),
                 'JSONObject' => new ObjectValidator(),
+                'Permissions' => new Permissions($param['max'], array_map(PermissionType::from(...), $param['allowed'])),
                 'DocumentBatch' => static fn (array $plan) => new ArrayList(new ObjectValidator(), $plan['databasesBatchSize'] ?? APP_LIMIT_DATABASE_BATCH),
                 'FCM' => new FCM(),
                 'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),

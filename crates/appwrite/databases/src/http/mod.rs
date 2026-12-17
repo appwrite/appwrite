@@ -117,4 +117,8 @@ pub const ROUTES: &[Route] = &[
     documentsdb::collections::documents::bulk::upsert::ROUTE,
     vectorsdb::collections::documents::bulk::update::ROUTE,
     vectorsdb::collections::documents::bulk::upsert::ROUTE,
+    documentsdb::collections::documents::update::ROUTE,
+    documentsdb::collections::documents::upsert::ROUTE,
+    vectorsdb::collections::documents::update::ROUTE,
+    vectorsdb::collections::documents::upsert::ROUTE,
 ];

@@ -19,6 +19,7 @@ pub(super) enum Field {
     Queries,
     DocumentQueries { example: bool },
     DocumentData,
+    DocumentPermissions,
     DocumentBatch(&'static str),
     CollectionQueries,
     IndexQueries,
@@ -71,6 +72,10 @@ impl Parameter for Field {
                 field
             }
             Self::DocumentData => json!({"default": [], "optional": true, "validator": "JSONObject"}),
+            Self::DocumentPermissions => json!({
+                "default": null, "optional": true, "validator": "Permissions", "max": LIMIT_ARRAY_PARAMS_SIZE,
+                "allowed": crate::write::ALLOWED.map(|kind| kind.as_str()),
+            }),
             Self::DocumentBatch(example) => json!({
                 "default": [], "validator": "DocumentBatch", "injections": ["plan"], "example": example,
             }),

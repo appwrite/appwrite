@@ -595,6 +595,34 @@ mod tests {
                 "vectorsDB",
                 "upsertDocuments",
             ),
+            (
+                "PATCH",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId",
+                "updateDocumentsDBDocument",
+                "documentsDB",
+                "updateDocument",
+            ),
+            (
+                "PUT",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId",
+                "upsertDocumentsDBDocument",
+                "documentsDB",
+                "upsertDocument",
+            ),
+            (
+                "PATCH",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId",
+                "updateVectorsDBDocument",
+                "vectorsDB",
+                "updateDocument",
+            ),
+            (
+                "PUT",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId",
+                "upsertVectorsDBDocument",
+                "vectorsDB",
+                "upsertDocument",
+            ),
         ];
         assert_eq!(routes, expected);
     }

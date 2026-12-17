@@ -18,6 +18,7 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
+use Utopia\Database\Validator\Permissions;
 use Utopia\Http\Http;
 use Utopia\Http\Router;
 use Utopia\Platform\Service;
@@ -116,6 +117,8 @@ final class SpecParityTest extends TestCase
                 $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
                 $contracts['Collections\\Documents\\Delete'] = "delete{$database}Document";
+                $contracts['Collections\\Documents\\Update'] = "update{$database}Document";
+                $contracts['Collections\\Documents\\Upsert'] = "upsert{$database}Document";
                 $contracts['Collections\\Documents\\Bulk\\Delete'] = "delete{$database}Documents";
                 $contracts['Collections\\Documents\\Bulk\\Update'] = "update{$database}Documents";
                 $contracts['Collections\\Documents\\Bulk\\Upsert'] = "upsert{$database}Documents";
@@ -199,6 +202,18 @@ final class SpecParityTest extends TestCase
                         $this->assertSame($limit === 2, $reference->isValid($documents), $name);
                         $this->assertSame($reference->isValid($documents), $validator->isValid($documents), $name);
                         $this->assertFalse($validator->isValid(['invalid']), $name);
+                    }
+                }
+                if ($expected instanceof Permissions) {
+                    $actual = $route->getParams()[$key]['validator'];
+                    $this->assertInstanceOf(Permissions::class, $actual);
+                    foreach (['create', 'read', 'update', 'delete', 'write'] as $permission) {
+                        $value = [$permission . '("any")'];
+                        $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key.$permission");
+                    }
+                    foreach ([APP_LIMIT_ARRAY_PARAMS_SIZE, APP_LIMIT_ARRAY_PARAMS_SIZE + 1] as $count) {
+                        $value = \array_fill(0, $count, 'read("any")');
+                        $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key.$count");
                     }
                 }
                 if (!$expected instanceof Boolean) {

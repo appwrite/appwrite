@@ -164,7 +164,18 @@ fn every_route_is_its_php_action() {
             }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
-                if sdk == "updateDocuments" {
+                if matches!(sdk, "updateDocument" | "upsertDocument") {
+                    let custom = action.namespace == "vectorsDB" && sdk == "upsertDocument";
+                    assert_eq!(spec["params"][2]["validator"], if custom { "CustomId" } else { "UID" }, "{at}");
+                    assert_eq!(spec["params"][2].get("injections").is_some(), custom, "{at}");
+                    assert_eq!(
+                        spec["params"][4]["allowed"],
+                        serde_json::json!(["read", "update", "delete", "write"]),
+                        "{at}"
+                    );
+                    assert_eq!(spec["params"][4]["max"], 100, "{at}");
+                    assert_eq!(spec["responses"][0]["code"], if sdk == "upsertDocument" { 201 } else { 200 }, "{at}");
+                } else if sdk == "updateDocuments" {
                     assert_eq!(spec["responses"][0]["code"], 200, "{at}");
                     assert_eq!(spec["params"][2]["validator"], "JSONObject", "{at}");
                     assert!(spec["params"][3].get("example").is_none(), "{at}");
