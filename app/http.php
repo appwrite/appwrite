@@ -6,6 +6,7 @@ require_once __DIR__ . '/init/span.php';
 $setRequestContext = require __DIR__ . '/init/resources/request.php';
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\SMTP\Secure;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Swoole\Constant;
@@ -41,6 +42,11 @@ try {
 
 if (EncryptionKey::isInsecure(System::getEnv('_APP_EXECUTOR_SECRET'))) {
     Console::warning('_APP_EXECUTOR_SECRET is the public default "' . EncryptionKey::PLACEHOLDER . '". Set a unique secret.');
+}
+
+$smtpWarning = System::getEnv('_APP_SMTP_HOST', '') === '' ? null : Secure::tryFrom(System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value))?->warning();
+if ($smtpWarning !== null) {
+    Console::warning($smtpWarning);
 }
 
 $files = new Files();

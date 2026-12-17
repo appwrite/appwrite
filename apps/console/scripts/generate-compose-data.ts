@@ -77,6 +77,12 @@ const OMITTED_ENV_KEYS = [
 //     development value is public.
 const BLANKED_ENV_KEYS = ['_APP_REVIEWS_SECRET']
 
+// Keys whose upstream .env value suits development only. The docs ship the value
+// the installer writes for a new install instead:
+//   - _APP_SMTP_SECURE is empty upstream for the plaintext Maildev server. An
+//     empty value is deprecated plaintext; a new install requires STARTTLS.
+const INSTALL_ENV_VALUES: Record<string, string> = { _APP_SMTP_SECURE: 'tls' }
+
 /**
  * Removes the OMITTED_ENV_KEYS entries, pass-through or with a value, from a
  * service's `environment:` list. Compose passes an unset key through as unset,
@@ -95,7 +101,8 @@ function stripOmittedServiceEnv(block: string): string {
 
 /**
  * Drops the keys in OMITTED_ENV_KEYS, and the comment lines directly above them,
- * from the .env template, and empties the BLANKED_ENV_KEYS values.
+ * from the .env template, empties the BLANKED_ENV_KEYS values, and sets the
+ * INSTALL_ENV_VALUES ones.
  */
 function filterEnv(env: string): string {
   const omitted = new Set(OMITTED_ENV_KEYS)
@@ -111,14 +118,21 @@ function filterEnv(env: string): string {
       pendingComments = []
       continue
     }
-    kept.push(
-      ...pendingComments,
-      BLANKED_ENV_KEYS.includes(key) ? `${key}=` : line,
-    )
+    kept.push(...pendingComments, filterEnvLine(key, line))
     pendingComments = []
   }
   kept.push(...pendingComments)
   return kept.join('\n')
+}
+
+function filterEnvLine(key: string, line: string): string {
+  if (BLANKED_ENV_KEYS.includes(key)) {
+    return `${key}=`
+  }
+  if (Object.hasOwn(INSTALL_ENV_VALUES, key)) {
+    return `${key}=${INSTALL_ENV_VALUES[key]}`
+  }
+  return line
 }
 
 async function readRepoFile(relativePath: string): Promise<string> {
