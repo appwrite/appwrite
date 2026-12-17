@@ -675,6 +675,7 @@ mod tests {
                 "vectorsDB",
                 "createCollection",
             ),
+            ("POST", "/v1/embeddings/text", "createTextEmbeddings", "embeddings", "createTextEmbeddings"),
         ];
         assert_eq!(routes, expected);
     }
@@ -686,7 +687,9 @@ mod tests {
             let write = route.method().as_str() != "GET" && !post_query;
             let transaction = route.groups().contains(&Group::Transactions);
             assert_eq!(route.groups()[..2], [Group::Api, Group::Database], "{}", route.path());
-            assert_eq!(route.labels().resource_type, Some("databases"), "{}", route.path());
+            let embeddings = route.namespace() == "embeddings";
+            let resource_type = if embeddings { "embeddingsText" } else { "databases" };
+            assert_eq!(route.labels().resource_type, Some(resource_type), "{}", route.path());
             assert_eq!(route.labels().dry_run, write && route.is_rust(), "{}", route.path());
             // PHP audits no write of a transaction.
             assert_eq!(route.audit().is_some(), write && !transaction, "{}", route.path());
@@ -695,6 +698,7 @@ mod tests {
                 (write || post_query)
                     && (route.is_rust()
                         || transaction
+                        || embeddings
                         || route.scopes().iter().any(|scope| scope.ends_with(".documents.write"))),
                 "{}",
                 route.path()

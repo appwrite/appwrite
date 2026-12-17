@@ -87,6 +87,7 @@ fn actions(directory: &Path, found: &mut Vec<(String, Action)>) {
             Some("tablesdb") => "tablesDB",
             Some("documentsdb") => "documentsDB",
             Some("vectorsdb") => "vectorsDB",
+            Some("embeddings") => "embeddings",
             _ => "databases",
         };
         let groups = source
@@ -138,8 +139,12 @@ fn every_route_is_its_php_action() {
         assert_eq!(action.scopes, route.scopes(), "{at}");
         let groups: Vec<String> = route.groups().iter().map(|g| format!("{g:?}").to_lowercase()).collect();
         assert_eq!(action.groups, groups, "{at}");
-        assert_eq!(action.resource_type.as_deref(), Some("RESOURCE_TYPE_DATABASES"), "{at}");
-        assert_eq!(route.labels().resource_type, Some("databases"), "{at}");
+        let (constant, value) = match action.namespace {
+            "embeddings" => ("RESOURCE_TYPE_EMBEDDINGS_TEXT", "embeddingsText"),
+            _ => ("RESOURCE_TYPE_DATABASES", "databases"),
+        };
+        assert_eq!(action.resource_type.as_deref(), Some(constant), "{at}");
+        assert_eq!(route.labels().resource_type, Some(value), "{at}");
         assert_eq!(action.usage_resource, route.labels().usage_resource, "{at}");
         let api = if route.namespace() == "tablesDB" { Api::Tables } else { Api::Collections };
         let (group, resource) = (api.group_param(), api.resource_param());
@@ -164,7 +169,12 @@ fn every_route_is_its_php_action() {
             }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
-                if matches!(sdk, "createCollection" | "createTable") {
+                if sdk == "createTextEmbeddings" {
+                    assert_eq!(spec["params"][0]["injections"][0], "plan", "{at}");
+                    assert_eq!(spec["params"][1]["default"], "nomic-embed-text", "{at}");
+                    assert_eq!(spec["sdkMethods"][0]["sdkSummary"], "Create Text Embedding", "{at}");
+                    assert_eq!(spec["responses"][0]["model"], "embeddingList", "{at}");
+                } else if matches!(sdk, "createCollection" | "createTable") {
                     let params = spec["params"].as_array().unwrap();
                     assert_eq!(spec["responses"][0]["code"], 201, "{at}");
                     assert_eq!(params[1]["validator"], "CustomId", "{at}");

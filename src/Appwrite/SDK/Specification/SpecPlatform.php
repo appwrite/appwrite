@@ -185,6 +185,7 @@ final class SpecPlatform extends Appwrite
                 'Integer' => new Integer(),
                 'Numeric' => new Numeric(),
                 'JSONObject' => new ObjectValidator(),
+                'EmbeddingTexts' => static fn (array $plan) => new ArrayList(new Text(0, requireNonBlank: true), $plan['databasesMaxEmbeddingTexts'] ?? APP_LIMIT_DATABASE_BATCH),
                 'Permissions' => new Permissions($param['max'], array_map(PermissionType::from(...), $param['allowed'])),
                 'DocumentBatch' => static fn (array $plan) => new ArrayList(new ObjectValidator(), $plan['databasesBatchSize'] ?? APP_LIMIT_DATABASE_BATCH),
                 'FCM' => new FCM(),

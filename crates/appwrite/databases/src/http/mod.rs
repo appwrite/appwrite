@@ -3,6 +3,7 @@
 mod database_fields;
 pub mod databases;
 pub mod documentsdb;
+pub mod embeddings;
 mod schema;
 pub mod tablesdb;
 pub mod vectorsdb;
@@ -131,4 +132,5 @@ pub const ROUTES: &[Route] = &[
     tablesdb::tables::create::ROUTE,
     documentsdb::collections::create::ROUTE,
     vectorsdb::collections::create::ROUTE,
+    embeddings::text::create::ROUTE,
 ];

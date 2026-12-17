@@ -145,6 +145,8 @@ final class SpecParityTest extends TestCase
             }
         }
 
+        $this->assertContains('createTextEmbeddings', $names);
+        $this->assertFalse(\class_exists(\Appwrite\Platform\Modules\Databases\Http\Embeddings\Text\Create::class, false));
         $actions = \array_intersect_key((new DatabasesService())->getActions(), \array_flip($names));
         $this->assertCount(\count($names), $actions);
         $this->assertSdkMetadata($actions);
@@ -196,6 +198,24 @@ final class SpecParityTest extends TestCase
             );
             foreach ($action->getParams() as $key => $param) {
                 $expected = $param['validator'];
+                if ($name === 'createTextEmbeddings' && $key === 'model') {
+                    $actual = $route->getParams()[$key]['validator'];
+                    foreach (['nomic-embed-text', 'all-minilm', 'unknown'] as $model) {
+                        $this->assertSame($expected->isValid($model), $actual->isValid($model), "$name.$key.$model");
+                    }
+                }
+                if ($name === 'createTextEmbeddings' && $key === 'texts') {
+                    $actual = $route->getParams()[$key]['validator'];
+                    $this->assertIsCallable($actual);
+                    foreach ([1, 2] as $limit) {
+                        $plan = ['databasesMaxEmbeddingTexts' => $limit];
+                        $reference = $expected($plan);
+                        $validator = $actual($plan);
+                        foreach ([['first'], ['first', 'second'], ['   ']] as $texts) {
+                            $this->assertSame($reference->isValid($texts), $validator->isValid($texts), "$name.$key.$limit");
+                        }
+                    }
+                }
                 // Rendered schemas cannot prove that the plan controls the batch size.
                 if ($key === 'documents' && \in_array($name, ['upsertDocumentsDBDocuments', 'upsertVectorsDBDocuments', 'createDocumentsDBDocument', 'createVectorsDBDocument'], true)) {
                     $actual = $route->getParams()[$key]['validator'];

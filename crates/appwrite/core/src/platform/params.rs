@@ -607,6 +607,8 @@ pub struct SdkMethod {
 pub enum SdkOptions {
     /// The main method uses the route's metadata and a subset of its inputs.
     Overloads {
+        /// Use the HTTP summary unless the SDK method has its own.
+        summary: Option<&'static str>,
         parameters: &'static [SdkParameter],
         additional: &'static [SdkMethod],
     },
@@ -689,9 +691,9 @@ impl Route {
         spec["name"] = self.name.into();
         let current = contract.sdk_current.unwrap_or(self.sdk_method);
         spec["sdk"] = current.into();
-        if let SdkOptions::Overloads { parameters, additional } = contract.options {
+        if let SdkOptions::Overloads { summary, parameters, additional } = contract.options {
             let mut methods = vec![json!({
-                "sdk": current, "sdkSummary": contract.summary, "parameters": sdk_parameters(parameters),
+                "sdk": current, "sdkSummary": summary.unwrap_or(contract.summary), "parameters": sdk_parameters(parameters),
             })];
             for method in additional {
                 methods.push(json!({
