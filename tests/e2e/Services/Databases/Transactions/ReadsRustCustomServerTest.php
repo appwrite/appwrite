@@ -227,12 +227,23 @@ final class ReadsRustCustomServerTest extends Scope
                 $this->assertSame($created['body'], $stored['body']);
             }
 
-            // The proxy must still pass bulk creates to PHP on this same path.
+            // Rust must decline the entire batch before PHP creates either record.
             $batch = [['$id' => Id::unique(), 'position' => 3], ['$id' => Id::unique(), 'position' => 4]];
-            $bulk = $this->client->call(Client::METHOD_POST, $path, $key, [$resource => $batch], followRedirects: false);
+            $payload = [$resource => $batch];
+            $refused = $this->rust->call(Client::METHOD_POST, $path, $key + ['x-appwrite-fallback' => '1'], $payload, followRedirects: false);
+            $this->assertSame(405, $refused['headers']['status-code']);
+            $this->assertSame('bulk', $refused['headers']['x-appwrite-unported-reason'] ?? null);
+            foreach ($batch as $item) {
+                $this->assertRowView($rows . '/' . $item['$id'], $key, [], null);
+            }
+
+            $bulk = $this->client->call(Client::METHOD_POST, $path, $key, $payload, followRedirects: false);
             $this->assertSame(201, $bulk['headers']['status-code']);
             $this->assertSame(2, $bulk['body']['total']);
             $this->assertSame(\array_column($batch, '$id'), \array_column($bulk['body'][$resource], '$id'));
+            foreach ($batch as $item) {
+                $this->assertRowView($rows . '/' . $item['$id'], $key, [], ['position' => $item['position']]);
+            }
         }
     }
 
