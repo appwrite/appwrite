@@ -90,7 +90,7 @@ final class StagingRustCustomServerTest extends Scope
         $lookup = $db->prepare("SELECT _id, type FROM $table WHERE _uid = ?");
         $entries = $db->prepare("SELECT documentId FROM $logs WHERE transactionInternalId = ?");
         foreach ([$owner, $key] as $caller) {
-            foreach (['rollback' => 'failed', 'commit' => 'committed'] as $action => $status) {
+            foreach (['rollback' => 'rolled_back', 'commit' => 'committed'] as $action => $status) {
                 // Test for SUCCESS. Call Rust directly with the loop marker so it cannot delegate the POST.
                 $create = $rust->call('POST', $base, $caller + ['x-appwrite-fallback' => '1'], ['ttl' => 900]);
                 $this->assertSame(201, $create['headers']['status-code']);
