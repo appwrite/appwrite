@@ -430,6 +430,26 @@ async fn php_serves_what_rust_declines() {
     assert_eq!(answer.raw, r#"{"php":true}"#);
     assert!(sent.lock().unwrap().pop().unwrap().starts_with("GET /v1/tablesdb/tables/tables/people/rows/r1 "));
 
+    // A module rollback sends transaction creates to PHP once, including through the TablesDB alias.
+    let rollback = platform(Some(php.clone()), &["databases"], &[]).await;
+    let create = json!({"ttl": 120});
+    let writer = support::key(&["documents.write", "rows.write"]);
+    let auth = ("x-appwrite-key", writer.as_str());
+    for path in ["/v1/databases/transactions", "/v1/tablesdb/transactions"] {
+        let reply = support::send_json(&rollback, "POST", path, &[auth], Some(&create)).await;
+        assert_eq!(reply.body, json!({"php":true}));
+        let request = sent.lock().unwrap().pop().unwrap();
+        assert!(request.starts_with(&format!("POST {path} HTTP/1.1\r\n")));
+        assert!(request.contains("\r\nx-appwrite-fallback: 1\r\n"));
+        assert!(request.ends_with(&format!("\r\n\r\n{create}")));
+
+        let marked = [auth, ("x-appwrite-fallback", "1")];
+        let refused = support::send_json(&rollback, "POST", path, &marked, Some(&create)).await;
+        assert_eq!((refused.status, refused.kind()), (405, "general_not_implemented"));
+        assert_eq!(refused.headers["x-appwrite-unported-reason"], "disabled");
+        assert!(sent.lock().unwrap().is_empty());
+    }
+
     // Test for FAILURE
     for (fallback, disabled) in [(None, "databases"), (None, route), (Some("http://127.0.0.1:1".to_owned()), route)] {
         let declining = platform(fallback, &[disabled], &[]).await;
