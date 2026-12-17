@@ -12,7 +12,7 @@ use utopia_database::{Database, Document, Kind, Query, Value};
 
 use appwrite_core::database::documents::{self, Attributes, User, text};
 use appwrite_core::database::filters;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::response::UserModel;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -157,10 +157,10 @@ pub struct NewUser {
 }
 
 /// `Users\Base::createUser`.
-pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> {
+pub async fn create_user(context: &mut ActionContext<'_>, input: NewUser) -> Result<User> {
     let db = context.db()?;
     let name = input.name.unwrap_or_default();
-    let history_limit = context.project.auth_int("passwordHistory", 0);
+    let history_limit = context.project().auth_int("passwordHistory", 0);
     let email = input.email.filter(|e| !e.is_empty()).map(|e| e.to_lowercase());
 
     if let Some(email) = &email
@@ -171,7 +171,7 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
 
     let user_id = id_or_unique(input.user_id);
 
-    if context.project.auth_bool("personalDataCheck", false)
+    if context.project().auth_bool("personalDataCheck", false)
         && !appwrite_core::validators::personal_data_ok(
             input.password.as_deref(),
             &user_id,
@@ -181,7 +181,7 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
             true,
             // Hashed imports cannot be checked against the deny list.
             &if input.hash.name() == "plaintext" {
-                context.project.auth_strings("personalDataDenyList")
+                context.project().auth_strings("personalDataDenyList")
             } else {
                 Vec::new()
             },
@@ -191,13 +191,13 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
     }
 
     let meta = Metadata::of(email.as_deref());
-    check_email_policy(context, &meta)?;
+    context.check_email_policy(&meta)?;
 
     let plaintext = input.hash.name() == "plaintext";
     let password = input.password.filter(|p| !p.is_empty());
     let (hashed, hash) = match &password {
         Some(p) if plaintext => {
-            context.state.hooks.password_validator(context, p, None).await?;
+            context.validate_password(p, None).await?;
             (Some(hash_password(p.clone()).await?), proof())
         }
         Some(p) => (Some(p.clone()), input.hash),
@@ -248,6 +248,7 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
     // A new user has no sessions, targets, ... yet: its sub-queries would
     // find nothing (its targets are created below).
     let skipped = skipped(&[]);
+    context.commit();
     let created = match db.skip_filters(Some(skipped.as_slice()), db.create_document("users", user)).await {
         Ok(created) => created,
         Err(e) if e.is_a(Kind::Duplicate) => return Err(Error::new(ErrorType::UserAlreadyExists)),

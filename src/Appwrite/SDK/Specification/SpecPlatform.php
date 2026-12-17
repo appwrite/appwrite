@@ -3,6 +3,9 @@
 namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Validator\Hash\Argon2;
+use Appwrite\Auth\Validator\Hash\Bcrypt;
+use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
@@ -161,6 +164,9 @@ final class SpecPlatform extends Appwrite
                 'UID' => new UID(),
                 'CustomId' => new CustomId(),
                 'Assoc' => new Assoc(),
+                'Argon2' => new Argon2(),
+                'Bcrypt' => new Bcrypt(),
+                'PHPass' => new PHPass(),
                 'Email' => new Email(),
                 'Phone' => new Phone(),
                 'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
@@ -189,7 +195,7 @@ final class SpecPlatform extends Appwrite
             $route->param(
                 $param['name'],
                 $param['default'],
-                $validator,
+                ($param['nullable'] ?? false) ? new Nullable($validator) : $validator,
                 $param['description'],
                 $param['optional'] ?? false,
                 $param['injections'] ?? [],

@@ -1,6 +1,7 @@
 pub mod argon2;
 pub mod bcrypt;
 pub mod create;
+mod creation;
 pub mod delete;
 pub mod email;
 pub mod get;
@@ -29,14 +30,11 @@ pub mod verification;
 use utopia_auth::Hash;
 use utopia_database::{Document, Value as DbValue};
 use utopia_http::Response;
-use utopia_validators::object::{Text, Validator};
 
 use appwrite_core::Result;
 use appwrite_core::database::documents::User;
 use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::response::UserModel;
-use appwrite_core::validators::CustomId;
-use utopia_emails::EmailValidator;
 
 use crate::base::{self, NewUser};
 
@@ -62,39 +60,23 @@ async fn update_one(context: &mut ActionContext<'_>, user_id: &str, key: &str, v
     Ok(context.ok(&UserModel { user: &user, render: context.render() }))
 }
 
-pub(super) struct Common {
+async fn import_user(
+    context: &mut ActionContext<'_>,
     user_id: String,
     email: String,
     password: String,
-}
-
-pub(super) fn common(context: &Context, password: &dyn Validator) -> Result<Common> {
-    Ok(Common {
-        user_id: context.required_str("userId", &CustomId)?,
-        email: context.required_str("email", &EmailValidator::default())?,
-        password: context.required_str("password", password)?,
-    })
-}
-
-pub(super) fn name(context: &Context) -> Result<Option<String>> {
-    context.optional_str("name", "", &Text::new(128))
-}
-
-pub(super) async fn finish(
-    context: &mut Context,
-    c: Common,
-    name: Option<String>,
+    name: String,
     hash: Box<dyn Hash>,
 ) -> Result<Response> {
     let user = base::create_user(
         context,
         NewUser {
             hash,
-            user_id: c.user_id,
-            email: Some(c.email),
-            password: Some(c.password),
+            user_id,
+            email: Some(email),
+            password: Some(password),
             phone: None,
-            name,
+            name: Some(name),
             password_pwned: None,
         },
     )
