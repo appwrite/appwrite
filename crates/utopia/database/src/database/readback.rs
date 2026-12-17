@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 
 use super::Database;
-use super::filters::values_equal;
+use super::filters::{key_text, values_equal};
 use crate::collection::Collection;
 use crate::datetime::format_tz;
 use crate::document::Document;
@@ -99,30 +99,87 @@ pub enum Verdict {
     Missing,
 }
 
+/// Only branch names and top-level field keys are exposed to diagnostics.
+/// Neither writer image nor the expected document implements Debug here.
+pub struct Mismatch {
+    snapshot: Snapshot,
+    first: Document,
+    fields: Vec<(&'static str, String)>,
+}
+
+impl Mismatch {
+    /// Comparison branches and differing keys, never values.
+    pub fn fields(&self) -> &[(&'static str, String)] {
+        &self.fields
+    }
+
+    /// Compare the two writer images directly, including same-version edits.
+    /// SQL permission aggregates have no guaranteed ordering.
+    pub async fn changed(&self) -> Result<bool> {
+        let mut next = self.snapshot.read().await?;
+        if next.is_empty() {
+            return Ok(true);
+        }
+        let mut first = self.first.clone();
+        let same_grants = physical_grants(&mut first)? == physical_grants(&mut next)?;
+        Ok(!same_grants || !values_equal(&Value::Array(first.into_array()), &Value::Array(next.into_array())))
+    }
+}
+
+fn physical_grants(row: &mut Document) -> Result<Option<Vec<String>>> {
+    let Some(rows) = row.remove("$readbackGrants") else { return Ok(None) };
+    let pairs: Vec<(String, String)> = match rows {
+        Value::Null => Vec::new(),
+        _ => serde_json::from_str(&to_text(&rows)).map_err(|_| crate::Error::database("Invalid grant rows"))?,
+    };
+    let mut grants: Vec<_> = pairs.into_iter().map(|(kind, role)| format!(r#"{kind}("{role}")"#)).collect();
+    grants.sort_unstable();
+    Ok(Some(grants))
+}
+
 impl Snapshot {
     /// Only verify the intended parent, never a nested insert.
     pub fn is_target(&self, table: &str, id: &str) -> bool {
         self.collection.id() == table && self.document.id() == id
     }
 
-    /// One primary-key lookup on the original writer, outside the request's
-    /// transaction. The readback scope bypasses replicas
-    /// without locking the row or extending the sticky window. No cache, query hooks or events.
-    pub async fn verify(self) -> Result<Verdict> {
+    /// One uncached lookup on the original writer, outside the transaction.
+    async fn read(&self) -> Result<Document> {
         let adapter = self.db.adapter();
         let read = adapter.get_document(&self.collection, self.document.id(), Vec::new(), false);
-        let stored =
-            WRITER_READBACK.scope(self.patch.is_some(), adapter.state().tenant().with(self.tenant, read)).await?;
-        if stored.is_empty() {
-            return Ok(Verdict::Missing);
-        }
+        WRITER_READBACK.scope(self.patch.is_some(), adapter.state().tenant().with(self.tenant.clone(), read)).await
+    }
 
+    /// Compare once without a follow-up read.
+    pub async fn verify(self) -> Result<Verdict> {
+        Ok(self.diagnose().await?.0)
+    }
+
+    /// Retain the first writer image only for a mismatch.
+    pub async fn diagnose(self) -> Result<(Verdict, Option<Mismatch>)> {
+        let first = self.read().await?;
+        if first.is_empty() {
+            return Ok((Verdict::Missing, None));
+        }
+        let mut fields = Vec::new();
+        let verdict = self.compare(first.clone(), &mut fields).await?;
+        let detail = (verdict == Verdict::Mismatch).then_some(Mismatch { snapshot: self, first, fields });
+        Ok((verdict, detail))
+    }
+
+    async fn compare(&self, stored: Document, fields: &mut Vec<(&'static str, String)>) -> Result<Verdict> {
         // Inserts retain their encoded storage image. PATCH returns a decoded
         // document, so decode the writer row only after checking its version.
         let cast = |row| self.db.casting(&self.collection, self.db.cast_after_document(&self.collection, row)?);
-        let expected = if self.patch.is_some() { self.document } else { cast(self.document)? };
+        let expected = if self.patch.is_some() { self.document.clone() } else { cast(self.document.clone())? };
         let mut actual = cast(stored)?;
-        if expected.id() != actual.id() || expected.tenant() != actual.tenant() {
+        if expected.id() != actual.id() {
+            fields.push(("identity", "$id".into()));
+        }
+        if expected.tenant() != actual.tenant() {
+            fields.push(("tenant", "$tenant".into()));
+        }
+        if !fields.is_empty() {
             return Ok(Verdict::Mismatch);
         }
         let before = format_tz(expected.updated_at());
@@ -134,25 +191,18 @@ impl Snapshot {
         let mut stored_grants = actual.permissions()?;
         grants.sort_unstable();
         stored_grants.sort_unstable();
-        if before != after
-            || format_tz(expected.created_at()) != format_tz(actual.created_at())
-            || grants != stored_grants
-        {
-            return Ok(Verdict::Mismatch);
+        if before != after {
+            fields.push(("timestamp", "$updatedAt".into()));
         }
-        if let Some(patch) = self.patch {
-            if let Some(rows) = actual.remove("$readbackGrants") {
-                let pairs: Vec<(String, String)> = match rows {
-                    Value::Null => Vec::new(),
-                    _ => serde_json::from_str(&to_text(&rows))
-                        .map_err(|_| crate::Error::database("Invalid grant rows"))?,
-                };
-                let mut physical: Vec<_> =
-                    pairs.into_iter().map(|(kind, role)| format!(r#"{kind}("{role}")"#)).collect();
-                physical.sort_unstable();
-                if physical != grants {
-                    return Ok(Verdict::Mismatch);
-                }
+        if format_tz(expected.created_at()) != format_tz(actual.created_at()) {
+            fields.push(("timestamp", "$createdAt".into()));
+        }
+        if grants != stored_grants {
+            fields.push(("permissions", "$permissions".into()));
+        }
+        if let Some(patch) = &self.patch {
+            if physical_grants(&mut actual)?.is_some_and(|physical| physical != grants) {
+                fields.push(("grant_rows", "$permissions".into()));
             }
             let mut intended = if patch.requested.has("$permissions") {
                 patch.requested.permissions()?
@@ -161,7 +211,7 @@ impl Snapshot {
             };
             intended.sort_unstable();
             if grants != intended {
-                return Ok(Verdict::Mismatch);
+                fields.push(("intended_grants", "$permissions".into()));
             }
             actual = self.db.decode(&self.collection, actual, &[]).await?;
             // Only persisted columns participate. API decoration adds parent IDs
@@ -177,13 +227,13 @@ impl Snapshot {
                             _ => values_equal(stored, old),
                         };
                         if !same {
-                            return Ok(Verdict::Mismatch);
+                            fields.push(("relationship", key.clone()));
                         }
                     }
                     continue;
                 }
                 if !values_equal(stored, expected.get_or(key, &Value::Null)) {
-                    return Ok(Verdict::Mismatch);
+                    fields.push(("attribute", key.clone()));
                 }
                 if attribute.filters.iter().any(|f| f == "encrypt") {
                     // A decoding failure is false, never authenticated plaintext.
@@ -193,19 +243,25 @@ impl Snapshot {
                         _ => false,
                     };
                     if invalid || (!patch.requested.has(key) && !values_equal(stored, old)) {
-                        return Ok(Verdict::Mismatch);
+                        fields.push(("encryption", key.clone()));
                     }
                 }
             }
-            return Ok(Verdict::Match);
+        } else {
+            // SQL returns NULL for omitted nullable columns. Check both directions.
+            let left = expected.attributes();
+            let right = actual.attributes();
+            for (key, value) in left.iter() {
+                if !values_equal(value, right.get(&key.to_owned()).unwrap_or(&Value::Null)) {
+                    fields.push(("attribute", key_text(&key)));
+                }
+            }
+            for (key, value) in right.iter() {
+                if !matches!(value, Value::Null) && !left.contains_key(&key.to_owned()) {
+                    fields.push(("unexpected_attribute", key_text(&key)));
+                }
+            }
         }
-        // SQL returns NULL for omitted nullable columns. Key order differs
-        // between the input and SELECT *, so compare both directions by key.
-        let left = expected.attributes();
-        let right = actual.attributes();
-        let same =
-            left.iter().all(|(key, value)| values_equal(value, right.get(&key.to_owned()).unwrap_or(&Value::Null)))
-                && right.iter().all(|(key, value)| matches!(value, Value::Null) || left.contains_key(&key.to_owned()));
-        Ok(if same { Verdict::Match } else { Verdict::Mismatch })
+        Ok(if fields.is_empty() { Verdict::Match } else { Verdict::Mismatch })
     }
 }
