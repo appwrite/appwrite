@@ -194,6 +194,19 @@ impl<'a> ActionContext<'a> {
         &mut self.0.events
     }
 
+    pub fn client_ip(&self) -> String {
+        self.0.client_ip()
+    }
+
+    pub async fn client_country(&self) -> String {
+        self.0.geo().country_code(&self.client_ip()).await.to_lowercase()
+    }
+
+    pub fn queue_delete(&mut self, kind: &str, document: Value) {
+        let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
+        self.0.events.deletes.push(message);
+    }
+
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
         self.0.event_param(key, value);
     }
@@ -255,6 +268,32 @@ impl Input for Uid {
 impl Parameter for Uid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID"})
+    }
+}
+
+pub struct CustomId;
+impl Input for CustomId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &crate::validators::CustomId)
+    }
+}
+impl Parameter for CustomId {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "CustomId"})
+    }
+}
+
+pub struct OptionalUid;
+impl Input for OptionalUid {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &crate::validators::uid())?.unwrap_or_default())
+    }
+}
+impl Parameter for OptionalUid {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "UID", "optional": true})
     }
 }
 
