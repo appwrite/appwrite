@@ -1,5 +1,4 @@
 import type { Models } from '@appwrite.io/console'
-import type { ProxyRuleRecordRegion } from '@/lib/appwrite/proxy-rules'
 
 /**
  * What DNS had for a domain's TXT record at its last check. The pinned Console
@@ -15,7 +14,7 @@ export type SSODomainCheck = {
   /** The values found, at most 10. */
   current: string[]
   /** Per-region results, empty when only one region checks. */
-  regions: ProxyRuleRecordRegion[]
+  regions: Models.ProxyRuleRecordRegion[]
   status: 'verified' | 'missing' | 'mismatch' | 'misplaced' | 'failed'
   /** Why the check did not pass. Empty when verified. */
   message: string
