@@ -1460,6 +1460,7 @@ jobs:
           for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
+            "POST /v1/databases/transactions/unknown/operations" "POST /v1/tablesdb/transactions/unknown/operations" \
             "POST /v1/databases/unknown/collections/unknown/documents/query" \
             "POST /v1/tablesdb/unknown/tables/unknown/rows/query" \
             "PUT /v1/databases/unknown/collections/unknown/documents/unknown" \
@@ -1488,7 +1489,7 @@ jobs:
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          transactions='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::test(?:Create|ListTransactions(?:Total|WithCursor))|ReadsRustCustomServerTest::test(CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          transactions='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|ReadsRustCustomServerTest::test(StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
           filter="/$writes|$transactions|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
@@ -1666,7 +1667,13 @@ jobs:
           # and the Storage suite's previews past the resize-only port (appwrite_storage::unported):
           # autogravity, borders, radius, opacity, rotation and backgrounds, AVIF output, and
           # image-bomb.png's 60000x1, whose error PHP words with the declared size.
+          # The filtered transaction suites also stage bulk upserts and numeric changes.
+          # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           EXPECTED: |-
+            /v1/databases/transactions/:transactionId/operations bulk
+            /v1/databases/transactions/:transactionId/operations transaction
+            /v1/tablesdb/transactions/:transactionId/operations bulk
+            /v1/tablesdb/transactions/:transactionId/operations transaction
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider

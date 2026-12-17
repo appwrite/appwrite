@@ -161,15 +161,32 @@ pub(crate) fn log(
     log
 }
 
-/// `stage()`: `logs` added to the transaction `id`, whose state is checked again under a lock on
-/// it, so concurrent staging cannot pass the limit and a commit cannot claim the transaction
-/// between the checks and the write. Returns the transaction as updated.
-pub(crate) async fn stage(
+/// Single writes return their own document, so they need no transaction readback.
+pub(crate) async fn stage(context: &Context, db: &Database, id: &str, logs: Vec<Document>, max: i64) -> Result<()> {
+    stage_inner(context, db, id, logs, max, false).await.map(|_| ())
+}
+
+/// The operations endpoint returns the transaction itself.
+pub(crate) async fn stage_operations(
     context: &Context,
     db: &Database,
     id: &str,
     logs: Vec<Document>,
     max: i64,
+) -> Result<Document> {
+    stage_inner(context, db, id, logs, max, true).await
+}
+
+/// `stage()`: `logs` added to the transaction `id`, whose state is checked again under a lock on
+/// it, so concurrent staging cannot pass the limit and a commit cannot claim the transaction
+/// between the checks and the write.
+async fn stage_inner(
+    context: &Context,
+    db: &Database,
+    id: &str,
+    logs: Vec<Document>,
+    max: i64,
+    read_back: bool,
 ) -> Result<Document> {
     let adding = logs.len();
     let (current, staged) = db
@@ -186,6 +203,9 @@ pub(crate) async fn stage(
                 let staged = db
                     .increase_document_attribute("transactions", id, "operations", Value::Int(adding as i64), None)
                     .await?;
+                // The increment returns the old $updatedAt. Read the stored response under the same lock.
+                let staged =
+                    if read_back { db.get_document("transactions", id, Vec::new(), true).await? } else { staged };
                 Ok((current, Some(staged)))
             }
         })
