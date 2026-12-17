@@ -1,7 +1,9 @@
 //! Shared SDK parameters for the four PHP-served database APIs.
 
 use appwrite_core::platform::params::Parameter;
+use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
 use serde_json::{Value, json};
+use utopia_query::schema::IndexType;
 
 pub(super) fn transaction_examples() -> Value {
     json!({
@@ -18,6 +20,11 @@ pub(super) enum Field {
     CollectionQueries,
     IndexQueries,
     IndexKey,
+    IndexCreateKey,
+    IndexType(&'static str, &'static [IndexType]),
+    IndexAttributes { project: bool, example: &'static str },
+    IndexOrders,
+    IndexLengths,
     DeleteIndexKey,
     ProjectIndexKey,
     ProjectCustomId,
@@ -48,6 +55,28 @@ impl Parameter for Field {
             Self::Queries => json!({"default": [], "validator": "Databases", "optional": true}),
             Self::CollectionQueries => json!({"default": [], "validator": "Collections", "optional": true}),
             Self::IndexQueries => json!({"default": [], "validator": "Indexes", "optional": true}),
+            Self::IndexCreateKey => json!({"default": null, "validator": "Key", "injections": ["dbForProject"]}),
+            Self::IndexType(name, types) => json!({
+                "default": null, "validator": "WhiteList", "enum": {"name": name},
+                "values": types.iter().map(|kind| kind.as_str()).collect::<Vec<_>>(),
+            }),
+            Self::IndexAttributes { project, example } => {
+                let mut field = json!({
+                    "default": null, "validator": "IndexAttribute", "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
+                    "example": example,
+                });
+                if *project {
+                    field["injections"] = json!(["dbForProject"]);
+                }
+                field
+            }
+            Self::IndexOrders => json!({
+                "default": [], "optional": true, "validator": "WhiteList", "values": ["ASC", "DESC"],
+                "strict": false, "enum": {"name": "OrderBy"}, "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
+            }),
+            Self::IndexLengths => json!({
+                "default": [], "optional": true, "validator": "IndexLength", "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
+            }),
             Self::IndexKey => json!({"default": null, "validator": "Key"}),
             Self::DeleteIndexKey => json!({"default": "", "validator": "Key"}),
             Self::ProjectIndexKey => json!({"default": "", "validator": "Key", "injections": ["dbForProject"]}),

@@ -497,6 +497,34 @@ mod tests {
                 "vectorsDB",
                 "createOperations",
             ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/indexes",
+                "createIndex",
+                "databases",
+                "createIndex",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/indexes",
+                "createColumnIndex",
+                "tablesDB",
+                "createIndex",
+            ),
+            (
+                "POST",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/indexes",
+                "createDocumentsDBIndex",
+                "documentsDB",
+                "createIndex",
+            ),
+            (
+                "POST",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/indexes",
+                "createVectorsDBIndex",
+                "vectorsDB",
+                "createIndex",
+            ),
         ];
         assert_eq!(routes, expected);
     }

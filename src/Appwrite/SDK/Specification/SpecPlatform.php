@@ -190,6 +190,8 @@ final class SpecPlatform extends Appwrite
                 'DocumentOperations' => new ArrayList(new Operation(type: 'documentsdb')),
                 'Indexes' => new Indexes(),
                 'Key' => new Key(),
+                'IndexAttribute' => new Key(true),
+                'IndexLength' => new Nullable(new Integer()),
                 'Teams' => new Teams(),
                 'Topics' => new Topics(),
                 'Transactions' => new Transactions(),

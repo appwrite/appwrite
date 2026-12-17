@@ -174,6 +174,18 @@ fn every_route_is_its_php_action() {
                             assert_eq!(param.get("injections").is_some(), project, "{at}");
                         }
                     }
+                } else if sdk == "createIndex" {
+                    assert_eq!(spec["responses"][0]["code"], 202, "{at}");
+                    let project = action.namespace != "vectorsDB";
+                    for param in &spec["params"].as_array().unwrap()[..5] {
+                        if param["name"] != "type" {
+                            assert_eq!(param.get("injections").is_some(), project, "{at}");
+                        }
+                    }
+                    assert_eq!(spec["params"][4]["validator"], "IndexAttribute", "{at}");
+                    assert_eq!(spec["params"][5]["strict"], false, "{at}");
+                    assert_eq!(spec["params"][5]["enum"]["name"], "OrderBy", "{at}");
+                    assert_eq!(spec["params"][6]["validator"], "IndexLength", "{at}");
                 } else if sdk == "createOperations" {
                     assert_eq!(spec["params"][1]["validator"], "DocumentOperations", "{at}");
                     assert_eq!(spec["responses"][0]["code"], 201, "{at}");
