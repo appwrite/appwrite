@@ -439,6 +439,50 @@ mod tests {
                 "vectorsDB",
                 "deleteIndex",
             ),
+            (
+                "PATCH",
+                "/v1/databases/transactions/:transactionId",
+                "updateDatabasesTransaction",
+                "databases",
+                "updateTransaction",
+            ),
+            ("PATCH", "/v1/tablesdb/transactions/:transactionId", "updateTransaction", "tablesDB", "updateTransaction"),
+            (
+                "POST",
+                "/v1/documentsdb/transactions",
+                "createDocumentsDBTransaction",
+                "documentsDB",
+                "createTransaction",
+            ),
+            (
+                "PATCH",
+                "/v1/documentsdb/transactions/:transactionId",
+                "updateDocumentsDBTransaction",
+                "documentsDB",
+                "updateTransaction",
+            ),
+            (
+                "DELETE",
+                "/v1/documentsdb/transactions/:transactionId",
+                "deleteDocumentsDBTransaction",
+                "documentsDB",
+                "deleteTransaction",
+            ),
+            ("POST", "/v1/vectorsdb/transactions", "createVectorsDBTransaction", "vectorsDB", "createTransaction"),
+            (
+                "PATCH",
+                "/v1/vectorsdb/transactions/:transactionId",
+                "updateVectorsDBTransaction",
+                "vectorsDB",
+                "updateTransaction",
+            ),
+            (
+                "DELETE",
+                "/v1/vectorsdb/transactions/:transactionId",
+                "deleteVectorsDBTransaction",
+                "vectorsDB",
+                "deleteTransaction",
+            ),
         ];
         assert_eq!(routes, expected);
     }
@@ -454,7 +498,12 @@ mod tests {
             assert_eq!(route.labels().dry_run, write && route.is_rust(), "{}", route.path());
             // PHP audits no write of a transaction.
             assert_eq!(route.audit().is_some(), write && !transaction, "{}", route.path());
-            assert_eq!(!route.labels().abuse.is_empty(), (write || post_query) && route.is_rust(), "{}", route.path());
+            assert_eq!(
+                !route.labels().abuse.is_empty(),
+                (write || post_query) && (route.is_rust() || transaction),
+                "{}",
+                route.path()
+            );
         }
     }
 }

@@ -93,4 +93,12 @@ pub const ROUTES: &[Route] = &[
     documentsdb::collections::indexes::delete::ROUTE,
     vectorsdb::collections::delete::ROUTE,
     vectorsdb::collections::indexes::delete::ROUTE,
+    databases::transactions::update::ROUTE,
+    tablesdb::transactions::update::ROUTE,
+    documentsdb::transactions::create::ROUTE,
+    documentsdb::transactions::update::ROUTE,
+    documentsdb::transactions::delete::ROUTE,
+    vectorsdb::transactions::create::ROUTE,
+    vectorsdb::transactions::update::ROUTE,
+    vectorsdb::transactions::delete::ROUTE,
 ];

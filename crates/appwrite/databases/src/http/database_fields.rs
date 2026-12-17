@@ -3,7 +3,16 @@
 use appwrite_core::platform::params::Parameter;
 use serde_json::{Value, json};
 
+pub(super) fn transaction_examples() -> Value {
+    json!({
+        "commit": {"summary": "Commit the transaction", "value": {"commit": true}},
+        "rollback": {"summary": "Roll back the transaction", "value": {"rollback": true}},
+    })
+}
+
 pub(super) enum Field {
+    TransactionTtl,
+    TransactionFlag,
     Queries,
     CollectionQueries,
     IndexQueries,
@@ -21,6 +30,13 @@ pub(super) enum Field {
 impl Parameter for Field {
     fn metadata(&self) -> Value {
         match self {
+            Self::TransactionTtl => {
+                use crate::http::databases::transactions::create::{TTL_DEFAULT, TTL_MAX, TTL_MIN};
+                json!({"default": TTL_DEFAULT, "validator": "Range", "min": TTL_MIN, "max": TTL_MAX, "optional": true})
+            }
+            Self::TransactionFlag => {
+                json!({"default": false, "validator": "Boolean", "loose": false, "optional": true})
+            }
             Self::Queries => json!({"default": [], "validator": "Databases", "optional": true}),
             Self::CollectionQueries => json!({"default": [], "validator": "Collections", "optional": true}),
             Self::IndexQueries => json!({"default": [], "validator": "Indexes", "optional": true}),
