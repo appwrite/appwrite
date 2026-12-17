@@ -12,7 +12,7 @@ use crate::database::{
     LIMIT_COUNT, Project,
     collections::Schema,
     cursor,
-    documents::{self, Team, User},
+    documents::{self, Device, Team, User},
 };
 use crate::response::{Extension, ModelAttribute, Render};
 use crate::share::Share;
@@ -81,6 +81,27 @@ impl<'a> ActionContext<'a> {
         self.0.user.as_ref()
     }
 
+    pub fn roles_user(&self) -> Option<&User> {
+        self.0.roles_user()
+    }
+
+    /// The actor is exposed only when the account belongs to an impersonated user.
+    pub fn impersonator_id(&self) -> Option<&str> {
+        self.0.target_user.as_ref().and(self.user()).map(|actor| actor.id.as_str())
+    }
+
+    pub fn account_model<'b>(&'b self, user: &'b User) -> impl Future<Output = Result<Extension>> + Send + 'b {
+        self.0.state.hooks.account_model(self.0, user)
+    }
+
+    pub fn session_id(&self) -> Option<&str> {
+        self.0.session.as_ref().map(|session| session.id.as_str())
+    }
+
+    pub async fn auth_device(&mut self) -> Result<Option<Device>> {
+        self.0.auth_device().await
+    }
+
     pub fn is_key(&self) -> bool {
         self.0.is_key()
     }
@@ -128,6 +149,18 @@ impl Input for Uid {
     }
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID"})
+    }
+}
+
+/// Session and device routes accept the current resource as their default.
+pub struct CurrentUid;
+impl Input for CurrentUid {
+    type Output = Option<String>;
+    fn read(&self, context: &Context, name: &str) -> Result<Self::Output> {
+        context.optional_str(name, "current", &crate::validators::uid())
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": "current", "validator": "UID", "optional": true})
     }
 }
 
@@ -290,6 +323,7 @@ macro_rules! params {
         }
         impl $params {
             pub fn read(context: &$crate::platform::Context) -> $crate::Result<Self> {
+                let _ = context;
                 Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc).read(context)?,)* })
             }
             pub const FIELDS: &'static [$crate::platform::params::Field] = &[
@@ -305,6 +339,8 @@ pub type Field = fn() -> Value;
 pub struct Contract {
     /// PHP preserves a list label even when only the current SDK method remains.
     pub sdk_aliases: Option<&'static [(&'static str, &'static str)]>,
+    /// Account keeps the first (legacy) PHP SDK name for runtime labels.
+    pub sdk_current: Option<&'static str>,
     pub summary: &'static str,
     pub description: &'static str,
     pub group: &'static str,
@@ -352,12 +388,19 @@ impl Route {
         let contract = self.labels.contract?;
         let mut spec = self.runtime_metadata();
         spec["name"] = self.name.into();
+        let current = contract.sdk_current.unwrap_or(self.sdk_method);
+        spec["sdk"] = current.into();
         if let Some(aliases) = contract.sdk_aliases {
-            spec["sdkAliases"] = aliases.iter().map(|(name, since)| json!({
-                "sdk": name,
-                "deprecated": {"since": since, "replaceWith": format!("{}.{}", self.namespace, self.sdk_method)},
-                "public": false,
-            })).collect();
+            spec["sdkAliases"] = aliases
+                .iter()
+                .map(|(name, since)| {
+                    json!({
+                        "sdk": name,
+                        "deprecated": {"since": since, "replaceWith": format!("{}.{}", self.namespace, current)},
+                        "public": false,
+                    })
+                })
+                .collect();
         }
         spec["summary"] = contract.summary.into();
         spec["description"] = contract.description.into();

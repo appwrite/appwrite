@@ -402,6 +402,7 @@ macro_rules! route {
           auth: $auth:expr,
           params: $params:ident,
           responses: $responses:expr,
+          $(sdk_current: $sdk_current:expr,)?
           $(sdk_aliases: $sdk_aliases:expr,)?)?
         action: $action:path $(,)?
     ) => {
@@ -420,6 +421,7 @@ macro_rules! route {
                 $(contract: Some(&$crate::platform::params::Contract {
                     summary: $summary, description: $description, group: $group, auth: $auth,
                     params: $params::FIELDS, responses: $responses,
+                    sdk_current: $crate::route!(@or [None] $(Some($sdk_current))?),
                     sdk_aliases: $crate::route!(@or [None] $(Some($sdk_aliases))?),
                 }),)?
                 ..$labels

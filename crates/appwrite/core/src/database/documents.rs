@@ -564,6 +564,12 @@ pub struct Device {
     pub document: Document,
 }
 
+impl Device {
+    pub fn matches_id(&self, id: Option<&str>) -> bool {
+        id == Some("current") || id == Some(self.id.as_str())
+    }
+}
+
 impl From<&Document> for Device {
     fn from(d: &Document) -> Self {
         Self {
@@ -653,6 +659,12 @@ pub struct Identity {
     pub provider_access_token_expiry: Option<Timestamp>,
     pub provider_refresh_token: Option<String>,
     pub provider_id_token: Option<String>,
+}
+
+impl Identity {
+    pub fn for_user(user: &User) -> utopia_database::Query {
+        utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])
+    }
 }
 
 impl From<&Document> for Identity {
