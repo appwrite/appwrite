@@ -649,7 +649,9 @@ function applyQueries<T extends Json>(rows: T[], url: URL) {
           return String(value ?? '').startsWith(String(values[0]))
         case 'contains':
           return values.some((item) =>
-            String(value ?? '').includes(String(item)),
+            Array.isArray(value)
+              ? value.includes(item)
+              : String(value ?? '').includes(String(item)),
           )
         case 'isNull':
           return value == null
@@ -871,8 +873,12 @@ export async function mockAIApi(
     )?.[1]
     if (emptyList && method === 'GET')
       return json(200, { total: 0, [emptyList]: [] })
-    if (apiPath === '/project/keys' && method === 'GET')
-      return json(200, { total: state.keys.length, keys: state.keys })
+    const resources = apiPath.match(/^\/(?:project\/)?(keys|functions|sites)$/)
+    if (resources && method === 'GET') {
+      const kind = resources[1] as 'keys' | 'functions' | 'sites'
+      const { rows, total } = applyQueries(state[kind], url)
+      return json(200, { total, [kind]: rows })
+    }
     if (apiPath === '/project/keys' && method === 'POST') {
       const key = {
         ...sampleKeys()[0],

@@ -315,6 +315,204 @@ test('a picked guardrail opens, and the rest are a link away', async ({
   await expect(rows(page)).toHaveCount(4)
 })
 
+const USERS = /^\/(project\/keys|functions|sites)$/
+
+/** The requests for what has a guardrail. */
+const usedByRequests = (state: AIState) =>
+  sent(state, 'GET', USERS).filter(({ url }) =>
+    queriesOf(url).some(({ attribute }) => attribute === 'guardrailIds'),
+  )
+
+test.describe('where a guardrail is used', () => {
+  const NOT_USED = 'No API key, function or site uses this guardrail.'
+
+  const openDeleteDialog = async (page: Page, name: string) => {
+    await page.getByRole('button', { name: `Actions for ${name}` }).click()
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
+    await expect(
+      drawer(page).getByText('This action cannot be undone.'),
+    ).toBeVisible()
+  }
+
+  test('links to each place, and is counted before it is deleted', async ({
+    page,
+  }) => {
+    const state = createAIState()
+    for (let index = 1; index <= 6; index++) {
+      state.sites.push({
+        ...state.sites[0],
+        $id: `docs-${index}`,
+        name: `Docs ${index}`,
+        guardrailIds: ['customer-data', 'no-secrets'],
+      })
+    }
+    await open(page, `${AI}/guardrails`, state)
+    // Nothing is asked before a drawer opens, so nothing is claimed either.
+    await page
+      .getByRole('button', { name: 'Actions for No secrets' })
+      .waitFor({ timeout: 30_000 })
+    await openDeleteDialog(page, 'No secrets')
+    await expect(drawer(page).getByText(/It is used by|uses this/)).toHaveCount(
+      0,
+    )
+    await page.keyboard.press('Escape')
+    await expect(drawer(page)).toHaveCount(0)
+    expect(usedByRequests(state)).toEqual([])
+
+    await page.getByText('No secrets', { exact: true }).click()
+    const link = (name: string) =>
+      drawer(page).getByRole('link', { name, exact: true })
+    await expect(link('Backend')).toBeVisible()
+    await expect(link('Docs 5')).toBeVisible()
+    await expect(link('Docs 6')).toHaveCount(0)
+    await expect(drawer(page).getByText('+1 more')).toBeVisible()
+    expect(usedByRequests(state).map(({ url }) => queriesOf(url))).toEqual(
+      Array(3).fill([
+        {
+          method: 'contains',
+          attribute: 'guardrailIds',
+          values: ['no-secrets'],
+        },
+        { method: 'limit', values: [5] },
+      ]),
+    )
+
+    await page.keyboard.press('Escape')
+    await expect(drawer(page)).toHaveCount(0)
+    await openDeleteDialog(page, 'No secrets')
+    await expect(
+      drawer(page).getByText(
+        'It is used by 1 API key, 1 function, and 6 sites.',
+      ),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(drawer(page)).toHaveCount(0)
+
+    for (const [name, path] of [
+      ['Docs 1', '/sites/docs-1/settings/build'],
+      ['Support bot', '/functions/support-bot/settings/executions'],
+      ['Backend', '/api-keys'],
+    ]) {
+      await page.goto(`${AI}/guardrails?guardrailId=no-secrets`, {
+        waitUntil: 'domcontentloaded',
+      })
+      await link(name).click({ timeout: 30_000 })
+      await expect(page).toHaveURL(new RegExp(`${BASE}${path}$`))
+      await expect(
+        page.getByRole('link', { name: 'No secrets', exact: true }),
+      ).toBeVisible()
+    }
+  })
+
+  test('follows a change made on the way', async ({ page }) => {
+    await open(page, `${AI}/guardrails?guardrailId=no-secrets`)
+    await drawer(page)
+      .getByRole('link', { name: 'Support bot' })
+      .click({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Remove No secrets' }).click()
+    await page
+      .getByRole('button', { name: 'Update', exact: true })
+      .last()
+      .click()
+    await expect(page.getByText('Function updated successfully')).toBeVisible()
+
+    await page.goBack()
+    await expect(
+      drawer(page).getByRole('link', { name: 'Backend' }),
+    ).toBeVisible()
+    await expect(
+      drawer(page).getByRole('link', { name: 'Support bot' }),
+    ).toHaveCount(0)
+  })
+
+  test('says so when nothing uses it', async ({ page }) => {
+    const state = await open(page, `${AI}/guardrails?guardrailId=order-numbers`)
+    await expect(drawer(page).getByText(NOT_USED)).toBeVisible({
+      timeout: 30_000,
+    })
+    await page.keyboard.press('Escape')
+    await openDeleteDialog(page, 'Order numbers')
+    await expect(drawer(page).getByText(NOT_USED)).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    // A new guardrail has nowhere to be used yet.
+    await page.getByRole('button', { name: 'Create guardrail' }).first().click()
+    await expect(drawer(page).getByLabel('Name')).toBeVisible()
+    await expect(drawer(page).getByText('Used by')).toHaveCount(0)
+    expect(usedByRequests(state)).toHaveLength(3)
+  })
+
+  test('leaves out what fails to load, and never calls that unused', async ({
+    page,
+  }) => {
+    const state = await open(page, AI)
+    // As an API that doesn't know the filter yet.
+    await page.route(/\/v1\/(functions|sites)\?/, (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        headers: {
+          'access-control-allow-origin':
+            route.request().headers()['origin'] ?? '*',
+          'access-control-allow-credentials': 'true',
+        },
+        json: {
+          code: 400,
+          type: 'general_query_invalid',
+          message: 'Invalid query: Attribute not found in schema: guardrailIds',
+        },
+      }),
+    )
+    const answered = (path: string) =>
+      page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith(path),
+      )
+    await page.goto(`${AI}/guardrails?guardrailId=no-secrets`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(
+      drawer(page).getByRole('link', { name: 'Backend' }),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(drawer(page).getByRole('link')).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await openDeleteDialog(page, 'No secrets')
+    await expect(drawer(page).getByText('It is used by')).toHaveCount(0)
+
+    const last = Promise.all(
+      ['/project/keys', '/functions', '/sites'].map(answered),
+    )
+    await page.goto(`${AI}/guardrails?guardrailId=order-numbers`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await last
+    await expect(drawer(page).getByLabel('Name')).toHaveValue('Order numbers')
+    await expect(drawer(page).getByText(/Used by|uses this/)).toHaveCount(0)
+    expect(unansweredProductCalls(state)).toEqual([])
+  })
+
+  test('names only what the member can read', async ({ page }) => {
+    const state = createAIState()
+    state.scopes = state.scopes.filter(
+      (scope) => !scope.startsWith('functions'),
+    )
+    await open(page, `${AI}/guardrails?guardrailId=no-secrets`, state)
+    await expect(
+      drawer(page).getByRole('link', { name: 'Backend' }),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(drawer(page).getByRole('link')).toHaveCount(1)
+
+    // A function they can't see may use it.
+    await page.keyboard.press('Escape')
+    const before = usedByRequests(state).length
+    await page.getByText('Order numbers', { exact: true }).click()
+    await expect(drawer(page).getByLabel('Name')).toHaveValue('Order numbers')
+    await expect
+      .poll(() => usedByRequests(state).length)
+      .toBeGreaterThan(before + 1)
+    await expect(drawer(page).getByText(/Used by|uses this/)).toHaveCount(0)
+  })
+})
+
 for (const [name, change] of [
   ['the AI flag is off', { features: { ai: false } }],
   ['the member may not read generations', { scope: 'ai.generations.read' }],
