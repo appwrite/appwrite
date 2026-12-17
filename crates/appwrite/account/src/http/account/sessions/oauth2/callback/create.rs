@@ -19,7 +19,7 @@ pub const ROUTE: Route = Route {
         groups: super::GROUPS,
         labels: Labels { error_page: true, any_origin: true, ..Labels::NONE },
         dry_run: true,
-        action: action
+        serve: Rust(action)
     )
 };
 

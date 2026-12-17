@@ -18,7 +18,7 @@ pub const ROUTE: Route = Route {
         scopes: PUBLIC,
         groups: super::GROUPS,
         labels: Labels { error_page: true, ..Labels::NONE },
-        action: action
+        serve: Rust(action)
     )
 };
 

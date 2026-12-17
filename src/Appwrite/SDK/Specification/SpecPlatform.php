@@ -33,6 +33,7 @@ use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
+use Utopia\Platform\Service;
 use Utopia\System\System;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
@@ -70,6 +71,13 @@ final class SpecPlatform extends Appwrite
                 throw new \LogicException("Missing Rust $module declarations");
             }
 
+            // Only partially declared services still need PHP actions.
+            if (!\in_array($module, ['users', 'messaging'], true)) {
+                $service = new class () extends Service {
+                };
+                $service->setType(Service::TYPE_HTTP);
+            }
+
             $registered = [];
             foreach ($this->routes[$module] as $definition) {
                 // Replacing an entry keeps its position and avoids resolving its PHP class.
@@ -78,13 +86,7 @@ final class SpecPlatform extends Appwrite
             }
             // A missing declaration must never compare PHP to itself.
             foreach ($service->getActions() as $name => $action) {
-                // OAuth callbacks are live routes without SDK methods.
-                if ($module === 'account' && \in_array($name, [
-                    'getOAuth2Callback', 'getOAuth2Redirect',
-                ], true)) {
-                    continue;
-                }
-                if (!isset($registered[$name]) && ($module === 'teams' || \in_array('GET', $action->getHttpMethods(), true))) {
+                if (!isset($registered[$name]) && \in_array('GET', $action->getHttpMethods(), true)) {
                     throw new \LogicException("Missing Rust $module declaration for $name");
                 }
             }
@@ -127,7 +129,11 @@ final class SpecPlatform extends Appwrite
             foreach ($definition['sdkAliases'] as $alias) {
                 $sdk[] = $this->method($alias + $definition);
             }
-            $sdk[] = $this->method($definition);
+            if ($definition['currentFirst'] ?? false) {
+                \array_unshift($sdk, $this->method($definition));
+            } else {
+                $sdk[] = $this->method($definition);
+            }
         } else {
             $sdk = $this->method($definition);
         }

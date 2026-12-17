@@ -37,72 +37,22 @@ pub(crate) fn routes() -> Value {
     output
 }
 
-/// PHP can still fill missing SDK declarations during the migration.
 #[test]
-fn migrated_account_actions_are_exported_in_service_order() {
+fn every_documented_account_route_is_exported() {
+    use appwrite_core::platform::Module;
     let exported = routes();
     let entries = exported["account"].as_array().expect("Account SDK declarations");
-    let names: Vec<_> = entries.iter().map(|entry| entry["name"].as_str().unwrap()).collect();
-    let expected = [
-        "create",
-        "get",
-        "delete",
-        "listSessions",
-        "deleteSessions",
-        "getSession",
-        "deleteSession",
-        "updateSession",
-        "createDevice",
-        "getDevice",
-        "updateDeviceSession",
-        "deleteDevice",
-        "createEmailPasswordSession",
-        "createAnonymousSession",
-        "createSession",
-        "createOAuth2Session",
-        "createOAuth2Token",
-        "createMagicURLToken",
-        "createEmailToken",
-        "updateMagicURLSession",
-        "updatePhoneSession",
-        "createPhoneToken",
-        "createJWT",
-        "getPrefs",
-        "updateName",
-        "updatePassword",
-        "updateEmail",
-        "updatePhone",
-        "updatePrefs",
-        "updateStatus",
-        "createPushTarget",
-        "updatePushTarget",
-        "deletePushTarget",
-        "listIdentities",
-        "deleteIdentity",
-        "updateMFA",
-        "listMFAFactors",
-        "createMFAAuthenticator",
-        "updateMFAAuthenticator",
-        "deleteMFAAuthenticator",
-        "createMFARecoveryCodes",
-        "updateMFARecoveryCodes",
-        "getMFARecoveryCodes",
-        "createMFAChallenge",
-        "updateMFAChallenge",
-        "createIdTokenSession",
-        "createPasskey",
-        "updatePasskeyVerification",
-        "listPasskeys",
-        "getPasskey",
-        "deletePasskey",
-        "updatePasskey",
-        "listMemberships",
-        "createPasskeyToken",
-        "updatePasskeyToken",
-        "createQRToken",
-        "getQRToken",
-        "updateQRTokenStatus",
-        "getQRTokenStatus",
-    ];
-    assert_eq!(names, expected);
+    assert_eq!(entries.len(), 69);
+    let mut entries = entries.iter();
+    for route in appwrite_account::Account.routes() {
+        if matches!(route.name, "getOAuth2Callback" | "createOAuth2Callback" | "getOAuth2Redirect") {
+            assert!(route.is_rust() && route.spec().is_none());
+            continue;
+        }
+        let spec = entries.next().unwrap_or_else(|| panic!("missing Account action {}", route.name));
+        assert_eq!(spec["name"], route.name);
+        assert_eq!(spec["method"], route.method.as_str());
+        assert_eq!(spec["path"], route.path);
+    }
+    assert!(entries.next().is_none());
 }
