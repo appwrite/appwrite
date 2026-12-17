@@ -206,6 +206,32 @@ async fn malformed_success_is_not_a_rejection_or_a_retry() {
 }
 
 #[tokio::test]
+async fn telesign_confirms_only_http_200_and_never_replays_an_unclear_batch() {
+    use utopia_messaging::Failure;
+    use utopia_messaging::sms::{Telesign, TelesignConfig};
+
+    let rejected = r#"{"errors":[{"description":"private provider detail"}]}"#;
+    let to = ["+91000".into(), "+91001".into()];
+    for (code, body, expected) in [
+        (200, "{}", Status::Success),
+        (202, "{}", Status::Unconfirmed("Unknown error")),
+        (400, rejected, Status::Failure(Failure::rejected("Unknown error", ""))),
+    ] {
+        let mock = MockClient::new(vec![MockClient::json(code, body)]);
+        let adapter = Telesign::new(TelesignConfig { customer_id: "demo".into(), key: "test".into() })
+            .unwrap()
+            .with_client(Client::with_adapter(mock.clone()));
+        let result = deliver(&adapter, &sms(), &to).await.unwrap();
+        assert_eq!(mock.requests().len(), 1);
+        assert_eq!(result.results.len(), to.len());
+        for (entry, recipient) in result.results.iter().zip(&to) {
+            assert!(&entry.recipient == recipient);
+            assert!(entry.status == expected, "unexpected Telesign result for HTTP {code}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn geo_keeps_separate_accounts_with_the_same_provider_name() {
     let local = MockClient::new(vec![MockClient::json(200, "{}")]);
     let default = MockClient::new(vec![MockClient::json(400, "{}")]);
