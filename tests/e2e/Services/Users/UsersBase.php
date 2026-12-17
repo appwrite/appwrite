@@ -4439,6 +4439,81 @@ trait UsersBase
         $this->assertEmpty($response['body']['targets']);
     }
 
+    public function testUpdateUserEmailUnchanged(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $email = 'email-unchanged-' . Id::unique() . '@appwrite.io';
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+            'name' => 'Email Unchanged',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+        $targetId = $user['body']['targets'][0]['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        // The user's own address, in any case, is not taken
+        foreach ([$email, \strtoupper($email)] as $value) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/email', $headers, [
+                'email' => $value,
+            ]);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals($email, $response['body']['email']);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEquals($targetId, $response['body']['targets'][0]['$id']);
+        $this->assertEquals($email, $response['body']['targets'][0]['identifier']);
+    }
+
+    public function testUpdateUserNumberUnchanged(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $number = '+1' . rand(4000000000, 4999999999);
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'phone' => $number,
+            'name' => 'Phone Unchanged',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+        $targetId = $user['body']['targets'][0]['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        // The user's own number is not taken
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/phone', $headers, [
+            'number' => $number,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($number, $response['body']['phone']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEquals($targetId, $response['body']['targets'][0]['$id']);
+        $this->assertEquals($number, $response['body']['targets'][0]['identifier']);
+    }
+
     public function testUpdateUserNumberMovesTarget(): void
     {
         $projectId = $this->getProject()['$id'];

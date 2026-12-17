@@ -71,7 +71,7 @@ impl Library {
 }
 
 /// Every library, each after the libraries it needs.
-pub static LIBRARIES: [&Library; 20] = [
+pub static LIBRARIES: [&Library; 22] = [
     &canvas::LIBRARY,
     &dsn::LIBRARY,
     &domains::LIBRARY,
@@ -92,6 +92,8 @@ pub static LIBRARIES: [&Library; 20] = [
     &http_router::LIBRARY,
     &geo::LIBRARY,
     &abuse::LIBRARY,
+    &abuse::identity::LIBRARY,
+    &abuse::challenge_types::LIBRARY,
 ];
 
 /// The setting's name.

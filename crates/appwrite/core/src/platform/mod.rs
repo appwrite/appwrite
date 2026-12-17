@@ -90,9 +90,13 @@ pub struct Audit {
     pub resource: &'static str,
 }
 
+/// A contract for an operation served by PHP. It cannot be installed in the Rust router.
+#[derive(Clone, Copy)]
+pub struct Php;
+
 /// A route and its labels (`Utopia\Platform\Action`).
 #[derive(Clone)]
-pub struct Route {
+pub struct Route<A = Action> {
     pub method: Method,
     pub path: &'static str,
     /// `httpAlias()`: other paths that reach the route. The route keeps its
@@ -111,7 +115,7 @@ pub struct Route {
     pub audit: Option<Audit>,
     pub groups: &'static [Group],
     pub labels: Labels,
-    pub action: Action,
+    pub action: A,
 }
 
 /// A route group (`groups()`): which init and shutdown hooks wrap the route.
@@ -404,7 +408,7 @@ macro_rules! route {
           responses: $responses:expr,
           $(sdk_current: $sdk_current:expr,)?
           $(sdk_aliases: $sdk_aliases:expr,)?)?
-        action: $action:path $(,)?
+        action: $($action:tt)+
     ) => {
         $crate::platform::Route {
             method: $method,
@@ -426,9 +430,11 @@ macro_rules! route {
                 }),)?
                 ..$labels
             },
-            action: $crate::action!($action $(, $params)?),
+            action: $crate::route!(@handler [$($params)?] $($action)+),
         }
     };
+    (@handler [$params:ident] php $(,)?) => { $crate::platform::Php };
+    (@handler [$($params:ident)?] $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
     (@or [$default:expr]) => { $default };
     (@or [$default:expr] $value:expr) => { $value };
 }
@@ -440,6 +446,11 @@ pub type Reply = Response;
 pub trait Module: Send + Sync {
     fn name(&self) -> &'static str;
     fn routes(&self) -> Vec<Route>;
+
+    /// SDK declarations for operations that still execute exclusively in PHP.
+    fn php_routes(&self) -> &'static [Route<Php>] {
+        &[]
+    }
 }
 
 /// Inputs available to an edition after project resolution and before authentication.

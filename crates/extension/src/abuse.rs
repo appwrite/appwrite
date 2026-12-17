@@ -8,11 +8,13 @@ use ext_php_rs::types::{ZendObject, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
 use utopia_abuse::Verdict;
 
-use crate::classes::engine::{self, MAY_BE_BOOL, MAY_BE_DOUBLE, MAY_BE_LONG, Property, PropertyType};
+use crate::classes::engine::{self, MAY_BE_BOOL, MAY_BE_DOUBLE, MAY_BE_LONG, MAY_BE_STRING, Property, PropertyType};
 use crate::classes::leaf::{self, Method};
 use crate::libraries::Library;
 use crate::panic::guarded;
 
+pub mod challenge_types;
+pub mod identity;
 pub const LIBRARY: Library = Library { name: "abuse-result", switchable: true, startup: register, ..Library::NONE };
 const NAME: &str = "Utopia\\Abuse\\Result";
 static CLASS: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
@@ -76,10 +78,10 @@ fn register() -> ext_php_rs::error::Result<()> {
         .register()
 }
 
-fn arguments<const N: usize>(ex: &mut ExecuteData, method: &Method) -> Option<[Zval; N]> {
+fn arguments<const N: usize>(ex: &mut ExecuteData, class: &str, method: &Method) -> Option<[Zval; N]> {
     let count = engine::args_count(ex);
     if count < N {
-        engine::too_few(ex, &format!("{NAME}::{}", method.name), count, N, N);
+        engine::too_few(ex, &format!("{class}::{}", method.name), count, N, N);
         return None;
     }
     let mut args = std::array::from_fn(|_| Zval::new());
@@ -87,6 +89,7 @@ fn arguments<const N: usize>(ex: &mut ExecuteData, method: &Method) -> Option<[Z
         let arg = engine::arg(ex, i)?;
         let expected = match *mask {
             MAY_BE_BOOL => "bool",
+            MAY_BE_STRING => "string",
             MAY_BE_LONG => "int",
             MAY_BE_DOUBLE => "float",
             _ => unreachable!(),
@@ -106,7 +109,7 @@ fn initialize(object: &mut ZendObject, values: [Zval; 4]) {
 }
 
 fn construct(ex: &mut ExecuteData, _: &mut Zval) {
-    let Some(values) = arguments(ex, &METHODS[0]) else { return };
+    let Some(values) = arguments(ex, NAME, &METHODS[0]) else { return };
     initialize(leaf::this(ex).expect("Result instance"), values);
 }
 
@@ -154,7 +157,7 @@ fn window(ex: &mut ExecuteData, ret: &mut Zval) {
 }
 
 fn bucket(ex: &mut ExecuteData, ret: &mut Zval) {
-    let Some([tokens, rate, available, now, consumed]) = arguments(ex, &METHODS[2]) else { return };
+    let Some([tokens, rate, available, now, consumed]) = arguments(ex, NAME, &METHODS[2]) else { return };
     result(
         ret,
         Verdict::bucket(

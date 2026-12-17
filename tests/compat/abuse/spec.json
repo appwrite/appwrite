@@ -1,6 +1,6 @@
 {
     "lib": "abuse",
-    "description": "Fixed and sliding window and token bucket verdicts.",
+    "description": "Rate-limit verdicts, challenge identity, statuses, tokens and outcomes.",
     "complete": false,
     "php": {
         "src": [
@@ -22,6 +22,49 @@
         "result.bucket": {
             "covers": [
                 "Utopia\\Abuse\\Result::bucket"
+            ]
+        },
+        "identity.prefix": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Identity::ipPrefix"
+            ]
+        },
+        "identity.hash": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Identity::userAgentHash"
+            ]
+        },
+        "status.lookup": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Status::tryFrom"
+            ]
+        },
+        "token.new": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Token::__construct"
+            ]
+        },
+        "proof.new": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\ProofOfWork\\Token::__construct"
+            ]
+        },
+        "outcome.new": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\Result::__construct",
+                "Utopia\\Abuse\\Challenge\\Result::isValid"
+            ]
+        },
+        "proof.outcome": {
+            "covers": [
+                "Utopia\\Abuse\\Challenge\\ProofOfWork\\Result::__construct"
+            ]
+        },
+        "key.render": {
+            "covers": [
+                "Utopia\\Abuse\\Adapter::withParams",
+                "Utopia\\Abuse\\Adapter::withParam",
+                "Utopia\\Abuse\\Adapter::key"
             ]
         }
     }

@@ -10,8 +10,9 @@ publish.workspace = true
 
 [features]
 default = ["service", "redis", "recaptcha"]
-# The PHP extension only computes verdicts. PHP owns the stores and challenges.
-service = ["dep:utopia-database", "dep:utopia-auth", "dep:utopia-async", "dep:hex", "dep:hmac", "dep:sha2"]
+# Prefixes and User-Agent hashes do not need a store or token issuer.
+identity = ["dep:hex", "dep:sha2"]
+service = ["dep:utopia-database", "dep:utopia-auth", "dep:utopia-async", "identity", "dep:hmac"]
 # Redis (redis-rs connections) and pooled Redis connections.
 redis = ["service", "dep:redis"]
 # Redis Cluster (redis-rs cluster client), directly and in pools.
