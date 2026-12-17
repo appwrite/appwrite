@@ -514,7 +514,7 @@ mod tests {
         assert_eq!(headers["X-Test"], "private");
         assert!(headers["x-appwrite-key"] != "ephemeral_test");
         let key = headers["x-appwrite-key"].as_str().unwrap().strip_prefix("ephemeral_").unwrap();
-        let claims = utopia_auth::jwt::Hs256::new(b"test").unwrap().verify(key).unwrap();
+        let claims: Value = utopia_auth::jwt::Hs256::new(b"test").unwrap().verify(key, crate::unix_now(), 0).unwrap();
         assert_eq!(claims["functionId"], "fn1");
         assert!(claims.get("siteId").is_none());
     }
