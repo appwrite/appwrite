@@ -75,16 +75,7 @@ final class ProjectDeletionTest extends Scope
                     $this->assertFalse($deleted->collectionExists($owned));
                     $this->assertSame($databaseId, $survivor->findOne('databases', [Query::equal('$id', [$databaseId])])->getId());
                     $this->assertTrue($deleted->findOne('databases', [Query::equal('$id', [$databaseId])])->isEmpty());
-                    $definition = $deleted->findOne(Database::METADATA, [Query::equal('$id', [$owned])]);
-                    $this->assertTrue($definition->isEmpty(), 'The deleted project\'s definition survived: ' . \json_encode([
-                        'id' => $definition->getId(),
-                        'tenant' => $definition->getTenant(),
-                        'handleTenant' => $deleted->getTenant(),
-                        'survivorTenant' => $survivor->getTenant(),
-                        'namespace' => $deleted->getNamespace(),
-                        'tenantless' => !$deleted->withTenant(null, fn () => $deleted->findOne(Database::METADATA, [Query::equal('$id', [$owned])]))->isEmpty(),
-                        'survivorSees' => !$survivor->findOne(Database::METADATA, [Query::equal('$id', [$owned])])->isEmpty(),
-                    ]));
+                    $this->assertTrue($deleted->findOne(Database::METADATA, [Query::equal('$id', [$owned])])->isEmpty());
                     $metadata = $survivor->findOne(Database::METADATA, [Query::equal('$id', [$global])]);
                     $this->assertSame($global, $metadata->getId());
                     $this->assertNull($metadata->getTenant());
