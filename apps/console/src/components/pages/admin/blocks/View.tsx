@@ -4,8 +4,9 @@ import { BLOCK_RESOURCE_TYPES } from '@/lib/admin/labels'
 import { useAdminRefresh } from '@/lib/react-query/hooks/admin'
 import { BlocksTable } from '../_components/BlocksTable'
 import { SectionPane } from '../_components/EntityShell'
-import { FilterSelect, IdFilter } from '../_components/Filters'
+import { FilterSelect } from '../_components/Filters'
 import { PANE_BUTTON_CLASSNAME, PaneToolbar } from '../_components/Pane'
+import { EntitySelector } from '../_components/Selectors'
 import { useAdminSearch } from '../_components/use-admin-search'
 
 /** Every resource block across regions. */
@@ -29,10 +30,11 @@ export function View() {
       }
       toolbar={
         <PaneToolbar onReload={() => void refresh()} isReloading={fetching}>
-          <IdFilter
+          <EntitySelector
+            kind="project"
+            variant="filter"
             value={search.project}
-            onChange={(project) => setSearch({ project })}
-            placeholder="Project ID"
+            onChange={(project) => setSearch({ project: project?.id })}
           />
           <FilterSelect
             label="Type"

@@ -22,7 +22,8 @@ export function isOrganizationWriteResult(
   return (
     !!value &&
     typeof value === 'object' &&
-    typeof (value as { $id?: unknown }).$id === 'string' &&
+    '$id' in value &&
+    typeof value.$id === 'string' &&
     !isPaymentAuthentication(value)
   )
 }
@@ -43,7 +44,7 @@ function catalogPlanForId(
 /** Puts a just-created organization in the cache before the list has it. */
 export function seedCreatedOrganization(
   queryClient: QueryClient,
-  createdOrg: { $id: string; name?: string; [key: string]: unknown },
+  createdOrg: { $id: string; name?: string },
 ) {
   queryClient.setQueryData(['organization', createdOrg.$id], createdOrg)
   queryClient.setQueryData(

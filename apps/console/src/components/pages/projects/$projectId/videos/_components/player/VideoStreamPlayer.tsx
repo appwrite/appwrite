@@ -236,7 +236,7 @@ export function VideoStreamPlayer({
     if (!embed) playerPrefs.update({ output: next })
   }
 
-  const videos = sdk.forProject(projectId).videos
+  const videos = useMemo(() => sdk.forProject(projectId).videos, [projectId])
   const manifests: StreamManifest[] = useMemo(
     () => [
       {
@@ -264,8 +264,7 @@ export function VideoStreamPlayer({
         available: readyIds.dash.length > 0,
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projectId, video.$id, readyIds],
+    [videos, video.$id, readyIds],
   )
 
   // A visitor's playback from the public playlist has no source file.
@@ -362,11 +361,14 @@ export function VideoStreamPlayer({
     sourceFileUrl,
   ])
 
+  // New renditions of the current output need a reload. Switching outputs
+  // already loads a fresh manifest.
+  const previousOutput = useRef(output)
   useEffect(() => {
+    if (previousOutput.current === output) return
+    previousOutput.current = output
     setLoadedKey(outputReadyKey)
-    // Only re-baseline when the output (and therefore the manifest) changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [output])
+  }, [output, outputReadyKey])
 
   const hasNewRenditions = output !== 'source' && loadedKey !== outputReadyKey
 

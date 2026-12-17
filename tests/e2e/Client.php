@@ -185,7 +185,7 @@ class Client
     /**
      * With `_APP_E2E_DRY_RUN` set to the base URL of a Rust API in shadow mode, send a write to it as a dry run before the request itself
      * is made: the same method, path, headers and body, marked `X-Appwrite-Shadow: 1` and `X-Appwrite-Shadow-Effects: 1`, under the Host
-     * of the real endpoint, with the shadow API's key (the HMAC of `rust-shadow` under the current signing key, or `_APP_OPENSSL_KEY_V1` without one) in `X-Appwrite-Shadow-Key`. Only writes whose path starts
+     * of the real endpoint, with the shadow API's key (the HMAC of `rust-shadow` under the current signing key) in `X-Appwrite-Shadow-Key`. Only writes whose path starts
      * with one of `_APP_E2E_DRY_RUN_PATHS` (comma separated, `/v1/users` by default) are sent.
      *
      * Returns null when the request is not one to dry-run, else the dry run's `status`, `body` and `effects`, the `httpStatus` of the
@@ -219,7 +219,7 @@ class Client
 
         $result = ['status' => 0, 'body' => null, 'effects' => null, 'httpStatus' => 0, 'error' => ''];
         try {
-            $extra = ['x-appwrite-shadow' => '1', 'x-appwrite-shadow-key' => \hash_hmac('sha256', 'rust-shadow', SigningKey::isConfigured() ? SigningKey::current() : (\getenv('_APP_OPENSSL_KEY_V1') ?: '')), 'x-appwrite-shadow-effects' => '1'];
+            $extra = ['x-appwrite-shadow' => '1', 'x-appwrite-shadow-key' => \hash_hmac('sha256', 'rust-shadow', SigningKey::current()), 'x-appwrite-shadow-effects' => '1'];
             // The shadow API is reached by its own address: it resolves the project's domain from the Host the real request carries.
             $named = \array_filter(\array_keys(\array_merge($this->headers, $headers)), fn ($key) => \strtolower((string) $key) === 'host');
             if ($named === [] && isset($endpoint['host'])) {
@@ -369,12 +369,13 @@ class Client
     /**
      * Send several requests at the same time and return each response in request order.
      *
-     * @param array<int, array{0: string, 1: string, 2: array<string, string>, 3: mixed}> $requests `[method, path, headers, params]` per request
+     * @param array<int, array{0: string, 1: string, 2: array<string, string>, 3: mixed, 4?: string}> $requests `[method, path, headers, params, endpoint?]` per request
+     * @param (callable(): void)|null $onProgress Runs while the batch is in flight, including while requests are blocked.
      * @param bool $followRedirects
      * @return array<int, array{headers: array, cookies: array, body: mixed}>
      * @throws Exception
      */
-    public function callConcurrently(array $requests, bool $decode = true, bool $followRedirects = true): array
+    public function callConcurrently(array $requests, bool $decode = true, bool $followRedirects = true, ?callable $onProgress = null): array
     {
         // Each write is dry-run before any request of the batch is made: the dry runs all see the state the batch starts from.
         $dryRuns = [];
@@ -389,14 +390,17 @@ class Client
 
         foreach ($requests as $index => [$method, $path, $headers, $params]) {
             $responseHeaders[$index] = [];
-            $handles[$index] = $this->handle($method, $path, $headers, $params, $followRedirects, 120, $responseHeaders[$index]);
+            $handles[$index] = $this->handle($method, $path, $headers, $params, $followRedirects, 120, $responseHeaders[$index], $requests[$index][4] ?? null);
             curl_multi_add_handle($multi, $handles[$index]);
         }
 
         do {
             $status = curl_multi_exec($multi, $running);
             if ($running) {
-                curl_multi_select($multi);
+                if ($onProgress !== null) {
+                    $onProgress();
+                }
+                curl_multi_select($multi, $onProgress === null ? 1.0 : 0.02);
             }
         } while ($running && $status === CURLM_OK);
 

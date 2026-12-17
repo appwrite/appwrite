@@ -87,6 +87,7 @@ class Update extends Action
 
             $target = $dbForProject->findOne('targets', [
                 Query::equal('identifier', [$email]),
+                Query::notEqual('userInternalId', $user->getSequence()),
             ]);
 
             if (!$target->isEmpty()) {

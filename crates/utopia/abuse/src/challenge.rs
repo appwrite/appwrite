@@ -59,31 +59,26 @@
 //! | `Challenge\Token` | [`Token`] |
 
 mod clearance;
-mod identity;
 mod issuer;
 pub mod jwt;
 pub mod nonce;
 mod outcome;
 mod password;
 pub mod proof_of_work;
-mod status;
-mod token;
 
 use std::future::Future;
 
 use php_std::types::KeyRef;
 use php_std::{Array, ArrayKey, Str, Value};
 
+pub use crate::{Identity, Status, Token};
 pub use clearance::Clearance;
-pub use identity::Identity;
 pub use issuer::Issuer;
 pub use jwt::Jwt;
 pub use nonce::Nonce;
 pub use outcome::Outcome;
 pub use password::Password;
 pub use proof_of_work::ProofOfWork;
-pub use status::Status;
-pub use token::Token;
 
 use crate::Result;
 

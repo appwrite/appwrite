@@ -13,8 +13,6 @@ const NON_INDEXABLE_EXACT_PATHS = new Set([
   '/mfa',
   '/verify-email',
   '/comps',
-  '/blocks',
-  '/cache',
 ])
 
 const NON_INDEXABLE_PREFIXES = [

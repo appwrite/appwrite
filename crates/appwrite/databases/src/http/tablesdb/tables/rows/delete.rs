@@ -20,6 +20,7 @@ pub const ROUTE: Route = route!(
     event: Some("databases.[databaseId].tables.[tableId].rows.[rowId].delete"),
     audit: ("row.delete", "database/{request.databaseId}/table/{request.tableId}/row/{request.rowId}"),
     abuse: DELETE_LIMITS,
+    check_relationships: Api::Tables,
     usage: "database/{request.databaseId}/table/{request.tableId}/row/{request.rowId}",
     action: action
 );

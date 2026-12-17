@@ -93,7 +93,10 @@ export function MysqlDatabaseSettingsShell() {
     [features.databaseBackups],
   )
 
-  const params = { projectId: projectId!, databaseId: databaseId! }
+  const params = useMemo(
+    () => ({ projectId: projectId!, databaseId: databaseId! }),
+    [projectId, databaseId],
+  )
 
   const layoutNavItems = useMemo(
     () =>
@@ -113,7 +116,7 @@ export function MysqlDatabaseSettingsShell() {
           />
         ),
       })),
-    [navItems, projectId, databaseId, t, gaps],
+    [navItems, params, t, gaps],
   )
 
   return (

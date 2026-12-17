@@ -1,58 +1,46 @@
 //! `GET /v1/messaging/messages/:messageId/targets`:
 //! `Modules/Messaging/Http/Messages/Targets/XList.php`.
 
-use utopia_database::{PermissionType, Query, Value};
 use utopia_http::Response;
 
-use appwrite_core::database::cursor::{cursor_id, set_cursor};
-use appwrite_core::database::{LIMIT_COUNT, collections};
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::database::collections;
+use appwrite_core::database::documents::Target;
+use appwrite_core::platform::params::{Bool, ProjectUid, QueryList};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::response::TargetListModel;
+use appwrite_core::{Result, ok, params};
 
 use crate::MESSAGES_READ;
-use crate::http::uid;
-use crate::model::{self, TARGET};
+use crate::model::Message;
+
+params! { Params {
+    message_id: param!("messageId", ProjectUid, "Message ID."),
+    queries: param!("queries", QueryList(&collections::TARGETS, "Targets"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: userId, providerId, identifier, providerType"),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/messages/:messageId/targets",
     name: "listTargets",
     scopes: MESSAGES_READ,
     resource: "messages",
+    summary: "List message targets",
+    description: "Get a list of the targets associated with a message.",
+    group: "messages",
+    params: Params,
+    responses: &[ok!("targetList")],
     action: action
 );
 
-/// `GET /v1/messaging/messages/:messageId/targets`: the targets the message names, none when it
-/// names none.
-pub async fn action(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    let message_id = context.required_str("messageId", &uid(&db))?;
-    let mut queries = context.queries(&collections::TARGETS)?;
-    let include_total = context.optional_bool("total", true)?;
-
-    let message = db.get_document("messages", &message_id, Vec::new(), false).await?;
-    if message.is_empty() {
-        return Err(Error::new(ErrorType::MessageNotFound));
-    }
-    // `empty($targetIDs)`: unset, `null` or `[]`.
-    // The stored IDs, an attribute of strings.
-    let target_ids: Vec<String> = match message.get("targets") {
-        Some(Value::Array(ids)) if !ids.is_empty() => ids.values().map(utopia_database::value::to_text).collect(),
-        _ => return model::list(&TARGET, 0, &[]),
+    let message = Message::load(&db, &params.message_id).await?;
+    let Some(filter) = message.target_filter() else {
+        return Ok(context.ok(&TargetListModel { total: 0, targets: &[] }));
     };
-    queries.push(Query::equal("$id", target_ids));
-
-    if let Some(id) = cursor_id(&queries)? {
-        let cursor = db.get_document("targets", &id, Vec::new(), false).await?;
-        if cursor.is_empty() {
-            return Err(Error::with_message(
-                ErrorType::GeneralCursorNotFound,
-                format!("Target '{id}' for the 'cursor' value not found."),
-            ));
-        }
-        set_cursor(&mut queries, cursor);
-    }
-    let filters = Query::group_by_type(&queries)?.filters;
-    let targets = db.find("targets", queries, PermissionType::Read).await?;
-    let total = if include_total { db.count("targets", filters, Some(LIMIT_COUNT)).await? } else { 0 };
-    model::list(&TARGET, total, &targets)
+    let mut queries = params.queries;
+    queries.push(filter);
+    queries.resolve_cursor::<Target>(&db, "targets", "Target", |_| true).await?;
+    let (targets, total) = queries.find_page::<Target>(&db, "targets", params.total).await?;
+    Ok(context.ok(&TargetListModel { total, targets: &targets }))
 }

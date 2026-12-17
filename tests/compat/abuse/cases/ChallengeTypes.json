@@ -1,0 +1,194 @@
+{
+    "source": "packages/abuse/tests/E2E/AbuseParityTest.php",
+    "cases": [
+        {
+            "name": "valid",
+            "op": "status.lookup",
+            "args": {
+                "value": "valid"
+            },
+            "expect": "valid"
+        },
+        {
+            "name": "invalid_token",
+            "op": "status.lookup",
+            "args": {
+                "value": "invalid_token"
+            },
+            "expect": "invalid_token"
+        },
+        {
+            "name": "binding_mismatch",
+            "op": "status.lookup",
+            "args": {
+                "value": "binding_mismatch"
+            },
+            "expect": "binding_mismatch"
+        },
+        {
+            "name": "rejected",
+            "op": "status.lookup",
+            "args": {
+                "value": "rejected"
+            },
+            "expect": "rejected"
+        },
+        {
+            "name": "replay",
+            "op": "status.lookup",
+            "args": {
+                "value": "replay"
+            },
+            "expect": "replay"
+        },
+        {
+            "name": "unavailable",
+            "op": "status.lookup",
+            "args": {
+                "value": "unavailable"
+            },
+            "expect": "unavailable"
+        },
+        {
+            "name": "unknown",
+            "op": "status.lookup",
+            "args": {
+                "value": "unknown"
+            },
+            "expect": null
+        },
+        {
+            "name": "value",
+            "op": "token.new",
+            "args": {
+                "value": "a\u0000b"
+            },
+            "expect": "a\u0000b"
+        },
+        {
+            "name": "proof",
+            "op": "proof.new",
+            "args": {
+                "nonce": "sample",
+                "difficulty": 9,
+                "value": "fixture"
+            },
+            "expect": [
+                "fixture",
+                "sample",
+                9
+            ]
+        },
+        {
+            "name": "outcome-valid",
+            "op": "outcome.new",
+            "args": {
+                "status": "valid"
+            },
+            "expect": [
+                "valid",
+                true
+            ]
+        },
+        {
+            "name": "outcome-invalid_token",
+            "op": "outcome.new",
+            "args": {
+                "status": "invalid_token"
+            },
+            "expect": [
+                "invalid_token",
+                false
+            ]
+        },
+        {
+            "name": "outcome-binding_mismatch",
+            "op": "outcome.new",
+            "args": {
+                "status": "binding_mismatch"
+            },
+            "expect": [
+                "binding_mismatch",
+                false
+            ]
+        },
+        {
+            "name": "outcome-rejected",
+            "op": "outcome.new",
+            "args": {
+                "status": "rejected"
+            },
+            "expect": [
+                "rejected",
+                false
+            ]
+        },
+        {
+            "name": "outcome-replay",
+            "op": "outcome.new",
+            "args": {
+                "status": "replay"
+            },
+            "expect": [
+                "replay",
+                false
+            ]
+        },
+        {
+            "name": "outcome-unavailable",
+            "op": "outcome.new",
+            "args": {
+                "status": "unavailable"
+            },
+            "expect": [
+                "unavailable",
+                false
+            ]
+        },
+        {
+            "name": "proof-valid",
+            "op": "proof.outcome",
+            "args": {
+                "status": "valid",
+                "difficulty": 8,
+                "elapsedMs": 42
+            },
+            "expect": [
+                "valid",
+                true,
+                8,
+                42
+            ]
+        },
+        {
+            "name": "proof-replay",
+            "op": "proof.outcome",
+            "args": {
+                "status": "replay",
+                "difficulty": 8,
+                "elapsedMs": 42
+            },
+            "expect": [
+                "replay",
+                false,
+                8,
+                42
+            ]
+        },
+        {
+            "name": "proof-invalid_token",
+            "op": "proof.outcome",
+            "args": {
+                "status": "invalid_token",
+                "difficulty": 0,
+                "elapsedMs": 0
+            },
+            "expect": [
+                "invalid_token",
+                false,
+                0,
+                0
+            ]
+        }
+    ]
+}

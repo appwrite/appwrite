@@ -1,9 +1,6 @@
 import { ImageFormat, ImageGravity } from '@appwrite.io/console'
 import type { CodeEditorLanguage } from '@/components/global/shared/CodeEditor'
-import {
-  IMAGE_GRAVITY_AUTO,
-  type ImageTransformState,
-} from './transform-image-wizard-state'
+import type { ImageTransformState } from './transform-image-wizard-state'
 
 export type TransformImageCodeSdkId =
   | 'web'
@@ -103,7 +100,6 @@ export const TRANSFORM_IMAGE_CODE_SDK_OPTIONS: readonly TransformImageCodeSdkOpt
   ] as const
 
 function gravityEnumKeyForWeb(g: ImageTransformState['gravity']): string {
-  if (g === IMAGE_GRAVITY_AUTO) return 'Auto'
   const entry = (
     Object.keys(ImageGravity) as (keyof typeof ImageGravity)[]
   ).find((k) => ImageGravity[k] === g)

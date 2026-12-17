@@ -12,9 +12,15 @@ import type {
   AlertMetric,
   AlertResourceType,
 } from '@/lib/appwrite/monitors'
-import { USAGE_API_MAX_LIMIT } from '@/lib/usage/breakdown-limits'
+import {
+  USAGE_API_MAX_LIMIT,
+  resolveUsageListOrder,
+} from '@/lib/usage/breakdown-limits'
 import { assertProjectUsageReadable } from '@/lib/usage/paused-projects'
-import type { UsageChartInterval } from '@/lib/usage/chart-interval'
+import {
+  toUsageInterval,
+  type UsageChartInterval,
+} from '@/lib/usage/chart-interval'
 import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 
 export type AlertPoint = { time: number; value: number }
@@ -402,12 +408,13 @@ export async function fetchAlertSeries(
         const request = {
           metrics: series.metrics,
           queries: series.queries,
-          interval: plan.interval,
+          interval: toUsageInterval(plan.interval),
           startAt: new Date(fetchStart).toISOString(),
           endAt: new Date(end).toISOString(),
-          orderBy: 'time' as const,
-          orderDir: 'asc' as const,
-          limit: USAGE_API_MAX_LIMIT,
+          ...resolveUsageListOrder({
+            interval: plan.interval,
+            hasDimensions: false,
+          }),
         }
         return from.kind === 'counter'
           ? usage.listEvents(request)

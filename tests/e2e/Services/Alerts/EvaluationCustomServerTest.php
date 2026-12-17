@@ -227,7 +227,9 @@ final class EvaluationCustomServerTest extends Scope
         $this->assertSame($this->getRoot()['$id'], $delivery['data']['acknowledgedBy']);
         $this->assertSame('firing', $delivery['data']['status']);
         // Every member's bell shows it, so none offers acknowledging it again.
-        $this->assertSame('acknowledged', $this->bellNotifications($name)[0]['status']);
+        $bell = $this->bellNotifications($name)[0];
+        $this->assertSame('acknowledged', $bell['status']);
+        $this->assertTrue($bell['read']);
 
         // Acknowledging again keeps the first member on it and fires nothing new.
         $again = $this->updateAlert($firing['alertId'], true);

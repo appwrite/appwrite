@@ -726,7 +726,10 @@ impl Sql {
 
     /// `increaseDocumentAttribute()`: `col = COALESCE(col, 0) + ?` within
     /// the bounds given.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn increase_document_attribute(
         &self,
         collection: &Collection,

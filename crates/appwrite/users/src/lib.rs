@@ -30,24 +30,40 @@ macro_rules! route {
         name: $name:literal,
         sdk: $sdk:literal,
         scopes: $scopes:expr,
+        $(
+            summary: $summary:literal,
+            description: $description:literal,
+            group: $group:literal,
+            auth: $auth:expr,
+            params: $params:ident,
+            responses: $responses:expr,
+            $(sdk_aliases: $sdk_aliases:expr,)?
+        )?
         $(event: $event:literal,)?
         $(audit: $audit:expr,)?
         $(dry_run: $dry_run:literal,)?
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: "users",
-            sdk_method: $sdk,
+            name: $name,
+            sdk: $sdk,
             scopes: $scopes,
             event: route!(@event $($event)?),
             audit: route!(@audit $($audit)?),
             groups: $crate::GROUPS,
             labels: route!(@labels $($dry_run)?),
-            action: appwrite_core::action!($action),
+            $(
+                summary: $summary,
+                description: $description,
+                group: $group,
+                auth: $auth,
+                params: $params,
+                responses: $responses,
+                $(sdk_aliases: $sdk_aliases,)?
+            )?
+            action: $action,
         }
     };
     (@event) => { None };

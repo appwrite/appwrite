@@ -5,7 +5,9 @@
 //! where it is read from, an environment variable (`env`), a place in a file (`path`) or both,
 //! and optionally the [`Validator`](utopia_validators::Validator) its value must pass.
 //! [`Config::load`] reads every field from a list of sources and returns the struct, or every
-//! problem it found at once.
+//! problem it found at once. Sources are layered: for each field, the last source that holds it
+//! wins. A validator returns the value in its type, so the struct holds a `u16`, not a string
+//! known to be a port.
 //!
 //! ```
 //! use utopia_config::{Config, Environment};
@@ -46,12 +48,17 @@
 //! $redis = Config::load(new Environment(), new None(), Redis::class);
 //! ```
 //!
-//! This is `utopia-php/config` (`packages/config`) for Rust, with three differences. A field has
-//! a key per kind of source, since an environment's names are flat and a file is a tree.
-//! Sources are layered, a later one overriding an earlier one field by field. And a validator
-//! returns the value in its type, so the struct holds a `u16`, not a string known to be a port.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/config` (`packages/config`) in Rust services.
+//!
+//! It differs in three ways. A field has a key per kind of source, since an environment's names
+//! are flat and a file is a tree. Sources are layered, a later one overriding an earlier one
+//! field by field, where PHP loads a class from one source. And a validator returns the value in
+//! its type, so the struct holds a `u16`, not a string known to be a port.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]

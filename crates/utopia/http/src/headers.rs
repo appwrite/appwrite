@@ -9,6 +9,7 @@ mod values;
 use std::borrow::Cow;
 
 use indexmap::IndexMap;
+use indexmap::map::Entry;
 
 use values::Values;
 
@@ -173,20 +174,15 @@ impl Headers {
     /// Sets a header under an already lowercased name (no case folding),
     /// replacing every value it had.
     pub(crate) fn set_lowercase(&mut self, name: Cow<'static, str>, value: String) {
-        match self.map.get_mut(name.as_ref()) {
-            Some(values) => *values = Values::One(value),
-            None => {
-                self.map.insert(name, Values::One(value));
-            }
-        }
+        self.map.insert(name, Values::One(value));
     }
 
     /// Appends a value under an already lowercased name (no case folding).
     pub(crate) fn push_lowercase(&mut self, name: Cow<'static, str>, value: String) {
-        match self.map.get_mut(name.as_ref()) {
-            Some(values) => values.push(value),
-            None => {
-                self.map.insert(name, Values::One(value));
+        match self.map.entry(name) {
+            Entry::Occupied(mut entry) => entry.get_mut().push(value),
+            Entry::Vacant(entry) => {
+                entry.insert(Values::One(value));
             }
         }
     }

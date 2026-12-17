@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   useMutation,
   useQueries,
@@ -22,7 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { InitialsAvatar } from '@/components/global/shared/Avatar'
+import { TeamAvatar } from '@/components/global/shared/Avatar'
 import { DeletionFeedback } from '@/components/global/shared/DeletionFeedback'
 import { WarningAlert } from '@/components/global/shared/WarningAlert'
 import { useAuth } from '@/components/global/auth/RequireAuth'
@@ -125,12 +125,13 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
     organizationsQuery.isError ||
     ownerQueries.some((query) => query.isError || !query.data)
   const ownershipKnown = !checkingOwnership && !ownershipFailed
-  const checkOwnership = () => {
-    void organizationsQuery.refetch()
+  const { refetch: refetchOrganizations } = organizationsQuery
+  const checkOwnership = useCallback(() => {
+    void refetchOrganizations()
     void queryClient.invalidateQueries({
       queryKey: ['organization', 'owners'],
     })
-  }
+  }, [queryClient, refetchOrganizations])
   const onlyOwnerOf = ownership.filter((entry) => entry.onlyOwner)
   const blocking = onlyOwnerOf.filter((entry) => entry.paying)
 
@@ -155,8 +156,7 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
     setConfirmation('')
     setError(null)
     checkOwnership()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+  }, [open, checkOwnership])
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -308,7 +308,7 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
                         key={org.$id}
                         className="flex flex-wrap items-center gap-3 px-3 py-2.5"
                       >
-                        <InitialsAvatar name={org.name} size="sm" />
+                        <TeamAvatar teamId={org.$id} name={org.name} size="sm" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <p className="truncate text-[13px] font-medium text-foreground">

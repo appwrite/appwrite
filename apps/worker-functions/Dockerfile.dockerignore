@@ -3,6 +3,7 @@
 *
 !Cargo.toml
 !Cargo.lock
+!rust-toolchain.toml
 !crates
 !apps/worker-functions
 **/target

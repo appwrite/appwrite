@@ -1,16 +1,25 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import {
   AB_TESTS,
+  HOME_HERO_TEST,
   UPGRADE_ENTRY_TEST,
   claimAbTestExposure,
+  getAbTestCookieExpiry,
+  getAbTestCookieName,
   getAbTestReportedId,
   getAbTestStatus,
   getAbTestVariant,
   getAssignedVariant,
+  mergeAbTestPrefs,
+  pickAbTestVariant,
+  readAbTestCookie,
   readAbTestOverride,
   setAbTestOverride,
   type AbTest,
 } from '@/lib/ab-tests'
+import { enCatalog } from '@/lib/i18n/messages/en'
+import { heCatalog } from '@/lib/i18n/messages/he'
+import { jaCatalog } from '@/lib/i18n/messages/ja'
 
 const ANNUAL: AbTest = {
   id: 'annual-default',
@@ -144,6 +153,85 @@ describe('registry', () => {
       '674d1f2e000a1b2c3d4e': 'header',
       'user-3': 'both',
     })
+  })
+})
+
+describe('visitor tests', () => {
+  test('the homepage hero test runs 30 days on guests, six ways', () => {
+    const { startsAt, endsAt } = HOME_HERO_TEST
+    expect(HOME_HERO_TEST.unit).toBe('visitor')
+    expect(Date.parse(endsAt!) - Date.parse(startsAt!)).toBe(
+      30 * 24 * 60 * 60 * 1000,
+    )
+    // The report reads these ids from account prefs.
+    expect(HOME_HERO_TEST.id).toBe('home-hero-2026-12')
+    expect(HOME_HERO_TEST.variants.map((variant) => variant.id)).toEqual([
+      'cloud',
+      'team',
+      'backend',
+      'agent',
+      'factory',
+      'open-factory',
+    ])
+  })
+
+  test('every hero variant has a title in every language', () => {
+    for (const catalog of [enCatalog, heCatalog, jaCatalog]) {
+      const titles = catalog.website.home.heroTitleVariants
+      for (const variant of HOME_HERO_TEST.variants.slice(1)) {
+        const title = titles[variant.id as keyof typeof titles]
+        expect(title?.lineOne).toBeTruthy()
+        expect(title?.lineTwo).toBeTruthy()
+      }
+    }
+  })
+
+  test('a random pick spreads guests about evenly', () => {
+    const counts = new Map<string, number>()
+    for (let index = 0; index < 6_000; index++) {
+      const variant = pickAbTestVariant(HOME_HERO_TEST)
+      counts.set(variant, (counts.get(variant) ?? 0) + 1)
+    }
+    expect(counts.size).toBe(6)
+    for (const count of counts.values()) {
+      expect(count).toBeGreaterThan(850)
+      expect(count).toBeLessThan(1_150)
+    }
+    expect(pickAbTestVariant(HOME_HERO_TEST, () => 0)).toBe('cloud')
+    expect(pickAbTestVariant(HOME_HERO_TEST, () => 0.999)).toBe('open-factory')
+  })
+
+  test('the cookie keeps only a variant of its own test', () => {
+    const name = getAbTestCookieName(HOME_HERO_TEST)
+    expect(name).toBe('ab_home-hero-2026-12')
+    expect(readAbTestCookie(HOME_HERO_TEST, `a=1; ${name}=team; b=2`)).toBe(
+      'team',
+    )
+    expect(readAbTestCookie(HOME_HERO_TEST, `${name}=bogus`)).toBeNull()
+    expect(readAbTestCookie(HOME_HERO_TEST, `x${name}=team`)).toBeNull()
+    expect(readAbTestCookie(HOME_HERO_TEST, '')).toBeNull()
+    expect(readAbTestCookie(HOME_HERO_TEST, undefined)).toBeNull()
+  })
+
+  test('the cookie lasts a day past the window', () => {
+    expect(getAbTestCookieExpiry(HOME_HERO_TEST).toISOString()).toBe(
+      '2027-01-13T00:00:00.000Z',
+    )
+  })
+
+  test('an account records each test once, keeping the first variant', () => {
+    const picks = { 'home-hero-2026-12': 'team' }
+    expect(mergeAbTestPrefs(undefined, picks)).toBe(
+      '{"home-hero-2026-12":"team"}',
+    )
+    expect(mergeAbTestPrefs('{"home-hero-2026-12":"agent"}', picks)).toBeNull()
+    expect(mergeAbTestPrefs('{"other":"a"}', picks)).toBe(
+      '{"other":"a","home-hero-2026-12":"team"}',
+    )
+    expect(mergeAbTestPrefs('not json', picks)).toBe(
+      '{"home-hero-2026-12":"team"}',
+    )
+    expect(mergeAbTestPrefs(undefined, {})).toBeNull()
   })
 })
 

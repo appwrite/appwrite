@@ -195,7 +195,7 @@ function OnboardingProgressPanel({
   const encouragementBand = getEncouragementBand(displayProgress)
   const headline = useMemo(
     () => pickEncouragementForBand(encouragementBand),
-    [encouragementBand, projectId],
+    [encouragementBand],
   )
 
   const ringInline =

@@ -184,6 +184,7 @@ struct Memory(*mut Block);
 // SAFETY: threads touch disjoint blocks while they run (see `Fill::segment`), and a slice's
 // threads are joined before the next slice's start.
 unsafe impl Send for Memory {}
+// SAFETY: as for `Send` above: threads touch disjoint blocks, and each slice's threads are joined before the next starts.
 unsafe impl Sync for Memory {}
 
 struct Fill<'a> {

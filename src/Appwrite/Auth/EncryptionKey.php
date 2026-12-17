@@ -11,9 +11,8 @@ use Utopia\System\System;
 /**
  * The server secret, `_APP_OPENSSL_KEY_V{version}`. Rotating it adds a version:
  * the current one (`_APP_OPENSSL_KEY_CURRENT`) encrypts data, and stored data is
- * decrypted by the version it records. Until a `SigningKey` is configured it also
- * signs tokens, and every configured version from `_APP_OPENSSL_KEY_OLDEST` up
- * verifies them.
+ * decrypted by the version it records. It never signs tokens: `SigningKey` does,
+ * and still verifies tokens this key signed before a signing key was configured.
  */
 final class EncryptionKey
 {
@@ -55,8 +54,7 @@ final class EncryptionKey
      * Keys a token or signature is verified against, current first. Versions
      * are walked up from the oldest accepted one until one is not configured,
      * so the next key can be deployed before it becomes current. Tokens are
-     * verified with `SigningKey::accepted()`, which uses these only until a
-     * signing key is configured.
+     * verified with `SigningKey::accepted()` instead.
      *
      * @return list<string>
      */
