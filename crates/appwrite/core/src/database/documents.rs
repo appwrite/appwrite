@@ -4,6 +4,7 @@
 //! filters already applied (encrypted attributes decrypted, JSON decoded,
 //! dates in the API format, sub-queries resolved).
 
+use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
@@ -183,6 +184,28 @@ impl From<&Document> for User {
 }
 
 impl User {
+    /// Load the targets for one authorized page together, without per-user limits.
+    pub fn page_targets(users: &[Self]) -> Vec<utopia_database::Query> {
+        let sequences: Vec<_> = users.iter().map(|user| user.sequence.to_string()).collect();
+        vec![
+            utopia_database::Query::equal("userInternalId", sequences.as_slice()),
+            utopia_database::Query::limit(i64::MAX),
+        ]
+    }
+
+    /// Match each target to its user by internal sequence.
+    pub fn attach_targets(users: &mut [Self], targets: Vec<Target>) {
+        let mut positions = HashMap::with_capacity(users.len());
+        for user in users {
+            positions.entry(user.sequence.to_string()).or_insert(user);
+        }
+        for target in targets {
+            if let Some(user) = positions.get_mut(&target.user_internal_id) {
+                user.targets.push(target);
+            }
+        }
+    }
+
     /// Resolve a target only among the targets loaded for this user.
     pub fn target(&self, id: &str) -> Option<&Target> {
         self.targets.iter().find(|target| target.id == id)
@@ -668,6 +691,10 @@ pub struct Membership {
 }
 
 impl Membership {
+    pub fn for_user(user: &User) -> utopia_database::Query {
+        utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])
+    }
+
     /// Memberships link to teams by internal sequence.
     pub fn belongs_to(&self, team: &Team) -> bool {
         self.team_internal_id == team.sequence.to_string()
@@ -753,6 +780,13 @@ pub struct Challenge {
     pub expire: Option<Timestamp>,
 }
 
+impl Challenge {
+    /// A custom challenge belongs to its recipient through the expiration instant.
+    pub fn is_current_for(&self, user: &User, now: Timestamp) -> bool {
+        self.user_id == user.id && self.kind.as_deref() == Some("custom") && self.expire.is_some_and(|end| end >= now)
+    }
+}
+
 impl From<&Document> for Challenge {
     fn from(d: &Document) -> Self {
         Self {
@@ -777,6 +811,24 @@ pub struct Authenticator {
     pub verified: Option<bool>,
     pub name: Option<String>,
     pub accessed_at: Option<Timestamp>,
+}
+
+impl Authenticator {
+    const PASSKEY: &'static str = "passkey";
+
+    /// The cursor must be a passkey of this user. Verification filters the page.
+    pub fn is_passkey_of(&self, user: &User) -> bool {
+        self.kind.as_deref() == Some(Self::PASSKEY) && self.user_internal_id == user.sequence.to_string()
+    }
+
+    pub fn verified_passkeys(user: &User) -> [utopia_database::Query; 3] {
+        use utopia_database::Query;
+        [
+            Query::equal("userInternalId", [user.sequence.to_string()]),
+            Query::equal("type", [Self::PASSKEY]),
+            Query::equal("verified", [true]),
+        ]
+    }
 }
 
 impl From<&Document> for Authenticator {

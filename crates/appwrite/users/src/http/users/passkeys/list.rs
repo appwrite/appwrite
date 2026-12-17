@@ -1,52 +1,47 @@
 //! `GET /v1/users/:userId/passkeys`: `Modules/Users/Http/Users/Passkeys/XList.php`.
 
-use utopia_database::PermissionType;
-use utopia_database::Query;
-use utopia_database::query::ParsedQuery;
-use utopia_http::Response;
-
-use appwrite_core::database::documents::{self, Authenticator};
-use appwrite_core::database::{LIMIT_COUNT, collections};
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::response::PasskeyListModel;
-use appwrite_core::validators::uid;
-use appwrite_core::{Error, ErrorType, Result};
-
 use crate::READ;
 use crate::base;
-use crate::http::users::passkeys::{PASSKEY, of_user};
+use appwrite_core::Result;
+use appwrite_core::database::collections;
+use appwrite_core::database::documents::Authenticator;
+use appwrite_core::platform::params::{Bool, QueryList, Uid};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::response::PasskeyListModel;
+use appwrite_core::{ok, params};
+use utopia_http::Response;
+
+params! { Params {
+    user_id: param!("userId", Uid, "User ID."),
+    queries: param!("queries", QueryList(&collections::PASSKEYS, "Passkeys"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter and order on the following attributes: $id, $createdAt, $updatedAt, name, accessedAt"),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
 
 pub const ROUTE: Route = route!(
     GET "/v1/users/:userId/passkeys",
     name: "listUserPasskeys",
     sdk: "listPasskeys",
     scopes: READ,
+    summary: "List user passkeys",
+    description: "Get the list of verified passkeys registered by a user.",
+    group: "passkeys",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("passkeyList")],
     action: action
 );
 
 /// `GET /v1/users/:userId/passkeys`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let user_id = context.required_str("userId", &uid())?;
-    let mut queries = context.queries(&collections::PASSKEYS)?;
-    let include_total = context.optional_bool("total", true)?;
-    let user = base::user_or_404(context, &user_id).await?;
-    queries.push(Query::equal("userInternalId", [user.sequence.to_string()]));
-    queries.push(Query::equal("type", [PASSKEY]));
-    queries.push(Query::equal("verified", [true]));
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    if let Some(id) = base::cursor_id(&queries)? {
-        let cursor = db.get_document("authenticators", &id, Vec::new(), false).await?;
-        if cursor.is_empty() || !of_user(&Authenticator::from(&cursor), &user) {
-            return Err(Error::with_message(
-                ErrorType::GeneralCursorNotFound,
-                format!("Passkey '{id}' for the 'cursor' value not found."),
-            ));
-        }
-        base::set_cursor(&mut queries, cursor);
+    let user = base::load_user(&db, &params.user_id).await?;
+    let mut queries = params.queries;
+    for filter in Authenticator::verified_passkeys(&user) {
+        queries.push(filter);
     }
-    let ParsedQuery { filters, .. } = Query::group_by_type(&queries)?;
-    let passkeys = db.find("authenticators", queries, PermissionType::Read).await?;
-    let total = if include_total { db.count("authenticators", filters, Some(LIMIT_COUNT)).await? } else { 0 };
-    let passkeys: Vec<Authenticator> = documents::all(&passkeys);
+    queries
+        .resolve_cursor::<Authenticator>(&db, "authenticators", "Passkey", |cursor| cursor.is_passkey_of(&user))
+        .await?;
+    let (passkeys, total) = queries.find_page::<Authenticator>(&db, "authenticators", params.total).await?;
     Ok(context.ok(&PasskeyListModel { total, passkeys: &passkeys }))
 }

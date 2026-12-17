@@ -10,7 +10,6 @@ use utopia_database::datetime::Timestamp;
 use utopia_database::value::list;
 use utopia_database::{Database, Document, Kind, Query, Value};
 
-pub use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
 use appwrite_core::database::documents::{self, Attributes, User, text};
 use appwrite_core::database::filters;
 use appwrite_core::platform::Context;

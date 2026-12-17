@@ -1,5 +1,7 @@
 //! Route parameters share their validation rules and SDK metadata.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, Query};
@@ -13,6 +15,7 @@ use crate::database::{
     documents::{self, Team, User},
 };
 use crate::response::{Extension, ModelAttribute, Render};
+use crate::share::Share;
 
 /// Services available to a typed action. Only the dispatcher validates request
 /// input. Deliberately no Deref or accessor to the underlying Context.
@@ -61,6 +64,15 @@ impl<'a> ActionContext<'a> {
         self.0.db()
     }
 
+    /// Reserve the project's share before taking a connection. Shadow reads
+    /// already have a separate pool that bounds their concurrency.
+    pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {
+        if self.0.state.is_shadow() {
+            return Ok(None);
+        }
+        self.0.state.shares.take(db, &self.0.project.id, self.0.route.path).await
+    }
+
     pub fn project(&self) -> &Project {
         &self.0.project
     }
@@ -75,6 +87,14 @@ impl<'a> ActionContext<'a> {
 
     pub fn is_privileged(&self) -> bool {
         self.0.is_privileged()
+    }
+
+    pub fn country_name(&self, code: &str) -> String {
+        self.0.country_name(code)
+    }
+
+    pub fn session_attributes(&self) -> &'static [&'static str] {
+        self.0.state.hooks.session_attributes(self.0)
     }
 
     pub fn team_attributes(&self) -> &'static [ModelAttribute] {
@@ -108,6 +128,17 @@ impl Input for Uid {
     }
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID"})
+    }
+}
+
+pub struct RequiredText(pub usize);
+impl Input for RequiredText {
+    type Output = String;
+    fn read(&self, context: &Context, name: &str) -> Result<String> {
+        context.required_str(name, &utopia_validators::object::Text::new(self.0))
+    }
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Text", "max": self.0})
     }
 }
 
@@ -272,6 +303,8 @@ pub type Field = fn() -> Value;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Contract {
+    /// PHP preserves a list label even when only the current SDK method remains.
+    pub sdk_aliases: Option<&'static [(&'static str, &'static str)]>,
     pub summary: &'static str,
     pub description: &'static str,
     pub group: &'static str,
@@ -319,6 +352,13 @@ impl Route {
         let contract = self.labels.contract?;
         let mut spec = self.runtime_metadata();
         spec["name"] = self.name.into();
+        if let Some(aliases) = contract.sdk_aliases {
+            spec["sdkAliases"] = aliases.iter().map(|(name, since)| json!({
+                "sdk": name,
+                "deprecated": {"since": since, "replaceWith": format!("{}.{}", self.namespace, self.sdk_method)},
+                "public": false,
+            })).collect();
+        }
         spec["summary"] = contract.summary.into();
         spec["description"] = contract.description.into();
         spec["group"] = contract.group.into();

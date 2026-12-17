@@ -14,8 +14,7 @@ pub(crate) fn routes() -> Value {
         output[module.name()] = module
             .routes()
             .iter()
-            // Users is moving one action at a time. Teams requires every route.
-            .filter(|route| module.name() == "teams" || route.labels.contract.is_some())
+            .filter(|route| route.method.as_str() == "GET")
             .map(|route| route.spec().unwrap_or_else(|| panic!("missing SDK declarations for {}", route.name)))
             .collect();
     }
