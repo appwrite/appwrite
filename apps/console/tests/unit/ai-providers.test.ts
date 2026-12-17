@@ -13,6 +13,8 @@ import {
   splitModel,
   type AIDataTerms,
 } from '@/lib/ai/providers'
+import { canSeeProjectNavItem } from '@/lib/console-access-checks'
+import { deriveAccessFromRolesScopes } from '@/lib/console-roles'
 
 function policy(fields: Partial<AIDataPolicy> = {}): AIDataPolicy {
   return { ...DEFAULT_AI_DATA_POLICY, ...fields }
@@ -284,5 +286,20 @@ describe('labels', () => {
     expect(getAIProviderTypeInfo('openrouter').name).toBe('OpenRouter')
     expect(getAIProviderTypeInfo('something-new').id).toBe('custom')
     expect(getAIProviderTypeInfo(null).id).toBe('custom')
+  })
+})
+
+describe('AI sidebar item', () => {
+  const visible = (scopes: string[]) =>
+    canSeeProjectNavItem(
+      deriveAccessFromRolesScopes([], scopes),
+      { orgRoles: true },
+      'ai',
+    )
+
+  test('shows to a member who can read generations or providers', () => {
+    expect(visible(['ai.generations.read'])).toBe(true)
+    expect(visible(['ai.providers.read'])).toBe(true)
+    expect(visible(['files.read'])).toBe(false)
   })
 })

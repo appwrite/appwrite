@@ -407,7 +407,8 @@ export function canSeeProjectNavItem(
     case 'sandboxes':
       return access.canSeeSandboxes
     case 'ai':
-      return access.canSeeAIGenerations
+      // One item for two scopes: either of them opens a tab of it.
+      return access.canSeeAIGenerations || access.canSeeAIProviders
     case 'usage':
     case 'monitors':
     case 'playground':
