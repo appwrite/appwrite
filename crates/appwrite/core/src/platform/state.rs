@@ -54,6 +54,10 @@ pub struct State {
     pub http: HttpInstruments,
     /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
     pub dry_runs: Counter,
+    /// Confirmed Cloud creates eligible for verification, before sampling.
+    pub eligible_creates: Counter,
+    /// Temporary Cloud create readbacks by operation, verdict and skip reason.
+    pub create_readbacks: Counter,
     /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
     pub dry_run_results: Counter,
     /// `rust.writes.results`, by [`crate::shadow::WriteResult`]: a live process's writes.
@@ -100,6 +104,8 @@ pub struct Backends {
 impl State {
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
+        // The API signs tokens, so it does not start without a signing key.
+        crate::config::signing_keys(&utopia_system::env_raw)?;
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
         let timed = match (&redis.cache, unless_none(&config.redis.cache)) {
@@ -108,7 +114,7 @@ impl State {
             }
             _ => None,
         };
-        let shadow = Shadow::from_env();
+        let shadow = Shadow::from_env()?;
 
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
@@ -182,10 +188,12 @@ impl State {
             self.http.list_timeouts = Some(telemetry.counter("document.list.timeouts", Some("{request}"), None));
         }
         self.dry_runs = dry_runs(&*telemetry);
+        self.eligible_creates = eligible_creates(&*telemetry);
+        self.create_readbacks = create_readbacks(&*telemetry);
         self.dry_run_results = dry_run_results(&*telemetry);
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
-        self.shares = crate::share::Shares::new(&*telemetry);
+        self.shares = crate::share::Shares::with_percent(&*telemetry, self.config.db_project_share_percent);
         self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
@@ -292,15 +300,17 @@ impl State {
             hooks,
             certified: std::sync::Mutex::default(),
             shadow,
+            shares: crate::share::Shares::with_percent(&NoTelemetry, config.db_project_share_percent),
             config,
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
             dry_runs: dry_runs(&NoTelemetry),
+            eligible_creates: eligible_creates(&NoTelemetry),
+            create_readbacks: create_readbacks(&NoTelemetry),
             dry_run_results: dry_run_results(&NoTelemetry),
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
             unported: unported(&NoTelemetry),
-            shares: crate::share::Shares::new(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
             profiler: None,
             runtime_delay: None,
@@ -347,6 +357,14 @@ impl State {
             None => false,
         }
     }
+}
+
+fn eligible_creates(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("databases.creates.eligible", Some("{write}"), None)
+}
+
+fn create_readbacks(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("databases.creates.readback", Some("{write}"), None)
 }
 
 fn dry_runs(telemetry: &dyn Telemetry) -> Counter {

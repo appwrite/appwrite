@@ -1,10 +1,11 @@
 import { Link, createFileRoute, getRouteApi, notFound } from '@tanstack/react-router'
-import { ArrowUpRight, Network } from 'lucide-react'
+import { ArrowUpRight, Network, Star } from 'lucide-react'
 import { CodeBlock, ExampleView, Examples } from '@/components/Code'
+import { GitHubMark } from '@/components/Logo'
 import { Markdown } from '@/components/Markdown'
 import { PageHeader, Section, VersionBadge, WithToc } from '@/components/Page'
 import { Time } from '@/components/Time'
-import { KIND_ORDER, KIND_TITLE, guideHeadings, isTopLevel, itemHash, loadLibrary, moduleSplat, slug, summary, type LibrarySummary } from '@/lib/docs'
+import { KIND_ORDER, KIND_TITLE, formatCount, guideHeadings, isTopLevel, itemHash, loadLibrary, moduleSplat, slug, summary, type LibrarySummary } from '@/lib/docs'
 
 const root = getRouteApi('__root__')
 
@@ -28,7 +29,7 @@ export const Route = createFileRoute('/$lib/')({
   component: LibraryPage,
 })
 
-/** Where the library sits: its dependencies, its dependents, its place on the map, and its links out. */
+/** Where the library sits: its dependencies, its dependents, its place on the map, and its links out (docs.rs, and its GitHub repository with its stars). */
 function Ecosystem({ l }: { l: LibrarySummary }) {
   const { rust, used_by } = l.counts.dependencies
   const link = 'inline-flex items-center gap-1 hover:text-foreground'
@@ -44,6 +45,19 @@ function Ecosystem({ l }: { l: LibrarySummary }) {
       {l.rust ? (
         <a href={l.rust.docs} className={link}>
           docs.rs
+          <ArrowUpRight className="size-3" />
+        </a>
+      ) : null}
+      {l.rust?.repository ? (
+        <a href={l.rust.repository} className={link} title={l.rust.stars == null ? undefined : `${formatCount(l.rust.stars)} ${l.rust.stars === 1 ? 'star' : 'stars'} on GitHub`}>
+          <GitHubMark className="size-3.5" />
+          GitHub
+          {l.rust.stars == null ? null : (
+            <span className="inline-flex items-center gap-1 font-mono text-[12px] tabular-nums">
+              <Star className="size-3" />
+              {formatCount(l.rust.stars)}
+            </span>
+          )}
           <ArrowUpRight className="size-3" />
         </a>
       ) : null}
