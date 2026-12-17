@@ -92,6 +92,10 @@ final class AbuseParityTest extends TestCase
     private static function challengeTypes(): array
     {
         $results = [];
+        $status = new ReflectionClass(Status::class);
+        self::assertTrue($status->isEnum());
+        self::assertTrue($status->isFinal());
+        $results[] = serialize($status->getModifiers());
         foreach (Status::cases() as $case) {
             self::assertSame($case, Status::from($case->value));
             self::assertSame($case, Status::tryFrom($case->value));
