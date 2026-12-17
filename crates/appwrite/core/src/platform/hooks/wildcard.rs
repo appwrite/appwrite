@@ -15,14 +15,15 @@ use crate::platform::context::Context;
 use crate::platform::{Group, Labels, Route};
 use crate::unported::{self, NotFound};
 
+pub(in crate::platform) async fn not_found(context: &mut Context) -> Result<Response> {
+    if context.state.config.fallback.is_some() || context.state.is_shadow() {
+        unported::decline(context, NotFound);
+    }
+    Err(Error::new(ErrorType::GeneralRouteNotFound))
+}
+
 /// Fallback route for unmatched paths (`general.php` wildcard).
 pub(in crate::platform) fn wildcard_route() -> Route {
-    async fn not_found(context: &mut Context) -> Result<Response> {
-        if context.state.config.fallback.is_some() || context.state.is_shadow() {
-            unported::decline(context, NotFound);
-        }
-        Err(Error::new(ErrorType::GeneralRouteNotFound))
-    }
     crate::route!(
         Method::GET, "/*", namespace: "", name: "wildcard", sdk: "",
         scopes: &["global"], groups: &[Group::Api], labels: Labels::NONE,

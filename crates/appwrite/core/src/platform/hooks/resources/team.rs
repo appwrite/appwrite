@@ -135,7 +135,8 @@ mod team_tests {
     fn route(path: &'static str, groups: &'static [Group]) -> Route {
         crate::route!(
             http::Method::GET, path, namespace: "", name: "route", sdk: "",
-            scopes: &["global"], groups: groups, labels: crate::platform::Labels::NONE, serve: Php,
+            scopes: &["global"], groups: groups, labels: crate::platform::Labels::NONE,
+            action: crate::platform::hooks::wildcard::not_found,
         )
     }
 

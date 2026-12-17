@@ -316,7 +316,7 @@ impl Job {
         let project_payload = self.project.message_payload();
         let trimmed = project_payload.clone();
 
-        abuse_reset::abuse_reset(&self.state, self.route.labels(), self.abuse_trusted, &self.abuse_params).await;
+        abuse_reset::abuse_reset(&self.state, *self.route.labels(), self.abuse_trusted, &self.abuse_params).await;
         // The session limit only deletes rows and purges their cache, which
         // the work below neither reads nor orders against: it runs alongside.
         utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed));
