@@ -1459,8 +1459,10 @@ jobs:
             "POST /v1/tablesdb/unknown/tables/unknown/rows/query" \
             "PUT /v1/databases/unknown/collections/unknown/documents/unknown" \
             "PUT /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
+            "PATCH /v1/databases/unknown/collections/unknown/documents/unknown" \
             "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/decrement" \
             "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/increment" \
+            "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/decrement" \
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/increment" \
             "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email" \
@@ -1479,6 +1481,7 @@ jobs:
         run: |
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
+          writes+='|ReadsRustCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Legacy|TablesDB)CustomServerTest::testUpdateDocument$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
