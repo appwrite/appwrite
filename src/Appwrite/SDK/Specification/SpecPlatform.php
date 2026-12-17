@@ -195,7 +195,7 @@ final class SpecPlatform extends Appwrite
             $route->param(
                 $param['name'],
                 $param['default'],
-                ($param['nullable'] ?? false) ? new Nullable($validator) : $validator,
+                $validator,
                 $param['description'],
                 $param['optional'] ?? false,
                 $param['injections'] ?? [],
