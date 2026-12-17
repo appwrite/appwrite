@@ -1,5 +1,5 @@
+import type { Models } from '@appwrite.io/console'
 import { Fragment } from 'react'
-import type { ProxyRuleRecord } from '@/lib/appwrite/proxy-rules'
 import { Badge } from '@/components/ui/badge'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import {
@@ -27,11 +27,11 @@ export type DnsRecord = {
   priority?: number
   badge?: string
   /** What DNS had for this record at the last check. */
-  check?: ProxyRuleRecord
+  check?: Models.ProxyRuleRecord
   /** The record type that already verifies the domain, when this one is an unused alternative. */
   notNeeded?: string
   /** A record of another type that answers the name instead of this missing one, such as a provider's URL redirect. */
-  conflict?: ProxyRuleRecord
+  conflict?: Models.ProxyRuleRecord
 }
 
 /** The type of one record, on one line. The ALIAS type reads as a phrase. */
