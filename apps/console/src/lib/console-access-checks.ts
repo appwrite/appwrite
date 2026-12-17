@@ -495,7 +495,8 @@ export function canSeeProjectNavItem(
       return (
         access.canSeeAIGenerations ||
         access.canSeeAIProviders ||
-        access.canSeeAIGuardrails
+        access.canSeeAIGuardrails ||
+        access.canSeeProjectPolicies
       )
     case 'usage':
     case 'monitors':

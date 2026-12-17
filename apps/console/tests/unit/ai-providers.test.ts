@@ -316,10 +316,11 @@ describe('AI sidebar item', () => {
       'ai',
     )
 
-  test('shows to a member who can read generations or providers', () => {
+  test('shows to a member who can read any AI tab', () => {
     expect(visible(['ai.generations.read'])).toBe(true)
     expect(visible(['ai.providers.read'])).toBe(true)
     expect(visible(['ai.guardrails.read'])).toBe(true)
+    expect(visible(['project.policies.read'])).toBe(true)
     expect(visible(['files.read'])).toBe(false)
   })
 })
