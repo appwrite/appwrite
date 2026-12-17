@@ -13,6 +13,7 @@ use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Validator\Boolean;
 
 class XList extends Base
 {
@@ -46,11 +47,12 @@ class XList extends Base
                 ]
             ))
             ->param('queries', [], new VideoCodecs(), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries are allowed, each ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long. You may filter on the following attributes: ' . \implode(', ', VideoCodecs::ALLOWED_ATTRIBUTES), true)
+            ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
             ->inject('response')
             ->callback($this->action(...));
     }
 
-    public function action(array $queries, Response $response): void
+    public function action(array $queries, bool $includeTotal, Response $response): void
     {
         $codecs = [];
 
@@ -72,7 +74,7 @@ class XList extends Base
         }
 
         $list = new StaticList('codecs', VideoCodecs::attributes(), $codecs);
-        ['documents' => $documents, 'total' => $total] = $list->find($queries, true);
+        ['documents' => $documents, 'total' => $total] = $list->find($queries, $includeTotal);
 
         $response->dynamic(new Document([
             'codecs' => $documents,
