@@ -102,9 +102,10 @@ trait OAuth2Base
 
     public function testListOAuth2ProvidersWithQueries(): void
     {
-        $response = $this->updateOAuth2('github', [
-            'clientId' => 'fake-client-id-' . \uniqid(),
-            'clientSecret' => 'fake-client-secret',
+        // Amazon stores credentials without checking them, unlike GitHub.
+        $response = $this->updateOAuth2('amazon', [
+            'clientId' => 'amzn1.application-oa2-client.queries',
+            'clientSecret' => 'queries-secret',
             'enabled' => true,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
@@ -115,7 +116,7 @@ trait OAuth2Base
         ]);
 
         $this->assertSame(200, $enabled['headers']['status-code']);
-        $this->assertContains('github', \array_column($enabled['body']['providers'], '$id'));
+        $this->assertContains('amazon', \array_column($enabled['body']['providers'], '$id'));
         $this->assertSame([true], \array_values(\array_unique(\array_column($enabled['body']['providers'], 'enabled'))));
         $this->assertSame(\count($enabled['body']['providers']), $enabled['body']['total']);
         $this->assertLessThan($this->listOAuth2Providers()['body']['total'], $enabled['body']['total']);
