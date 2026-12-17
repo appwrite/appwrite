@@ -211,6 +211,7 @@ class Update extends Action
 
         $target = $authorization->skip(fn () => $dbForProject->findOne('targets', [
             Query::equal('identifier', [$email]),
+            Query::notEqual('userInternalId', $user->getSequence()),
         ]));
 
         if (!$target->isEmpty()) {

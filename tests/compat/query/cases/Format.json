@@ -1,0 +1,137 @@
+{
+    "source": "packages/query/tests/Builder/Feature/ClickHouse/BulkInsertTest.php",
+    "cases": [
+        {
+            "name": "JSONEachRow scalar rows",
+            "op": "format.serialize",
+            "args": {
+                "format": "JSONEachRow",
+                "rows": [
+                    {
+                        "name": "a\tb",
+                        "n": 7,
+                        "flag": false
+                    },
+                    {
+                        "name": "é/\\\n",
+                        "n": null,
+                        "flag": true
+                    }
+                ]
+            },
+            "expect": "{\"name\":\"a\\tb\",\"n\":7,\"flag\":false}\n{\"name\":\"é/\\\\\\n\",\"n\":null,\"flag\":true}"
+        },
+        {
+            "name": "JSONEachRow projection",
+            "op": "format.serialize",
+            "args": {
+                "format": "JSONEachRow",
+                "rows": [
+                    {
+                        "a": 2.5,
+                        "b": 3
+                    }
+                ],
+                "columns": [
+                    "b",
+                    "missing",
+                    "a",
+                    "b"
+                ]
+            },
+            "expect": "{\"b\":3,\"missing\":null,\"a\":2.5}"
+        },
+        {
+            "name": "JSONEachRow no columns",
+            "op": "format.serialize",
+            "args": {
+                "format": "JSONEachRow",
+                "rows": [
+                    {
+                        "a": 1
+                    },
+                    {
+                        "b": 2
+                    }
+                ],
+                "columns": []
+            },
+            "expect": "{}\n{}"
+        },
+        {
+            "name": "JSONEachRow empty batch",
+            "op": "format.serialize",
+            "args": {
+                "format": "JSONEachRow",
+                "rows": []
+            },
+            "expect": ""
+        },
+        {
+            "name": "TabSeparated scalar rows",
+            "op": "format.serialize",
+            "args": {
+                "format": "TabSeparated",
+                "rows": [
+                    {
+                        "name": "a\tb",
+                        "n": 7,
+                        "flag": false
+                    },
+                    {
+                        "name": "é/\\\n",
+                        "n": null,
+                        "flag": true
+                    }
+                ]
+            },
+            "expect": "a\\tb\t7\t0\né/\\\\\\n\t\\N\t1"
+        },
+        {
+            "name": "TabSeparated projection",
+            "op": "format.serialize",
+            "args": {
+                "format": "TabSeparated",
+                "rows": [
+                    {
+                        "a": 2.5,
+                        "b": 3
+                    }
+                ],
+                "columns": [
+                    "b",
+                    "missing",
+                    "a",
+                    "b"
+                ]
+            },
+            "expect": "3\t\\N\t2.5\t3"
+        },
+        {
+            "name": "TabSeparated no columns",
+            "op": "format.serialize",
+            "args": {
+                "format": "TabSeparated",
+                "rows": [
+                    {
+                        "a": 1
+                    },
+                    {
+                        "b": 2
+                    }
+                ],
+                "columns": []
+            },
+            "expect": "\n"
+        },
+        {
+            "name": "TabSeparated empty batch",
+            "op": "format.serialize",
+            "args": {
+                "format": "TabSeparated",
+                "rows": []
+            },
+            "expect": ""
+        }
+    ]
+}

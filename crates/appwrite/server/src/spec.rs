@@ -1,60 +1,38 @@
-//! SDK metadata in service order. A PHP-only declaration never registers a handler.
+//! SDK declarations from the same ordered modules as the HTTP server.
 
-use appwrite_core::platform::Route;
+use std::collections::HashSet;
+
+use appwrite_server::{MODULES, Routing};
 use serde_json::{Value, json};
-
-use crate::{MODULES, Routing};
 
 pub(crate) fn routes() -> Value {
     let mut output = json!({});
+    let mut modules = HashSet::new();
+    let mut paths = HashSet::new();
     for (module, routing) in MODULES {
-        let source = match module.name() {
-            "teams" => appwrite_teams::SPEC,
-            _ => continue,
-        };
-        assert_eq!(*routing, Routing::Live);
-        let mut routes = module.routes();
-        let mut declarations: Vec<Value> = serde_json::from_str(source).expect("invalid SDK declarations");
-        for declaration in &mut declarations {
-            let fields = declaration.as_object_mut().expect("expected an SDK declaration");
-            let name = fields["name"].as_str().expect("missing action name");
-            let metadata = match routes.iter().position(|route| route.name == name) {
-                Some(index) => {
-                    assert!(!fields.contains_key("php"), "remove PHP metadata for ported action {name}");
-                    runtime(&routes.swap_remove(index))
-                }
-                None => fields.remove("php").expect("SDK declaration has no matching route"),
+        let name = module.name();
+        assert!(modules.insert(name), "duplicate module {name}");
+        let mut actions = HashSet::new();
+        let mut declarations = Vec::new();
+        for route in module.routes() {
+            assert!(*routing != Routing::Php || !route.is_rust(), "unexpected handler in {name}");
+            let Some(spec) = route.spec() else {
+                // Executable routes migrate incrementally. A PHP declaration always needs a contract.
+                assert!(route.is_rust(), "missing declaration for {name}.{}", route.name);
+                continue;
             };
-            fields.extend(metadata.as_object().expect("invalid route metadata").clone());
+            assert!(actions.insert(route.name), "duplicate action {name}.{}", route.name);
+            for path in std::iter::once(route.path).chain(route.aliases.iter().copied()) {
+                // Parameter names do not distinguish routes.
+                let shape: Vec<_> =
+                    path.split('/').map(|part| if part.starts_with(':') { ":" } else { part }).collect();
+                assert!(paths.insert((route.method.clone(), shape)), "conflicting route {} {path}", route.method);
+            }
+            declarations.push(spec);
         }
-        assert!(routes.is_empty(), "missing SDK declarations for {}", module.name());
-        output[module.name()] = Value::Array(declarations);
+        if !declarations.is_empty() {
+            output[name] = Value::Array(declarations);
+        }
     }
     output
-}
-
-fn runtime(route: &Route) -> Value {
-    let limits: Vec<_> = route
-        .labels
-        .abuse
-        .iter()
-        .map(|limit| {
-            json!({
-                "by": limit.by.iter().map(ToString::to_string).collect::<Vec<_>>(),
-                "limit": limit.limit,
-                "seconds": limit.seconds,
-                "failures": limit.failures,
-                "everyone": limit.everyone,
-            })
-        })
-        .collect();
-    json!({
-        "method": route.method.as_str(),
-        "path": route.path,
-        "aliases": route.aliases,
-        "namespace": route.namespace,
-        "sdk": route.sdk_method,
-        "scopes": route.scopes,
-        "limits": limits,
-    })
 }

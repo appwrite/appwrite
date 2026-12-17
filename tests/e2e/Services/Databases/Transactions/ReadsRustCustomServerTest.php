@@ -121,6 +121,27 @@ final class ReadsRustCustomServerTest extends Scope
                 $this->assertSame($ids, \array_column($actual['body']['transactions'], '$id'));
                 $this->assertSame($reference['body'], $actual['body']);
             }
+
+            $routed = $this->client->call(Client::METHOD_GET, "$path/$first", $owner, followRedirects: false);
+            $this->assertSame(200, $routed['headers']['status-code']);
+            $this->assertSame($first, $routed['body']['$id']);
+
+            foreach ([
+                [$owner, $first, 200],
+                [$other, $first, 404],
+                [$owner, Id::unique(), 404],
+                [$denied, $first, 401],
+            ] as [$headers, $target, $status]) {
+                $reference = $this->php->call(Client::METHOD_GET, "$path/$target", $headers, followRedirects: false);
+                $actual = $this->rust->call(Client::METHOD_GET, "$path/$target", $headers + ['x-appwrite-fallback' => '1'], followRedirects: false);
+                $this->assertSame($status, $reference['headers']['status-code']);
+                $this->assertSame($status, $actual['headers']['status-code']);
+                if ($status === 200) {
+                    $this->assertSame($reference['body'], $actual['body']);
+                } else {
+                    $this->assertSame($reference['body']['type'], $actual['body']['type']);
+                }
+            }
         }
     }
 

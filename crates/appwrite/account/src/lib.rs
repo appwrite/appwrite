@@ -61,7 +61,18 @@ macro_rules! route {
         $(groups: $groups:expr,)?
         $(labels: $labels:expr,)?
         $(dry_run: $dry_run:literal,)?
-        action: $action:path
+        $(
+            summary: $summary:literal,
+            description: $description:literal,
+            group: $group:literal,
+            auth: $auth:expr,
+            params: $params:ident,
+            responses: $responses:expr,
+            $(sdk_current: $sdk_current:literal,)?
+            $(sdk_aliases: $sdk_aliases:expr,)?
+        )?
+        $(serve: $serve:ident $(($handler:path))?)?
+        $(action: $action:path)?
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
@@ -74,7 +85,18 @@ macro_rules! route {
             audit: route!(@audit $($audit)?),
             groups: route!(@groups $($groups)?),
             labels: route!(@labels [$($labels)?] [$($dry_run)?]),
-            action: $action,
+            $(
+                summary: $summary,
+                description: $description,
+                group: $group,
+                auth: $auth,
+                params: $params,
+                responses: $responses,
+                $(sdk_current: $sdk_current,)?
+                $(sdk_aliases: $sdk_aliases,)?
+            )?
+            $(serve: $serve $(($handler))?,)?
+            $(action: $action,)?
         }
     };
     (@aliases) => { &[] };

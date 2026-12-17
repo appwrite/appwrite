@@ -1,4 +1,6 @@
-@reference "./marketing.css";
+/* Not marketing.css: it imports this file, and the cycle breaks the build. */
+@reference "tailwindcss";
+@reference "./base.css";
 
 /* Home AI feature card mock UI */
 @keyframes ai-mock-fade-in {

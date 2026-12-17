@@ -19,6 +19,7 @@ mod lifecycle;
 mod read_ahead;
 mod state;
 
+pub mod params;
 pub mod pwned;
 
 use std::collections::{HashMap, HashSet};
@@ -35,6 +36,7 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
+pub use params::ActionContext;
 pub use read_ahead::remember;
 pub use state::{Backends, BootError, State};
 
@@ -88,6 +90,13 @@ pub struct Audit {
     pub resource: &'static str,
 }
 
+/// Only Rust handlers can enter the HTTP router. Both variants describe SDK operations.
+#[derive(Clone, Copy)]
+pub enum Serve {
+    Php,
+    Rust(Action),
+}
+
 /// A route and its labels (`Utopia\Platform\Action`).
 #[derive(Clone)]
 pub struct Route {
@@ -109,7 +118,7 @@ pub struct Route {
     pub audit: Option<Audit>,
     pub groups: &'static [Group],
     pub labels: Labels,
-    pub action: Action,
+    pub action: Serve,
 }
 
 /// A route group (`groups()`): which init and shutdown hooks wrap the route.
@@ -181,6 +190,8 @@ pub enum Impersonation {
 /// The labels the generic hooks read.
 #[derive(Debug, Clone, Copy)]
 pub struct Labels {
+    /// Typed action inputs and SDK response declarations.
+    pub contract: Option<&'static params::Contract>,
     /// `abuse`: the route's rate limits, each counted on its own.
     pub abuse: &'static [Limit],
     /// `auth.type`: the authentication method the route uses.
@@ -233,6 +244,7 @@ pub struct Labels {
 impl Labels {
     /// PHP's defaults for a route that sets none of them.
     pub const NONE: Labels = Labels {
+        contract: None,
         abuse: &[],
         authentication: None,
         session_allow_active: false,
@@ -346,6 +358,10 @@ impl std::fmt::Display for Part {
 }
 
 impl Route {
+    pub fn is_rust(&self) -> bool {
+        matches!(self.action, Serve::Rust(_))
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -354,13 +370,24 @@ impl Route {
 /// Wraps an `async fn(&mut Context) -> Result<Response>` into an [`Action`].
 #[macro_export]
 macro_rules! action {
+    ($f:path, $params:ident) => {{
+        fn __action(
+            context: &mut $crate::platform::Context,
+        ) -> $crate::platform::BoxFuture<'_, $crate::Result<$crate::platform::Reply>> {
+            Box::pin(async move {
+                let params = $params::read(context)?;
+                $f(&mut $crate::platform::ActionContext::new(context), params).await
+            })
+        }
+        $crate::platform::Serve::Rust(__action)
+    }};
     ($f:path) => {{
         fn __action(
             context: &mut $crate::platform::Context,
         ) -> $crate::platform::BoxFuture<'_, $crate::Result<$crate::platform::Reply>> {
             Box::pin($f(context))
         }
-        __action as $crate::platform::Action
+        $crate::platform::Serve::Rust(__action)
     }};
 }
 
@@ -380,7 +407,16 @@ macro_rules! route {
         $(audit: $audit:expr,)?
         groups: $groups:expr,
         labels: $labels:expr,
-        action: $action:path $(,)?
+        $(summary: $summary:expr,
+          description: $description:expr,
+          group: $group:expr,
+          auth: $auth:expr,
+          params: $params:ident,
+          responses: $responses:expr,
+          $(sdk_current: $sdk_current:expr,)?
+          $(sdk_aliases: $sdk_aliases:expr,)?)?
+        $(serve: $serve:ident $(($handler:path))? $(,)?)?
+        $(action: $action:path $(,)?)?
     ) => {
         $crate::platform::Route {
             method: $method,
@@ -393,10 +429,21 @@ macro_rules! route {
             event: $crate::route!(@or [None] $($event)?),
             audit: $crate::route!(@or [None] $($audit)?),
             groups: $groups,
-            labels: $labels,
-            action: $crate::action!($action),
+            labels: $crate::platform::Labels {
+                $(contract: Some(&$crate::platform::params::Contract {
+                    summary: $summary, description: $description, group: $group, auth: $auth,
+                    params: $params::FIELDS, responses: $responses,
+                    sdk_current: $crate::route!(@or [None] $(Some($sdk_current))?),
+                    sdk_aliases: $crate::route!(@or [None] $(Some($sdk_aliases))?),
+                }),)?
+                ..$labels
+            },
+            action: $crate::route!(@handler [$($params)?] $(serve: $serve $(($handler))?)? $(action: $action)?),
         }
     };
+    (@handler [$params:ident] serve: Php $(,)?) => { $crate::platform::Serve::Php };
+    (@handler [$($params:ident)?] serve: Rust($action:path) $(,)?) => { $crate::action!($action $(, $params)?) };
+    (@handler [$($params:ident)?] action: $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
     (@or [$default:expr]) => { $default };
     (@or [$default:expr] $value:expr) => { $value };
 }
@@ -408,6 +455,12 @@ pub type Reply = Response;
 pub trait Module: Send + Sync {
     fn name(&self) -> &'static str;
     fn routes(&self) -> Vec<Route>;
+}
+
+impl dyn Module + '_ {
+    pub fn rust_routes(&self) -> impl Iterator<Item = Route> {
+        self.routes().into_iter().filter(Route::is_rust)
+    }
 }
 
 /// Inputs available to an edition after project resolution and before authentication.
@@ -859,14 +912,14 @@ impl Platform {
         Self { state, routes: Arc::new(routes) }
     }
 
-    /// Registers every route of a module.
+    /// Registers only the Rust handlers of a module.
     ///
     /// # Panics
     ///
     /// When the platform was cloned: modules are registered before it serves.
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
-        for route in module.routes() {
+        for route in module.rust_routes() {
             let entries = &self.state.config.routes_disabled;
             if entries.iter().any(|entry| switches_off(entry, module.name(), &route)) {
                 tracing::info!(method = %route.method, path = route.path, "route switched off");

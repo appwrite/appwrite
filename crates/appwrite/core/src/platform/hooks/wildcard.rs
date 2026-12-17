@@ -37,6 +37,6 @@ pub(in crate::platform) fn wildcard_route() -> Route {
         audit: None,
         groups: &[Group::Api],
         labels: Labels::NONE,
-        action: not_found,
+        action: crate::platform::Serve::Rust(not_found),
     }
 }
