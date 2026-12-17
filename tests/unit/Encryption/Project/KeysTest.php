@@ -24,6 +24,10 @@ final class KeysTest extends TestCase
     /** Master key versions a later one replaces in the re-wrap tests; 4 is the one new wraps use there */
     private const array OTHER_VERSIONS = ['_APP_OPENSSL_KEY_V4', '_APP_OPENSSL_KEY_V5'];
 
+    private const string WRAP_CURRENT = '_APP_OPENSSL_KEY_WRAP_CURRENT';
+
+    private string|false $wrapCurrent = false;
+
     private string|false $environment = false;
 
     /** @var array<string, string|false> */
@@ -43,6 +47,8 @@ final class KeysTest extends TestCase
             $this->otherEnvironment[$name] = \getenv($name);
             \putenv($name . '=' . \base64_encode(\random_bytes(32)));
         }
+        $this->wrapCurrent = \getenv(self::WRAP_CURRENT);
+        \putenv(self::WRAP_CURRENT);
 
         // Platform reads and writes in production run with authorization on, so the store must skip it itself
         $authorization = new Authorization();
@@ -70,6 +76,7 @@ final class KeysTest extends TestCase
         foreach ($this->otherEnvironment as $name => $value) {
             \putenv($value === false ? $name : $name . '=' . $value);
         }
+        \putenv($this->wrapCurrent === false ? self::WRAP_CURRENT : self::WRAP_CURRENT . '=' . $this->wrapCurrent);
     }
 
     public function testCreateStoresOnlyTheWrappedKey(): void
@@ -248,6 +255,21 @@ final class KeysTest extends TestCase
                 \array_diff_key($after[$id], ['wrappedKey' => true, 'wrapperVersion' => true]),
             );
         }
+    }
+
+    public function testRewrapAllMovesKeysToTheVersionTheSettingNames(): void
+    {
+        $this->projectKeys->create($this->project('7'), 1);
+        $key = $this->projectKeys->get($this->project('7'), 1);
+        \putenv(self::WRAP_CURRENT . '=5');
+        $current = new Keys($this->dbForPlatform, new Env());
+
+        $this->assertSame([], $current->rewrapAll());
+
+        \putenv(self::VARIABLE);
+        $this->assertSame('5', $this->rows()['7-1']['wrapperVersion']);
+        $this->assertSame($key, $current->get($this->project('7'), 1));
+        $this->assertSame([], $current->pendingRewraps());
     }
 
     public function testASecondRewrapAllChangesNoRow(): void
