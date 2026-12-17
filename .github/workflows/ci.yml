@@ -729,8 +729,11 @@ jobs:
                 awk "{print \$1}" | grep -qxE "tokio|mio"; then echo "utopia-extension depends on tokio" >&2; false; fi &&
               ring= &&
               for manifest in Cargo.toml apps/*/Cargo.toml; do
-                if cargo tree --locked --manifest-path "$manifest" -e features -i rustls --target all |
-                  grep -qF "feature \"ring\""; then echo "rustls builds on ring in $manifest" >&2; ring=1; fi
+                if ! tree=$(cargo tree --locked --manifest-path "$manifest" -e normal,build,dev --target all --prefix none --format "{p}"); then
+                  echo "cargo tree failed for $manifest" >&2; ring=1
+                elif printf "%s\n" "$tree" | awk "{print \$1}" | grep -qx ring; then
+                  echo "$manifest depends on ring" >&2; ring=1
+                fi
               done &&
               [ -z "$ring" ] &&
               cargo fmt --all --check --manifest-path apps/task-stats-resources/Cargo.toml &&
