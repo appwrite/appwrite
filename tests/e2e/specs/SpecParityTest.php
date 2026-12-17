@@ -98,6 +98,14 @@ final class SpecParityTest extends TestCase
                 'Update' => "update{$database}Database",
                 'Delete' => "delete{$database}Database",
             ];
+            if ($api === 'Databases' || $api === 'TablesDB') {
+                $folder = $api === 'Databases' ? 'Collections\\Attributes' : 'Tables\\Columns';
+                $suffix = $api === 'Databases' ? 'Attribute' : 'Column';
+                foreach (['Email' => 'Email', 'IP' => 'Ip', 'URL' => 'Url'] as $class => $type) {
+                    $contracts["$folder\\$class\\Create"] = "create$type$suffix";
+                    $contracts["$folder\\$class\\Update"] = "update$type$suffix";
+                }
+            }
             if ($api === 'Databases') {
                 $contracts['Collections\\Attributes\\Delete'] = 'deleteAttribute';
                 $contracts['Collections\\Attributes\\Boolean\\Create'] = 'createBooleanAttribute';

@@ -13,6 +13,12 @@ pub(super) fn transaction_examples() -> Value {
     })
 }
 
+pub(super) enum Format {
+    Email,
+    Ip,
+    Url,
+}
+
 pub(super) enum Field {
     DocumentOperations { example: Option<&'static str> },
     TransactionTtl,
@@ -41,6 +47,7 @@ pub(super) enum Field {
     NewKey,
     RequiredFlag,
     BooleanDefault { optional: bool },
+    FormattedDefault { format: Format, optional: bool },
     ProjectCustomId,
     UpdateName { optional: bool },
     Enabled,
@@ -132,6 +139,14 @@ impl Parameter for Field {
             }
             Self::TransactionId => json!({"default": null, "validator": "UID", "optional": true}),
             Self::KeyWithEmptyDefault => json!({"default": "", "validator": "Key"}),
+            Self::FormattedDefault { format, optional } => {
+                let (validator, example) = match format {
+                    Format::Email => ("Email", "email@example.com"),
+                    Format::Ip => ("IP", "192.0.2.0"),
+                    Format::Url => ("URL", "https://example.com"),
+                };
+                json!({"validator": validator, "default": null, "optional": optional, "nullable": true, "example": example})
+            }
             Self::RequiredFlag => json!({"validator":"Boolean","default":null,"loose":false}),
             Self::BooleanDefault { optional } => json!({
                 "validator":"Boolean","default":null,"loose":false,"nullable":true,"optional":optional,

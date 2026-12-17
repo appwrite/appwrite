@@ -169,7 +169,24 @@ fn every_route_is_its_php_action() {
             }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
-                if matches!(
+                if let Some((validator, example)) = match sdk {
+                    "createEmailAttribute" | "updateEmailAttribute" | "createEmailColumn" | "updateEmailColumn" => {
+                        Some(("Email", "email@example.com"))
+                    }
+                    "createIpAttribute" | "updateIpAttribute" | "createIpColumn" | "updateIpColumn" => {
+                        Some(("IP", "192.0.2.0"))
+                    }
+                    "createUrlAttribute" | "updateUrlAttribute" | "createUrlColumn" | "updateUrlColumn" => {
+                        Some(("URL", "https://example.com"))
+                    }
+                    _ => None,
+                } {
+                    let default = &spec["params"][4];
+                    assert_eq!(default["validator"], validator, "{at}");
+                    assert_eq!(default["example"], example, "{at}");
+                    assert_eq!(default["nullable"], true, "{at}");
+                    assert_eq!(default["optional"], route.method().as_str() == "POST", "{at}");
+                } else if matches!(
                     sdk,
                     "createBooleanAttribute" | "updateBooleanAttribute" | "createBooleanColumn" | "updateBooleanColumn"
                 ) {
