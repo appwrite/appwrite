@@ -197,6 +197,12 @@ export const ANALYTICS_ACTIONS = {
   'billing-upgrade': 'Billing Upgrade Clicked',
   'billing-resource-upgrade': 'Billing Resource Upgrade Clicked',
   'baa-upgrade': 'BAA Upgrade Clicked',
+  'compliance-upgrade': 'Compliance Upgrade Clicked',
+  'compliance-enable-baa': 'Compliance Enable BAA Clicked',
+  'compliance-manage-baa': 'Compliance Manage BAA Clicked',
+  'compliance-enable-sso': 'Compliance Enable SSO Clicked',
+  'compliance-manage-sso': 'Compliance Manage SSO Clicked',
+  'compliance-download-dpa': 'Compliance Download DPA Clicked',
   'member-limit-upgrade': 'Member Limit Upgrade Clicked',
   'member-limit-reached-link-upgrade': 'Member Limit Reached Link Upgrade Clicked',
   'member-limit-approaching-link-upgrade':
@@ -240,6 +246,7 @@ export const ANALYTICS_ACTIONS = {
   'postgres-spec-note-upgrade': 'Postgres Spec Note Upgrade Clicked',
   'mysql-spec-upgrade': 'MySQL Spec Upgrade Clicked',
   'mysql-spec-note-upgrade': 'MySQL Spec Note Upgrade Clicked',
+  'mongo-spec-note-upgrade': 'MongoDB Spec Note Upgrade Clicked',
   'site-build-spec-upgrade': 'Site Build Spec Upgrade Clicked',
   'site-runtime-spec-upgrade': 'Site Runtime Spec Upgrade Clicked',
   'function-build-spec-upgrade': 'Function Build Spec Upgrade Clicked',
@@ -257,6 +264,7 @@ export const ANALYTICS_ACTIONS = {
   'function-interval-below-minimum-upgrade':
     'Function Interval Below Minimum Upgrade Clicked',
   'function-runtime-spec-upgrade': 'Function Runtime Spec Upgrade Clicked',
+  'sandbox-spec-upgrade': 'Sandbox Spec Upgrade Clicked',
   'credits-expiry-banner-upgrade': 'Credits Expiry Banner Upgrade Clicked',
   'sso-addon-upgrade': 'SSO Addon Upgrade Clicked',
   'sso-addon-toast-upgrade': 'SSO Addon Toast Upgrade Clicked',

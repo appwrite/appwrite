@@ -67,6 +67,7 @@ class Create extends Action
             id: $event['id'] ?? '',
             event: $event['type'] ?? '',
             data: $event['data'] ?? [],
+            time: $event['time'] ?? '',
         ));
 
         $response->noContent();

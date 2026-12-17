@@ -11,6 +11,8 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamFactoryInterface;
+use Swoole\Coroutine;
+use Swoole\Coroutine\System;
 use Utopia\Client\Adapter;
 use Utopia\Client\Destinations;
 use Utopia\Client\Destinations\Anywhere;
@@ -226,6 +228,54 @@ class Client implements Adapter, ResponseStreamingClientInterface
      */
     private function transfer(RequestInterface $request, callable $sink, ?callable $onResponse = null): array
     {
+        // libcurl connects to a redirect target before the destination check sees it, so
+        // under destinations that refuse a proxy each hop is resolved, checked and pinned
+        // here before connecting, as the Swoole coroutine adapter does.
+        if (!$this->followRedirects || $this->destinations->permitsProxy()) {
+            return $this->exchange($request, $sink, $onResponse, $this->followRedirects);
+        }
+
+        $current = $request;
+
+        // One curl transfer used to cover the whole chain, so its total timeout still
+        // bounds every hop together rather than restarting at each one.
+        $timeout = $this->options[\CURLOPT_TIMEOUT_MS] ?? 0;
+        $deadline = \is_int($timeout) && $timeout > 0 ? \microtime(true) + $timeout / 1000 : null;
+
+        for ($redirects = 0; ; $redirects++) {
+            $redirect = null;
+            $parsed = $this->exchange($current, $sink, $onResponse, false, $redirect, $deadline);
+
+            if (!$redirect instanceof ResponseInterface) {
+                return $parsed;
+            }
+
+            if ($redirects >= $this->maxHops) {
+                throw new ProtocolException($request, 'Too many redirects.', \CURLE_TOO_MANY_REDIRECTS);
+            }
+
+            $current = $this->followTo($current, $redirect);
+        }
+    }
+
+    /**
+     * A single exchange, following redirects inside curl when $follow is set. When the
+     * adapter follows redirects itself, a redirect response is returned through $redirect
+     * without reaching $sink or $onResponse.
+     *
+     * @param callable(string): void $sink
+     * @param-out ResponseInterface|null $redirect
+     * @param float|null $deadline Unix time by which the whole redirect chain must finish
+     *
+     * @return array{protocol: string, status: int, reason: string, headers: array<string, array<int, string>>}
+     *
+     * @throws ClientExceptionInterface
+     */
+    private function exchange(RequestInterface $request, callable $sink, ?callable $onResponse, bool $follow, ?ResponseInterface &$redirect = null, ?float $deadline = null): array
+    {
+        $hop = $this->followRedirects && !$follow;
+        $redirect = null;
+
         if (!\extension_loaded('curl')) {
             throw new AdapterPreconditionException($request, 'The curl extension is required.');
         }
@@ -261,11 +311,38 @@ class Client implements Adapter, ResponseStreamingClientInterface
             $notified = true;
             $onResponse($builder->build($parsed['status'], $parsed['reason'], $parsed['headers'], '', $parsed['protocol']));
         };
+        // Headers arrive before the body, so a redirect is known by its first chunk
+        $checked = false;
+        $redirected = static function () use ($hop, &$headers, $builder, &$checked, &$redirect): ?ResponseInterface {
+            if (!$hop || $checked) {
+                return $redirect;
+            }
+
+            $checked = true;
+            $parsed = self::parseHeaderBlock($headers);
+            $response = $builder->build($parsed['status'], $parsed['reason'], $parsed['headers'], '', $parsed['protocol']);
+
+            return $redirect = Redirect::isRedirect($response) ? $response : null;
+        };
         $exceeded = false;
-        $options = $this->options($request, $headers, $refused, static function (string $chunk) use ($sink, $notify): void {
+        $options = $this->options($request, $headers, $refused, static function (string $chunk) use ($sink, $notify, $redirected): void {
+            if ($redirected() instanceof ResponseInterface) {
+                return;
+            }
+
             $notify();
             $sink($chunk);
-        }, $decompress, $exceeded);
+        }, $decompress, $exceeded, $follow);
+
+        if ($deadline !== null) {
+            $remaining = (int) \ceil(($deadline - \microtime(true)) * 1000);
+
+            if ($remaining <= 0) {
+                throw new TimeoutException($request, 'Operation timed out while following redirects.', \CURLE_OPERATION_TIMEDOUT);
+            }
+
+            $options[\CURLOPT_TIMEOUT_MS] = $remaining;
+        }
 
         try {
             if (curl_setopt_array($handle, $options) === false) {
@@ -306,6 +383,10 @@ class Client implements Adapter, ResponseStreamingClientInterface
             $parsed['headers'] = self::decoded($parsed['headers']);
         }
 
+        if ($redirected() instanceof ResponseInterface) {
+            return $parsed;
+        }
+
         $notify();
 
         return $parsed;
@@ -344,7 +425,7 @@ class Client implements Adapter, ResponseStreamingClientInterface
      *
      * @return array<int, mixed>
      */
-    private function options(RequestInterface $request, string &$headers, ?string &$refused, callable $sink, bool $decompress, bool &$exceeded): array
+    private function options(RequestInterface $request, string &$headers, ?string &$refused, callable $sink, bool $decompress, bool &$exceeded, bool $follow): array
     {
         // cURL checks CURLOPT_MAXFILESIZE against the bytes on the wire, before content decoding,
         // so a small compressed body could still expand past it in memory. The same cap is applied
@@ -422,7 +503,7 @@ class Client implements Adapter, ResponseStreamingClientInterface
         // CURLOPT_FOLLOWLOCATION so constructor options cannot silently override
         // the helpers.
         $merged[\CURLOPT_FORBID_REUSE] = !$this->reuseConnections;
-        $merged[\CURLOPT_FOLLOWLOCATION] = $this->followRedirects;
+        $merged[\CURLOPT_FOLLOWLOCATION] = $follow;
 
         // The adapter owns the response body. PHP's cURL lets the last of these options win, so a caller's
         // CURLOPT_WRITEFUNCTION or CURLOPT_FILE was overridden by CURLOPT_RETURNTRANSFER and sent the body to
@@ -449,13 +530,121 @@ class Client implements Adapter, ResponseStreamingClientInterface
         // environment configures unless the destination permits them.
         if (!$this->destinations->permitsProxy()) {
             $merged[\CURLOPT_PROXY] = '';
+
+            // Checked before connecting too, so a refused host is never contacted and the
+            // error cannot tell whether it would have answered. curl dials only the addresses
+            // checked here, so DNS cannot answer differently at connect time.
+            $merged[\CURLOPT_RESOLVE] = [$this->pin($request)];
         }
 
-        if ($this->followRedirects) {
+        if ($follow) {
             $merged[\CURLOPT_MAXREDIRS] = $this->maxHops;
         }
 
         return $merged;
+    }
+
+    /**
+     * The request for the next hop, as the Swoole coroutine adapter builds it.
+     *
+     * @throws ClientExceptionInterface
+     */
+    private function followTo(RequestInterface $request, ResponseInterface $response): RequestInterface
+    {
+        $from = $request->getUri();
+
+        try {
+            $uri = Redirect::resolve($from, $response->getHeaderLine(Header::LOCATION));
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            throw new InvalidUriException($request, 'Invalid redirect location.', 0, $invalidArgumentException);
+        }
+
+        if (!\in_array($uri->getScheme(), ['http', 'https'], true) || $uri->getHost() === '') {
+            throw new InvalidUriException($request, 'Redirect location must be an absolute HTTP URI.');
+        }
+
+        $status = $response->getStatusCode();
+
+        if (\in_array($status, [301, 302, 303], true) && !\in_array(\strtoupper($request->getMethod()), [Method::GET, Method::HEAD], true)) {
+            $request = $request
+                ->withMethod(Method::GET)
+                ->withBody(new Stream\Factory()->createStream(''))
+                ->withoutHeader(Header::CONTENT_LENGTH)
+                ->withoutHeader(Header::CONTENT_TYPE);
+        } else {
+            $body = $request->getBody();
+
+            if ($body->isSeekable()) {
+                $body->rewind();
+            }
+        }
+
+        $request = $request->withUri($uri)->withoutHeader(Header::HOST);
+
+        if (Redirect::shouldStripSensitiveHeaders($from, $uri)) {
+            return Redirect::withoutSensitiveHeaders($request);
+        }
+
+        return $request;
+    }
+
+    /**
+     * The CURLOPT_RESOLVE entry pinning this request's host to the addresses the
+     * destinations allow.
+     *
+     * @throws ClientExceptionInterface When the host does not resolve, or not to an allowed address
+     */
+    private function pin(RequestInterface $request): string
+    {
+        $uri = $request->getUri();
+        $host = \trim($uri->getHost(), '[]');
+
+        $found = [];
+        if (\filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            $found[] = $host;
+        } elseif (\extension_loaded('swoole') && Coroutine::getCid() > 0) {
+            // getaddrinfo() would block every coroutine in the process. Both lookups share the
+            // connect timeout, so a slow resolver cannot outlast it.
+            $timeout = $this->options[\CURLOPT_CONNECTTIMEOUT_MS];
+            $timeout = \is_int($timeout) ? $timeout / 1000 : self::DEFAULT_CONNECT_TIMEOUT;
+            $deadline = \microtime(true) + $timeout;
+            foreach ([AF_INET, AF_INET6] as $family) {
+                $remaining = $timeout > 0 ? \max(0.001, $deadline - \microtime(true)) : -1;
+                // getaddrinfo() needs a socket type and a service; any port works for the lookup
+                $addresses = System::getaddrinfo($host, $family, SOCK_STREAM, STREAM_IPPROTO_TCP, '80', $remaining);
+                $found = [...$found, ...(\is_array($addresses) ? $addresses : [])];
+            }
+        } elseif (!\extension_loaded('sockets')) {
+            throw new AdapterPreconditionException($request, 'The sockets extension is required to resolve hosts for these destinations.');
+        } else {
+            // Outside a coroutine PHP gives getaddrinfo() no timeout, so the system resolver's own
+            // limits (resolv.conf timeout and attempts) bound this lookup, not the connect timeout.
+            // Accepted: requests that serve users (the API, webhooks, OAuth2, avatars) run in
+            // coroutines and take the bounded branch above; this path is CLI tasks and tests.
+            // A lookup that ends past the redirect-chain deadline still fails with a timeout
+            // before connecting, in exchange().
+            foreach (\socket_addrinfo_lookup($host, null, ['ai_socktype' => SOCK_STREAM]) ?: [] as $info) {
+                $address = \socket_addrinfo_explain($info)['ai_addr'];
+                $found[] = \is_array($address) ? $address['sin_addr'] ?? $address['sin6_addr'] ?? null : null;
+            }
+        }
+
+        $found = \array_values(\array_filter($found, \is_string(...)));
+
+        if ($found === []) {
+            throw new DnsException($request, "Could not resolve host: {$host}", \CURLE_COULDNT_RESOLVE_HOST);
+        }
+
+        $allowed = \array_filter($found, $this->destinations->allows(...));
+
+        if ($allowed === []) {
+            // The same code as a refusal after connecting, so callers cannot tell which check refused
+            throw new DestinationException($request, "Connection to {$found[0]} refused: not an allowed destination.", \CURLE_ABORTED_BY_CALLBACK);
+        }
+
+        $port = $uri->getPort() ?? ($uri->getScheme() === 'https' ? 443 : 80);
+
+        return $uri->getHost() . ':' . $port . ':' . \implode(',', \array_map(fn (string $address): string => \str_contains($address, ':') ? "[{$address}]" : $address, $allowed));
     }
 
     private function milliseconds(float $seconds): int

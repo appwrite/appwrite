@@ -14,6 +14,15 @@ pub fn env_int(name: &str, default: i64) -> i64 {
     env(name).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
 }
 
+/// Read one project's share as a whole percentage. Leave capacity for other
+/// projects and fall back to the original quarter for invalid settings.
+pub fn project_share_percent(raw: &dyn Fn(&str) -> Option<String>) -> usize {
+    raw("_APP_RUST_DB_PROJECT_SHARE_PERCENT")
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|value| (1..=99).contains(value))
+        .unwrap_or(crate::share::DEFAULT_PERCENT)
+}
+
 /// PHP's connection budget for one instance (`app/init/registers.php`): its workers split it, the
 /// Rust API's one pool takes it whole.
 pub fn instance_connections(max: i64, clients: i64) -> usize {
@@ -172,31 +181,50 @@ impl RedisServers {
     }
 }
 
-/// `EncryptionKey::get($version)`: `_APP_OPENSSL_KEY_V<version>`, empty when unset.
-fn openssl_key(version: &str) -> String {
-    env_raw(&format!("_APP_OPENSSL_KEY_V{version}")).unwrap_or_default()
-}
+/// `SigningKey::current()` and `SigningKey::accepted()`, from the variables `raw` reads
+/// (`env_raw`): the key new tokens are signed with, and the keys a token is verified against,
+/// current first, without duplicates or empty ones.
+///
+/// `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>` signs, and it is an error when it is not set:
+/// the encryption key never signs. The signing keys from `_APP_SIGNING_KEY_OLDEST` up to the
+/// first missing one verify, then, for tokens signed before the signing key, the
+/// `_APP_OPENSSL_KEY_V<n>` from `_APP_OPENSSL_KEY_OLDEST` up to `_APP_OPENSSL_KEY_CURRENT`, never
+/// above.
+pub fn signing_keys(raw: &dyn Fn(&str) -> Option<String>) -> Result<(String, Vec<String>), String> {
+    let or = |name: &str, default: &str| utopia_system::env_value(raw(name)).unwrap_or_else(|| default.to_owned());
+    let key = |family: &str, version: &str| raw(&format!("_APP_{family}_KEY_V{version}")).unwrap_or_default();
+    // `(int)` of the variable: a non-numeric value is 0.
+    let int = |name: &str| php_std::format::str_to_int(or(name, "1").as_bytes());
 
-/// `EncryptionKey::accepted()`.
-fn openssl_keys() -> Vec<String> {
-    let mut keys = vec![openssl_key(&env_or("_APP_OPENSSL_KEY_CURRENT", "1"))];
-    // `(int)` of the variable: a non-numeric value starts at 0.
-    let mut version: i64 = php_std::format::str_to_int(env_or("_APP_OPENSSL_KEY_OLDEST", "1").as_bytes());
+    let version = or("_APP_SIGNING_KEY_CURRENT", "1");
+    let current = key("SIGNING", &version);
+    if current.is_empty() {
+        return Err(format!("_APP_SIGNING_KEY_V{version} is not set. Set it to sign tokens."));
+    }
+
+    let mut keys = vec![current.clone()];
+    let mut version = int("_APP_SIGNING_KEY_OLDEST");
     loop {
-        let key = openssl_key(&version.to_string());
-        if key.is_empty() {
+        let found = key("SIGNING", &version.to_string());
+        if found.is_empty() {
             break;
         }
-        keys.push(key);
+        keys.push(found);
         version += 1;
     }
+    // Tokens signed before the signing key, never with a version above current
+    keys.push(key("OPENSSL", &or("_APP_OPENSSL_KEY_CURRENT", "1")));
+    for version in int("_APP_OPENSSL_KEY_OLDEST")..=int("_APP_OPENSSL_KEY_CURRENT") {
+        keys.push(key("OPENSSL", &version.to_string()));
+    }
+
     let mut accepted: Vec<String> = Vec::new();
     for key in keys {
         if !key.is_empty() && !accepted.contains(&key) {
             accepted.push(key);
         }
     }
-    accepted
+    Ok((current, accepted))
 }
 
 /// All configuration used by the Rust API.
@@ -210,13 +238,11 @@ pub struct Config {
     pub locale: String,
     pub region: String,
     pub openssl_key_v1: String,
-    /// `EncryptionKey::current()`: `_APP_OPENSSL_KEY_V<_APP_OPENSSL_KEY_CURRENT>`,
-    /// the key new tokens are signed with.
-    pub openssl_key: String,
-    /// `EncryptionKey::accepted()`: the current key, then every key from
-    /// `_APP_OPENSSL_KEY_OLDEST` up to the first missing one, without
-    /// duplicates or empty ones. Tokens are verified against each.
-    pub openssl_keys: Vec<String>,
+    /// `SigningKey::current()`: the key new tokens are signed with ([`signing_keys`]).
+    pub signing_key: String,
+    /// `SigningKey::accepted()`: the keys tokens are verified against, current first
+    /// ([`signing_keys`]).
+    pub signing_keys: Vec<String>,
     pub domain: String,
     pub console_domain: String,
     pub migration_host: Option<String>,
@@ -244,6 +270,9 @@ pub struct Config {
     /// Cloud sets it with Cloud PHP's `Cloud\Cache::codec()`, which reads the
     /// same variable. CE PHP always writes igbinary, so leave it unset on CE.
     pub cache_codec: String,
+    /// Milliseconds after a dedicated database purge during which Redis refuses leased refills.
+    /// CE PHP leaves this at zero. All peers sharing a cache should agree.
+    pub dedicated_cache_lease_grace_ms: i64,
     /// Whether a database's cache keys carry the host of its connections
     /// instead of its pool's name. CE's factory names each pooled adapter
     /// after its pool; Cloud's does not, so its keys carry the DSN's host.
@@ -271,6 +300,9 @@ pub struct Config {
     pub storage_cache: PathBuf,
     pub port: u16,
     pub db_pool_size: usize,
+    /// `_APP_RUST_DB_PROJECT_SHARE_PERCENT` limits one project's concurrent list
+    /// reads per pool. Whole percentages 1–99, default 25. At least one permit.
+    pub db_project_share_percent: usize,
     /// `_APP_RUST_REDIS_CONNECTIONS`: the cache's connections, each command on the next. One by
     /// default: at 16 to 64 commands in flight, more connections cost more CPU per command than
     /// they save in latency.
@@ -282,13 +314,16 @@ pub struct Config {
     pub telemetry_service: String,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
+    /// Temporary Cloud create verification fraction. Zero disables readback.
+    pub create_readback_rate: f64,
     /// `_APP_RUST_FALLBACK_ENDPOINT`: the PHP API that serves what this process declines
     /// ([`crate::fallback`]); `None` answers the refusal.
     pub fallback: Option<String>,
     /// `_APP_RUST_FALLBACK_RETIRED`: modules (`users`) and routes (`GET /v1/users/:userId`)
     /// whose declined requests this process answers itself rather than sending to the
     /// fallback, comma-separated as `_APP_RUST_ROUTES_DISABLED`: a route family past its
-    /// fallback's expiry ([`crate::fallback`]). Empty, the default, retires nothing.
+    /// fallback's expiry ([`crate::fallback`]). A request declined for its host is still sent on.
+    /// Empty, the default, retires nothing.
     pub fallback_retired: Vec<String>,
     /// `_APP_RUST_ROUTES_DISABLED`: modules (`databases`) and routes
     /// (`GET /v1/functions/:functionId`) declined as not implemented
@@ -297,6 +332,8 @@ pub struct Config {
     /// `_APP_RUST_PROFILING_URL` and the other `_APP_RUST_PROFILING_*` ([`crate::profiling`]):
     /// CPU profiles pushed to Pyroscope; `None`, the default, samples nothing.
     pub profiling: Option<crate::profiling::Settings>,
+    pub queue_executions: String,
+    pub executions_limit_on_route: bool,
     pub queue_functions: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
@@ -421,6 +458,12 @@ fn list(value: Option<String>) -> Vec<String> {
 }
 
 impl Config {
+    /// Sample Cloud creates independently of route selection and shadow traffic.
+    pub fn sample_create_readback(&self) -> bool {
+        let rate = self.create_readback_rate;
+        rate == 1.0 || (rate > 0.0 && getrandom::u32().is_ok_and(|n| f64::from(n) < rate * 4294967296.0))
+    }
+
     /// Loads configuration from the environment.
     pub fn from_env() -> Self {
         let domain = env_or("_APP_DOMAIN", "localhost").into_owned();
@@ -445,6 +488,8 @@ impl Config {
         let main = console_database(main, env("_APP_CONNECTIONS_DB_CONSOLE").as_deref());
         let projects = env("_APP_CONNECTIONS_DB_PROJECT").or_else(|| env("_APP_CONNECTIONS_DATABASE"));
         let databases = databases(main, projects.as_deref());
+        // Empty without a signing key: `State::new` refuses to start then.
+        let (signing_key, signing_keys) = signing_keys(&env_raw).unwrap_or_default();
 
         Self {
             development: env_or("_APP_ENV", "production") == "development",
@@ -453,8 +498,8 @@ impl Config {
             locale: env_or("_APP_LOCALE", "en").into_owned(),
             region: env_or("_APP_REGION", "default").into_owned(),
             openssl_key_v1: env_raw("_APP_OPENSSL_KEY_V1").unwrap_or_default(),
-            openssl_key: openssl_key(&env_or("_APP_OPENSSL_KEY_CURRENT", "1")),
-            openssl_keys: openssl_keys(),
+            signing_key,
+            signing_keys,
             migration_host: env("_APP_MIGRATION_HOST"),
             platform: platform(),
             console_url,
@@ -487,6 +532,7 @@ impl Config {
             platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
             cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
             cache_codec: env_or("_APP_CACHE_CODEC", "").into_owned(),
+            dedicated_cache_lease_grace_ms: 0,
             connection_hostnames: false,
             filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
@@ -499,15 +545,23 @@ impl Config {
             port: env_int("_APP_RUST_PORT", 8080) as u16,
             db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
                 .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
+            db_project_share_percent: project_share_percent(&env_raw),
             redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", 1).max(1) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
+            // Read raw so the literal "0" disables sampling.
+            create_readback_rate: env_raw("_APP_RUST_CREATE_READBACK_RATE")
+                .and_then(|v| v.trim().parse().ok())
+                .filter(|v| (0.0..=1.0).contains(v))
+                .unwrap_or(1.0),
             fallback: env("_APP_RUST_FALLBACK_ENDPOINT"),
             fallback_retired: list(env("_APP_RUST_FALLBACK_RETIRED")),
             routes_disabled: list(env("_APP_RUST_ROUTES_DISABLED")),
             profiling: crate::profiling::Settings::from_env(),
+            queue_executions: env_or("_APP_EXECUTIONS_QUEUE_NAME", "v1-executions").into_owned(),
+            executions_limit_on_route: env_or("_APP_EXECUTIONS_LIMIT_ON_ROUTE", "disabled") == "enabled",
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
@@ -639,6 +693,155 @@ fn platform() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    use crate::auth::jwt;
+
+    /// The variables `pairs` names, as `env_raw` reads them.
+    fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let pairs: Vec<(String, String)> = pairs.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())).collect();
+        move |name: &str| pairs.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+    }
+
+    /// `tests/unit/Auth/SigningKeyTest.php`'s `PHP_TOKEN`: signed by `adhocore/jwt` with
+    /// `parity-signing-key`, `{"userId":"php"}` until 2035.
+    const PHP_TOKEN: &str = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VySWQiOiJwaHAiLCJleHAiOjIwODA3OTIxMDB9.ExQbmz2gaNPz3p2BlRDPNHne_bkil_ZaOhIr63DqE44";
+    /// `tests/unit/Auth/SigningKeyTest.php`'s `RUST_TOKEN`, which PHP verifies.
+    const RUST_TOKEN: &str = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VySWQiOiJydXN0IiwiaWF0IjoxNzY1NDMyMTAwLCJleHAiOjIwODA3OTIxMDB9.lITjAi_6BlzGq2VoLDYA4SqCoD6lCe6Z8f2O07c1GHI";
+    const TEN_YEARS: i64 = 315_360_000;
+
+    #[test]
+    fn without_signing_key_nothing_signs() {
+        let missing = signing_keys(&vars(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_OPENSSL_KEY_V2", "second")]));
+        assert_eq!(missing.unwrap_err(), "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
+        let rotated = signing_keys(&vars(&[("_APP_SIGNING_KEY_V1", "signing-one"), ("_APP_SIGNING_KEY_CURRENT", "2")]));
+        assert_eq!(rotated.unwrap_err(), "_APP_SIGNING_KEY_V2 is not set. Set it to sign tokens.");
+    }
+
+    #[test]
+    fn signing_key_signs_and_verifies_first() {
+        let env = vars(&[
+            ("_APP_OPENSSL_KEY_V1", "first"),
+            ("_APP_OPENSSL_KEY_V2", "second"),
+            ("_APP_OPENSSL_KEY_CURRENT", "2"),
+            ("_APP_SIGNING_KEY_V1", "signing-one"),
+            ("_APP_SIGNING_KEY_V2", "signing-two"),
+        ]);
+        let (current, accepted) = signing_keys(&env).unwrap();
+        assert_eq!(current, "signing-one");
+        // The next signing key verifies before it is current, then the encryption keys
+        assert_eq!(accepted, ["signing-one", "signing-two", "second", "first"]);
+    }
+
+    #[test]
+    fn retired_signing_key_is_refused() {
+        let env = vars(&[
+            ("_APP_OPENSSL_KEY_V1", "first"),
+            ("_APP_SIGNING_KEY_V1", "signing-one"),
+            ("_APP_SIGNING_KEY_V2", "signing-two"),
+            ("_APP_SIGNING_KEY_CURRENT", "2"),
+            ("_APP_SIGNING_KEY_OLDEST", "2"),
+        ]);
+        let (current, accepted) = signing_keys(&env).unwrap();
+        let token = jwt::encode("signing-one", serde_json::Map::new(), 900);
+        assert_eq!(jwt::decode_accepted(&accepted, &token, 3600, 0).unwrap_err(), "Invalid token: Signature failed");
+        assert_eq!(current, "signing-two");
+    }
+
+    #[test]
+    fn encryption_key_above_current_never_verifies() {
+        let env = vars(&[
+            ("_APP_OPENSSL_KEY_V1", "first"),
+            ("_APP_OPENSSL_KEY_V2", "second"),
+            ("_APP_OPENSSL_KEY_V3", "third"),
+            ("_APP_OPENSSL_KEY_CURRENT", "2"),
+            ("_APP_SIGNING_KEY_V1", "signing-one"),
+        ]);
+        let (_, accepted) = signing_keys(&env).unwrap();
+        let signed = |key: &str| jwt::encode(key, serde_json::Map::new(), 900);
+        assert_eq!(
+            jwt::decode_accepted(&accepted, &signed("third"), 3600, 0).unwrap_err(),
+            "Invalid token: Signature failed"
+        );
+        assert!(jwt::decode_accepted(&accepted, &signed("first"), 3600, 0).is_ok());
+        assert!(jwt::decode_accepted(&accepted, &signed("second"), 3600, 0).is_ok());
+        assert_eq!(accepted, ["signing-one", "second", "first"]);
+    }
+
+    /// The documented rotation from the encryption key to signing key V2, the same steps and
+    /// accepted keys as `SigningKeyTest::testRotationKeepsEarlierTokensValid`: at every step, a
+    /// user JWT and a resource token made at each earlier step are checked.
+    #[test]
+    fn rotation_keeps_earlier_tokens_valid() {
+        // `RESOURCE_TOKEN_MAX_AGE` and `RESOURCE_TOKEN_LEEWAY`.
+        const RESOURCE_MAX_AGE: i64 = 86_400 * 365 * 10;
+        const RESOURCE_LEEWAY: i64 = 10;
+        let mint = |key: &str| {
+            let mut resource = serde_json::Map::new();
+            resource.insert("tokenId".into(), "token".into());
+            (jwt::encode(key, serde_json::Map::new(), 900), jwt::encode(key, resource, RESOURCE_MAX_AGE))
+        };
+        let verifies = |accepted: &[String], (user, resource): &(String, String)| {
+            jwt::decode_accepted(accepted, user, 3600, 0).is_ok()
+                && jwt::decode_accepted(accepted, resource, RESOURCE_MAX_AGE, RESOURCE_LEEWAY).is_ok()
+        };
+        let refused = |accepted: &[String], (user, resource): &(String, String)| {
+            let failed = Err("Invalid token: Signature failed".to_owned());
+            jwt::decode_accepted(accepted, user, 3600, 0).map(|_| ()) == failed
+                && jwt::decode_accepted(accepted, resource, RESOURCE_MAX_AGE, RESOURCE_LEEWAY).map(|_| ()) == failed
+        };
+        let mut env = vec![("_APP_OPENSSL_KEY_V1", "first-key")];
+
+        // Before: the encryption key signs, as releases without a signing key did
+        let encryption = mint("first-key");
+
+        // 1. Signing key V1 is configured everywhere and signs
+        env.push(("_APP_SIGNING_KEY_V1", "signing-one"));
+        let (current, accepted) = signing_keys(&vars(&env)).unwrap();
+        assert_eq!(accepted, ["signing-one", "first-key"]);
+        let one = mint(&current);
+        assert!(verifies(&accepted, &encryption) && verifies(&accepted, &one));
+
+        // 2. V2 is staged: V1 still signs, and servers already on V2 are accepted
+        env.push(("_APP_SIGNING_KEY_V2", "signing-two"));
+        let (current, accepted) = signing_keys(&vars(&env)).unwrap();
+        assert_eq!(current, "signing-one");
+        assert_eq!(accepted, ["signing-one", "signing-two", "first-key"]);
+        let staged = mint("signing-two");
+        assert!(verifies(&accepted, &encryption) && verifies(&accepted, &one) && verifies(&accepted, &staged));
+
+        // 3. CURRENT=2: V2 signs, V1 tokens keep verifying
+        env.push(("_APP_SIGNING_KEY_CURRENT", "2"));
+        let (current, accepted) = signing_keys(&vars(&env)).unwrap();
+        assert_eq!(accepted, ["signing-two", "signing-one", "first-key"]);
+        let two = mint(&current);
+        for tokens in [&encryption, &one, &staged, &two] {
+            assert!(verifies(&accepted, tokens));
+        }
+
+        // 4. OLDEST=2: V1 tokens end, resource tokens included; the encryption key is never dropped
+        env.push(("_APP_SIGNING_KEY_OLDEST", "2"));
+        let (_, accepted) = signing_keys(&vars(&env)).unwrap();
+        assert_eq!(accepted, ["signing-two", "first-key"]);
+        assert!(refused(&accepted, &one));
+        for tokens in [&encryption, &staged, &two] {
+            assert!(verifies(&accepted, tokens));
+        }
+    }
+
+    /// PHP and Rust verify each other's tokens signed with the signing key.
+    #[test]
+    fn php_and_rust_tokens_verify_each_other() {
+        let (current, accepted) =
+            signing_keys(&vars(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_SIGNING_KEY_V1", "parity-signing-key")]))
+                .unwrap();
+        let php = jwt::decode_accepted(&accepted, PHP_TOKEN, TEN_YEARS, 0).unwrap();
+        assert_eq!(php.get("userId").and_then(serde_json::Value::as_str), Some("php"));
+
+        let mut claims = serde_json::Map::new();
+        claims.insert("userId".into(), "rust".into());
+        claims.insert("iat".into(), 1_765_432_100.into());
+        claims.insert("exp".into(), 2_080_792_100.into());
+        assert_eq!(jwt::encode(&current, claims, 0), RUST_TOKEN);
+    }
     use std::collections::HashMap;
 
     use super::*;

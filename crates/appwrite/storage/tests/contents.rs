@@ -88,11 +88,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A segmented file: its own key, wrapped with `_APP_OPENSSL_KEY_V1` in its metadata.
-fn segmented(data: &[u8]) -> (Vec<u8>, Vec<(&'static str, Value)>) {
+/// A segmented file: its own key, wrapped with `_APP_OPENSSL_KEY_V1` in its metadata after `before`.
+fn segmented(data: &[u8], before: &str) -> (Vec<u8>, Vec<(&'static str, Value)>) {
     let cipher = Cipher::generate();
     let wrapped = base64::engine::general_purpose::STANDARD.encode(cipher.wrap(OPENSSL_KEY.as_bytes()).unwrap());
-    let metadata = serde_json::json!({"encryption": {"key": wrapped, "version": "1"}}).to_string();
+    let metadata = serde_json::json!({"encryption": {"key": format!("{before}{wrapped}"), "version": "1"}}).to_string();
     let fields = vec![("openSSLCipher", Value::from(Cipher::NAME)), ("metadata", Value::from(metadata.as_str()))];
     (cipher.encrypt(data, 0, true).unwrap(), fields)
 }
@@ -130,10 +130,13 @@ async fn seeded(test: &str) -> (std::collections::HashMap<String, appwrite_core:
         .await;
     let (stored, fields) = legacy(b"0");
     put(&db, &dir, public, Fixture { id: "legacyzero", stored, fields, ..Fixture::plain("legacyzero", b"0") }).await;
-    let (stored, fields) = segmented(&small);
-    put(&db, &dir, public, Fixture { id: "segmented", stored, fields, ..Fixture::plain("segmented", &small) }).await;
+    // PHP's strict base64 skips whitespace.
+    for (id, before) in [("segmented", ""), ("segmentedspace", " \n")] {
+        let (stored, fields) = segmented(&small, before);
+        put(&db, &dir, public, Fixture { id, stored, fields, ..Fixture::plain(id, &small) }).await;
+    }
     let large = bytes(LARGE, 3);
-    let (stored, fields) = segmented(&large);
+    let (stored, fields) = segmented(&large, "");
     put(
         &db,
         &dir,
@@ -228,6 +231,7 @@ async fn every_kind_of_file_comes_back_as_uploaded() {
         ("legacy", small.clone()),
         ("both", text.clone()),
         ("segmented", small.clone()),
+        ("segmentedspace", small.clone()),
         ("empty", Vec::new()),
         ("large", bytes(LARGE, 2)),
         ("segmentedlarge", bytes(LARGE, 3)),
@@ -384,8 +388,29 @@ async fn resource_tokens() {
         claims.insert("tokenId".into(), id.into());
         appwrite_core::auth::jwt::encode(OPENSSL_KEY, claims, 900)
     };
-    let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
     let closed = "/v1/storage/buckets/closed/files/shut";
+    // A failed access timestamp must leave the token's file grant intact.
+    struct ReadOnly;
+    impl appwrite_core::platform::Hooks for ReadOnly {
+        fn project_handle(&self, _: &appwrite_core::database::Project, db: &Database) -> appwrite_core::Result<()> {
+            db.set_read_only(Some(Arc::new(|_| {})));
+            Ok(())
+        }
+    }
+    let readonly = support::platform_with(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(ReadOnly),
+    )
+    .await;
+    let download = format!("{closed}/download?token={}", jwt("t1"));
+    assert_eq!(get(&readonly, &download, &[]).await.status, 200);
+    let token = db.get_document("resourceTokens", "t1", Vec::new(), false).await.unwrap();
+    assert!(token.get("accessedAt").is_none_or(|value| matches!(value, Value::Null)));
+
+    let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
     let answer = get(&platform, &format!("{closed}/download?token={}", jwt("t1")), &[]).await;
     assert_eq!((answer.status, answer.body.len()), (200, 100_000), "{}", answer.kind());
     assert_eq!(get(&platform, &format!("{closed}/view?token={}", jwt("t1")), &[]).await.status, 200);
