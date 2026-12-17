@@ -1192,6 +1192,21 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
     }
     rig.assert_untouched(&untouched).await;
 
+    // Invalid import options must fail during parameter validation, before user creation.
+    for (route, field, invalid) in [
+        ("/v1/users/sha", "passwordVersion", json!("unknown")),
+        ("/v1/users/scrypt", "passwordMemory", json!(17)),
+        ("/v1/users/scrypt", "passwordLength", json!(15)),
+    ] {
+        let case = CASES.iter().find(|case| case.route == route).unwrap();
+        let mut body = parsed(case.body);
+        body[field] = invalid;
+        let denied = rig.dry_run("POST", route, &body.to_string()).await;
+        assert_eq!(denied["status"], 400, "{field}");
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
     let name = r#"{"name":"Bob"}"#;
 
     let envelope = rig.dry_run("PATCH", "/v1/users/u1/name", name).await;
