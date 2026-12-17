@@ -66,6 +66,8 @@ mod inforu;
 pub use inforu::{Inforu, InforuConfig};
 mod fast2sms;
 pub use fast2sms::{Fast2Sms, Fast2SmsConfig};
+mod msg91;
+pub use msg91::{Msg91, Msg91Config};
 fn basic(user: &str, key: &str) -> String {
     format!("Basic {}", STANDARD.encode(format!("{user}:{key}")))
 }
@@ -77,6 +79,13 @@ fn form<'a>(request: RequestBuilder<'a>, fields: &[(&str, Option<&str>)]) -> Req
         .collect::<Vec<_>>()
         .join("&");
     request.header("content-type", "application/x-www-form-urlencoded").body(body)
+}
+
+fn tracking(value: &Value) -> Result<&str, Error> {
+    value
+        .as_str()
+        .filter(|s| (1..=80).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c)))
+        .ok_or(Error::Metadata)
 }
 
 trait Vendor: Send + Sync {
@@ -162,6 +171,9 @@ impl Sender {
                 Ok(Self(Box::new(Inforu::new(InforuConfig { sender_id, token })?)))
             }
             Provider::Fast2Sms { key, dlt } => Ok(Self(Box::new(Fast2Sms::new(Fast2SmsConfig { key, dlt })?))),
+            Provider::Msg91 { sender_id, auth_key, template_id } => {
+                Ok(Self(Box::new(Msg91::new(Msg91Config { sender_id, auth_key, template_id })?)))
+            }
             provider => {
                 if let Provider::Bird { key, .. } = &provider {
                     bird_region(key)?;
@@ -207,54 +219,12 @@ fn bird_region(key: &str) -> Result<&str, Error> {
         .ok_or(Error::Configuration)
 }
 
-fn tracking(value: &Value) -> Result<&str, Error> {
-    value
-        .as_str()
-        .filter(|s| (1..=80).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c)))
-        .ok_or(Error::Metadata)
-}
-
 impl Vendor for Provider {
     fn request<'a>(&self, client: &'a Client, message: &Sms, to: &[String]) -> Result<RequestBuilder<'a>, Error> {
         let text = message.content.as_str();
         let fallback = message.from.as_deref();
         let first = to.first().ok_or(Error::EmptyMessage)?;
         match self {
-            Provider::Msg91 { sender_id, auth_key, template_id } => {
-                #[derive(Serialize)]
-                struct Recipient<'a> {
-                    mobiles: &'a str,
-                    content: &'a str,
-                    otp: &'a str,
-                }
-                #[derive(Serialize)]
-                struct Flow<'a> {
-                    sender: &'a str,
-                    template_id: &'a str,
-                    recipients: Vec<Recipient<'a>>,
-                    #[serde(flatten)]
-                    metadata: serde_json::Map<String, Value>,
-                }
-                let mut metadata = serde_json::Map::new();
-                for (key, value) in &message.metadata {
-                    match key.as_str() {
-                        "clientId" => {
-                            value.as_str().ok_or(Error::Metadata)?;
-                        }
-                        "CRQID" | "UUID" => {
-                            tracking(value)?;
-                        }
-                        _ => continue,
-                    }
-                    metadata.insert(key.clone(), value.clone());
-                }
-                let recipients = to
-                    .iter()
-                    .map(|number| Recipient { mobiles: number.trim_start_matches('+'), content: text, otp: text })
-                    .collect();
-                let body = Flow { sender: sender_id, template_id, recipients, metadata };
-                api::json(client.post("https://api.msg91.com/api/v5/flow/").header("authkey", auth_key.as_str()), &body)
-            }
             Provider::Bird { key, from, category } => {
                 let region = bird_region(key)?;
                 #[derive(Serialize)]
@@ -298,17 +268,6 @@ impl Vendor for Provider {
     }
     fn classify(&self, status: u16, body: &Value) -> Status {
         match self {
-            Provider::Msg91 { .. } => {
-                let ok = (200..300).contains(&status);
-                if status == 200 {
-                    return Status::Success;
-                }
-                if ok {
-                    return Status::Unconfirmed("Unknown error");
-                }
-                let reason = "Unknown error";
-                Status::Failure(Failure::rejected(reason, ""))
-            }
             Provider::Bird { .. } => {
                 let ok = (200..300).contains(&status);
                 if ok {
@@ -350,7 +309,6 @@ impl Vendor for Provider {
     }
     fn name(&self) -> &'static str {
         match self {
-            Provider::Msg91 { .. } => "Msg91",
             Provider::Bird { .. } => "Bird",
             Provider::Mock { .. } => "Mock",
             _ => unreachable!("already converted to typed adapter"),
@@ -358,7 +316,6 @@ impl Vendor for Provider {
     }
     fn limit(&self) -> usize {
         match self {
-            Provider::Msg91 { .. } => 100,
             Provider::Bird { .. } => 100,
             Provider::Mock { .. } => 1000,
             _ => unreachable!("already converted to typed adapter"),
