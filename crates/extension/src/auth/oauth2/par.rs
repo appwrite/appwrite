@@ -90,7 +90,7 @@ fn construct(ex: &mut ExecuteData, _: &mut Zval) {
 fn from_id(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some((prefix, id)) = arguments(ex, "Utopia\\Auth\\OAuth2\\PAR::fromId") else { return };
     let (Some(p), Some(i)) = (prefix.zend_str(), id.zend_str()) else { return };
-    if let Err(error) = Par::from_id(p.as_bytes(), i.as_bytes()) {
+    if let Err(error) = Par::validate_parts(p.as_bytes(), i.as_bytes()) {
         return super::exception(error).throw();
     }
     create(retval, prefix, id);
@@ -99,11 +99,11 @@ fn from_id(ex: &mut ExecuteData, retval: &mut Zval) {
 fn from_request_uri(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some((prefix, uri)) = arguments(ex, "Utopia\\Auth\\OAuth2\\PAR::fromRequestUri") else { return };
     let (Some(p), Some(u)) = (prefix.zend_str(), uri.zend_str()) else { return };
-    let parsed = match Par::from_request_uri(p.as_bytes(), u.as_bytes()) {
+    let id = match Par::parse_id(p.as_bytes(), u.as_bytes()) {
         Ok(value) => value,
         Err(error) => return super::exception(error).throw(),
     };
-    create(retval, prefix, engine::string(parsed.id()));
+    create(retval, prefix, engine::string(id));
 }
 
 fn create(retval: &mut Zval, prefix: Zval, id: Zval) {
