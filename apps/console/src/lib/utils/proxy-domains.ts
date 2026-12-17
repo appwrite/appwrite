@@ -420,14 +420,14 @@ export function blocksNewOrganizationApex(input: {
  * Ensure apex domain exists in organization (Cloud only).
  * Call before creating proxy rules for custom domains.
  * Ignores domain_already_exists and domain_owned_by_different_organization
- * as non-fatal. Returns the id of the organization domain it created, or null
- * when it created none.
+ * as non-fatal. Returns the organization domain it created, or null when it
+ * created none.
  */
 export async function ensureApexDomainInOrganization(
   teamId: string,
   domain: string,
   options?: { region?: string },
-): Promise<string | null> {
+): Promise<Models.Domain | null> {
   if (!isCloud() || !teamId || !domain?.trim()) return null
 
   // A zone Appwrite serves is not the organization's to register, as the
@@ -485,5 +485,22 @@ export async function ensureApexDomainInOrganization(
   await queryClient.invalidateQueries({
     queryKey: ['domains', 'organization', teamId],
   })
-  return created.$id
+  return created
+}
+
+/**
+ * Whether a proxy rule of the project sits under the apex. Rules of the
+ * organization's other projects are not visible here. A suffix match also
+ * counts a name like notexample.com under example.com, which errs toward
+ * keeping the apex.
+ */
+export async function isApexDomainInUse(
+  projectId: string,
+  region: string | undefined,
+  apex: string,
+): Promise<boolean> {
+  const { total } = await sdk.forProject(projectId, region).proxy.listRules({
+    queries: [Query.endsWith('domain', apex), Query.limit(1)],
+  })
+  return total > 0
 }
