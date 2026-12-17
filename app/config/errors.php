@@ -1434,7 +1434,7 @@ return [
     ],
     Exception::PLATFORM_ALREADY_EXISTS => [
         'name' => Exception::PLATFORM_ALREADY_EXISTS,
-        'description' => 'Platform with the same ID already exists in this project. Try again with a different ID.',
+        'description' => 'This platform ID is already in use. Platform IDs must be unique across projects on the same Appwrite instance. Try a different ID.',
         'code' => 409,
     ],
     Exception::VARIABLE_NOT_FOUND => [

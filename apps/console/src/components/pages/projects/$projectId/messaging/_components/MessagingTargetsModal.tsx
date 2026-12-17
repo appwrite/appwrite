@@ -91,7 +91,7 @@ export function MessagingTargetsModal({
     ),
   )
 
-  const users = data?.users ?? []
+  const users = useMemo(() => data?.users ?? [], [data?.users])
   const total = data?.total ?? 0
 
   useEffect(() => {

@@ -62,28 +62,19 @@ export const enCatalog = {
       },
       accountMenu: {
         user: 'User',
-        account: 'Account',
-        projects: 'Projects',
-        domains: 'Domains',
+        goToConsole: 'Go to console',
         memberSince: 'Member since',
-        accountStatus: 'Account status',
         accountId: 'Account ID',
         copyAccountId: 'Copy account ID',
         copied: 'Copied!',
-        active: 'Active',
-        inactive: 'Inactive',
         twoFactorEnabled: '2FA enabled',
         twoFactorDisabled: '2FA disabled',
         passwordBreached: 'Password breached',
-        console: 'Console',
         home: 'Home',
         docs: 'Docs',
         changelog: 'Changelog',
         admin: 'Admin',
-        explorer: 'Explorer',
-        cache: 'Cache',
-        blocks: 'Blocks',
-        generator: 'Generator',
+        dashboard: 'Dashboard',
         impersonate: 'Impersonate',
         hideHolidayDecorations: 'Hide holiday decorations',
       },
@@ -296,10 +287,22 @@ export const enCatalog = {
     home: {
       seoDescription:
         'Appwrite is an open-source developer platform with Auth, Databases, Storage, Functions, Messaging, and Sites. The open-source cloud for agents and developers.', // pragma: allowlist secret
-      announcementNew: 'Init 5',
-      announcementText: 'Joins and aggregations in TablesDB',
       heroTitleLineOne: 'The open-source cloud for',
       heroTitleLineTwo: 'agents & devs',
+      // The homepage hero title test (`HOME_HERO_TEST`); the lines above are its control.
+      heroTitleVariants: {
+        team: { lineOne: 'Build like a team', lineTwo: 'of hundreds' },
+        backend: {
+          lineOne: 'Backend and hosting',
+          lineTwo: 'for everything you build',
+        },
+        agent: { lineOne: 'Ship what your', lineTwo: 'AI agent builds' },
+        factory: { lineOne: 'Your software factory', lineTwo: 'starts here' },
+        'open-factory': {
+          lineOne: 'The open-source',
+          lineTwo: 'software factory',
+        },
+      },
       heroDescriptionLineOne:
         'Appwrite is an MCP & agent-first, cloud platform for building and scaling apps at the speed of thought.', // pragma: allowlist secret
       heroDescriptionLineTwo:
@@ -326,7 +329,7 @@ export const enCatalog = {
         flutter: 'Flutter',
         claude: 'Claude',
         chatgpt: 'ChatGPT',
-        cursor: 'Cursor',
+        grokBuild: 'Grok Build',
         lovable: 'Lovable',
         opencode: 'OpenCode',
         bun: 'Bun',

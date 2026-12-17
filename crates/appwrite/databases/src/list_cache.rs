@@ -6,7 +6,7 @@
 //! what the other cached: `tests/list_cache.rs` checks them against what PHP computed.
 
 use php_std::json::Flags;
-use utopia_database::value::{Array, Str, to_plain};
+use utopia_database::value::{Array, Str};
 use utopia_database::{Database, Document, Query, Value};
 
 pub use appwrite_core::database::list_cache::ListCache;
@@ -92,7 +92,7 @@ fn queries_json(queries: &[Query]) -> String {
 
 /// The documents of a list as PHP caches them: each `getArrayCopy()`.
 pub fn documents_value(documents: &[Document]) -> php_std::Value {
-    to_plain(&Value::Array(documents.iter().map(|d| Value::Array(d.array_copy())).collect()))
+    php_std::Value::Array(documents.iter().map(|document| php_std::Value::Array(document.plain_copy())).collect())
 }
 
 /// The operations of a list as PHP caches them: `Operations::counts()`, a list of integers.

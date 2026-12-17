@@ -38,6 +38,7 @@ function writeCookie(name: string, value: string | null, maxAgeSeconds?: number)
   if (typeof document === 'undefined') return
   const secure = cookieSecureSuffix()
   if (!value) {
+    if (!document.cookie.includes(`${name}=`)) return
     document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax${secure}`
     return
   }

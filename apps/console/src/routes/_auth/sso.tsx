@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useRef, useState } from 'react'
 import { AppwriteException } from '@appwrite.io/console'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -124,21 +125,23 @@ function SingleSignOnPage() {
     ? teams.some((team) => team.$id !== refusedOrgId)
     : teams.length > 1
 
-  const start = (providerId: string, { replace = false } = {}) => {
-    const { success, failure: back } = ssoSignInURLs(
-      window.location.origin,
-      search.redirect,
-    )
-    saveEmail(email.trim())
-    const url = ssoProviderSignInURL(
-      sdk.forConsole.client,
-      providerId,
-      success,
-      back,
-    )
-    if (replace) window.location.replace(url)
-    else window.location.href = url
-  }
+  const start = useEventCallback(
+    (providerId: string, { replace = false } = {}) => {
+      const { success, failure: back } = ssoSignInURLs(
+        window.location.origin,
+        search.redirect,
+      )
+      saveEmail(email.trim())
+      const url = ssoProviderSignInURL(
+        sdk.forConsole.client,
+        providerId,
+        success,
+        back,
+      )
+      if (replace) window.location.replace(url)
+      else window.location.href = url
+    },
+  )
 
   // The identity provider takes a moment to answer. Until then this page stays,
   // with its form ready again: say that the sign-in is on its way.
@@ -178,10 +181,12 @@ function SingleSignOnPage() {
   // left there, Back from the identity provider would start the sign-in again.
   const sharedProvider = ssoSharedProvider(search)
   const direct = !!sharedProvider
+  const startedProvider = useRef<string | null>(null)
   useEffect(() => {
+    if (startedProvider.current === sharedProvider) return
+    startedProvider.current = sharedProvider ?? null
     if (sharedProvider) start(sharedProvider, { replace: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- start once per provider
-  }, [sharedProvider])
+  }, [sharedProvider, start])
 
   // Back from the identity provider can restore this page as it was left, with
   // the notice still up: nobody is being taken anywhere now.

@@ -6,15 +6,17 @@
 //! response models. The memberships apply the project's membership privacy
 //! policy as PHP does.
 //!
-//! The writes stay on PHP.
+//! The write contracts are exported for the SDK. Only PHP executes them.
+#![forbid(unsafe_code)]
 
-use appwrite_core::platform::{Group, Labels, Module, Route};
+use appwrite_core::platform::{Group, Labels, Module, Php, Route};
 use utopia_http::Method;
 
 /// The Teams module.
 pub struct Teams;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Teams];
+const WRITE: &[&str] = &["teams.write"];
 const READ: &[&str] = &["teams.read"];
 
 /// The team and membership reads start while the request is authenticated ([`read_ahead`]).
@@ -28,23 +30,36 @@ macro_rules! route {
         name: $name:literal,
         sdk: $sdk:literal,
         scopes: $scopes:expr,
-        action: $action:path
+        summary: $summary:literal,
+        description: $description:literal,
+        group: $group:literal,
+        auth: $auth:expr,
+        params: $params:ident,
+        responses: $responses:expr,
+        $(abuse: $abuse:expr,)?
+        action: $action:ident
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: "teams",
-            sdk_method: $sdk,
+            name: $name,
+            sdk: $sdk,
             scopes: $scopes,
-            event: None,
-            audit: None,
             groups: $crate::GROUPS,
-            labels: $crate::LABELS,
-            action: appwrite_core::action!($action),
+            labels: route!(@labels $action $(, $abuse)?),
+            summary: $summary,
+            description: $description,
+            group: $group,
+            auth: $auth,
+            params: $params,
+            responses: $responses,
+            action: $action,
         }
     };
+    (@labels php $(, $abuse:expr)?) => {
+        $crate::Labels { $(abuse: $abuse,)? ..$crate::Labels::NONE }
+    };
+    (@labels $action:ident) => { $crate::LABELS };
 }
 
 mod http;
@@ -57,6 +72,10 @@ impl Module for Teams {
 
     fn routes(&self) -> Vec<Route> {
         http::ROUTES.to_vec()
+    }
+
+    fn php_routes(&self) -> &'static [Route<Php>] {
+        http::WRITES
     }
 }
 

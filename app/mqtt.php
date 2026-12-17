@@ -92,6 +92,7 @@ $container->set('getConsoleDB', fn () => function () use ($register, $container)
     return $ctx['dbForPlatform'] = (new DatabaseFactory($pools, $getCache(), new Authorization()))->platform(APP_DATABASE_TIMEOUT_MILLISECONDS_API, metadata: [
         'host' => \gethostname(),
         'project' => '_console',
+        'scope' => 'mqtt',
     ]);
 }, []);
 
@@ -120,6 +121,7 @@ $container->set('getProjectDB', fn () => function (Document $project) use ($regi
     return $ctx['dbForProject'][$project->getSequence()] = (new DatabaseFactory($pools, $getCache(), new Authorization()))->project($project, APP_DATABASE_TIMEOUT_MILLISECONDS_API, metadata: [
         'host' => \gethostname(),
         'project' => $project->getId(),
+        'scope' => 'mqtt',
     ]);
 }, []);
 

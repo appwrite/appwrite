@@ -1,3 +1,4 @@
+import { markMarketingShell } from '@/styles/marketing-shell'
 import { createFileRoute, Outlet, ScriptOnce } from '@tanstack/react-router'
 import { marketingRouteLifetime } from '@/lib/marketing/route-static-data'
 import { redirectIfMarketingDisabled } from '@/lib/marketing/marketing-route-guard'
@@ -11,6 +12,7 @@ export const Route = createFileRoute('/_marketing')({
 })
 
 function MarketingLayoutRoute() {
+  markMarketingShell()
   useSiteTools()
   return (
     <>

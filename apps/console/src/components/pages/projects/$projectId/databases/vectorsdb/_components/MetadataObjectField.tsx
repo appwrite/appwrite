@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useRef, useEffect, useState } from 'react'
 import { CodeEditor } from '@/components/global/shared/CodeEditor'
 import { Label } from '@/components/ui/label'
 import { useT } from '@/lib/i18n/translate'
@@ -86,7 +86,11 @@ export function MetadataObjectField({
   const [text, setText] = useState(() => formatMetadataObjectValue(value))
   const [error, setError] = useState<string | null>(null)
 
+  const previousValue = useRef(value)
   useEffect(() => {
+    // Keep an incomplete JSON draft until the stored object changes.
+    if (previousValue.current === value) return
+    previousValue.current = value
     const next = formatMetadataObjectValue(value)
     const currentParsed = parseMetadataObjectInput(text).value
     const same =
@@ -95,9 +99,7 @@ export function MetadataObjectField({
       setText(next)
       setError(null)
     }
-    // Sync only when the stored object identity changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value])
+  }, [value, text])
 
   const handleChange = (next: string) => {
     setText(next)

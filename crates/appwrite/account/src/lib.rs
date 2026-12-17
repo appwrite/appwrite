@@ -14,6 +14,7 @@
 //! OAuth2 sign-ins and session extensions are served for the providers
 //! [`oauth2`] has ported (the others are refused, so PHP serves them). ID token
 //! sign-ins, MFA challenges and passkey sign-ins stay on PHP.
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Limit, Module, Part, Route};
 use utopia_http::Method;
@@ -60,21 +61,40 @@ macro_rules! route {
         $(groups: $groups:expr,)?
         $(labels: $labels:expr,)?
         $(dry_run: $dry_run:literal,)?
+        $(
+            summary: $summary:literal,
+            description: $description:literal,
+            group: $group:literal,
+            auth: $auth:expr,
+            params: $params:ident,
+            responses: $responses:expr,
+            $(sdk_current: $sdk_current:literal,)?
+            $(sdk_aliases: $sdk_aliases:expr,)?
+        )?
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
+            namespace: "account",
             aliases: route!(@aliases $($aliases)?),
             name: $name,
-            namespace: "account",
-            sdk_method: $sdk,
+            sdk: $sdk,
             scopes: $scopes,
             event: route!(@event $($event)?),
             audit: route!(@audit $($audit)?),
             groups: route!(@groups $($groups)?),
             labels: route!(@labels [$($labels)?] [$($dry_run)?]),
-            action: appwrite_core::action!($action),
+            $(
+                summary: $summary,
+                description: $description,
+                group: $group,
+                auth: $auth,
+                params: $params,
+                responses: $responses,
+                $(sdk_current: $sdk_current,)?
+                $(sdk_aliases: $sdk_aliases,)?
+            )?
+            action: $action,
         }
     };
     (@aliases) => { &[] };

@@ -2,30 +2,32 @@
 
 use utopia_http::Response;
 
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::platform::params::ProjectUid;
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Result, ok, params};
 
-use super::redact_image_url;
 use crate::MESSAGES_READ;
-use crate::http::uid;
-use crate::model::{self, MESSAGE};
+use crate::model::Message;
+
+params! { Params {
+    message_id: param!("messageId", ProjectUid, "Message ID."),
+} }
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/messages/:messageId",
     name: "getMessage",
     scopes: MESSAGES_READ,
     resource: "messages",
+    summary: "Get message",
+    description: "Get a message by its unique ID.\n",
+    group: "messages",
+    params: Params,
+    responses: &[ok!("message")],
     action: action
 );
 
-/// `GET /v1/messaging/messages/:messageId`.
-pub async fn action(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    let message_id = context.required_str("messageId", &uid(&db))?;
-
-    let message = db.get_document("messages", &message_id, Vec::new(), false).await?;
-    if message.is_empty() {
-        return Err(Error::new(ErrorType::MessageNotFound));
-    }
-    model::one(&MESSAGE, &redact_image_url(context, message))
+    let message = Message::load(&db, &params.message_id).await?;
+    Ok(context.ok(&message.for_reader(context)?))
 }

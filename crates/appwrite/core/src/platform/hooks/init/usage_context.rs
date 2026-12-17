@@ -51,9 +51,6 @@ impl RequestInfo {
             protocol: request.protocol(),
             accept: request.header_or_empty("accept").to_owned(),
             accept_language: request.header_or_empty("accept-language").to_owned(),
-            // PHP's `Request::getSize()` adds `php://input`, which Swoole leaves
-            // empty: the body is never counted. Kept for parity (a PHP bug to fix
-            // in both runtimes together).
             size: request.size(),
         }
     }

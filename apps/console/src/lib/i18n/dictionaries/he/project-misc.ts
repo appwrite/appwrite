@@ -1703,8 +1703,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'which SDKs to install (e.g. TypeScript, Go).':
     'אילו SDK להתקין (למשל TypeScript, Go).',
   Tools: 'כלים',
-  'which AI tools use them (Cursor, Claude, etc.).':
-    'אילו כלי AI ישתמשו בהן (Cursor, Claude ועוד).',
+  'which AI tools use them (Claude, Grok Build, etc.).':
+    'אילו כלי AI ישתמשו בהן (Claude, Grok Build ועוד).',
   'project (this repo) or global.': 'פרויקט (ה-repo הזה) או גלובלי.',
   'prefer symlink so skills stay up to date.':
     'עדיף קישור סימבולי כדי שהמיומנויות יישארו מעודכנות.',
@@ -1954,8 +1954,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Show details': 'הצגת פרטים',
   'Hide details': 'הסתרת פרטים',
   'Next: install MCP in your editor': 'השלב הבא: התקינו MCP בעורך',
-  'Install Appwrite MCP in Cursor, Claude Code, Codex, or VS Code so your agent can manage this project.':
-    'התקינו את Appwrite MCP ב-Cursor, Claude Code, Codex או VS Code כדי שהסוכן שלכם יוכל לנהל את הפרויקט.',
+  'Install Appwrite MCP in Claude Code, Codex, Grok Build, or VS Code so your agent can manage this project.':
+    'התקינו את Appwrite MCP ב-Claude Code, Codex, Grok Build או VS Code כדי שהסוכן שלכם יוכל לנהל את הפרויקט.',
   'What you get': 'מה תקבלו',
   'Why connect': 'למה להתחבר',
   'Without MCP': 'בלי MCP',
@@ -2035,6 +2035,15 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'נדרש עבור apply. לעולם אל תבצעו commit לסודות ב-Git.',
   'Name after TF_VAR_ must match the variable (usually lowercase). .env files are not loaded.':
     'השם אחרי TF_VAR_ חייב להתאים למשתנה (בדרך כלל באותיות קטנות). קובצי .env אינם נטענים.',
+  // Terraform provider promo under the header's Connect button
+  'Manage Appwrite with Terraform':
+    'ניהול Appwrite עם Terraform',
+  'You can now use our Terraform provider to manage this project as code. Define databases, storage, functions, and sites in .tf files.':
+    'עכשיו אפשר להשתמש בספק ה-Terraform שלנו כדי לנהל את הפרויקט הזה כקוד. הגדירו מסדי נתונים, אחסון, פונקציות ואתרים בקובצי Terraform.',
+  'Set up Terraform':
+    'הגדרת Terraform',
+  'Read docs':
+    'קריאת התיעוד',
   'Terraform loads terraform.tfvars next to your .tf files automatically. Gitignore *.tfvars.':
     'Terraform טוען את terraform.tfvars ליד קובצי ה-.tf אוטומטית. הוסיפו *.tfvars ל-.gitignore.',
   'Pass your API key with TF_VAR_appwrite_api_key or the terraform.tfvars example. Never commit secrets to Git.':
@@ -3064,7 +3073,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Add project users to deliver to every matching channel target on their account (email, SMS, or push), alongside any topics you selected.':
     'הוסיפו משתמשי פרויקט כדי לשלוח לכל יעד ערוץ תואם בחשבונם (אימייל, SMS או Push), בנוסף לנושאים שבחרתם.',
   'Add subscriber': 'הוספת מנוי',
-  'Add subscriber functionality coming soon': 'אפשרות הוספת מנויים תגיע בקרוב',
   'Add subscribers': 'הוספת מנויים',
   'Add subscribers to this topic': 'הוסיפו מנויים לנושא הזה',
   'Add subscribers to this topic to start sending messages':
@@ -3339,8 +3347,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Service Account JSON': 'JSON של חשבון שירות',
   'Service account JSON must be valid JSON':
     'ה-JSON של חשבון השירות חייב להיות JSON תקין',
-  'Settings tab coming soon': 'לשונית ההגדרות תגיע בקרוב',
-  'Settings update functionality coming soon': 'אפשרות עדכון הגדרות תגיע בקרוב',
   Sound: 'צליל',
   'Subscriber ID': 'מזהה מנוי',
   'Subscriber actions': 'פעולות מנוי',
@@ -4836,7 +4842,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Log volume': 'נפח לוגים',
   'Message copied': 'ההודעה הועתקה',
   'Newer line': 'שורה חדשה יותר',
-  'No deployment selected': 'לא נבחרה פריסה',
   'No lines in this time range': 'אין שורות בטווח הזמן הזה',
   'No matching lines': 'אין שורות תואמות',
   'No resources found': 'לא נמצאו משאבים',
@@ -4846,7 +4851,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Only this resource': 'רק המשאב הזה',
   'Open function': 'פתיחת הפונקציה',
   'Open site': 'פתיחת האתר',
-  'Pick a deployment to see its logs.': 'בחרו פריסה כדי לראות את הלוגים שלה.',
   'Reset zoom': 'איפוס זום',
   'Search logs': 'חיפוש בלוגים',
   'Search resources': 'חיפוש משאבים',
@@ -4865,8 +4869,10 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'התוכנית שלכם שומרת לוגים לזמן מוגבל. בחרו טווח עדכני יותר, או שדרגו את התוכנית לשמירה ארוכה יותר.',
   'Show the last 24 hours': 'הצגת 24 השעות האחרונות',
   "Your project's runtime logs": 'לוגי זמן הריצה של הפרויקט',
-  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.':
-    'השורות שהפונקציות, האתרים ומסדי הנתונים הייעודיים שלכם כותבים יופיעו כאן תוך שניות, מוכנות לחיפוש, לסינון ולבדיקה. עדיין לא נכתב דבר בטווח הזמן הזה.',
+  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in the last 24 hours.':
+    'השורות שהפונקציות, האתרים ומסדי הנתונים הייעודיים שלכם כותבים יופיעו כאן תוך שניות, מוכנות לחיפוש, לסינון ולבדיקה. לא נכתב דבר ב-24 השעות האחרונות.',
+  'Nothing was written in this range. Pick a longer one to look further back.':
+    'לא נכתב דבר בטווח הזה. בחרו טווח ארוך יותר כדי להסתכל אחורה.',
   "Logs may not be collected in this project's region yet.":
     'ייתכן שעדיין לא נאספים לוגים באזור של הפרויקט הזה.',
   'Every line, as it is written': 'כל שורה, ברגע שנכתבת',
@@ -4935,6 +4941,9 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Prompt copied. Paste it into your coding agent.': 'הפרומפט הועתק. הדביקו אותו בסוכן הקוד שלכם.',
   'Your app reached Appwrite through the SDK.': 'האפליקציה שלכם התחברה ל-Appwrite דרך ה-SDK.',
   'Your coding agent reached Appwrite through MCP.': 'סוכן הקוד שלכם התחבר ל-Appwrite דרך MCP.',
+  '{amount} in credits pending.': '{amount} בקרדיטים ממתינים לכם.',
+  '{amount} in credits added to your organization.':
+    '{amount} בקרדיטים נוספו לארגון שלכם.',
   'Your project is live.': 'הפרויקט שלכם באוויר.',
   'Waiting for your first request.': 'ממתינים לבקשה הראשונה שלכם.',
   'Connect with an SDK': 'חיבור עם SDK',
@@ -4985,4 +4994,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   Outage: 'השבתה',
   'Down for': 'לא זמין במשך',
   'Endpoints affected': 'נקודות קצה שנפגעו',
+  'The operation already finished.': 'הפעולה כבר הסתיימה.',
+  'Scan the collection and its indexes for corruption and inconsistencies. The standard check runs in the background without blocking reads and writes. The full check is slower and locks the collection while it runs.':
+    'סרקו את האוסף ואת האינדקסים שלו כדי לאתר נתונים פגומים וחוסר עקביות. הבדיקה הרגילה רצה ברקע בלי לחסום קריאות וכתיבות. הבדיקה המלאה איטית יותר ונועלת את האוסף בזמן שהיא רצה.',
 }

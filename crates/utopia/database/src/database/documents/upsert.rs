@@ -9,7 +9,7 @@ use super::create::php_empty;
 use super::joins::batch_size;
 use super::numeric::document_security;
 use super::read::empty;
-use super::update::keep_stored;
+use super::update::{keep_stored, undecoded};
 use crate::cache::Target;
 use crate::change::Change;
 use crate::document::{self, Document};
@@ -138,7 +138,10 @@ impl Database {
 
     /// The upsert both entry points share (`upsert()`): how many documents
     /// were created and how many updated.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn upsert(
         &self,
         collection: &str,
@@ -340,7 +343,9 @@ impl Database {
                 }
             }
 
+            let undecoded = undecoded(&collection, &old, &document)?;
             let mut document = self.encode(&collection, document, true).await?;
+            self.keep_undecoded(&collection, &old, &mut document, &undecoded).await?;
 
             if self.is_validating() {
                 let validator = Structure::new(collection.document().clone(), self.profile())
@@ -411,6 +416,9 @@ impl Database {
                         };
                         let created: Vec<bool> = chunk.iter().map(|change| change.old.is_empty()).collect();
                         let batch = authorization.skip(upserts.upsert_documents(collection, chunk, increase)).await?;
+                        if let [one] = batch.as_slice() {
+                            self.observe_written(collection.id(), one);
+                        }
                         if !batch.is_empty() {
                             self.join(kind, || upserted(collection.id(), &batch, &created, kind)).await?;
                         }

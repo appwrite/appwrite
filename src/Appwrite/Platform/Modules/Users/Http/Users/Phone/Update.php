@@ -80,6 +80,7 @@ class Update extends Action
         if ($number !== '') {
             $target = $dbForProject->findOne('targets', [
                 Query::equal('identifier', [$number]),
+                Query::notEqual('userInternalId', $user->getSequence()),
             ]);
 
             if (!$target->isEmpty()) {

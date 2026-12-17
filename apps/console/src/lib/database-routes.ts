@@ -7,7 +7,11 @@ import type { ConsoleProfileFeatures } from '@/lib/console-profiles'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { postgresDatabaseHome } from '@/lib/postgres-database-routes'
 import { mysqlDatabaseHome } from '@/lib/mysql-database-routes'
-import { isMysqlEngine } from '@/lib/databases/native-database-engines'
+import { mongoDatabaseHome } from '@/lib/mongo-database-routes'
+import {
+  isMongoEngine,
+  isMysqlEngine,
+} from '@/lib/databases/native-database-engines'
 
 /**
  * URL / route-file segment for the three database products.
@@ -96,7 +100,7 @@ export function databaseRouteKindFromApiType(
 
 /** TanStack `to` for database root (trailing segment; index route redirects into a table). */
 export const DATABASE_HOME_TO =
-  '/projects/$projectId/databases/$dbKind/$databaseId/' as const
+  '/projects/$projectId/databases/$dbKind/$databaseId' as const
 
 /** Typed route prefix for navigations (use with `to` + `params`). */
 export const DATABASE_TABLES_BASE_TO =
@@ -123,7 +127,9 @@ export type DbNavLinkParams = {
  */
 export function dbNavLink(kind: DatabaseRouteKind) {
   const coll = usesCollectionsPath(kind)
-  const resource = (resourceId: string) =>
+  const resource = (
+    resourceId: string,
+  ): { collectionId: string } | { tableId: string } =>
     coll ? { collectionId: resourceId } : { tableId: resourceId }
   const base = (p: DbNavLinkParams) => ({
     projectId: p.projectId,
@@ -324,7 +330,7 @@ function productDatabaseDeepLink(
   })
   return {
     to: link.to,
-    params: link.params as unknown as Record<string, string>,
+    params: link.params,
   }
 }
 
@@ -347,7 +353,7 @@ export function productDatabaseListLink(
 export function productDatabaseHomePath(
   projectId: string,
   databaseId: string,
-  type: DatabaseType | undefined,
+  type: DatabaseType | string | undefined,
 ): string {
   const dbKind = databaseRouteKindFromApiType(type)
   return `/projects/${projectId}/databases/${dbKind}/${databaseId}/`
@@ -382,6 +388,10 @@ export function dedicatedDatabaseHomeLink(
       databaseId: db.$id,
       tableId: '-',
     })
+  }
+
+  if (isMongoEngine(db.engine)) {
+    return mongoDatabaseHome({ projectId, databaseId: db.$id })
   }
 
   return null

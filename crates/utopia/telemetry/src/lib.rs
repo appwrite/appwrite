@@ -33,7 +33,9 @@
 //! var_dump($telemetry->counters['http.requests']->values); // [1]
 //! ```
 //!
-//! PHP: ports `utopia-php/telemetry`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/telemetry`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -50,6 +52,7 @@
 //! | attribute values (`string\|int\|float\|bool`) | [`Value`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod error;
 mod memory;
