@@ -160,6 +160,19 @@ class Update extends Action
             throw new Exception(Exception::TRANSACTION_EXPIRED);
         }
 
+        $claim = function (string $status) use ($dbForProject, $transactionId) {
+            // Re-read under a lock, a concurrent commit of the same transaction must not apply its operations twice,
+            // a rollback must not mark a transaction failed after a commit claimed it,
+            // and staging, which takes the same lock, must not add operations after they are read below
+            $current = $dbForProject->getDocument('transactions', $transactionId, forUpdate: true);
+
+            if ($current->getAttribute('status', '') !== 'pending') {
+                return new Document();
+            }
+
+            return $dbForProject->updateDocument('transactions', $transactionId, new Document(['status' => $status]));
+        };
+
         if ($commit) {
             $operations = [];
             $totalOperations = 0;
@@ -173,21 +186,9 @@ class Update extends Action
             /** @var int|float|null $currentChange */
             $currentChange = null;
 
-            $claim = function () use ($dbForProject, $transactionId) {
-                // Re-read under a lock, a concurrent commit of the same transaction must not apply its operations twice,
-                // and staging, which takes the same lock, must not add operations after they are read below
-                $current = $dbForProject->getDocument('transactions', $transactionId, forUpdate: true);
-
-                if ($current->getAttribute('status', '') !== 'pending') {
-                    return new Document();
-                }
-
-                return $dbForProject->updateDocument('transactions', $transactionId, new Document(['status' => 'committing']));
-            };
-
             $transaction = ($isAPIKey || $isPrivilegedUser)
-                ? $authorization->skip(fn () => $dbForProject->withTransaction($claim))
-                : $dbForProject->withTransaction($claim);
+                ? $authorization->skip(fn () => $dbForProject->withTransaction(fn () => $claim('committing')))
+                : $dbForProject->withTransaction(fn () => $claim('committing'));
 
             if ($transaction->isEmpty()) {
                 throw new Exception(Exception::TRANSACTION_NOT_READY);
@@ -621,11 +622,13 @@ class Update extends Action
         }
 
         if ($rollback) {
-            $transaction = $authorization->skip(fn () => $dbForProject->updateDocument(
-                'transactions',
-                $transactionId,
-                new Document(['status' => 'failed'])
-            ));
+            $transaction = ($isAPIKey || $isPrivilegedUser)
+                ? $authorization->skip(fn () => $dbForProject->withTransaction(fn () => $claim('failed')))
+                : $dbForProject->withTransaction(fn () => $claim('failed'));
+
+            if ($transaction->isEmpty()) {
+                throw new Exception(Exception::TRANSACTION_NOT_READY);
+            }
 
             $this->queueCleanup($publisherForDeletes, $project, $transaction);
         }
