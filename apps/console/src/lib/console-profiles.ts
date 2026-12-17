@@ -66,6 +66,13 @@ export type ConsoleProfileFeatures = {
   /** Internal only, switched on from the debug menu. A project without a Git installation reuses the GitHub organization installations of the organization's other projects. */
   gitInstallationReuse: boolean
   /**
+   * Internal only, switched on from the debug menu. Distribution product
+   * (build, sign and submit iOS and Android apps to the stores) via the
+   * `distribution` service. Even when on, it shows only where the server
+   * reports `_APP_DISTRIBUTION_ENABLED`.
+   */
+  distribution: boolean
+  /**
    * Internal only, switched on from the debug menu. Sandboxes product (live
    * workspaces you run commands, files, processes and terminals in) via the
    * Cloud-only `sandboxes` service.
@@ -160,6 +167,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   databaseSpecifications: 'Database specifications',
   nativeDbsMongo: 'Native DBs: MongoDB',
   gitInstallationReuse: 'Git installation reuse',
+  distribution: 'Distribution',
   sandboxes: 'Sandboxes',
   functionFrameworks: 'Function frameworks',
   uptime: 'Uptime',
@@ -217,6 +225,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       databaseSpecifications: true,
       nativeDbsMongo: false,
       gitInstallationReuse: false,
+      distribution: false,
       sandboxes: false,
       functionFrameworks: false,
       uptime: false,
@@ -263,6 +272,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       databaseSpecifications: false,
       nativeDbsMongo: false,
       gitInstallationReuse: false,
+      distribution: false,
       sandboxes: false,
       functionFrameworks: false,
       uptime: false,
