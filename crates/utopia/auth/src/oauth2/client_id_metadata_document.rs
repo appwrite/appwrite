@@ -3,7 +3,7 @@
 
 use php_std::json::{self, Flags};
 use php_std::types::KeyRef;
-use php_std::{Array, ArrayKey, Str, Value};
+use php_std::{Array, ArrayKey, Value};
 
 use super::{ClientIdentifierUrl, RedirectUris, parse_url};
 use crate::Error;
@@ -47,10 +47,6 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidClientMetadata(message.into())
 }
 
-fn key(name: &str) -> ArrayKey {
-    ArrayKey::from_bytes(name.as_bytes())
-}
-
 /// `normalizeJsonValue()`: `stdClass` objects become arrays, recursively.
 fn normalize(value: Value) -> Value {
     match value {
@@ -72,7 +68,7 @@ fn normalize(value: Value) -> Value {
 
 /// `stringList()`: a list of non-empty strings, or `default` when absent.
 fn string_list(metadata: &Array, property: &str, default: &[&str]) -> Result<Vec<Vec<u8>>, Error> {
-    let Some(values) = metadata.get(&key(property)) else {
+    let Some(values) = metadata.get_str(property) else {
         return Ok(default.iter().map(|s| s.as_bytes().to_vec()).collect());
     };
     let Value::Array(values) = values else {
@@ -103,7 +99,7 @@ fn validate_redirect_uri(uri: &[u8]) -> Result<(), Error> {
 /// `validateJwks()`.
 fn validate_jwks(jwks: &Value) -> Result<(), Error> {
     let keys = match jwks {
-        Value::Array(set) => match set.get(&key("keys")) {
+        Value::Array(set) => match set.get_str("keys") {
             Some(Value::Array(keys)) if keys.is_list() => keys,
             _ => return Err(invalid("jwks must be a JSON Web Key Set object.")),
         },
@@ -116,7 +112,7 @@ fn validate_jwks(jwks: &Value) -> Result<(), Error> {
         if jwk.is_list() {
             return Err(invalid("jwks must contain JSON Web Key objects."));
         }
-        if PRIVATE_JWK_PARAMETERS.iter().any(|p| jwk.get(&key(p)).is_some()) {
+        if PRIVATE_JWK_PARAMETERS.iter().any(|p| jwk.get_str(p).is_some()) {
             return Err(invalid("jwks must not contain private or symmetric key material."));
         }
     }
@@ -167,15 +163,15 @@ impl ClientIdMetadataDocument {
 
     /// Validate against the supplied identifier without reparsing its URL.
     pub fn validate(client_id: &[u8], metadata: &Array) -> Result<ClientRegistration, Error> {
-        if metadata.get(&key("client_id")) != Some(&Value::Str(Str::copy_from(client_id))) {
+        if !matches!(metadata.get_str("client_id"), Some(Value::Str(id)) if &id[..] == client_id) {
             return Err(invalid("client_id must exactly match the Client Identifier URL."));
         }
         for property in ["client_secret", "client_secret_expires_at"] {
-            if metadata.get(&key(property)).is_some() {
+            if metadata.get_str(property).is_some() {
                 return Err(invalid(format!("Client ID Metadata Documents must not contain {property}.")));
             }
         }
-        let method = match metadata.get(&key("token_endpoint_auth_method")) {
+        let method = match metadata.get_str("token_endpoint_auth_method") {
             Some(Value::Str(m)) if !m.is_empty() => m.clone(),
             _ => return Err(invalid("token_endpoint_auth_method must be explicitly declared.")),
         };
@@ -193,14 +189,14 @@ impl ClientIdMetadataDocument {
             validate_redirect_uri(&uri)?;
         }
         for property in STRING_PROPERTIES {
-            if let Some(v) = metadata.get(&key(property))
+            if let Some(v) = metadata.get_str(property)
                 && !matches!(v, Value::Str(_))
             {
                 return Err(invalid(format!("{property} must be a string.")));
             }
         }
-        let jwks = metadata.get(&key("jwks"));
-        if jwks.is_some() && metadata.get(&key("jwks_uri")).is_some() {
+        let jwks = metadata.get_str("jwks");
+        if jwks.is_some() && metadata.get_str("jwks_uri").is_some() {
             return Err(invalid("jwks and jwks_uri must not both be present."));
         }
         if let Some(jwks) = jwks {
@@ -256,7 +252,7 @@ impl ClientIdMetadataDocument {
     ///
     /// PHP: `get($property)`.
     pub fn get(&self, property: &[u8]) -> Option<&Value> {
-        self.metadata.get(&ArrayKey::from_bytes(property))
+        self.metadata.get_ref(KeyRef::normalize(property))
     }
 
     /// All the metadata, as decoded.
