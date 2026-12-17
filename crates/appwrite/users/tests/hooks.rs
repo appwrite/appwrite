@@ -501,6 +501,8 @@ impl Hooks for Credentials {
                         team_id: String::new(),
                         expired: false,
                         disabled_metrics: Vec::new(),
+                        function_id: String::new(),
+                        site_id: String::new(),
                         stored: None,
                     });
                 }
