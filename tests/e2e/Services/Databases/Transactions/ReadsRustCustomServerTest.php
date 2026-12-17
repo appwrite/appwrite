@@ -64,6 +64,8 @@ final class ReadsRustCustomServerTest extends Scope
                 [$owner, ['queries' => [...$filters, Query::limit(1)->toString()]], 200, 2, [$first]],
                 [$owner, ['queries' => [...$filters, $after], 'total' => false], 200, 0, [$second]],
                 [$owner, ['queries' => [...$filters, $before], 'total' => true], 200, 2, [$first]],
+                [$owner, ['queries' => [...$filters, Query::offset(2)->toString()]], 200, 2, []],
+                [$owner, ['queries' => [Query::equal('type', ['legacy'])->toString()]], 400, null, null],
                 [$owner, ['queries' => $filters, 'total' => 'invalid'], 400, null, null],
                 [$other, ['queries' => $filters], 200, 0, []],
                 [$other, ['queries' => [$after]], 400, null, null],
