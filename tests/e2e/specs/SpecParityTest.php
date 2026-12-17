@@ -99,6 +99,10 @@ final class SpecParityTest extends TestCase
             if (\in_array($api, ['DocumentsDB', 'VectorsDB'], true)) {
                 $contracts['Get'] = "get{$database}Database";
                 $contracts['XList'] = "list{$database}Databases";
+                $contracts['Collections\\Get'] = "get{$database}Collection";
+                $contracts['Collections\\XList'] = "list{$database}Collections";
+                $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
+                $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
             }
             foreach ($contracts as $class => $name) {
                 $this->assertContains($name, $names);

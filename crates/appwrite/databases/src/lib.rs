@@ -333,6 +333,62 @@ mod tests {
             ("POST", "/v1/vectorsdb", "createVectorsDBDatabase", "vectorsDB", "create"),
             ("PUT", "/v1/vectorsdb/:databaseId", "updateVectorsDBDatabase", "vectorsDB", "update"),
             ("DELETE", "/v1/vectorsdb/:databaseId", "deleteVectorsDBDatabase", "vectorsDB", "delete"),
+            (
+                "GET",
+                "/v1/documentsdb/:databaseId/collections/:collectionId",
+                "getDocumentsDBCollection",
+                "documentsDB",
+                "getCollection",
+            ),
+            (
+                "GET",
+                "/v1/documentsdb/:databaseId/collections",
+                "listDocumentsDBCollections",
+                "documentsDB",
+                "listCollections",
+            ),
+            (
+                "GET",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/indexes/:key",
+                "getDocumentsDBIndex",
+                "documentsDB",
+                "getIndex",
+            ),
+            (
+                "GET",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/indexes",
+                "listDocumentsDBIndexes",
+                "documentsDB",
+                "listIndexes",
+            ),
+            (
+                "GET",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId",
+                "getVectorsDBCollection",
+                "vectorsDB",
+                "getCollection",
+            ),
+            (
+                "GET",
+                "/v1/vectorsdb/:databaseId/collections",
+                "listVectorsDBCollections",
+                "vectorsDB",
+                "listCollections",
+            ),
+            (
+                "GET",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/indexes/:key",
+                "getVectorsDBIndex",
+                "vectorsDB",
+                "getIndex",
+            ),
+            (
+                "GET",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/indexes",
+                "listVectorsDBIndexes",
+                "vectorsDB",
+                "listIndexes",
+            ),
         ];
         assert_eq!(routes, expected);
     }

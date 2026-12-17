@@ -175,6 +175,10 @@ fn every_route_is_its_php_action() {
             "POST" if route.path().ends_with("/transactions") => vec!["ttl"],
             "POST" if route.path().ends_with("/operations") => vec!["transactionId", "operations"],
             _ if route.path().ends_with("/transactions/:transactionId") => vec!["transactionId"],
+            "GET" if !route.is_rust() => {
+                let spec = spec.as_ref().expect("PHP reads declare their SDK contract");
+                spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
             "GET" if route.sdk_method() == "list" => vec!["queries", "search", "total"],
             "GET" if route.sdk_method() == "get" => vec!["databaseId"],
             "GET" if matches!(route.name(), "listCollections" | "listTables") => {

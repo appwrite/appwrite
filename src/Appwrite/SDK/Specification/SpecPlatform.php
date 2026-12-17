@@ -24,8 +24,10 @@ use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\KeywordId;
+use Appwrite\Utopia\Database\Validator\Queries\Collections;
 use Appwrite\Utopia\Database\Validator\Queries\Databases;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
+use Appwrite\Utopia\Database\Validator\Queries\Indexes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
@@ -182,7 +184,10 @@ final class SpecPlatform extends Appwrite
                 'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
                 'Text' => new Text($param['max'], $param['min'] ?? 1),
                 'Boolean' => new Boolean($param['loose'] ?? true),
+                'Collections' => new Collections(),
                 'Databases' => new Databases(),
+                'Indexes' => new Indexes(),
+                'Key' => new Key(),
                 'Teams' => new Teams(),
                 'Topics' => new Topics(),
                 'Transactions' => new Transactions(),

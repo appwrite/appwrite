@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 
 pub(super) enum Field {
     Queries,
+    CollectionQueries,
+    IndexQueries,
+    IndexKey,
     ProjectCustomId,
     UpdateName { optional: bool },
     Enabled,
@@ -17,6 +20,9 @@ impl Parameter for Field {
     fn metadata(&self) -> Value {
         match self {
             Self::Queries => json!({"default": [], "validator": "Databases", "optional": true}),
+            Self::CollectionQueries => json!({"default": [], "validator": "Collections", "optional": true}),
+            Self::IndexQueries => json!({"default": [], "validator": "Indexes", "optional": true}),
+            Self::IndexKey => json!({"default": null, "validator": "Key"}),
             Self::ProjectCustomId => json!({"validator":"CustomId","default":"","injections":["dbForProject"]}),
             Self::UpdateName { optional } => json!({"validator":"Text","max":128,"default":null,"optional":optional}),
             Self::Enabled => json!({"validator":"Boolean","default":true,"optional":true,"loose":false}),

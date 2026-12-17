@@ -1,3 +1,4 @@
+pub mod collections;
 pub mod create;
 pub mod delete;
 pub mod get;
