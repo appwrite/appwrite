@@ -131,6 +131,23 @@ final class PlausibleTest extends TestCase
         ]], $exported[Resource::TYPE_ANALYTICS_EVENT_NAMES]['2024-01-30']);
     }
 
+    public function testEntryPagesCarrySessionMetricsWithoutEventMetrics(): void
+    {
+        $exported = $this->export($this->source(), [Resource::TYPE_ANALYTICS_ENTRY_PAGES]);
+
+        $query = $this->query($this->server->getRequests()[0]);
+        $this->assertSame(['visitors', 'visits', 'bounce_rate', 'visit_duration'], $query['metrics']);
+        $this->assertSame([[
+            'value' => '/pricing',
+            'visitors' => 4,
+            'visits' => 5,
+            'pageviews' => 0,
+            'events' => 0,
+            'bounces' => 2,
+            'visit_duration' => 600,
+        ]], $exported[Resource::TYPE_ANALYTICS_ENTRY_PAGES]['2024-01-30']);
+    }
+
     public function testExportKeepsTheTopValuesOfEachDayAndWarns(): void
     {
         $source = $this->source('large.example.com', endDate: '2024-01-31');

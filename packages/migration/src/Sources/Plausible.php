@@ -90,6 +90,11 @@ class Plausible extends Source
      */
     private const EVENT_METRICS = ['visitors', 'pageviews', 'events'];
 
+    /**
+     * Plausible refuses event metrics with entry and exit pages.
+     */
+    private const PAGE_SESSION_METRICS = ['visitors', 'visits', 'bounce_rate', 'visit_duration'];
+
     private float $requestedAt = 0;
 
     private Mapping $mapping;
@@ -216,7 +221,11 @@ class Plausible extends Source
     private function exportDimension(string $class, string $dimension): void
     {
         $type = $class::getName();
-        $metrics = \str_starts_with($dimension, 'event:') ? self::EVENT_METRICS : self::SESSION_METRICS;
+        $metrics = match (true) {
+            \str_starts_with($dimension, 'event:') => self::EVENT_METRICS,
+            \in_array($dimension, ['visit:entry_page', 'visit:exit_page'], true) => self::PAGE_SESSION_METRICS,
+            default => self::SESSION_METRICS,
+        };
 
         $from = new \DateTimeImmutable(\max($this->startDate, $this->cursors[$type] ?? ''));
         $end = new \DateTimeImmutable($this->endDate);
