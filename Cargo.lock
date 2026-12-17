@@ -4020,8 +4020,8 @@ version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75e669e5202259b5314d1ea5397316ad400819437857b90861765f24c4cf80a2"
 dependencies = [
+ "aws-lc-rs",
  "pem",
- "ring",
  "rustls-pki-types",
  "time",
  "yasna",
@@ -5682,6 +5682,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "rcgen",
  "rustls",
  "serde_json",
  "tokio-rustls",
@@ -5872,10 +5873,10 @@ name = "utopia-messaging"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "aws-lc-rs",
  "base64 0.22.1",
  "futures-util",
  "rand 0.10.4",
- "ring",
  "rsa",
  "serde",
  "serde_json",
@@ -6028,6 +6029,7 @@ name = "utopia-storage"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "aws-lc-rs",
  "base64 0.22.1",
  "bytes",
  "futures-util",
@@ -6041,7 +6043,6 @@ dependencies = [
  "md-5 0.10.6",
  "quick-xml",
  "rand 0.10.4",
- "ring",
  "rustix",
  "rustls",
  "sha2 0.10.9",

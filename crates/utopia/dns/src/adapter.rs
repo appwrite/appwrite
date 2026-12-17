@@ -543,3 +543,29 @@ impl std::fmt::Debug for Network {
             .finish_non_exhaustive()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rustls::NamedGroup;
+
+    use super::tls;
+
+    #[test]
+    fn https_acceptor_offers_x25519mlkem768_first() {
+        let rcgen::CertifiedKey { cert, key_pair } =
+            rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let directory = std::env::temp_dir().join(format!("utopia-dns-tls-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let certificate = directory.join("certificate.pem");
+        let key = directory.join("key.pem");
+        std::fs::write(&certificate, cert.pem()).unwrap();
+        std::fs::write(&key, key_pair.serialize_pem()).unwrap();
+
+        let acceptor = tls(&certificate, &key);
+        std::fs::remove_dir_all(&directory).unwrap();
+
+        let acceptor = acceptor.unwrap();
+        let groups = &acceptor.config().crypto_provider().kx_groups;
+        assert_eq!(groups.first().map(|group| group.name()), Some(NamedGroup::X25519MLKEM768));
+    }
+}

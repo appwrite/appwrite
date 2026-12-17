@@ -3085,6 +3085,7 @@ name = "utopia-storage"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "aws-lc-rs",
  "base64 0.22.1",
  "bytes",
  "futures-util",
@@ -3098,7 +3099,6 @@ dependencies = [
  "md-5 0.10.6",
  "quick-xml",
  "rand 0.10.4",
- "ring",
  "rustix",
  "rustls",
  "sha2 0.10.9",

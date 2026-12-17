@@ -767,6 +767,13 @@ mod tests {
         assert!(p_dbg.contains("<redacted>"));
     }
 
+    #[test]
+    fn tls_connector_offers_x25519mlkem768_first() {
+        let connector = tls_connector();
+        let groups = &connector.config().crypto_provider().kx_groups;
+        assert_eq!(groups.first().map(|group| group.name()), Some(rustls::NamedGroup::X25519MLKEM768));
+    }
+
     #[tokio::test]
     async fn negotiates_ehlo_auth_plain_size_and_partial_recipient_refusal() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
