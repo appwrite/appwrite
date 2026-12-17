@@ -1356,10 +1356,8 @@ jobs:
           cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
           build-args: ${{ steps.rust.outputs.arguments }}
 
-  # The Users, Account, Teams, Storage and Messaging E2E suites through Traefik, which sends the
-  # routes Rust serves to the Rust API (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
-  # on the engines Appwrite Cloud runs (MariaDB and MySQL) and the self-hosted
-  # default (PostgreSQL).
+  # Traefik sends the selected module prefixes to Rust. PHP serves unmatched requests.
+  # Exercise the Cloud engines (MariaDB and MySQL) and the self-hosted default (PostgreSQL).
   e2e-rust:
     name: Tests / E2E / Users on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
@@ -1428,6 +1426,7 @@ jobs:
             /v1/databases/unknown/collections/unknown/attributes/unknown
             /v1/databases/unknown/collections/unknown/indexes
             /v1/databases/unknown/collections/unknown/indexes/unknown
+            /v1/databases/unknown/collections/unknown/documents
             /v1/databases/unknown/collections/unknown/documents/unknown
             /v1/tablesdb /v1/tablesdb/unknown
             /v1/tablesdb/unknown/tables /v1/tablesdb/unknown/tables/unknown
@@ -1435,10 +1434,11 @@ jobs:
             /v1/tablesdb/unknown/tables/unknown/columns/unknown
             /v1/tablesdb/unknown/tables/unknown/indexes
             /v1/tablesdb/unknown/tables/unknown/indexes/unknown
+            /v1/tablesdb/unknown/tables/unknown/rows
             /v1/tablesdb/unknown/tables/unknown/rows/unknown
           )
           printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
-          for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+          for path in /v1/functions /v1/sites /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
             /v1/databases/transactions /v1/tablesdb/transactions \
             /v1/databases/transactions/unknown /v1/tablesdb/transactions/unknown "${schema_paths[@]}" \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
@@ -1462,17 +1462,11 @@ jobs:
             echo "::error::/v1/health/version should be served by PHP"
             exit 1
           fi
+          # The header records the gateway hop even when the wildcard hands the request to PHP.
           for route in "POST /v1/account/sessions/id-token" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
             "POST /v1/storage/buckets/unknown/files" "GET /v1/storage/buckets/unknown/files/unknown/push" \
-            "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown"; do
-            served="$(backend "${route#* }" "${route%% *}")"
-            echo "$route: ${served:-php}"
-            if [ -n "$served" ]; then
-              echo "::error::$route should be served by PHP"
-              exit 1
-            fi
-          done
-          for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
+            "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown" \
+            "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
             "POST /v1/databases/transactions/unknown/operations" "POST /v1/tablesdb/transactions/unknown/operations" \
@@ -1501,7 +1495,7 @@ jobs:
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
-          schema+='|GetDocument(?:WithQueries|CacheEmpty)?'
+          schema+='|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
@@ -1587,9 +1581,7 @@ jobs:
             --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
             --exclude-group responseCacheOutage
 
-      # PHP's list routes stay on PHP: the Rust API is reached by its own address, and each
-      # runtime must serve the lists the other cached in the shared Redis.
-      - name: Run list cache, SQL readback and transaction staging tests against PHP and Rust
+      - name: Run SQL readback and transaction staging tests against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 15
         run: |
@@ -1597,18 +1589,19 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
-              /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
 
-      - name: Compare model bytes and transaction reads against PHP and Rust
+      # Both runtimes must serve lists cached by the other on every engine.
+      - name: Compare list cache, model bytes and transaction reads against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 5
         run: >-
           docker compose exec -T
           -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
           -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1
-          appwrite test tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
+          appwrite test tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
+          tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
           tests/e2e/Services/SerializerRustCustomServerTest.php
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 

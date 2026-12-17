@@ -115,10 +115,12 @@ final class ListCacheRustCustomServerTest extends Scope
             'empty' => [Query::equal('title', ['nothing matches'])->toString()],
         ];
 
+        // The proxy may serve both list APIs through Rust. Keep the two cache readers independent.
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
         foreach ([$secured, $open] as $collectionId) {
             foreach ($callers as $caller => $headers) {
                 foreach ($lists as $list => $queries) {
-                    foreach ([[$this->client, $this->rust], [$this->rust, $this->client]] as [$writer, $reader]) {
+                    foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
                         $this->crossRead($databaseId, $collectionId, $headers, $queries, $writer, $reader, "{$collectionId} {$caller} {$list}");
                     }
                 }
@@ -126,16 +128,16 @@ final class ListCacheRustCustomServerTest extends Scope
         }
 
         // `total=false` reads the documents cached with a total: the same field.
-        $this->crossRead($databaseId, $secured, $key, [], $this->client, $this->rust, 'no total', '&total=false');
+        $this->crossRead($databaseId, $secured, $key, [], $php, $this->rust, 'no total', '&total=false');
         // TablesDB lists rows through the same cache.
-        $this->crossRead($databaseId, $secured, $key, [], $this->rust, $this->client, 'rows', '', true);
+        $this->crossRead($databaseId, $secured, $key, [], $this->rust, $php, 'rows', '', true);
 
         // A permission write purges the collection: its version changes, so what was cached
         // before is read by neither runtime.
         // The rows read above left the same fields (same roles and queries) behind.
         $this->redis->del($this->keyOf($secured) ?? 'none');
         $target = $this->target($databaseId, $secured, [], '');
-        $this->assertSame('miss', $this->read($this->client, $target, $key)['headers']['x-appwrite-cache'] ?? null);
+        $this->assertSame('miss', $this->read($php, $target, $key)['headers']['x-appwrite-cache'] ?? null);
         $this->assertSame('hit', $this->read($this->rust, $target, $key)['headers']['x-appwrite-cache'] ?? null);
         $version = $this->version($secured);
         $update = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $secured, 'd1'), $key, [
@@ -146,7 +148,7 @@ final class ListCacheRustCustomServerTest extends Scope
         $this->assertNotSame($version, $this->version($secured));
         $this->assertSame([], $this->fields($secured));
         $this->assertSame('miss', $this->read($this->rust, $target, $key)['headers']['x-appwrite-cache'] ?? null);
-        $this->assertSame('hit', $this->read($this->client, $target, $key)['headers']['x-appwrite-cache'] ?? null);
+        $this->assertSame('hit', $this->read($php, $target, $key)['headers']['x-appwrite-cache'] ?? null);
     }
 
     /**
@@ -201,12 +203,12 @@ final class ListCacheRustCustomServerTest extends Scope
 
     private function read(Client $client, string $target, array $headers): array
     {
+        $headers['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
         if ($client === $this->rust) {
-            // The Rust API is reached by its own address, for the domain PHP is reached by.
-            $headers['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
+            $headers['x-appwrite-fallback'] = '1';
         }
 
-        return $client->call(Client::METHOD_GET, $target, $headers);
+        return $client->call(Client::METHOD_GET, $target, $headers, followRedirects: false);
     }
 
     /** The collection's cache key: the hash of its cached lists. */

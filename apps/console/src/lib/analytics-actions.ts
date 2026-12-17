@@ -477,6 +477,7 @@ export const ANALYTICS_ACTIONS = {
   'create-bucket': 'Create Bucket Clicked',
   'upload-file': 'Upload File Clicked',
   'create-function': 'Create Function Clicked',
+  'create-sandbox': 'Create Sandbox Clicked',
   'functions-always-on-contact-sales':
     'Functions Always On Contact Sales Clicked',
   'create-execution': 'Create Execution Clicked',
@@ -503,7 +504,9 @@ export const ANALYTICS_ACTIONS = {
   'create-webhook': 'Create Webhook Clicked',
   'add-project-domain': 'Add Project Domain Clicked',
   'add-platform': 'Add Platform Clicked',
+  'create-monitor': 'Create Monitor Clicked',
   'create-firewall-rule': 'Create Firewall Rule Clicked',
+  'add-review-repository': 'Add Review Repository Clicked',
   'firewall-attack-mode': 'Firewall Attack Mode Clicked',
   'buy-domain': 'Buy Domain Clicked',
   'add-org-domain': 'Add Org Domain Clicked',

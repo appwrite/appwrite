@@ -96,6 +96,18 @@ fn check(routes: &[Route], directory: &str, params: impl Fn(&str) -> &'static [&
         let groups: Vec<String> = route.groups().iter().map(|g| format!("{g:?}").to_lowercase()).collect();
         assert_eq!(action.groups, groups, "{at}");
         assert_eq!(action.params, params(route.name()), "{at}");
+        if matches!(route.name(), "getOAuth2Callback" | "createOAuth2Callback" | "getOAuth2Redirect") {
+            let contract = route.labels().contract.expect("typed OAuth2 route");
+            let mut fields: Vec<_> =
+                contract.params.iter().map(|field| field()["name"].as_str().unwrap().to_owned()).collect();
+            // The PHP redirect reads Apple's profile from the injected request after validation.
+            if route.name() == "getOAuth2Redirect" {
+                assert_eq!(fields.pop().as_deref(), Some("user"));
+            }
+            assert_eq!(fields, action.params, "{at}");
+            assert_eq!(contract.responses, &[(301, "none")]);
+            assert!(route.is_rust() && route.spec().is_none());
+        }
     }
 }
 

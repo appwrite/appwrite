@@ -348,7 +348,7 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
         return Err(unported::refuse(context, reason));
     }
     // A site or function owns its body even when the matching API route's fallback is retired.
-    // Leave unmatched writes to the wildcard, which never forwards them as API requests.
+    // Leave unmatched requests to the wildcard so PHP can parse the original body.
     if matched && context.request.has_invalid_form_encoding() {
         unported::decline(context, unported::InvalidFormEncoding);
         return Err(crate::Error::with_message(

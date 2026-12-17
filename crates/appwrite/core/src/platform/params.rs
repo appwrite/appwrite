@@ -629,6 +629,10 @@ impl Route {
     }
 
     pub fn spec(&self) -> Option<Value> {
+        // Internal HTTP actions can have typed inputs and responses without an SDK label.
+        if self.namespace.is_empty() && self.sdk_method.is_empty() {
+            return None;
+        }
         let contract = self.labels.contract?;
         let mut spec = self.runtime_metadata();
         spec["name"] = self.name.into();
