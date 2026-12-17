@@ -31,7 +31,7 @@ pub const ROUTE: Route = route!(
     auth: &["Admin", "Session", "JWT"],
     params: Params,
     responses: &[ok!("device")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/account/devices/:deviceId`: the device the request carries, and

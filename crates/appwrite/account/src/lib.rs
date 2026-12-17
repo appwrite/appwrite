@@ -71,7 +71,8 @@ macro_rules! route {
             $(sdk_current: $sdk_current:literal,)?
             $(sdk_aliases: $sdk_aliases:expr,)?
         )?
-        action: $action:path
+        $(serve: $serve:ident $(($handler:path))?)?
+        $(action: $action:path)?
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
@@ -94,7 +95,8 @@ macro_rules! route {
                 $(sdk_current: $sdk_current,)?
                 $(sdk_aliases: $sdk_aliases,)?
             )?
-            action: $action,
+            $(serve: $serve $(($handler))?,)?
+            $(action: $action,)?
         }
     };
     (@aliases) => { &[] };

@@ -33,7 +33,6 @@ use Appwrite\Platform\Modules\Users;
 use Appwrite\Platform\Modules\VCS;
 use Appwrite\Platform\Modules\Videos;
 use Appwrite\Platform\Modules\Webhooks;
-use Utopia\Platform\Module;
 use Utopia\Platform\Platform;
 
 class Appwrite extends Platform
@@ -57,7 +56,7 @@ class Appwrite extends Platform
         $this->addModule(new Console\Module());
         $this->addModule(new Proxy\Module());
         $this->addModule(new S3\Module());
-        $this->addModule($this->teamsModule());
+        $this->addModule(new Teams\Module());
         $this->addModule(new Tokens\Module());
         $this->addModule(new Users\Module());
         $this->addModule(new Usage\Module());
@@ -71,10 +70,5 @@ class Appwrite extends Platform
         $this->addModule(new Reviews\Module());
         $this->addModule(new Videos\Module());
         $this->addModule(new Alerts\Module());
-    }
-
-    protected function teamsModule(): Module
-    {
-        return new Teams\Module();
     }
 }

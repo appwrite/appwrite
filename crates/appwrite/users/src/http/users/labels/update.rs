@@ -30,7 +30,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].update.labels",
     audit: audit("user.update", "user/{response.$id}"),
     dry_run: true,
-    action: action
+    serve: Rust(action)
 );
 
 /// `PUT /v1/users/:userId/labels`.

@@ -30,7 +30,7 @@ pub const ROUTE: Route = route!(
     responses: &[ok!("preferences")],
     event: "users.[userId].update.prefs",
     dry_run: true,
-    action: action
+    serve: Rust(action)
 );
 
 /// `PATCH /v1/users/:userId/prefs`.

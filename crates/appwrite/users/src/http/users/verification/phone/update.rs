@@ -30,7 +30,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].update.verification",
     audit: audit("verification.update", "user/{response.$id}"),
     dry_run: true,
-    action: action
+    serve: Rust(action)
 );
 
 /// `PATCH /v1/users/:userId/verification/phone`.

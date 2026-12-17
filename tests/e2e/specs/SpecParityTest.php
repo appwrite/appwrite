@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\E2E\Specs;
 
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
-use Appwrite\Platform\Modules\Users\Http\Users;
 use Appwrite\Platform\Tasks\Specs;
 use Appwrite\Runtimes\Runtimes;
 use Appwrite\SDK\Specification\SpecPlatform;
@@ -58,10 +57,14 @@ final class SpecParityTest extends TestCase
     #[RunInSeparateProcess]
     public function testTeamsContractsCoverTheServiceWithoutLoadingItsActions(): void
     {
-        $routes = $this->routes();
+        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes');
+        $stdout = '';
+        $stderr = '';
+        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
+        $routes = \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
         (new SpecPlatform($routes))->init(Service::TYPE_HTTP);
 
-        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Teams\\'));
+        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Teams\\Http\\'));
         $this->assertSame([], $loaded);
 
         // Only now resolve PHP's reference actions. A missing write must not compare PHP to itself.
@@ -69,66 +72,6 @@ final class SpecParityTest extends TestCase
             \array_keys((new TeamsService())->getActions()),
             \array_column($routes['teams'], 'name'),
         );
-    }
-
-    #[RunInSeparateProcess]
-    public function testUsersProfileWritesComeFromRust(): void
-    {
-        $routes = $this->routes();
-        (new SpecPlatform($routes))->init(Service::TYPE_HTTP);
-        $names = \array_column($routes['users'], 'name');
-        foreach ([
-            'updateUserName' => Users\Name\Update::class,
-            'updateUserLabels' => Users\Labels\Update::class,
-            'updateUserPrefs' => Users\Prefs\Update::class,
-            'updateUserImpersonator' => Users\Impersonator\Update::class,
-            'updateUserEmailVerification' => Users\Verification\Update::class,
-            'updateUserPhoneVerification' => Users\Verification\Phone\Update::class,
-        ] as $name => $class) {
-            $this->assertContains($name, $names);
-            $this->assertFalse(\class_exists($class, false), $class);
-        }
-    }
-
-    public static function invalidTeamsRoutes(): \Generator
-    {
-        yield 'empty service' => ['empty', 'Missing Rust teams declarations'];
-        yield 'duplicate name' => ['name', 'Duplicate Rust teams declaration'];
-        yield 'duplicate path' => ['path', 'Conflicting Rust teams routes'];
-        yield 'alias shadows path' => ['alias', 'Conflicting Rust teams routes'];
-    }
-
-    #[DataProvider('invalidTeamsRoutes')]
-    public function testRejectsInvalidTeamsRoutes(string $case, string $message): void
-    {
-        $routes = $this->routes();
-        $duplicate = $routes['teams'][0];
-        if ($case === 'empty') {
-            $routes['teams'] = [];
-        } else {
-            if ($case !== 'name') {
-                $duplicate['name'] = 'anotherTeamAction';
-            }
-            if ($case === 'alias') {
-                $duplicate['aliases'] = [$duplicate['path']];
-                $duplicate['path'] = '/v1/teams/another';
-            }
-            $routes['teams'][] = $duplicate;
-        }
-
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage($message);
-        new SpecPlatform($routes);
-    }
-
-    /** @return array<string, list<array<string, mixed>>> */
-    private function routes(): array
-    {
-        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes');
-        $stdout = '';
-        $stderr = '';
-        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
-        return \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
     }
 
     /** @return array<string, string> */

@@ -480,7 +480,7 @@ macro_rules! ok {
     };
 }
 
-impl<A> Route<A> {
+impl Route {
     /// SDK fields shared by typed routes and modules still migrating their declarations.
     pub fn runtime_metadata(&self) -> Value {
         let limits: Vec<_> = self
