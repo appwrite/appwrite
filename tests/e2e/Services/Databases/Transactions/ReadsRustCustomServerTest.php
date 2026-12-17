@@ -49,13 +49,18 @@ final class ReadsRustCustomServerTest extends Scope
         $project = $this->getProject()['$id'];
         $owner = $this->headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
         $other = $this->headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
-        $legacy = $this->php->call(Client::METHOD_POST, '/databases/transactions', $owner);
+        // The second transaction lasts 120 seconds, so expiry order reverses creation order.
+        $legacy = $this->php->call(Client::METHOD_POST, '/databases/transactions', $owner, ['ttl' => 3600]);
         $this->assertSame(201, $legacy['headers']['status-code']);
         $first = $legacy['body']['$id'];
         $second = $this->startTransaction($owner);
         $filters = [Query::equal('$id', [$first, $second])->toString(), Query::equal('status', ['pending'])->toString()];
         $after = Query::cursorAfter(new Document(['$id' => $first]))->toString();
         $before = Query::cursorBefore(new Document(['$id' => $second]))->toString();
+        $byExpiry = [...$filters, Query::orderAsc('expiresAt')->toString()];
+        $afterSecond = Query::cursorAfter(new Document(['$id' => $second]))->toString();
+        $beforeFirst = Query::cursorBefore(new Document(['$id' => $first]))->toString();
+        $earlier = Query::lessThan('expiresAt', $legacy['body']['expiresAt'])->toString();
         $denied = $this->headers + ['x-appwrite-key' => $this->getNewKey(['databases.read'])];
 
         foreach (['/databases/transactions', '/tablesdb/transactions'] as $path) {
@@ -64,6 +69,10 @@ final class ReadsRustCustomServerTest extends Scope
                 [$owner, ['queries' => [...$filters, Query::limit(1)->toString()]], 200, 2, [$first]],
                 [$owner, ['queries' => [...$filters, $after], 'total' => false], 200, 0, [$second]],
                 [$owner, ['queries' => [...$filters, $before], 'total' => true], 200, 2, [$first]],
+                [$owner, ['queries' => $byExpiry], 200, 2, [$second, $first]],
+                [$owner, ['queries' => [...$byExpiry, $afterSecond]], 200, 2, [$first]],
+                [$owner, ['queries' => [...$byExpiry, $beforeFirst]], 200, 2, [$second]],
+                [$owner, ['queries' => [...$filters, $earlier]], 200, 1, [$second]],
                 [$owner, ['queries' => [...$filters, Query::offset(2)->toString()]], 200, 2, []],
                 [$owner, ['queries' => [Query::equal('type', ['legacy'])->toString()]], 400, null, null],
                 [$owner, ['queries' => $filters, 'total' => 'invalid'], 400, null, null],
