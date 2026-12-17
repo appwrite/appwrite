@@ -3,22 +3,16 @@
 namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
-use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response;
-use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
-use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\UID;
-use Utopia\Emails\Validator\Email;
-use Utopia\Http\Http;
-use Utopia\Validator\ArrayList;
-use Utopia\Validator\Assoc;
+use Utopia\Platform\Action;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Text;
 
@@ -43,14 +37,24 @@ final class SpecPlatform extends Appwrite
                 throw new \LogicException('Missing Rust Teams declarations');
             }
 
+            $registered = [];
             foreach ($this->routes['teams'] as $definition) {
-                $this->register($definition);
+                // Replacing an entry keeps its position and avoids resolving its PHP class.
+                $registered[$definition['name']] = $this->declaration($definition);
+                $service->addAction($definition['name'], $registered[$definition['name']]);
             }
+            // All Teams reads are live. A missing declaration must never compare PHP to itself.
+            foreach ($service->getActions() as $name => $action) {
+                if (\in_array('GET', $action->getHttpMethods(), true) && !isset($registered[$name])) {
+                    throw new \LogicException("Missing Rust Teams declaration for $name");
+                }
+            }
+            parent::initHttp([$service]);
         }
     }
 
     /** @param array<string, mixed> $definition */
-    private function register(array $definition): void
+    private function declaration(array $definition): Action
     {
         $limits = [];
         foreach ($definition['limits'] as $limit) {
@@ -59,7 +63,11 @@ final class SpecPlatform extends Appwrite
                 : Limit::attempts($limit['by'], $limit['limit'], $limit['seconds'], $limit['everyone']);
         }
 
-        $route = Http::routes($definition['method'], $definition['path'])
+        $route = new class () extends Action {
+        };
+        $route->setHttpMethod($definition['method'])
+            ->setHttpPath($definition['path'])
+            ->callback(static fn () => throw new \LogicException('Documentation only'))
             ->desc($definition['summary'])
             ->label('scope', $definition['scopes'][0])
             ->label('abuse', $limits)
@@ -75,22 +83,16 @@ final class SpecPlatform extends Appwrite
             ));
 
         foreach ($definition['aliases'] as $alias) {
-            $route->alias($alias);
+            $route->httpAlias($alias);
         }
 
         foreach ($definition['params'] as $param) {
             $validator = match ($param['validator']) {
-                'CustomId' => new CustomId(),
                 'UID' => new UID(),
                 'Text' => new Text($param['max']),
-                'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
                 'Boolean' => new Boolean(true),
                 'Teams' => new Teams(),
                 'Memberships' => new Memberships(),
-                'Assoc' => new Assoc(),
-                'Email' => new Email(),
-                'Phone' => new Phone(),
-                'Redirect' => fn ($redirectValidator) => $redirectValidator,
                 default => throw new \LogicException('Unknown SDK parameter validator'),
             };
             $route->param(
@@ -104,5 +106,7 @@ final class SpecPlatform extends Appwrite
                 example: $param['example'] ?? '',
             );
         }
+
+        return $route;
     }
 }
