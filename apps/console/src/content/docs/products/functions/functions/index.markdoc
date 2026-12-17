@@ -105,9 +105,9 @@ These are terminal commands that will be executed in the runtime containers in t
 
 ## Resource limits {% #resource-limits %}
 
-Under **Settings** - **Resource limits**, you can set **build** and **runtime** specifications independently. The build spec applies while your deployment is being built and packaged; the runtime spec applies to each function execution. On paid plans, both use the same CPU and memory tiers on Cloud. This lets you align compute with heavy dependency installs or compilation without over-provisioning every invocation.
+Under **Settings** - **Resource limits**, you can set **build** and **runtime** specifications independently. The build spec applies while your deployment is being built and packaged; the runtime spec applies to each function execution. On paid Cloud plans, runtime specs can use any tier, while build specs start at 2GB and 2 CPU on every plan. This lets you align compute with heavy dependency installs or compilation without over-provisioning every invocation.
 
-On Appwrite Cloud, customizing specifications requires the **Pro** plan. On the Free plan, functions execute on 512MB and 0.5 CPU and build on 2GB and 2 CPU. See [Compute](/docs/advanced/billing/compute) for tiers, GB-hours, and pricing.
+On Appwrite Cloud, customizing specifications requires a paid plan. On the Free plan, functions execute on 512MB and 0.5 CPU and build on 2GB and 2 CPU. See [Compute](/docs/advanced/billing/compute) for tiers, GB-hours, and pricing.
 
 ## Build timeout {% #build-timeout %}
 
