@@ -178,6 +178,7 @@ final class SpecPlatform extends Appwrite
                 'Integer' => new Integer(),
                 'Numeric' => new Numeric(),
                 'JSONObject' => new ObjectValidator(),
+                'DocumentBatch' => static fn (array $plan) => new ArrayList(new ObjectValidator(), $plan['databasesBatchSize'] ?? APP_LIMIT_DATABASE_BATCH),
                 'FCM' => new FCM(),
                 'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
                 'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),

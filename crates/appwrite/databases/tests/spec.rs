@@ -164,7 +164,18 @@ fn every_route_is_its_php_action() {
             }
             "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
                 let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
-                if sdk == "deleteDocuments" {
+                if sdk == "updateDocuments" {
+                    assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+                    assert_eq!(spec["params"][2]["validator"], "JSONObject", "{at}");
+                    assert!(spec["params"][3].get("example").is_none(), "{at}");
+                    assert!(spec["requestExamples"]["updateSelected"]["value"]["data"].is_object(), "{at}");
+                } else if sdk == "upsertDocuments" {
+                    assert_eq!(spec["sdkAliases"], serde_json::json!([]), "{at}");
+                    assert_eq!(spec["responses"][0]["code"], 201, "{at}");
+                    assert_eq!(spec["params"][2]["validator"], "DocumentBatch", "{at}");
+                    assert_eq!(spec["params"][2]["injections"][0], "plan", "{at}");
+                    assert_ne!(spec["params"][2]["optional"], true, "{at}");
+                } else if sdk == "deleteDocuments" {
                     assert_eq!(spec["contentType"], "application/json", "{at}");
                     assert_eq!(spec["responses"][0]["code"], 200, "{at}");
                     assert_eq!(spec["responses"][0]["model"], "documentList", "{at}");

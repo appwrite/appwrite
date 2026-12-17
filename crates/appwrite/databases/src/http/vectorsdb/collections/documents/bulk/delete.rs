@@ -10,7 +10,7 @@ use crate::{GROUPS, LABELS};
 params! { spec Params {
     param!("databaseId", Uid, "Database ID."),
     param!("collectionId", Uid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
-    param!("queries", Field::DocumentQueries, "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long."),
+    param!("queries", Field::DocumentQueries { example: true }, "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long."),
     param!("transactionId", Field::TransactionId, "Transaction ID for staging the operation."),
 } }
 

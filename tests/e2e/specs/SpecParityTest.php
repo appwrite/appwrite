@@ -117,6 +117,8 @@ final class SpecParityTest extends TestCase
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
                 $contracts['Collections\\Documents\\Delete'] = "delete{$database}Document";
                 $contracts['Collections\\Documents\\Bulk\\Delete'] = "delete{$database}Documents";
+                $contracts['Collections\\Documents\\Bulk\\Update'] = "update{$database}Documents";
+                $contracts['Collections\\Documents\\Bulk\\Upsert'] = "upsert{$database}Documents";
             }
             if ($api === 'DocumentsDB') {
                 $contracts['Collections\\Documents\\Attribute\\Increment'] = 'incrementDocumentsDBDocumentAttribute';
@@ -185,6 +187,20 @@ final class SpecParityTest extends TestCase
             );
             foreach ($action->getParams() as $key => $param) {
                 $expected = $param['validator'];
+                // Rendered schemas cannot prove that the plan controls the batch size.
+                if ($key === 'documents' && \in_array($name, ['upsertDocumentsDBDocuments', 'upsertVectorsDBDocuments'], true)) {
+                    $actual = $route->getParams()[$key]['validator'];
+                    $this->assertIsCallable($actual);
+                    $documents = [['name' => 'first'], ['name' => 'second']];
+                    foreach ([1, 2] as $limit) {
+                        $plan = ['databasesBatchSize' => $limit];
+                        $reference = $expected($plan);
+                        $validator = $actual($plan);
+                        $this->assertSame($limit === 2, $reference->isValid($documents), $name);
+                        $this->assertSame($reference->isValid($documents), $validator->isValid($documents), $name);
+                        $this->assertFalse($validator->isValid(['invalid']), $name);
+                    }
+                }
                 if (!$expected instanceof Boolean) {
                     continue;
                 }

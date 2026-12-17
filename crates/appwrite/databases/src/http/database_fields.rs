@@ -17,7 +17,9 @@ pub(super) enum Field {
     TransactionTtl,
     TransactionFlag,
     Queries,
-    DocumentQueries,
+    DocumentQueries { example: bool },
+    DocumentData,
+    DocumentBatch(&'static str),
     CollectionQueries,
     IndexQueries,
     IndexKey,
@@ -57,10 +59,20 @@ impl Parameter for Field {
                 json!({"default": false, "validator": "Boolean", "loose": false, "optional": true})
             }
             Self::Queries => json!({"default": [], "validator": "Databases", "optional": true}),
-            Self::DocumentQueries => json!({
-                "default": [], "optional": true, "validator": "Text", "max": 4096,
-                "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
-                "example": r#"["{\"method\":\"equal\",\"attribute\":\"$id\",\"values\":[\"<DOCUMENT_ID>\"]}"]"#,
+            Self::DocumentQueries { example } => {
+                let mut field = json!({
+                    "default": [], "optional": true, "validator": "Text", "max": 4096,
+                    "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
+                });
+                if *example {
+                    field["example"] =
+                        json!(r#"["{\"method\":\"equal\",\"attribute\":\"$id\",\"values\":[\"<DOCUMENT_ID>\"]}"]"#);
+                }
+                field
+            }
+            Self::DocumentData => json!({"default": [], "optional": true, "validator": "JSONObject"}),
+            Self::DocumentBatch(example) => json!({
+                "default": [], "validator": "DocumentBatch", "injections": ["plan"], "example": example,
             }),
             Self::CollectionQueries => json!({"default": [], "validator": "Collections", "optional": true}),
             Self::IndexQueries => json!({"default": [], "validator": "Indexes", "optional": true}),

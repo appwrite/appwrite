@@ -567,6 +567,34 @@ mod tests {
                 "vectorsDB",
                 "deleteDocuments",
             ),
+            (
+                "PATCH",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents",
+                "updateDocumentsDBDocuments",
+                "documentsDB",
+                "updateDocuments",
+            ),
+            (
+                "PUT",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents",
+                "upsertDocumentsDBDocuments",
+                "documentsDB",
+                "upsertDocuments",
+            ),
+            (
+                "PATCH",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents",
+                "updateVectorsDBDocuments",
+                "vectorsDB",
+                "updateDocuments",
+            ),
+            (
+                "PUT",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents",
+                "upsertVectorsDBDocuments",
+                "vectorsDB",
+                "upsertDocuments",
+            ),
         ];
         assert_eq!(routes, expected);
     }
