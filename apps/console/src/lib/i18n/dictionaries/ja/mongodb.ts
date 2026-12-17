@@ -992,4 +992,24 @@ export const jaMongoDictionary: Record<string, string> = {
   'Backup policies could not be loaded': 'バックアップポリシーを読み込めませんでした',
   'Backups could not be loaded': 'バックアップを読み込めませんでした',
   'Database settings could not be loaded': 'データベース設定を読み込めませんでした',
+  'The plan MongoDB picks for the query and the indexes it uses. The query itself does not run.':
+    'MongoDB がクエリに選ぶプランと、使用するインデックスです。クエリ自体は実行されません。',
+  'Connections open to this database at the latest metrics sample.':
+    '最新のメトリクスサンプル時点でこのデータベースに開いている接続です。',
+  'Data and indexes this database stores on disk, from the storage stats of its collections, compared to provisioned capacity.':
+    'このデータベースがディスクに保存しているデータとインデックスです。各コレクションのストレージ統計から算出し、プロビジョニングされた容量と比較します。',
+  'Documents stored in this database and their average size, from the storage stats of its collections. Time series collections count their buckets, not their measurements.':
+    'このデータベースに保存されているドキュメントとその平均サイズです。各コレクションのストレージ統計から算出します。時系列コレクションは測定値ではなくバケットを数えます。',
+  'Connections are not available in the Console':
+    'コンソールでは接続を表示できません',
+  'Listing and ending connections needs $currentOp and killOp, which the Console cannot run on this database. Connect with mongosh and run db.currentOp() to see them. The Monitor tab charts how many connections are open.':
+    '接続の一覧表示と終了には $currentOp と killOp が必要ですが、コンソールではこのデータベースでこれらを実行できません。mongosh で接続し、db.currentOp() を実行して確認してください。開いている接続の数は Monitor タブのグラフで確認できます。',
+  'The Console cannot read or change the profiler on this database, because it cannot run the profile command. To record slow operations, connect with mongosh and run db.setProfilingLevel(1, { slowms: 100 }). Operations it records appear below.':
+    'コンソールは profile コマンドを実行できないため、このデータベースのプロファイラーを読み取ることも変更することもできません。遅い操作を記録するには、mongosh で接続し db.setProfilingLevel(1, { slowms: 100 }) を実行してください。記録された操作は下に表示されます。',
+  'Operations the profiler records appear here. It records nothing until it is turned on.':
+    'プロファイラーが記録した操作がここに表示されます。オンにするまでは何も記録されません。',
+  'Renaming needs the renameCollection command, which the Console cannot run on this database. Connect with mongosh to rename the collection.':
+    '名前の変更には renameCollection コマンドが必要ですが、コンソールではこのデータベースで実行できません。コレクション名を変更するには mongosh で接続してください。',
+  'Checking needs the validate command, which the Console cannot run on this database. Connect with mongosh and run db.collection.validate().':
+    'チェックには validate コマンドが必要ですが、コンソールではこのデータベースで実行できません。mongosh で接続し db.collection.validate() を実行してください。',
 }

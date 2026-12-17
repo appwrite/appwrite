@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-dotnet-runtime",
+    "href": "/blog/post/announcing-dotnet-runtime",
+    "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs .NET functions. Write serverless functions in C# on .NET 10 or .NET 11, add NuGet packages, and call Appwrite with the .NET SDK.",
+    "date": "2026-12-17",
+    "lastUpdated": "2026-12-17",
+    "timeToRead": 5,
+    "author": "jayesh-somani",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-dotnet-runtime/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-post-quantum-passkeys",
     "href": "/blog/post/announcing-post-quantum-passkeys",
     "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",
@@ -28,6 +42,22 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "announcements",
     "featured": false,
     "cover": "/images/blog/announcing-cursor-origin-support/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "appwrite-analytics-vs-plausible",
+    "href": "/blog/post/appwrite-analytics-vs-plausible",
+    "title": "Appwrite Analytics vs Plausible: features and pricing",
+    "description": "Appwrite Analytics vs Plausible: compare cookieless tracking, free plans, AI bot visibility, mobile apps, and pricing for sites and apps.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 9,
+    "author": "aditya-oberai",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite Analytics vs Plausible compared",
+    "cover": "/images/blog/appwrite-analytics-vs-plausible/cover.avif",
     "hasCover": true
   },
   {

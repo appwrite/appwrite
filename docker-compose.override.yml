@@ -819,6 +819,7 @@ services:
         || PathRegexp(`^/v1/databases/[^/]+/collections/[^/]+/indexes$$`)
         || PathRegexp(`^/v1/databases/[^/]+/collections/[^/]+/indexes/[^/]+$$`)
         || Path(`/v1/databases/transactions`)
+        || PathRegexp(`^/v1/databases/transactions/[^/]+$$`)
         || Path(`/v1/tablesdb`)
         || PathRegexp(`^/v1/tablesdb/[^/]+$$`)
         || PathRegexp(`^/v1/tablesdb/[^/]+/tables$$`)
@@ -830,6 +831,7 @@ services:
         || PathRegexp(`^/v1/tablesdb/[^/]+/tables/[^/]+/rows$$`)
         || PathRegexp(`^/v1/tablesdb/[^/]+/tables/[^/]+/rows/[^/]+$$`)
         || Path(`/v1/tablesdb/transactions`)
+        || PathRegexp(`^/v1/tablesdb/transactions/[^/]+$$`)
         ))
         || (Method(`PATCH`) && (
         PathRegexp(`^/v1/users/[^/]+/status$$`)

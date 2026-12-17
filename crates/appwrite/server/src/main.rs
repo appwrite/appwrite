@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use appwrite_core::config::Config;
 use appwrite_core::platform::{DefaultHooks, Module, Platform, State};
-use appwrite_server::{MODULES, Routing};
+use appwrite_server::{Routing, runtime_modules};
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -27,7 +27,7 @@ fn main() {
     match command.as_str() {
         "health" => std::process::exit(appwrite_health::probe()),
         "routes" => {
-            for (method, path) in routes(MODULES.iter().map(|(module, _)| *module)) {
+            for (method, path) in routes(runtime_modules().map(|(module, _)| module)) {
                 println!("{method} {path}");
             }
         }
@@ -40,10 +40,10 @@ fn main() {
 /// The routes of `modules`, each alias of a route as a route of its own (static list, no I/O).
 fn routes<'a>(modules: impl Iterator<Item = &'a dyn Module>) -> Vec<(String, &'static str)> {
     modules
-        .flat_map(|module| module.routes())
+        .flat_map(|module| module.rust_routes())
         .flat_map(|r| {
-            let method = r.method.to_string();
-            std::iter::once(r.path).chain(r.aliases.iter().copied()).map(move |path| (method.clone(), path))
+            let method = r.method().to_string();
+            std::iter::once(r.path()).chain(r.aliases().iter().copied()).map(move |path| (method.clone(), path))
         })
         .collect()
 }
@@ -55,7 +55,7 @@ fn traefik() -> String {
 }
 
 fn live_routes() -> Vec<(String, &'static str)> {
-    routes(MODULES.iter().filter(|(_, routing)| *routing == Routing::Live).map(|(module, _)| *module))
+    routes(runtime_modules().filter(|(_, routing)| matches!(routing, Routing::Live(_))).map(|(module, _)| module))
 }
 
 fn matcher(routes: &[(String, &str)]) -> String {
@@ -103,10 +103,9 @@ fn serve() {
                 std::process::exit(1);
             }
         };
-        let platform = MODULES
-            .iter()
-            .filter(|(_, routing)| development || *routing != Routing::Development)
-            .fold(Platform::new(state.clone()), |platform, (module, _)| platform.module(*module));
+        let platform = runtime_modules()
+            .filter(|(_, routing)| development || !matches!(routing, Routing::Development(_)))
+            .fold(Platform::new(state.clone()), |platform, (module, _)| platform.module(module));
         tracing::info!(workers, "appwrite rust api starting");
         let served = appwrite_core::process::serve(&state, platform.into_service()).await;
         appwrite_core::process::finish(&state, served).await;
@@ -118,7 +117,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
-    use super::{MODULES, Routing};
+    use appwrite_server::{MODULES, Routing};
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -301,7 +300,7 @@ mod tests {
             .into_iter()
             .filter(|route| {
                 matches!(
-                    route.name,
+                    route.name(),
                     "createDatabasesTransaction"
                         | "createTransaction"
                         | "createDatabasesTransactionOperations"
@@ -316,6 +315,8 @@ mod tests {
                         | "upsertRow"
                         | "incrementRowColumn"
                         | "decrementRowColumn"
+                        | "getDatabasesTransaction"
+                        | "getTransaction"
                         | "listDatabasesTransactions"
                         | "listTransactions"
                         | "listDatabases"
@@ -340,7 +341,7 @@ mod tests {
                         | "getColumnIndex"
                 )
             })
-            .map(|route| (route.method.to_string(), route.path))
+            .map(|route| (route.method().to_string(), route.path()))
             .collect()
     }
 
@@ -380,8 +381,8 @@ mod tests {
         let mut rust = BTreeSet::new();
         for &(module, routing) in MODULES {
             for (method, path) in super::routes(std::iter::once(module)) {
-                if routing == Routing::Live
-                    || (routing == Routing::Shadow && test_routes.contains(&(method.clone(), path)))
+                if matches!(routing, Routing::Live(_))
+                    || (matches!(routing, Routing::Shadow(_)) && test_routes.contains(&(method.clone(), path)))
                 {
                     rust.insert((method, path.to_owned()));
                 } else {
@@ -542,6 +543,24 @@ mod tests {
         for path in ["/v1/account/jwts", "/v1/account/jwt"] {
             assert!(routes.iter().any(|(method, p)| method == "POST" && *p == path), "POST {path} is not listed");
         }
+    }
+
+    #[test]
+    fn php_declarations_are_documented_but_unreachable_in_rust() {
+        let docs = super::spec::routes();
+        let routes = super::routes(super::runtime_modules().map(|(module, _)| module));
+        let mut count = 0;
+        for (module, _) in MODULES {
+            for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
+                count += 1;
+                let exported = docs[module.name()].as_array().expect("missing module");
+                assert!(exported.iter().any(|entry| entry["name"] == route.name()), "{}", route.name());
+                for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
+                    assert!(!routes.contains(&(route.method().to_string(), path)), "{path}");
+                }
+            }
+        }
+        assert!(count > 0);
     }
 
     #[test]

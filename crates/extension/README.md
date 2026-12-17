@@ -83,18 +83,14 @@ utopia.libraries = "validators,dsn,domains"
 | `emails-validators` | `Utopia\Emails\Validator\*`, and `validators` with them                         |
 | `image`       | `Utopia\Image\Canvas`, `Utopia\Image\Font`                                       |
 | `locale`      | `Utopia\Locale\Locale`                                                           |
-| `query`       | `Utopia\Query\*`                                                                 |
+| `query`       | Stable Query classes listed below |
 | `system`      | `Utopia\System\System`                                                           |
 | `user-agent`  | `Utopia\UserAgent\UserAgent`                                                     |
 | `validators`  | `Utopia\Validator\Validator` and every validator of `packages/validators`        |
 
-- **Unset or empty** (the default, and what Appwrite and Cloud use): every library above but
-  the ones that still have a PHP implementation registers, and `_APP_EXTENSION_LIBRARIES`
-  switches those on (see
-  [Switching a class on](#switching-a-class-on)).
-- **Set:** only the libraries it names register, the switchable ones included, and
-  `_APP_EXTENSION_LIBRARIES` is ignored. Names are the package names, the same ones
-  `_APP_EXTENSION_LIBRARIES` takes, comma separated; spaces around them are ignored. The old
+- **Unset or empty** (the default, and what Appwrite and Cloud use) registers every library above.
+- **Set** registers the named libraries and their dependencies. Separate names with commas.
+  Spaces around names are ignored. The old
   `validators-scalar`, `validators-text`, `validators-network` and `validators-compose` each mean
   `validators`: the validators register together, as every one extends `Utopia\Validator\Validator`.
 - **Dependencies:** `emails` brings `domains`, because `Utopia\Emails\Email` builds a
@@ -109,7 +105,7 @@ utopia.libraries = "validators,dsn,domains"
   `php --ri utopia`; `ini_set()` cannot change it, and changing the file takes a restart. Nothing is
   checked after startup.
 
-## Switching a class on
+## Default classes
 
 `Utopia\Image\Canvas`, `Utopia\Image\Font`, `Utopia\DSN\DSN`, `Utopia\Geo\Database`, `Utopia\Locale\Locale`,
 `Utopia\UserAgent\UserAgent`, `Utopia\Domains\Domain`, `Utopia\Emails\Email` and its validators
@@ -120,23 +116,16 @@ utopia.libraries = "validators,dsn,domains"
 `packages/user-agent/stubs/`, `packages/domains/stubs/`, `packages/emails/stubs/`,
 `packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/`, `packages/balancer/stubs/` and `packages/system/stubs/` for PHPStan.
 CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
-(`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its package; today there is none.
-Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
-`DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
-default too, but their PHP stays in `vendor/`: see
-[Utopia\Database](#utopiadatabase-id-role-permission-and-datetime) and
-[Utopia\Database\Validator](#utopiadatabasevalidator-key-label-and-uid). So is
-`Utopia\Http\Router`, whose PHP stays in `packages/http`: see
-[Utopia\Http\Router](#utopiahttprouter).)
+(`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs.
 
-```sh
-_APP_EXTENSION_LIBRARIES=<package>,<package>   # those packages' classes from the extension
-```
+Composer loads the Query enums, AST nodes, visitor and hook interfaces, exceptions and other
+types shipped as PHP sources. It also loads Abuse rate-limit results and challenge types.
+The extension has no opt-in libraries. `_APP_EXTENSION_LIBRARIES` has no effect on the default selection.
 
-The extension reads it once, when PHP loads the module, so changing it takes a restart and no
-deploy. Each library is canaried on Cloud this way before it becomes the default. A process that
-sets `utopia.libraries` does not read it: its list alone decides.
+The extension also registers [database helpers](#utopiadatabase-id-role-permission-and-datetime),
+[database validators](#utopiadatabasevalidator-key-label-and-uid) and the
+[HTTP router](#utopiahttprouter) by default. Their PHP implementations remain available in
+`vendor/` and `packages/http` when an explicit library list omits them.
 
 Each binding module describes its library with a `Library` (`src/libraries.rs`): its package's
 name, whether it is switchable, the libraries it needs, and its hooks into the module's lifecycle.
@@ -148,27 +137,13 @@ Library => Kind => Registered
 dsn => stable => yes
 ```
 
-CI runs `crates/extension/tests/run.sh` in the development image. It reads the switchable libraries
-from `php --ri utopia` and requires a parity corpus at `tests/<name>.php` for each. For every one it
-runs `packages/<name>/tests` on the extension and diffs the corpus on both implementations, first
-one library at a time, then with all of them on. A new library needs only its `Library` (with
-`switchable: true`) in `LIBRARIES`, its corpus and its package tests; there is no CI step to add.
+CI runs `crates/extension/tests/run.sh` in the development image. With `utopia.libraries` unset,
+`tests/libraries.php` must report exactly the classes in `tests/libraries.expected`. The runner also
+checks explicit library selections and dependencies.
 
-`tests/libraries.php` then checks `utopia.libraries`: with it unset, the extension must register
-exactly the classes listed in `tests/libraries.expected` (a class added to a default library adds
-a line there); with it set, only those of the libraries named.
-
-`tests/opcache.php` then declares a PHP subclass of every class the extension registers and runs
-with opcache on, with no switch and with all of them: opcache copies a cached subclass, with the
-defaults and constants it inherits, into shared memory and frees what it copied from as PHP's
-allocator's memory. A default or constant built outside that allocator (an initialized empty array
-rather than `engine::empty_array()`) corrupts the heap there, and the script crashes.
-
-Once a library has run on the extension everywhere, its PHP class is removed and the class is
-registered unconditionally. Its corpus goes with it, since there is nothing left to compare
-against; the package's own tests keep running on the extension. The package stays published at its
-last release for projects outside this repository; the root `composer.json` keeps `replace`-ing a
-package removed whole so it is never installed here.
+`tests/opcache.php` checks that PHP can cache subclasses of the registered classes with their
+inherited defaults and constants. OPcache frees the original values using PHP's allocator, so
+values allocated outside it can corrupt the heap.
 
 ## Utopia\Detector
 

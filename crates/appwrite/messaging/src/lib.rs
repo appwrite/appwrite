@@ -27,7 +27,12 @@ macro_rules! route {
         name: $name:literal,
         scopes: $scopes:expr,
         resource: $resource:literal,
-        action: $action:path
+        summary: $summary:literal,
+        description: $description:literal,
+        group: $group:literal,
+        params: $params:ident,
+        responses: $responses:expr,
+        serve: $serve:ident $(($handler:path))?
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
@@ -37,7 +42,13 @@ macro_rules! route {
             scopes: $scopes,
             groups: $crate::GROUPS,
             labels: $crate::Labels { resource_type: Some($resource), ..$crate::Labels::NONE },
-            action: $action,
+            summary: $summary,
+            description: $description,
+            group: $group,
+            auth: &["Admin", "Key"],
+            params: $params,
+            responses: $responses,
+            serve: $serve $(($handler))?,
         }
     };
 }
@@ -63,8 +74,10 @@ mod tests {
     #[test]
     fn routes_keep_their_order() {
         let routes = Messaging.routes();
-        let routes: Vec<(&str, &str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name, route.sdk_method)).collect();
+        let routes: Vec<(&str, &str, &str, &str)> = routes
+            .iter()
+            .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
+            .collect();
         let expected = [
             ("GET", "/v1/messaging/providers", "listProviders", "listProviders"),
             ("GET", "/v1/messaging/providers/:providerId", "getProvider", "getProvider"),
@@ -84,11 +97,15 @@ mod tests {
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Messaging.routes() {
-            assert_eq!(route.groups, [Group::Api, Group::Messaging], "{}", route.path);
-            assert_eq!(route.namespace, "messaging", "{}", route.path);
-            assert!(route.event.is_none() && route.audit.is_none(), "{}", route.path);
-            assert!(route.aliases.is_empty() && route.labels.usage_resource.is_empty(), "{}", route.path);
-            assert!(!route.labels.dry_run && !route.labels.cache && route.labels.abuse.is_empty(), "{}", route.path);
+            assert_eq!(route.groups(), [Group::Api, Group::Messaging], "{}", route.path());
+            assert_eq!(route.namespace(), "messaging", "{}", route.path());
+            assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
+            assert!(route.aliases().is_empty() && route.labels().usage_resource.is_empty(), "{}", route.path());
+            assert!(
+                !route.labels().dry_run && !route.labels().cache && route.labels().abuse.is_empty(),
+                "{}",
+                route.path()
+            );
         }
     }
 }

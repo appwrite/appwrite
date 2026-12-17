@@ -23,6 +23,10 @@ use Utopia\Migration\Transfer;
 
 class Firebase extends Source
 {
+    private const string JWT_ALGORITHM = 'RS256';
+
+    private const string JWT_DIGEST = 'sha256';
+
     /**
      * @var array<string, mixed>
      */
@@ -64,7 +68,7 @@ class Firebase extends Source
         ];
 
         $jwtHeader = [
-            'alg' => 'RS256',
+            'alg' => self::JWT_ALGORITHM,
             'typ' => 'JWT',
         ];
 
@@ -76,7 +80,7 @@ class Firebase extends Source
             $jwtPayload,
             $jwtSignature,
             $this->serviceAccount['private_key'],
-            'sha256'
+            self::JWT_DIGEST
         );
 
         $jwtSignature = $this->base64UrlEncode($jwtSignature);
