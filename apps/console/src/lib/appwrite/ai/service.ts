@@ -18,6 +18,13 @@ import type {
   AIGenerationText,
   AIGenerationVideo,
   AIImageGenerationParams,
+  AIModel,
+  AIModelList,
+  AIProvider,
+  AIProviderCreateParams,
+  AIProviderCreateType,
+  AIProviderList,
+  AIProviderUpdateParams,
   AIRegion,
   AISpeechGenerationParams,
   AIStreamError,
@@ -218,6 +225,146 @@ export class AI {
     )
   }
 
+  /** List the providers of the project, `appwrite` first. Keys are never returned. */
+  listProviders(
+    params: { queries?: string[]; total?: boolean } = {},
+  ): Promise<AIProviderList> {
+    return this.client.call(
+      'GET',
+      this.uri('/ai/providers'),
+      this.headers(),
+      defined(params),
+    )
+  }
+
+  getProvider(params: { providerId: string }): Promise<AIProvider> {
+    return this.client.call(
+      'GET',
+      this.uri(this.provider(params.providerId)),
+      this.headers(),
+      {},
+    )
+  }
+
+  /** `appwrite` can't be deleted. */
+  deleteProvider(params: { providerId: string }): Promise<unknown> {
+    return this.client.call(
+      'DELETE',
+      this.uri(this.provider(params.providerId)),
+      this.json(),
+      {},
+    )
+  }
+
+  createOpenAIProvider(params: AIProviderCreateParams): Promise<AIProvider> {
+    return this.create('openai', params)
+  }
+
+  updateOpenAIProvider(params: AIProviderUpdateParams): Promise<AIProvider> {
+    return this.update('openai', params)
+  }
+
+  createAnthropicProvider(params: AIProviderCreateParams): Promise<AIProvider> {
+    return this.create('anthropic', params)
+  }
+
+  updateAnthropicProvider(params: AIProviderUpdateParams): Promise<AIProvider> {
+    return this.update('anthropic', params)
+  }
+
+  createGeminiProvider(params: AIProviderCreateParams): Promise<AIProvider> {
+    return this.create('gemini', params)
+  }
+
+  updateGeminiProvider(params: AIProviderUpdateParams): Promise<AIProvider> {
+    return this.update('gemini', params)
+  }
+
+  createOpenRouterProvider(
+    params: AIProviderCreateParams,
+  ): Promise<AIProvider> {
+    return this.create('openrouter', params)
+  }
+
+  updateOpenRouterProvider(
+    params: AIProviderUpdateParams,
+  ): Promise<AIProvider> {
+    return this.update('openrouter', params)
+  }
+
+  /** Appwrite checks the key and detects the base URL of the API before saving. */
+  createCustomProvider(
+    params: AIProviderCreateParams & { endpoint: string },
+  ): Promise<AIProvider> {
+    return this.create('custom', params)
+  }
+
+  updateCustomProvider(
+    params: AIProviderUpdateParams & { endpoint?: string },
+  ): Promise<AIProvider> {
+    return this.update('custom', params)
+  }
+
+  /**
+   * List the models a provider offers to `createTextGeneration`. A project's
+   * own provider lists what it offers to its key right now, narrowed to the
+   * models it allows. The total stops counting at 5000.
+   */
+  listModels(params: {
+    providerId: string
+    queries?: string[]
+    total?: boolean
+  }): Promise<AIModelList> {
+    const { providerId, ...payload } = params
+    return this.client.call(
+      'GET',
+      this.uri(`${this.provider(providerId)}/models`),
+      this.headers(),
+      defined(payload),
+    )
+  }
+
+  getModel(params: { providerId: string; modelId: string }): Promise<AIModel> {
+    return this.client.call(
+      'GET',
+      // A slash in a model ID, as in OpenRouter's, is encoded in the path.
+      this.uri(
+        `${this.provider(params.providerId)}/models/${encodeURIComponent(params.modelId)}`,
+      ),
+      this.headers(),
+      {},
+    )
+  }
+
+  private create(
+    type: AIProviderCreateType,
+    params: AIProviderCreateParams & { endpoint?: string },
+  ): Promise<AIProvider> {
+    return this.client.call(
+      'POST',
+      this.uri(`/ai/providers/${type}`),
+      this.json(),
+      defined(params),
+    )
+  }
+
+  private update(
+    type: AIProviderCreateType,
+    params: AIProviderUpdateParams & { endpoint?: string },
+  ): Promise<AIProvider> {
+    const { providerId, ...payload } = params
+    return this.client.call(
+      'PATCH',
+      this.uri(`/ai/providers/${type}/${encodeURIComponent(providerId)}`),
+      this.json(),
+      defined(payload),
+    )
+  }
+
+  private provider(providerId: string): string {
+    return `/ai/providers/${encodeURIComponent(providerId)}`
+  }
+
   private generation(generationId: string): string {
     return `/ai/generations/${encodeURIComponent(generationId)}`
   }
@@ -238,7 +385,10 @@ export class AI {
   }
 }
 
-/** A param left `undefined` is left out, so the API uses its default. */
+/**
+ * A param left `undefined` is left out, so the API uses its default. `null` is
+ * sent: it clears a provider's `region`.
+ */
 function defined<T extends object>(params: T): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(params).filter(([, value]) => typeof value !== 'undefined'),

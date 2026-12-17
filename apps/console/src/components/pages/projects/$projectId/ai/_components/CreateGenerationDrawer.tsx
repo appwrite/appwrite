@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import type { AIGeneration, AIGenerationType } from '@/lib/appwrite/ai'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
@@ -15,14 +14,11 @@ import {
 import { readStorageImageAsDataUrl } from '@/lib/ai/message-image'
 import { formatParamError } from '@/lib/ai/param-validation'
 import type { AITextParamKey, AITextParamValue } from '@/lib/ai/text-params'
-import { canSeeGatewayProviders } from '@/lib/console-access-checks'
-import { splitModel } from '@/lib/gateway/providers'
+import { splitModel } from '@/lib/ai/providers'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
   aiKeys,
-  useGatewayModel,
-  useOrganizationScopes,
-  useProject,
+  useAIModel,
 } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { AdvancedParams } from './AdvancedParams'
@@ -46,6 +42,7 @@ import {
 } from './MediaGenerationFields'
 import { ModelField } from './ModelField'
 import { TextGenerationFields } from './TextGenerationFields'
+import { useAIAccess } from './use-ai-access'
 import { getModelWarning, useGenerationModels } from './use-generation-models'
 
 /** How long typing a model rests before the Console asks the API about it. */
@@ -64,7 +61,7 @@ interface CreateGenerationDrawerProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   projectId: string
-  /** What the form starts with, such as the model a Gateway link names. */
+  /** What the form starts with, such as the model a provider's page links with. */
   initial?: CreateGenerationInitial
   /** Opens the details of a generation the drawer has created. */
   onOpenGeneration: (generationId: string) => void
@@ -133,14 +130,10 @@ function CreateGenerationForm({
 }: Omit<CreateGenerationDrawerProps, 'open'>) {
   const t = useT()
   const queryClient = useQueryClient()
-  const { project } = useProject(projectId)
-  const { features } = useConsoleProfile()
-  const { access } = useOrganizationScopes(project?.teamId)
-  // Models and their terms come from Gateway: without access to it, the model
-  // is typed with no suggestions and no warnings.
-  const gatewayProjectId = canSeeGatewayProviders(access, features)
-    ? projectId
-    : null
+  const { canSeeProviders } = useAIAccess(projectId)
+  // Models and their terms come from the providers: without access to them,
+  // the model is typed with no suggestions and no warnings.
+  const aiProjectId = canSeeProviders ? projectId : null
 
   const [state, setState] = useState(() => getInitialFormState(initial))
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -190,7 +183,7 @@ function CreateGenerationForm({
 
   // The text model starts as the first one the providers list, once they
   // have: only once, and never over a model that is already there.
-  const models = useGenerationModels(gatewayProjectId, initial?.providerId)
+  const models = useGenerationModels(aiProjectId, initial?.providerId)
   const { defaultTextModel } = models
   const defaultTextModelSettled = useRef(false)
   useEffect(() => {
@@ -220,18 +213,18 @@ function CreateGenerationForm({
     models.providers.some(
       (provider) => provider.$id === settled.providerId && provider.enabled,
     )
-  const gatewayModelQuery = useGatewayModel(
-    canLookUp ? gatewayProjectId : null,
+  const listedModelQuery = useAIModel(
+    canLookUp ? aiProjectId : null,
     settled.providerId,
     settled.modelId,
   )
-  const gatewayModel = canLookUp ? gatewayModelQuery.data : undefined
+  const listedModel = canLookUp ? listedModelQuery.data : undefined
   const warning = isSettled
     ? getModelWarning({
         type: state.type,
         model: settledModel,
         models,
-        gatewayModel,
+        listedModel,
       })
     : null
 
@@ -390,7 +383,7 @@ function CreateGenerationForm({
                 values={state.textParams}
                 onChange={updateParam}
                 errors={errors}
-                supportedParameters={gatewayModel?.supportedParameters}
+                supportedParameters={listedModel?.supportedParameters}
                 disabled={isRunning}
               />
             </div>

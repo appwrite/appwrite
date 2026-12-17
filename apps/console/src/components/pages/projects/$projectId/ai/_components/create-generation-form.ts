@@ -30,7 +30,7 @@ import {
   type AITextParamValues,
 } from '@/lib/ai/text-params'
 
-/** What the drawer opens with, such as the model a Gateway link names. */
+/** What the drawer opens with, such as the model a provider's page links with. */
 export type CreateGenerationInitial = {
   type?: AIGenerationType
   /** As `<providerId>/<model>`. */

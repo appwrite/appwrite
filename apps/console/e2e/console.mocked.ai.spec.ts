@@ -1,23 +1,23 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import {
-  createAIGatewayState,
-  mockAIGatewayApi,
+  createAIState,
+  mockAIApi,
   PLAN,
   PROJECT,
   queriesOf,
   requestsSent as sent,
   unansweredProductCalls,
-  type AIGatewayState,
-} from './helpers/ai-gateway-api'
+  type AIState,
+} from './helpers/ai-api'
 
 /**
- * The AI page: the list of generations with its filters, the details drawer,
- * deleting, the create generation drawer of every type, the links Gateway
- * opens it with, the plan gate, the feature flag and the Connect dialog's AI
- * tab.
+ * The AI product's Generations tab: the list of generations with its filters,
+ * the details drawer, deleting, the create generation drawer of every type,
+ * the links a provider's page opens it with, the plan gate, the feature flag,
+ * the tabs and the Connect dialog's AI tab.
  *
- * The API is mocked at the network layer (`helpers/ai-gateway-api.ts`). Every
+ * The API is mocked at the network layer (`helpers/ai-api.ts`). Every
  * test seeds its own state and reads back what the Console sent.
  */
 
@@ -26,10 +26,10 @@ const AI = `/projects/${PROJECT.$id}/ai`
 async function open(
   page: Page,
   path: string,
-  state: AIGatewayState = createAIGatewayState(),
+  state: AIState = createAIState(),
   features?: Record<string, boolean>,
 ) {
-  await mockAIGatewayApi(
+  await mockAIApi(
     page,
     String(test.info().project.use.baseURL),
     state,
@@ -369,7 +369,7 @@ test.describe('ai create generation', () => {
   test('creates an image into a bucket with a free-text size', async ({
     page,
   }) => {
-    const state = createAIGatewayState()
+    const state = createAIState()
     // With one bucket there is nothing to choose: a second one leaves it open.
     state.buckets = [
       ...state.buckets,
@@ -447,7 +447,7 @@ test.describe('ai create generation', () => {
     })
   })
 
-  test('opens prefilled from a Gateway link and cleans the URL', async ({
+  test('opens prefilled from a provider link and cleans the URL', async ({
     page,
   }) => {
     const state = await open(
@@ -484,7 +484,7 @@ test.describe('ai create generation', () => {
         !url.searchParams.has('provider'),
     )
     expect(
-      sent(state, 'GET', '/gateway/providers/openai/models').length,
+      sent(state, 'GET', '/ai/providers/openai/models').length,
     ).toBeGreaterThan(0)
   })
 })
@@ -493,7 +493,7 @@ test.describe('ai availability', () => {
   test('a plan without AI shows the upgrade curtain and asks for nothing', async ({
     page,
   }) => {
-    const state = createAIGatewayState()
+    const state = createAIState()
     state.plan = { ...PLAN, supportsAI: false }
     await open(page, AI, state)
 
@@ -512,33 +512,34 @@ test.describe('ai availability', () => {
     expect(
       state.requests.filter((request) => request.path.startsWith('/ai/')),
     ).toEqual([])
-    expect(
-      state.requests.filter((request) => request.path.startsWith('/gateway/')),
-    ).toEqual([])
   })
 
-  test('with the ai flag off the route redirects and the sidebar has no AI', async ({
+  test('with the ai flag off every route redirects and the sidebar has no AI', async ({
     page,
   }) => {
-    const state = await open(page, AI, createAIGatewayState(), {
-      ai: false,
-      gateway: true,
-    })
+    const state = await open(page, AI, createAIState(), { ai: false })
 
     const nav = page.getByRole('navigation', { name: 'Main navigation' })
-    await expect(nav.getByRole('link', { name: 'Gateway' })).toBeVisible({
-      timeout: 30_000,
-    })
-    await expect(page).toHaveURL((url) => !url.pathname.endsWith('/ai'))
+    await expect(
+      nav.getByRole('link', { name: 'Storage', exact: true }),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(page).toHaveURL((url) => !url.pathname.includes('/ai'))
     await expect(
       nav.getByRole('link', { name: 'AI', exact: true }),
     ).toHaveCount(0)
+
+    // The flag guards the pages under it too.
+    await page.goto(`${AI}/providers/openai`, { waitUntil: 'domcontentloaded' })
+    await expect(
+      nav.getByRole('link', { name: 'Storage', exact: true }),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(page).toHaveURL((url) => !url.pathname.includes('/ai'))
     expect(
       state.requests.filter((request) => request.path.startsWith('/ai/')),
     ).toEqual([])
   })
 
-  test('with both flags on the sidebar has AI in Build and Gateway in Connect', async ({
+  test('the sidebar has one AI item, and its tabs lead to every page', async ({
     page,
   }) => {
     await open(page, AI)
@@ -546,29 +547,56 @@ test.describe('ai availability', () => {
     const nav = page.getByRole('navigation', { name: 'Main navigation' })
     const group = (label: string) =>
       nav.locator('div').filter({ has: page.getByText(label, { exact: true }) })
+    const item = group('Build').getByRole('link', { name: 'AI', exact: true })
+    await expect(item).toBeVisible({ timeout: 30_000 })
     await expect(
-      group('Build').getByRole('link', { name: 'AI', exact: true }),
-    ).toBeVisible({ timeout: 30_000 })
+      nav.getByRole('link', { name: 'AI', exact: true }),
+    ).toHaveCount(1)
+
+    const tabs = page.getByRole('main').getByRole('tablist').first()
+    await expect(tabs.getByRole('tab')).toHaveText([
+      'Generations',
+      'Providers',
+      'Guardrails',
+      'Router',
+      'Data policy',
+    ])
     await expect(
-      group('Connect').getByRole('link', { name: 'Gateway' }),
-    ).toBeVisible()
-    await expect(
-      group('Connect').getByRole('link', { name: 'AI', exact: true }),
-    ).toHaveCount(0)
-    await expect(
-      group('Build').getByRole('link', { name: 'Gateway' }),
-    ).toHaveCount(0)
+      tabs.getByRole('tab', { name: 'Generations' }),
+    ).toHaveAttribute('aria-selected', 'true')
+
+    for (const [name, path] of [
+      ['Providers', `${AI}/providers`],
+      ['Guardrails', `${AI}/guardrails`],
+      ['Router', `${AI}/router`],
+      ['Data policy', `${AI}/data-policy`],
+      ['Generations', AI],
+    ]) {
+      await tabs.getByRole('tab', { name }).click()
+      await expect(page).toHaveURL((url) => url.pathname === path)
+      await expect(tabs.getByRole('tab', { name })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
+      await expect(
+        page.getByRole('heading', { name: 'AI', exact: true, level: 1 }),
+      ).toBeVisible()
+    }
   })
 
   test('the empty state creates a generation or opens Connect on its AI tab', async ({
     page,
   }) => {
-    const state = createAIGatewayState()
+    const state = createAIState()
     state.generations = []
     await open(page, AI, state)
 
     const heading = page.getByRole('heading', { name: 'Generate with AI' })
     await expect(heading).toBeVisible({ timeout: 30_000 })
+    // The provider step leads to the wizard that adds one.
+    await expect(
+      page.getByRole('link', { name: /Bring your own provider/ }),
+    ).toHaveAttribute('href', `${AI}/providers/create`)
     const actions = heading.locator('..')
     await expect(
       actions.getByRole('button', { name: 'Create generation' }),

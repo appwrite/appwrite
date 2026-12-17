@@ -40,7 +40,6 @@ import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
 import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
-import { GATEWAY_PRODUCT_ICON } from '@/lib/gateway/product-icon'
 import {
   LayoutDashboard,
   Database,
@@ -139,7 +138,6 @@ interface SidebarCopy {
     agents: string
     apiKeys: string
     playground: string
-    gateway: string
     auth: string
     databases: string
     storage: string
@@ -210,12 +208,6 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           label: sidebarCopy.items.playground,
           icon: Joystick,
           path: `/projects/${projectId}/playground`,
-        },
-        {
-          id: 'gateway',
-          label: sidebarCopy.items.gateway,
-          icon: GATEWAY_PRODUCT_ICON,
-          path: `/projects/${projectId}/gateway`,
         },
       ],
     },
@@ -449,11 +441,6 @@ export function ConsoleSidebar({
           if (item.id === 'ai')
             return (
               features.ai && canSeeProjectNavItem(access, features, item.id)
-            )
-          if (item.id === 'gateway')
-            return (
-              features.gateway &&
-              canSeeProjectNavItem(access, features, item.id)
             )
           if (item.id === 'reviews')
             return (

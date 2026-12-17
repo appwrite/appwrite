@@ -1799,18 +1799,10 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
               ),
               createProfileFeatureFlagItem(
                 'AI',
-                'Show the AI product (text, image, speech and video generations and their log) in projects. Cloud only.',
+                'Show the AI product (generations and their log, model providers with your own keys, and the AI data policy) in projects. Cloud only.',
                 'ai',
                 profileId,
                 features.ai,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Gateway',
-                'Show the Gateway product (model providers with your own keys, their models and the AI data policy) in projects. Cloud only.',
-                'gateway',
-                profileId,
-                features.gateway,
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
@@ -2118,7 +2110,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     profileId,
     features.sandboxes,
     features.ai,
-    features.gateway,
     features.functionFrameworks,
     features.uptime,
     features.runtimeLogs,

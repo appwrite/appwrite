@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { LogRetentionChip } from '@/components/global/shared/LogRetentionChip'
 import { Pagination } from '@/components/global/shared/Pagination'
-import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   formatActivityLogRetentionLabel,
@@ -16,12 +15,7 @@ import {
 import type { AIGenerationType } from '@/lib/appwrite/ai'
 import { AI_GENERATION_TYPES } from '@/lib/ai/generations'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
-import {
-  canSeeGatewayProviders,
-  canSeeUsageNav,
-  canWriteAIGenerations,
-} from '@/lib/console-access-checks'
-import { GATEWAY_PRODUCT_ICON } from '@/lib/gateway/product-icon'
+import { canSeeUsageNav } from '@/lib/console-access-checks'
 import {
   aiKeys,
   useDeleteAIGenerations,
@@ -34,8 +28,8 @@ import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { AIPlanGate, useProjectSupportsAI } from '../shared/AIPlanGate'
 import { useProjectConnectDialog } from '../shared/ProjectConnectDialogContext'
-import { ServiceHeader } from '../shared/ServiceHeader'
 import { SpreadsheetBulkActionsBar } from '../videos/_components/SpreadsheetBulkActionsBar'
+import { AIServiceHeader } from './_components/AIServiceHeader'
 import type { CreateGenerationInitial } from './_components/create-generation-form'
 import { CreateGenerationDrawer } from './_components/CreateGenerationDrawer'
 import { DeleteGenerationDialog } from './_components/DeleteGenerationDialog'
@@ -44,6 +38,7 @@ import { GenerationsEmptyState } from './_components/GenerationsEmptyState'
 import { GenerationsPreview } from './_components/GenerationsPreview'
 import { GenerationsTable } from './_components/GenerationsTable'
 import { UsageCard } from './_components/UsageCard'
+import { useAIAccess } from './_components/use-ai-access'
 import {
   AI_GENERATIONS_DEFAULT_SORT_PARAM,
   useGenerationsList,
@@ -67,6 +62,7 @@ export function View() {
   const { project } = useProject(projectId)
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
+  const { canCreateGenerations, canWriteProviders } = useAIAccess(projectId)
   const { plan } = useOrganizationPlan(project?.teamId)
   const projectConnect = useProjectConnectDialog()
 
@@ -80,14 +76,11 @@ export function View() {
   const list = useGenerationsList(projectId, supportsAI ? projectId : null)
   const { generations, hasFilters } = list
 
-  const noWritePermission = !canWriteAIGenerations(access, features)
+  const noWritePermission = !canCreateGenerations
   const createPermissionTooltip = noWritePermission
     ? t("You don't have permission to create generations.")
     : undefined
   const showUsage = features.usageStats && canSeeUsageNav(access, features)
-  // The way to Gateway shows only where its sidebar item does.
-  const showGateway =
-    features.gateway && canSeeGatewayProviders(access, features)
 
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -101,8 +94,8 @@ export function View() {
   const [createOpen, setCreateOpen] = useState(false)
   const [createInitial, setCreateInitial] = useState<CreateGenerationInitial>()
 
-  // Gateway links here with `create` to open the drawer on a model or a
-  // provider: the drawer opens once, then the params leave the URL.
+  // A provider's page links here with `create` to open the drawer on a model
+  // or a provider: the drawer opens once, then the params leave the URL.
   const createType = isGenerationType(search.create) ? search.create : null
   const createModel = optionalString(search.model)
   const createProviderId = optionalString(search.provider)
@@ -271,42 +264,15 @@ export function View() {
       )
 
   const header = (
-    <ServiceHeader
-      title={t('AI')}
-      fullWidthBorder
+    <AIServiceHeader
+      projectId={projectId}
+      activeTab="generations"
       createLabel={t('Create generation')}
       createAnalyticsAction="create-generation"
       onCreate={openCreate}
       createDisabled={noWritePermission}
       createDisabledTooltip={createPermissionTooltip}
       hideToolbar={planLoading || !supportsAI || showsFirstRunEmptyState}
-      titleRightContent={
-        <>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 text-[13px]"
-            disabled={!projectConnect || !supportsAI}
-            onClick={() => projectConnect?.openConnect('ai')}
-          >
-            {t('Connect')}
-          </Button>
-          {showGateway ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 text-[13px]"
-              asChild
-            >
-              <Link to="/projects/$projectId/gateway" params={{ projectId }}>
-                <GATEWAY_PRODUCT_ICON className="me-1.5 h-3.5 w-3.5" />
-                {t('Manage providers')}
-              </Link>
-            </Button>
-          ) : null}
-        </>
-      }
       filterTrigger={
         <FiltersPopover
           open={filtersOpen}
@@ -351,7 +317,7 @@ export function View() {
     return (
       <div className="flex flex-col">
         {header}
-        <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 sm:px-6 sm:pb-6">
+        <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-6">
           <AIPlanGate organizationId={organizationId}>
             <GenerationsPreview projectId={projectId} />
           </AIPlanGate>
@@ -396,7 +362,7 @@ export function View() {
                 ? () => projectConnect.openConnect('ai')
                 : undefined
             }
-            showGateway={showGateway}
+            canAddProvider={canWriteProviders}
           />
         ) : (
           <>

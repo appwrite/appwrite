@@ -11,9 +11,9 @@ import { useT } from '@/lib/i18n/translate'
 import { planSupportsAI } from '../usage/usage-nav-config'
 
 /**
- * Whether the project's plan has the AI and Gateway services (`supportsAI`).
- * The API refuses both on any other plan, so their pages ask for nothing and
- * show the upgrade curtain instead. For route loaders.
+ * Whether the project's plan has the AI service (`supportsAI`). The API
+ * refuses it on any other plan, so the AI pages ask for nothing and show the
+ * upgrade curtain instead. For route loaders.
  */
 export async function loadProjectSupportsAI(
   queryClient: QueryClient,
@@ -40,8 +40,8 @@ export function useProjectSupportsAI(projectId: string | null | undefined) {
 }
 
 /**
- * Upgrade curtain of the AI and Gateway pages, over a preview of what the plan
- * would show. Rendered only when the plan lacks the services.
+ * Upgrade curtain of the AI pages, over a preview of what the plan would show.
+ * Rendered only when the plan lacks the service.
  */
 export function AIPlanGate({
   organizationId,

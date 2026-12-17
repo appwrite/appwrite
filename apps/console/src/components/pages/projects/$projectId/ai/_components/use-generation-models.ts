@@ -7,40 +7,41 @@
 
 import { useMemo } from 'react'
 import { useQueries, type UseQueryResult } from '@tanstack/react-query'
-import type { AIDataPolicy, AIGenerationType } from '@/lib/appwrite/ai'
 import type {
-  GatewayModel,
-  GatewayModelList,
-  GatewayProvider,
-} from '@/lib/appwrite/gateway'
+  AIDataPolicy,
+  AIGenerationType,
+  AIModel,
+  AIModelList,
+  AIProvider,
+} from '@/lib/appwrite/ai'
 import type { AIParamError } from '@/lib/ai/param-validation'
 import {
   APPWRITE_PROVIDER_ID,
   GENERATION_PROVIDER_TYPES,
   getAIDataPolicyViolation,
-  getGatewayProviderTypeInfo,
+  getAIProviderTypeInfo,
   isModelAllowed,
   joinModel,
   splitModel,
   type AIDataPolicyViolation,
   type AIDataTerms,
-} from '@/lib/gateway/providers'
+} from '@/lib/ai/providers'
 import {
-  gatewayModelsQueryOptions,
+  aiModelsQueryOptions,
   useAIDataPolicy,
-  useGatewayProviders,
+  useAIProviders,
 } from '@/lib/react-query/hooks'
 
 /** How many models of each provider are suggested. The field takes any other. */
 const SUGGESTIONS_PER_PROVIDER = 100
 
-type ProviderModels = { models: GatewayModel[]; isPending: boolean }
+type ProviderModels = { models: AIModel[]; isPending: boolean }
 
-const NO_PROVIDERS: GatewayProvider[] = []
+const NO_PROVIDERS: AIProvider[] = []
 
 // A stable function, so the combined result changes only when a list does.
 function combineProviderModels(
-  results: UseQueryResult<GatewayModelList>[],
+  results: UseQueryResult<AIModelList>[],
 ): ProviderModels[] {
   return results.map((result) => ({
     // A provider whose list fails contributes nothing.
@@ -50,7 +51,7 @@ function combineProviderModels(
 }
 
 export type GenerationModels = {
-  providers: GatewayProvider[]
+  providers: AIProvider[]
   /** Whether the providers are listed, so a missing one is known to be missing. */
   providersReady: boolean
   /** Unknown while it loads, and when it can't be read. */
@@ -74,7 +75,7 @@ export function useGenerationModels(
     providers: listedProviders,
     isLoading: providersLoading,
     error: providersError,
-  } = useGatewayProviders(projectId)
+  } = useAIProviders(projectId)
   // One empty list for as long as there are none, so nothing below recomputes.
   const providers = listedProviders.length > 0 ? listedProviders : NO_PROVIDERS
   const policyQuery = useAIDataPolicy(projectId)
@@ -87,7 +88,7 @@ export function useGenerationModels(
   )
   const lists = useQueries({
     queries: enabledProviders.map((provider) =>
-      gatewayModelsQueryOptions(
+      aiModelsQueryOptions(
         projectId,
         provider.$id,
         0,
@@ -177,18 +178,18 @@ const UNSUPPORTED_TYPE_WARNINGS: Record<
 /**
  * The first reason the API is likely to refuse the model, or null when none
  * is known. English source copy with placeholders: see `formatParamError`.
- * `gatewayModel` is the typed text model, once the API has returned it.
+ * `listedModel` is the typed text model, once the API has returned it.
  */
 export function getModelWarning({
   type,
   model,
   models,
-  gatewayModel,
+  listedModel,
 }: {
   type: AIGenerationType
   model: string
   models: GenerationModels
-  gatewayModel?: GatewayModel
+  listedModel?: AIModel
 }): AIParamError | null {
   const { providerId, modelId } = splitModel(model.trim())
   if (!providerId || !models.providersReady) return null
@@ -210,7 +211,7 @@ export function getModelWarning({
     return {
       message: UNSUPPORTED_TYPE_WARNINGS[type],
       replacements: {
-        provider: getGatewayProviderTypeInfo(provider.provider).name,
+        provider: getAIProviderTypeInfo(provider.provider).name,
       },
     }
   }
@@ -223,7 +224,7 @@ export function getModelWarning({
   // The models of `appwrite` declare their own terms: without the model, they
   // are not known. A project's own provider declares them for all its models.
   const terms: AIDataTerms | undefined =
-    gatewayModel ?? (providerId === APPWRITE_PROVIDER_ID ? undefined : provider)
+    listedModel ?? (providerId === APPWRITE_PROVIDER_ID ? undefined : provider)
   if (models.policy && terms) {
     const violation = getAIDataPolicyViolation(models.policy, terms)
     if (violation) return { message: POLICY_WARNINGS[violation] }

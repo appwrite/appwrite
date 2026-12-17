@@ -18,7 +18,8 @@ const searchSchema = listSearchSchema.extend({
   generationId: z.string().optional().catch(undefined),
   /**
    * Opens the create generation drawer on this type once, then is stripped.
-   * Gateway links here with `model` or `provider` to prefill the drawer.
+   * A provider's page links here with `model` or `provider` to prefill the
+   * drawer.
    */
   create: z
     .enum(['text', 'image', 'speech', 'video'])

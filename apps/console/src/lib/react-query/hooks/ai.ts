@@ -1,7 +1,8 @@
 /**
  * React Query hooks for AI
  *
- * Handles the project's AI generations and its AI data policy.
+ * Handles the project's AI generations, its model providers with the models
+ * each one offers, and its AI data policy.
  */
 
 import {
@@ -17,20 +18,31 @@ import type {
   AIDataPolicy,
   AIGeneration,
   AIGenerationList,
+  AIModel,
+  AIModelList,
+  AIProvider,
+  AIProviderCreateParams,
+  AIProviderCreateType,
+  AIProviderList,
+  AIProviderUpdateParams,
   AIRegion,
 } from '@/lib/appwrite/ai'
 import {
   AI_GENERATIONS_DEFAULT_PAGE_SIZE,
+  DEFAULT_PAGE_SIZE,
   DEFAULT_STALE_TIME,
 } from './constants'
 
 /** An `async` generation finishes in the background, so poll while one is processing. */
 const GENERATION_POLL_INTERVAL = 3 * 1000
 
+/** A project has few providers: one page holds them all. */
+const PROVIDERS_LIMIT = 100
+
 export const AI_GENERATIONS_DEFAULT_SORT_BY = '$createdAt'
 export const AI_GENERATIONS_DEFAULT_SORT_ORDER: 'asc' | 'desc' = 'desc'
 
-/** Query key prefixes, for refetching after a generation is created or deleted. */
+/** Query key prefixes, for refetching after a generation or a provider changes. */
 export const aiKeys = {
   generations: (projectId: string | null | undefined) =>
     ['ai-generations', 'project', projectId] as const,
@@ -40,6 +52,17 @@ export const aiKeys = {
   ) => ['ai-generation', 'project', projectId, generationId] as const,
   dataPolicy: (projectId: string | null | undefined) =>
     ['ai-data-policy', 'project', projectId] as const,
+  providers: (projectId: string | null | undefined) =>
+    ['ai-providers', 'project', projectId] as const,
+  provider: (
+    projectId: string | null | undefined,
+    providerId: string | null | undefined,
+  ) => ['ai-provider', 'project', projectId, providerId] as const,
+  /** Every model query of the project, or of one provider. */
+  models: (projectId: string | null | undefined, providerId?: string | null) =>
+    providerId === undefined
+      ? (['ai-models', 'project', projectId] as const)
+      : (['ai-models', 'project', projectId, providerId] as const),
 }
 
 export function isGenerationProcessing(
@@ -90,6 +113,59 @@ export async function fetchAIDataPolicy(
   projectId: string,
 ): Promise<AIDataPolicy> {
   return await sdk.forProject(projectId).ai.getDataPolicy()
+}
+
+/** Query function to fetch the project's providers, `appwrite` first. */
+export async function fetchAIProviders(
+  projectId: string,
+): Promise<AIProviderList> {
+  if (!projectId) return { providers: [], total: 0 }
+  const response = await sdk.forProject(projectId).ai.listProviders({
+    queries: [Query.limit(PROVIDERS_LIMIT)],
+  })
+  return { providers: response.providers ?? [], total: response.total ?? 0 }
+}
+
+export async function fetchAIProvider(
+  projectId: string,
+  providerId: string,
+): Promise<AIProvider> {
+  if (!projectId || !providerId) {
+    throw new Error('Project ID and Provider ID are required')
+  }
+  return await sdk.forProject(projectId).ai.getProvider({ providerId })
+}
+
+/**
+ * Query function to fetch a page of a provider's models, in the provider's
+ * order. `search` matches any part of a model's ID. A project's own provider
+ * is asked for its models on every call.
+ */
+export async function fetchAIModels(
+  projectId: string,
+  providerId: string,
+  page: number,
+  limit: number,
+  search?: string,
+): Promise<AIModelList> {
+  const term = search?.trim()
+  const response = await sdk.forProject(projectId).ai.listModels({
+    providerId,
+    queries: [
+      ...(term ? [Query.contains('$id', [term])] : []),
+      Query.limit(limit),
+      Query.offset(page * limit),
+    ],
+  })
+  return { models: response.models ?? [], total: response.total ?? 0 }
+}
+
+export async function fetchAIModel(
+  projectId: string,
+  providerId: string,
+  modelId: string,
+): Promise<AIModel> {
+  return await sdk.forProject(projectId).ai.getModel({ providerId, modelId })
 }
 
 // ============================================================================
@@ -170,6 +246,72 @@ export function aiDataPolicyQueryOptions(projectId: string | null | undefined) {
   })
 }
 
+export function aiProvidersQueryOptions(projectId: string | null | undefined) {
+  return queryOptions({
+    queryKey: aiKeys.providers(projectId),
+    queryFn: () => fetchAIProviders(projectId!),
+    enabled: !!projectId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function aiProviderQueryOptions(
+  projectId: string | null | undefined,
+  providerId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: aiKeys.provider(projectId, providerId),
+    queryFn: () => fetchAIProvider(projectId!, providerId!),
+    enabled: !!projectId && !!providerId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnWindowFocus: false,
+    gcTime: projectId && providerId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function aiModelsQueryOptions(
+  projectId: string | null | undefined,
+  providerId: string | null | undefined,
+  page: number = 0,
+  limit: number = DEFAULT_PAGE_SIZE,
+  search?: string,
+) {
+  const term = search?.trim() || undefined
+  return queryOptions({
+    queryKey: [...aiKeys.models(projectId, providerId), page, limit, term],
+    queryFn: () => fetchAIModels(projectId!, providerId!, page, limit, term),
+    enabled: !!projectId && !!providerId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    placeholderData: keepPreviousData,
+    gcTime: projectId && providerId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function aiModelQueryOptions(
+  projectId: string | null | undefined,
+  providerId: string | null | undefined,
+  modelId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: [...aiKeys.models(projectId, providerId), 'model', modelId],
+    queryFn: () => fetchAIModel(projectId!, providerId!, modelId!),
+    enabled: !!projectId && !!providerId && !!modelId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnWindowFocus: false,
+    gcTime: projectId && providerId && modelId ? 5 * 60 * 1000 : 0,
+  })
+}
+
 // ============================================================================
 // HOOKS
 // ============================================================================
@@ -214,6 +356,61 @@ export function useAIDataPolicy(projectId: string | null | undefined) {
   return useQuery(aiDataPolicyQueryOptions(projectId))
 }
 
+export function useAIProviders(projectId: string | null | undefined) {
+  const query = useQuery(aiProvidersQueryOptions(projectId))
+  return {
+    providers: query.data?.providers ?? [],
+    total: query.data?.total ?? 0,
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    error: query.error,
+    refetch: query.refetch,
+  }
+}
+
+export function useAIProvider(
+  projectId: string | null | undefined,
+  providerId: string | null | undefined,
+) {
+  return useQuery(aiProviderQueryOptions(projectId, providerId))
+}
+
+/** `enabled: false` skips the request, e.g. while a provider is disabled. */
+export function useAIModels(
+  projectId: string | null | undefined,
+  providerId: string | null | undefined,
+  page: number = 0,
+  limit: number = DEFAULT_PAGE_SIZE,
+  search?: string,
+  enabled: boolean = true,
+) {
+  const options = aiModelsQueryOptions(
+    projectId,
+    providerId,
+    page,
+    limit,
+    search,
+  )
+  const query = useQuery({ ...options, enabled: options.enabled && enabled })
+  return {
+    models: query.data?.models ?? [],
+    total: query.data?.total ?? 0,
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isFetched: query.isFetched,
+    error: query.error,
+    refetch: query.refetch,
+  }
+}
+
+export function useAIModel(
+  projectId: string | null | undefined,
+  providerId: string | null | undefined,
+  modelId: string | null | undefined,
+) {
+  return useQuery(aiModelQueryOptions(projectId, providerId, modelId))
+}
+
 // ============================================================================
 // MUTATIONS
 // ============================================================================
@@ -249,6 +446,116 @@ export function useUpdateAIDataPolicy(projectId: string) {
     }) => sdk.forProject(projectId).ai.updateDataPolicy(params),
     onSuccess: (policy) => {
       queryClient.setQueryData(aiKeys.dataPolicy(projectId), policy)
+    },
+  })
+}
+
+export type CreateAIProviderData = AIProviderCreateParams & {
+  type: AIProviderCreateType
+  /** Custom providers only. */
+  endpoint?: string
+}
+
+export type UpdateAIProviderData = AIProviderUpdateParams & {
+  type: AIProviderCreateType
+  /** Custom providers only. */
+  endpoint?: string
+}
+
+/** Each provider type has its own create method, like Messaging providers. */
+export async function createAIProvider(
+  projectId: string,
+  { type, endpoint, ...params }: CreateAIProviderData,
+): Promise<AIProvider> {
+  const ai = sdk.forProject(projectId).ai
+  switch (type) {
+    case 'openai':
+      return await ai.createOpenAIProvider(params)
+    case 'anthropic':
+      return await ai.createAnthropicProvider(params)
+    case 'gemini':
+      return await ai.createGeminiProvider(params)
+    case 'openrouter':
+      return await ai.createOpenRouterProvider(params)
+    case 'custom':
+      return await ai.createCustomProvider({
+        ...params,
+        endpoint: endpoint ?? '',
+      })
+  }
+}
+
+/** A provider is updated through the method of its own type. */
+export async function updateAIProvider(
+  projectId: string,
+  { type, endpoint, ...params }: UpdateAIProviderData,
+): Promise<AIProvider> {
+  const ai = sdk.forProject(projectId).ai
+  switch (type) {
+    case 'openai':
+      return await ai.updateOpenAIProvider(params)
+    case 'anthropic':
+      return await ai.updateAnthropicProvider(params)
+    case 'gemini':
+      return await ai.updateGeminiProvider(params)
+    case 'openrouter':
+      return await ai.updateOpenRouterProvider(params)
+    case 'custom':
+      return await ai.updateCustomProvider({ ...params, endpoint })
+  }
+}
+
+export function useCreateAIProvider(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (data: CreateAIProviderData) =>
+      createAIProvider(projectId, data),
+    onSuccess: async (provider) => {
+      queryClient.setQueryData(
+        aiKeys.provider(projectId, provider.$id),
+        provider,
+      )
+      await queryClient.refetchQueries({
+        queryKey: aiKeys.providers(projectId),
+      })
+    },
+  })
+}
+
+/** A new key, allowlist or status changes what the provider lists, so its models are read again. */
+export function useUpdateAIProvider(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (data: UpdateAIProviderData) =>
+      updateAIProvider(projectId, data),
+    onSuccess: async (provider) => {
+      queryClient.setQueryData(
+        aiKeys.provider(projectId, provider.$id),
+        provider,
+      )
+      await Promise.all([
+        queryClient.refetchQueries({
+          queryKey: aiKeys.providers(projectId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: aiKeys.models(projectId, provider.$id),
+        }),
+      ])
+    },
+  })
+}
+
+export function useDeleteAIProvider(projectId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (providerId: string) =>
+      sdk.forProject(projectId).ai.deleteProvider({ providerId }),
+    // The provider's own queries are left alone: its page is still mounted
+    // until it navigates away, and removing them would ask for it once more.
+    onSuccess: async () => {
+      await queryClient.refetchQueries({
+        queryKey: aiKeys.providers(projectId),
+      })
     },
   })
 }

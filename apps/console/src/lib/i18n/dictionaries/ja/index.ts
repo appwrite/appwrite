@@ -13,7 +13,7 @@ import { jaPricingDictionary } from './pricing'
 import { jaVideosDictionary } from './videos'
 import { jaReviewsDictionary } from './reviews'
 import { jaSandboxesDictionary } from './sandboxes'
-import { jaAIGatewayDictionary } from './ai-gateway'
+import { jaAIDictionary } from './ai'
 import { jaAlternativesDictionary } from './alternatives'
 import { jaEnterpriseDictionary } from './enterprise'
 import { jaSolutionsDictionary } from './solutions'
@@ -45,5 +45,5 @@ export const jaDictionary: Record<string, string> = {
   ...jaReviewsDictionary,
   ...jaOnboardingDictionary,
   ...jaSandboxesDictionary,
-  ...jaAIGatewayDictionary,
+  ...jaAIDictionary,
 }

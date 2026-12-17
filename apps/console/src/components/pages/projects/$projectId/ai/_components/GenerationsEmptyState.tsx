@@ -1,12 +1,12 @@
 import { useMemo } from 'react'
-import { Key } from 'lucide-react'
+import { Key, Plug } from 'lucide-react'
 import {
   ProductEmptyStateCreateButton,
   ProductEmptyStateSteps,
   ProductEmptyStateVisual,
   type ProductEmptyStateStep,
 } from '@/components/global/shared/ProductEmptyState'
-import { GatewayProviderIcon } from '@/components/global/shared/GatewayProviderIcon'
+import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,7 +14,6 @@ import {
   AI_GENERATION_TYPES,
 } from '@/lib/ai/generations'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
-import { GATEWAY_PRODUCT_ICON } from '@/lib/gateway/product-icon'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -25,7 +24,7 @@ function GenerationVisual() {
     <ProductEmptyStateVisual className="px-6 py-8">
       <div className="overflow-hidden rounded-xl border border-border bg-card text-start shadow-xl">
         <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-4 py-3">
-          <GatewayProviderIcon type="appwrite" size="sm" />
+          <AIProviderIcon type="appwrite" size="sm" />
           <span dir="ltr" className="font-mono text-[12px] text-foreground">
             appwrite/gpt-5.2
           </span>
@@ -104,7 +103,7 @@ export function GenerationsEmptyState({
   createDisabled = false,
   createDisabledTooltip,
   onConnect,
-  showGateway,
+  canAddProvider,
 }: {
   projectId: string
   onCreate?: () => void
@@ -112,8 +111,8 @@ export function GenerationsEmptyState({
   createDisabledTooltip?: string
   /** Opens the Connect dialog on its AI tab. Disabled when left out. */
   onConnect?: () => void
-  /** Whether the Gateway product is on, so the provider step can link to it. */
-  showGateway: boolean
+  /** Whether the member may add providers, so the provider step links to the wizard. */
+  canAddProvider: boolean
 }) {
   const t = useT()
   const steps = useMemo<ProductEmptyStateStep[]>(() => {
@@ -133,16 +132,18 @@ export function GenerationsEmptyState({
           'Call ai.createTextGeneration() from a server SDK, or point any OpenAI-compatible tool at your project.',
       },
       {
-        icon: GATEWAY_PRODUCT_ICON,
+        icon: Plug,
         title: 'Bring your own provider',
         description:
           'Add your OpenAI, Anthropic, Gemini or OpenRouter key and call its models as <providerId>/<model>.',
-        ...(showGateway
-          ? { link: { to: '/projects/$projectId/gateway', params } }
+        ...(canAddProvider
+          ? {
+              link: { to: '/projects/$projectId/ai/providers/create', params },
+            }
           : {}),
       },
     ]
-  }, [projectId, showGateway])
+  }, [projectId, canAddProvider])
 
   return (
     <div className="@container py-6 sm:py-10">

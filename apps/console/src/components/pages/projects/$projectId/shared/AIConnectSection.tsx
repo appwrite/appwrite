@@ -25,15 +25,12 @@ import {
 import { AI_PARAM_LIMITS } from '@/lib/ai/generations'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { getApiEndpoint } from '@/lib/appwrite/sdk'
-import {
-  canCreateKey,
-  canSeeGatewayProviders,
-} from '@/lib/console-access-checks'
-import { APPWRITE_PROVIDER_ID, joinModel } from '@/lib/gateway/providers'
+import { canCreateKey, canSeeAIProviders } from '@/lib/console-access-checks'
+import { APPWRITE_PROVIDER_ID, joinModel } from '@/lib/ai/providers'
 import { useT } from '@/lib/i18n/translate'
 import {
   useCreateApiKey,
-  useGatewayModels,
+  useAIModels,
   useOrganizationScopes,
   useProject,
 } from '@/lib/react-query/hooks'
@@ -99,13 +96,13 @@ export function AIConnectSection({
   const [createdKeySecret, setCreatedKeySecret] = useState<string | null>(null)
   const [copiedField, setCopiedField] = useState<string | null>(null)
 
-  const { models } = useGatewayModels(
+  const { models } = useAIModels(
     projectId,
     APPWRITE_PROVIDER_ID,
     0,
     MODEL_SUGGESTIONS_LIMIT,
     undefined,
-    canSeeGatewayProviders(access, features),
+    canSeeAIProviders(access, features),
   )
   const modelSuggestions = useMemo(
     () => models.map((model) => joinModel(APPWRITE_PROVIDER_ID, model.$id)),

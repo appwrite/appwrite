@@ -58,7 +58,6 @@ import {
 } from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
 import { AI } from '@/lib/appwrite/ai'
-import { Gateway } from '@/lib/appwrite/gateway'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
 import { Zero } from '@/lib/appwrite/zero'
 import { subscribeToDebugEndpointChange } from '@/lib/debug-endpoint'
@@ -542,9 +541,8 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   reviews: new Reviews(clientProject),
   // Hand-written until a Console SDK release carries the sandboxes service.
   sandboxes: new Sandboxes(clientProject),
-  // Hand-written until a Console SDK release carries the AI and Gateway services.
+  // Hand-written until a Console SDK release carries the AI service.
   ai: new AI(clientProject),
-  gateway: new Gateway(clientProject),
   migrations: new Migrations(clientProject),
   sites: new Sites(clientProject),
   tablesDB: new TablesDB(clientProject),
