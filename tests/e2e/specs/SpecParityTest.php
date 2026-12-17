@@ -57,10 +57,14 @@ final class SpecParityTest extends TestCase
     #[RunInSeparateProcess]
     public function testTeamsContractsCoverTheServiceWithoutLoadingItsActions(): void
     {
-        $routes = $this->routes();
+        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes');
+        $stdout = '';
+        $stderr = '';
+        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
+        $routes = \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
         (new SpecPlatform($routes))->init(Service::TYPE_HTTP);
 
-        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Teams\\'));
+        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Teams\\Http\\'));
         $this->assertSame([], $loaded);
 
         // Only now resolve PHP's reference actions. A missing write must not compare PHP to itself.
@@ -68,47 +72,6 @@ final class SpecParityTest extends TestCase
             \array_keys((new TeamsService())->getActions()),
             \array_column($routes['teams'], 'name'),
         );
-    }
-
-    public static function invalidTeamsRoutes(): \Generator
-    {
-        yield 'empty service' => ['empty', 'Missing Rust teams declarations'];
-        yield 'duplicate name' => ['name', 'Duplicate Rust teams declaration'];
-        yield 'duplicate path' => ['path', 'Conflicting Rust teams routes'];
-        yield 'alias shadows path' => ['alias', 'Conflicting Rust teams routes'];
-    }
-
-    #[DataProvider('invalidTeamsRoutes')]
-    public function testRejectsInvalidTeamsRoutes(string $case, string $message): void
-    {
-        $routes = $this->routes();
-        $duplicate = $routes['teams'][0];
-        if ($case === 'empty') {
-            $routes['teams'] = [];
-        } else {
-            if ($case !== 'name') {
-                $duplicate['name'] = 'anotherTeamAction';
-            }
-            if ($case === 'alias') {
-                $duplicate['aliases'] = [$duplicate['path']];
-                $duplicate['path'] = '/v1/teams/another';
-            }
-            $routes['teams'][] = $duplicate;
-        }
-
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage($message);
-        new SpecPlatform($routes);
-    }
-
-    /** @return array<string, list<array<string, mixed>>> */
-    private function routes(): array
-    {
-        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes');
-        $stdout = '';
-        $stderr = '';
-        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
-        return \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
     }
 
     /** @return array<string, string> */

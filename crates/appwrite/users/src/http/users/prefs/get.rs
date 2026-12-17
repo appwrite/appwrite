@@ -26,7 +26,7 @@ pub const ROUTE: Route = route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[ok!("preferences")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/users/:userId/prefs`.

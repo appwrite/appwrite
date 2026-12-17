@@ -90,13 +90,16 @@ pub struct Audit {
     pub resource: &'static str,
 }
 
-/// A contract for an operation served by PHP. It cannot be installed in the Rust router.
+/// Only Rust handlers can enter the HTTP router. Both variants describe SDK operations.
 #[derive(Clone, Copy)]
-pub struct Php;
+pub enum Serve {
+    Php,
+    Rust(Action),
+}
 
 /// A route and its labels (`Utopia\Platform\Action`).
 #[derive(Clone)]
-pub struct Route<A = Action> {
+pub struct Route {
     pub method: Method,
     pub path: &'static str,
     /// `httpAlias()`: other paths that reach the route. The route keeps its
@@ -115,7 +118,7 @@ pub struct Route<A = Action> {
     pub audit: Option<Audit>,
     pub groups: &'static [Group],
     pub labels: Labels,
-    pub action: A,
+    pub action: Serve,
 }
 
 /// A route group (`groups()`): which init and shutdown hooks wrap the route.
@@ -355,6 +358,10 @@ impl std::fmt::Display for Part {
 }
 
 impl Route {
+    pub fn is_rust(&self) -> bool {
+        matches!(self.action, Serve::Rust(_))
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -372,7 +379,7 @@ macro_rules! action {
                 $f(&mut $crate::platform::ActionContext::new(context), params).await
             })
         }
-        __action as $crate::platform::Action
+        $crate::platform::Serve::Rust(__action)
     }};
     ($f:path) => {{
         fn __action(
@@ -380,7 +387,7 @@ macro_rules! action {
         ) -> $crate::platform::BoxFuture<'_, $crate::Result<$crate::platform::Reply>> {
             Box::pin($f(context))
         }
-        __action as $crate::platform::Action
+        $crate::platform::Serve::Rust(__action)
     }};
 }
 
@@ -408,7 +415,8 @@ macro_rules! route {
           responses: $responses:expr,
           $(sdk_current: $sdk_current:expr,)?
           $(sdk_aliases: $sdk_aliases:expr,)?)?
-        action: $($action:tt)+
+        $(serve: $serve:ident $(($handler:path))? $(,)?)?
+        $(action: $action:path $(,)?)?
     ) => {
         $crate::platform::Route {
             method: $method,
@@ -430,11 +438,12 @@ macro_rules! route {
                 }),)?
                 ..$labels
             },
-            action: $crate::route!(@handler [$($params)?] $($action)+),
+            action: $crate::route!(@handler [$($params)?] $(serve: $serve $(($handler))?)? $(action: $action)?),
         }
     };
-    (@handler [$params:ident] php $(,)?) => { $crate::platform::Php };
-    (@handler [$($params:ident)?] $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
+    (@handler [$params:ident] serve: Php $(,)?) => { $crate::platform::Serve::Php };
+    (@handler [$($params:ident)?] serve: Rust($action:path) $(,)?) => { $crate::action!($action $(, $params)?) };
+    (@handler [$($params:ident)?] action: $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
     (@or [$default:expr]) => { $default };
     (@or [$default:expr] $value:expr) => { $value };
 }
@@ -446,10 +455,11 @@ pub type Reply = Response;
 pub trait Module: Send + Sync {
     fn name(&self) -> &'static str;
     fn routes(&self) -> Vec<Route>;
+}
 
-    /// SDK declarations for operations that still execute exclusively in PHP.
-    fn php_routes(&self) -> &'static [Route<Php>] {
-        &[]
+impl dyn Module + '_ {
+    pub fn rust_routes(&self) -> impl Iterator<Item = Route> {
+        self.routes().into_iter().filter(Route::is_rust)
     }
 }
 
@@ -902,14 +912,14 @@ impl Platform {
         Self { state, routes: Arc::new(routes) }
     }
 
-    /// Registers every route of a module.
+    /// Registers only the Rust handlers of a module.
     ///
     /// # Panics
     ///
     /// When the platform was cloned: modules are registered before it serves.
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
-        for route in module.routes() {
+        for route in module.rust_routes() {
             let entries = &self.state.config.routes_disabled;
             if entries.iter().any(|entry| switches_off(entry, module.name(), &route)) {
                 tracing::info!(method = %route.method, path = route.path, "route switched off");
