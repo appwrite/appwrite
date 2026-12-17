@@ -85,44 +85,33 @@ final class SpecParityTest extends TestCase
         }
     }
 
-    #[RunInSeparateProcess]
-    public function testTeamsContractsCoverTheServiceWithoutLoadingItsActions(): void
+    public static function completeServices(): \Generator
     {
-        $routes = $this->loadRustDeclarations();
-        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Teams\\Http\\'));
-        $this->assertSame([], $loaded);
-
-        // Only now resolve PHP's reference actions. A missing write must not compare PHP to itself.
-        $this->assertEqualsCanonicalizing(
-            \array_keys((new TeamsService())->getActions()),
-            \array_column($routes['teams'], 'name'),
-        );
+        yield 'Teams' => ['Teams', TeamsService::class];
+        yield 'Users' => ['Users', UsersService::class];
+        yield 'Messaging' => ['Messaging', MessagingService::class];
     }
 
+    /** @param class-string<Service> $service */
+    #[DataProvider('completeServices')]
     #[RunInSeparateProcess]
-    public function testMessagingContractsCoverTheServiceWithoutLoadingItsActions(): void
+    public function testServiceContractsBeforeRendering(string $module, string $service): void
     {
         $routes = $this->loadRustDeclarations();
-        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Messaging\\Http\\'));
+        $prefix = "Appwrite\\Platform\\Modules\\$module\\Http\\";
+        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, $prefix));
         $this->assertSame([], $loaded);
 
-        // Only now resolve PHP's reference actions. A missing write must not compare PHP to itself.
-        $this->assertSame(
-            \array_keys((new MessagingService())->getActions()),
-            \array_column($routes['messaging'], 'name'),
-        );
-    }
-
-    #[RunInSeparateProcess]
-    public function testUsersContentTypesAndBooleanCoercionBeforeRendering(): void
-    {
-        $routes = $this->loadRustDeclarations();
-        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, 'Appwrite\\Platform\\Modules\\Users\\Http\\'));
-        $this->assertSame([], $loaded);
-
+        // Only resolve the reference actions after checking that the exporter did not load them.
         $registered = Http::getRoutes();
-        $actions = (new UsersService())->getActions();
-        $this->assertEqualsCanonicalizing(\array_keys($actions), \array_column($routes['users'], 'name'));
+        $actions = (new $service())->getActions();
+        $names = \array_column($routes[\strtolower($module)], 'name');
+        if ($module === 'Messaging') {
+            $this->assertSame(\array_keys($actions), $names);
+        } else {
+            // Teams and Users retain their HTTP dispatch order.
+            $this->assertEqualsCanonicalizing(\array_keys($actions), $names);
+        }
 
         foreach ($actions as $name => $action) {
             [$path] = Router::preparePath($action->getHttpPath());
