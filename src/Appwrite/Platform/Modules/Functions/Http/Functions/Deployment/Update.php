@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Functions\Http\Functions\Deployment;
 
 use Appwrite\Bus\Events\RuleUpdated;
+use Appwrite\Deployment\Overrides;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base;
@@ -10,6 +11,7 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response;
+use Executor\Executor;
 use Utopia\Bus\Bus;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -67,6 +69,7 @@ class Update extends Base
             ->inject('dbForPlatform')
             ->inject('authorization')
             ->inject('bus')
+            ->inject('executor')
             ->callback($this->action(...));
     }
 
@@ -79,7 +82,8 @@ class Update extends Base
         Event $queueForEvents,
         Database $dbForPlatform,
         Authorization $authorization,
-        Bus $bus
+        Bus $bus,
+        Executor $executor
     ) {
         $function = $dbForProject->getDocument('functions', $functionId);
         $deployment = $dbForProject->getDocument('deployments', $deploymentId);
@@ -104,6 +108,8 @@ class Update extends Base
         if ($deployment->getAttribute('status') !== 'ready') {
             throw new Exception(Exception::BUILD_NOT_READY);
         }
+
+        Overrides::promote($dbForProject, $executor, $project->getId(), $deployment);
 
         $function = $dbForProject->updateDocument('functions', $function->getId(), new Document(array_merge($function->getArrayCopy(), [
             'deploymentInternalId' => $deployment->getSequence(),

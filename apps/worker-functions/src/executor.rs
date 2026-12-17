@@ -477,6 +477,7 @@ mod tests {
             deployment,
             &job.project,
             function,
+            &[],
             &job.msg_type,
             &job.path,
             &job.method,

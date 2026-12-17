@@ -584,10 +584,11 @@ class Create extends Action
             ];
 
             $this->deployOnce($repositories, $deliveryId, 'pull:' . $providerPullRequestId, $providerCommitHash, $providerBranch, $dbForPlatform, $authorization, $getProjectDB, fn (Document $repository) => $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, \strval($providerPullRequestId), $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory));
-        }
+        } elseif ($action == 'closed') {
+            $repositories = (new DeliveryRepositories($dbForPlatform, $authorization, 'origin'))->connected(\strval($parsedPayload['repositoryId'] ?? ''), \strval($parsedPayload['installationId'] ?? ''), [Query::orderDesc('$createdAt')]);
 
-        // No cleanup on close: Origin pull requests are never external, so no
-        // authorized-contributor entries accumulate on the repository.
+            $this->closePullRequest($parsedPayload, $repositories, $dbForPlatform, $getProjectDB, $authorization);
+        }
     }
 
     /**

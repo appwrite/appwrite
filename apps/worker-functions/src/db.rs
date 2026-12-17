@@ -8,17 +8,19 @@ use std::sync::Arc;
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes128Gcm, Nonce, Tag};
 use base64::Engine as _;
-use mongodb::bson::{Document, doc};
+use mongodb::bson::{Bson, Document, doc};
 use mysql_async::prelude::*;
 use mysql_async::{OptsBuilder as MysqlOpts, Pool as MysqlPool, Row as MysqlRow, Value as MysqlValue};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tokio::sync::Mutex;
+use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client as PgClient, NoTls};
 use utopia_dsn::Dsn;
 
 use crate::config::{Config, OpenSslKeys};
 use crate::events::{DeploymentPayload, FunctionRecord, ProjectContext, UserContext};
+use crate::overrides;
 
 /// Decrypted claim of a one-shot execution schedule (`schedules` collection).
 #[derive(Debug, Clone)]
@@ -1021,6 +1023,72 @@ impl Databases {
         }
     }
 
+    pub async fn get_deployment_overrides(
+        &self,
+        project: &ProjectContext,
+        deployment_id: &str,
+    ) -> Result<Vec<(String, String)>, overrides::Failure> {
+        if deployment_id.is_empty() {
+            return Ok(Vec::new());
+        }
+        let target = self.resolve_project_shard(project).map_err(overrides::Failure::Query)?;
+        let table = target.table("deployments");
+        let stored: Option<String> = match target.backend {
+            Backend::Mongo(db) => {
+                let row = mongo::by_id(db, &table, deployment_id, target.tenant)
+                    .await
+                    .map_err(|e| overrides::Failure::Query(format!("select deployment overrides: {e}")))?;
+                mongo_overrides(row.as_ref().and_then(|row| row.get("overrides")))?
+            }
+            Backend::Mysql(pool) => {
+                let mut connection =
+                    pool.get_conn().await.map_err(|e| overrides::Failure::Query(format!("project db conn: {e}")))?;
+                let row: Result<Option<MysqlRow>, mysql_async::Error> =
+                    if let Some(tenant) = target.numeric_tenant::<i64>().map_err(overrides::Failure::Query)? {
+                        connection
+                            .exec_first(
+                                format!("SELECT `overrides` FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
+                                (deployment_id, tenant),
+                            )
+                            .await
+                    } else {
+                        connection
+                            .exec_first(
+                                format!("SELECT `overrides` FROM `{table}` WHERE `_uid` = ? LIMIT 1"),
+                                (deployment_id,),
+                            )
+                            .await
+                    };
+                mysql_overrides(row.map(|row| row.map(|row| mysql_str(&row, 0))))?
+            }
+            Backend::Postgres { cfg, client } => {
+                let guard = pg_guard(cfg, client).await.map_err(overrides::Failure::Query)?;
+                let client = guard.as_ref().expect("pg_guard ensures client");
+                let row = if let Some(tenant) = target.numeric_tenant::<i32>().map_err(overrides::Failure::Query)? {
+                    client
+                        .query_opt(
+                            &format!(
+                                r#"SELECT COALESCE("overrides", '') FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#
+                            ),
+                            &[&deployment_id, &tenant],
+                        )
+                        .await
+                } else {
+                    client
+                        .query_opt(
+                            &format!(r#"SELECT COALESCE("overrides", '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#),
+                            &[&deployment_id],
+                        )
+                        .await
+                };
+                postgres_overrides(row.map(|row| row.map(|row| row.get(0))))?
+            }
+        };
+        decode_overrides(stored, |stored| {
+            decrypt_openssl_aes128_gcm(stored, |version| self.keys.versions.get(version).cloned())
+        })
+    }
+
     fn decrypt_or_plain(&self, stored: &str) -> String {
         decrypt_openssl_aes128_gcm(stored, |ver| self.keys.versions.get(ver).cloned())
             .unwrap_or_else(|| stored.to_owned())
@@ -1037,6 +1105,50 @@ impl Databases {
             Err(e) => Err(format!("invalid schedule data JSON: {e}")),
         }
     }
+}
+
+const MYSQL_UNKNOWN_COLUMN: u16 = 1054;
+
+fn mysql_overrides(result: Result<Option<String>, mysql_async::Error>) -> Result<Option<String>, overrides::Failure> {
+    match result {
+        Ok(stored) => Ok(stored),
+        Err(mysql_async::Error::Server(error)) if error.code == MYSQL_UNKNOWN_COLUMN => Ok(None),
+        Err(error) => Err(overrides::Failure::Query(format!("select deployment overrides: {error}"))),
+    }
+}
+
+fn postgres_overrides(
+    result: Result<Option<String>, tokio_postgres::Error>,
+) -> Result<Option<String>, overrides::Failure> {
+    match result {
+        Ok(stored) => Ok(stored),
+        Err(error) if is_undefined_column(error.code()) => Ok(None),
+        Err(error) => Err(overrides::Failure::Query(format!("select deployment overrides: {}", pg_err(&error)))),
+    }
+}
+
+fn mongo_overrides(stored: Option<&Bson>) -> Result<Option<String>, overrides::Failure> {
+    match stored {
+        None | Some(Bson::Null) => Ok(None),
+        Some(Bson::String(stored)) => Ok(Some(stored.clone())),
+        Some(_) => Err(overrides::Failure::Unreadable("deployment overrides are not a string".to_owned())),
+    }
+}
+
+fn is_undefined_column(code: Option<&SqlState>) -> bool {
+    code == Some(&SqlState::UNDEFINED_COLUMN)
+}
+
+fn decode_overrides(
+    stored: Option<String>,
+    decrypt: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<(String, String)>, overrides::Failure> {
+    let Some(stored) = stored.filter(|stored| !stored.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let plain = decrypt(&stored)
+        .ok_or_else(|| overrides::Failure::Unreadable("deployment overrides could not be decrypted".to_owned()))?;
+    overrides::parse(&plain).map_err(overrides::Failure::Unreadable)
 }
 
 struct ProjectTarget<'a> {
@@ -1190,6 +1302,100 @@ fn mysql_bool_default(row: &MysqlRow, idx: usize, default: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mysql_server_error(code: u16) -> mysql_async::Error {
+        mysql_async::Error::Server(mysql_async::ServerError {
+            code,
+            message: "server error".to_owned(),
+            state: "42S22".to_owned(),
+        })
+    }
+
+    #[test]
+    fn a_missing_mysql_column_reads_as_no_overrides() {
+        assert_eq!(mysql_overrides(Err(mysql_server_error(MYSQL_UNKNOWN_COLUMN))), Ok(None));
+    }
+
+    #[test]
+    fn any_other_mysql_failure_is_an_error() {
+        for error in [
+            mysql_server_error(1146),
+            mysql_server_error(1205),
+            mysql_async::Error::Io(mysql_async::IoError::Io(std::io::Error::other("reset"))),
+        ] {
+            let result = mysql_overrides(Err(error));
+            assert!(
+                matches!(result, Err(overrides::Failure::Query(_))),
+                "{result:?} must be retried, not fall back to the production variables"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mysql_row_passes_through() {
+        assert_eq!(mysql_overrides(Ok(Some("stored".to_owned()))), Ok(Some("stored".to_owned())));
+        assert_eq!(mysql_overrides(Ok(None)), Ok(None));
+    }
+
+    #[test]
+    fn only_an_undefined_postgres_column_reads_as_no_overrides() {
+        assert!(is_undefined_column(Some(&SqlState::from_code("42703"))));
+        for code in [SqlState::UNDEFINED_TABLE, SqlState::T_R_SERIALIZATION_FAILURE, SqlState::ADMIN_SHUTDOWN] {
+            assert!(!is_undefined_column(Some(&code)), "{code:?} must be an error");
+        }
+        assert!(!is_undefined_column(None), "a connection failure has no SQLSTATE and must be an error");
+    }
+
+    #[test]
+    fn a_missing_mongo_field_reads_as_no_overrides() {
+        assert_eq!(mongo_overrides(None), Ok(None));
+        assert_eq!(mongo_overrides(Some(&Bson::Null)), Ok(None));
+        assert_eq!(mongo_overrides(Some(&Bson::String("stored".to_owned()))), Ok(Some("stored".to_owned())));
+    }
+
+    #[test]
+    fn a_non_string_mongo_overrides_is_unreadable() {
+        let result = mongo_overrides(Some(&Bson::Int32(1)));
+        assert!(
+            matches!(result, Err(overrides::Failure::Unreadable(_))),
+            "non-string Mongo overrides must be refused, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn unset_overrides_are_empty() {
+        let never = |_: &str| -> Option<String> { panic!("an unset value must not be decrypted") };
+        assert_eq!(decode_overrides(None, never), Ok(Vec::new()));
+        assert_eq!(decode_overrides(Some(String::new()), never), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn undecryptable_overrides_are_an_error() {
+        let result = decode_overrides(Some("ciphertext".to_owned()), |_| None);
+        assert!(
+            matches!(result, Err(overrides::Failure::Unreadable(_))),
+            "a value the keys cannot open must fail the execution, not fall back to the production variables"
+        );
+    }
+
+    #[test]
+    fn unparseable_overrides_are_an_error() {
+        for plain in ["{not json", "\"text\"", "5"] {
+            let result = decode_overrides(Some("ciphertext".to_owned()), |_| Some(plain.to_owned()));
+            assert!(
+                matches!(result, Err(overrides::Failure::Unreadable(_))),
+                "{plain} must fail the execution, not fall back to the production variables"
+            );
+        }
+    }
+
+    #[test]
+    fn decrypted_overrides_are_parsed() {
+        let result = decode_overrides(Some("ciphertext".to_owned()), |_| {
+            Some(r#"{"DATABASE_URL":"postgres://branch"}"#.to_owned())
+        });
+        assert_eq!(result, Ok(vec![("DATABASE_URL".to_owned(), "postgres://branch".to_owned())]));
+    }
 
     #[test]
     fn decrypts_php_openssl_aes_128_gcm_envelope() {

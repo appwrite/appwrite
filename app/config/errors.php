@@ -824,6 +824,16 @@ return [
         'description' => 'The deployment file size is either not valid or exceeds the maximum allowed size. Please check the file or the value of the _APP_COMPUTE_SIZE_LIMIT environment variable.',
         'code' => 400,
     ],
+    Exception::DEPLOYMENT_OVERRIDES_UNREADABLE => [
+        'name' => Exception::DEPLOYMENT_OVERRIDES_UNREADABLE,
+        'description' => 'The deployment\'s overrides could not be read, so it was not started on the project\'s variables in its place. Please try again later.',
+        'code' => 500,
+    ],
+    Exception::DEPLOYMENT_OVERRIDES_REMOVED => [
+        'name' => Exception::DEPLOYMENT_OVERRIDES_REMOVED,
+        'description' => 'The deployment\'s preview overrides were removed, but its runtime could not be stopped and the overrides could not be restored, so the deployment was not activated. Activating it again stops the runtime first. Redeploy from its git branch to restore its preview variables.',
+        'code' => 500,
+    ],
 
     /** Executions */
     Exception::EXECUTION_NOT_FOUND => [

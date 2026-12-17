@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Sites\Http\Deployments\Duplicate;
 
 use Appwrite\Bus\Events\RuleCreated;
 use Appwrite\Deployment\Deployments;
+use Appwrite\Deployment\Overrides;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
@@ -168,6 +169,8 @@ class Create extends Action
             'buildSize' => 0,
             'buildPath' => '',
             'buildLogs' => '',
+            Overrides::ATTRIBUTE => [],
+            Overrides::PENDING => false,
             'type' => $request->getHeaderLine('x-sdk-language') === 'cli' ? 'cli' : 'manual',
             // Not inherited: a redeploy always goes live, and the source's own
             // flag is unset by deactivateOthers() once anything newer builds.

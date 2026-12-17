@@ -14,6 +14,7 @@ use utopia_database::adapter::pool::{Pool as DbPool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::database::Hook;
+use utopia_database::filter::Callback;
 use utopia_database::hook::{Permissions, Tenancy};
 use utopia_database::value::{Array as DbArray, ArrayKey, Str as DbStr, Value as DbValue, to_text};
 use utopia_database::{Adapter, Authorization, Database, Document, Query};
@@ -24,6 +25,10 @@ use crate::config::{Config, dsn_schema};
 
 /// Project collections touched by `worker-screenshots` (global collections on shared-table pools).
 const SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS: &[&str] = &["sites", "deployments"];
+
+/// Appwrite's filter for encrypted attributes. This worker holds no encryption key and reads no
+/// encrypted attribute, so the ones a document carries pass through as stored on read and write.
+const ENCRYPT: &str = "encrypt";
 
 /// Project context carried in the `v1-screenshots` queue message (`Appwrite\Event\Message\ProjectContext`).
 #[derive(Debug, Clone, Default)]
@@ -390,6 +395,11 @@ fn build_database(
     db.set_drop_unknown_attributes(true);
     db.set_namespace(namespace);
     db.add_hook(Hook::write(Arc::new(Permissions::new()))).map_err(|e| format!("add permissions hook: {e}"))?;
+    db.filters()
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .register(Arc::new(Callback::new(ENCRYPT, Ok, Ok)))
+        .map_err(|e| format!("register {ENCRYPT} filter: {e}"))?;
 
     if let Some(tenant_id) = tenant {
         let globals: Vec<String> = SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS.iter().copied().map(str::to_owned).collect();
@@ -888,6 +898,7 @@ mod tests {
                 Attribute::string("buildLogs", 1_000_000),
                 Attribute::string("screenshotLight", 32),
                 Attribute::string("screenshotDark", 32),
+                Attribute::string("overrides", 16_384).filters(["json", "encrypt"]),
             ],
         ))
         .await
@@ -943,6 +954,8 @@ mod tests {
         .await
         .unwrap();
 
+        let mut sealed = DbArray::new();
+        sealed.set(ArrayKey::from("data"), DbValue::from("ciphertext"));
         let dep = db
             .create_document(
                 "deployments",
@@ -950,12 +963,14 @@ mod tests {
                     ("$id", DbValue::from("dep1")),
                     ("resourceId", DbValue::from("site1")),
                     ("buildLogs", DbValue::from("built\n")),
+                    ("overrides", DbValue::Array(sealed)),
                 ])
                 .unwrap(),
             )
             .await
             .unwrap();
         let dep_seq = dep.sequence().map(to_text).unwrap();
+        assert!(get_deployment_on(&db, "dep1").await.unwrap().is_some());
 
         db.create_document(
             "sites",
@@ -1014,6 +1029,11 @@ mod tests {
         let updated_dep = update_deployment_screenshots_on(&db, "dep1", "file1", "file2").await.unwrap().unwrap();
         assert_eq!(updated_dep.payload["screenshotLight"], "file1");
         assert_eq!(updated_dep.payload["screenshotDark"], "file2");
+        assert_eq!(
+            updated_dep.payload["overrides"],
+            serde_json::json!({"data": "ciphertext"}),
+            "sealed overrides are written back as they were stored"
+        );
 
         assert!(update_site_screenshots_on(&db, "site1", "dep1", "file1", "file2").await.unwrap());
         assert!(!update_site_screenshots_on(&db, "missing-site", "dep1", "file1", "file2").await.unwrap());

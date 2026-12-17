@@ -8,6 +8,9 @@ use redis::aio::ConnectionManager;
 use serde_json::{Value, json};
 use utopia_database::datetime::Timestamp;
 
+/// Deployment fields `Appwrite\Event\Realtime::hiddenDeploymentFields` keeps out of payloads.
+const HIDDEN: &[&str] = &["overrides", "runtimeDropPending"];
+
 /// Abstract publisher so `ScreenshotRunner` can verify Realtime events in unit tests.
 #[async_trait]
 pub trait RealtimePublisher: Send + Sync {
@@ -92,11 +95,16 @@ pub fn build_deployment_realtime_message(
     project_read_roles: &[String],
     site_id: &str,
     deployment_id: &str,
-    deployment_payload: Value,
+    mut deployment_payload: Value,
     timestamp: &str,
 ) -> Option<Value> {
     if project_id.is_empty() || project_read_roles.is_empty() {
         return None;
+    }
+    if let Some(payload) = deployment_payload.as_object_mut() {
+        for field in HIDDEN {
+            payload.remove(*field);
+        }
     }
     let events = generate_site_deployment_update_events(site_id, deployment_id);
     let channels = vec!["console".to_owned(), format!("projects.{project_id}")];
@@ -159,5 +167,20 @@ mod tests {
         assert_eq!(msg["data"]["payload"]["screenshotLight"], "f1");
 
         assert!(build_deployment_realtime_message("proj1", &[], "site1", "dep1", json!({}), "now").is_none());
+    }
+
+    #[test]
+    fn keeps_preview_overrides_out_of_the_payload() {
+        let msg = build_deployment_realtime_message(
+            "proj1",
+            &["team:t1".to_owned()],
+            "site1",
+            "dep1",
+            json!({"$id": "dep1", "overrides": {"data": "ciphertext"}, "runtimeDropPending": true}),
+            "2026-12-08T12:00:00.000+00:00",
+        )
+        .unwrap();
+
+        assert_eq!(msg["data"]["payload"], json!({"$id": "dep1"}));
     }
 }

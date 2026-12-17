@@ -8,6 +8,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base as ComputeBase;
 use Appwrite\Vcs\Comment;
 use Appwrite\Vcs\DeliveredCommit;
+use Appwrite\Vcs\RepositoryPullRequestCleanup;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -759,6 +760,44 @@ trait Deployment
     protected function beforeCreateGitDeployment(Document $project, Document $repository, Database $dbForPlatform, Authorization $authorization): ?int
     {
         return null;
+    }
+
+    protected function afterPullRequestClosed(Document $project, Document $repository, string $providerBranch, Database $dbForPlatform, callable $getProjectDB, Authorization $authorization): void
+    {
+    }
+
+    /**
+     * @param array<string, mixed> $parsedPayload
+     * @param array<Document> $repositories
+     */
+    protected function closePullRequest(array $parsedPayload, array $repositories, Database $dbForPlatform, callable $getProjectDB, Authorization $authorization): void
+    {
+        $providerBranch = \strval($parsedPayload['branch'] ?? '');
+
+        if ($parsedPayload['external'] ?? true) {
+            $providerPullRequestId = $parsedPayload['pullRequestNumber'] ?? '';
+            (new RepositoryPullRequestCleanup())->untrack($dbForPlatform, $authorization, $repositories, \is_int($providerPullRequestId) ? $providerPullRequestId : \strval($providerPullRequestId));
+
+            return;
+        }
+
+        if ($providerBranch === '') {
+            return;
+        }
+
+        foreach ($repositories as $repository) {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $repository->getAttribute('projectId', '')));
+
+            if ($project->isEmpty()) {
+                continue;
+            }
+
+            try {
+                $this->afterPullRequestClosed($project, $repository, $providerBranch, $dbForPlatform, $getProjectDB, $authorization);
+            } catch (\Throwable $error) {
+                Console::warning("Failed to handle the closed pull request of branch '{$providerBranch}' for repository {$repository->getId()}: {$error->getMessage()}");
+            }
+        }
     }
 
     /**
