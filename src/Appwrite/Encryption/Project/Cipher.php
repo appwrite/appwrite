@@ -18,7 +18,8 @@ use Utopia\Database\Document;
  */
 final class Cipher
 {
-    public const string METHOD = 'aes-256-gcm';
+    /** The cipher Keys::get hands out keys for, so a key is only ever used with the cipher its row names */
+    public const string METHOD = Keys::ALGORITHM;
 
     private const string AAD_PREFIX = 'appwrite/1';
 
