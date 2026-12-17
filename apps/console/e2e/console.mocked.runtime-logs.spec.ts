@@ -607,16 +607,21 @@ test.describe('runtime logs', () => {
     // Another deployment from the picker
     await page.getByPlaceholder('Search logs...').fill('')
     const picker = page.getByRole('combobox', { name: 'Deployment' })
-    // Deployments without a commit message are named by how they were made
-    await expect(picker).toContainText('Manual deployment')
+    // Deployments are named by their ID, badged like the deployments list:
+    // the live one as Active, the rest by status
+    await expect(picker).toHaveText(`${ACTIVE}Active`)
     await picker.click()
     await expect(page.getByRole('option')).toHaveCount(2)
+    await expect(
+      page.getByRole('option').filter({ hasText: ACTIVE }),
+    ).toHaveText(new RegExp(`^${ACTIVE}.+ agoActive$`))
+    // The commit message is searchable, but not shown
     await page.getByPlaceholder('Search deployments').fill('checkout totals')
     await expect(page.getByRole('option')).toHaveCount(1)
-    // Only the commit's first line is shown
     await expect(page.getByRole('option')).toHaveText(
-      new RegExp(`^${OLDER_COMMIT}${OLDER}`),
+      new RegExp(`^${OLDER}.+ agoReady$`),
     )
+    await expect(page.getByRole('option')).not.toContainText(OLDER_COMMIT)
     await page.getByRole('option').filter({ hasText: OLDER }).click()
     await expect(page.getByRole('log')).toContainText(OTHER_DEPLOYMENT)
     await expect(page).toHaveURL(new RegExp(`deploymentId=${OLDER}`))
@@ -994,15 +999,84 @@ test.describe('runtime logs', () => {
     await expect(
       page.getByRole('link', { name: 'Read the docs' }),
     ).toBeVisible()
-    // No empty chart under it, and the toolbar stays to look further back
+    // It stands alone, like the other Observe pages' first view: no chart,
+    // no toolbar
     await expect(page.getByRole('region', { name: 'Log volume' })).toHaveCount(
       0,
     )
-    await expect(page.getByPlaceholder('Search logs...')).toBeVisible()
+    await expect(page.getByPlaceholder('Search logs...')).toHaveCount(0)
+  })
 
-    // A narrowed list is just empty, not new
-    await page.getByPlaceholder('Search logs...').fill('timeout')
-    await expect(page.getByText('No matching lines')).toBeVisible()
+  test('a quiet hour is told apart from a resource that never logged', async ({
+    page,
+  }) => {
+    await enableRuntimeLogs(page)
+    await mockAppwriteApi(page)
+    // No line in the last hour; earlier today only the active deployment wrote
+    await page.route(/\/v1\/(logs|usage\/events)/, (route) => {
+      const url = new URL(route.request().url())
+      const startAt = url.searchParams.get('startAt')
+      const dayLong =
+        !!startAt && Date.now() - Date.parse(startAt) > 2 * 60 * 60_000
+      const activeDeployment =
+        !!equalValues(url, 'resourceType')?.includes('deployments') &&
+        !!equalValues(url, 'resourceId')?.includes(ACTIVE)
+      const body = url.pathname.endsWith('/usage/events')
+        ? {
+            interval: url.searchParams.get('interval') ?? '1h',
+            metrics:
+              dayLong && activeDeployment
+                ? [
+                    {
+                      metric: 'deployments.logs.lines',
+                      points: [
+                        {
+                          time: new Date(
+                            Date.now() - 3 * 60 * 60_000,
+                          ).toISOString(),
+                          value: 4,
+                        },
+                      ],
+                    },
+                  ]
+                : [],
+          }
+        : { total: 0, logs: [] }
+      return route.fulfill({
+        status: 200,
+        headers: {
+          'access-control-allow-origin':
+            route.request().headers()['origin'] ?? '*',
+          'access-control-allow-credentials': 'true',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+    })
+
+    // The active deployment wrote lines earlier today: widen the range
+    await page.goto(
+      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    await expect(page.getByText('No logs in this time range')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(
+      page.getByRole('button', { name: 'Show the last 24 hours' }),
+    ).toBeVisible()
+
+    // The older deployment never logged: the same empty list as Requests
+    await page.goto(
+      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs?deploymentId=${OLDER}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    await expect(page.getByText('No logs yet')).toBeVisible({ timeout: 30_000 })
+    await expect(
+      page.getByRole('button', { name: 'Show the last 24 hours' }),
+    ).toHaveCount(0)
+    // The toolbar stays, as it does on the tabs beside it
+    await expect(page.getByPlaceholder('Search logs...')).toBeVisible()
   })
 
   test('the project Logs page keeps its filters in the URL', async ({

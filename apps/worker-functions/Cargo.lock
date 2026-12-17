@@ -67,6 +67,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-runtimes"
+version = "0.1.0"
+dependencies = [
+ "utopia-system",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2796,7 +2803,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "utopia-async"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "http",
@@ -2874,7 +2881,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "bytes",
@@ -2912,7 +2919,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-database"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "foldhash",
  "getrandom 0.3.4",
@@ -2943,7 +2950,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-php-std"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake2",
  "blowfish",
@@ -3288,6 +3295,7 @@ name = "worker-functions"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "appwrite-runtimes",
  "base64",
  "getrandom 0.3.4",
  "hex",

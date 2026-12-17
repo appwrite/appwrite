@@ -200,6 +200,66 @@ export function canWriteSandboxes(
   return whenOrgRoles(access, features, access.canWriteSandboxes)
 }
 
+/** List AI generations (`ai.generations.read`). */
+export function canSeeAIGenerations(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIGenerations)
+}
+
+/** Create and delete AI generations (`ai.generations.write`). */
+export function canWriteAIGenerations(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIGenerations)
+}
+
+/** List AI guardrails (`ai.guardrails.read`). */
+export function canSeeAIGuardrails(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIGuardrails)
+}
+
+/** Create, update and delete AI guardrails (`ai.guardrails.write`). */
+export function canWriteAIGuardrails(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIGuardrails)
+}
+
+/** List AI providers and their models (`ai.providers.read`). */
+export function canSeeAIProviders(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIProviders)
+}
+
+/** Create, update and delete AI providers and their API keys (`ai.providers.write`). */
+export function canWriteAIProviders(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIProviders)
+}
+
+/**
+ * Update the project's AI data policy (`project.policies.write`). Console
+ * roles carry that scope together with `ai.providers.write`, the scope
+ * the organization scopes list reports.
+ */
+export function canWriteAIDataPolicy(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIProviders)
+}
+
 export function canShowVideoSettings(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
@@ -370,6 +430,9 @@ export function canSeeProjectNavItem(
       return access.canSeeReviews
     case 'sandboxes':
       return access.canSeeSandboxes
+    case 'ai':
+      // One item for two scopes: either of them opens a tab of it.
+      return access.canSeeAIGenerations || access.canSeeAIProviders
     case 'usage':
     case 'monitors':
     case 'playground':

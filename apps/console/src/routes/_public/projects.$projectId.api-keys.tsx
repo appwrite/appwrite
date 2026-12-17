@@ -8,8 +8,8 @@ import {
 } from '@/lib/react-query/hooks'
 import { pageTitle } from '@/lib/utils/page-title'
 
-/** `?name=…&scopes=a,b` opens the create drawer filled in (see lib/api-keys/create-link). */
-const apiKeysSearchSchema = z.object({
+const searchSchema = z.object({
+  /** `?name=…&scopes=a,b` opens the create drawer filled in (see lib/api-keys/create-link). */
   name: z
     .union([z.string(), z.number(), z.boolean()])
     .optional()
@@ -18,11 +18,13 @@ const apiKeysSearchSchema = z.object({
     .union([z.string(), z.array(z.string())])
     .optional()
     .catch(undefined),
+  /** Opens the update drawer of this API key once, then is stripped. */
+  keyId: z.string().optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_public/projects/$projectId/api-keys')({
   head: () => ({ meta: [{ title: pageTitle('API keys') }] }),
-  validateSearch: apiKeysSearchSchema,
+  validateSearch: searchSchema,
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return undefined
 

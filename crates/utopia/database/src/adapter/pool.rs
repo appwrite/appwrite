@@ -776,7 +776,11 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             replica.stick();
             return result;
         }
-        if self.pin().is_some() || replica.is_sticky() || WRITE_POOL_METADATA_METHODS.contains(&method) {
+        if self.pin().is_some()
+            || replica.is_sticky()
+            || WRITE_POOL_METADATA_METHODS.contains(&method)
+            || crate::database::readback::WRITER_READBACK.try_with(|_| ()).is_ok()
+        {
             replica.record(method, false);
             return self.borrow_and_invoke(method, f).await;
         }
@@ -1132,6 +1136,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         })
     }
 
+    fn connection_timeout(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs_f64(self.read_pool().timeout().clamp(0.0, 1e9)))
+    }
+
     fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
         if self.pin().is_some() {
             return None;
@@ -1297,6 +1305,19 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         skip_permissions: bool,
     ) -> Result<Document> {
         delegate!(self, "updateDocument", |a| a.update_document(collection, id, document, skip_permissions).await)
+    }
+
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        delegate!(self, "updateDocument", |a| a
+            .update_document_fields(collection, id, document, requested, skip_permissions)
+            .await)
     }
 
     async fn update_documents(

@@ -294,6 +294,7 @@ const ONBOARDING_STATUS_SKIPPED = 'skipped';
 const MFA_RECENT_DURATION = 1800; // 30 mins
 const PASSKEY_TOKEN_DURATION = 60;
 const APP_LIMIT_USER_PASSKEYS = 10;
+const APP_LIMIT_MOCK_PHONES = 10;
 const SESSION_RECENT_DURATION = 600; // 10 mins
 
 
@@ -393,6 +394,7 @@ const APP_AUTH_TYPE_ORGANIZATION = 'Organization';
 const MAX_OUTPUT_CHUNK_SIZE = 10 * 1024 * 1024; // 10MB
 const APP_LIMIT_UPLOAD_CHUNK_SIZE = 5 * 1024 * 1024; // 5MB
 const APP_STORAGE_UPLOAD_RETENTION = 60 * 60 * 24 * 7; // Chunked uploads idle for longer are aborted by maintenance
+const APP_QUEUE_FAILED_RETENTION = 60 * 60 * 24 * 7; // Failed queue jobs published longer ago are dropped by the workers' broker maintenance
 const APP_LOG_LENGTH_LIMIT = 1000000; // Single source of truth for log/error length limits (matches the related attribute sizes)
 const APP_FUNCTION_LOG_LENGTH_LIMIT = APP_LOG_LENGTH_LIMIT;
 const APP_FUNCTION_ERROR_LENGTH_LIMIT = APP_LOG_LENGTH_LIMIT;

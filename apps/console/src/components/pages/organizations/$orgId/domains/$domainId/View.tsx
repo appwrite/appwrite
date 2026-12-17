@@ -31,6 +31,8 @@ import {
   DNS_RECORDS_DEFAULT_SORT_BY,
   DNS_RECORDS_DEFAULT_SORT_ORDER,
 } from '@/lib/react-query/hooks'
+import { useNow } from '@/hooks/use-now'
+import { getRegistrantVerification } from '@/lib/domains/registrant-verification'
 import {
   DOMAIN_TRANSFER_IN_PROGRESS_DESCRIPTION,
   getDomainTransferStatusBadgeConfig,
@@ -38,6 +40,7 @@ import {
   isPendingDomainTransferStatus,
   shouldShowDomainTransferStatus,
 } from '@/lib/domains/transfer-status'
+import { RegistrantVerificationBanner } from './RegistrantVerificationBanner'
 import { ServiceHeader } from '@/components/pages/projects/$projectId/shared/ServiceHeader'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import { InitialsAvatar } from '@/components/global/shared/Avatar'
@@ -113,6 +116,7 @@ import {
 } from './AddPresetDialog'
 import { RetryVerification } from '../RetryVerification'
 import { DnsRecordContextMenu } from '../_components/DnsRecordContextMenu'
+import { DomainPrivacyCard } from '../_components/DomainPrivacyCard'
 import type { Models } from '@appwrite.io/console'
 import {
   useCreateDnsRecord,
@@ -328,6 +332,10 @@ export function View({ initialData }: ViewProps = {}) {
         : 'text-yellow-600 dark:text-yellow-500',
     }
   }, [domain])
+  const now = useNow(60_000)
+  const registrantVerification = domain
+    ? getRegistrantVerification(domain, now)
+    : null
   const canManageAutoRenewal =
     domain?.registrar?.toLowerCase() === 'appwrite' && !!domainId
   const metadataActionClassName = 'h-auto p-0 text-[11px] font-medium'
@@ -921,6 +929,11 @@ export function View({ initialData }: ViewProps = {}) {
                   </Alert>
                 </div>
               </div>
+            ) : registrantVerification ? (
+              <RegistrantVerificationBanner
+                domainId={domain?.$id ?? ''}
+                verification={registrantVerification}
+              />
             ) : activeTab === 'records' &&
               verificationStatus &&
               !verificationStatus.isVerified ? (
@@ -1727,6 +1740,10 @@ export function View({ initialData }: ViewProps = {}) {
                     </Button>
                   </div>
                 </div>
+              )}
+
+              {canManageAutoRenewal && !transferInProgress && (
+                <DomainPrivacyCard key={domainId} domainId={domainId} />
               )}
 
               {/* Transfer Domain Section (cloud multi-tenancy only) */}

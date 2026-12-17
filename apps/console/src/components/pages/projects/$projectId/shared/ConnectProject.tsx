@@ -28,8 +28,13 @@ import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { MCPSection } from '@/components/pages/projects/$projectId/shared/MCPSection'
 import { CLISection } from '@/components/pages/projects/$projectId/shared/CLISection'
 import { S3ConnectSection } from '@/components/pages/projects/$projectId/shared/S3ConnectSection'
+import { AIConnectSection } from '@/components/pages/projects/$projectId/shared/AIConnectSection'
+import { useProjectSupportsAI } from '@/components/pages/projects/$projectId/shared/AIPlanGate'
 import { TerraformConnectSection } from '@/components/pages/projects/$projectId/shared/TerraformConnectSection'
-import { ApiKeyDrawer } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
+import {
+  ApiKeyDrawer,
+  type ApiKeyFormData,
+} from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { ConnectCodeExample } from '@/components/global/shared/ConnectCodeExample'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import {
@@ -72,6 +77,7 @@ export type ConnectProjectTab =
   | 'skills'
   | 'terraform'
   | 's3'
+  | 'ai'
 
 const CONNECT_PROJECT_TAB_IDS = [
   'mcp',
@@ -80,6 +86,7 @@ const CONNECT_PROJECT_TAB_IDS = [
   'skills',
   'terraform',
   's3',
+  'ai',
 ] as const satisfies readonly ConnectProjectTab[]
 
 export const DEFAULT_CONNECT_PROJECT_TAB: ConnectProjectTab = 'mcp'
@@ -160,7 +167,13 @@ export function ConnectProject({
   )
   const { account } = useAuth()
   const { setTab: persistConnectTab } = useConnectProjectTab(account)
-  const connectTabIds = CONNECT_PROJECT_TAB_IDS
+  // The AI tab shows only where the AI product does: behind its flag, on a plan that has it.
+  const { supportsAI } = useProjectSupportsAI(features.ai ? projectId : null)
+  const showAITab = features.ai && supportsAI
+  const connectTabIds = useMemo(
+    () => CONNECT_PROJECT_TAB_IDS.filter((id) => id !== 'ai' || showAITab),
+    [showAITab],
+  )
 
   const selectConnectTab = useCallback(
     (tab: ConnectProjectTab) => {
@@ -172,8 +185,13 @@ export function ConnectProject({
 
   useEffect(() => {
     if (!open) return
-    setConnectTab(initialConnectTab)
-  }, [open, initialConnectTab])
+    // A tab saved while it was offered may be hidden now.
+    setConnectTab(
+      initialConnectTab === 'ai' && !showAITab
+        ? DEFAULT_CONNECT_PROJECT_TAB
+        : initialConnectTab,
+    )
+  }, [open, initialConnectTab, showAITab])
 
   // Each sample opens on the file that creates the Appwrite client.
   const clientFileIndex = getClientFileIndex(codeFiles)
@@ -272,11 +290,7 @@ export function ConnectProject({
     setTimeout(() => setCopiedField(null), 2000)
   }
 
-  const handleCreateApiKey = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreateApiKey = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
         toast.success(t('API key created successfully'))
@@ -323,7 +337,9 @@ export function ConnectProject({
                           ? 'Skills'
                           : tabId === 'terraform'
                             ? 'Terraform'
-                            : 'S3'
+                            : tabId === 'ai'
+                              ? 'AI'
+                              : 'S3'
                 return (
                   <button
                     key={tabId}
@@ -666,6 +682,17 @@ export function ConnectProject({
                 onViewApiKeys={handleViewApiKeys}
               />
             </TabsContent>
+            {showAITab ? (
+              <TabsContent
+                value="ai"
+                className="min-h-0 flex-1 overflow-hidden px-6 pb-4 pt-0 data-[state=inactive]:hidden flex flex-col"
+              >
+                <AIConnectSection
+                  projectId={projectId ?? ''}
+                  onViewApiKeys={handleViewApiKeys}
+                />
+              </TabsContent>
+            ) : null}
           </Tabs>
           <div className="shrink-0 px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button
@@ -690,6 +717,7 @@ export function ConnectProject({
         createdKeySecret={createdKeySecret}
         onCopy={handleCopyKey}
         copiedField={copiedField}
+        projectId={projectId}
         initialName={t(SDK_API_KEY_DEFAULT_NAME)}
       />
     </>

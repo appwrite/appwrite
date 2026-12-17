@@ -17,18 +17,6 @@ use appwrite_server::MODULES;
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
 const DIFFERENCES: &[(&str, &str, &str)] = &[
-    // `$this->getSDKNamespace()` picks `databases` or `tablesDB` at runtime; `appwrite-databases`'
-    // spec test checks the namespace against the action's directory.
-    ("GET", "/v1/databases/:databaseId/collections/:collectionId/documents", "sdk.namespace"),
-    ("GET", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
-    ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
-    ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
-    ("POST", "/v1/databases/:databaseId/collections/:collectionId/documents", "sdk.namespace"),
-    ("PATCH", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
-    ("DELETE", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
-    ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
-    ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
-    ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
     // The preview loads and writes its own response cache, which reads the storage device tier
     // (`_APP_CONNECTIONS_STORAGE_CACHE`) that core's filesystem-only cache hooks lack; the
     // `cache` labels stay off so those hooks do not run on it too.
@@ -149,6 +137,13 @@ fn returned(source: &str, method: &str) -> Option<String> {
 
 fn evaluate(source: &str, action: &str, constants: &BTreeMap<String, String>) -> Value {
     let source = source.trim();
+    if source == "$this->getSDKNamespace()" {
+        for (namespace, sdk) in [(r"Databases\Http\Databases", "databases"), (r"Databases\Http\TablesDB", "tablesDB")] {
+            if action.contains(&format!(r"namespace Appwrite\Platform\Modules\{namespace}")) {
+                return Value::Text(sdk.to_owned());
+            }
+        }
+    }
     if let Some(text) = source.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\''))
         && !text.contains('\'')
     {
@@ -303,10 +298,10 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
     let text = |name: &str| php(name).map(|value| texts(&value).join(","));
     let mut pairs: Vec<(&str, String, String)> = Vec::new();
     let name = returned(&action.source, "getName").unwrap_or_default();
-    pairs.push(("getName", name, route.name.to_owned()));
+    pairs.push(("getName", name, route.name().to_owned()));
     let mut aliases = action.aliases.clone();
     aliases.sort();
-    let mut rust_aliases: Vec<String> = route.aliases.iter().map(|alias| alias.to_string()).collect();
+    let mut rust_aliases: Vec<String> = route.aliases().iter().map(|alias| alias.to_string()).collect();
     rust_aliases.sort();
     pairs.push(("httpAlias", aliases.join(","), rust_aliases.join(",")));
     let methods: Vec<(String, String)> = php("sdk")
@@ -329,15 +324,15 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
         })
         .collect();
     let declared =
-        methods.iter().find(|(_, name)| name == route.sdk_method).or(methods.first()).cloned().unwrap_or_default();
-    pairs.push(("sdk.namespace", declared.0, route.namespace.to_owned()));
-    pairs.push(("sdk.name", declared.1, route.sdk_method.to_owned()));
+        methods.iter().find(|(_, name)| name == route.sdk_method()).or(methods.first()).cloned().unwrap_or_default();
+    pairs.push(("sdk.namespace", declared.0, route.namespace().to_owned()));
+    pairs.push(("sdk.name", declared.1, route.sdk_method().to_owned()));
     let groups = text("groups").unwrap_or_default();
-    let rust_groups: Vec<String> = route.groups.iter().map(|group| php_case(&format!("{group:?}"), "")).collect();
+    let rust_groups: Vec<String> = route.groups().iter().map(|group| php_case(&format!("{group:?}"), "")).collect();
     pairs.push(("groups", groups, rust_groups.join(",")));
-    pairs.push(("scope", text("scope").unwrap_or_default(), route.scopes.join(",")));
-    pairs.push(("event", text("event").unwrap_or_default(), route.event.unwrap_or_default().to_owned()));
-    let audit = route.audit.as_ref();
+    pairs.push(("scope", text("scope").unwrap_or_default(), route.scopes().join(",")));
+    pairs.push(("event", text("event").unwrap_or_default(), route.event().unwrap_or_default().to_owned()));
+    let audit = route.audit();
     pairs.push((
         "audits.event",
         text("audits.event").unwrap_or_default(),
@@ -348,7 +343,7 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
         text("audits.resource").unwrap_or_default(),
         audit.map(|audit| audit.resource).unwrap_or_default().to_owned(),
     ));
-    let labels = &route.labels;
+    let labels = route.labels();
     pairs.push((
         "resourceType",
         text("resourceType").unwrap_or_default(),
@@ -398,18 +393,18 @@ fn every_rust_route_keeps_its_php_labels() {
     actions(&root().join("src/Appwrite/Platform/Modules"), &mut php);
     let mut found = BTreeSet::new();
     let mut report = Vec::new();
-    for route in MODULES.iter().flat_map(|(module, _)| module.routes()) {
-        let method = route.method.as_str();
+    for route in MODULES.iter().flat_map(|(module, _)| module.rust_routes()) {
+        let method = route.method().as_str();
         let matches: Vec<&Action> =
-            php.iter().filter(|action| action.method == method && action.path == route.path).collect();
+            php.iter().filter(|action| action.method == method && action.path == route.path()).collect();
         let [action] = matches[..] else {
-            report.push(format!("{method} {}: {} PHP actions", route.path, matches.len()));
+            report.push(format!("{method} {}: {} PHP actions", route.path(), matches.len()));
             continue;
         };
         for (label, php, rust) in compare(&route, action, &constants) {
-            found.insert((method.to_owned(), route.path.to_owned(), label.clone()));
+            found.insert((method.to_owned(), route.path().to_owned(), label.clone()));
             let file = action.file.strip_prefix(root()).unwrap_or(&action.file).display().to_string();
-            report.push(format!("{method} {} {label}: PHP ({file}) {php:?}, Rust {rust:?}", route.path));
+            report.push(format!("{method} {} {label}: PHP ({file}) {php:?}, Rust {rust:?}", route.path()));
         }
     }
     let allowed: BTreeSet<(String, String, String)> = DIFFERENCES
