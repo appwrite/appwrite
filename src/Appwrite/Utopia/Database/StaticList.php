@@ -23,32 +23,18 @@ use Utopia\Database\Validator\Authorization;
  */
 class StaticList
 {
-    private Database $database;
-
-    private int $size;
+    private ?Database $database = null;
 
     /**
      * @param string $collection Collection ID, also used in error messages.
      * @param list<Attribute> $attributes
      * @param list<Document> $documents
      */
-    public function __construct(private readonly string $collection, array $attributes, array $documents)
-    {
-        $this->database = new Database(new Memory(), new Cache(new None()));
-        $this->database
-            ->setAuthorization(new Authorization())
-            ->setDatabase($collection)
-            ->setNamespace($collection);
-        $this->database->create();
-        // Nobody but this request reaches the database, so anyone may read it.
-        $this->database->createCollection(Collection::create(
-            id: $collection,
-            attributes: $attributes,
-            permissions: [Permission::read(Role::any())],
-            documentSecurity: false,
-        ));
-        $this->database->getAuthorization()->skip(fn () => $this->database->createDocuments($collection, $documents));
-        $this->size = \count($documents);
+    public function __construct(
+        private readonly string $collection,
+        private readonly array $attributes,
+        private readonly array $documents,
+    ) {
     }
 
     /**
@@ -57,18 +43,25 @@ class StaticList
      */
     public function find(array $queries, bool $includeTotal): array
     {
+        // Most requests send no queries, and building the database costs far more than the request.
+        if (empty($queries)) {
+            return ['documents' => $this->documents, 'total' => $includeTotal ? \count($this->documents) : 0];
+        }
+
         try {
             $queries = Query::parseQueries($queries);
         } catch (QueryException $error) {
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $error->getMessage());
         }
 
+        $database = $this->database();
+
         $cursor = Query::getCursorQueries($queries, false);
         $cursor = \reset($cursor);
 
         if ($cursor !== false) {
             $documentId = $cursor->getValue();
-            $cursorDocument = $this->database->getDocument($this->collection, $documentId);
+            $cursorDocument = $database->getDocument($this->collection, $documentId);
 
             if ($cursorDocument->isEmpty()) {
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "Document '{$documentId}' in '{$this->collection}' for the 'cursor' value not found.");
@@ -79,16 +72,40 @@ class StaticList
 
         // Static lists used to return every item, so without a limit they still do.
         if (Query::groupByType($queries)->limit === null) {
-            $queries[] = Query::limit(\max(1, $this->size));
+            $queries[] = Query::limit(\max(1, \count($this->documents)));
         }
 
         try {
-            $documents = $this->database->find($this->collection, $queries);
-            $total = $includeTotal ? $this->database->count($this->collection, Query::groupByType($queries)->filters, APP_LIMIT_COUNT) : 0;
+            $documents = $database->find($this->collection, $queries);
+            $total = $includeTotal ? $database->count($this->collection, Query::groupByType($queries)->filters, APP_LIMIT_COUNT) : 0;
         } catch (OrderException $error) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$error->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         }
 
         return ['documents' => $documents, 'total' => $total];
+    }
+
+    private function database(): Database
+    {
+        if ($this->database !== null) {
+            return $this->database;
+        }
+
+        $database = new Database(new Memory(), new Cache(new None()));
+        $database
+            ->setAuthorization(new Authorization())
+            ->setDatabase($this->collection)
+            ->setNamespace($this->collection);
+        $database->create();
+        // Nobody but this request reaches the database, so anyone may read it.
+        $database->createCollection(Collection::create(
+            id: $this->collection,
+            attributes: $this->attributes,
+            permissions: [Permission::read(Role::any())],
+            documentSecurity: false,
+        ));
+        $database->getAuthorization()->skip(fn () => $database->createDocuments($this->collection, $this->documents));
+
+        return $this->database = $database;
     }
 }
