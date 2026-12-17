@@ -114,4 +114,13 @@ export const jaSandboxesDictionary: Record<string, string> = {
   'Pick another status to see the rest.':
     '別のステータスを選ぶと、ほかのサンドボックスを表示できます。',
   Sandbox: 'サンドボックス',
+
+  // Fork
+  Fork: 'フォーク',
+  'Fork sandbox': 'サンドボックスをフォーク',
+  'Sandbox forked': 'サンドボックスをフォークしました',
+  'A new sandbox starts with every file this one has now, and the same size, timeouts and variables. From then on the two are independent. Running processes are not copied.':
+    '新しいサンドボックスが、このサンドボックスの現在のすべてのファイルと、同じサイズ、タイムアウト、変数で起動します。以降、2 つは互いに独立します。実行中のプロセスはコピーされません。',
+  'Its files are saved first, which pauses new requests to it for a moment.':
+    '先にファイルが保存されるため、このサンドボックスへの新しいリクエストが一時的に止まります。',
 }
