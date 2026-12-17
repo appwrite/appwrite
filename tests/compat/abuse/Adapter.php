@@ -2,6 +2,7 @@
 
 namespace Tests\Compat\Abuse;
 
+use Utopia\Abuse\Adapter\TimeLimit\None;
 use Utopia\Abuse\Challenge\Identity;
 use Utopia\Abuse\Challenge\ProofOfWork\Result as ProofResult;
 use Utopia\Abuse\Challenge\ProofOfWork\Token as ProofToken;
@@ -15,6 +16,13 @@ final class Adapter implements \Tests\Compat\Adapter, \Tests\Compat\Benchmarks
     public function operations(): array
     {
         return [
+            'key.render' => static function (array $args) {
+                $original = new None($args['pattern'], 1, 60);
+                $first = $original->withParams((array) $args['params']);
+                $next = $first->withParam($args['name'], $args['value']);
+
+                return [$original->key(), $first->key(), $next->key()];
+            },
             'outcome.new' => static function (array $args) {
                 $result = new ChallengeResult(Status::from($args['status']));
 
