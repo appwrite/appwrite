@@ -371,6 +371,11 @@ final class ReadsRustCustomServerTest extends Scope
         $headers = $this->headers + $this->getHeaders();
         $rows = $this->rows([['key' => 'position', 'type' => 'integer', 'required' => true]]);
         $documents = \str_replace(['/tablesdb/', '/tables/', '/rows'], ['/databases/', '/collections/', '/documents'], $rows);
+        $stored = $this->php->call(Client::METHOD_POST, $rows, $headers, [
+            'rowId' => 'stored',
+            'data' => ['position' => 2],
+        ]);
+        $this->assertSame(201, $stored['headers']['status-code']);
         $id = $this->startTransaction($headers);
         try {
             $created = $this->php->call(Client::METHOD_POST, $rows, $headers, [
@@ -381,6 +386,7 @@ final class ReadsRustCustomServerTest extends Scope
             $this->assertSame(201, $created['headers']['status-code']);
 
             foreach (['rows' => $rows, 'documents' => $documents] as $resource => $path) {
+                $this->assertTransactionBypassesListCache($headers, $path, $resource, $id);
                 foreach ([[], ['transactionId' => $id]] as $transaction) {
                     $params = $transaction + ['queries' => [Query::equal('position', [1])->toString()], 'total' => false];
                     foreach ([Client::METHOD_GET => $path, Client::METHOD_POST => "$path/query"] as $method => $url) {
@@ -397,6 +403,32 @@ final class ReadsRustCustomServerTest extends Scope
         } finally {
             $finish = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $headers, ['rollback' => true]);
             $this->assertSame(200, $finish['headers']['status-code']);
+        }
+    }
+
+    private function assertTransactionBypassesListCache(array $headers, string $path, string $resource, string $id): void
+    {
+        $params = ['ttl' => 60];
+        $warm = $this->php->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
+        $this->assertSame(200, $warm['headers']['status-code']);
+        $this->assertSame(1, $warm['body']['total']);
+        $this->assertSame(['stored'], \array_column($warm['body'][$resource], '$id'));
+
+        foreach ([$this->rust, $this->php] as $client) {
+            $requestHeaders = $client === $this->rust ? $headers + ['x-appwrite-fallback' => '1'] : $headers;
+            foreach ([Client::METHOD_GET => $path, Client::METHOD_POST => "$path/query"] as $method => $url) {
+                $inside = $client->call($method, $url, $requestHeaders, $params + ['transactionId' => $id], followRedirects: false);
+                $this->assertSame(200, $inside['headers']['status-code']);
+                $this->assertArrayNotHasKey('x-appwrite-cache', $inside['headers']);
+                $this->assertSame(2, $inside['body']['total']);
+                $this->assertEqualsCanonicalizing(['stored', 'staged'], \array_column($inside['body'][$resource], '$id'));
+
+                // The transaction must neither consume nor replace the cached committed page.
+                $outside = $client->call($method, $url, $requestHeaders, $params, followRedirects: false);
+                $this->assertSame(200, $outside['headers']['status-code']);
+                $this->assertSame('hit', $outside['headers']['x-appwrite-cache'] ?? null);
+                $this->assertSame($warm['body'], $outside['body']);
+            }
         }
     }
 
