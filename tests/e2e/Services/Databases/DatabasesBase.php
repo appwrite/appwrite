@@ -4996,6 +4996,62 @@ trait DatabasesBase
         $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
     }
 
+    public function testDeleteColumnOfProcessingIndex(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Processing index column deletion',
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'ProcessingIndex',
+        ]);
+
+        $this->assertEquals(201, $container['headers']['status-code']);
+        $containerId = $container['body']['$id'];
+
+        foreach (['email', 'shop'] as $key) {
+            $column = $this->createAttribute($databaseId, $containerId, ColumnType::String->value, [
+                'key' => $key,
+                'size' => 128,
+                'required' => false,
+            ]);
+
+            $this->assertEquals(202, $column['headers']['status-code']);
+        }
+
+        $this->waitForAllAttributes($databaseId, $containerId);
+
+        $index = $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $headers, [
+            'key' => 'emailShop',
+            'type' => IndexType::Unique->value,
+            $this->getIndexAttributesParam() => ['email', 'shop'],
+        ]);
+
+        $this->assertEquals(202, $index['headers']['status-code']);
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $containerId, '', 'shop'), $headers);
+
+        $this->assertEquals(409, $deleted['headers']['status-code']);
+
+        $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+    }
+
     /**
      * An index the engine never created is deleted by its document alone. The delete must not leave it
      * stuck on the index being absent from the schema, since absent is the end state it asks for.
