@@ -5944,6 +5944,8 @@ trait MigrationsBase
         $this->assertEquals('Migration SMTP', $response['body']['name']);
         $this->assertEquals('email', $response['body']['type']);
         $this->assertEquals('smtp', $response['body']['provider']);
+        $this->assertSame('', $response['body']['options']['encryption']);
+        $this->assertTrue($response['body']['options']['autoTLS']);
 
         // Cleanup
         $this->client->call(Client::METHOD_DELETE, '/messaging/providers/' . $providerId, [
