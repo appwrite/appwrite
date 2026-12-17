@@ -1,6 +1,7 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { View } from '@/components/pages/projects/$projectId/ai/providers/View'
 import { loadProjectSupportsAI } from '@/components/pages/projects/$projectId/shared/AIPlanGate'
+import { getAITabRedirect } from '@/lib/console-rbac-loader'
 import {
   aiDataPolicyQueryOptions,
   aiProvidersQueryOptions,
@@ -16,6 +17,15 @@ export const Route = createFileRoute(
     if (typeof window === 'undefined') return
     const { projectId } = params
     const { queryClient } = context
+    // A member without this tab's read scope opens the first tab they can.
+    const redirectTo = await getAITabRedirect(
+      queryClient,
+      projectId,
+      'providers',
+    )
+    if (redirectTo) {
+      throw redirect({ to: redirectTo, params: { projectId }, replace: true })
+    }
 
     // Resolves the project region before project-scoped calls.
     await queryClient.ensureQueryData(projectQueryOptions(projectId))

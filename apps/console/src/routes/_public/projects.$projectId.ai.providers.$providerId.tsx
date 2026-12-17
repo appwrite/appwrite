@@ -1,5 +1,6 @@
-import { createFileRoute, Outlet } from '@tanstack/react-router'
+import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { loadProjectSupportsAI } from '@/components/pages/projects/$projectId/shared/AIPlanGate'
+import { getAITabRedirect } from '@/lib/console-rbac-loader'
 import {
   aiDataPolicyQueryOptions,
   aiProviderQueryOptions,
@@ -15,6 +16,15 @@ export const Route = createFileRoute(
     const { projectId, providerId } = params
     const { queryClient } = context
     if (!projectId || !providerId) return
+    // A member without this tab's read scope opens the first tab they can.
+    const redirectTo = await getAITabRedirect(
+      queryClient,
+      projectId,
+      'providers',
+    )
+    if (redirectTo) {
+      throw redirect({ to: redirectTo, params: { projectId }, replace: true })
+    }
     // Resolves the project region before project-scoped calls. The API refuses
     // providers on a plan without AI: the page shows the upgrade curtain.
     await queryClient.ensureQueryData(projectQueryOptions(projectId))

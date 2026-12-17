@@ -1,6 +1,9 @@
+import { useMemo } from 'react'
 import type { Models } from '@appwrite.io/console'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
+  AI_TABS,
+  canAccessAITab,
   canSeeAIGenerations,
   canSeeAIGuardrails,
   canSeeAIProviders,
@@ -24,6 +27,10 @@ export function useAIAccess(projectId: string | null | undefined) {
   const { project } = useProject(projectId ?? undefined)
   const { features } = useConsoleProfile()
   const { access, isLoading } = useOrganizationScopes(project?.teamId)
+  const tabs = useMemo(
+    () => AI_TABS.filter((tab) => canAccessAITab(access, features, tab)),
+    [access, features],
+  )
 
   return {
     /** Until the scopes are known, everything below is allowed. */
@@ -46,6 +53,8 @@ export function useAIAccess(projectId: string | null | undefined) {
     canSeeGenerations: canSeeAIGenerations(access, features),
     /** Create and delete generations. */
     canCreateGenerations: canWriteAIGenerations(access, features),
+    /** The AI tabs the member can open, in tab order. */
+    tabs,
     /** Update the project's AI data policy. */
     canWriteDataPolicy: canWriteAIDataPolicy(access, features),
   }

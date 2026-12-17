@@ -1,17 +1,13 @@
 import { useMemo, type ComponentProps } from 'react'
 import { Button } from '@/components/ui/button'
+import type { AITab } from '@/lib/console-access-checks'
 import { useT } from '@/lib/i18n/translate'
 import { useProjectSupportsAI } from '../../shared/AIPlanGate'
 import { useProjectConnectDialog } from '../../shared/ProjectConnectDialogContext'
 import { ServiceHeader, type Tab } from '../../shared/ServiceHeader'
 import { useAIAccess } from './use-ai-access'
 
-export type AIServiceTabId =
-  | 'generations'
-  | 'providers'
-  | 'guardrails'
-  | 'router'
-  | 'data-policy'
+export type AIServiceTabId = AITab
 
 type AIServiceHeaderProps = Omit<
   ComponentProps<typeof ServiceHeader>,
@@ -34,38 +30,30 @@ export function AIServiceHeader({
   const t = useT()
   const projectConnect = useProjectConnectDialog()
   const { supportsAI } = useProjectSupportsAI(projectId)
-  const { canSeeProviders, canSeeGuardrails } = useAIAccess(projectId)
+  // Each tab shows only to members with its read scope: it would fail for others.
+  const { tabs: openTabs } = useAIAccess(projectId)
 
   const tabs = useMemo<Tab[]>(() => {
     const params = { projectId }
-    return [
+    const allTabs: (Tab & { id: AIServiceTabId })[] = [
       {
         id: 'generations',
         label: t('Generations'),
         to: '/projects/$projectId/ai',
         params,
       },
-      // Providers and guardrails have read scopes of their own.
-      ...(canSeeProviders
-        ? [
-            {
-              id: 'providers',
-              label: t('Providers'),
-              to: '/projects/$projectId/ai/providers',
-              params,
-            },
-          ]
-        : []),
-      ...(canSeeGuardrails
-        ? [
-            {
-              id: 'guardrails',
-              label: t('Guardrails'),
-              to: '/projects/$projectId/ai/guardrails',
-              params,
-            },
-          ]
-        : []),
+      {
+        id: 'providers',
+        label: t('Providers'),
+        to: '/projects/$projectId/ai/providers',
+        params,
+      },
+      {
+        id: 'guardrails',
+        label: t('Guardrails'),
+        to: '/projects/$projectId/ai/guardrails',
+        params,
+      },
       {
         id: 'router',
         label: t('Router'),
@@ -79,7 +67,8 @@ export function AIServiceHeader({
         params,
       },
     ]
-  }, [projectId, canSeeProviders, canSeeGuardrails, t])
+    return allTabs.filter((tab) => openTabs.includes(tab.id))
+  }, [projectId, openTabs, t])
 
   return (
     <ServiceHeader
