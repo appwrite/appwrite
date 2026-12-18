@@ -1,0 +1,106 @@
+{
+    "collections": {
+        "$collection": "databases",
+        "$id": "collections",
+        "name": "Collections",
+        "attributes": [
+            {
+                "key": "databaseInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "databaseId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 256,
+                "required": true
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "enabled",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "documentSecurity",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "attributes",
+                "type": "string",
+                "size": 1000000,
+                "filters": [
+                    "subQueryAttributes"
+                ]
+            },
+            {
+                "key": "indexes",
+                "type": "string",
+                "size": 1000000,
+                "filters": [
+                    "subQueryIndexes"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_name",
+                "type": "key",
+                "attributes": [
+                    "name"
+                ],
+                "lengths": [
+                    256
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_enabled",
+                "type": "key",
+                "attributes": [
+                    "enabled"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_documentSecurity",
+                "type": "key",
+                "attributes": [
+                    "documentSecurity"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    }
+}
