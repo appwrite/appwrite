@@ -548,7 +548,7 @@ mod tests {
         async fn encode(
             &self,
             value: Value,
-            _: &crate::document::Document,
+            _: &mut crate::document::Document,
             _: &crate::Database,
             _: &str,
             _: &str,
@@ -608,7 +608,7 @@ mod tests {
         async fn encode(
             &self,
             value: Value,
-            _: &crate::document::Document,
+            _: &mut crate::document::Document,
             _: &crate::Database,
             _: &str,
             _: &str,

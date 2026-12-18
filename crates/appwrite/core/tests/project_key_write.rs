@@ -86,6 +86,15 @@ async fn write(database: &Database, collection: &str, id: &str, attribute: &str,
         .map_err(|e| e.to_string())
 }
 
+/// What the key backfill (`Keys::backfill()`) does for a project made before project keys: creates its key
+/// version 1 and records it on its row.
+async fn backfill(platform: &Database, id: &str, sequence: &str) {
+    project_keys::create(platform, sequence, id, 1).await.unwrap();
+    let mut version = Document::default();
+    version.put("encryptionKeyVersion", Value::Int(1));
+    platform.authorization().skip(platform.update_document("projects", id, version)).await.unwrap();
+}
+
 fn key_of(stored: &str) -> String {
     serde_json::from_str::<Json>(stored)
         .ok()
@@ -143,6 +152,13 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     collection(&platform, "users", vec![encrypted("password")]).await;
     let reader = platform.clone();
     project_keys::read_from(PLATFORM, Arc::new(move || Ok(reader.clone())));
+    // The console writes nothing encrypted until its key, made on install, exists.
+    let refused = write(&platform, "users", "admin", "password", "hash").await;
+    assert!(
+        refused.as_ref().is_err_and(|e| e.contains("Project console has no encryption key version")),
+        "{refused:?}"
+    );
+    project_keys::create(&platform, "console", "console", 1).await.unwrap();
 
     // A project made before project keys: version 0.
     let project = insert(
@@ -155,52 +171,56 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let alpha = database(&format!("_{sequence}")).await;
     collection(&alpha, "secrets", vec![encrypted("secret")]).await;
 
-    // Its first encrypted write creates key version 1 and records it.
-    write(&alpha, "secrets", "one", "secret", "plain text").await.unwrap();
-    assert_eq!(key_of(&stored(&alpha, "secrets", "one", "secret").await), format!("{sequence}:1"));
-    assert_eq!(read(&alpha, "secrets", "one", "secret").await, Ok(Value::from("plain text")));
+    // Writing never creates a key: until the backfill gives it one, its encrypted writes are
+    // refused, and nothing is stored or recorded.
+    let refused = write(&alpha, "secrets", "one", "secret", "plain text").await;
+    assert!(
+        refused.as_ref().is_err_and(|e| e.contains(&format!("Project {sequence} has no encryption key version"))),
+        "{refused:?}"
+    );
     let key_row = platform
         .authorization()
         .skip(platform.get_document("projectKeys", &format!("{sequence}-1"), vec![], false))
         .await
         .unwrap();
-    assert!(!key_row.is_empty());
+    assert!(key_row.is_empty(), "a write creates no key");
     platform.purge_cached_document("projects", "alpha").await.unwrap();
     let recorded =
         platform.authorization().skip(platform.get_document("projects", "alpha", vec![], false)).await.unwrap();
-    assert_eq!(recorded.get("encryptionKeyVersion").map(to_text).as_deref(), Some("1"));
+    assert_eq!(recorded.get("encryptionKeyVersion").map(to_text).as_deref(), Some("0"));
+    assert_eq!(read(&alpha, "secrets", "one", "secret").await, Ok(Value::Null), "nothing is stored");
 
-    // The next write uses the recorded version, and the stored JSON is PHP's format.
+    // Backfilled, it writes with key version 1.
+    backfill(&platform, "alpha", &sequence).await;
+    write(&alpha, "secrets", "one", "secret", "plain text").await.unwrap();
+    assert_eq!(key_of(&stored(&alpha, "secrets", "one", "secret").await), format!("{sequence}:1"));
+    assert_eq!(read(&alpha, "secrets", "one", "secret").await, Ok(Value::from("plain text")));
+
+    // The stored JSON is PHP's format.
     write(&alpha, "secrets", "two", "secret", "second").await.unwrap();
     let value: Json = serde_json::from_str(&stored(&alpha, "secrets", "two", "secret").await).unwrap();
     let fields: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(fields, ["data", "iv", "tag", "key"]);
-
-    // A first write whose transaction rolled back leaves no key row and no recorded version; nothing
-    // of it is kept in memory, so the retry stores its key again and its value reads back.
-    platform.authorization().skip(platform.delete_document("projectKeys", &format!("{sequence}-1"))).await.unwrap();
-    let mut reset = Document::default();
-    reset.put("encryptionKeyVersion", Value::Int(0));
-    platform.authorization().skip(platform.update_document("projects", "alpha", reset)).await.unwrap();
-    write(&alpha, "secrets", "retried", "secret", "retried").await.unwrap();
-    let key_row = platform
-        .authorization()
-        .skip(platform.get_document("projectKeys", &format!("{sequence}-1"), vec![], false))
-        .await
-        .unwrap();
-    assert!(!key_row.is_empty(), "the retry stores the key it encrypts with");
-    assert_eq!(read(&alpha, "secrets", "retried", "secret").await, Ok(Value::from("retried")));
 
     // A value copied to another project does not read there.
     let beta_project =
         insert(&platform, "projects", doc(&[("$id", Value::from("beta")), ("encryptionKeyVersion", Value::Int(0))]))
             .await;
     let beta_sequence = beta_project.sequence().map(to_text).unwrap();
+    backfill(&platform, "beta", &beta_sequence).await;
     let beta = database(&format!("_{beta_sequence}")).await;
     collection(&beta, "secrets", vec![encrypted("secret")]).await;
     let copied = stored(&alpha, "secrets", "one", "secret").await;
     insert(&beta, "secrets", doc(&[("$id", Value::from("one")), ("secret", Value::from(copied.as_str()))])).await;
     assert!(read(&beta, "secrets", "one", "secret").await.is_err());
+
+    // Nothing about project keys is kept in process memory (rfc#49): each write reads its project's
+    // version and key row from the platform again, so a platform without them refuses it.
+    let unreadable = database(PLATFORM).await;
+    project_keys::read_from(PLATFORM, Arc::new(move || Ok(unreadable.clone())));
+    assert!(write(&alpha, "secrets", "three", "secret", "third").await.is_err());
+    let reader = platform.clone();
+    project_keys::read_from(PLATFORM, Arc::new(move || Ok(reader.clone())));
 
     // The console's own rows use the console's key.
     write(&platform, "users", "admin", "password", "hash").await.unwrap();
@@ -243,6 +263,56 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     // Read past `encrypt` only: `json` decodes `[]`, where an encrypted value would decode to its fields.
     assert_eq!(stored_value(&platform, "projects", "gamma", "smtp").await, Value::Array(Default::default()));
     assert_eq!(created.get("smtp"), Some(&Value::Array(Default::default())));
+
+    // A project made before project keys cannot write an encrypted value of its own row either,
+    // until the backfill: the version is read from its stored row, never from the one written.
+    let delta =
+        insert(&platform, "projects", doc(&[("$id", Value::from("delta")), ("encryptionKeyVersion", Value::Int(0))]))
+            .await;
+    let delta_sequence = delta.sequence().map(to_text).unwrap();
+    let smtp = Value::Array([("host".into(), Value::from("mail.test"))].into_iter().collect());
+    let own = platform
+        .authorization()
+        .skip(platform.update_document("projects", "delta", doc(&[("smtp", smtp.clone())])))
+        .await;
+    assert!(own.is_err());
+    backfill(&platform, "delta", &delta_sequence).await;
+    platform
+        .authorization()
+        .skip(platform.update_document("projects", "delta", doc(&[("smtp", smtp.clone())])))
+        .await
+        .unwrap();
+    platform.purge_cached_document("projects", "delta").await.unwrap();
+    let recorded =
+        platform.authorization().skip(platform.get_document("projects", "delta", vec![], false)).await.unwrap();
+    assert_eq!(recorded.get("smtp"), Some(&smtp));
+    // Read past `encrypt` only: `json` decodes the stored envelope to its fields.
+    let Value::Array(sealed) = stored_value(&platform, "projects", "delta", "smtp").await else {
+        panic!("smtp is stored encrypted");
+    };
+    assert_eq!(sealed.get(&"key".into()).map(to_text), Some(format!("{delta_sequence}:1")));
+
+    // A project database records the key version the request read its project with: its writes
+    // use it without reading the `projects` row, here deleted, again.
+    let zeta =
+        insert(&platform, "projects", doc(&[("$id", Value::from("zeta")), ("encryptionKeyVersion", Value::Int(0))]))
+            .await;
+    let zeta_sequence = zeta.sequence().map(to_text).unwrap();
+    let zeta = database(&format!("_{zeta_sequence}")).await;
+    collection(&zeta, "secrets", vec![encrypted("secret")]).await;
+    backfill(&platform, "zeta", &zeta_sequence).await;
+    zeta.set_metadata(project_keys::SEQUENCE, Value::from(zeta_sequence.as_str()));
+    zeta.set_metadata(project_keys::VERSION, Value::Int(1));
+    platform.authorization().skip(platform.delete_document("projects", "zeta")).await.unwrap();
+    write(&zeta, "secrets", "recorded", "secret", "recorded").await.unwrap();
+    assert_eq!(key_of(&stored(&zeta, "secrets", "recorded", "secret").await), format!("{zeta_sequence}:1"));
+    assert_eq!(read(&zeta, "secrets", "recorded", "secret").await, Ok(Value::from("recorded")));
+    // Another project's record, or a version 0, is not used: the row is read, and it is gone.
+    zeta.set_metadata(project_keys::SEQUENCE, Value::from("0"));
+    assert!(write(&zeta, "secrets", "other", "secret", "other").await.is_err());
+    zeta.set_metadata(project_keys::SEQUENCE, Value::from(zeta_sequence.as_str()));
+    zeta.set_metadata(project_keys::VERSION, Value::Int(0));
+    assert!(write(&zeta, "secrets", "unkeyed", "secret", "unkeyed").await.is_err());
 
     // A project that does not exist writes nothing.
     let missing = database("_999").await;

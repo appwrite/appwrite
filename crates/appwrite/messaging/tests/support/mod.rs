@@ -347,8 +347,11 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         ("database", Value::from("database_db_main")),
         ("region", Value::from("default")),
         ("auths", Value::from("{}")),
+        ("encryptionKeyVersion", Value::Int(1)),
     ];
     let project = platform.create_document("projects", document("p1", &readers(&["any"]), &fields)).await.unwrap();
+    // Its key, made with it.
+    appwrite_core::database::project_keys::create(&platform, &sequence(&project), "p1", 1).await.unwrap();
 
     let mut p1 = appwrite_core::database::Project::empty();
     p1.id = "p1".to_owned();
@@ -667,6 +670,8 @@ async fn project_keys(platform: &Database) {
     .collect();
     attributes.push(Attribute::integer("version"));
     platform.create_collection(collection("projectKeys", attributes)).await.unwrap();
+    // The console's key, made on install.
+    appwrite_core::database::project_keys::create(platform, "console", "console", 1).await.unwrap();
     let reader = platform.clone();
     appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }

@@ -26,7 +26,14 @@ struct Identity {
 
 #[async_trait::async_trait]
 impl Filter for Identity {
-    async fn encode(&self, _: Value, _: &Document, _: &Database, _attribute: &str, _collection: &str) -> Result<Value> {
+    async fn encode(
+        &self,
+        _: Value,
+        _: &mut Document,
+        _: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(Value::Null)
     }
 
@@ -182,7 +189,14 @@ struct Finds {
 
 #[async_trait::async_trait]
 impl Filter for Finds {
-    async fn encode(&self, _: Value, _: &Document, _: &Database, _attribute: &str, _collection: &str) -> Result<Value> {
+    async fn encode(
+        &self,
+        _: Value,
+        _: &mut Document,
+        _: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(Value::Null)
     }
 

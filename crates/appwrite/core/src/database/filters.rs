@@ -161,7 +161,7 @@ impl Filter for Casting {
     async fn encode(
         &self,
         value: Value,
-        _document: &Document,
+        _document: &mut Document,
         _database: &Database,
         _attribute: &str,
         _collection: &str,
@@ -205,7 +205,7 @@ impl Filter for Passthrough {
     async fn encode(
         &self,
         value: Value,
-        _document: &Document,
+        _document: &mut Document,
         _database: &Database,
         _attribute: &str,
         _collection: &str,
@@ -239,7 +239,7 @@ impl Filter for Encrypt {
     async fn encode(
         &self,
         value: Value,
-        document: &Document,
+        document: &mut Document,
         database: &Database,
         attribute: &str,
         collection: &str,
@@ -422,7 +422,7 @@ impl Filter for Sub {
     async fn encode(
         &self,
         _value: Value,
-        _document: &Document,
+        _document: &mut Document,
         _database: &Database,
         _attribute: &str,
         _collection: &str,
@@ -688,7 +688,7 @@ impl Filter for Searchable {
     async fn encode(
         &self,
         _value: Value,
-        document: &Document,
+        document: &mut Document,
         _database: &Database,
         _attribute: &str,
         _collection: &str,
@@ -835,7 +835,7 @@ pub(crate) mod tests {
         user.put("labels", list([Value::from("vip"), Value::from("x")]));
         let filter = Searchable { kind: Search::User, signature: String::new() };
         let db = test_database();
-        let value = filter.encode(Value::Null, &user, &db, "search", "users").await.unwrap();
+        let value = filter.encode(Value::Null, &mut user, &db, "search", "users").await.unwrap();
         assert_eq!(to_text(&value), "u1 a@b.c label:vip label:x");
     }
 

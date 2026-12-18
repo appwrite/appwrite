@@ -23,7 +23,7 @@ struct Interleave(AtomicBool);
 
 #[async_trait]
 impl Filter for Interleave {
-    async fn encode(&self, value: Value, row: &Document, db: &Database, _: &str, _: &str) -> Result<Value> {
+    async fn encode(&self, value: Value, row: &mut Document, db: &Database, _: &str, _: &str) -> Result<Value> {
         if self.0.swap(false, Ordering::SeqCst) {
             let edit = doc(json!({"other":"new","$permissions":["read(\"any\")"],"$updatedAt":NEW_DATE}));
             db.skip_relationships(db.update_document("children", row.id(), edit)).await?;
