@@ -139,7 +139,8 @@ final class Keys
     }
 
     /**
-     * Create key version 1, or check that the one already stored opens. Without commit, only check.
+     * Create key version 1, or check that the one already stored opens. Without commit, only check,
+     * including that the master key can wrap a new key.
      *
      * @throws \UnexpectedValueException When key version 1 exists and does not open
      */
@@ -150,6 +151,9 @@ final class Keys
         if ($row->isEmpty()) {
             if ($commit) {
                 $this->create($project, 1);
+            } else {
+                // Wrap a throwaway key, so a master key the commit cannot use fails here too
+                $this->wrapper->wrap(\random_bytes(self::KEY_LENGTH), $this->context($project, 1));
             }
 
             return;
