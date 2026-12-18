@@ -196,6 +196,23 @@ function snippetFilesIn(dir: string): string[] {
     .sort(compareSnippetFiles)
 }
 
+/** `KEY=value` lines for the endpoint, project and, in an environment, its ID. */
+function envFile(
+  prefix: string,
+  endpoint: string,
+  projectId: string,
+  environmentId: string | null,
+): string {
+  const lines = [
+    `${prefix}APPWRITE_ENDPOINT=${endpoint}`,
+    `${prefix}APPWRITE_PROJECT_ID=${projectId}`,
+  ]
+  if (environmentId) {
+    lines.push(`${prefix}APPWRITE_ENVIRONMENT_ID=${environmentId}`)
+  }
+  return lines.join('\n')
+}
+
 function getEnvExample(
   sdkId: string,
   runtime: 'client' | 'server',
@@ -203,50 +220,140 @@ function getEnvExample(
   usingId: string,
   endpoint: string,
   projectId: string,
+  environmentId: string | null,
 ): string {
   const isServer = runtime === 'server' || sdkId === 'node' || sdkId === 'deno'
   // Client-side mobile SDKs: each platform has its own config channel, and
   // none of them can read a plain process environment at runtime.
   if (sdkId === 'react-native') {
     // Metro only inlines EXPO_PUBLIC_-prefixed variables.
-    return `EXPO_PUBLIC_APPWRITE_ENDPOINT=${endpoint}\nEXPO_PUBLIC_APPWRITE_PROJECT_ID=${projectId}`
+    return envFile('EXPO_PUBLIC_', endpoint, projectId, environmentId)
   }
   if (sdkId === 'flutter') {
     // Consumed by `flutter run --dart-define-from-file=env.json`.
-    return `{\n  "APPWRITE_ENDPOINT": "${endpoint}",\n  "APPWRITE_PROJECT_ID": "${projectId}"\n}`
+    const entries = [
+      `  "APPWRITE_ENDPOINT": "${endpoint}"`,
+      `  "APPWRITE_PROJECT_ID": "${projectId}"`,
+    ]
+    if (environmentId) {
+      entries.push(`  "APPWRITE_ENVIRONMENT_ID": "${environmentId}"`)
+    }
+    return `{\n${entries.join(',\n')}\n}`
   }
   if (sdkId === 'android') {
     // Read by build.gradle.kts and baked into BuildConfig.
-    return `APPWRITE_ENDPOINT=${endpoint}\nAPPWRITE_PROJECT_ID=${projectId}`
+    return envFile('', endpoint, projectId, environmentId)
   }
   if (sdkId === 'apple') {
     // xcconfig treats // as the start of a comment, which would truncate the
     // endpoint to "https:". $() is an empty variable placed BETWEEN the two
     // slashes so the raw text never contains //; it expands to nothing, so
     // the build setting still reads https://host/v1.
-    return [
-      '// Add to the target config, then point both Info.plist keys at',
-      '// $(APPWRITE_ENDPOINT) and $(APPWRITE_PROJECT_ID).',
+    const lines = environmentId
+      ? [
+          '// Add to the target config, then point the Info.plist keys at',
+          '// $(APPWRITE_ENDPOINT), $(APPWRITE_PROJECT_ID) and',
+          '// $(APPWRITE_ENVIRONMENT_ID).',
+        ]
+      : [
+          '// Add to the target config, then point both Info.plist keys at',
+          '// $(APPWRITE_ENDPOINT) and $(APPWRITE_PROJECT_ID).',
+        ]
+    lines.push(
       `APPWRITE_ENDPOINT = ${endpoint.replace('//', '/$()/')}`,
       `APPWRITE_PROJECT_ID = ${projectId}`,
-    ].join('\n')
+    )
+    if (environmentId) {
+      lines.push(`APPWRITE_ENVIRONMENT_ID = ${environmentId}`)
+    }
+    return lines.join('\n')
   }
   if (sdkId === 'web' && !isServer) {
     if (frameworkId === 'next') {
-      return `NEXT_PUBLIC_APPWRITE_ENDPOINT=${endpoint}\nNEXT_PUBLIC_APPWRITE_PROJECT_ID=${projectId}`
+      return envFile('NEXT_PUBLIC_', endpoint, projectId, environmentId)
     }
     if (frameworkId === 'react' && usingId === 'cra') {
-      return `REACT_APP_APPWRITE_ENDPOINT=${endpoint}\nREACT_APP_APPWRITE_PROJECT_ID=${projectId}`
+      return envFile('REACT_APP_', endpoint, projectId, environmentId)
     }
     if (frameworkId === 'sveltekit' || frameworkId === 'astro') {
-      return `PUBLIC_APPWRITE_ENDPOINT=${endpoint}\nPUBLIC_APPWRITE_PROJECT_ID=${projectId}`
+      return envFile('PUBLIC_', endpoint, projectId, environmentId)
     }
     if (frameworkId === 'angular') {
-      return `export const environment = {\n  appwriteEndpoint: '${endpoint}',\n  appwriteProjectId: '${projectId}',\n}`
+      const fields = [
+        `  appwriteEndpoint: '${endpoint}',`,
+        `  appwriteProjectId: '${projectId}',`,
+      ]
+      if (environmentId) {
+        fields.push(`  appwriteEnvironmentId: '${environmentId}',`)
+      }
+      return `export const environment = {\n${fields.join('\n')}\n}`
     }
-    return `VITE_APPWRITE_ENDPOINT=${endpoint}\nVITE_APPWRITE_PROJECT_ID=${projectId}`
+    return envFile('VITE_', endpoint, projectId, environmentId)
   }
-  return `APPWRITE_ENDPOINT=${endpoint}\nAPPWRITE_PROJECT_ID=${projectId}\nAPPWRITE_API_KEY=your-api-key`
+  return `${envFile('', endpoint, projectId, environmentId)}\nAPPWRITE_API_KEY=your-api-key`
+}
+
+/**
+ * Names in a snippet that read or set the project, and their environment
+ * counterparts: every SDK names its environment setter after its project one,
+ * and every snippet names the environment variable after the project's.
+ */
+const PROJECT_TO_ENVIRONMENT: [string, string][] = [
+  ['setProject', 'setEnvironment'],
+  ['set_project', 'set_environment'],
+  ['SetProject', 'SetEnvironment'],
+  ['WithProject', 'WithEnvironment'],
+  ['PROJECT_ID', 'ENVIRONMENT_ID'],
+  ['ProjectId', 'EnvironmentId'],
+  ['_projectId', '_environmentId'],
+]
+
+function namesProject(line: string): boolean {
+  return PROJECT_TO_ENVIRONMENT.some(([project]) => line.includes(project))
+}
+
+function toEnvironment(line: string): string {
+  return PROJECT_TO_ENVIRONMENT.reduce(
+    (acc, [project, environment]) => acc.replaceAll(project, environment),
+    line,
+  )
+}
+
+/**
+ * A snippet pointed at an environment: each line that reads or sets the project
+ * is followed by its environment twin, so `.setProject(...)` gains a
+ * `.setEnvironment(...)` and an import or config entry gains its own. A chained
+ * call's closing `;` moves to the new last link. Gradle's multi-line
+ * `buildConfigField(...)` is copied whole.
+ */
+function withEnvironment(code: string): string {
+  const lines = code.split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.trim() === 'buildConfigField(') {
+      let end = i
+      while (end < lines.length - 1 && lines[end].trim() !== ')') end++
+      const block = lines.slice(i, end + 1)
+      out.push(...block)
+      if (block.some(namesProject)) out.push(...block.map(toEnvironment))
+      i = end
+      continue
+    }
+    if (!namesProject(line)) {
+      out.push(line)
+      continue
+    }
+    const trimmed = line.trimEnd()
+    const chained =
+      line.trimStart().startsWith('.') || line.trimStart().startsWith('->')
+    if (chained && trimmed.endsWith(';')) {
+      out.push(trimmed.slice(0, -1), toEnvironment(line))
+    } else {
+      out.push(line, toEnvironment(line))
+    }
+  }
+  return out.join('\n')
 }
 
 /**
@@ -288,6 +395,7 @@ export function getCodeFiles(
   endpoint: string,
   projectId: string,
   packageManagerId: string,
+  environmentId: string | null = null,
 ): CodeFile[] {
   const candidates = [
     `${sdkId}/${frameworkId}/${usingId}`,
@@ -316,14 +424,23 @@ export function getCodeFiles(
           usingId,
           endpoint,
           projectId,
+          environmentId,
         ),
         language: override?.envLanguage ?? 'env',
       },
-      ...files.map((file) => ({
-        label: file,
-        code: getSnippet(`${dir}/${file}`, vars),
-        language: languageForFile(file),
-      })),
+      ...files.map((file) => {
+        const code = getSnippet(`${dir}/${file}`, vars)
+        return {
+          label: file,
+          code: environmentId
+            ? withEnvironment(code).replaceAll(
+                `appwrite-callback-${projectId}`,
+                `appwrite-callback-${projectId}.${environmentId}`,
+              )
+            : code,
+          language: languageForFile(file),
+        }
+      }),
     ]
   }
   // Unknown SDK - fall back to the vanilla web quick start.
@@ -335,6 +452,7 @@ export function getCodeFiles(
     endpoint,
     projectId,
     'npm',
+    environmentId,
   )
 }
 
@@ -622,6 +740,7 @@ function markdownFenceLanguage(
 
 export type ConnectSdkPromptInput = {
   projectId: string
+  environmentId?: string | null
   projectName?: string
   endpoint: string
   sdkLabel: string
@@ -644,6 +763,10 @@ export function buildConnectSdkPrompt(input: ConnectSdkPromptInput): string {
     '',
     `- Project ID: \`${input.projectId}\``,
   ]
+
+  if (input.environmentId) {
+    lines.push(`- Environment ID: \`${input.environmentId}\``)
+  }
 
   if (input.projectName?.trim()) {
     lines.push(`- Project name: ${input.projectName.trim()}`)

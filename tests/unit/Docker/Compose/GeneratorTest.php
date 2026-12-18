@@ -32,6 +32,14 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-mariadb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mongodb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-postgresql', $compose['volumes']);
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+
+        $compose = $this->render([
+            'database' => 'mongodb',
+        ]);
+
+        $this->assertArrayHasKey('mongodb', $compose['services']);
+        $this->assertArrayNotHasKey('appwrite-rust', $compose['services']);
     }
 
     public function testDefaultsToPostgreSQL(): void
@@ -44,6 +52,7 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-postgresql', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mongodb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mariadb', $compose['volumes']);
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
     }
 
     public function testKeepsProductionWorkers(): void

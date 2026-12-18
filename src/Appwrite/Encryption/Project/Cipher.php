@@ -38,7 +38,7 @@ final class Cipher
     /**
      * The JSON stored for a plaintext encrypted with the project's key of the given version.
      *
-     * @param string $project internal id of the project that owns the value, from {@see \Appwrite\Database\Factory::getProject()}
+     * @param string $project internal id of the project that owns the value, from {@see Owner::getProject()}
      *
      * @throws \RuntimeException When the project key is missing or does not unwrap, or encryption fails
      */
@@ -71,7 +71,7 @@ final class Cipher
      * The plaintext of a decoded stored value that names a project key.
      *
      * @param array<string, mixed> $value
-     * @param string $project internal id of the project that owns the value, from {@see \Appwrite\Database\Factory::getProject()}
+     * @param string $project internal id of the project that owns the value, from {@see Owner::getProject()}
      *
      * @throws \RuntimeException When the value is malformed or carries other fields, names another project's key, its key is missing, or it does not decrypt
      */

@@ -149,6 +149,8 @@ pub enum Group {
     Organization,
     /// `database`, a project service the console has none of.
     Database,
+    /// Database schema operations.
+    Schema,
     /// `functions`, a project service the console has none of.
     Functions,
     /// `sites`, a project service the console has none of.
@@ -157,13 +159,19 @@ pub enum Group {
     Messaging,
     Account,
     Health,
+    Locale,
+    Notifications,
     /// `mock`: the routes the e2e suites stand in for third parties with, served in development
     /// only.
     Mock,
     Presences,
     Projects,
+    Proxy,
     Storage,
     Teams,
+    Token,
+    Tokens,
+    Usage,
     /// `transactions`: the databases' transactions.
     Transactions,
     Users,
@@ -505,7 +513,7 @@ macro_rules! route {
         labels: $labels:expr,
         $(summary: $summary:expr,
           description: $description:expr,
-          group: $group:expr,
+          $(group: $group:expr,)?
           auth: $auth:expr,
           $(preview_only_platforms: $preview_only_platforms:expr,)?
           $(method_type: $method_type:expr,)?
@@ -534,7 +542,7 @@ macro_rules! route {
             $groups,
             $crate::platform::Labels {
                 $(contract: Some(&$crate::platform::params::Contract {
-                    summary: $summary, description: $description, group: $group, auth: $auth,
+                    summary: $summary, description: $description, group: $crate::route!(@or [None] $(Some($group))?), auth: $auth,
                     preview_only_platforms: $crate::route!(@or [&[]] $($preview_only_platforms)?),
                     method_type: $crate::route!(@or [None] $(Some($method_type))?),
                     content_type: $crate::route!(@or [None] $(Some($content_type))?),
