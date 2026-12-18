@@ -25,6 +25,10 @@ import {
   openAIChatDeeplink,
   type IDEConfig,
 } from '@/lib/config/ide'
+import {
+  environmentCodeMarkers,
+  useActiveEnvironmentId,
+} from '@/lib/active-environment'
 import { useT } from '@/lib/i18n/translate'
 import {
   teamsFor,
@@ -84,6 +88,7 @@ export function AppSignInCard({
   const t = useT()
   const target: SSOTarget = { scope: 'project', projectId, teamId }
   const endpoint = teamsFor(target).client.config.endpoint
+  const environmentId = useActiveEnvironmentId(projectId)
   const { providers } = useSSOProviders(target)
   const { domains } = useSSODomains(target)
   const [platform, setPlatform] = useState<SSOSignInPlatform>('web')
@@ -109,10 +114,11 @@ export function AppSignInCard({
     () => ({
       endpoint,
       projectId,
+      environmentId,
       exampleEmail: `jane@${verifiedDomains[0] ?? 'example.com'}`,
       exampleProvider: enabledProviders[0],
     }),
-    [endpoint, projectId, verifiedDomains, enabledProviders],
+    [endpoint, projectId, environmentId, verifiedDomains, enabledProviders],
   )
 
   const guide = useMemo(
@@ -304,6 +310,12 @@ export function AppSignInCard({
               {t('Project ID')}
               <CopyableId id={projectId} size="xs" />
             </span>
+            {environmentId ? (
+              <span className="inline-flex items-center gap-2">
+                {t('Environment ID')}
+                <CopyableId id={environmentId} size="xs" />
+              </span>
+            ) : null}
             <span className="inline-flex items-center gap-2">
               {t('Team ID')}
               <CopyableId id={teamId} size="xs" />
