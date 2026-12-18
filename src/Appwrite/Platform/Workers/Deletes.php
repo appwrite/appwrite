@@ -1602,6 +1602,13 @@ class Deletes extends Action
             $dbForProject->setValidation(true);
         }
 
+        // Delete the project's data keys, every version, after the data: if the cleanup above throws, the keys stay with the data.
+        // A failed delete fails the job, so its retry removes the keys.
+        $dbForPlatform->deleteDocuments('projectKeys', [
+            Query::equal('projectInternalId', [$projectInternalId]),
+            Query::orderAsc(),
+        ]);
+
         // Last, so an unreachable execution store fails the job without leaving the
         // project's rules, keys and databases behind; a retry deletes the rows.
         $executionStore?->deleteProject($projectId);
