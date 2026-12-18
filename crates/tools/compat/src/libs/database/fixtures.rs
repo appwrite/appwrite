@@ -174,7 +174,14 @@ fn data_of(payload: &Value) -> Option<Value> {
 
 #[async_trait]
 impl Filter for FixtureFilter {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> utopia_database::Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> utopia_database::Result<Value> {
         log(json!({"filter": self.name, "call": "encode"}));
         Ok(match self.prefix {
             "encrypt" => {
@@ -214,6 +221,7 @@ impl Filter for FixtureFilter {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> utopia_database::Result<Value> {
         log(json!({"filter": self.name, "call": "decode"}));
         Ok(match self.prefix {
@@ -282,9 +290,23 @@ pub struct CallbackFilter {
 
 #[async_trait]
 impl Filter for CallbackFilter {
-    async fn encode(&self, value: Value, document: &Document, _database: &Database) -> utopia_database::Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        document: &Document,
+        _database: &Database,
+        attribute: &str,
+        collection: &str,
+    ) -> utopia_database::Result<Value> {
+        // As `Database::encodeAttribute()` calls it: `($value, $document, $database, $attribute, $collection)`.
         self.encode
-            .value(vec![codec::encode(&value), codec::encode_document(document), json!({"$database": true})])
+            .value(vec![
+                codec::encode(&value),
+                codec::encode_document(document),
+                json!({"$database": true}),
+                Json::String(attribute.to_owned()),
+                Json::String(collection.to_owned()),
+            ])
             .await
     }
 
@@ -294,6 +316,7 @@ impl Filter for CallbackFilter {
         document: &Document,
         _database: &Database,
         attribute: &str,
+        collection: &str,
     ) -> utopia_database::Result<Value> {
         self.decode
             .value(vec![
@@ -301,6 +324,7 @@ impl Filter for CallbackFilter {
                 codec::encode_document(document),
                 json!({"$database": true}),
                 Json::String(attribute.to_owned()),
+                Json::String(collection.to_owned()),
             ])
             .await
     }

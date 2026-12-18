@@ -832,6 +832,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     platform.create(None).await.unwrap();
     let projects = vec![
         Attribute::string("name", 128),
+        Attribute::integer("encryptionKeyVersion"),
         Attribute::string("database", 256),
         Attribute::string("region", 128),
         Attribute::string("teamInternalId", 64),
@@ -843,6 +844,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
+    project_keys(&platform).await;
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
     let rules = vec![
@@ -1277,4 +1279,32 @@ fn php_endpoint(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>, answer: &'s
         }
     });
     endpoint
+}
+
+/// What the `encrypt` filter writes with: the `projectKeys` collection, the master key its rows
+/// are wrapped with, and the platform database they are read from until the state starts and
+/// names its own.
+async fn project_keys(platform: &Database) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before anything reads the environment. 32 bytes in base64, as `Wrapper\Env` needs.
+    ONCE.call_once(|| unsafe {
+        std::env::set_var("_APP_OPENSSL_KEY_V3", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+    });
+    let mut attributes: Vec<Attribute> = [
+        "projectInternalId",
+        "projectId",
+        "wrappedKey",
+        "wrapper",
+        "wrapperVersion",
+        "algorithm",
+        "status",
+        "retiredAt",
+    ]
+    .into_iter()
+    .map(|key| Attribute::string(key, 1024))
+    .collect();
+    attributes.push(Attribute::integer("version"));
+    platform.create_collection(collection("projectKeys", attributes)).await.unwrap();
+    let reader = platform.clone();
+    appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }
