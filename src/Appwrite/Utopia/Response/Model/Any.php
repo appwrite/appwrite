@@ -3,33 +3,12 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
-use Appwrite\Utopia\Response\Model;
 
-class Any extends Model
+class Any extends SchemaModel
 {
-    /**
-     * @var bool
-     */
-    protected bool $any = true;
-
-    /**
-     * Get Name
-     *
-     * @return string
-     */
-    public function getName(): string
+    public function __construct(string $type = Response::MODEL_ANY)
     {
-        return 'Any';
-    }
-
-    /**
-     * Get Type
-     *
-     * @return string
-     */
-    public function getType(): string
-    {
-        return Response::MODEL_ANY;
+        parent::__construct($type);
     }
 
     /**

@@ -347,21 +347,18 @@ mod tests {
             ("users", Value::Array(Array::new())),
             ("targets", Value::Array(Array::new())),
         ]);
-        for (file, encoded) in [
-            ("Provider.php", encode(&Provider::from(&empty))),
-            ("Topic.php", encode(&Topic::from(&empty))),
-            ("Subscriber.php", encode(&Subscriber::from(&empty))),
-            ("Target.php", encode(&TargetModel { target: &Target::default() })),
-            ("Message.php", encode(&Message::from(&message).model(false).unwrap())),
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/models/models.json");
+        let schemas: Json = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for (model_key, encoded) in [
+            ("provider", encode(&Provider::from(&empty))),
+            ("topic", encode(&Topic::from(&empty))),
+            ("subscriber", encode(&Subscriber::from(&empty))),
+            ("target", encode(&TargetModel { target: &Target::default() })),
+            ("message", encode(&Message::from(&message).model(false).unwrap())),
         ] {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../src/Appwrite/Utopia/Response/Model")
-                .join(file);
-            let source = std::fs::read_to_string(path).unwrap();
-            let keys: Vec<_> =
-                source.split("->addRule('").skip(1).map(|rule| rule.split_once("',").unwrap().0).collect();
+            let keys: Vec<_> = schemas[model_key]["rules"].as_object().unwrap().keys().collect();
             let rendered: Map<String, Json> = serde_json::from_str(&encoded).unwrap();
-            assert_eq!(rendered.keys().collect::<Vec<_>>(), keys, "{file}");
+            assert_eq!(rendered.keys().collect::<Vec<_>>(), keys, "{model_key}");
         }
     }
 

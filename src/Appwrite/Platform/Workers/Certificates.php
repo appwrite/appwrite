@@ -18,8 +18,9 @@ use Appwrite\Event\Webhook;
 use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Platform\Modules\Proxy\Action;
 use Appwrite\Template\Template;
+use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Model\Rule;
-use Appwrite\Utopia\Response\Model\RuleRecord;
+use Appwrite\Utopia\Response\Model\SchemaModel;
 use Exception;
 use Throwable;
 use Utopia\Bus\Bus;
@@ -639,7 +640,7 @@ class Certificates extends Action
             'expireAt' => $certificate->getAttribute('expireDate', ''),
             'certificateStatus' => $certificate->getAttribute('status', ''),
             'records' => \array_map(
-                fn (Document|array $record) => (new RuleRecord())->payload($record instanceof Document ? $record : new Document($record)),
+                fn (Document|array $record) => (new SchemaModel(Response::MODEL_PROXY_RULE_RECORD))->payload($record instanceof Document ? $record : new Document($record)),
                 $rule->getAttribute('records', []),
             ),
         ])));

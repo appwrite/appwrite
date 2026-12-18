@@ -9,9 +9,9 @@ use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Filters\V28;
 use Appwrite\Utopia\Response\Filters\V29;
 use Appwrite\Utopia\Response\Filters\V30;
-use Appwrite\Utopia\Response\Model\MFAChallengeSecret;
 use Appwrite\Utopia\Response\Model\Project as ProjectModel;
 use Appwrite\Utopia\Response\Model\Provider as ProviderModel;
+use Appwrite\Utopia\Response\Model\SchemaModel;
 use Exception;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -231,7 +231,7 @@ final class ResponseTest extends TestCase
 
     public function testChallengeCodeIsHiddenWithCredentials(): void
     {
-        $this->response->setModel(new MFAChallengeSecret());
+        $this->response->setModel(new SchemaModel(Response::MODEL_MFA_CHALLENGE_SECRET));
         $challenge = new Document([
             '$id' => 'challenge',
             '$createdAt' => '2026-01-01T00:00:00.000+00:00',

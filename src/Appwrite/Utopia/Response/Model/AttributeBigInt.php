@@ -7,55 +7,12 @@ use Appwrite\Utopia\Response;
 use Utopia\Database\Document;
 use Utopia\Query\Schema\ColumnType;
 
-class AttributeBigInt extends Attribute
+class AttributeBigInt extends SchemaModel
 {
     public function __construct()
     {
-        parent::__construct();
-
-        $this
-            ->addRule('key', [
-                'type' => self::TYPE_STRING,
-                'description' => 'Attribute Key.',
-                'default' => '',
-                'example' => 'count',
-            ])
-            ->addRule('type', [
-                'type' => self::TYPE_STRING,
-                'description' => 'Attribute type.',
-                'default' => '',
-                'example' => 'bigint',
-            ])
-            ->addRule('min', [
-                'type' => self::TYPE_INTEGER,
-                'format' => 'int64',
-                'description' => 'Minimum value to enforce for new documents.',
-                'default' => null,
-                'required' => false,
-                'example' => 1,
-            ])
-            ->addRule('max', [
-                'type' => self::TYPE_INTEGER,
-                'format' => 'int64',
-                'description' => 'Maximum value to enforce for new documents.',
-                'default' => null,
-                'required' => false,
-                'example' => 10,
-            ])
-            ->addRule('default', [
-                'type' => self::TYPE_INTEGER,
-                'format' => 'int64',
-                'description' => 'Default value for attribute when not provided. Cannot be set when attribute is required.',
-                'default' => null,
-                'required' => false,
-                'example' => 10,
-            ])
-        ;
+        parent::__construct(Response::MODEL_ATTRIBUTE_BIGINT);
     }
-
-    public array $conditions = [
-        'type' => 'bigint'
-    ];
 
     public function matches(Document $document): bool
     {
@@ -76,15 +33,5 @@ class AttributeBigInt extends Attribute
     private function isBigInteger(mixed $type): bool
     {
         return ($type instanceof ColumnType || \is_string($type)) && AttributeDefinition::sameType($type, ColumnType::BigInteger);
-    }
-
-    public function getName(): string
-    {
-        return 'AttributeBigInt';
-    }
-
-    public function getType(): string
-    {
-        return Response::MODEL_ATTRIBUTE_BIGINT;
     }
 }
