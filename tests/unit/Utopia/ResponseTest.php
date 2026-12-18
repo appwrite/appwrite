@@ -669,6 +669,11 @@ final class ResponseTest extends TestCase
         $this->assertSame(['$id' => 'author', 'name' => 'Ada'], \array_intersect_key($output['author'], ['$id' => 0, 'name' => 0, 'secret' => 0]));
         $this->assertArrayNotHasKey('secret', $output['comments'][0]);
         $this->assertArrayNotHasKey('secret', $output['comments'][0]['author']);
-        $this->assertInstanceOf(Withheld::class, $document->getAttribute('author')->getAttribute('secret'), 'output() must not change the caller\'s document');
+        // output() works on a deep clone: the caller's document keeps every withheld value, at every depth
+        $this->assertInstanceOf(Withheld::class, $document->getAttribute('secret'));
+        $this->assertInstanceOf(Withheld::class, $document->getAttribute('author')->getAttribute('secret'));
+        $this->assertInstanceOf(Withheld::class, $document->getAttribute('comments')[0]->getAttribute('secret'));
+        $this->assertInstanceOf(Withheld::class, $document->getAttribute('comments')[0]->getAttribute('author')->getAttribute('secret'));
+        $this->assertSame($stored, $document->getAttribute('comments')[0]->getAttribute('author')->getAttribute('secret')->getStored());
     }
 }
