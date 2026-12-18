@@ -381,11 +381,11 @@ function sveltekitGuide({
         file: 'src/routes/auth/sso/+server.ts',
         language: 'typescript',
         code: `import { redirect } from '@sveltejs/kit'
-import { ENDPOINT, PROJECT_ID } from '#lib/server/sso.js' // SvelteKit 2: '$lib/server/sso'
+import { account } from '#lib/server/sso.js' // SvelteKit 2: '$lib/server/sso'
 import type { RequestHandler } from './$types'
 
 // GET /auth/sso?providerId=...
-export const GET: RequestHandler = ({ url, cookies }) => {
+export const GET: RequestHandler = async ({ url, cookies }) => {
   const providerId = url.searchParams.get('providerId')
   if (!providerId) redirect(303, '/sign-in')
 
@@ -397,14 +397,14 @@ export const GET: RequestHandler = ({ url, cookies }) => {
     maxAge: 600,
   })
 
-  const target = new URL(\`\${ENDPOINT}/account/tokens/sso\`)
-  target.searchParams.set('project', PROJECT_ID)
-  target.searchParams.set('providerId', providerId)
-  target.searchParams.set('success', new URL('/auth/sso/callback', url).href)
-  target.searchParams.set('failure', new URL('/sign-in', url).href)
-  target.searchParams.set('state', state)
+  const target = await account.createSSOToken({
+    providerId,
+    success: new URL('/auth/sso/callback', url).href,
+    failure: new URL('/sign-in', url).href,
+    state,
+  })
   // Another site: a plain redirect, which redirect() refuses without options
-  return new Response(null, { status: 303, headers: { location: target.href } })
+  return new Response(null, { status: 303, headers: { location: target } })
 }`,
       },
       {
