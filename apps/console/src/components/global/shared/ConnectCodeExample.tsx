@@ -38,6 +38,7 @@ type ConnectCodePanelProps = {
   headless?: boolean
   className?: string
   wrapLines?: boolean
+  highlight?: readonly string[]
 }
 
 /** Syntax-highlighted block - framed or headless inside a parent wrapper. */
@@ -48,6 +49,7 @@ export function ConnectCodePanel({
   headless = false,
   className,
   wrapLines = false,
+  highlight,
 }: ConnectCodePanelProps) {
   return (
     <div className={cn('flex min-h-0 min-w-0 w-full flex-1 flex-col', className)}>
@@ -58,6 +60,7 @@ export function ConnectCodePanel({
         showCopy={false}
         fixedHeight={fixedHeight}
         wrapLines={wrapLines}
+        highlight={highlight}
         className={cn(
           'flex min-h-0 w-full flex-1 flex-col [&>div:last-child]:flex-1 [&>div:last-child]:min-h-0',
           headless && '[&>div:last-child]:border-0',
