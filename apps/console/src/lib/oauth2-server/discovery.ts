@@ -126,6 +126,7 @@ export function getOAuth2ServerEndpointUrl(
   projectId: string,
   path: string,
   region?: string,
+  environmentId?: string | null,
 ): string {
-  return `${getOAuth2ServerIssuer(projectId, region)}${path}`
+  return `${getOAuth2ServerIssuer(projectId, region, environmentId)}${path}`
 }
