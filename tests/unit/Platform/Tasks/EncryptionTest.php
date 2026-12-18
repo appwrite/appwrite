@@ -14,7 +14,6 @@ use Generator;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
-use Utopia\Config\Config;
 use Utopia\Database\Adapter\Memory;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
@@ -56,7 +55,8 @@ final class EncryptionTest extends TestCase
             ->setNamespace('keys')
             ->setAuthorization(new Authorization());
         $dbForKeys->create();
-        $collections = Config::getParam('collections', [])['console'];
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $collections = (include __DIR__ . '/../../../../app/config/collections.php')['console'];
         $dbForKeys->createCollection(Collection::create(
             id: 'projectKeys',
             attributes: $collections['projectKeys']['attributes'],
