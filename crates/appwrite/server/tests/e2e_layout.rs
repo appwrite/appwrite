@@ -5,13 +5,8 @@
 use std::fs;
 use std::path::Path;
 
-const SUFFIXES: &[&str] = &[
-    "Base.php",
-    "ConsoleClientTest.php",
-    "ConsoleServerTest.php",
-    "CustomClientTest.php",
-    "CustomServerTest.php",
-];
+const SUFFIXES: &[&str] =
+    &["Base.php", "ConsoleClientTest.php", "ConsoleServerTest.php", "CustomClientTest.php", "CustomServerTest.php"];
 
 fn sorted_entries(directory: &Path) -> Vec<std::path::PathBuf> {
     let mut entries: Vec<_> = fs::read_dir(directory)
@@ -38,10 +33,8 @@ fn e2e_service_files_follow_the_layout() {
         let service_name = name(&service);
         for path in sorted_entries(&service) {
             let file = name(&path);
-            let allowed = !path.is_dir()
-                && file
-                    .strip_prefix(service_name)
-                    .is_some_and(|suffix| SUFFIXES.contains(&suffix));
+            let allowed =
+                !path.is_dir() && file.strip_prefix(service_name).is_some_and(|suffix| SUFFIXES.contains(&suffix));
             if !allowed {
                 errors.push(format!("{service_name}/{file}"));
             }
