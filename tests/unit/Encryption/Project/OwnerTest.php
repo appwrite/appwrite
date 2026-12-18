@@ -41,6 +41,12 @@ final class OwnerTest extends TestCase
         'projects.smtp' => [['$id' => 'project42', '$sequence' => '42'], '42'],
         'projects.oAuthProviders' => [['$id' => 'project42', '$sequence' => '42'], '42'],
         'schedules.data' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'function'], '42'],
+        'schedules.data#execution' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'execution'], '42'],
+        'schedules.data#message' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'message'], '42'],
+        'schedules.data#monitor' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'monitor'], '42'],
+        'schedules.data#organization monitor' => [['projectId' => '', 'projectInternalId' => null, 'resourceType' => 'monitor'], Owner::CONSOLE_PROJECT],
+        'schedules.data#escalation' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'escalation'], '42'],
+        'schedules.data#organization escalation' => [['projectId' => '', 'projectInternalId' => null, 'resourceType' => 'escalation'], Owner::CONSOLE_PROJECT],
         'keys.secret' => [['resourceType' => 'projects', 'resourceId' => 'project42', 'resourceInternalId' => '42'], '42'],
         'keys.secret#organization' => [['resourceType' => 'teams', 'resourceId' => 'team3', 'resourceInternalId' => '3'], Owner::CONSOLE_PROJECT],
         'keys.secret#account' => [['resourceType' => 'users', 'resourceId' => 'user5', 'resourceInternalId' => '5'], Owner::CONSOLE_PROJECT],
@@ -213,6 +219,18 @@ final class OwnerTest extends TestCase
         $this->owner($this->factory()->platform(), 'keys', new Document(['resourceType' => 'functions', 'resourceInternalId' => '3']));
     }
 
+    public function testAProjectScheduleWithoutItsProjectHasNoProject(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->owner($this->factory()->platform(), 'schedules', new Document(['resourceType' => 'function', 'projectInternalId' => null]));
+    }
+
+    public function testAScheduleOfAnUnknownResourceHasNoProject(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->owner($this->factory()->platform(), 'schedules', new Document(['resourceType' => 'backup', 'projectInternalId' => '42']));
+    }
+
     public function testATransferOfAResourceOtherThanAProjectHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
@@ -281,6 +299,8 @@ final class OwnerTest extends TestCase
     {
         yield 'the console' => [['project' => Owner::CONSOLE_PROJECT], ['teamInternalId' => '3'], Owner::CONSOLE_PROJECT];
         yield 'an attribute' => [['attribute' => 'projectInternalId'], ['projectInternalId' => '42'], '42'];
+        yield 'a default for an empty attribute' => [['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]], ['projectInternalId' => null], Owner::CONSOLE_PROJECT];
+        yield 'an attribute before its default' => [['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]], ['projectInternalId' => '42'], '42'];
         yield 'a case of an attribute' => [['by' => 'resourceType', 'cases' => ['projects' => ['attribute' => 'resourceInternalId']]], ['resourceType' => 'projects', 'resourceInternalId' => '42'], '42'];
     }
 
