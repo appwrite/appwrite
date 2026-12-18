@@ -610,12 +610,13 @@ final class DeletesTest extends TestCase
             ->setNamespace('_console')
             ->setAuthorization($this->database->getAuthorization());
 
+        $failure = null;
         try {
             $this->deleteProject($deleted, $failing);
-            $this->fail('a failed key delete must fail the job');
         } catch (\RuntimeException $error) {
-            $this->assertSame('Project key delete timed out', $error->getMessage());
+            $failure = $error->getMessage();
         }
+        $this->assertSame('Project key delete timed out', $failure, 'a failed key delete must fail the job');
         $this->assertSame(['7-1'], \array_map(
             fn (Document $row): string => $row->getId(),
             $this->database->find('projectKeys'),

@@ -15,14 +15,13 @@ final class KeyDeleteFailingDatabase extends Database
     public function deleteDocuments(
         string $collection,
         array $queries = [],
-        int $batchSize = self::DELETE_BATCH_SIZE,
+        int $batchSize = self::BATCH_SIZE,
         ?callable $onNext = null,
-        ?callable $onError = null,
     ): int {
         if ($collection === 'projectKeys') {
             throw new \RuntimeException('Project key delete timed out');
         }
 
-        return parent::deleteDocuments($collection, $queries, $batchSize, $onNext, $onError);
+        return parent::deleteDocuments($collection, $queries, $batchSize, $onNext);
     }
 }
