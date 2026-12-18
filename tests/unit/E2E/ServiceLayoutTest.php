@@ -16,7 +16,13 @@ use PHPUnit\Framework\TestCase;
  */
 final class ServiceLayoutTest extends TestCase
 {
-    private const NAME = '/^[A-Z][A-Za-z0-9]*(Base\.php|(Console|Custom)(Client|Server)Test\.php)$/';
+    private const SUFFIXES = [
+        'Base.php',
+        'ConsoleClientTest.php',
+        'ConsoleServerTest.php',
+        'CustomClientTest.php',
+        'CustomServerTest.php',
+    ];
 
     public function testNewFilesFollowTheServiceLayout(): void
     {
@@ -47,7 +53,16 @@ final class ServiceLayoutTest extends TestCase
 
     private function breaksLayout(string $path): bool
     {
-        return \preg_match(self::NAME, \basename($path)) !== 1;
+        $name = \basename($path);
+        foreach (self::SUFFIXES as $suffix) {
+            if (\str_ends_with($name, $suffix)) {
+                $prefix = \substr($name, 0, -\strlen($suffix));
+
+                return $prefix === '' || !\ctype_upper($prefix[0]) || !\ctype_alnum($prefix);
+            }
+        }
+
+        return true;
     }
 
     /**
