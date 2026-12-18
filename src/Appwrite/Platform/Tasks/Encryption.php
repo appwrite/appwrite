@@ -177,9 +177,7 @@ class Encryption extends Action
                 $done++;
             } else {
                 try {
-                    if ($commit) {
-                        $projectKeys->backfill($console);
-                    }
+                    $projectKeys->backfill($console, $commit);
                     $created++;
                 } catch (\UnexpectedValueException $error) {
                     Console::error($error->getMessage());
@@ -207,17 +205,16 @@ class Encryption extends Action
                 continue;
             }
 
-            if ($commit) {
-                try {
-                    if (!$projectKeys->backfill($project)) {
-                        Console::log('Project ' . $project->getId() . ' deleted, skipped');
-                        continue;
-                    }
-                } catch (\UnexpectedValueException $error) {
-                    Console::error($error->getMessage());
-                    $failed[] = $project->getId();
+            // A dry run makes the same checks without writing, so it fails on a key the commit would fail on
+            try {
+                if (!$projectKeys->backfill($project, $commit)) {
+                    Console::log('Project ' . $project->getId() . ' deleted, skipped');
                     continue;
                 }
+            } catch (\UnexpectedValueException $error) {
+                Console::error($error->getMessage());
+                $failed[] = $project->getId();
+                continue;
             }
             $created++;
             Console::log('Project ' . $project->getId() . ' done');

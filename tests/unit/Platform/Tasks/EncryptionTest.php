@@ -283,6 +283,28 @@ final class EncryptionTest extends TestCase
         $this->assertSame($key, $this->projectKeys->get($this->stored('project'), 1));
     }
 
+    public function testAKeyBackfillDryRunFailsKeysThatDoNotOpen(): void
+    {
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+        $this->projectKeys->create($console, 1);
+        $this->projectKeys->create($this->stored('project'), 1);
+        $master = \getenv('_APP_OPENSSL_KEY_V3');
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+
+        try {
+            $this->backfill(false);
+            $this->fail('A dry run must fail on a key the commit would fail on');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('does not open for: console, project', $error->getMessage());
+        } finally {
+            \putenv('_APP_OPENSSL_KEY_V3=' . $master);
+        }
+
+        // A dry run writes nothing
+        $this->assertSame(0, $this->version('project'));
+        $this->assertSame(2, $this->keyRows());
+    }
+
     /**
      * Run `bin/encryption --only=keys` as the CLI does, with authorization off.
      */
