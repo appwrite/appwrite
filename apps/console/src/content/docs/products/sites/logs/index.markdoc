@@ -11,6 +11,13 @@ Appwrite Sites keep two kinds of logs:
 
 # Runtime logs {% #runtime-logs %}
 
+{% only_dark %}
+![A site's Logs tab with the deployment picker, filters, a log volume chart, and runtime log lines](/images/docs/sites/logs/dark/site-logs.avif)
+{% /only_dark %}
+{% only_light %}
+![A site's Logs tab with the deployment picker, filters, a log volume chart, and runtime log lines](/images/docs/sites/logs/site-logs.avif)
+{% /only_light %}
+
 Runtime logs come from your site's server-side code, so they apply to sites that use [SSR hosting](/docs/products/sites/rendering/ssr). A static site has no server-side code of its own to write them.
 
 To read a site's runtime logs:
@@ -18,13 +25,6 @@ To read a site's runtime logs:
 1. Open your site in the Appwrite Console.
 2. Select the **Logs** tab.
 3. The site's active deployment is selected. To read another deployment, open the deployment picker and search by commit message, branch, commit hash, or deployment ID.
-
-{% only_dark %}
-![A site's Logs tab with the deployment picker, filters, a log volume chart, and runtime log lines](/images/docs/sites/logs/dark/site-logs.avif)
-{% /only_dark %}
-{% only_light %}
-![A site's Logs tab with the deployment picker, filters, a log volume chart, and runtime log lines](/images/docs/sites/logs/site-logs.avif)
-{% /only_light %}
 
 Lines are listed newest first, and the tab opens on the last hour. Runtime logs for sites work the same way as [runtime logs for functions](/docs/products/functions/logs):
 
@@ -70,14 +70,14 @@ The tab shows a table of your recent requests, with the following information:
 
 ## Request log details {% #request-log-details %}
 
-When you click on a log, you will be shown a set of log details.
-
 {% only_dark %}
 ![Log details](/images/docs/sites/dark/log-details.avif)
 {% /only_dark %}
 {% only_light %}
 ![Log details](/images/docs/sites/log-details.avif)
 {% /only_light %}
+
+When you click on a log, you will be shown a set of log details.
 
 You can find both request and response information, including parameters and headers.
 
@@ -89,18 +89,18 @@ If your app uses **SSR hosting** on Appwrite Sites, you can also observe `consol
 
 ## Disable request logging {% #disable-logs %}
 
-You can optionally disable logging for your site, which will exclude `console.log` and `console.error` outputs from the response logs and make site responses slightly faster. Here are the steps to disable logs:
-
-1. Navigate to your site on Appwrite Console.
-2. Under the **Settings** tab, find the **Logging** section.
-3. Disable logs and click on the **Update** button.
-
 {% only_dark %}
 ![Logging settings](/images/docs/sites/dark/logging-settings.avif)
 {% /only_dark %}
 {% only_light %}
 ![Logging settings](/images/docs/sites/logging-settings.avif)
 {% /only_light %}
+
+You can optionally disable logging for your site, which will exclude `console.log` and `console.error` outputs from the response logs and make site responses slightly faster. Here are the steps to disable logs:
+
+1. Navigate to your site on Appwrite Console.
+2. Under the **Settings** tab, find the **Logging** section.
+3. Disable logs and click on the **Update** button.
 
 ## Request log retention {% #log-retention %}
 

@@ -64,13 +64,21 @@ Until now, your code's output was stored with each request when logging was turn
 | Scope | One execution or request | One deployment, across every request |
 | Content | `context.log()`, `context.error()`, and `console` output | Everything written to stdout and stderr |
 | Logging libraries that write to stdout | Not captured | Captured |
-| Where | **Executions** and **Requests** tabs | **Logs** tab and the project **Logs** page |
 
 Runtime logs also capture output that execution logs never showed. Loggers such as pino write straight to stdout instead of going through `context.log()`, so their lines didn't appear in an execution's logs. They appear in runtime logs.
 
-**On December 25, 2026, executions and site requests stop storing output.** [Executions](/docs/products/functions/executions) keep their status, trigger, and duration, and site requests keep their status code, path, duration, and headers. From then on, read your code's output in runtime logs. If your code reads the `logs` or `errors` field of an execution, switch it to the [Logs API](/docs/products/functions/logs#api).
+{% info title="Executions and site requests stop storing output on December 25, 2026" %}
+[Executions](/docs/products/functions/executions) keep their status, trigger, and duration, and site requests keep their status code, path, duration, and headers. From then on, read your code's output in runtime logs. If your code reads the `logs` or `errors` field of an execution, switch it to the [Logs API](/docs/products/functions/logs#api).
+{% /info %}
 
 # Structured logs get levels and fields automatically
+
+{% only_dark %}
+![Details of a JSON log line with its message, fields, details, and the raw line](/images/docs/functions/logs/dark/log-details.avif)
+{% /only_dark %}
+{% only_light %}
+![Details of a JSON log line with its message, fields, details, and the raw line](/images/docs/functions/logs/log-details.avif)
+{% /only_light %}
 
 Most production code logs through a library, and most of those libraries can write one JSON object per line. Runtime logs read those lines and show the level, the message, and the fields, with no Appwrite SDK and no configuration. This function logs with [pino](https://getpino.io):
 
@@ -105,20 +113,20 @@ A line with no level gets one from its stream: error on stderr, and info on stdo
 
 Select any line to open its details. They show the message, every field including nested ones like `err.stack`, and the raw line with JSON pretty-printed.
 
+# Find an error spike in your logs
+
 {% only_dark %}
-![Details of a JSON log line with its message, fields, details, and the raw line](/images/docs/functions/logs/dark/log-details.avif)
+![A function's Logs tab filtered to the error level, with the log volume chart zoomed to a spike](/images/docs/functions/logs/dark/error-spike.avif)
 {% /only_dark %}
 {% only_light %}
-![Details of a JSON log line with its message, fields, details, and the raw line](/images/docs/functions/logs/log-details.avif)
+![A function's Logs tab filtered to the error level, with the log volume chart zoomed to a spike](/images/docs/functions/logs/error-spike.avif)
 {% /only_light %}
-
-# Find an error spike in your logs
 
 Here is how to go from "something broke" to the line that explains it:
 
 1. Open your function or site and select the **Logs** tab. The active deployment and the last hour are selected.
-2. Look at the log volume chart. A block of stderr in the stacked bars marks the window to look at.
-3. Drag across that block. The list zooms to the lines written in that window.
+2. Look at the log volume chart. A spike in the bars marks the window to look at.
+3. Drag across that spike. The list zooms to the lines written in that window.
 4. Open **Filters** and clear every level except **Error**, or right-click an error line and filter to its level.
 5. Select a line to read its fields and the raw line. Press the up and down arrow keys to step through the lines around it.
 
@@ -126,14 +134,14 @@ The page URL keeps your filters, so you can send a teammate a link to the exact 
 
 # One Logs page for the whole project
 
-When you don't know which resource is failing, start from the project. The **Logs** page under **Observe** lists runtime logs from every function, site, and dedicated database in the project, newest first, with a column naming the resource that wrote each line.
-
 {% only_dark %}
 ![The project Logs page with lines from functions and a database, and the resource picker open](/images/docs/functions/logs/dark/project-logs.avif)
 {% /only_dark %}
 {% only_light %}
 ![The project Logs page with lines from functions and a database, and the resource picker open](/images/docs/functions/logs/project-logs.avif)
 {% /only_light %}
+
+When you don't know which resource is failing, start from the project. The **Logs** page under **Observe** lists runtime logs from every function, site, and dedicated database in the project, newest first, with a column naming the resource that wrote each line.
 
 The resource picker narrows the list to one kind of resource, such as all functions, or to a single function, site, or database.
 
