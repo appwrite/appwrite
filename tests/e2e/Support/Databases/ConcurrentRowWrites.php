@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\E2E\Services\Databases;
+namespace Tests\E2E\Support\Databases;
 
 use PDO;
 

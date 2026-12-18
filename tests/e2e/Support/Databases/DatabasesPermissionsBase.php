@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\E2E\Services\Databases\Permissions;
+namespace Tests\E2E\Support\Databases;
 
 use Tests\E2E\Client;
 

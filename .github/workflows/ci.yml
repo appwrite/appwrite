@@ -1502,7 +1502,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
+          python3 tests/e2e/Support/Databases/test_atomic_counters.py -v
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
           writes+='|ReadsRustCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Legacy|TablesDB)CustomServerTest::testUpdateDocument$'
           writes+='|ReadsRustCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'

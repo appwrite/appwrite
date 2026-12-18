@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\E2E\Services\Databases\Queries\Oracle;
+namespace Tests\E2E\Support\Databases\Oracle;
 
 final readonly class Payment
 {

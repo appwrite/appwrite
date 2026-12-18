@@ -3,14 +3,14 @@
 namespace Tests\E2E\Services\GraphQL;
 
 use Tests\E2E\Client;
-use Tests\E2E\Services\Databases\Queries\Oracle\Assertions;
-use Tests\E2E\Services\Databases\Queries\Oracle\Customer;
-use Tests\E2E\Services\Databases\Queries\Oracle\Fixture;
-use Tests\E2E\Services\Databases\Queries\Oracle\Join;
-use Tests\E2E\Services\Databases\Queries\Oracle\Order;
-use Tests\E2E\Services\Databases\Queries\Oracle\Seed;
-use Tests\E2E\Services\Databases\Queries\Oracle\Statistic;
-use Tests\E2E\Services\Databases\Queries\Oracle\Summary;
+use Tests\E2E\Support\Databases\Oracle\Assertions;
+use Tests\E2E\Support\Databases\Oracle\Customer;
+use Tests\E2E\Support\Databases\Oracle\Fixture;
+use Tests\E2E\Support\Databases\Oracle\Join;
+use Tests\E2E\Support\Databases\Oracle\Order;
+use Tests\E2E\Support\Databases\Oracle\Seed;
+use Tests\E2E\Support\Databases\Oracle\Statistic;
+use Tests\E2E\Support\Databases\Oracle\Summary;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Id;

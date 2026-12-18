@@ -30,6 +30,7 @@ Databases:
   - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
   - 'packages/agents/**'
   - 'tests/e2e/Services/Databases/**'
+  - 'tests/e2e/Support/Databases/**'
 
 TablesDB:
   - 'src/Appwrite/Platform/Modules/Databases/**'
@@ -37,6 +38,7 @@ TablesDB:
   - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
   - 'packages/agents/**'
   - 'tests/e2e/Services/TablesDB/**'
+  - 'tests/e2e/Support/Databases/**'
 
 Functions:
   - 'src/Executor/**'
@@ -296,8 +298,8 @@ rust:
   - 'app/controllers/general.php'
   - 'src/Appwrite/Databases/TransactionState.php'
   - 'tests/e2e/dry-run/**'
-  - 'tests/e2e/Services/Databases/test_atomic_counters.py'
-  - 'tests/e2e/Services/Databases/ConcurrentRowWrites.php'
+  - 'tests/e2e/Support/Databases/test_atomic_counters.py'
+  - 'tests/e2e/Support/Databases/ConcurrentRowWrites.php'
   - 'tests/e2e/Services/Databases/**/*RustCustomServerTest.php'
   - 'tests/e2e/Services/SerializerRustCustomServerTest.php'
   - 'crates/**'

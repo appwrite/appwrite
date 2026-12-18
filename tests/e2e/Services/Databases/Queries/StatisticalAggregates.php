@@ -3,7 +3,7 @@
 namespace Tests\E2E\Services\Databases\Queries;
 
 use Tests\E2E\Client;
-use Tests\E2E\Services\Databases\Queries\Oracle\Statistic;
+use Tests\E2E\Support\Databases\Oracle\Statistic;
 use Utopia\Database\Query;
 
 trait StatisticalAggregates

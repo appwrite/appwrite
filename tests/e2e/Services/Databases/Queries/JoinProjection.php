@@ -3,9 +3,9 @@
 namespace Tests\E2E\Services\Databases\Queries;
 
 use Tests\E2E\Client;
-use Tests\E2E\Services\Databases\Queries\Oracle\Join;
-use Tests\E2E\Services\Databases\Queries\Oracle\Order;
-use Tests\E2E\Services\Databases\Queries\Oracle\Summary;
+use Tests\E2E\Support\Databases\Oracle\Join;
+use Tests\E2E\Support\Databases\Oracle\Order;
+use Tests\E2E\Support\Databases\Oracle\Summary;
 use Utopia\Database\Query;
 
 trait JoinProjection

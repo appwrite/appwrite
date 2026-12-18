@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\E2E\Services\Databases\Queries\Oracle;
+namespace Tests\E2E\Support\Databases\Oracle;
 
 /**
  * Compares rows returned by the API, as attribute maps, with what the oracle expects.

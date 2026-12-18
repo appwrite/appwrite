@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\E2E\Services\Databases\VectorsDB\Permissions;
+namespace Tests\E2E\Support\VectorsDB;
 
 use Tests\E2E\Client;
 
