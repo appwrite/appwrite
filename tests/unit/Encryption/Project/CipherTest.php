@@ -441,6 +441,23 @@ final class CipherTest extends TestCase
         $this->assertSame('tenant secret', $this->readFrom($database, 'documents', 'secret', $cipher->encrypt('tenant secret', '42', 'documents', 'secret', 1), []));
     }
 
+    #[DataProvider('sharedHosts')]
+    public function testASharedTableProjectInThePlatformNamespaceWritesWithItsKeyFromThePlatform(string $host): void
+    {
+        \putenv('_APP_DATABASE_SHARED_TABLES=' . $host);
+        $database = $this->factory->project(new Document(['$id' => 'project42', '$sequence' => '42', 'database' => 'mysql://' . $host . '?namespace=_console', 'encryptionKeyVersion' => 1]));
+        $database->exists() || $database->create();
+        $this->assertTrue($database->hasSharedTables());
+        // Seals the key so it exists on the platform, outside the project's tenant
+        new Cipher(new Keys($this->dbForPlatform, new Env()))->encrypt('seed', '42', 'documents', 'secret', 1);
+        $database->createCollection(Collection::create(id: 'writes', attributes: [Attribute::string(key: 'secret', size: 16384, filters: ['encrypt'])]));
+
+        $written = $database->getAuthorization()->skip(fn () => $database->createDocument('writes', new Document(['$id' => 'one', 'secret' => 'tenant secret'])));
+
+        $this->assertSame('tenant secret', $written->getAttribute('secret'));
+        $this->assertSame('42:1', \json_decode((string) $database->getAuthorization()->skip(fn () => $database->skipFilters(fn () => $database->getDocument('writes', 'one'), ['encrypt']))->getAttribute('secret'), true)['key']);
+    }
+
     /**
      * The platform pool holds one connection, so a second checkout while a write holds it times out.
      */

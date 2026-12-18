@@ -325,8 +325,8 @@ Database::addFilter(
         $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
         $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
         $dbForPlatform = $factory->platform();
-        // A platform write may hold the platform's only pooled connection in a transaction: read its keys through it
-        $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
+        // A platform row reads its keys on the caller's handle, as decode does: a write may hold the pool's only connection
+        $dbForPlatform = !$database->hasSharedTables() && $database->getNamespace() === $dbForPlatform->getNamespace() && $database->getHostname() === $dbForPlatform->getHostname() ? $database : $dbForPlatform;
         $collection = $collection !== '' ? $collection : $document->getCollection();
 
         $project = $factory->getProject($database, $collection, $document);
