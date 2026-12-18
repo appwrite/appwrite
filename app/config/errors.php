@@ -1459,6 +1459,16 @@ return [
         'description' => 'The integrity provider could not be reached, so the token could not be verified. Please try again later.',
         'code' => 503,
     ],
+    Exception::INTEGRITY_DEBUG_TOKEN_NOT_FOUND => [
+        'name' => Exception::INTEGRITY_DEBUG_TOKEN_NOT_FOUND,
+        'description' => 'Integrity debug token with the requested ID could not be found.',
+        'code' => 404,
+    ],
+    Exception::INTEGRITY_DEBUG_TOKEN_ALREADY_EXISTS => [
+        'name' => Exception::INTEGRITY_DEBUG_TOKEN_ALREADY_EXISTS,
+        'description' => 'Integrity debug token with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.',
+        'code' => 409,
+    ],
     Exception::VARIABLE_NOT_FOUND => [
         'name' => Exception::VARIABLE_NOT_FOUND,
         'description' => 'Variable with the requested ID could not be found.',

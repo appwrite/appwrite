@@ -6,6 +6,9 @@ use Appwrite\Platform\Modules\Project\Http\Init;
 use Appwrite\Platform\Modules\Project\Http\Project\AuthMethods\Update as UpdateAuthMethod;
 use Appwrite\Platform\Modules\Project\Http\Project\Delete as DeleteProject;
 use Appwrite\Platform\Modules\Project\Http\Project\Get as GetProject;
+use Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens\Create as CreateIntegrityDebugToken;
+use Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens\Delete as DeleteIntegrityDebugToken;
+use Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens\XList as ListIntegrityDebugTokens;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Create as CreateKey;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Delete as DeleteKey;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Ephemeral\Create as CreateEphemeralKey;
@@ -248,6 +251,11 @@ class Http extends Service
         $this->addAction('updateProjectDenyRealtimeGuestsPolicy', UpdateDenyRealtimeGuestsPolicy::class);
         $this->addAction('updateProjectAccountDevicesPolicy', UpdateAccountDevicesPolicy::class);
         $this->addAction('updateProjectIntegrityPolicy', UpdateIntegrityPolicy::class);
+
+        // Integrity
+        $this->addAction(CreateIntegrityDebugToken::getName(), CreateIntegrityDebugToken::class);
+        $this->addAction(ListIntegrityDebugTokens::getName(), ListIntegrityDebugTokens::class);
+        $this->addAction(DeleteIntegrityDebugToken::getName(), DeleteIntegrityDebugToken::class);
 
         // Profiles
         $this->addAction(CreateProfile::getName(), new CreateProfile());
