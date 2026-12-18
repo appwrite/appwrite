@@ -979,29 +979,7 @@ export function View({ projectId }: ViewProps) {
             {/* Right: Project ID and Region/Endpoint labels */}
             <TooltipProvider delayDuration={0}>
               <div className="flex items-center gap-2 overflow-hidden">
-                {/* Project ID Label */}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      onClick={() => copyToClipboard(projectId, 'projectId')}
-                      className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1.5 font-mono text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    >
-                      <span className="truncate max-w-[120px] sm:max-w-[180px]">
-                        {projectId}
-                      </span>
-                      {copiedField === 'projectId' ? (
-                        <Check className="h-3 w-3 shrink-0 text-emerald-500" />
-                      ) : (
-                        <Copy className="h-3 w-3 shrink-0" />
-                      )}
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">
-                    <p>{t('Copy project ID')}</p>
-                  </TooltipContent>
-                </Tooltip>
-
-                {/* Environment ID, purple like an environment's lines in code */}
+                {/* Environment ID first, purple like an environment's lines in code */}
                 {environmentId ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -1026,6 +1004,28 @@ export function View({ projectId }: ViewProps) {
                     </TooltipContent>
                   </Tooltip>
                 ) : null}
+
+                {/* Project ID Label */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={() => copyToClipboard(projectId, 'projectId')}
+                      className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1.5 font-mono text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <span className="truncate max-w-[120px] sm:max-w-[180px]">
+                        {projectId}
+                      </span>
+                      {copiedField === 'projectId' ? (
+                        <Check className="h-3 w-3 shrink-0 text-emerald-500" />
+                      ) : (
+                        <Copy className="h-3 w-3 shrink-0" />
+                      )}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    <p>{t('Copy project ID')}</p>
+                  </TooltipContent>
+                </Tooltip>
 
                 {/* Endpoint Label (copies endpoint) */}
                 <Tooltip>
