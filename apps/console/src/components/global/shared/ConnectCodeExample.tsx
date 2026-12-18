@@ -95,6 +95,8 @@ type ConnectCodeExampleProps = {
   children?: ReactNode
   /** Called after the copy button copies `code`, for analytics. */
   onCopy?: () => void
+  /** Lines holding any of these are tinted purple (see `CodeBlock`). */
+  highlight?: readonly string[]
 }
 
 /** Toolbar (optional language selector + copy) and code - connect modal SDK code panel. */
@@ -113,6 +115,7 @@ export function ConnectCodeExample({
   wrapLines = false,
   children,
   onCopy,
+  highlight,
 }: ConnectCodeExampleProps) {
   const t = useT()
   const displayCode = normalizeCodeBlockContent(code)
@@ -238,6 +241,7 @@ export function ConnectCodeExample({
         <ConnectCodePanel
           code={displayCode}
           language={language}
+          highlight={highlight}
           headless
           fixedHeight={fixedHeight ? '100%' : undefined}
           className="min-h-0 flex-1"
