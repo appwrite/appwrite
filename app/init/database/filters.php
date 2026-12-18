@@ -330,7 +330,8 @@ Database::addFilter(
 
         $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection, $attribute, $document);
         $wrapper = new Env();
-        $projectKeys = new Keys($dbForPlatform, $wrapper, $register->get('projectKeysCache'));
+        // A registry without the process cache (as some tests build) reads keys every time
+        $projectKeys = new Keys($dbForPlatform, $wrapper, $register->has('projectKeysCache') ? $register->get('projectKeysCache') : null);
 
         return (new Cipher($projectKeys))->encrypt((string) $value, $slot, $projectKeys->current($slot, $document));
     },
@@ -354,7 +355,9 @@ Database::addFilter(
             $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
             $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection !== '' ? $collection : $document->getCollection(), $attribute, $document);
 
-            return (new Cipher(new Keys($dbForPlatform, new Env(), $register->get('projectKeysCache'))))->decrypt($value, $slot);
+            $cache = $register->has('projectKeysCache') ? $register->get('projectKeysCache') : null;
+
+            return (new Cipher(new Keys($dbForPlatform, new Env(), $cache)))->decrypt($value, $slot);
         }
 
         $key = EncryptionKey::get((string) $value['version']);
