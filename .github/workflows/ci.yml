@@ -795,7 +795,9 @@ jobs:
     # gcrunner refuses jobs from forks, so fork pull requests build on a
     # GitHub-hosted runner and hand the image on as an artifact instead.
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=build', github.run_id) || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    # A push to main that misses the layer cache compiles the Rust stages with LTO in about 30
+    # minutes. A build cut off at 30 never writes its cache, so the next push compiled them again.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 60 }}
     env:
       # Each pull request keeps a layer cache of its own beside main's, so builds of other
       # branches cannot evict it: one shared cache meant every build compiled the Rust stages.

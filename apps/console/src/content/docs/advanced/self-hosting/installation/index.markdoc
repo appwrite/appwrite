@@ -42,7 +42,7 @@ docker run -it --rm \
     --volume /var/run/docker.sock:/var/run/docker.sock \
     --volume "$(pwd)"/appwrite:/usr/src/code/appwrite:rw \
     --entrypoint="install" \
-    appwrite/appwrite:2.8.0
+    appwrite/appwrite:2.8.1
 ```
 {% /tabsitem %}
 
@@ -53,7 +53,7 @@ docker run -it --rm ^
     --volume //var/run/docker.sock:/var/run/docker.sock ^
     --volume "%cd%"/appwrite:/usr/src/code/appwrite:rw ^
     --entrypoint="install" ^
-    appwrite/appwrite:2.8.0
+    appwrite/appwrite:2.8.1
 ```
 {% /tabsitem %}
 
@@ -64,7 +64,7 @@ docker run -it --rm `
     --volume /var/run/docker.sock:/var/run/docker.sock `
     --volume ${pwd}/appwrite:/usr/src/code/appwrite:rw `
     --entrypoint="install" `
-    appwrite/appwrite:2.8.0
+    appwrite/appwrite:2.8.1
 ```
 {% /tabsitem %}
 {% /tabs %}
@@ -407,6 +407,13 @@ The Appwrite CLI is not listed. One CLI build works against a range of server ve
 * 31.3.0
 ---
 * 2.8.0
+* 30.0.0
+* 29.0.0
+* 4.0.0
+* 22.0.0
+* 32.0.0
+---
+* 2.8.1
 * 30.0.0
 * 29.0.0
 * 4.0.0
@@ -778,6 +785,18 @@ The Appwrite CLI is not listed. One CLI build works against a range of server ve
 * 27.3.0
 ---
 * 2.8.0
+* 33.0.0
+* 29.0.0
+* 34.0.0
+* 32.0.0
+* 31.0.0
+* 12.0.0
+* v7.26.0
+* 24.0.0
+* 25.0.0
+* 27.3.0
+---
+* 2.8.1
 * 33.0.0
 * 29.0.0
 * 34.0.0

@@ -130,6 +130,9 @@ export function GenerationsEmptyState({
         title: 'Create a generation',
         description:
           'Call ai.createTextGeneration() from a server SDK, or point any OpenAI-compatible tool at your project.',
+        // Opens the drawer, as the button above does. Without permission to
+        // create, the Connect dialog shows how to call it from code instead.
+        onClick: createDisabled ? onConnect : onCreate,
       },
       {
         icon: Plug,
@@ -143,10 +146,12 @@ export function GenerationsEmptyState({
           : {}),
       },
     ]
-  }, [projectId, canAddProvider])
+  }, [projectId, canAddProvider, createDisabled, onCreate, onConnect])
 
   return (
-    <div className="@container py-6 sm:py-10">
+    // The illustration's dot grid bleeds past its column: clipped, so the
+    // page doesn't scroll sideways.
+    <div className="@container overflow-x-clip py-6 sm:py-10">
       <div className="grid items-center gap-12 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] @3xl:gap-10 @5xl:gap-14">
         <div className="text-start">
           <span className="flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
