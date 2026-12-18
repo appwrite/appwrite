@@ -3,9 +3,9 @@
 namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Database\Factory;
 use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\Project\Keys;
-use Appwrite\Encryption\Slot;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\OpenSSL\OpenSSL;
@@ -58,6 +58,9 @@ class Encryption extends Action
 
     private string $to = self::TO_CURRENT_VERSION;
 
+    /** Tells which project owns a platform row */
+    private Provisioner $databaseFactory;
+
     private int $pause = 0;
 
     /** @var callable(int): void */
@@ -101,6 +104,7 @@ class Encryption extends Action
         $batch = (int) $batch;
         $version = EncryptionKey::version();
         $this->to = $to;
+        $this->databaseFactory = $databaseFactory;
         $this->pause = (int) $pause;
         $this->sleep = $sleep ?? fn (int $milliseconds) => \usleep($milliseconds * 1000);
 
@@ -142,7 +146,7 @@ class Encryption extends Action
             // The console's own users and what signs them in move onto the console's key; the platform
             // rows of projects are left to each project below
             foreach (\array_keys($collections['console'] ?? []) as $collection) {
-                $total += $this->collection($dbForPlatform, $collection, $version, $commit, $batch, owner: Slot::CONSOLE);
+                $total += $this->collection($dbForPlatform, $collection, $version, $commit, $batch, owner: Factory::CONSOLE_PROJECT);
             }
             Console::log('Project console done');
         }
@@ -457,25 +461,22 @@ class Encryption extends Action
     }
 
     /**
-     * The internal id of the project that owns the row's values, or null when it cannot be told or the
-     * values disagree. Such a row is never written: the encrypt filter could not find its key either.
+     * The internal id of the project that owns the row's values, or null when it has none or it cannot be
+     * told. Such a row is never written: the encrypt filter could not find its key either.
      *
      * @param list<string> $keys
      */
     private function owner(Database $database, string $collection, array $keys, Document $raw): ?string
     {
-        $owners = [];
-        foreach ($keys as $key) {
-            try {
-                $owners[] = Slot::of($database, $database->getNamespace(), $collection, $key, $raw)->projectInternalId;
-            } catch (\RuntimeException) {
-                return null;
-            }
+        if ($keys === []) {
+            return null;
         }
 
-        $owners = \array_unique($owners);
-
-        return \count($owners) === 1 ? $owners[0] : null;
+        try {
+            return $this->databaseFactory->getProject($database, $collection, $raw);
+        } catch (\RuntimeException) {
+            return null;
+        }
     }
 
     /**

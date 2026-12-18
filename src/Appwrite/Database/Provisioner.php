@@ -34,4 +34,11 @@ interface Provisioner
         array $metadata = [],
         bool $preserveDates = false,
     ): Database;
+
+    /**
+     * Internal id of the project that owns the encrypted values of a document read or written through `$database`.
+     *
+     * @throws \RuntimeException when the collection or the owning project is unknown
+     */
+    public function getProject(Database $database, string $collection, Document $document): string;
 }

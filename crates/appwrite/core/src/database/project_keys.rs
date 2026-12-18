@@ -1,6 +1,6 @@
 //! Reading values encrypted with a project key: the key rows of `projectKeys`
 //! (`Appwrite\Encryption\Project\Keys`) and the project that owns a stored value
-//! (`Appwrite\Encryption\Slot`).
+//! (`Appwrite\Database\Factory::getProject()`).
 
 use std::sync::{Arc, RwLock};
 
@@ -29,9 +29,6 @@ pub fn read_from(namespace: &str, open: OpenPlatform) {
     let platform = Arc::new(Platform { namespace: namespace.to_owned(), open });
     *PLATFORM.write().unwrap_or_else(|e| e.into_inner()) = Some(platform);
 }
-
-/// `Slot::CONSOLE`: the console project's internal id.
-const CONSOLE: &str = "console";
 
 /// The wrapper `Wrapper\Env` names on the rows it seals.
 const ENV_WRAPPER: &str = "env";
@@ -133,7 +130,7 @@ pub async fn encrypt(
                 .to_owned(),
         );
     }
-    let project = owner(database, &namespace, collection, document);
+    let project = super::get_project(database, &namespace, collection, document);
     if project.is_empty() {
         return Err(format!("No owning project for encrypted attribute '{attribute}' of collection '{collection}'."));
     }
@@ -148,15 +145,15 @@ pub async fn encrypt(
 /// `encryptionKeyVersion`. A project that has none yet gets version 1, created here; the console,
 /// which has no `projects` row, always writes with version 1.
 async fn current(platform: &Database, project: &str, collection: &str, document: &Document) -> Result<u64, String> {
-    if project == CONSOLE {
-        let id = format!("{CONSOLE}-1");
+    if project == super::CONSOLE_PROJECT {
+        let id = format!("{}-1", super::CONSOLE_PROJECT);
         let row = platform
             .authorization()
             .skip(platform.get_document("projectKeys", &id, vec![], false))
             .await
             .map_err(|e| format!("Project key {id} is not readable: {e}"))?;
         if row.is_empty() {
-            create_once(platform, CONSOLE, CONSOLE, 1).await?;
+            create_once(platform, super::CONSOLE_PROJECT, super::CONSOLE_PROJECT, 1).await?;
         }
         return Ok(1);
     }
@@ -245,14 +242,14 @@ pub async fn decrypt(
         .clone()
         .ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())?;
 
-    // `Slot::of()`.
+    // What `Factory::getProject()` and `Cipher::assertStoredAt()` refuse.
     if platform.namespace.is_empty() || collection.is_empty() || attribute.is_empty() {
         return Err(
             "An encrypted value needs a platform namespace, a collection and an attribute to find its project."
                 .to_owned(),
         );
     }
-    let project = owner(database, &platform.namespace, collection, document);
+    let project = super::get_project(database, &platform.namespace, collection, document);
     if project.is_empty() {
         return Err(format!("No owning project for encrypted attribute '{attribute}' of collection '{collection}'."));
     }
@@ -325,36 +322,6 @@ async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Re
     let context = format!("appwrite/project-key/1|{project_internal_id}|{version}");
     let key = crypto::unwrap_project_key(&row.wrapped_key, &row.wrapper_version, &context)?;
     <[u8; 32]>::try_from(key.as_slice()).map(Zeroizing::new).map_err(|_| format!("Project key {id} is not 32 bytes."))
-}
-
-/// `Slot::project()`: the internal id of the project owning a row of `collection` read through
-/// `database`, told only by where the row lives; empty when it cannot be told.
-fn owner(database: &Database, platform_namespace: &str, collection: &str, document: &Document) -> String {
-    if database.shared_tables() {
-        let tenant = if database.tenant_per_document() { document.tenant() } else { Some(database.tenant()) };
-        return tenant.map(|tenant| to_text(&tenant)).unwrap_or_default();
-    }
-    let namespace = database.namespace();
-    if namespace == platform_namespace {
-        return platform_owner(collection, document);
-    }
-    // A project with tables of its own is in namespace `_<project internal id>`.
-    namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default()
-}
-
-/// `Slot::platformProject()`: the project a row of a platform collection belongs to.
-fn platform_owner(collection: &str, document: &Document) -> String {
-    let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
-    match collection {
-        // The console's own users, and what signs them in.
-        "users" | "tokens" | "authenticators" | "challenges" | "sessions" | "devices" | "identities"
-        | "memberships" | "providers" => CONSOLE.to_owned(),
-        "projects" => document.sequence().map(to_text).unwrap_or_default(),
-        "schedules" | "webhooks" | "installations" => text("projectInternalId"),
-        // Keys and transfers name the resource they act on; a project's are the only ones stored here.
-        "keys" | "transfers" if text("resourceType") == "projects" => text("resourceInternalId"),
-        _ => String::new(),
-    }
 }
 
 #[cfg(test)]

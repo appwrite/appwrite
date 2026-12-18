@@ -45,6 +45,8 @@ final class EncryptionProjectKeysTest extends TestCase
 
     private mixed $register = null;
 
+    private Factory $factory;
+
     private Database $dbForPlatform;
 
     private Database $dbForProject;
@@ -81,8 +83,8 @@ final class EncryptionProjectKeysTest extends TestCase
         $GLOBALS['register'] = $register;
 
         // Tasks run with authorization disabled, as app/cli.php sets it up
-        $factory = new Factory($pools, $cache, new Authorization()->disable());
-        $this->dbForPlatform = $factory->platform();
+        $this->factory = new Factory($pools, $cache, new Authorization()->disable());
+        $this->dbForPlatform = $this->factory->platform();
         $this->dbForPlatform->create();
         $this->collection($this->dbForPlatform, 'projects', [
             Attribute::string(key: 'region', size: 128),
@@ -99,7 +101,7 @@ final class EncryptionProjectKeysTest extends TestCase
 
         $this->project = $this->raw($this->dbForPlatform, 'projects', ['$id' => 'project', 'region' => 'default', 'encryptionKeyVersion' => 0, 'smtp' => null]);
 
-        $this->dbForProject = $factory->project(new Document([
+        $this->dbForProject = $this->factory->project(new Document([
             '$id' => 'project',
             '$sequence' => $this->project->getSequence(),
             'database' => 'mysql://' . self::HOST,
@@ -390,6 +392,10 @@ final class EncryptionProjectKeysTest extends TestCase
 
     private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents'): int
     {
+        // The factory a task gets tells which project owns a platform row
+        $provisioner = $this->createStub(Provisioner::class);
+        $provisioner->method('getProject')->willReturnCallback($this->factory->getProject(...));
+
         return new Encryption()->action(
             $commit ? 'true' : 'false',
             '',
@@ -399,7 +405,7 @@ final class EncryptionProjectKeysTest extends TestCase
             $pause,
             $this->dbForPlatform,
             fn () => $this->dbForProject,
-            $this->createStub(Provisioner::class),
+            $provisioner,
             new Keys($this->dbForPlatform, new Env()),
             sleep: function (int $milliseconds): void {
                 $this->pauses[] = $milliseconds;
