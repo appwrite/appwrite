@@ -32,7 +32,7 @@ use crate::value::{Array, ArrayKey, Str, Value};
 const ENCRYPT: &str = "encrypt";
 
 /// The column a grouped read returns a hidden `$id` under ([`encrypted_row_ids`]).
-const ROW_ID: &str = "__id";
+const ROW_ID: &str = crate::validator::query::aggregate::HIDDEN_ID;
 
 /// Collections by the id (or alias) a join names them with, in order.
 pub(crate) type Joined = Vec<(String, Collection)>;
