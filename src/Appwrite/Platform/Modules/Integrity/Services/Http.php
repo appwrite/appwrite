@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Integrity\Services;
 
+use Appwrite\Platform\Modules\Integrity\Http\Tokens\Debug\Create as CreateDebugToken;
 use Appwrite\Platform\Modules\Integrity\Http\Tokens\PlayIntegrity\Create as CreatePlayIntegrityToken;
 use Appwrite\Platform\Modules\Integrity\Http\Tokens\PlayIntegrity\Update as UpdatePlayIntegrityToken;
 use Appwrite\Platform\Modules\Integrity\Http\Tokens\ProofOfWork\Create as CreateProofOfWorkToken;
@@ -22,5 +23,6 @@ class Http extends Service
         $this->addAction(CreateRecaptchaToken::getName(), CreateRecaptchaToken::class);
         $this->addAction(CreatePlayIntegrityToken::getName(), CreatePlayIntegrityToken::class);
         $this->addAction(UpdatePlayIntegrityToken::getName(), UpdatePlayIntegrityToken::class);
+        $this->addAction(CreateDebugToken::getName(), CreateDebugToken::class);
     }
 }
