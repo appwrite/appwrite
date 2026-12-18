@@ -321,10 +321,10 @@ cd ${repo}`
         framework === 'angular'
           ? `export const environment = {
   appwriteEndpoint: '${endpoint}',
-  appwriteProjectId: '${project?.$id ?? ''}',
+  appwriteProjectId: '${project?.$id ?? ''}',${environmentId ? `\n  appwriteEnvironmentId: '${environmentId}',` : ''}
   appwriteProjectName: '${project?.name ?? ''}',
 };`
-          : `APPWRITE_PROJECT_ID="${project?.$id ?? ''}"
+          : `APPWRITE_PROJECT_ID="${project?.$id ?? ''}"${environmentLine}
 APPWRITE_PROJECT_NAME="${project?.name ?? ''}"
 APPWRITE_ENDPOINT="${endpoint}"`
       return {
