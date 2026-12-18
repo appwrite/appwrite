@@ -6,6 +6,7 @@ namespace Tests\Unit\Encryption\Project;
 
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Encryption\Fakes\RecordingMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
@@ -292,6 +293,62 @@ final class KeysTest extends TestCase
         $this->assertSame(1, $this->keyRows());
     }
 
+    public function testBackfillDryRunWritesNothing(): void
+    {
+        $project = $this->addProject('old', 0);
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $this->assertTrue($this->projectKeys->backfill($project, commit: false));
+        $this->assertTrue($this->projectKeys->backfill($console, commit: false));
+        $this->assertFalse($this->projectKeys->backfill(new Document(['$id' => 'gone', '$sequence' => '9']), commit: false));
+
+        $this->assertSame(0, $this->keyRows());
+        $this->assertSame(0, $this->version('old'));
+    }
+
+    public static function unusableMasterKeys(): \Iterator
+    {
+        yield 'unset' => [null];
+        yield 'not 32 bytes' => ['short'];
+    }
+
+    #[DataProvider('unusableMasterKeys')]
+    public function testBackfillDryRunFailsAsTheCommitWouldWithoutAUsableMasterKey(?string $master): void
+    {
+        $project = $this->addProject('old', 0);
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+        \putenv($master === null ? self::VARIABLE : self::VARIABLE . '=' . $master);
+
+        foreach ([$project, $console] as $document) {
+            $committed = $this->backfillError($document, true);
+            $this->assertNotNull($committed, 'A commit cannot create a key without a usable master key');
+            $this->assertEquals($committed, $this->backfillError($document, false), 'A dry run must fail as the commit does');
+        }
+
+        $this->assertSame(0, $this->keyRows());
+        $this->assertSame(0, $this->version('old'));
+    }
+
+    public function testBackfillDryRunRefusesAKeyThatDoesNotOpen(): void
+    {
+        $project = $this->addProject('old', 0);
+        $this->projectKeys->create($project, 1);
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+        $this->projectKeys->create($console, 1);
+        \putenv(self::VARIABLE . '=' . \base64_encode(\random_bytes(32)));
+
+        foreach ([$project, $console] as $document) {
+            try {
+                $this->projectKeys->backfill($document, commit: false);
+                $this->fail('A dry run must refuse a key that does not open, as the commit does');
+            } catch (\UnexpectedValueException $error) {
+                $this->assertSame('Key version 1 of project ' . $document->getId() . ' exists and does not open.', $error->getMessage());
+            }
+        }
+
+        $this->assertSame(0, $this->version('old'));
+    }
+
     /**
      * The `projects` collection, with only the attribute the backfill writes.
      */
@@ -302,6 +359,22 @@ final class KeysTest extends TestCase
             id: 'projects',
             attributes: $withVersion ? \array_values(\array_filter($attributes, fn ($attribute) => $attribute->key === 'encryptionKeyVersion')) : [],
         ));
+    }
+
+    /**
+     * The class and message a backfill fails with, or null when it does not.
+     *
+     * @return array{0: class-string, 1: string}|null
+     */
+    private function backfillError(Document $project, bool $commit): ?array
+    {
+        try {
+            $this->projectKeys->backfill($project, $commit);
+        } catch (\Throwable $error) {
+            return [$error::class, $error->getMessage()];
+        }
+
+        return null;
     }
 
     private function addProject(string $id, int $version): Document

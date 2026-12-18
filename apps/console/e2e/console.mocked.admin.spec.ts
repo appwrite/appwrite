@@ -13,6 +13,8 @@ const ORG = 'phishorg000000000001'
 const PROJECT = 'phishproject00000001'
 const OWNER = 'phishowner0000000001'
 const STAFF = 'newstaff000000000001'
+/** A console user whose password leaked: MFA on, email not verified, one session. */
+const VICTIM = 'victim00000000000001'
 /** A project Cloud has a block on already: creating another answers 409. */
 const BLOCKED_PROJECT = 'blockedproject000001'
 /** An organization whose first status update fails, as on a timeout. */
@@ -216,6 +218,7 @@ async function mockAppwriteApi(
 ) {
   const team = { ...organization, billingPlan: plan }
   let flakyOrgAttempts = 0
+  const victimState = { signedOut: false, mfaOff: false, verified: false }
   const apiHost = new URL(env.VITE_APPWRITE_ENDPOINT).hostname
   await page.route(
     (url) => url.hostname === apiHost || url.hostname.endsWith(`.${apiHost}`),
@@ -337,6 +340,40 @@ async function mockAppwriteApi(
       }
       if (path === `/admin/organizations/${ORG}/memberships/membership2` && method === 'PATCH') {
         return json(200, { ...accomplice, roles: JSON.parse(request.postData() || '{}').roles })
+      }
+      const victim = user({
+        $id: VICTIM,
+        name: 'Sam Rivera',
+        email: 'sam@example.com',
+        mfa: !victimState.mfaOff,
+        emailVerification: victimState.verified,
+      })
+      if (path === `/users/${VICTIM}` && method === 'GET') return json(200, victim)
+      // Read as the user, like the Console's Sessions section.
+      if (path === '/account/sessions' && method === 'GET') {
+        const sessions =
+          request.headers()['x-appwrite-impersonate-user-id'] === VICTIM && !victimState.signedOut
+            ? [{ $id: 'session1', $createdAt: now, userId: VICTIM, provider: 'email', ip: '203.0.113.10', clientName: 'Chrome', osName: 'Windows', countryName: 'Netherlands' }]
+            : []
+        return json(200, { total: sessions.length, sessions })
+      }
+      if (path === `/admin/users/${VICTIM}/password` && method === 'DELETE') {
+        victimState.signedOut = true
+        return json(200, victim)
+      }
+      if (path === `/admin/users/${VICTIM}/sessions` && method === 'DELETE') {
+        victimState.signedOut = true
+        await route.fulfill({ status: 204, headers })
+        return
+      }
+      if (path === `/admin/users/${VICTIM}/mfa` && method === 'DELETE') {
+        victimState.mfaOff = true
+        victimState.signedOut = true
+        return json(200, { ...victim, mfa: false })
+      }
+      if (path === `/admin/users/${VICTIM}/email-verification` && method === 'PATCH') {
+        victimState.verified = JSON.parse(request.postData() || '{}').emailVerification === true
+        return json(200, { ...victim, emailVerification: victimState.verified })
       }
       if (path === '/admin/notifications' && method === 'POST') {
         await route.fulfill({ status: 204, headers })
@@ -572,6 +609,124 @@ test.describe('admin explorer (mocked API)', () => {
       reason: 'Ticket 4824',
     })
     expect(send?.impersonate).toBe('')
+  })
+
+  test("deletes a leaked password from a link and signs the user out", async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${VICTIM}?action=password&reason=Credential%20stuffing`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const dialog = page.getByRole('dialog', { name: 'Delete password' })
+    await expect(dialog.getByText('Sam Rivera')).toBeVisible()
+    await expect(dialog.getByLabel('Reason')).toHaveValue('Credential stuffing')
+    await dialog.getByRole('button', { name: 'Delete password', exact: true }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('Password deleted')).toBeVisible()
+    const remove = calls.find((c) => c.method === 'DELETE' && c.path === `/admin/users/${VICTIM}/password`)
+    expect(remove?.body).toEqual({ reason: 'Credential stuffing' })
+    expect(remove?.impersonate).toBe('')
+  })
+
+  test('signs a user out everywhere from their sessions', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${VICTIM}?section=sessions`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('203.0.113.10')).toBeVisible()
+    await page.getByRole('button', { name: 'Sign out everywhere' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Sign out everywhere' })
+    const confirm = dialog.getByRole('button', { name: 'Sign out', exact: true })
+    // Cloud requires a reason for the audit log.
+    await expect(confirm).toBeDisabled()
+    await dialog.getByLabel('Reason').fill('Ticket 4825')
+    await confirm.click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('No active sessions')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sign out everywhere' })).toBeHidden()
+    const remove = calls.find((c) => c.method === 'DELETE' && c.path === `/admin/users/${VICTIM}/sessions`)
+    expect(remove?.body).toEqual({ reason: 'Ticket 4825' })
+  })
+
+  test('turns off MFA from the Actions menu', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    // Load Sessions first, so its list is cached while the operator acts from Overview.
+    await page.goto(`/admin/users/${VICTIM}?section=sessions`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('203.0.113.10')).toBeVisible()
+    await page.getByRole('button', { name: 'Overview', exact: true }).click()
+    await expect(page.getByText('sam@example.com')).toBeVisible()
+    await page.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: 'Account security' }).click()
+    await page.getByRole('menuitem', { name: 'Turn off MFA' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Turn off MFA' })
+    await dialog.getByLabel('Reason').fill('Lost phone, identity checked on a call')
+    await dialog.getByRole('button', { name: 'Turn off MFA', exact: true }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('MFA turned off')).toBeVisible()
+    const remove = calls.find((c) => c.method === 'DELETE' && c.path === `/admin/users/${VICTIM}/mfa`)
+    expect(remove?.body).toEqual({ reason: 'Lost phone, identity checked on a call' })
+
+    // MFA is off now, so the menu no longer offers it.
+    await page.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: 'Account security' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Delete password' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Turn off MFA' })).toBeHidden()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+
+    // Turning off MFA also signed the user out; the cached Sessions list must not show the old session.
+    await page.getByRole('button', { name: 'Sessions', exact: true }).click()
+    await expect(page.getByText('No active sessions')).toBeVisible()
+    await expect(page.getByText('203.0.113.10')).toBeHidden()
+  })
+
+  test("marks a user's email verified", async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${VICTIM}`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('· not verified')).toBeVisible()
+    await page.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: 'Account security' }).click()
+    await page.getByRole('menuitem', { name: 'Mark email verified' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Mark email verified' })
+    await expect(dialog.getByText('sam@example.com')).toBeVisible()
+    await dialog.getByLabel('Reason').fill('Verification emails bounce')
+    await dialog.getByRole('button', { name: 'Mark verified', exact: true }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('· verified')).toBeVisible()
+    const update = calls.find(
+      (c) => c.method === 'PATCH' && c.path === `/admin/users/${VICTIM}/email-verification`,
+    )
+    expect(update?.body).toEqual({ emailVerification: true, reason: 'Verification emails bounce' })
+
+    // Now verified, the menu offers the opposite.
+    await page.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: 'Account security' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Mark email verified' })).toBeHidden()
+    await page.getByRole('menuitem', { name: 'Mark email not verified' }).click()
+
+    const undo = page.getByRole('dialog', { name: 'Mark email not verified' })
+    await undo.getByLabel('Reason').fill('Marked by mistake')
+    await undo.getByRole('button', { name: 'Mark not verified', exact: true }).click()
+
+    await expect(undo).toBeHidden()
+    await expect(page.getByText('· not verified')).toBeVisible()
+    const unverify = calls
+      .filter((c) => c.method === 'PATCH' && c.path === `/admin/users/${VICTIM}/email-verification`)
+      .at(-1)
+    expect(unverify?.body).toEqual({ emailVerification: false, reason: 'Marked by mistake' })
   })
 
   test('resolves the picked threats in one go', async ({ page }) => {

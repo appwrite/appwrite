@@ -8,9 +8,13 @@ import {
   DatabaseZap,
   Eye,
   KeyRound,
+  LogOut,
+  MailCheck,
+  MailX,
   Pencil,
   ShieldBan,
   ShieldCheck,
+  ShieldOff,
   UserCog,
   UserPlus,
 } from 'lucide-react'
@@ -113,6 +117,19 @@ export function View({ userId }: { userId: string }) {
     { action: 'member', label: 'Add to organization', icon: UserPlus },
     { action: 'cache', label: 'Purge cache', icon: DatabaseZap },
     {
+      label: 'Account security',
+      icon: KeyRound,
+      destructive: true,
+      items: [
+        { action: 'password', label: 'Delete password', icon: KeyRound },
+        { action: 'sessions', label: 'Sign out everywhere', icon: LogOut },
+        ...(data?.mfa ? [{ action: 'mfa' as const, label: 'Turn off MFA', icon: ShieldOff }] : []),
+        data?.emailVerification
+          ? { action: 'verification', label: 'Mark email not verified', icon: MailX, fields: { value: 'false' } }
+          : { action: 'verification', label: 'Mark email verified', icon: MailCheck, fields: { value: 'true' } },
+      ],
+    },
+    {
       label: 'Staff access',
       icon: UserCog,
       destructive: true,
@@ -212,7 +229,7 @@ export function View({ userId }: { userId: string }) {
           />
         </SectionPane>
       ) : section === 'sessions' ? (
-        <SectionPane title="Sessions">
+        <SectionPane title="Sessions" actions={<SignOutEverywhere userId={userId} />}>
           <Sessions userId={userId} />
         </SectionPane>
       ) : (
@@ -316,6 +333,18 @@ function UnblockButton({ label }: { label: string }) {
   return (
     <Button size="sm" variant="outline" className={PANE_BUTTON_CLASSNAME} onClick={() => openAction('unblock')}>
       {label}
+    </Button>
+  )
+}
+
+/** Shown while the user has a session to end. */
+function SignOutEverywhere({ userId }: { userId: string }) {
+  const { openAction } = useAdminSearch()
+  const sessions = useQuery(adminUserSessionsQueryOptions(userId))
+  if (!sessions.data?.sessions.length) return null
+  return (
+    <Button size="sm" variant="outline" className={PANE_BUTTON_CLASSNAME} onClick={() => openAction('sessions')}>
+      Sign out everywhere
     </Button>
   )
 }

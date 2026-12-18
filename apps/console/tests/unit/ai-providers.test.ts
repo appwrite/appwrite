@@ -347,9 +347,18 @@ describe('AI tabs', () => {
 
   test('each tab that reads something needs its read scope', () => {
     expect(openTabs(ALL_AI_SCOPES)).toEqual([...AI_TABS])
-    expect(openTabs(['ai.providers.read'])).toEqual(['providers', 'router'])
-    expect(openTabs(['ai.guardrails.read'])).toEqual(['guardrails', 'router'])
+    expect(openTabs(['ai.providers.read'])).toEqual([
+      'overview',
+      'providers',
+      'router',
+    ])
+    expect(openTabs(['ai.guardrails.read'])).toEqual([
+      'overview',
+      'guardrails',
+      'router',
+    ])
     expect(openTabs(['project.policies.read'])).toEqual([
+      'overview',
       'router',
       'data-policy',
     ])
@@ -359,14 +368,9 @@ describe('AI tabs', () => {
     expect(openTabs([], false)).toEqual([...AI_TABS])
   })
 
-  test('a member without the generations scope starts on the first tab they can open', () => {
+  test('a tab the member cannot open sends them to the overview', () => {
     expect(firstPath(ALL_AI_SCOPES)).toBe('/projects/$projectId/ai')
-    expect(firstPath(['ai.providers.read'])).toBe(
-      '/projects/$projectId/ai/providers',
-    )
-    expect(firstPath(['ai.guardrails.read'])).toBe(
-      '/projects/$projectId/ai/guardrails',
-    )
-    expect(firstPath([])).toBe('/projects/$projectId/ai/router')
+    expect(firstPath(['ai.providers.read'])).toBe('/projects/$projectId/ai')
+    expect(firstPath([])).toBe('/projects/$projectId/ai')
   })
 })
