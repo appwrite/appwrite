@@ -20,6 +20,8 @@ use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Event\DispatcherHook;
+use Utopia\Database\Event\Document\Found;
 use Utopia\Database\Filter\Callback;
 use Utopia\Database\Filter\Registry as Filters;
 use Utopia\Database\Validator\Authorization;
@@ -338,6 +340,51 @@ final class EncryptionProjectKeysTest extends TestCase
 
         $this->assertSame(0, $moved);
         $this->assertSame($before, $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo')->getAttribute('metadata'));
+    }
+
+    public function testAFileDeletedMidRunIsSkippedAndTheRunGoesOn(): void
+    {
+        $this->file('photo', Cipher::generate());
+        $this->file('video', Cipher::generate());
+        $bucket = 'bucket_' . $this->bucket->getSequence();
+        // Deleted after the task's page of files is read and before its key is written
+        $deleted = false;
+        $this->dbForProject->addHook(new DispatcherHook()->on(Found::class, function (Found $event) use ($bucket, &$deleted): void {
+            if ($deleted || $event->collection !== $bucket) {
+                return;
+            }
+            $deleted = true;
+            $this->dbForProject->deleteDocument($bucket, 'photo');
+        }));
+
+        $moved = $this->move(commit: true, only: 'files');
+
+        $this->assertSame(1, $moved);
+        $this->assertTrue($this->dbForProject->getDocument($bucket, 'photo')->isEmpty());
+        $this->assertArrayHasKey('projectKey', $this->dbForProject->getDocument($bucket, 'video')->getAttribute('metadata')['encryption']);
+    }
+
+    public function testAFileKeyMoveKeepsMetadataWrittenSinceTheFileWasRead(): void
+    {
+        $this->file('photo', Cipher::generate());
+        $bucket = 'bucket_' . $this->bucket->getSequence();
+        // Written after the task's page of files is read and before its key is written
+        $written = false;
+        $this->dbForProject->addHook(new DispatcherHook()->on(Found::class, function (Found $event) use ($bucket, &$written): void {
+            if ($written || $event->collection !== $bucket) {
+                return;
+            }
+            $written = true;
+            $metadata = $this->dbForProject->getDocument($bucket, 'photo')->getAttribute('metadata');
+            $this->dbForProject->updateDocument($bucket, 'photo', new Document(['metadata' => [...$metadata, 'content_type' => 'image/png']]));
+        }));
+
+        $this->assertSame(1, $this->move(commit: true, only: 'files'));
+
+        $this->dbForProject->purgeCachedDocument($bucket, 'photo');
+        $metadata = $this->dbForProject->getDocument($bucket, 'photo')->getAttribute('metadata');
+        $this->assertSame('image/png', $metadata['content_type'] ?? null);
+        $this->assertArrayHasKey('projectKey', $metadata['encryption']);
     }
 
     public function testTheProjectsOwnRowIsCountedWhenItsValuesMove(): void

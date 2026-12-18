@@ -465,21 +465,34 @@ class Encryption extends Action
                     }
 
                     try {
-                        $metadata['encryption'] = FileEncryption::rewrap($envelope, $projectKeys, $project, $bucket, $file->getId());
+                        $moved = FileEncryption::rewrap($envelope, $projectKeys, $project, $bucket, $file->getId());
                     } catch (AppwriteException $error) {
                         Console::warning('  ' . $collection . '/' . $file->getId() . ': ' . $error->getMessage() . ', skipped');
                         $failed++;
                         continue;
                     }
 
+                    // Locked from read to write, as documents are, so metadata written since the page was read is kept.
                     // Only this region's cached copy is purged: a key under the server key still opens elsewhere until it expires
-                    $updated = $dbForProject->silent(fn () => $dbForProject->withPreserveDates(true, fn () => $dbForProject->updateDocument($collection, $file->getId(), new Document([
-                        'metadata' => $metadata,
-                        'openSSLVersion' => null,
-                        '$updatedAt' => $file->getUpdatedAt(),
-                    ]))));
+                    $updated = $dbForProject->silent(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $collection, $file, $envelope, $moved): bool {
+                        $locked = $dbForProject->getDocument($collection, $file->getId(), forUpdate: true);
+                        $metadata = $locked->getAttribute('metadata', []);
+                        // Gone, or its key changed since it was read: left as it is, a later run sees it again
+                        if ($locked->isEmpty() || ($metadata['encryption'] ?? null) !== $envelope) {
+                            return false;
+                        }
 
-                    if (!$updated->isEmpty()) {
+                        $metadata['encryption'] = $moved;
+                        $dbForProject->withPreserveDates(true, fn () => $dbForProject->updateDocument($collection, $file->getId(), new Document([
+                            'metadata' => $metadata,
+                            'openSSLVersion' => null,
+                            '$updatedAt' => $locked->getUpdatedAt(),
+                        ])));
+
+                        return true;
+                    }));
+
+                    if ($updated) {
                         $count++;
                         $written++;
                     }
