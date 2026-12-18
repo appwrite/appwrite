@@ -301,6 +301,28 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     };
     assert_eq!(sealed.get(&"key".into()).map(to_text), Some(format!("{epsilon_sequence}:1")));
 
+    // A project database records the key version the request read its project with: its writes
+    // use it without reading the `projects` row, here deleted, again.
+    let zeta =
+        insert(&platform, "projects", doc(&[("$id", Value::from("zeta")), ("encryptionKeyVersion", Value::Int(0))]))
+            .await;
+    let zeta_sequence = zeta.sequence().map(to_text).unwrap();
+    let zeta = database(&format!("_{zeta_sequence}")).await;
+    collection(&zeta, "secrets", vec![encrypted("secret")]).await;
+    write(&zeta, "secrets", "first", "secret", "first").await.unwrap();
+    zeta.set_metadata(project_keys::SEQUENCE, Value::from(zeta_sequence.as_str()));
+    zeta.set_metadata(project_keys::VERSION, Value::Int(1));
+    platform.authorization().skip(platform.delete_document("projects", "zeta")).await.unwrap();
+    write(&zeta, "secrets", "recorded", "secret", "recorded").await.unwrap();
+    assert_eq!(key_of(&stored(&zeta, "secrets", "recorded", "secret").await), format!("{zeta_sequence}:1"));
+    assert_eq!(read(&zeta, "secrets", "recorded", "secret").await, Ok(Value::from("recorded")));
+    // Another project's record, or a version 0, is not used: the row is read, and it is gone.
+    zeta.set_metadata(project_keys::SEQUENCE, Value::from("0"));
+    assert!(write(&zeta, "secrets", "other", "secret", "other").await.is_err());
+    zeta.set_metadata(project_keys::SEQUENCE, Value::from(zeta_sequence.as_str()));
+    zeta.set_metadata(project_keys::VERSION, Value::Int(0));
+    assert!(write(&zeta, "secrets", "unkeyed", "secret", "unkeyed").await.is_err());
+
     // A project that does not exist, or a handle no project owns, writes nothing.
     let missing = database("_999").await;
     collection(&missing, "secrets", vec![encrypted("secret")]).await;

@@ -73,6 +73,26 @@ fn platform() -> Result<(String, Database), String> {
     Ok((platform.namespace.clone(), database))
 }
 
+/// The metadata naming the project a project database is for, by `$sequence`.
+pub const SEQUENCE: &str = "projectSequence";
+/// The metadata holding that project's `encryptionKeyVersion`, as the request read it.
+pub const VERSION: &str = "encryptionKeyVersion";
+
+/// The key version `database` records for `project`, when it is that project's database and the
+/// project has a key: `Keys::current()`'s answer, without reading the `projects` row again. A
+/// version 0 is not one: the project's first key is created and recorded by `current`.
+fn recorded(database: &Database, project: &str) -> Option<u64> {
+    let metadata = database.metadata();
+    let get = |key: &str| metadata.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+    if get(SEQUENCE).map(to_text).as_deref() != Some(project) {
+        return None;
+    }
+    match get(VERSION) {
+        Some(utopia_database::Value::Int(version)) if *version >= 1 => u64::try_from(*version).ok(),
+        _ => None,
+    }
+}
+
 /// Runs `work`, `platform`'s reads and writes, on the connection the transaction of `database`, the
 /// request's, pinned, when both draw from one pool: a second checkout per encrypted value would
 /// wait on connections held by concurrent requests waiting the same way.
@@ -145,8 +165,12 @@ pub async fn encrypt(
         return Err(format!("No owning project for encrypted attribute '{attribute}' of collection '{collection}'."));
     }
 
+    let recorded = recorded(database, &project);
     let (version, key) = on_request_connection(&platform, database, async {
-        let version = current(&platform, &project, collection, document).await?;
+        let version = match recorded {
+            Some(version) => version,
+            None => current(&platform, &project, collection, document).await?,
+        };
         Ok::<_, String>((version, key(&platform, &project, version).await?))
     })
     .await?;
