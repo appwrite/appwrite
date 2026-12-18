@@ -335,10 +335,23 @@ class V25 extends Migration
 
                         foreach ($this->documentsIterator($id) as $database) {
                             $databaseTable = 'database_' . $database->getSequence();
-                            try {
-                                $this->createAttributeFromCollection($this->dbForProject, $databaseTable, 'description', 'collections');
-                            } catch (Throwable $th) {
-                                Console::warning("Failed to create attribute \"description\" in collection {$databaseTable}: {$th->getMessage()}");
+                            // Every product keeps its collection definitions here, and all of them
+                            // declare these two identically, so the shared definition is read once
+                            // from the databases config whatever the database's type.
+                            //
+                            // columnPermissions is declared in the config this version ships, so a
+                            // database created from here on carries it. One created before does not,
+                            // and this is the only pass that reaches those: an upgraded project that
+                            // misses it keeps a metadata collection the config no longer describes,
+                            // and the first write naming the column is refused as invalid structure.
+                            // Nothing is backfilled -- a missing value reads as no column-scoped
+                            // grants, which is what an upgraded collection should have.
+                            foreach (['description', 'columnPermissions'] as $attribute) {
+                                try {
+                                    $this->createAttributeFromCollection($this->dbForProject, $databaseTable, $attribute, 'collections');
+                                } catch (Throwable $th) {
+                                    Console::warning("Failed to create attribute \"{$attribute}\" in collection {$databaseTable}: {$th->getMessage()}");
+                                }
                             }
                             $this->dbForProject->purgeCachedCollection($databaseTable);
                         }
