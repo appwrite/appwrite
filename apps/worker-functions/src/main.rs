@@ -475,7 +475,7 @@ async fn process_message(state: &AppState, delivery: &Delivery, span: &Span) -> 
     }
 }
 
-/// Claims a one-shot execution schedule (`SELECT ... FOR UPDATE`, `active = false`), enqueues a
+/// Claims a one-shot execution schedule (`active = false`), enqueues a
 /// runnable `type: "schedule"` message, and deletes the schedule row.
 async fn enqueue_scheduled_execution(
     state: &AppState,
