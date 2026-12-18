@@ -1143,7 +1143,11 @@ export async function fetchSiteTemplates(
     return { templates: [], total: 0 }
   }
 
-  const listParams = { frameworks, useCases, limit, offset }
+  const queries = [Query.limit(limit), Query.offset(offset)]
+  if (frameworks?.length)
+    queries.push(Query.containsAny('frameworks', frameworks))
+  if (useCases?.length) queries.push(Query.containsAny('useCases', useCases))
+  const listParams = { queries }
   const response =
     projectId === MARKETING_SITE_TEMPLATES_PROJECT_ID
       ? await sdk.forConsole.sites.listTemplates(listParams)
