@@ -693,7 +693,11 @@ export async function openSSOSignIn(providerId: string) {
   }
 }
 
-function appleGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
+function appleGuide({
+  endpoint,
+  projectId,
+  environmentId,
+}: SSOSignInInput): SSOSignInGuide {
   return {
     install: {
       language: 'plaintext',
@@ -706,29 +710,21 @@ function appleGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
         description: FIND_DESCRIPTION,
         file: 'SSO.swift',
         language: 'swift',
-        code: `import Foundation
+        code: `import Appwrite
+import AppwriteModels
 
 let endpoint = "${endpoint}"
 let projectId = "${projectId}"
 
-struct IdentityProvider: Decodable, Identifiable {
-    let id: String
-    let name: String
-    enum CodingKeys: String, CodingKey { case id = "$id", name }
-}
+let client = Client()
+    .setEndpoint(endpoint)
+    .setProject(projectId)
 
-// No SDK method yet: call the endpoint directly.
-func findIdentityProviders(email: String) async throws -> [IdentityProvider] {
-    var components = URLComponents(string: "\\(endpoint)/account/sessions/sso/providers")!
-    components.queryItems = [URLQueryItem(name: "email", value: email)]
-    var request = URLRequest(url: components.url!)
-    request.setValue(projectId, forHTTPHeaderField: "X-Appwrite-Project")
-    let (data, response) = try await URLSession.shared.data(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-        throw URLError(.badServerResponse)
-    }
-    struct List: Decodable { let providers: [IdentityProvider] }
-    return try JSONDecoder().decode(List.self, from: data).providers
+let account = Account(client)
+
+func findIdentityProviders(email: String) async throws -> [SSOProvider] {
+    let result = try await account.listSSOProviders(email: email)
+    return result.providers // each has id and name
 }`,
       },
       {
@@ -737,18 +733,16 @@ func findIdentityProviders(email: String) async throws -> [IdentityProvider] {
         description: SEND_DESCRIPTION,
         file: 'SSO.swift',
         language: 'swift',
-        code: `let callbackScheme = "appwrite-callback-\\(projectId)"
+        code: `let callbackScheme = "appwrite-callback-\\(projectId)${environmentId ? '.\\(environmentId)' : ''}"
 
-func ssoSignInURL(providerId: String, state: String) -> URL {
-    var components = URLComponents(string: "\\(endpoint)/account/tokens/sso")!
-    components.queryItems = [
-        URLQueryItem(name: "project", value: projectId),
-        URLQueryItem(name: "providerId", value: providerId),
-        URLQueryItem(name: "success", value: "\\(callbackScheme)://sso/success"),
-        URLQueryItem(name: "failure", value: "\\(callbackScheme)://sso/failure"),
-        URLQueryItem(name: "state", value: state),
-    ]
-    return components.url!
+func ssoSignInURL(providerId: String, state: String) async throws -> URL {
+    let url = try await account.createSSOToken(
+        providerId: providerId,
+        success: "\\(callbackScheme)://sso/success",
+        failure: "\\(callbackScheme)://sso/failure",
+        state: state
+    )
+    return URL(string: url)!
 }`,
       },
       {
@@ -758,13 +752,12 @@ func ssoSignInURL(providerId: String, state: String) -> URL {
         file: 'SSOButton.swift',
         language: 'swift',
         code: `import Appwrite
+import AppwriteModels
 import AuthenticationServices
 import SwiftUI
 
-let account = Account(Client().setEndpoint(endpoint).setProject(projectId))
-
 struct SSOButton: View {
-    let provider: IdentityProvider
+    let provider: SSOProvider
     @Environment(\\.webAuthenticationSession) private var webAuthenticationSession
 
     var body: some View {
@@ -778,7 +771,7 @@ struct SSOButton: View {
     func signIn() async throws {
         let state = UUID().uuidString
         let callback = try await webAuthenticationSession.authenticate(
-            using: ssoSignInURL(providerId: provider.id, state: state),
+            using: try await ssoSignInURL(providerId: provider.id, state: state),
             callbackURLScheme: callbackScheme
         )
         let query = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
