@@ -1280,8 +1280,11 @@ async fn encrypted_json_values_are_written_back_exactly() {
         db.create_attribute("projects", attribute).await.unwrap();
     }
     db.create_document("projects", document("defaults", &[], &[("name", Value::from("old"))])).await.unwrap();
-    let bytes = [("name", Value::from("old")), ("smtp", Value::Str(b"caf\xe9"[..].into()))];
-    db.create_document("projects", document("bytes", &[], &bytes)).await.unwrap();
+    // A value is bound to the row's internal id, which a new row only has once inserted.
+    db.create_document("projects", document("bytes", &[], &[("name", Value::from("old"))])).await.unwrap();
+    let mut bytes = Document::default();
+    bytes.put("smtp", Value::Str(b"caf\xe9"[..].into()));
+    db.update_document("projects", "bytes", bytes).await.unwrap();
 
     let skipped = ["json".to_owned(), "encrypt".to_owned()];
     let stored = async |id: &str, key: &str| {

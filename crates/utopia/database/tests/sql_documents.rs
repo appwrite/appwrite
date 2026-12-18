@@ -2969,3 +2969,23 @@ mod float_binding_find {
         assert_eq!(below(1e-300).await, 1);
     }
 }
+
+/// PHP: `SQL::processWriteException()` (utopia-php/database#1126): a delete maps its driver
+/// error as the other writes do.
+mod delete_errors {
+    use super::*;
+
+    #[utopia_async::test]
+    async fn a_delete_on_a_missing_table_is_not_found() {
+        let adapter = connect(Engine::Sqlite).await.unwrap();
+        let missing = Collection::create("missing", "", vec![], vec![], None, true, Array::new()).unwrap();
+        let errors = [
+            adapter.delete_document(&missing, "1").await.unwrap_err(),
+            adapter.delete_documents(&missing, vec![s("1")], vec!["1".to_owned()]).await.unwrap_err(),
+        ];
+        for error in errors {
+            assert_eq!(error.kind(), utopia_database::Kind::NotFound, "{error:?}");
+            assert_eq!(error.message(), "Collection not found");
+        }
+    }
+}

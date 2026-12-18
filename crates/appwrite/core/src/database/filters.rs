@@ -244,11 +244,19 @@ impl Filter for Encrypt {
         attribute: &str,
         collection: &str,
     ) -> Result<Value> {
-        // Written with the owning project's key, never the server key.
-        super::project_keys::encrypt(&to_text(&value), database, document, attribute, collection)
+        let refuse = |message: String| utopia_database::Error::new(utopia_database::Kind::Runtime, message);
+        // An empty string is stored as it is, as `filters.php`'s strict `in_array()` keeps it.
+        if let Value::Str(text) = &value
+            && super::project_keys::is_empty_value(text.as_bytes())
+        {
+            return Ok(value);
+        }
+        // `(string) $value`, bytes and all, written with the owning project's key, never the server key.
+        let plain = value.to_php_string().map_err(|error| refuse(error.to_string()))?;
+        super::project_keys::encrypt(plain.as_bytes(), database, document, attribute, collection)
             .await
             .map(|stored| Value::from(stored.as_str()))
-            .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message))
+            .map_err(refuse)
     }
 
     async fn decode(

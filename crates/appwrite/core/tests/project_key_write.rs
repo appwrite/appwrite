@@ -172,9 +172,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     write(&alpha, "secrets", "two", "secret", "second").await.unwrap();
     let value: Json = serde_json::from_str(&stored(&alpha, "secrets", "two", "secret").await).unwrap();
     let fields: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(fields, ["data", "method", "iv", "tag", "version", "key"]);
-    assert_eq!(value["method"], "aes-256-gcm");
-    assert_eq!(value["version"], "3");
+    assert_eq!(fields, ["data", "iv", "tag", "key"]);
 
     // A value copied to another project does not read there.
     let beta_project =

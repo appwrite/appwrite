@@ -330,7 +330,7 @@ Database::addFilter(
 
         $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection, $attribute, $document);
         $wrapper = new Env();
-        $projectKeys = new Keys($dbForPlatform, $wrapper);
+        $projectKeys = new Keys($dbForPlatform, $wrapper, $register->get('projectKeysCache'));
 
         return (new Cipher($projectKeys))->encrypt((string) $value, $slot, $projectKeys->current($slot, $document));
     },
@@ -354,7 +354,7 @@ Database::addFilter(
             $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
             $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection !== '' ? $collection : $document->getCollection(), $attribute, $document);
 
-            return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $slot);
+            return (new Cipher(new Keys($dbForPlatform, new Env(), $register->get('projectKeysCache'))))->decrypt($value, $slot);
         }
 
         $key = EncryptionKey::get((string) $value['version']);

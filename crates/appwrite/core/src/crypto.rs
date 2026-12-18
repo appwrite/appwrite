@@ -101,17 +101,15 @@ pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u
     Some(buffer)
 }
 
-/// `openssl_encrypt($plain, 'aes-256-gcm', $key, 0, $iv, $tag, $aad)` with a random IV:
-/// the base64 ciphertext, the IV and the tag of `plain` encrypted with a project `key`.
-pub fn seal_with_project_key(key: &[u8; 32], plain: &str, aad: &[u8]) -> (String, [u8; 12], [u8; 16]) {
-    let mut iv = [0u8; 12];
-    iv.copy_from_slice(&utopia_auth::random_bytes(12));
-    seal_with_project_key_iv(key, &iv, plain, aad)
-}
-
-/// [`seal_with_project_key`] with a given IV.
-fn seal_with_project_key_iv(key: &[u8; 32], iv: &[u8; 12], plain: &str, aad: &[u8]) -> (String, [u8; 12], [u8; 16]) {
-    let mut buffer = plain.as_bytes().to_vec();
+/// `openssl_encrypt($plain, 'aes-256-gcm', $key, 0, $iv, $tag, $aad)`: the base64 ciphertext,
+/// the IV and the tag of the bytes `plain` encrypted with a project `key`.
+pub(crate) fn seal_with_project_key_iv(
+    key: &[u8; 32],
+    iv: &[u8; 12],
+    plain: &[u8],
+    aad: &[u8],
+) -> (String, [u8; 12], [u8; 16]) {
+    let mut buffer = plain.to_vec();
     let tag = Aes256Gcm::new(key.into())
         .encrypt_in_place_detached(Nonce::from_slice(iv), aad, &mut buffer)
         .expect("AES-GCM encryption cannot fail for in-memory buffers");
@@ -287,7 +285,7 @@ mod tests {
             let (data, _, tag) = seal_with_project_key_iv(
                 &key,
                 &iv,
-                vector["plaintext"].as_str().unwrap(),
+                vector["plaintext"].as_str().unwrap().as_bytes(),
                 vector["aad"].as_str().unwrap().as_bytes(),
             );
             assert_eq!(data, stored["data"].as_str().unwrap(), "{}", vector["name"]);

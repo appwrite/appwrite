@@ -194,6 +194,8 @@ impl Database {
         reject_joins(&queries, "Join queries are not supported for bulk deletes")?;
 
         let adapter = self.inner.adapter.clone();
+        // Earlier batches committed on their own only when no transaction enclosed the call.
+        let enclosed = adapter.in_transaction();
         if adapter.shared_tables() && php_empty(&adapter.tenant()) {
             return Err(Error::database("Missing tenant. Tenant must be set when table sharing is enabled."));
         }
@@ -273,7 +275,7 @@ impl Database {
             let deleted = match deleted {
                 Ok(deleted) => deleted,
                 Err(e) if e.is_a(Kind::Contention) => {
-                    if modified > 0 && !adapter.in_transaction() {
+                    if modified > 0 && !enclosed {
                         self.announce_batch_deleted(&collection, modified, ids).await?;
                     }
                     return Err(e);
