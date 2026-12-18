@@ -69,6 +69,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { useT } from '@/lib/i18n/translate'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 
 type OAuth2ServerFormState = {
   enabled: boolean
@@ -616,6 +617,7 @@ export function View({ projectId }: OAuth2ServerViewProps) {
   const t = useT()
   const queryClient = useQueryClient()
   const { project, projectData } = useProject(projectId)
+  const environmentId = useActiveEnvironmentId(projectId)
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
   const canEdit = canShowProjectOAuth2Server(access, features)
@@ -652,8 +654,9 @@ export function View({ projectId }: OAuth2ServerViewProps) {
   }, [serverState])
 
   const discoveryUrl = useMemo(
-    () => getOAuth2ServerDiscoveryUrl(projectId, project?.region),
-    [projectId, project?.region],
+    () =>
+      getOAuth2ServerDiscoveryUrl(projectId, project?.region, environmentId),
+    [projectId, project?.region, environmentId],
   )
 
   const updateMutation = useMutation({
