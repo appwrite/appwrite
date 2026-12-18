@@ -75,6 +75,12 @@ export const DEFAULT_OAUTH2_SIGN_IN_PROMPT_SDK: OAuth2SignInPromptSdkId = 'web'
 
 type PromptBuildContext = {
   projectId: string
+  /** The environment the Console is in, if any. */
+  environmentId?: string | null
+  /** The scheme native apps return to: `appwrite-callback-<project>[.<environment>]`. */
+  callbackScheme: string
+  /** `.setEnvironment(...)` after `.setProject(...)` in an environment, else empty. */
+  setEnvironment: string
   endpoint: string
   providerId: string
   providerName: string
@@ -107,6 +113,7 @@ function sharedProjectDetails(ctx: PromptBuildContext, sdkEnumNote: string): str
     '',
     'Project details:',
     `- Project ID: ${ctx.projectId}`,
+    ...(ctx.environmentId ? [`- Environment ID: ${ctx.environmentId}`] : []),
     `- API endpoint: ${ctx.endpoint}`,
     `- OAuth provider ID: ${ctx.providerId}`,
     `- Provider display name: ${ctx.providerName}`,
@@ -529,6 +536,7 @@ function buildAndroidPrompt(ctx: PromptBuildContext): string {
 
 export function buildOAuth2SignInPrompt(options: {
   projectId: string
+  environmentId?: string | null
   endpoint: string
   providerId: string
   providerName?: string
@@ -542,6 +550,13 @@ export function buildOAuth2SignInPrompt(options: {
 
   const ctx: PromptBuildContext = {
     projectId: options.projectId,
+    environmentId: options.environmentId,
+    callbackScheme: options.environmentId
+      ? `appwrite-callback-${options.projectId}.${options.environmentId}`
+      : `appwrite-callback-${options.projectId}`,
+    setEnvironment: options.environmentId
+      ? `.setEnvironment("${options.environmentId}")`
+      : '',
     endpoint: options.endpoint,
     providerId: options.providerId,
     providerName,
