@@ -1491,6 +1491,89 @@ trait MigrationsBase
         $this->assertEquals('Test Row', $response['body']['name']);
     }
 
+    public function testAppwriteMigrationEncryptedColumns(): void
+    {
+        $sourceHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $destHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getDestinationProject()['$id'],
+            'x-appwrite-key' => $this->getDestinationProject()['apiKey'],
+        ];
+
+        $databaseId = $this->setupMigrationDatabase()['databaseId'];
+        $tableId = Id::unique();
+        $table = $this->client->call(Client::METHOD_POST, '/tablesdb/' . $databaseId . '/tables', $sourceHeaders, [
+            'tableId' => $tableId,
+            'name' => 'Secrets',
+        ]);
+        $this->assertSame(201, $table['headers']['status-code']);
+
+        $columnsPath = '/tablesdb/' . $databaseId . '/tables/' . $tableId . '/columns/';
+        $columns = [
+            'string' => ['size' => 200],
+            'varchar' => ['size' => 200],
+            'text' => [],
+            'mediumtext' => [],
+            'longtext' => [],
+        ];
+        foreach ($columns as $type => $params) {
+            $column = $this->client->call(Client::METHOD_POST, $columnsPath . $type, $sourceHeaders, \array_merge([
+                'key' => $type,
+                'required' => false,
+                'encrypt' => true,
+            ], $params));
+            $this->assertSame(202, $column['headers']['status-code'], $type);
+        }
+
+        $this->assertEventually(function () use ($columnsPath, $sourceHeaders, $columns) {
+            foreach (\array_keys($columns) as $key) {
+                $column = $this->client->call(Client::METHOD_GET, $columnsPath . $key, $sourceHeaders);
+                $this->assertSame('available', $column['body']['status']);
+                $this->assertTrue($column['body']['encrypt']);
+            }
+        }, 10000, 500);
+
+        $values = [];
+        foreach (\array_keys($columns) as $key) {
+            $values[$key] = 'secret ' . $key;
+        }
+        $row = $this->client->call(Client::METHOD_POST, '/tablesdb/' . $databaseId . '/tables/' . $tableId . '/rows', $sourceHeaders, [
+            'rowId' => Id::unique(),
+            'data' => $values,
+        ]);
+        $this->assertSame(201, $row['headers']['status-code']);
+        $rowId = $row['body']['$id'];
+
+        $result = $this->performMigrationSync([
+            'resources' => [
+                Resource::TYPE_DATABASE,
+                Resource::TYPE_TABLE,
+                Resource::TYPE_COLUMN,
+                Resource::TYPE_ROW,
+            ],
+            'endpoint' => $this->webEndpoint,
+            'projectId' => $this->getProject()['$id'],
+            'apiKey' => $this->getProject()['apiKey'],
+        ]);
+        $this->assertSame('completed', $result['status']);
+
+        foreach (\array_keys($columns) as $key) {
+            $column = $this->client->call(Client::METHOD_GET, $columnsPath . $key, $destHeaders);
+            $this->assertSame(200, $column['headers']['status-code'], $key);
+            $this->assertTrue($column['body']['encrypt'], "Column '{$key}' lost its encryption in the migration.");
+        }
+
+        $row = $this->client->call(Client::METHOD_GET, '/tablesdb/' . $databaseId . '/tables/' . $tableId . '/rows/' . $rowId, $destHeaders);
+        $this->assertSame(200, $row['headers']['status-code']);
+        foreach ($values as $key => $value) {
+            $this->assertSame($value, $row['body'][$key]);
+        }
+    }
+
     /** Rows under all three modes; schema tolerance lets every run hit 'completed'. */
     public function testAppwriteMigrationRowsOnDuplicate(): void
     {

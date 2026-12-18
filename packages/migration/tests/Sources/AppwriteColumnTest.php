@@ -233,6 +233,45 @@ class AppwriteColumnTest extends TestCase
         $this->assertSame(65535, $attribute->getSize());
     }
 
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function encryptedColumns(): array
+    {
+        $cases = [];
+        foreach ([Column::TYPE_STRING, Column::TYPE_VARCHAR, Column::TYPE_TEXT, Column::TYPE_MEDIUMTEXT, Column::TYPE_LONGTEXT] as $type) {
+            // The API reports `encrypt`, the database reader the raw `filters`.
+            $cases[$type . ' from the API'] = [['type' => $type, 'size' => 200, 'encrypt' => true]];
+            $cases[$type . ' from the database'] = [['type' => $type, 'size' => 200, 'filters' => ['encrypt']]];
+        }
+
+        return $cases;
+    }
+
+    /**
+     * @param array<string, mixed> $column
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('encryptedColumns')]
+    public function testEncryptedColumnKeepsItsFilter(array $column): void
+    {
+        $parsed = Appwrite::getColumn($this->table, $this->payload($column));
+
+        $this->assertSame(['encrypt'], $parsed->getFilters());
+        $this->assertSame(['encrypt'], $parsed->getAttribute()->getFilters());
+        $this->assertSame(['encrypt'], $parsed::fromArray(\json_decode(\json_encode($parsed, JSON_THROW_ON_ERROR), true))->getFilters());
+    }
+
+    public function testPlainColumnHasNoFilter(): void
+    {
+        $parsed = Appwrite::getColumn($this->table, $this->payload([
+            'type' => Column::TYPE_STRING,
+            'size' => 200,
+            'encrypt' => false,
+        ]));
+
+        $this->assertSame([], $parsed->getFilters());
+    }
+
     public function testUnsupportedTypeThrows(): void
     {
         $this->expectException(\InvalidArgumentException::class);
