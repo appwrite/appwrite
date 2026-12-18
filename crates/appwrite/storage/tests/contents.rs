@@ -137,7 +137,7 @@ async fn seeded(test: &str) -> (std::collections::HashMap<String, appwrite_core:
     }
     // Its key wrapped by the project's key, which only PHP unwraps yet.
     let (stored, mut fields) = segmented(&small, "");
-    let metadata = serde_json::json!({"encryption": {"key": "a2V5", "method": "aes-256-gcm", "projectKey": "1:1"}});
+    let metadata = serde_json::json!({"encryption": {"key": "a2V5", "projectKey": "1:1"}});
     fields[1] = ("metadata", Value::from(metadata.to_string().as_str()));
     put(&db, &dir, public, Fixture { id: "projectkey", stored, fields, ..Fixture::plain("projectkey", &small) }).await;
     let large = bytes(LARGE, 3);

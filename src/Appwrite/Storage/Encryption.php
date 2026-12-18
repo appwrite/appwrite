@@ -16,15 +16,20 @@ use Utopia\Storage\Exception\StorageException;
  * How a stored file is encrypted. Files written before segmented encryption
  * keep one AES-128-GCM envelope over the whole file. Segmented files have
  * their own random key, kept wrapped in the file's internal metadata: by the
- * project's key (`{key, method, projectKey}`), or, for files written before
+ * project's key (`{key, projectKey}`), or, for files written before
  * project keys and for the console, by `_APP_OPENSSL_KEY_V*` (`{key, version}`).
  */
 final readonly class Encryption
 {
     /**
-     * How a project key wraps a file key, recorded in the envelope as `method`.
+     * How a project key wraps a file key: the project key's own algorithm, which Keys enforces.
      */
-    public const string METHOD = 'aes-256-gcm';
+    public const string METHOD = Keys::ALGORITHM;
+
+    /**
+     * The fields of an envelope wrapped by a project key.
+     */
+    private const array FIELDS = ['key', 'projectKey'];
 
     private const int KEY_LENGTH = 32;
 
@@ -48,7 +53,7 @@ final readonly class Encryption
      * A new key for the file, wrapped with the project's current key, as stored in file metadata.
      * The console has no project key, so its files' keys are wrapped with `_APP_OPENSSL_KEY_V*`.
      *
-     * @return array{key: string, method: string, projectKey: string}|array{key: string, version: string}
+     * @return array{key: string, projectKey: string}|array{key: string, version: string}
      */
     public static function create(Keys $projectKeys, Document $project, Document $bucket, string $fileId): array
     {
@@ -72,8 +77,8 @@ final readonly class Encryption
      * metadata. The file's bytes stay as they are. An envelope already wrapped by a project key, and any
      * envelope of the console, which has no project key, is returned as it is.
      *
-     * @param array{key: string, version?: string, method?: string, projectKey?: string} $envelope
-     * @return array{key: string, version?: string, method?: string, projectKey?: string}
+     * @param array{key: string, version?: string, projectKey?: string} $envelope
+     * @return array{key: string, version?: string, projectKey?: string}
      */
     public static function rewrap(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): array
     {
@@ -101,7 +106,7 @@ final readonly class Encryption
     }
 
     /**
-     * @return array{key: string, method: string, projectKey: string}
+     * @return array{key: string, projectKey: string}
      */
     private static function wrap(#[\SensitiveParameter] string $key, Keys $projectKeys, Document $project, Document $bucket, string $fileId): array
     {
@@ -122,7 +127,6 @@ final readonly class Encryption
 
         return [
             'key' => \base64_encode($iv . $wrapped . $tag),
-            'method' => self::METHOD,
             'projectKey' => $project->getSequence() . ':' . $version,
         ];
     }
@@ -131,7 +135,7 @@ final readonly class Encryption
      * The file's key, unwrapped from its envelope. A key wrapped by a project key only opens for the
      * project, bucket and file it was created for.
      *
-     * @param array{key: string, version?: string, method?: string, projectKey?: string} $envelope
+     * @param array{key: string, version?: string, projectKey?: string} $envelope
      */
     public static function cipher(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
     {
@@ -217,12 +221,17 @@ final readonly class Encryption
     }
 
     /**
-     * @param array{key: string, method?: string, projectKey: string} $envelope
+     * @param array{key: string, projectKey: string} $envelope
      */
     private static function unwrap(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
     {
+        $unexpected = \array_diff(\array_keys($envelope), self::FIELDS);
+        if ($unexpected !== []) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to unwrap the key of file ' . $fileId . ': its envelope has unexpected fields: ' . \implode(', ', $unexpected) . '.');
+        }
+
         [$sequence, $version] = \explode(':', $envelope['projectKey'], 2) + ['', ''];
-        if ($sequence !== (string) $project->getSequence() || !\ctype_digit($version) || ($envelope['method'] ?? '') !== self::METHOD) {
+        if ($sequence !== (string) $project->getSequence() || !\ctype_digit($version)) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to unwrap the key of file ' . $fileId . ': it is not wrapped by a key of this project.');
         }
 

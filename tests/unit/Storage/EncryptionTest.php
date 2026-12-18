@@ -106,8 +106,7 @@ final class EncryptionTest extends TestCase
 
         $envelope = Encryption::create($this->projectKeys, $project, $bucket, 'photo');
 
-        $this->assertSame(['key', 'method', 'projectKey'], \array_keys($envelope));
-        $this->assertSame('aes-256-gcm', $envelope['method']);
+        $this->assertSame(['key', 'projectKey'], \array_keys($envelope));
         $this->assertSame('7:1', $envelope['projectKey']);
         $this->assertFalse($this->row('7-1')->isEmpty(), 'The first write created the project key');
         $this->assertDoesNotUnwrap($envelope, $project, $this->bucket('4'), 'photo');
@@ -127,7 +126,7 @@ final class EncryptionTest extends TestCase
 
         $envelope = Encryption::rewrap($file->getAttribute('metadata')['encryption'], $this->projectKeys, $project, $bucket, 'photo');
 
-        $this->assertSame(['key', 'method', 'projectKey'], \array_keys($envelope));
+        $this->assertSame(['key', 'projectKey'], \array_keys($envelope));
         $this->assertSame('7:1', $envelope['projectKey']);
         \putenv('_APP_OPENSSL_KEY_V1');
         // The stored bytes are unchanged and now open with the project key alone
@@ -201,6 +200,16 @@ final class EncryptionTest extends TestCase
         $this->assertDoesNotUnwrap(['projectKey' => '8:1'] + $envelope, $other, $this->bucket('3'), 'photo');
     }
 
+    public function testAnEnvelopeWithOtherFieldsDoesNotUnwrap(): void
+    {
+        $project = $this->project('7');
+        $bucket = $this->bucket('3');
+        [$envelope] = $this->wrap($project, $bucket, 'photo');
+
+        $this->assertDoesNotUnwrap($envelope + ['method' => 'aes-256-gcm'], $project, $bucket, 'photo');
+        $this->assertDoesNotUnwrap($envelope + ['version' => '1'], $project, $bucket, 'photo');
+    }
+
     public function testRangesAndStreamsReadNewFilesSegmentBySegment(): void
     {
         $project = $this->project('7');
@@ -251,7 +260,7 @@ final class EncryptionTest extends TestCase
         $wrapped = \openssl_encrypt($key, 'aes-256-gcm', $this->projectKeys->get($project, 1), OPENSSL_RAW_DATA, $iv, $tag, $aad, 16);
 
         return [
-            ['key' => \base64_encode($iv . $wrapped . $tag), 'method' => 'aes-256-gcm', 'projectKey' => $project->getSequence() . ':1'],
+            ['key' => \base64_encode($iv . $wrapped . $tag), 'projectKey' => $project->getSequence() . ':1'],
             new Cipher($key),
         ];
     }

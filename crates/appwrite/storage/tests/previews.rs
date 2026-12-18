@@ -97,7 +97,7 @@ async fn serving(test: &str) -> (Platform, Database) {
     put(&db, &dir, "text", "notes.txt", "text/plain", b"not an image").await;
     put(&db, &dir, "broken", "broken.png", "image/png", &image(OutputFormat::Png)[..60]).await;
     // Its key wrapped by the project's key, which only PHP unwraps yet.
-    let metadata = r#"{"encryption":{"key":"a2V5","method":"aes-256-gcm","projectKey":"1:1"}}"#;
+    let metadata = r#"{"encryption":{"key":"a2V5","projectKey":"1:1"}}"#;
     let extra = [("metadata", Value::from(metadata)), ("openSSLCipher", Value::from("aes-256-gcm-segmented"))];
     put_with(&db, &dir, "projectkey", "photo.png", "image/png", &image(OutputFormat::Png), &extra).await;
     let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
