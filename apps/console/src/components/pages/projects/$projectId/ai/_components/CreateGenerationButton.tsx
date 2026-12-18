@@ -67,7 +67,7 @@ export function CreateGenerationButton({
   return (
     <Button variant={variant} size="sm" className={buttonClassName} asChild>
       <Link
-        to="/projects/$projectId/ai"
+        to="/projects/$projectId/ai/generations"
         params={{ projectId }}
         search={getCreateGenerationSearch(prefill)}
         {...analyticsAttrs('create-generation')}

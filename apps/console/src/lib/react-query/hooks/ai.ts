@@ -32,6 +32,7 @@ import {
 } from '@/lib/ai/guardrail-usage'
 import { AI_MAX_GUARDRAILS } from '@/lib/ai/guardrails'
 import type { AIProviderCreateType } from '@/lib/ai/providers'
+import { toAIModelId } from '@/lib/table-filters/filter-configs/ai-models'
 import {
   AI_GENERATIONS_DEFAULT_PAGE_SIZE,
   DEFAULT_PAGE_SIZE,
@@ -79,6 +80,99 @@ export function isGenerationProcessing(
   generation: Pick<AIGeneration, 'status'>,
 ): boolean {
   return generation.status === 'processing'
+}
+
+/** What a cached page of generations holds. */
+type AIGenerationsPage = { total: number; generations: AIGeneration[] }
+
+/**
+ * Puts a generation the Console was given, by the request that created it or
+ * by a realtime event, into the caches: its details, and every cached page
+ * that lists it. A new one goes on top of the first page of the newest-first
+ * list with no filters, the page a generation just created belongs to.
+ *
+ * The API logs a generation a moment after it answers (an `async` one at
+ * once), so reading the list or the generation right away can miss it: the
+ * caches take what was returned instead of asking again.
+ */
+export function mergeAIGenerationIntoCache(
+  queryClient: QueryClient,
+  projectId: string,
+  generation: AIGeneration,
+): void {
+  // Events can arrive out of order: a finished generation stays finished.
+  const keep = (cached: AIGeneration | undefined) =>
+    cached &&
+    !isGenerationProcessing(cached) &&
+    isGenerationProcessing(generation)
+
+  const cached = queryClient.getQueryData<AIGeneration>(
+    aiKeys.generation(projectId, generation.$id),
+  )
+  if (!keep(cached)) {
+    queryClient.setQueryData(
+      aiKeys.generation(projectId, generation.$id),
+      generation,
+    )
+  }
+
+  for (const [queryKey, page] of queryClient.getQueriesData<AIGenerationsPage>({
+    queryKey: aiKeys.generations(projectId),
+  })) {
+    if (!page) continue
+    const index = page.generations.findIndex(
+      (item) => item.$id === generation.$id,
+    )
+    if (index >= 0) {
+      if (keep(page.generations[index])) continue
+      const generations = [...page.generations]
+      generations[index] = generation
+      queryClient.setQueryData(queryKey, { ...page, generations })
+      continue
+    }
+    // [...prefix, page, limit, filterQueries, sortBy, sortOrder]
+    const [, , , pageIndex, limit, filterQueries, sortBy, sortOrder] =
+      queryKey as [
+        unknown,
+        unknown,
+        unknown,
+        number,
+        number,
+        string[] | undefined,
+        string,
+        string,
+      ]
+    const isNewestFirstPage =
+      pageIndex === 0 &&
+      !filterQueries?.length &&
+      sortBy === AI_GENERATIONS_DEFAULT_SORT_BY &&
+      sortOrder === 'desc'
+    if (!isNewestFirstPage) continue
+    queryClient.setQueryData(queryKey, {
+      total: page.total + 1,
+      generations: [generation, ...page.generations].slice(0, limit),
+    })
+  }
+}
+
+/** Takes a deleted generation out of its details and the cached pages. */
+export function removeAIGenerationFromCache(
+  queryClient: QueryClient,
+  projectId: string,
+  generationId: string,
+): void {
+  queryClient.removeQueries({
+    queryKey: aiKeys.generation(projectId, generationId),
+  })
+  for (const [queryKey, page] of queryClient.getQueriesData<AIGenerationsPage>({
+    queryKey: aiKeys.generations(projectId),
+  })) {
+    if (!page?.generations.some((item) => item.$id === generationId)) continue
+    queryClient.setQueryData(queryKey, {
+      total: Math.max(0, page.total - 1),
+      generations: page.generations.filter((item) => item.$id !== generationId),
+    })
+  }
 }
 
 // ============================================================================
@@ -206,10 +300,19 @@ export async function fetchAIGuardrailUsers(
   }
 }
 
+/** Filters and order of a models list, as the models table sets them. */
+export type AIModelsListOptions = {
+  /** Query strings from the filters. */
+  filterQueries?: string[]
+  /** Without it, the models come in the provider's order. */
+  sortBy?: string
+  sortOrder?: 'asc' | 'desc'
+}
+
 /**
  * Query function to fetch a page of a provider's models, in the provider's
- * order. `search` matches any part of a model's ID. A project's own provider
- * is asked for its models on every call.
+ * order unless `sortBy` is set. `search` matches any part of a model's ID. A
+ * project's own provider is asked for its models on every call.
  */
 export async function fetchAIModels(
   projectId: string,
@@ -217,12 +320,22 @@ export async function fetchAIModels(
   page: number,
   limit: number,
   search?: string,
+  { filterQueries, sortBy, sortOrder = 'asc' }: AIModelsListOptions = {},
 ): Promise<Models.AiModelList> {
-  const term = search?.trim()
+  // A search for `<provider>/<model>`, as the list shows it, finds the model.
+  const term = search?.trim() && toAIModelId(search.trim(), providerId)
   const response = await sdk.forProject(projectId).ai.listModels({
     providerId,
     queries: [
       ...(term ? [Query.contains('$id', [term])] : []),
+      ...(filterQueries ?? []),
+      ...(sortBy
+        ? [
+            sortOrder === 'desc'
+              ? Query.orderDesc(sortBy)
+              : Query.orderAsc(sortBy),
+          ]
+        : []),
       Query.limit(limit),
       Query.offset(page * limit),
     ],
@@ -387,11 +500,30 @@ export function aiModelsQueryOptions(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
   search?: string,
+  list: AIModelsListOptions = {},
 ) {
   const term = search?.trim() || undefined
+  const filterQueries = list.filterQueries?.length
+    ? list.filterQueries
+    : undefined
+  const sortBy = list.sortBy || undefined
+  const sortOrder = sortBy ? (list.sortOrder ?? 'asc') : undefined
   return queryOptions({
-    queryKey: [...aiKeys.models(projectId, providerId), page, limit, term],
-    queryFn: () => fetchAIModels(projectId!, providerId!, page, limit, term),
+    queryKey: [
+      ...aiKeys.models(projectId, providerId),
+      page,
+      limit,
+      term,
+      ...(filterQueries || sortBy
+        ? [{ filterQueries, sortBy, sortOrder }]
+        : []),
+    ],
+    queryFn: () =>
+      fetchAIModels(projectId!, providerId!, page, limit, term, {
+        filterQueries,
+        sortBy,
+        sortOrder,
+      }),
     enabled: !!projectId && !!providerId,
     staleTime: DEFAULT_STALE_TIME,
     retry: false,
@@ -542,6 +674,7 @@ export function useAIModels(
   limit: number = DEFAULT_PAGE_SIZE,
   search?: string,
   enabled: boolean = true,
+  list?: AIModelsListOptions,
 ) {
   const options = aiModelsQueryOptions(
     projectId,
@@ -549,6 +682,7 @@ export function useAIModels(
     page,
     limit,
     search,
+    list,
   )
   const query = useQuery({ ...options, enabled: options.enabled && enabled })
   return {

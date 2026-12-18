@@ -10,6 +10,7 @@ import {
   getGenerationUsage,
   type AIGeneration,
 } from '@/lib/ai/generations'
+import { useAIGeneration } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { stringifyJsonForDisplay } from '@/lib/json-display'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -51,7 +52,7 @@ function Answer({ content }: { content: string }) {
 /** The generation the API returned: what it made, then how it went. */
 function GenerationResult({
   projectId,
-  generation,
+  generation: returned,
   streamedContent,
   onOpenGeneration,
 }: {
@@ -61,9 +62,18 @@ function GenerationResult({
   onOpenGeneration: (generationId: string) => void
 }) {
   const t = useT()
+  // As it is now: an `async` one finishes in the background, and realtime
+  // (or polling, while it is processing) updates the cache it was put in.
+  const { data } = useAIGeneration(projectId, returned.$id)
+  const generation = data ?? returned
   const file = getGenerationFile(generation)
+  // The API keeps the answer of a generation that isn't `async` only in its
+  // response: read again, it has none, so the returned answer stays.
+  const returnedContent = returned.type === 'text' ? returned.content : ''
   const content =
-    generation.type === 'text' ? generation.content || streamedContent : ''
+    generation.type === 'text'
+      ? generation.content || returnedContent || streamedContent
+      : ''
   const finishReason =
     generation.type === 'text' ? generation.finishReason : null
 

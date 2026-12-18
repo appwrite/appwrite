@@ -184,7 +184,7 @@ export function View() {
             variant="card"
             title={t('No guardrails yet')}
             description={t(
-              'Guardrails flag, redact or block secrets, personal data, patterns and words in text generations. Create one, then add it to the API keys, functions and sites it should check.',
+              'Guardrails flag, redact or block secrets, personal data, patterns and words in text generations.\nCreate one, then add it to the API keys, functions and sites it should check.',
             )}
             action={
               <DisabledTooltip tooltip={createTooltip}>

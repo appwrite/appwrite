@@ -258,6 +258,7 @@ export function canSeeAIDataPolicy(
 
 /** The tabs of the AI pages, in the order they show. */
 export const AI_TABS = [
+  'overview',
   'generations',
   'providers',
   'guardrails',
@@ -268,7 +269,8 @@ export const AI_TABS = [
 export type AITab = (typeof AI_TABS)[number]
 
 const AI_TAB_PATHS = {
-  generations: '/projects/$projectId/ai',
+  overview: '/projects/$projectId/ai',
+  generations: '/projects/$projectId/ai/generations',
   providers: '/projects/$projectId/ai/providers',
   guardrails: '/projects/$projectId/ai/guardrails',
   router: '/projects/$projectId/ai/router',
@@ -277,7 +279,8 @@ const AI_TAB_PATHS = {
 
 /**
  * Whether the member can open an AI tab: each one that reads something needs
- * that read scope. The router only collects interest, so it opens for anyone.
+ * that read scope. The router only collects interest, and the overview shows
+ * only the cards the member can read, so those open for anyone.
  */
 export function canAccessAITab(
   access: ConsoleAccess,
@@ -285,6 +288,8 @@ export function canAccessAITab(
   tab: AITab,
 ): boolean {
   switch (tab) {
+    case 'overview':
+      return true
     case 'generations':
       return canSeeAIGenerations(access, features)
     case 'providers':
@@ -304,7 +309,7 @@ export function getFirstAllowedAIPath(
   features: AccessCheckFeatures,
 ): (typeof AI_TAB_PATHS)[AITab] {
   const tab =
-    AI_TABS.find((id) => canAccessAITab(access, features, id)) ?? 'router'
+    AI_TABS.find((id) => canAccessAITab(access, features, id)) ?? 'overview'
   return AI_TAB_PATHS[tab]
 }
 
