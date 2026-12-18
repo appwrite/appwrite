@@ -3,6 +3,8 @@
 
 use appwrite_core::platform::{Module, Route};
 
+mod http;
+
 /// Whether the router sends a module's routes to this binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Routing {
@@ -41,18 +43,18 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&appwrite_functions::Functions, Routing::Shadow(5)),
     (&PhpService("graphql", &[]), Routing::Php),
     (&appwrite_health::Health, Routing::Shadow(8)),
-    (&PhpService("locale", &[]), Routing::Php),
+    (&PhpService("locale", http::locale::ROUTES), Routing::Php),
     (&appwrite_messaging::Messaging, Routing::Live(6)),
     (&appwrite_account::mock::Mock, Routing::Development(9)),
-    (&PhpService("notifications", &[]), Routing::Php),
+    (&PhpService("notifications", http::notifications::ROUTES), Routing::Php),
     (&appwrite_sites::Sites, Routing::Shadow(7)),
-    (&PhpService("console", &[]), Routing::Php),
-    (&PhpService("proxy", &[]), Routing::Php),
+    (&PhpService("console", http::console::ROUTES), Routing::Php),
+    (&PhpService("proxy", http::proxy::ROUTES), Routing::Php),
     (&PhpService("s3", &[]), Routing::Php),
     (&appwrite_teams::Teams, Routing::Live(2)),
-    (&PhpService("tokens", &[]), Routing::Php),
+    (&PhpService("tokens", http::tokens::ROUTES), Routing::Php),
     (&appwrite_users::Users, Routing::Live(0)),
-    (&PhpService("usage", &[]), Routing::Php),
+    (&PhpService("usage", http::usage::ROUTES), Routing::Php),
     (&appwrite_storage::Storage, Routing::Live(4)),
     (&PhpService("vcs", &[]), Routing::Php),
     (&PhpService("webhooks", &[]), Routing::Php),

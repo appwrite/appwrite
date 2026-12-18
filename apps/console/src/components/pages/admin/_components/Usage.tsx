@@ -13,7 +13,6 @@ import {
 } from '@/components/global/shared/ChartXAxis'
 import { UsageLimitRow } from '@/components/pages/organizations/$orgId/overview/_components/UsageLimits'
 import { RESOURCE_CARD_BASE_CLASSNAME } from '@/components/pages/projects/$projectId/shared/ResourceCard'
-import { Skeleton } from '@/components/ui/skeleton'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { UsageLimit } from '@/lib/billing/usage-limits'
 import { CHART_ANIMATION_DISABLED } from '@/lib/usage/chart-animation'
@@ -27,7 +26,7 @@ import {
   formatGbHoursTotal,
 } from '@/lib/usage/format-metric'
 import { cn } from '@/lib/utils'
-import { Panel } from './Cells'
+import { Panel, REVEAL_CLASSNAME } from './Cells'
 
 /** How a usage value reads: a count, bytes, or compute in GB-hours. */
 export type UsageFormat = 'count' | 'bytes' | 'gbHours'
@@ -111,7 +110,7 @@ export function DailyChart({
   unit: string
   points: DailyPoint[] | undefined
   isError: boolean
-  /** At the top right once the points are in, a skeleton until then. */
+  /** At the top right once the points are in. */
   summary?: ReactNode
   format?: UsageFormat
   /** A bar's value in its tooltip. */
@@ -128,7 +127,7 @@ export function DailyChart({
       action={
         summary === undefined ? undefined : (
           <span className="flex h-5 shrink-0 items-center text-[13px] tabular-nums text-muted-foreground">
-            {points ? summary : <Skeleton className="h-4 w-24" />}
+            {points ? <span className={REVEAL_CLASSNAME}>{summary}</span> : null}
           </span>
         )
       }
@@ -138,10 +137,8 @@ export function DailyChart({
           <p className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
             Could not load {unit}.
           </p>
-        ) : !points ? (
-          <Skeleton className="h-full w-full" />
-        ) : (
-          <ResponsiveContainer width="100%" height="100%">
+        ) : !points ? null : (
+          <ResponsiveContainer width="100%" height="100%" className={REVEAL_CLASSNAME}>
             <BarChart data={data} margin={USAGE_CHART_MARGIN}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
               <SeriesChartXAxis pointCount={data.length} labels={labels} />
@@ -230,10 +227,8 @@ export function UsageFigures({
           >
             {isError || figure.value === null ? (
               <span className="text-muted-foreground">—</span>
-            ) : figure.value === undefined ? (
-              <Skeleton className={plain ? 'h-5 w-14' : 'h-6 w-16'} />
-            ) : (
-              formatUsage(figure.value, figure.format)
+            ) : figure.value === undefined ? null : (
+              <span className={REVEAL_CLASSNAME}>{formatUsage(figure.value, figure.format)}</span>
             )}
           </dd>
           {figure.context ? (

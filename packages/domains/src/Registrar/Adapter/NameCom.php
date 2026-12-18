@@ -295,7 +295,11 @@ class NameCom extends Adapter
         try {
             $result = $this->send('POST', '/core/v1/contacts/verify/' . rawurlencode($verificationId) . ':resend', []);
 
-            return ($result['sent'] ?? false) === true;
+            if (!is_bool($result['sent'] ?? null)) {
+                throw new DomainsException('Missing verification confirmation');
+            }
+
+            return $result['sent'];
         } catch (RateLimitException $e) {
             throw $e;
         } catch (Exception $e) {
@@ -722,7 +726,17 @@ class NameCom extends Adapter
         }
 
         try {
-            $this->send('PATCH', "/core/v1/domains/{$domain}", $data);
+            $result = $this->send('PATCH', "/core/v1/domains/{$domain}", $data);
+            if (($result['domainName'] ?? null) !== $domain) {
+                throw new DomainsException('Missing domain update confirmation');
+            }
+
+            foreach ($data as $field => $expected) {
+                if (($result[$field] ?? null) !== $expected) {
+                    throw new DomainsException('Missing domain update confirmation');
+                }
+            }
+
             return true;
         } catch (RateLimitException|DomainsException $e) {
             throw $e;
