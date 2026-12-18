@@ -197,7 +197,9 @@
         "ext-phpiredis": "*"
     },
     "config": {
-        "platform": {},
+        "platform": {
+            "php": "8.5.0"
+        },
         "audit": {
             "abandoned": "report"
         },
