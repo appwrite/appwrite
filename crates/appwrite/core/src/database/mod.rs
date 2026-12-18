@@ -15,11 +15,12 @@ pub mod formats;
 pub mod list_cache;
 pub mod memberships;
 pub mod project;
+pub mod project_keys;
 pub mod targets;
 pub mod users;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use utopia_cache::Cache;
 use utopia_database::adapter::overlay::{Buffer, Overlay};
@@ -99,8 +100,9 @@ type ProjectHandle = Box<dyn Fn(&Project, &Database) -> Result<()> + Send + Sync
 pub struct Databases {
     pools: HashMap<String, Connections>,
     cache: Arc<Cache>,
-    /// Same backend and namespace, with a refill grace window for dedicated compute only.
-    pub(crate) dedicated_cache: Option<Arc<Cache>>,
+    /// Same backend and namespace, with a refill grace window for dedicated compute only. Set once at
+    /// startup, after the state shares its databases with the `encrypt` filter.
+    pub(crate) dedicated_cache: OnceLock<Arc<Cache>>,
     /// The platform database's namespace (`Factory`'s `$platformNamespace`).
     platform_namespace: String,
     /// Where the image installs server-ce's `filters.php` ([`filters::register`]).
@@ -150,7 +152,7 @@ impl Databases {
         Self {
             pools,
             cache,
-            dedicated_cache: None,
+            dedicated_cache: OnceLock::new(),
             platform_namespace: platform_namespace.to_owned(),
             filters_path: filters_path.to_owned(),
             shared_tables,
@@ -489,7 +491,7 @@ impl Databases {
         database.set_namespace("");
         database.set_cache_name(cache_name);
         if self.guard.is_none()
-            && let Some(cache) = &self.dedicated_cache
+            && let Some(cache) = self.dedicated_cache.get()
         {
             database.set_cache(cache.clone());
         }
@@ -1093,7 +1095,7 @@ mod tests {
             let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
             let mut databases = databases_with(cache.clone(), "_console", std::time::Duration::ZERO).await;
             let dedicated = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
-            databases.dedicated_cache = Some(dedicated.clone());
+            let _ = databases.dedicated_cache.set(dedicated.clone());
             let host = "db-0123456789ab.fra.example.net";
             let config = utopia_database::adapter::sql::driver::Config::memory().hostname(host);
             let adapter: Arc<dyn Adapter> = Arc::new(Sql::connect(Engine::Sqlite, config).await.unwrap());
