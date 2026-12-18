@@ -316,6 +316,52 @@ final class ClientTest extends TestCase
         $this->assertSame(100, $client->capabilities()->maxSize());
     }
 
+    public function testRefusesToAuthenticateWhenAnOpportunisticSessionStaysPlaintext(): void
+    {
+        // AUTH offered without STARTTLS is also what a stripped EHLO reply looks
+        // like, so the credentials must not follow in the clear.
+        $transport = $this->transport(['235 2.7.0 Authenticated', ...$this->transaction()], 'AUTH PLAIN LOGIN');
+        $client = new Client($transport, authenticators: [new Plain('jane', 'secret')], encryption: Encryption::Opportunistic);
+
+        try {
+            $client->sendRaw($this->envelope(), 'Body');
+            $this->fail('Credentials must not be sent over a session that never upgraded');
+        } catch (CapabilityException $exception) {
+            $this->assertStringContainsString('unencrypted', $exception->getMessage());
+        }
+
+        $this->assertSame(0, $transport->handshakes);
+        $this->assertSame(['EHLO localhost'], $transport->commands());
+        $this->assertStringNotContainsString('AUTH', $transport->written);
+        $this->assertStringNotContainsString(base64_encode("\0jane\0secret"), $transport->written);
+        $this->assertTrue($transport->closed, 'a session that cannot authenticate is not kept');
+    }
+
+    public function testAuthenticatesOnceAnOpportunisticSessionUpgrades(): void
+    {
+        $transport = new FakeTransport(
+            [
+                '220 mail.example.test ESMTP',
+                '250-mail.example.test',
+                '250-AUTH PLAIN LOGIN',
+                '250 STARTTLS',
+                '220 Ready to start TLS',
+            ],
+            afterHandshake: [
+                '250-mail.example.test',
+                '250 AUTH PLAIN LOGIN',
+                '235 2.7.0 Authenticated',
+                ...$this->transaction(),
+            ],
+        );
+        $client = new Client($transport, authenticators: [new Plain('jane', 'secret')], encryption: Encryption::Opportunistic);
+
+        $client->sendRaw($this->envelope(), 'Body');
+
+        $this->assertSame(1, $transport->handshakes);
+        $this->assertSame(['EHLO localhost', 'STARTTLS', 'EHLO localhost', 'AUTH PLAIN ' . base64_encode("\0jane\0secret")], \array_slice($transport->commands(), 0, 4));
+    }
+
     public function testAuthenticatesWithAnInitialResponse(): void
     {
         $transport = $this->transport(['235 2.7.0 Authenticated', ...$this->transaction()], 'AUTH PLAIN LOGIN');

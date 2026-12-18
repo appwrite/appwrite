@@ -96,4 +96,20 @@ final class SMTPHostsTest extends TestCase
             $this->hosts(new SMTP(host: 'smtp.example.com', smtpAutoTLS: true)),
         );
     }
+
+    public function testNoneStaysPlaintextWhateverTheAutoTlsFlagSays(): void
+    {
+        $this->assertSame(
+            [['smtp.example.com', 25, Encryption::None]],
+            $this->hosts(new SMTP(host: 'smtp.example.com', smtpSecure: 'none', smtpAutoTLS: true)),
+        );
+    }
+
+    public function testAPrefixOverridesNone(): void
+    {
+        $this->assertSame(
+            [['smtp.example.com', 587, Encryption::StartTls]],
+            $this->hosts(new SMTP(host: 'tls://smtp.example.com:587', smtpSecure: 'none')),
+        );
+    }
 }
