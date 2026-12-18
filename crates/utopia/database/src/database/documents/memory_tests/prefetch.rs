@@ -95,6 +95,7 @@ fn same(raced: &Result<Document>, expected: &Result<Document>) {
 
 #[test]
 fn an_attribute_added_in_between_reads_as_the_definition_after() {
+    let _filters = crate::database::fixtures::stable_filters();
     block_on(async {
         let (db, engine, cache, namespace) = movies().await;
         let read = raced(&db, &cache, |other| {
@@ -112,6 +113,7 @@ fn an_attribute_added_in_between_reads_as_the_definition_after() {
 
 #[test]
 fn an_epoch_retired_in_between_reads_the_document_again() {
+    let _filters = crate::database::fixtures::stable_filters();
     block_on(async {
         let (db, engine, cache, namespace) = movies().await;
         // The slot keeps a copy the engine no longer has: served only under its epoch.
@@ -131,6 +133,7 @@ fn an_epoch_retired_in_between_reads_the_document_again() {
 
 #[test]
 fn a_collection_deleted_in_between_is_not_found() {
+    let _filters = crate::database::fixtures::stable_filters();
     block_on(async {
         let (db, engine, cache, namespace) = movies().await;
         let read = raced(&db, &cache, |other| {
@@ -151,6 +154,7 @@ fn a_collection_deleted_in_between_is_not_found() {
 /// answering the write's document.
 #[test]
 fn a_document_written_after_its_slot_was_read_is_read_as_before_it() {
+    let _filters = crate::database::fixtures::stable_filters();
     block_on(async {
         let (db, engine, cache, namespace) = movies().await;
         let before = db.get_document(MOVIES, "m1", Vec::new(), false).await;
