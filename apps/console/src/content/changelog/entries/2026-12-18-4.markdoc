@@ -7,7 +7,7 @@ tags: security, functions, sites
 
 On December 17, Node.js released [Node.js 26.15.1](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability), which fixes CVE-2026-143945, a critical memory corruption bug in `JSON.parse()`. Every Node.js 26 release before 26.15.1 is affected. Node.js 22 and 24 are not.
 
-**Appwrite Cloud** is already patched, and we don't consider any Cloud customers affected. You don't need to do anything. On December 18, we rebuilt the Node.js 26 runtime for Functions and Sites on 26.15.1 and replaced every running runtime container, so existing functions and sites run on the patched version without a redeploy.
+**Appwrite Cloud** is already patched, and there is no known impact on Cloud customers. You don't need to do anything. On December 18, we rebuilt the Node.js 26 runtime for Functions and Sites on 26.15.1 and replaced every running runtime container, so existing functions and sites run on the patched version without a redeploy.
 
 We also moved the Node.js 22 and 24 runtimes to 22.24.0 and 24.24.0, which include the [December 9 Node.js security releases](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases).
 
