@@ -147,7 +147,7 @@ final class EncryptionTest extends TestCase
         $iv = \random_bytes(12);
         $tag = '';
         $wrapped = \openssl_encrypt($key, 'aes-256-gcm', $this->projectKeys->get($this->project(), 1), OPENSSL_RAW_DATA, $iv, $tag, 'appwrite/file-key/1|1|3|photo', 16);
-        $envelope = ['key' => \base64_encode($iv . $wrapped . $tag), 'method' => 'aes-256-gcm', 'projectKey' => '1:1'];
+        $envelope = ['key' => \base64_encode($iv . $wrapped . $tag), 'projectKey' => '1:1'];
         $this->device->write($this->root . '/bucket/photo.png', new Stream((new Cipher($key))->encrypt('pixels', 0, true)), 'image/png');
         $database = $this->bucket([
             'path' => $this->root . '/bucket/photo.png',
