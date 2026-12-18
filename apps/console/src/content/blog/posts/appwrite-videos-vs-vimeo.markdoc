@@ -19,7 +19,7 @@ faqs:
   - question: "Which streaming formats does Appwrite Videos support?"
     answer: "HLS, DASH, and CMAF. CMAF is the default: it encodes fMP4 segments once and serves both an HLS and a DASH master manifest from them, so one encode plays in Safari, iOS, Android, smart TVs, and every modern browser."
   - question: "How is Appwrite Videos priced?"
-    answer: "Appwrite Videos is included in every Appwrite plan. Encoding counts toward your compute GB-hours, source files and renditions count toward storage, and streaming counts toward bandwidth. The Pro plan starts at $25 a month and includes 150 GB of storage, 2 TB of bandwidth, and 1,000 GB-hours, along with the rest of your backend."
+    answer: "Appwrite Videos is included in every Appwrite plan. Encoding counts toward your compute GB-hours, source files and renditions count toward storage, and streaming counts toward bandwidth. The Pro plan starts at $25 a month and includes 150 GB of storage, 2 TB of bandwidth, and 1,000 GB-hours per project, along with the rest of your backend."
   - question: "Can I embed Appwrite Videos on a website without writing player code?"
     answer: "Yes. Every video comes with a hosted player that you embed with one iframe. It includes adaptive streaming, captions, playback speed, picture in picture, keyboard shortcuts, and options for start time, autoplay, looping, controls, and accent color."
 ---
@@ -164,7 +164,7 @@ Vimeo also states that accounts identified for business use move to the Studio p
 
 **Appwrite Videos** is included in every Appwrite plan and uses your plan's resources:
 
-| Usage | What counts | Pro plan includes |
+| Usage | What counts | Pro plan includes, per project |
 | --- | --- | --- |
 | Encoding | Compute GB-hours | 1,000 GB-hours, then $0.06 per GB-hour |
 | Storage | Source files, renditions, and captions | 150 GB, then $2.80 per 100 GB |
