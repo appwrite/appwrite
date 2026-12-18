@@ -465,13 +465,17 @@ export const variables = defineEnvVars({
   }
 }
 
-function flutterGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
-  const scheme = ssoCallbackScheme(projectId)
+function flutterGuide({
+  endpoint,
+  projectId,
+  environmentId,
+}: SSOSignInInput): SSOSignInGuide {
+  const scheme = ssoCallbackScheme(projectId, environmentId)
   return {
     install: {
       language: 'bash',
       // One command picks an old appwrite to fit the newest flutter_web_auth_2.
-      code: 'flutter pub add appwrite && flutter pub add flutter_web_auth_2 http',
+      code: 'flutter pub add appwrite && flutter pub add flutter_web_auth_2',
     },
     steps: [
       {
@@ -484,26 +488,21 @@ function flutterGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
 import 'dart:convert';
 import 'dart:math';
 import 'package:appwrite/appwrite.dart';
+import 'package:appwrite/models.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
-import 'package:http/http.dart' as http;
 
 const endpoint = '${endpoint}';
 const projectId = '${projectId}';
 
-typedef IdentityProvider = ({String id, String name});
+final client = Client()
+    .setEndpoint(endpoint)
+    .setProject(projectId);
 
-// No SDK method yet: call the endpoint directly.
-Future<List<IdentityProvider>> findIdentityProviders(String email) async {
-  final uri = Uri.parse('$endpoint/account/sessions/sso/providers')
-      .replace(queryParameters: {'email': email});
-  final response =
-      await http.get(uri, headers: {'X-Appwrite-Project': projectId});
-  final body = jsonDecode(response.body) as Map<String, dynamic>;
-  if (response.statusCode != 200) throw Exception(body['message']);
-  return [
-    for (final p in body['providers'] as List)
-      (id: p[r'$id'] as String, name: p['name'] as String),
-  ];
+final account = Account(client);
+
+Future<List<SSOProvider>> findIdentityProviders(String email) async {
+  final result = await account.listSSOProviders(email: email);
+  return result.providers; // each has $id and name
 }`,
       },
       {
@@ -519,17 +518,14 @@ Future<Uri> openSSOSignIn(String providerId) async {
   final state = base64UrlEncode(
     List.generate(24, (_) => Random.secure().nextInt(256)),
   );
-  final uri = Uri.parse('$endpoint/account/tokens/sso').replace(
-    queryParameters: {
-      'project': projectId,
-      'providerId': providerId,
-      'success': '$callbackScheme://sso/success',
-      'failure': '$callbackScheme://sso/failure',
-      'state': state,
-    },
+  final url = await account.createSSOToken(
+    providerId: providerId,
+    success: '$callbackScheme://sso/success',
+    failure: '$callbackScheme://sso/failure',
+    state: state,
   );
   final result = Uri.parse(await FlutterWebAuth2.authenticate(
-    url: uri.toString(),
+    url: url,
     callbackUrlScheme: callbackScheme,
   ));
   if (result.queryParameters['state'] != state) {
@@ -544,11 +540,7 @@ Future<Uri> openSSOSignIn(String providerId) async {
         description: FINISH_DESCRIPTION,
         file: 'lib/sso.dart',
         language: 'dart',
-        code: `final account = Account(
-  Client().setEndpoint(endpoint).setProject(projectId),
-);
-
-Future<void> signInWithSSO(String providerId) async {
+        code: `Future<void> signInWithSSO(String providerId) async {
   final result = await openSSOSignIn(providerId);
   final error = result.queryParameters['error'];
   if (error != null) {
