@@ -20,7 +20,8 @@ export const MESSAGE_IMAGE_ACCEPT = [
 /** The most an image in a `data:` URL can weigh. */
 export const MESSAGE_IMAGE_MAX_BYTES = 5 * 1024 * 1024
 
-function readAsDataUrl(blob: Blob): Promise<string> {
+/** Reads a file, such as one picked on the device, as a `data:` URL. */
+export function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
@@ -52,5 +53,5 @@ export async function readStorageImageAsDataUrl(
     )
   }
   const bytes = await response.arrayBuffer()
-  return await readAsDataUrl(new Blob([bytes], { type: image.mimeType }))
+  return await readBlobAsDataUrl(new Blob([bytes], { type: image.mimeType }))
 }

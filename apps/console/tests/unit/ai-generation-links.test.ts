@@ -33,7 +33,7 @@ describe('links to the generations list', () => {
       providerFilter('openai'),
       periodFilter(period)!,
     ])
-    expect(link.to).toBe('/projects/$projectId/ai')
+    expect(link.to).toBe('/projects/$projectId/ai/generations')
     expect(link.params).toEqual({ projectId: 'deskpass' })
     expect(queries(link)).toEqual([
       {

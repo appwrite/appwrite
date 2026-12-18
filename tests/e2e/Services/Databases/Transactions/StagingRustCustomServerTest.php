@@ -207,6 +207,74 @@ final class StagingRustCustomServerTest extends Scope
         }, 60_000, 500);
     }
 
+    #[DataProvider('surfaces')]
+    public function testPhpCommitsSingleWritesStagedByRust(string $api, string $type, string $containers, string $containerId, string $items, string $itemId, string $fields): void
+    {
+        $endpoint = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($endpoint === '') {
+            $this->markTestSkipped('Requires the Rust API');
+        }
+
+        $rust = (new Client())->setEndpoint($endpoint);
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+        $key = [
+            'host' => parse_url($this->endpoint, PHP_URL_HOST),
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            ...$this->getHeaders(),
+        ];
+        // The loop marker keeps Rust from handing a staged write to PHP.
+        $direct = $key + ['x-appwrite-fallback' => '1'];
+        $database = Id::unique();
+        $created = $php->call('POST', "/$api", $key, ['databaseId' => $database, 'name' => 'Staged writes']);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $collection = $php->call('POST', "/$api/$database/$containers", $key, [
+            $containerId => 'records',
+            'name' => 'Records',
+            $fields => [['key' => 'label', 'type' => 'varchar', 'size' => 16]],
+        ]);
+        $this->assertSame(201, $collection['headers']['status-code']);
+        $path = "/$api/$database/$containers/records/$items";
+        foreach (['kept', 'gone'] as $id) {
+            $seed = $php->call('POST', $path, $key, [$itemId => $id, 'data' => ['label' => $id]]);
+            $this->assertSame(201, $seed['headers']['status-code']);
+        }
+        $transaction = $php->call('POST', "/$api/transactions", $key);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $id = $transaction['body']['$id'];
+        $staged = ['transactionId' => $id];
+
+        // Test for SUCCESS. Rust stages a create, an update and a delete. Nothing is applied yet.
+        $create = $rust->call('POST', $path, $direct, $staged + [$itemId => 'added', 'data' => ['label' => 'added']], followRedirects: false);
+        $this->assertSame(201, $create['headers']['status-code'], $create['body']['message'] ?? '');
+        $this->assertSame('added', $create['body']['label']);
+        $update = $rust->call('PATCH', "$path/kept", $direct, $staged + ['data' => ['label' => 'changed']], followRedirects: false);
+        $this->assertSame(200, $update['headers']['status-code'], $update['body']['message'] ?? '');
+        $this->assertSame('changed', $update['body']['label']);
+        $delete = $rust->call('DELETE', "$path/gone", $direct, $staged, followRedirects: false);
+        $this->assertSame(204, $delete['headers']['status-code']);
+        $this->assertSame(3, $php->call('GET', "/$api/transactions/$id", $key)['body']['operations']);
+        $this->assertSame(404, $php->call('GET', "$path/added", $key)['headers']['status-code']);
+        $this->assertSame('kept', $php->call('GET', "$path/kept", $key)['body']['label']);
+        $this->assertSame(200, $php->call('GET', "$path/gone", $key)['headers']['status-code']);
+
+        // PHP commits what Rust staged.
+        $commit = $php->call('PATCH', "/$api/transactions/$id", $key, ['commit' => true]);
+        $this->assertSame(200, $commit['headers']['status-code'], $commit['body']['message'] ?? '');
+        $this->assertSame('committed', $commit['body']['status']);
+        $added = $php->call('GET', "$path/added", $key);
+        $this->assertSame(200, $added['headers']['status-code']);
+        $this->assertSame('added', $added['body']['label']);
+        $this->assertSame('changed', $php->call('GET', "$path/kept", $key)['body']['label']);
+        $this->assertSame(404, $php->call('GET', "$path/gone", $key)['headers']['status-code']);
+
+        // Test for FAILURE. Rust refuses to stage into a committed transaction and changes nothing.
+        $late = $rust->call('PATCH', "$path/kept", $direct, $staged + ['data' => ['label' => 'late']], followRedirects: false);
+        $this->assertSame(400, $late['headers']['status-code']);
+        $this->assertSame('transaction_not_ready', $late['body']['type']);
+        $this->assertSame('changed', $php->call('GET', "$path/kept", $key)['body']['label']);
+    }
+
     public static function pairs(): \Iterator
     {
         yield 'PHP with PHP' => ['php', 'php'];

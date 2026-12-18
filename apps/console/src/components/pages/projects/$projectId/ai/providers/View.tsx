@@ -218,7 +218,7 @@ export function View() {
                 className="mt-4"
                 title={t('Bring your own key (BYOK)')}
                 description={t(
-                  'Appwrite models work out of the box. Add an OpenAI, Anthropic, Gemini, OpenRouter or any OpenAI-compatible provider to call its models with your own key, contract and pricing.',
+                  'Appwrite models work out of the box.\nAdd OpenAI, Anthropic, Gemini, OpenRouter or any OpenAI-compatible provider to use your own key.',
                 )}
                 action={
                   <DisabledTooltip tooltip={writeTooltip}>
