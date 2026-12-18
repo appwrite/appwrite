@@ -18,6 +18,7 @@ use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\System\System;
 
+#[Group('mysqlWriteReadback')]
 final class WriteReadbackRustCustomServerTest extends Scope
 {
     use ConcurrentRowWrites;

@@ -10,7 +10,6 @@ use PHPUnit\Framework\TestCase;
 use Tests\Unit\Encryption\Fakes\RecordingMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
-use Utopia\Config\Config;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -44,7 +43,9 @@ final class KeysTest extends TestCase
             ->setAuthorization($authorization);
         $this->dbForPlatform->create();
 
-        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        // CE's own schema, not the merged Config an extending image adds to
+
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
         $this->dbForPlatform->createCollection(Collection::create(
             id: 'projectKeys',
             attributes: $schema['attributes'],

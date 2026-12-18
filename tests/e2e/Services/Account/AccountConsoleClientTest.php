@@ -71,7 +71,7 @@ final class AccountConsoleClientTest extends Scope
      */
     public function testDeleteAccountWithMembership(): void
     {
-        $email = uniqid() . 'user@localhost.test';
+        $email = Id::unique() . 'user@localhost.test';
         $password = 'password';
         $name = 'User Name';
 
@@ -129,7 +129,7 @@ final class AccountConsoleClientTest extends Scope
      */
     public function testDeleteAccountWithoutMembership(): void
     {
-        $email = uniqid() . 'user@localhost.test';
+        $email = Id::unique() . 'user@localhost.test';
         $password = 'password';
         $name = 'User Name';
 

@@ -682,7 +682,9 @@ final class V25Test extends TestCase
             ->setNamespace('v25_' . \uniqid());
         $database->create();
 
-        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        // CE's own schema, not the merged Config an extending image adds to
+
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
         $migration = new class ($database, $schema) extends V25 {
             public function __construct(Database $database, array $schema)
             {

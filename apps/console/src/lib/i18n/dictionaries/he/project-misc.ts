@@ -3831,6 +3831,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'השתמשו באותיות קטנות, ספרות ומקפים, והתחילו באות או בספרה.',
   'What your apps pass as the environment next to the project ID, so pick one you can type: staging, preview, qa.':
     'מה שהאפליקציות שלכם מעבירות כסביבה לצד מזהה הפרויקט, אז בחרו משהו שנוח להקליד: staging, preview, qa.',
+  'Use your project ID and environment ID, joined by a slash, as the access key and an API key with these Storage scopes as the secret:':
+    'השתמשו במזהה הפרויקט ובמזהה הסביבה, מופרדים בלוכסן, כמפתח הגישה, ובמפתח API עם הרשאות Storage אלה כסוד:',
   'Connect to this environment': 'התחברות לסביבה הזו',
   'Same endpoint and project ID as production. The environment ID is what tells them apart.':
     'אותו endpoint ואותו מזהה פרויקט כמו בפרודקשן. מזהה הסביבה הוא מה שמבדיל ביניהם.',

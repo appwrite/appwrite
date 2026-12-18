@@ -1,7 +1,7 @@
 //! Transaction lists for Databases and TablesDB (Transactions/XList.php).
 
 use appwrite_core::database::{collections::Schema, documents};
-use appwrite_core::platform::params::{Bool, QueryList};
+use appwrite_core::platform::params::{Bool, QueryList, SdkOptions};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Result, ok, params};
 use utopia_http::{Method, Response};
@@ -29,23 +29,30 @@ pub const ROUTE: Route = appwrite_core::route!(
     groups: GROUPS,
     labels: LABELS,
     summary: "List transactions",
-    description: "List transactions across all databases.",
+    description: "/docs/references/databases/list-transactions.md",
     group: "transactions",
     auth: &["Admin", "Key", "Session", "JWT"],
     params: Params,
     responses: &[ok!("transactionList")],
-    action: action,
+    sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.listTransactions" },
+    serve: Rust(action),
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        mut queries,
+        // A requested total includes matches above APP_LIMIT_COUNT.
+        total,
+    } = params;
+
     let db = context.db()?;
-    let mut queries = params.queries;
+
     queries.resolve_cursor::<Transaction>(&db, "transactions", "Transaction", Transaction::is_visible).await?;
     queries.push(Transaction::current_or_legacy());
-
     let queries = queries.into_inner();
+
     let transactions = documents::find::<Transaction>(&db, "transactions", queries.clone()).await?;
-    // Transactions/XList.php counts every match, including totals above APP_LIMIT_COUNT.
-    let total = if params.total { db.count("transactions", queries, None).await? } else { 0 };
+    let total = if total { db.count("transactions", queries, None).await? } else { 0 };
+
     Ok(context.ok(&TransactionList { total, transactions }))
 }
