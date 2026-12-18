@@ -929,7 +929,7 @@ class SSOCallbackActivity : ComponentActivity() {
 
 function pythonGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
   return {
-    install: { language: 'bash', code: 'pip install appwrite flask requests' },
+    install: { language: 'bash', code: 'pip install appwrite flask' },
     steps: [
       {
         id: 'find',
@@ -941,9 +941,7 @@ function pythonGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
 import os
 import secrets
 from datetime import datetime
-from urllib.parse import urlencode
 
-import requests
 from appwrite.client import Client
 from appwrite.services.account import Account
 from flask import Flask, redirect, request, session, url_for
@@ -954,16 +952,14 @@ PROJECT_ID = '${projectId}'
 app = Flask(__name__)
 app.secret_key = os.environ['FLASK_SECRET_KEY']
 
+client = Client()
+client.set_endpoint(ENDPOINT).set_project(PROJECT_ID)
+account = Account(client)
 
-# No SDK method yet: call the endpoint directly.
+
 def find_identity_providers(email):
-    response = requests.get(
-        f'{ENDPOINT}/account/sessions/sso/providers',
-        params={'email': email},
-        headers={'X-Appwrite-Project': PROJECT_ID},
-    )
-    response.raise_for_status()
-    return response.json()['providers']  # [{'$id': ..., 'name': ...}]`,
+    result = account.list_sso_providers(email=email)
+    return result.providers  # each has id and name`,
       },
       {
         id: 'send',
@@ -975,14 +971,13 @@ def find_identity_providers(email):
 def start_sso():
     state = secrets.token_urlsafe(24)
     session['sso_state'] = state
-    params = {
-        'project': PROJECT_ID,
-        'providerId': request.args['providerId'],
-        'success': url_for('sso_callback', _external=True),
-        'failure': url_for('sign_in', _external=True),  # your sign-in page
-        'state': state,
-    }
-    return redirect(f'{ENDPOINT}/account/tokens/sso?{urlencode(params)}')`,
+    url = account.create_sso_token(
+        provider_id=request.args['providerId'],
+        success=url_for('sso_callback', _external=True),
+        failure=url_for('sign_in', _external=True),  # your sign-in page
+        state=state,
+    )
+    return redirect(url)`,
       },
       {
         id: 'finish',
