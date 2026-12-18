@@ -1,0 +1,426 @@
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { sdk } from '@/lib/appwrite/sdk'
+import {
+  AI_GENERATION_TYPE_ICONS,
+  AI_GENERATION_TYPE_LABELS,
+  AI_GENERATION_TYPES,
+  AI_MEDIA_MODEL_SUGGESTIONS,
+  type AIGeneration,
+  type AIGenerationType,
+} from '@/lib/ai/generations'
+import { readStorageImageAsDataUrl } from '@/lib/ai/message-image'
+import { formatParamError } from '@/lib/ai/param-validation'
+import type { AITextParamKey, AITextParamValue } from '@/lib/ai/text-params'
+import { readTextGenerationStream } from '@/lib/ai/text-stream'
+import { splitModel } from '@/lib/ai/providers'
+import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
+import { aiKeys, useAIModel } from '@/lib/react-query/hooks'
+import { useT } from '@/lib/i18n/translate'
+import { AdvancedParams } from './AdvancedParams'
+import {
+  buildCreateGenerationRequest,
+  getInitialFormState,
+  isFormComplete,
+  isStreamed,
+  type CreateGenerationErrors,
+  type CreateGenerationFormState,
+  type CreateGenerationInitial,
+  type CreateGenerationRequest,
+} from './create-generation-form'
+import {
+  GenerationResponse,
+  type CreateGenerationResult,
+} from './GenerationResponse'
+import {
+  ImageGenerationFields,
+  SpeechGenerationFields,
+  VideoGenerationFields,
+} from './MediaGenerationFields'
+import { ModelField } from './ModelField'
+import { TextGenerationFields } from './TextGenerationFields'
+import { useAIAccess } from './use-ai-access'
+import { getModelWarning, useGenerationModels } from './use-generation-models'
+
+/** How long typing a model rests before the Console asks the API about it. */
+const MODEL_LOOKUP_DELAY_MS = 400
+
+// A streamed answer updates the response many times a second: the form
+// around it renders again only when what it shows changes.
+const ModelInput = memo(ModelField)
+const TextFields = memo(TextGenerationFields)
+const ImageFields = memo(ImageGenerationFields)
+const SpeechFields = memo(SpeechGenerationFields)
+const VideoFields = memo(VideoGenerationFields)
+const Advanced = memo(AdvancedParams)
+
+interface CreateGenerationDrawerProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  projectId: string
+  /** What the form starts with, such as the model a provider's page links with. */
+  initial?: CreateGenerationInitial
+  /** Opens the details of a generation the drawer has created. */
+  onOpenGeneration: (generationId: string) => void
+}
+
+export function CreateGenerationDrawer({
+  open,
+  onOpenChange,
+  projectId,
+  initial,
+  onOpenGeneration,
+}: CreateGenerationDrawerProps) {
+  const t = useT()
+  return (
+    <BaseDrawer
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('Create generation')}
+      maxWidth="sm:max-w-2xl"
+      disableAutoFocus
+    >
+      {open ? (
+        <CreateGenerationForm
+          projectId={projectId}
+          initial={initial}
+          onOpenChange={onOpenChange}
+          onOpenGeneration={onOpenGeneration}
+        />
+      ) : null}
+    </BaseDrawer>
+  )
+}
+
+/** Sends the request to the method of its type. A stream reports its text as it arrives. */
+async function sendRequest(
+  projectId: string,
+  request: CreateGenerationRequest,
+  onDelta: (content: string) => void,
+  onReasoning: () => void,
+  signal: AbortSignal,
+) {
+  const ai = sdk.forProject(projectId).ai
+  switch (request.type) {
+    case 'text':
+      return request.stream
+        ? await readTextGenerationStream(
+            ai.createTextGenerationStream(request.params),
+            { onDelta, onReasoning },
+            signal,
+          )
+        : await ai.createTextGeneration(request.params)
+    case 'image':
+      return await ai.createImageGeneration(request.params)
+    case 'speech':
+      return await ai.createSpeechGeneration(request.params)
+    case 'video':
+      return await ai.createVideoGeneration(request.params)
+  }
+}
+
+function CreateGenerationForm({
+  projectId,
+  initial,
+  onOpenChange,
+  onOpenGeneration,
+}: Omit<CreateGenerationDrawerProps, 'open'>) {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const { canSeeProviders } = useAIAccess(projectId)
+  // Models and their terms come from the providers: without access to them,
+  // the model is typed with no suggestions and no warnings.
+  const aiProjectId = canSeeProviders ? projectId : null
+
+  const [state, setState] = useState(() => getInitialFormState(initial))
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [errors, setErrors] = useState<CreateGenerationErrors>({})
+  const [result, setResult] = useState<CreateGenerationResult | null>(null)
+  const [isRunning, setIsRunning] = useState(false)
+
+  // Closing the drawer closes the stream, as pressing "Stop" does.
+  const abortController = useRef<AbortController | null>(null)
+  useEffect(() => () => abortController.current?.abort(), [])
+
+  const update = useCallback((patch: Partial<CreateGenerationFormState>) => {
+    setState((previous) => ({ ...previous, ...patch }))
+    setErrors((previous) => {
+      const cleared = (['speed', 'seconds'] as const).filter(
+        (key) => key in patch && key in previous,
+      )
+      if (cleared.length === 0) return previous
+      const next = { ...previous }
+      for (const key of cleared) delete next[key]
+      return next
+    })
+  }, [])
+
+  const updateParam = useCallback(
+    (key: AITextParamKey, value: AITextParamValue) => {
+      setState((previous) => ({
+        ...previous,
+        textParams: { ...previous.textParams, [key]: value },
+      }))
+      setErrors((previous) => {
+        if (!(key in previous)) return previous
+        const next = { ...previous }
+        delete next[key]
+        return next
+      })
+    },
+    [],
+  )
+
+  const updateModel = useCallback((model: string) => {
+    setState((previous) => ({
+      ...previous,
+      models: { ...previous.models, [previous.type]: model },
+    }))
+  }, [])
+
+  // The text model starts as the first one the providers list, once they
+  // have: only once, and never over a model that is already there.
+  const models = useGenerationModels(aiProjectId, initial?.providerId)
+  const { defaultTextModel } = models
+  const defaultTextModelSettled = useRef(false)
+  useEffect(() => {
+    if (!defaultTextModel || defaultTextModelSettled.current) return
+    defaultTextModelSettled.current = true
+    setState((previous) =>
+      previous.models.text
+        ? previous
+        : {
+            ...previous,
+            models: { ...previous.models, text: defaultTextModel },
+          },
+    )
+  }, [defaultTextModel])
+
+  // What is known about the model, once typing rests: while it changes, or
+  // right after the type does, nothing is asked and nothing is warned about.
+  const model = state.models[state.type]
+  const trimmedModel = model.trim()
+  const settledModel = useDebouncedValue(trimmedModel, MODEL_LOOKUP_DELAY_MS)
+  const isSettled = settledModel === trimmedModel
+  const settled = splitModel(settledModel)
+  const canLookUp =
+    isSettled &&
+    state.type === 'text' &&
+    settled.modelId !== '' &&
+    models.providers.some(
+      (provider) => provider.$id === settled.providerId && provider.enabled,
+    )
+  const listedModelQuery = useAIModel(
+    canLookUp ? aiProjectId : null,
+    settled.providerId,
+    settled.modelId,
+  )
+  const listedModel = canLookUp ? listedModelQuery.data : undefined
+  const warning = isSettled
+    ? getModelWarning({
+        type: state.type,
+        model: settledModel,
+        models,
+        listedModel,
+      })
+    : null
+
+  const handleTypeChange = (type: AIGenerationType) => {
+    update({ type })
+    setErrors({})
+    setResult(null)
+  }
+
+  const handleStop = () => abortController.current?.abort()
+
+  const handleCreate = async () => {
+    if (isRunning) return
+    const built = buildCreateGenerationRequest(state)
+    if (built.errors) {
+      setErrors(built.errors)
+      // The speed and the length have fields of their own: the rest is under "Advanced".
+      if (Object.keys(built.errors).some((key) => key in state.textParams)) {
+        setAdvancedOpen(true)
+      }
+      return
+    }
+
+    const controller = new AbortController()
+    abortController.current = controller
+    setErrors({})
+    setIsRunning(true)
+    // A stream can be stopped from the start, before the model writes anything.
+    setResult(
+      isStreamed(state)
+        ? { kind: 'streaming', content: '', reasoning: false }
+        : { kind: 'pending' },
+    )
+
+    // Text arrives in small pieces: the response is drawn once a frame.
+    let content = ''
+    let reasoning = false
+    let frame: number | null = null
+    const draw = () => {
+      frame = null
+      setResult({ kind: 'streaming', content, reasoning })
+    }
+    const schedule = () => {
+      frame ??= requestAnimationFrame(draw)
+    }
+
+    try {
+      let request = built.request
+      if (request.type === 'text' && state.image) {
+        const imageUrl = await readStorageImageAsDataUrl(projectId, state.image)
+        request =
+          buildCreateGenerationRequest(state, imageUrl).request ?? request
+      }
+      // Stopped while the image was read: nothing was sent.
+      if (controller.signal.aborted) throw new Error('Stopped')
+
+      const generation = (await sendRequest(
+        projectId,
+        request,
+        (delta) => {
+          content += delta
+          schedule()
+        },
+        () => {
+          reasoning = true
+          schedule()
+        },
+        controller.signal,
+      )) as AIGeneration
+      setResult({
+        kind: 'generation',
+        generation,
+        streamedContent: content || undefined,
+      })
+    } catch (error) {
+      setResult(
+        controller.signal.aborted
+          ? { kind: 'stopped', content }
+          : { kind: 'error', error, model: trimmedModel },
+      )
+    } finally {
+      if (frame !== null) cancelAnimationFrame(frame)
+      if (abortController.current === controller) {
+        abortController.current = null
+      }
+      setIsRunning(false)
+      // A generation is logged however it ends, so the list is read again.
+      void queryClient.invalidateQueries({
+        queryKey: aiKeys.generations(projectId),
+      })
+    }
+  }
+
+  const fieldsProps = {
+    projectId,
+    state,
+    onChange: update,
+    disabled: isRunning,
+  }
+
+  return (
+    <>
+      <div className="border-t border-border shrink-0" />
+
+      <div className="flex flex-col flex-1 min-h-0">
+        <div className="flex-1 overflow-y-auto min-h-0">
+          <div className="px-6 py-6 space-y-5">
+            <Tabs
+              value={state.type}
+              onValueChange={(type) =>
+                handleTypeChange(type as AIGenerationType)
+              }
+              className="w-full"
+            >
+              <TabsList className="grid h-9 w-full grid-cols-4">
+                {AI_GENERATION_TYPES.map((type) => {
+                  const Icon = AI_GENERATION_TYPE_ICONS[type]
+                  return (
+                    <TabsTrigger
+                      key={type}
+                      value={type}
+                      disabled={isRunning}
+                      className="text-[13px]"
+                    >
+                      <Icon className="size-3.5" />
+                      {t(AI_GENERATION_TYPE_LABELS[type])}
+                    </TabsTrigger>
+                  )
+                })}
+              </TabsList>
+            </Tabs>
+
+            <ModelInput
+              type={state.type}
+              value={model}
+              onChange={updateModel}
+              suggestions={
+                state.type === 'text'
+                  ? models.textSuggestions
+                  : AI_MEDIA_MODEL_SUGGESTIONS[state.type]
+              }
+              warning={warning ? formatParamError(warning, t) : null}
+              disabled={isRunning}
+            />
+
+            {state.type === 'text' ? (
+              <TextFields {...fieldsProps} />
+            ) : state.type === 'image' ? (
+              <ImageFields {...fieldsProps} errors={errors} />
+            ) : state.type === 'speech' ? (
+              <SpeechFields {...fieldsProps} errors={errors} />
+            ) : (
+              <VideoFields {...fieldsProps} errors={errors} />
+            )}
+
+            <div className="border-t border-border pt-2">
+              <Advanced
+                type={state.type}
+                open={advancedOpen}
+                onOpenChange={setAdvancedOpen}
+                values={state.textParams}
+                onChange={updateParam}
+                errors={errors}
+                supportedParameters={listedModel?.supportedParameters}
+                disabled={isRunning}
+              />
+            </div>
+          </div>
+        </div>
+
+        {result ? (
+          <GenerationResponse
+            projectId={projectId}
+            result={result}
+            onStop={handleStop}
+            onOpenGeneration={onOpenGeneration}
+          />
+        ) : null}
+      </div>
+
+      <div className="flex-shrink-0 flex items-center justify-start gap-2 border-t border-border bg-muted/30 px-6 py-4">
+        <Button
+          type="button"
+          onClick={() => void handleCreate()}
+          disabled={isRunning || !isFormComplete(state)}
+        >
+          {t('Create')}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => onOpenChange(false)}
+        >
+          {t('Close')}
+        </Button>
+      </div>
+    </>
+  )
+}

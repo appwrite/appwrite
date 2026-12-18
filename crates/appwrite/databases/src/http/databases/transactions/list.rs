@@ -39,14 +39,20 @@ pub const ROUTE: Route = appwrite_core::route!(
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        mut queries,
+        // A requested total includes matches above APP_LIMIT_COUNT.
+        total,
+    } = params;
+
     let db = context.db()?;
-    let mut queries = params.queries;
+
     queries.resolve_cursor::<Transaction>(&db, "transactions", "Transaction", Transaction::is_visible).await?;
     queries.push(Transaction::current_or_legacy());
-
     let queries = queries.into_inner();
+
     let transactions = documents::find::<Transaction>(&db, "transactions", queries.clone()).await?;
-    // Transactions/XList.php counts every match, including totals above APP_LIMIT_COUNT.
-    let total = if params.total { db.count("transactions", queries, None).await? } else { 0 };
+    let total = if total { db.count("transactions", queries, None).await? } else { 0 };
+
     Ok(context.ok(&TransactionList { total, transactions }))
 }

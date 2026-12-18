@@ -1,7 +1,7 @@
 name: CI
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -1455,7 +1455,9 @@ jobs:
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
             "POST /v1/databases/transactions/unknown/operations" "POST /v1/tablesdb/transactions/unknown/operations" \
+            "POST /v1/databases/unknown/collections/unknown/documents" \
             "POST /v1/databases/unknown/collections/unknown/documents/query" \
+            "POST /v1/tablesdb/unknown/tables/unknown/rows" \
             "POST /v1/tablesdb/unknown/tables/unknown/rows/query" \
             "PUT /v1/databases/unknown/collections/unknown/documents/unknown" \
             "PUT /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
@@ -1483,11 +1485,11 @@ jobs:
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
           writes+='|ReadsRustCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Legacy|TablesDB)CustomServerTest::testUpdateDocument$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
-          schema+='|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
+          schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          transactions='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|ReadsRustCustomServerTest::test(GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          transactions='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|ReadsRustCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
           filter="/$writes|$transactions|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
@@ -1670,7 +1672,10 @@ jobs:
           # image-bomb.png's 60000x1, whose error PHP words with the declared size.
           # The filtered transaction suites also stage bulk upserts and numeric changes.
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
+          # Bulk document and row creates share the single-create paths and still go to PHP.
           EXPECTED: |-
+            /v1/databases/:databaseId/collections/:collectionId/documents bulk
+            /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk
             /v1/databases/transactions/:transactionId/operations transaction
             /v1/tablesdb/transactions/:transactionId/operations bulk

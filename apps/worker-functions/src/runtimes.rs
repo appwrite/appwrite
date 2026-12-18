@@ -7,7 +7,7 @@ pub use appwrite_runtimes::{RuntimeRegistry, function_scopes};
 use utopia_system::Arch;
 
 /// `APP_VERSION_STABLE` in `app/init/constants.php`.
-pub const APP_VERSION_STABLE: &str = "2.8.0";
+pub const APP_VERSION_STABLE: &str = "2.8.1";
 /// `APP_COMPUTE_SPECIFICATION_DEFAULT`.
 pub const DEFAULT_SPECIFICATION: &str = "s-1vcpu-512mb";
 /// `APP_COMPUTE_CPUS_DEFAULT`.
