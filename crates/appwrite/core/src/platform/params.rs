@@ -569,8 +569,49 @@ macro_rules! params {
 
 pub type Field = fn() -> Value;
 
+/// Ordered inputs for one SDK method on a shared HTTP route.
+#[derive(Clone, Copy, Debug)]
+pub enum SdkParameter {
+    Required(&'static str),
+    Optional(&'static str),
+}
+
+fn sdk_responses(responses: &[(u16, &str)]) -> Value {
+    responses.iter().map(|(code, model)| json!({"code": code, "model": model})).collect()
+}
+
+fn sdk_parameters(parameters: &[SdkParameter]) -> Value {
+    parameters
+        .iter()
+        .map(|param| {
+            let (name, optional) = match param {
+                SdkParameter::Required(name) => (name, false),
+                SdkParameter::Optional(name) => (name, true),
+            };
+            json!({"name": name, "optional": optional})
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SdkMethod {
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub description: &'static str,
+    pub auth: &'static [&'static str],
+    pub parameters: &'static [SdkParameter],
+    pub responses: &'static [(u16, &'static str)],
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum SdkOptions {
+    /// The main method uses the route's metadata and a subset of its inputs.
+    Overloads {
+        /// Use the HTTP summary unless the SDK method has its own.
+        summary: Option<&'static str>,
+        parameters: &'static [SdkParameter],
+        additional: &'static [SdkMethod],
+    },
     Default,
     /// The deprecated SDK spelling remains visible in generated documentation.
     PublicAlias,
@@ -595,7 +636,7 @@ pub struct Contract {
     pub sdk_current: Option<&'static str>,
     pub summary: &'static str,
     pub description: &'static str,
-    pub group: &'static str,
+    pub group: Option<&'static str>,
     /// SDK platforms that expose the operation only in preview builds.
     pub preview_only_platforms: &'static [&'static str],
     pub method_type: Option<&'static str>,
@@ -650,6 +691,19 @@ impl Route {
         spec["name"] = self.name.into();
         let current = contract.sdk_current.unwrap_or(self.sdk_method);
         spec["sdk"] = current.into();
+        if let SdkOptions::Overloads { summary, parameters, additional } = contract.options {
+            let mut methods = vec![json!({
+                "sdk": current, "sdkSummary": summary.unwrap_or(contract.summary), "parameters": sdk_parameters(parameters),
+            })];
+            for method in additional {
+                methods.push(json!({
+                    "sdk": method.name, "sdkSummary": method.summary, "description": method.description,
+                    "auth": method.auth, "parameters": sdk_parameters(method.parameters),
+                    "responses": sdk_responses(method.responses),
+                }));
+            }
+            spec["sdkMethods"] = Value::Array(methods);
+        }
         if let SdkOptions::Deprecated { since, replacement } = contract.options {
             spec["deprecated"] = json!({"since": since, "replaceWith": replacement});
         }
@@ -688,8 +742,7 @@ impl Route {
             spec["previewOnlyPlatforms"] = json!(contract.preview_only_platforms);
         }
         spec["params"] = contract.params.iter().map(|field| field()).collect();
-        spec["responses"] =
-            contract.responses.iter().map(|(code, model)| json!({"code": code, "model": model})).collect();
+        spec["responses"] = sdk_responses(contract.responses);
         Some(spec)
     }
 }

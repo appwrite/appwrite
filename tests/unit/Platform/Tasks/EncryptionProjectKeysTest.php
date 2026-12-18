@@ -414,9 +414,7 @@ final class EncryptionProjectKeysTest extends TestCase
 
     private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents'): int
     {
-        // The factory a task gets tells which project owns a platform row
         $provisioner = $this->createStub(Provisioner::class);
-        $provisioner->method('getProject')->willReturnCallback($this->factory->getProject(...));
 
         return new Encryption()->action(
             $commit ? 'true' : 'false',

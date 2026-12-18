@@ -1143,6 +1143,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         }
     }
 
+    fn locks_rows(&self) -> bool {
+        self.pin().is_some_and(|pinned| pinned.locks_rows())
+    }
+
     fn spare_connections(&self) -> Option<Spare> {
         let pool = self.read_pool();
         let free = if self.pin().is_some() { 0 } else { pool.count() };

@@ -23,6 +23,7 @@ import {
   useProject,
 } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { environmentCodeMarkers } from '@/lib/active-environment'
 import { useT } from '@/lib/i18n/translate'
 
 const TERRAFORM_PROVIDER_REPO =
@@ -58,6 +59,7 @@ type TerraformExampleFile = {
 function buildTerraformExampleFiles(
   endpoint: string,
   projectId: string,
+  environmentId: string | null,
 ): TerraformExampleFile[] {
   const ep = endpoint || 'https://cloud.appwrite.io/v1'
   const pid = projectId || 'YOUR_PROJECT_ID'
@@ -76,10 +78,19 @@ variable "appwrite_api_key" {
   sensitive   = true
 }
 
-provider "appwrite" {
+${
+  environmentId
+    ? `provider "appwrite" {
+  endpoint       = "${ep}"
+  project_id     = "${pid}"
+  environment_id = "${environmentId}"
+  api_key        = var.appwrite_api_key
+}`
+    : `provider "appwrite" {
   endpoint   = "${ep}"
   project_id = "${pid}"
   api_key    = var.appwrite_api_key
+}`
 }`
 
   const providersTf = `variable "appwrite_api_key" {
@@ -87,15 +98,25 @@ provider "appwrite" {
   sensitive = true
 }
 
-provider "appwrite" {
+${
+  environmentId
+    ? `provider "appwrite" {
+  endpoint       = "https://appwrite-instance.com/v1"
+  project_id     = "${pid}"
+  environment_id = "${environmentId}"
+  api_key        = var.appwrite_api_key
+  self_signed    = true
+}`
+    : `provider "appwrite" {
   endpoint    = "https://appwrite-instance.com/v1"
   project_id  = "${pid}"
   api_key     = var.appwrite_api_key
   self_signed = true
 }`
+}`
 
   const exportsSh = `export APPWRITE_ENDPOINT="${ep}"
-export APPWRITE_PROJECT_ID="${pid}"
+export APPWRITE_PROJECT_ID="${pid}"${environmentId ? `\nexport APPWRITE_ENVIRONMENT_ID="${environmentId}"` : ''}
 export APPWRITE_API_KEY="your-api-key"`
 
   const databaseTf = `resource "appwrite_tablesdb" "main" {
@@ -197,6 +218,8 @@ appwrite_api_key = "your-api-key"`
 export type TerraformConnectSectionProps = {
   endpoint: string
   projectId: string
+  /** The environment the Console is in, if any; the provider block selects it. */
+  environmentId?: string | null
   onViewApiKeys: () => void
 }
 
@@ -207,6 +230,7 @@ export type TerraformConnectSectionProps = {
 export function TerraformConnectSection({
   endpoint,
   projectId,
+  environmentId,
   onViewApiKeys,
 }: TerraformConnectSectionProps) {
   const t = useT()
@@ -222,8 +246,9 @@ export function TerraformConnectSection({
   const [copiedField, setCopiedField] = useState<string | null>(null)
 
   const codeFiles = useMemo(
-    () => buildTerraformExampleFiles(endpoint, projectId),
-    [endpoint, projectId],
+    () =>
+      buildTerraformExampleFiles(endpoint, projectId, environmentId ?? null),
+    [endpoint, projectId, environmentId],
   )
 
   const codeFileTabs = useMemo(
@@ -412,6 +437,11 @@ export function TerraformConnectSection({
           <ConnectCodeExample
             code={selectedFile.code}
             language={selectedFile.language}
+            highlight={
+              environmentId
+                ? environmentCodeMarkers(environmentId)
+                : undefined
+            }
             tabs={codeFileTabs}
             activeTabId={String(selectedFileIndex)}
             onTabChange={(id) => setSelectedFileIndex(Number(id))}

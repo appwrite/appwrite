@@ -2,7 +2,6 @@
 
 namespace Appwrite\Encryption\Project;
 
-use Appwrite\Database\Factory;
 use Appwrite\Encryption\Wrapper\Adapter as Wrapper;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -171,15 +170,15 @@ final class Keys
      * projects row. Only reads: a project gets its key when it is created, or
      * from `bin/encryption --only=keys` if it was made before project keys.
      *
-     * @param string $project the internal id of the project that owns the row, from Factory::getProject()
+     * @param string $project the internal id of the project that owns the row, from Owner::getProject()
      * @param Database|null $database the handle the row is written through; a project's carries its version
      *
      * @throws \RuntimeException When the project does not exist or has no key, refusing to encrypt
      */
     public function current(string $project, ?Database $database = null): int
     {
-        if ($project === Factory::CONSOLE_PROJECT) {
-            $console = new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]);
+        if ($project === Owner::CONSOLE_PROJECT) {
+            $console = new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]);
             if ($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($console, 1)))->isEmpty()) {
                 throw new \RuntimeException('Project console has no encryption key version, refusing to encrypt.');
             }

@@ -3,9 +3,9 @@
 namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Auth\EncryptionKey;
-use Appwrite\Database\Factory;
 use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Project\Owner;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\OpenSSL\OpenSSL;
@@ -59,7 +59,7 @@ class Encryption extends Action
     private string $to = self::TO_CURRENT_VERSION;
 
     /** Tells which project owns a platform row */
-    private Provisioner $databaseFactory;
+    private Database $dbForPlatform;
 
     private int $pause = 0;
 
@@ -111,7 +111,7 @@ class Encryption extends Action
 
         $version = EncryptionKey::version();
         $this->to = $to;
-        $this->databaseFactory = $databaseFactory;
+        $this->dbForPlatform = $dbForPlatform;
         $this->pause = (int) $pause;
         $this->sleep = $sleep ?? fn (int $milliseconds) => \usleep($milliseconds * 1000);
 
@@ -152,15 +152,15 @@ class Encryption extends Action
         $keyless = [];
 
         if ($after === '' && $moving && $documents) {
-            $console = new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]);
+            $console = new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]);
             if (!$this->hasKey($projectKeys, $console)) {
-                $keyless[] = Factory::CONSOLE_PROJECT;
+                $keyless[] = Owner::CONSOLE_PROJECT;
                 Console::warning('Project console has no key, skipped: run --only=keys first');
             } else {
                 // The console's own users and what signs them in move onto the console's key; the platform
                 // rows of projects are left to each project below
                 foreach (\array_keys($collections['console'] ?? []) as $collection) {
-                    $total += $this->collection($dbForPlatform, $collection, $version, $commit, $batch, owner: Factory::CONSOLE_PROJECT);
+                    $total += $this->collection($dbForPlatform, $collection, $version, $commit, $batch, owner: Owner::CONSOLE_PROJECT);
                 }
                 Console::log('Project console done');
             }
@@ -243,6 +243,11 @@ class Encryption extends Action
                 }
 
                 $dbForDatabase = $databaseFactory->tenant($databaseFactory->overlayLiveDedicatedDsn($database, $project), $project, metadata: ['scope' => 'cli.encryption'], preserveDates: true);
+
+                // A dedicated database keeps the server key (cloud#9223): it has no project key to move onto
+                if ($moving && Owner::isDedicated($dbForDatabase)) {
+                    continue;
+                }
 
                 foreach ($dbForProject->cursor('database_' . $database->getSequence(), batchSize: $batch) as $table) {
                     $count += $this->collection($dbForDatabase, 'database_' . $database->getSequence() . '_collection_' . $table->getSequence(), $version, $commit, $batch);
@@ -565,7 +570,7 @@ class Encryption extends Action
         }
 
         try {
-            return $this->databaseFactory->getProject($database, $collection, $raw);
+            return Owner::getProject($this->dbForPlatform, $database, $collection, $raw);
         } catch (\RuntimeException) {
             return null;
         }

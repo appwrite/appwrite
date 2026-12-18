@@ -583,6 +583,33 @@ final class UsersTest extends Scope
         $this->assertEquals('{"key":"value"}', $user['body']['data']['usersUpdatePrefs']['data']);
     }
 
+    public function testUpdateUserPrefsWithEmptyObject()
+    {
+        // Only the Rust path sends the empty object on as {}; the in-process field rejects it.
+        if (empty(\getenv('_APP_RUST_GRAPHQL_ENDPOINT'))) {
+            $this->markTestSkipped('Needs _APP_RUST_GRAPHQL_ENDPOINT.');
+        }
+
+        $projectId = $this->getProject()['$id'];
+        $query = $this->getQuery(self::UPDATE_USER_PREFS);
+        $graphQLPayload = [
+            'query' => $query,
+            'variables' => [
+                'userId' => $this->getUser()['$id'],
+                'prefs' => new \stdClass(),
+            ],
+        ];
+
+        $user = $this->client->call(Client::METHOD_POST, '/graphql', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), $graphQLPayload);
+
+        $this->assertArrayNotHasKey('errors', $user['body']);
+        $this->assertIsArray($user['body']['data']['usersUpdatePrefs']);
+        $this->assertEmpty(\json_decode($user['body']['data']['usersUpdatePrefs']['data'], true));
+    }
+
     public function testUpdateUserTarget()
     {
         $target = $this->setupUserTarget();

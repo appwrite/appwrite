@@ -3,55 +3,13 @@
 namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
-use Appwrite\Auth\Validator\Hash\Argon2;
-use Appwrite\Auth\Validator\Hash\Bcrypt;
-use Appwrite\Auth\Validator\Hash\PHPass;
-use Appwrite\Auth\Validator\Password;
-use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
-use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
-use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
-use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
-use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
-use Appwrite\SDK\AuthType;
-use Appwrite\SDK\ContentType;
-use Appwrite\SDK\Deprecated;
-use Appwrite\SDK\Method;
-use Appwrite\SDK\MethodType;
-use Appwrite\SDK\Response;
-use Appwrite\SDK\Specification\Validator\PasswordFormat;
-use Appwrite\Utopia\Database\Validator\CompoundUID;
-use Appwrite\Utopia\Database\Validator\CustomId;
-use Appwrite\Utopia\Database\Validator\KeywordId;
-use Appwrite\Utopia\Database\Validator\Queries\Identities;
-use Appwrite\Utopia\Database\Validator\Queries\Memberships;
-use Appwrite\Utopia\Database\Validator\Queries\Messages;
-use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
-use Appwrite\Utopia\Database\Validator\Queries\Providers;
-use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
-use Appwrite\Utopia\Database\Validator\Queries\Targets;
-use Appwrite\Utopia\Database\Validator\Queries\Teams;
-use Appwrite\Utopia\Database\Validator\Queries\Topics;
-use Appwrite\Utopia\Database\Validator\Queries\Users;
-use Utopia\Database\Validator\Datetime;
-use Utopia\Database\Validator\Key;
-use Utopia\Database\Validator\Roles;
-use Utopia\Database\Validator\UID;
-use Utopia\Emails\Validator\Email;
+use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
+use Appwrite\SDK\Declaration;
+use Utopia\Database\Database;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Service;
-use Utopia\System\System;
-use Utopia\Validator\ArrayList;
-use Utopia\Validator\Assoc;
-use Utopia\Validator\Boolean;
-use Utopia\Validator\Integer;
-use Utopia\Validator\JSON\FCM;
-use Utopia\Validator\JSON\ObjectValidator;
-use Utopia\Validator\Nullable;
-use Utopia\Validator\Range;
-use Utopia\Validator\Text;
-use Utopia\Validator\WhiteList;
 
 /** Register documentation in service order without constructing the corresponding HTTP actions. */
 final class SpecPlatform extends Appwrite
@@ -65,49 +23,36 @@ final class SpecPlatform extends Appwrite
     protected function initHttp(array $services): void
     {
         foreach ($services as $service) {
-            $module = match (true) {
-                $service instanceof AccountService => 'account',
-                $service instanceof MessagingService => 'messaging',
-                $service instanceof TeamsService => 'teams',
-                $service instanceof UsersService => 'users',
-                default => null,
-            };
-            if ($module === null) {
+            // Match the module slot, independent of the SDK namespaces it publishes.
+            $prefix = 'Appwrite\\Platform\\Modules\\';
+            $suffix = '\\Services\\Http';
+            $class = $service::class;
+            $module = \strtolower(\substr($class, \strlen($prefix), -\strlen($suffix)));
+            if (!\str_starts_with($class, $prefix) || !\str_ends_with($class, $suffix)) {
                 parent::initHttp([$service]);
                 continue;
             }
 
             if (empty($this->routes[$module])) {
-                throw new \LogicException("Missing Rust $module declarations");
+                // A dropped export must never fall back to PHP for a migrated module.
+                if (\in_array($module, ['account', 'databases', 'messaging', 'teams', 'users'], true)) {
+                    throw new \LogicException("Missing Rust $module declarations");
+                }
+                parent::initHttp([$service]);
+                continue;
             }
 
-            $service = new class () extends Service {
-            };
-            $service->setType(Service::TYPE_HTTP);
+            // Database actions not yet declared are still documented by PHP, in registration order.
+            if (!$service instanceof DatabasesService) {
+                $service = new class () extends Service {
+                };
+                $service->setType(Service::TYPE_HTTP);
+            }
             foreach ($this->routes[$module] as $definition) {
                 $service->addAction($definition['name'], $this->declaration($definition));
             }
             parent::initHttp([$service]);
         }
-    }
-
-    /** @param array<string, mixed> $definition */
-    private function method(array $definition): Method
-    {
-        return new Method(
-            namespace: $definition['namespace'],
-            group: $definition['group'],
-            name: $definition['sdk'],
-            description: $definition['description'],
-            auth: array_map(AuthType::from(...), $definition['auth']),
-            responses: array_map(fn (array $response) => new Response(...$response), $definition['responses']),
-            deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
-            requestExamples: $definition['requestExamples'] ?? [],
-            contentType: isset($definition['contentType']) ? ContentType::from($definition['contentType']) : ContentType::JSON,
-            type: isset($definition['type']) ? MethodType::from($definition['type']) : null,
-            hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : ($definition['previewOnlyPlatforms'] ?? false),
-            public: $definition['public'] ?? true,
-        );
     }
 
     /** @param array<string, mixed> $definition */
@@ -120,20 +65,7 @@ final class SpecPlatform extends Appwrite
                 : Limit::attempts($limit['by'], $limit['limit'], $limit['seconds'], $limit['everyone']);
         }
 
-        // A list label preserves the SDK order, including deprecated spellings.
-        if (isset($definition['sdkAliases'])) {
-            $sdk = [];
-            foreach ($definition['sdkAliases'] as $alias) {
-                $sdk[] = $this->method($alias + $definition);
-            }
-            if ($definition['currentFirst'] ?? false) {
-                \array_unshift($sdk, $this->method($definition));
-            } else {
-                $sdk[] = $this->method($definition);
-            }
-        } else {
-            $sdk = $this->method($definition);
-        }
+        $sdk = Declaration::sdk($definition);
 
         $route = new class () extends Action {
         };
@@ -150,49 +82,7 @@ final class SpecPlatform extends Appwrite
         }
 
         foreach ($definition['params'] as $param) {
-            $validator = match ($param['validator']) {
-                'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, 0)),
-                'Range' => new Range($param['min'], $param['max']),
-                'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
-                'KeywordId' => new KeywordId($param['keyword']),
-                'UID' => new UID(),
-                'CustomId' => new CustomId(),
-                'Assoc' => new Assoc(),
-                'Argon2' => new Argon2(),
-                'Bcrypt' => new Bcrypt(),
-                'PHPass' => new PHPass(),
-                'Password' => new Password(allowEmpty: $param['allowEmpty'] ?? false),
-                'CompoundUID' => new CompoundUID(),
-                'FutureDatetime' => new Datetime(requireDateInFuture: true),
-                'Integer' => new Integer(),
-                'JSONObject' => new ObjectValidator(),
-                'FCM' => new FCM(),
-                'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
-                'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
-                'SubscriptionRoles' => new Roles($param['max']),
-                'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
-                'Redirect' => static fn ($redirectValidator) => $redirectValidator,
-                'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
-                'Text' => new Text($param['max'], $param['min'] ?? 1),
-                'Boolean' => new Boolean($param['loose'] ?? true),
-                'Teams' => new Teams(),
-                'Topics' => new Topics(),
-                'Users' => new Users(),
-                'Messages' => new Messages(),
-                'Passkeys' => new Passkeys(),
-                'Providers' => new Providers(),
-                'Subscribers' => new Subscribers(),
-                'Targets' => new Targets(),
-                'Identities' => new Identities(),
-                'Memberships' => new Memberships(),
-                default => throw new \LogicException('Unknown SDK parameter validator'),
-            };
-            if (isset($param['arrayMax'])) {
-                $validator = new ArrayList($validator, $param['arrayMax']);
-            }
-            if ($param['nullable'] ?? false) {
-                $validator = new Nullable($validator);
-            }
+            $validator = Declaration::validator($param);
             $route->param(
                 $param['name'],
                 $param['default'],
