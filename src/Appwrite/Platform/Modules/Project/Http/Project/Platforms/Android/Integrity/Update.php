@@ -16,9 +16,12 @@ use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
+use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Validator\Boolean;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Text;
+use Utopia\Validator\WhiteList;
 
 class Update extends Action
 {
@@ -44,7 +47,7 @@ class Update extends Action
                 group: 'platforms',
                 name: 'updateAndroidPlatformIntegrity',
                 description: <<<EOT
-                Set the Google Cloud service account that decodes Play Integrity tokens for this Android app. The app requests a Play Integrity token, exchanges it for an integrity token, and sends that with each request. A token passes when Google Play recognizes the app, the device meets device integrity and, when the platform lists certificate fingerprints, the app is signed with one of them. The integrity policy decides whether requests without one are rejected. Pass a null service account to remove it.
+                Set up Play Integrity for this Android app: the Google Cloud service account that decodes its tokens and the number of the Google Cloud project it belongs to. The app prepares a standard Play Integrity request with that project number, answers an Appwrite challenge with a Play Integrity token, and sends the integrity token it gets back with each request. A token passes when Google Play recognizes the app (any version of it, if you allow unrecognized versions), the device meets the device level you ask for and, when the platform lists certificate fingerprints, the app is signed with one of them. The integrity policy decides whether requests without one are rejected. Settings left out keep their stored values. Pass a null service account to remove Play Integrity.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -55,7 +58,10 @@ class Update extends Action
                 ]
             ))
             ->param('platformId', '', fn (Database $dbForPlatform) => new UID($dbForPlatform->getMaxUidLength()), 'Platform ID.', false, ['dbForPlatform'])
-            ->param('serviceAccountJSON', null, new Nullable(new Text(8192, requireNonBlank: true)), 'JSON key of a Google Cloud service account in the project linked to the app in Play Console. Pass null to remove it. Max length: 8192 chars.')
+            ->param('serviceAccountJSON', '', new Nullable(new Text(8192)), 'JSON key of a Google Cloud service account in the project linked to the app in Play Console. Leave it out to keep the stored one, or pass null to remove Play Integrity. Max length: 8192 chars.', true)
+            ->param('cloudProjectNumber', null, new Nullable(new Text(32)), 'Number (not ID) of the Google Cloud project linked to the app in Play Console. Required with a service account. The app needs it to request Play Integrity tokens. Leave it out to keep the stored one.', true)
+            ->param('deviceIntegrity', null, new Nullable(new WhiteList([PlayIntegrity::DEVICE_NONE, PlayIntegrity::DEVICE_BASIC, PlayIntegrity::DEVICE_DEVICE, PlayIntegrity::DEVICE_STRONG], true)), 'Device level a request must meet: none (any device), basic, device or strong. Defaults to none. Each level also accepts any stronger one. Stricter levels reject rooted and uncertified devices; basic and strong need the additional device labels turned on in Play Console, or only device-level phones pass.', true, enum: new Enum(name: 'PlayIntegrityDevice'))
+            ->param('allowUnrecognizedVersion', null, new Nullable(new Boolean()), 'Accept versions of the app Google Play does not recognize, such as sideloaded or internal builds. Defaults to false.', true)
             ->inject('response')
             ->inject('queueForEvents')
             ->inject('dbForPlatform')
@@ -67,6 +73,9 @@ class Update extends Action
     public function action(
         string $platformId,
         ?string $serviceAccountJSON,
+        ?string $cloudProjectNumber,
+        ?string $deviceIntegrity,
+        ?bool $allowUnrecognizedVersion,
         Response $response,
         QueueEvent $queueForEvents,
         Database $dbForPlatform,
@@ -83,7 +92,14 @@ class Update extends Action
             throw new Exception(Exception::PLATFORM_METHOD_UNSUPPORTED);
         }
 
-        if ($serviceAccountJSON !== null) {
+        $current = $platform->getAttribute('integrity') ?? [];
+
+        if ($serviceAccountJSON === '') {
+            $serviceAccountJSON = $current['secret'] ?? null;
+            if ($serviceAccountJSON === null) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Param "serviceAccountJSON" is required: no service account is stored for this platform yet.');
+            }
+        } elseif ($serviceAccountJSON !== null) {
             try {
                 new PlayIntegrity($serviceAccountJSON);
             } catch (\InvalidArgumentException $e) {
@@ -91,9 +107,20 @@ class Update extends Action
             }
         }
 
+        $cloudProjectNumber ??= $current['cloudProjectNumber'] ?? '';
+        $deviceIntegrity ??= $current['deviceIntegrity'] ?? PlayIntegrity::DEVICE_NONE;
+        $allowUnrecognizedVersion ??= $current['allowUnrecognizedVersion'] ?? false;
+
+        if ($serviceAccountJSON !== null && !\ctype_digit($cloudProjectNumber)) {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Param "cloudProjectNumber" must be the Google Cloud project number, digits only.');
+        }
+
         $integrity = $serviceAccountJSON === null ? [] : [
             'provider' => Provider::PlayIntegrity->value,
             'secret' => $serviceAccountJSON,
+            'cloudProjectNumber' => $cloudProjectNumber,
+            'deviceIntegrity' => $deviceIntegrity,
+            'allowUnrecognizedVersion' => $allowUnrecognizedVersion,
         ];
 
         $platform = $authorization->skip(fn () => $dbForPlatform->updateDocument('platforms', $platform->getId(), new Document([

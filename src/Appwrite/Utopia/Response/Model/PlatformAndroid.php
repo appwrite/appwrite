@@ -37,6 +37,24 @@ class PlatformAndroid extends PlatformBase
                 'default' => '',
                 'example' => 'play-integrity',
             ])
+            ->addRule('cloudProjectNumber', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Number of the Google Cloud project the app requests Play Integrity tokens with. Empty when Play Integrity is not set up.',
+                'default' => '',
+                'example' => '123456789012',
+            ])
+            ->addRule('deviceIntegrity', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Device level a Play Integrity token must meet: none, basic, device or strong.',
+                'default' => 'none',
+                'example' => 'none',
+            ])
+            ->addRule('allowUnrecognizedVersion', [
+                'type' => self::TYPE_BOOLEAN,
+                'description' => 'Whether versions of the app Google Play does not recognize pass Play Integrity.',
+                'default' => false,
+                'example' => false,
+            ])
         ;
     }
 
@@ -67,8 +85,12 @@ class PlatformAndroid extends PlatformBase
         $document->setAttribute('applicationId', $document->getAttribute('key', null));
         $document->removeAttribute('key');
 
-        // Only the provider is shown; its credentials stay on the server
-        $document->setAttribute('integrity', ($document->getAttribute('integrity') ?? [])['provider'] ?? '');
+        // Settings are shown; the service account stays on the server
+        $integrity = $document->getAttribute('integrity') ?? [];
+        $document->setAttribute('integrity', $integrity['provider'] ?? '');
+        $document->setAttribute('cloudProjectNumber', $integrity['cloudProjectNumber'] ?? '');
+        $document->setAttribute('deviceIntegrity', $integrity['deviceIntegrity'] ?? 'none');
+        $document->setAttribute('allowUnrecognizedVersion', $integrity['allowUnrecognizedVersion'] ?? false);
 
         return $document;
     }
