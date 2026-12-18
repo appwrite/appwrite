@@ -97,8 +97,8 @@ pub async fn decrypt(
         return Err(format!("Encrypted value of {name} is malformed."));
     };
 
-    let platform = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
-    let key = key(&platform, &project, version).await?;
+    let opened = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
+    let key = key(reader(database, &opened).await, &project, version).await?;
     let aad = format!("appwrite/1|{project}|{collection}|{attribute}");
     crypto::open_with_project_key(&key, data, &iv, &tag, aad.as_bytes())
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
@@ -108,6 +108,15 @@ pub async fn decrypt(
 fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {
     let hex = hex.as_str().filter(|hex| hex.len() == N * 2)?;
     hex::decode(hex).ok()?.try_into().ok()
+}
+
+/// The handle to read project keys on: `database` when it is the platform database, as a platform
+/// row decoded in a transaction can only read on the transaction's connection, else `platform`.
+async fn reader<'d>(database: &'d Database, platform: &'d Database) -> &'d Database {
+    let same = !database.shared_tables()
+        && database.namespace() == platform.namespace()
+        && matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b);
+    if same { database } else { platform }
 }
 
 /// `Project\Keys::get()` and `Project\Cipher::key()`: the unwrapped key of `version` of the
