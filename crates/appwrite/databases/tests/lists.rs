@@ -570,7 +570,11 @@ async fn php_serves_what_rust_declines() {
 #[utopia_async::test]
 async fn php_serves_requests_rust_has_no_route_for() {
     let pools = support::pools("unrouted").await;
-    support::seed(&pools).await;
+    let seeded = support::seed(&pools).await;
+    let mut patch = utopia_database::Document::default();
+    patch.put("mfa", utopia_database::Value::Bool(true));
+    patch.put("emailVerification", utopia_database::Value::Bool(true));
+    seeded.db.update_document("users", "u1", patch).await.unwrap();
     let redis = support::fake_redis(support::Commands::default());
     let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let php = support::fake_php(sent.clone());
@@ -616,6 +620,18 @@ async fn php_serves_requests_rust_has_no_route_for() {
         assert!(head.lines().any(|line| line.strip_prefix("x-appwrite-key: ") == Some(key.as_str())));
         assert!(received.as_bytes() == body);
     }
+
+    // PHP owns the authentication response for a route Rust does not serve.
+    // The same session still owes a second factor on a Rust route.
+    let known = support::get(&live, BOOKS, &[ADA]).await;
+    assert_eq!(known.status, 401);
+    assert_eq!(known.body["type"], "user_more_factors_required");
+    assert!(sent.lock().unwrap().is_empty());
+    let qr = "/v1/account/tokens/qr/pending/status";
+    let answer = support::send_json(&live, "PATCH", qr, &[ADA], Some(&json!({"status":"approved"}))).await;
+    assert_eq!(answer.status, 200);
+    let request = sent.lock().unwrap().pop().unwrap();
+    assert!(request.starts_with(&format!("PATCH {qr} HTTP/1.1\r\n")));
 
     // Test for FAILURE
     let before = platform(None).await;

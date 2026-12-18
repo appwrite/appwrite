@@ -40,10 +40,14 @@ pub const ROUTE: Route = appwrite_core::route!(
 
 /// `GET /v1/databases/transactions/:transactionId`, and TablesDB's.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { transaction_id } = params;
+
     let db = context.db()?;
-    let transaction = documents::get::<Transaction>(&db, "transactions", &params.transaction_id)
+
+    let transaction = documents::get::<Transaction>(&db, "transactions", &transaction_id)
         .await?
         .filter(Transaction::is_visible)
-        .ok_or_else(|| Error::with_params(ErrorType::TransactionNotFound, &[&params.transaction_id]))?;
+        .ok_or_else(|| Error::with_params(ErrorType::TransactionNotFound, &[&transaction_id]))?;
+
     Ok(context.ok(&transaction))
 }
