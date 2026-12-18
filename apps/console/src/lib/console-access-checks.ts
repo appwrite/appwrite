@@ -200,6 +200,126 @@ export function canWriteSandboxes(
   return whenOrgRoles(access, features, access.canWriteSandboxes)
 }
 
+/** List AI generations (`ai.generations.read`). */
+export function canSeeAIGenerations(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIGenerations)
+}
+
+/** Create and delete AI generations (`ai.generations.write`). */
+export function canWriteAIGenerations(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIGenerations)
+}
+
+/** List AI guardrails (`ai.guardrails.read`). */
+export function canSeeAIGuardrails(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIGuardrails)
+}
+
+/** Create, update and delete AI guardrails (`ai.guardrails.write`). */
+export function canWriteAIGuardrails(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIGuardrails)
+}
+
+/** List AI providers and their models (`ai.providers.read`). */
+export function canSeeAIProviders(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIProviders)
+}
+
+/** Create, update and delete AI providers and their API keys (`ai.providers.write`). */
+export function canWriteAIProviders(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIProviders)
+}
+
+/** Read the project's AI data policy (`project.policies.read`). */
+export function canSeeAIDataPolicy(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeProjectPolicies)
+}
+
+/** The tabs of the AI pages, in the order they show. */
+export const AI_TABS = [
+  'generations',
+  'providers',
+  'guardrails',
+  'router',
+  'data-policy',
+] as const
+
+export type AITab = (typeof AI_TABS)[number]
+
+const AI_TAB_PATHS = {
+  generations: '/projects/$projectId/ai',
+  providers: '/projects/$projectId/ai/providers',
+  guardrails: '/projects/$projectId/ai/guardrails',
+  router: '/projects/$projectId/ai/router',
+  'data-policy': '/projects/$projectId/ai/data-policy',
+} as const satisfies Record<AITab, string>
+
+/**
+ * Whether the member can open an AI tab: each one that reads something needs
+ * that read scope. The router only collects interest, so it opens for anyone.
+ */
+export function canAccessAITab(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+  tab: AITab,
+): boolean {
+  switch (tab) {
+    case 'generations':
+      return canSeeAIGenerations(access, features)
+    case 'providers':
+      return canSeeAIProviders(access, features)
+    case 'guardrails':
+      return canSeeAIGuardrails(access, features)
+    case 'router':
+      return true
+    case 'data-policy':
+      return canSeeAIDataPolicy(access, features)
+  }
+}
+
+/** The first AI tab the member can open, in tab order. */
+export function getFirstAllowedAIPath(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): (typeof AI_TAB_PATHS)[AITab] {
+  const tab =
+    AI_TABS.find((id) => canAccessAITab(access, features, id)) ?? 'router'
+  return AI_TAB_PATHS[tab]
+}
+
+/**
+ * Update the project's AI data policy (`project.policies.write`). Console
+ * roles carry that scope together with `ai.providers.write`, the scope
+ * the organization scopes list reports.
+ */
+export function canWriteAIDataPolicy(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIProviders)
+}
+
 export function canShowVideoSettings(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
@@ -370,6 +490,14 @@ export function canSeeProjectNavItem(
       return access.canSeeReviews
     case 'sandboxes':
       return access.canSeeSandboxes
+    case 'ai':
+      // One item for several scopes: any of them opens a tab of it.
+      return (
+        access.canSeeAIGenerations ||
+        access.canSeeAIProviders ||
+        access.canSeeAIGuardrails ||
+        access.canSeeProjectPolicies
+      )
     case 'usage':
     case 'monitors':
     case 'playground':

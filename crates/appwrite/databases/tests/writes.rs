@@ -1072,10 +1072,22 @@ async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
     assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
     let unreadable = call(&stack, "PATCH", &increment, &[], json!({})).await;
     assert_eq!(unreadable.kind(), "document_not_found", "{}", unreadable.raw);
-    for (method, path) in [("PUT", &document), ("PATCH", &increment), ("PATCH", &decrement)] {
-        let staged = keyed(&stack, method, path, json!({"transactionId":"tx","data":{"pages":0}})).await;
-        assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+    let staged = keyed(&stack, "PUT", &document, json!({"transactionId":"tx","data":{"pages":0}})).await;
+    assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+
+    support::transaction_collections(&stack.seeded.db).await;
+    let tx = keyed(&stack, "POST", "/v1/databases/transactions", json!({})).await;
+    assert_eq!(tx.status, 201);
+    let id = tx.body["$id"].as_str().unwrap();
+    for path in [&increment, &decrement] {
+        let missing = keyed(&stack, "PATCH", path, json!({"transactionId":"missing"})).await;
+        assert_eq!(missing.kind(), "general_bad_request");
+        let delta = keyed(&stack, "PATCH", path, json!({"transactionId":id, "value":"3"})).await;
+        assert_eq!(delta.status, 200);
+        assert_eq!(delta.body["pages"], 3);
     }
+    let transaction = stack.get(&format!("/v1/databases/transactions/{id}"), &[("x-appwrite-key", &write_key())]).await;
+    assert_eq!(transaction.body["operations"], 2);
     let read = stack.get(&document, &[("x-appwrite-key", &write_key())]).await;
     assert_eq!(read.body["pages"], 411);
     remove_databases("numeric-changes");

@@ -37,6 +37,8 @@ import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { ScopeEditor } from '@/components/global/shared/ScopeEditor'
 import { useT } from '@/lib/i18n/translate'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { GuardrailsCard } from '../../shared/GuardrailsCard'
+import { useGuardrailsAvailable } from '../../shared/GuardrailsPicker'
 import {
   FunctionEmailCard,
   functionEmailMutationKey,
@@ -47,6 +49,7 @@ export function View() {
   const { projectId, functionId } = useParams({ strict: false })
   const queryClient = useQueryClient()
   const { isCloud } = useConsoleProfile()
+  const guardrailsAvailable = useGuardrailsAvailable(projectId)
 
   const { data: func, isLoading: funcLoading } = useProjectFunction(
     projectId,
@@ -427,6 +430,32 @@ export function View() {
         </div>
       ),
     },
+    ...(projectId && guardrailsAvailable
+      ? [
+          {
+            id: 'guardrails',
+            search: {
+              title: 'Guardrails',
+              description:
+                'Choose the AI guardrails that check the text this function sends to a model and gets back, with the API key generated for every execution.',
+              keywords: ['ai', 'secrets', 'pii', 'redact', 'block'],
+            },
+            node: (
+              <GuardrailsCard
+                projectId={projectId}
+                description={t(
+                  'Choose the AI guardrails that check the text this function sends to a model and gets back, with the API key generated for every execution.',
+                )}
+                guardrailIds={func.guardrailIds ?? []}
+                onSave={(guardrailIds) =>
+                  scopesMutation.mutate({ guardrailIds })
+                }
+                disabled={executionsPending}
+              />
+            ),
+          } satisfies SettingsCardItem,
+        ]
+      : []),
   ]
 
   return <SettingsCardsList cards={cards} />

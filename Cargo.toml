@@ -11,6 +11,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension"]
+exclude = ["apps/task-stats-resources"]
 
 [workspace.package]
 version = "0.1.0"
@@ -85,7 +86,7 @@ appwrite-storage = { path = "crates/appwrite/storage" }
 appwrite-teams = { path = "crates/appwrite/teams" }
 appwrite-users = { path = "crates/appwrite/users" }
 php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.2", default-features = false }
-utopia-abuse = { path = "crates/utopia/abuse", version = "0.1.0" }
+utopia-abuse = { default-features = false, path = "crates/utopia/abuse", version = "0.1.0" }
 utopia-async = { path = "crates/utopia/async", version = "0.1.1" }
 utopia-auth = { path = "crates/utopia/auth", version = "0.1.0" }
 utopia-balancer = { path = "crates/utopia/balancer", version = "0.1.0" }

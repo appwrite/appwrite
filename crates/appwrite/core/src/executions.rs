@@ -408,7 +408,7 @@ fn filter_sql(query: &utopia_query::Query, params: &mut Params) -> Result<String
     let positions = |negated: bool, joiner: &str| {
         let parts: Vec<String> = values
             .iter()
-            .map(|value| format!("positionCaseSensitive({column}, {value}) {}", if negated { "= 0" } else { "> 0" }))
+            .map(|value| format!("position({column}, {value}) {}", if negated { "= 0" } else { "> 0" }))
             .collect();
         format!("({})", parts.join(joiner))
     };

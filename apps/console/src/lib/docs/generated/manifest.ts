@@ -378,7 +378,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 34
+    "readingTimeMinutes": 33
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",
@@ -1456,7 +1456,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Magic URL login",
     "description": "Add magic URL to your authentication in Appwrite. Explore the convenience of passwordless login and email-based authentication using magic links.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 1
   },
   {
     "slug": "products/auth/message-templates",

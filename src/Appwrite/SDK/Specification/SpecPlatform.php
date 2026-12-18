@@ -3,24 +3,13 @@
 namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
-use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
-use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
-use Appwrite\SDK\AuthType;
-use Appwrite\SDK\Deprecated;
-use Appwrite\SDK\Method;
-use Appwrite\SDK\Response;
-use Appwrite\Utopia\Database\Validator\CustomId;
-use Appwrite\Utopia\Database\Validator\Queries\Memberships;
-use Appwrite\Utopia\Database\Validator\Queries\Teams;
-use Utopia\Database\Validator\Key;
-use Utopia\Database\Validator\UID;
-use Utopia\Emails\Validator\Email;
-use Utopia\Http\Http;
-use Utopia\Validator\ArrayList;
-use Utopia\Validator\Assoc;
-use Utopia\Validator\Boolean;
-use Utopia\Validator\Text;
+use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
+use Appwrite\SDK\Declaration;
+use Utopia\Database\Database;
+use Utopia\Platform\Action;
+use Utopia\Platform\Enum;
+use Utopia\Platform\Service;
 
 /** Register documentation in service order without constructing the corresponding HTTP actions. */
 final class SpecPlatform extends Appwrite
@@ -34,23 +23,40 @@ final class SpecPlatform extends Appwrite
     protected function initHttp(array $services): void
     {
         foreach ($services as $service) {
-            if (!$service instanceof TeamsService) {
+            // Match the module slot, independent of the SDK namespaces it publishes.
+            $prefix = 'Appwrite\\Platform\\Modules\\';
+            $suffix = '\\Services\\Http';
+            $class = $service::class;
+            $module = \strtolower(\substr($class, \strlen($prefix), -\strlen($suffix)));
+            if (!\str_starts_with($class, $prefix) || !\str_ends_with($class, $suffix)) {
                 parent::initHttp([$service]);
                 continue;
             }
 
-            if (empty($this->routes['teams'])) {
-                throw new \LogicException('Missing Rust Teams declarations');
+            if (empty($this->routes[$module])) {
+                // A dropped export must never fall back to PHP for a migrated module.
+                if (\in_array($module, ['account', 'databases', 'messaging', 'teams', 'users'], true)) {
+                    throw new \LogicException("Missing Rust $module declarations");
+                }
+                parent::initHttp([$service]);
+                continue;
             }
 
-            foreach ($this->routes['teams'] as $definition) {
-                $this->register($definition);
+            // Database actions not yet declared are still documented by PHP, in registration order.
+            if (!$service instanceof DatabasesService) {
+                $service = new class () extends Service {
+                };
+                $service->setType(Service::TYPE_HTTP);
             }
+            foreach ($this->routes[$module] as $definition) {
+                $service->addAction($definition['name'], $this->declaration($definition));
+            }
+            parent::initHttp([$service]);
         }
     }
 
     /** @param array<string, mixed> $definition */
-    private function register(array $definition): void
+    private function declaration(array $definition): Action
     {
         $limits = [];
         foreach ($definition['limits'] as $limit) {
@@ -59,40 +65,24 @@ final class SpecPlatform extends Appwrite
                 : Limit::attempts($limit['by'], $limit['limit'], $limit['seconds'], $limit['everyone']);
         }
 
-        $route = Http::routes($definition['method'], $definition['path'])
+        $sdk = Declaration::sdk($definition);
+
+        $route = new class () extends Action {
+        };
+        $route->setHttpMethod($definition['method'])
+            ->setHttpPath($definition['path'])
+            ->callback(static fn () => throw new \LogicException('Documentation only'))
             ->desc($definition['summary'])
-            ->label('scope', $definition['scopes'][0])
+            ->label('scope', count($definition['scopes']) === 1 ? $definition['scopes'][0] : $definition['scopes'])
             ->label('abuse', $limits)
-            ->label('sdk', new Method(
-                namespace: $definition['namespace'],
-                group: $definition['group'],
-                name: $definition['sdk'],
-                description: $definition['description'],
-                auth: array_map(AuthType::from(...), $definition['auth']),
-                responses: array_map(fn (array $response) => new Response(...$response), $definition['responses']),
-                deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
-                requestExamples: $definition['requestExamples'] ?? [],
-            ));
+            ->label('sdk', $sdk);
 
         foreach ($definition['aliases'] as $alias) {
-            $route->alias($alias);
+            $route->httpAlias($alias);
         }
 
         foreach ($definition['params'] as $param) {
-            $validator = match ($param['validator']) {
-                'CustomId' => new CustomId(),
-                'UID' => new UID(),
-                'Text' => new Text($param['max']),
-                'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
-                'Boolean' => new Boolean(true),
-                'Teams' => new Teams(),
-                'Memberships' => new Memberships(),
-                'Assoc' => new Assoc(),
-                'Email' => new Email(),
-                'Phone' => new Phone(),
-                'Redirect' => fn ($redirectValidator) => $redirectValidator,
-                default => throw new \LogicException('Unknown SDK parameter validator'),
-            };
+            $validator = Declaration::validator($param);
             $route->param(
                 $param['name'],
                 $param['default'],
@@ -100,9 +90,12 @@ final class SpecPlatform extends Appwrite
                 $param['description'],
                 $param['optional'] ?? false,
                 $param['injections'] ?? [],
+                enum: isset($param['enum']) ? new Enum(...$param['enum']) : null,
                 deprecated: $param['deprecated'] ?? false,
                 example: $param['example'] ?? '',
             );
         }
+
+        return $route;
     }
 }

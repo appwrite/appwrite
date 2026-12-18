@@ -54,6 +54,10 @@
 @source "../components/pages/projects/$projectId/sites/_components/SiteTemplateGallery.tsx";
 
 @import './base.css';
+/* Product art hides itself until its entrance animation runs, so these rules
+ * must be in the stylesheet the server HTML links. ArtParts still imports
+ * home.css for the Console pages that render product art. */
+@import './home.css';
 
 [data-appwrite-css="marketing"] {
   --appwrite-style-shell: marketing;

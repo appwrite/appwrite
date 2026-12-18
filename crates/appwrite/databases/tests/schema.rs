@@ -40,9 +40,6 @@ async fn schema_reads_share_catalogs_and_keep_their_public_names() {
         ("tablesdb", "tables", "columns", "rowSecurity"),
     ] {
         let root = format!("/v1/{root}");
-        let transactions =
-            stack.get(&format!("{root}/transactions"), &[("x-appwrite-key", &key(&["documents.read"]))]).await;
-        assert_eq!(transactions.headers[HEADER], "transactionList");
         let catalog = format!("{root}/legacy/{groups}");
         let books = format!("{catalog}/books");
         for (path, name, id) in [

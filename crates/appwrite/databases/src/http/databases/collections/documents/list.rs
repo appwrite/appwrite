@@ -63,6 +63,9 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 /// `Documents\XList::action()`: the documents (rows) of the collection the queries select, and
 /// how many there are up to `APP_LIMIT_COUNT` unless `total` is false.
 pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
+    if context.request.method() == "POST" {
+        crate::write::transaction_param(context)?;
+    }
     let db = context.db().map_err(|e| tagged(context, api, Stage::Parent, e))?;
     let uid = api::uid(&db);
     let database_id = context.required_str("databaseId", &uid)?;
@@ -628,10 +631,10 @@ fn timing_out(context: &Context, reason: &'static str) -> Error {
     tracing::info!(
         reason,
         project = context.project.id.as_str(),
-        route = context.route.path,
+        route = context.route.path(),
         "list answered as timed out: its collection's lists time out"
     );
-    appwrite_core::unported::count(&context.state, TimingOut, context.route.path);
+    appwrite_core::unported::count(&context.state, TimingOut, context.route.path());
     Error::new(ErrorType::DatabaseTimeout)
 }
 

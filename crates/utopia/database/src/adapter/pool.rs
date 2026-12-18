@@ -1124,6 +1124,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         }
     }
 
+    fn locks_rows(&self) -> bool {
+        self.pin().is_some_and(|pinned| pinned.locks_rows())
+    }
+
     fn spare_connections(&self) -> Option<Spare> {
         let pool = self.read_pool();
         let free = if self.pin().is_some() { 0 } else { pool.count() };
@@ -1305,6 +1309,19 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         skip_permissions: bool,
     ) -> Result<Document> {
         delegate!(self, "updateDocument", |a| a.update_document(collection, id, document, skip_permissions).await)
+    }
+
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        delegate!(self, "updateDocument", |a| a
+            .update_document_fields(collection, id, document, requested, skip_permissions)
+            .await)
     }
 
     async fn update_documents(

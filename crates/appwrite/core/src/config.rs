@@ -14,6 +14,15 @@ pub fn env_int(name: &str, default: i64) -> i64 {
     env(name).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
 }
 
+/// Read one project's share as a whole percentage. Leave capacity for other
+/// projects and fall back to the original quarter for invalid settings.
+pub fn project_share_percent(raw: &dyn Fn(&str) -> Option<String>) -> usize {
+    raw("_APP_RUST_DB_PROJECT_SHARE_PERCENT")
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|value| (1..=99).contains(value))
+        .unwrap_or(crate::share::DEFAULT_PERCENT)
+}
+
 /// PHP's connection budget for one instance (`app/init/registers.php`): its workers split it, the
 /// Rust API's one pool takes it whole.
 pub fn instance_connections(max: i64, clients: i64) -> usize {
@@ -291,6 +300,9 @@ pub struct Config {
     pub storage_cache: PathBuf,
     pub port: u16,
     pub db_pool_size: usize,
+    /// `_APP_RUST_DB_PROJECT_SHARE_PERCENT` limits one project's concurrent list
+    /// reads per pool. Whole percentages 1–99, default 25. At least one permit.
+    pub db_project_share_percent: usize,
     /// `_APP_RUST_REDIS_CONNECTIONS`: the cache's connections, each command on the next. One by
     /// default: at 16 to 64 commands in flight, more connections cost more CPU per command than
     /// they save in latency.
@@ -302,7 +314,7 @@ pub struct Config {
     pub telemetry_service: String,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
-    /// Temporary Cloud create verification fraction. Zero disables readback.
+    /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
     pub create_readback_rate: f64,
     /// `_APP_RUST_FALLBACK_ENDPOINT`: the PHP API that serves what this process declines
     /// ([`crate::fallback`]); `None` answers the refusal.
@@ -446,7 +458,7 @@ fn list(value: Option<String>) -> Vec<String> {
 }
 
 impl Config {
-    /// Sample Cloud creates independently of route selection and shadow traffic.
+    /// Sample Cloud creates and PATCH independently of route selection and shadow traffic.
     pub fn sample_create_readback(&self) -> bool {
         let rate = self.create_readback_rate;
         rate == 1.0 || (rate > 0.0 && getrandom::u32().is_ok_and(|n| f64::from(n) < rate * 4294967296.0))
@@ -533,6 +545,7 @@ impl Config {
             port: env_int("_APP_RUST_PORT", 8080) as u16,
             db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
                 .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
+            db_project_share_percent: project_share_percent(&env_raw),
             redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", 1).max(1) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),

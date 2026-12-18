@@ -3,24 +3,29 @@
 use serde_json::{Value as Json, json};
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Value};
-use utopia_emails::EmailValidator;
 use utopia_http::Response;
-use utopia_validators::object::{Nullable, Range};
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::{Attributes, Session, User};
-use appwrite_core::platform::{Authentication, Context, Labels, Limit, Part, Route};
-use appwrite_core::validators::Password;
+use appwrite_core::params;
+use appwrite_core::platform::{ActionContext, Authentication, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::{self, Issued, PROVIDER_EMAIL, owner_permissions, user_role};
 use crate::changes::lock_user;
+use crate::http::inputs::{EmailInput, PasswordInput, SessionDuration};
 use crate::{GROUPS_AUTH_SESSION, SESSIONS_WRITE, audit};
 
 const LIMITS: &[Limit] = &[
     Limit::failures(&[Part::ProjectId, Part::Url, Part::Param("email")], 10, 3600),
     Limit::failures(&[Part::ProjectId, Part::Url, Part::Ip], 100, 3600),
 ];
+
+params! { Params {
+    email: param!("email", EmailInput, "User email."),
+    password: param!("password", PasswordInput, "User password. Must be at least 8 chars."),
+    duration: param!("duration", SessionDuration, "Session length in seconds. Minimum is 60 seconds, and it cannot exceed the project maximum session length. Defaults to the project maximum session length."),
+} }
 
 pub const ROUTE: Route = route!(
     POST "/v1/account/sessions/email",
@@ -33,21 +38,25 @@ pub const ROUTE: Route = route!(
     groups: GROUPS_AUTH_SESSION,
     labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Create email password session",
+    description: "/docs/references/account/create-session-email-password.md",
+    group: "sessions",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(201, "session")],
+    serve: Rust(action)
 );
 
 /// `POST /v1/account/sessions/email`: a session of the account whose email
 /// and password the request names.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let email = context.required_str("email", &EmailValidator::default())?;
-    let password = context.required_str("password", &Password::default())?;
-    let duration =
-        context.optional("duration", Json::Null, &Nullable(Range::new(60, proofs::TOKEN_EXPIRATION_LOGIN_LONG)))?;
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let email = params.email;
+    let password = params.password;
     let device = context.auth_device().await?;
     let email = email.to_lowercase();
 
     let max = base::max_duration(context);
-    let duration = match Range::value(&duration) {
+    let duration = match params.duration {
         Some(duration) if duration > max => {
             return Err(Error::with_message(
                 ErrorType::GeneralArgumentInvalid,
@@ -80,7 +89,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::new(ErrorType::UserBlocked));
     }
     let updated = user.password_update;
-    let rotation = context.project.auth("passwordRotation").cloned().unwrap_or(Json::Null);
+    let rotation = context.project().auth("passwordRotation").cloned().unwrap_or(Json::Null);
     if rotation.get("enabled").is_some_and(php_std::value::truthy) {
         let max_age = rotation.get("maxAge").and_then(Json::as_f64).unwrap_or(31_536_000.0);
         let age = updated.map(|at| (Timestamp::now().unix() - at.unix()) as f64).unwrap_or(f64::MAX);
@@ -89,26 +98,27 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         }
     }
     // A project-wide password reset refuses every password set before it.
-    let invalidated = context.project.auth("passwordsInvalidatedAt").and_then(Json::as_str).and_then(Timestamp::parse);
+    let invalidated =
+        context.project().auth("passwordsInvalidatedAt").and_then(Json::as_str).and_then(Timestamp::parse);
     if let (Some(invalidated), Some(updated)) = (invalidated, updated)
         && updated <= invalidated
     {
         return Err(Error::new(ErrorType::UserPasswordResetRequired));
     }
-    context.state.hooks.password_validator(context, &password, Some(&user)).await?;
+    context.validate_password(&password, Some(&user)).await?;
 
     let secret = proofs::session_secret();
     let expire = Timestamp::now().add_seconds(duration);
     let mut session =
         base::new_session(context, &user, device.as_ref(), PROVIDER_EMAIL, &["password"], &secret, expire).await?;
     session.put("providerUid", Value::from(email.as_str()));
-    context.authorization.add_role(&user_role(&user.id));
+    context.authorization().add_role(&user_role(&user.id));
 
     let db = context.db()?;
-    let policy = context.project.auth("passwordPwned").cloned().unwrap_or(Json::Null);
+    let policy = context.project().auth("passwordPwned").cloned().unwrap_or(Json::Null);
     if policy.get("enabled").map(php_std::value::truthy).unwrap_or(true) {
         // Every sign-in records the outcome; only the `sessions` option refuses the sign-in.
-        let pwned = context.state.pwned.is_pwned(&password).await?;
+        let pwned = context.is_pwned(&password).await?;
         if Some(pwned) != user.password_pwned {
             user.password_pwned = Some(pwned);
             let mut updates = Document::default();

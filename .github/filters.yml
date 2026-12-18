@@ -293,6 +293,7 @@ rust:
   - 'tests/e2e/Services/Databases/test_atomic_counters.py'
   - 'tests/e2e/Services/Databases/ConcurrentRowWrites.php'
   - 'tests/e2e/Services/Databases/**/*RustCustomServerTest.php'
+  - 'tests/e2e/Services/SerializerRustCustomServerTest.php'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'
@@ -303,6 +304,7 @@ rust:
   - 'Dockerfile.rust'
   - 'Dockerfile.rust.dockerignore'
   - 'docker-compose.override.yml'
+  - 'apps/task-schedule-alerts/**'
   - 'apps/task-stats-resources/**'
   - 'apps/worker-*/**'
 
@@ -389,6 +391,7 @@ server:
   - 'docker/**'
   - 'dev/**'
   - 'crates/**'
+  - 'apps/task-schedule-alerts/**'
   - 'apps/task-stats-resources/**'
   - 'apps/worker-*/**'
   - 'composer.*'

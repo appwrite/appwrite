@@ -152,7 +152,7 @@ impl<S: Store> SlidingWindow<S> {
             return self.unlimited(window);
         }
         let used = self.store.hit(self.key.as_str(), window, elapsed, self.rule).await?;
-        self.verdict(used, window)
+        Verdict::window(self.rule.limit, used, window, self.rule.window)
     }
 
     /// [`Adapter::peek`] at `now` (Unix seconds).
@@ -162,7 +162,7 @@ impl<S: Store> SlidingWindow<S> {
             return self.unlimited(window);
         }
         let used = self.store.count(self.key.as_str(), window, elapsed, self.rule).await?;
-        self.verdict(used, window)
+        Verdict::window(self.rule.limit, used, window, self.rule.window)
     }
 
     /// [`Adapter::reset`] at `now` (Unix seconds): clears the buckets of the
@@ -170,15 +170,6 @@ impl<S: Store> SlidingWindow<S> {
     pub async fn reset_at(&self, now: i64) -> Result<()> {
         let (window, _) = self.window(now);
         self.store.clear(self.key.as_str(), window, self.rule).await
-    }
-
-    fn verdict(&self, used: i64, window: i64) -> Result<Verdict> {
-        Ok(Verdict {
-            limited: used >= self.rule.limit,
-            limit: self.rule.limit,
-            remaining: crate::remaining(self.rule.limit, used)?,
-            reset: crate::add(window, self.rule.window, "reset")?,
-        })
     }
 
     fn unlimited(&self, window: i64) -> Result<Verdict> {

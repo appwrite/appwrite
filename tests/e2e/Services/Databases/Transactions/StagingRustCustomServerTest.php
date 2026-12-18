@@ -6,6 +6,7 @@ namespace Tests\E2E\Services\Databases\Transactions;
 
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
@@ -27,17 +28,24 @@ final class StagingRustCustomServerTest extends Scope
     private function transactionTables(string $projectId): array
     {
         $host = System::getEnv('_APP_DB_HOST');
-        $port = System::getEnv('_APP_DB_PORT', '3306');
+        $postgres = System::getEnv('_APP_DB_ADAPTER') === 'postgresql';
+        $driver = $postgres ? 'pgsql' : 'mysql';
+        $port = System::getEnv('_APP_DB_PORT', $postgres ? '5432' : '3306');
         $schema = System::getEnv('_APP_DB_SCHEMA', 'appwrite');
-        $db = new PDO("mysql:host=$host;port=$port;dbname=$schema", System::getEnv('_APP_DB_USER'), System::getEnv('_APP_DB_PASS'), [
+        $db = new PDO("{$driver}:host=$host;port=$port;dbname=$schema", System::getEnv('_APP_DB_USER'), System::getEnv('_APP_DB_PASS'), [
             PDO::ATTR_EMULATE_PREPARES => false,
         ]);
-        $project = $db->prepare('SELECT _id FROM _console_projects WHERE _uid = ?');
+        // PostgreSQL uses the configured database name as its schema too.
+        $prefix = $postgres ? '"' . str_replace('"', '""', $schema) . '".' : '';
+        $project = $db->prepare("SELECT _id FROM {$prefix}_console_projects WHERE _uid = ?");
         $project->execute([$projectId]);
         $sequence = $project->fetchColumn();
         $this->assertIsInt($sequence);
-        $table = "_{$sequence}_transactions";
+        $table = "{$prefix}_{$sequence}_transactions";
         $logs = "_{$sequence}_transactionLogs";
+        if ($postgres) {
+            $logs = $prefix . '"' . $logs . '"';
+        }
         return [$db, $table, $logs];
     }
 
@@ -51,8 +59,8 @@ final class StagingRustCustomServerTest extends Scope
     public function testPhpFinishesTransactionsCreatedByRust(string $api, string $type, string $containers, string $containerId, string $items, string $itemId, string $fields): void
     {
         $endpoint = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
-        if ($endpoint === '' || !in_array(System::getEnv('_APP_DB_ADAPTER'), ['mariadb', 'mysql'], true)) {
-            $this->markTestSkipped('Requires the Rust API and a MySQL or MariaDB writer');
+        if ($endpoint === '' || !in_array(System::getEnv('_APP_DB_ADAPTER'), ['mariadb', 'mysql', 'postgresql'], true)) {
+            $this->markTestSkipped('Requires the Rust API and a PostgreSQL, MySQL or MariaDB writer');
         }
 
         $rust = (new Client())->setEndpoint($endpoint);
@@ -87,10 +95,21 @@ final class StagingRustCustomServerTest extends Scope
             $itemId => $id,
             'data' => ['label' => $label],
         ];
-        $lookup = $db->prepare("SELECT _id, type FROM $table WHERE _uid = ?");
-        $entries = $db->prepare("SELECT documentId FROM $logs WHERE transactionInternalId = ?");
+        $lookup = $db->prepare("SELECT _id, type, status, operations FROM $table WHERE _uid = ?");
+        $assertStored = function (string $id, string $status, int $count) use ($lookup, $type): int {
+            $lookup->execute([$id]);
+            $row = $lookup->fetch(PDO::FETCH_NUM);
+            $this->assertIsArray($row);
+            [$sequence, $family, $state, $operations] = $row;
+            $this->assertSame([$type, $status, $count], [$family, $state, $operations]);
+            return $sequence;
+        };
+        $postgres = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql';
+        $entries = $db->prepare($postgres
+            ? "SELECT \"documentId\" FROM $logs WHERE \"transactionInternalId\" = ? ORDER BY _id"
+            : "SELECT documentId FROM $logs WHERE transactionInternalId = ? ORDER BY _id");
         foreach ([$owner, $key] as $caller) {
-            foreach (['rollback' => 'failed', 'commit' => 'committed'] as $action => $status) {
+            foreach (['rollback' => 'rolled_back', 'commit' => 'committed'] as $action => $status) {
                 // Test for SUCCESS. Call Rust directly with the loop marker so it cannot delegate the POST.
                 $create = $rust->call('POST', $base, $caller + ['x-appwrite-fallback' => '1'], ['ttl' => 900]);
                 $this->assertSame(201, $create['headers']['status-code']);
@@ -106,9 +125,7 @@ final class StagingRustCustomServerTest extends Scope
                 if ($caller === $owner) {
                     $this->assertSame($transaction, $php->call('GET', $url, $key)['body']);
                 }
-                $lookup->execute([$id]);
-                [$sequence, $family] = $lookup->fetch(PDO::FETCH_NUM);
-                $this->assertSame($type, $family);
+                $sequence = $assertStored($id, 'pending', 0);
 
                 // Test for FAILURE. Another session cannot see or finish the transaction.
                 foreach (['GET' => [], 'PATCH' => ['commit' => true]] as $method => $body) {
@@ -117,24 +134,35 @@ final class StagingRustCustomServerTest extends Scope
                     $this->assertSame('transaction_not_found', $hidden['body']['type']);
                 }
 
-                $record = Id::unique();
-                $target = "$path/records/$items/$record";
-                $stage = $php->call('POST', "$url/operations", $caller, ['operations' => [$operation($record, $action)]]);
-                $this->assertSame(201, $stage['headers']['status-code']);
-                $this->assertSame(1, $stage['body']['operations']);
-                $this->assertSame($transaction['expiresAt'], $stage['body']['expiresAt']);
-                $entries->execute([$sequence]);
-                $this->assertSame([$record], $entries->fetchAll(PDO::FETCH_COLUMN));
-                $this->assertSame(404, $php->call('GET', $target, $key)['headers']['status-code']);
+                // Both writers append to the same transaction. Check each prefix before PHP finishes it.
+                $records = [];
+                foreach (['php' => $php, 'rust' => $rust] as $label => $writer) {
+                    $record = Id::unique();
+                    $records[$label] = $record;
+                    $headersForWriter = $writer === $rust ? $caller + ['x-appwrite-fallback' => '1'] : $caller;
+                    $stage = $writer->call('POST', "$url/operations", $headersForWriter, [
+                        'operations' => [$operation($record, $label)],
+                    ], followRedirects: false);
+                    $this->assertSame(201, $stage['headers']['status-code']);
+                    $this->assertSame(count($records), $stage['body']['operations']);
+                    $this->assertSame($sequence, $assertStored($id, 'pending', count($records)));
+                    $this->assertSame($transaction['expiresAt'], $stage['body']['expiresAt']);
+                    $entries->execute([$sequence]);
+                    $this->assertSame(array_values($records), $entries->fetchAll(PDO::FETCH_COLUMN));
+                    $this->assertSame(404, $php->call('GET', "$path/records/$items/$record", $key)['headers']['status-code']);
+                }
 
                 $finish = $php->call('PATCH', $url, $caller, [$action => true]);
                 $this->assertSame(200, $finish['headers']['status-code'], $finish['body']['message'] ?? '');
                 $this->assertSame($status, $finish['body']['status']);
-                $result = $php->call('GET', $target, $key);
-                $this->assertSame($action === 'commit' ? 200 : 404, $result['headers']['status-code']);
-                if ($action === 'commit') {
-                    $this->assertSame($record, $result['body']['$id']);
-                    $this->assertSame($action, $result['body']['label']);
+                $this->assertSame($sequence, $assertStored($id, $status, count($records)));
+                foreach ($records as $label => $record) {
+                    $result = $php->call('GET', "$path/records/$items/$record", $key);
+                    $this->assertSame($action === 'commit' ? 200 : 404, $result['headers']['status-code']);
+                    if ($action === 'commit') {
+                        $this->assertSame($record, $result['body']['$id']);
+                        $this->assertSame($label, $result['body']['label']);
+                    }
                 }
                 $this->assertEventually(function () use ($entries, $sequence): void {
                     $entries->execute([$sequence]);
@@ -149,17 +177,25 @@ final class StagingRustCustomServerTest extends Scope
         $this->assertSame(201, $create['headers']['status-code']);
         $this->assertEqualsWithDelta(300, strtotime($create['body']['expiresAt']) - strtotime($create['body']['$createdAt']), 1);
         $id = $create['body']['$id'];
-        $db->prepare("UPDATE $table SET expiresAt = '2000-01-01 00:00:00' WHERE _uid = ?")->execute([$id]);
+        $expiry = $postgres ? '"expiresAt"' : 'expiresAt';
+        $db->prepare("UPDATE $table SET $expiry = '2000-01-01 00:00:00' WHERE _uid = ?")->execute([$id]);
+        $sequence = $assertStored($id, 'pending', 0);
+        $batch = ['operations' => [$operation(Id::unique(), 'expired')]];
         foreach ([
-            ['POST', "$base/$id/operations", ['operations' => [$operation(Id::unique(), 'expired')]]],
-            ['PATCH', "$base/$id", ['commit' => true]],
-        ] as [$method, $url, $body]) {
-            $expired = $php->call($method, $url, $key, $body);
+            [$rust, 'POST', "$base/$id/operations", $batch],
+            [$php, 'POST', "$base/$id/operations", $batch],
+            [$php, 'PATCH', "$base/$id", ['commit' => true]],
+        ] as [$client, $method, $url, $body]) {
+            $requestHeaders = $client === $rust ? $key + ['x-appwrite-fallback' => '1'] : $key;
+            $expired = $client->call($method, $url, $requestHeaders, $body, followRedirects: false);
             $this->assertSame(410, $expired['headers']['status-code']);
             $this->assertSame('transaction_expired', $expired['body']['type']);
+            $this->assertSame($sequence, $assertStored($id, 'pending', 0));
+            $entries->execute([$sequence]);
+            $this->assertSame([], $entries->fetchAll(PDO::FETCH_COLUMN));
         }
 
-        // Only the two committed creates count towards this database's writes.
+        // Two callers each commit one PHP create and one Rust create. Rollbacks contribute no writes.
         $usage = $headers + ['x-appwrite-key' => $this->getNewKey(['usage.read'])];
         $this->assertEventually(function () use ($php, $usage, $database): void {
             $response = $php->call('GET', '/usage/events', $usage, [
@@ -167,7 +203,7 @@ final class StagingRustCustomServerTest extends Scope
                 'queries' => [Query::equal('resourceId', [$database])->toString()],
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
-            $this->assertSame(2, (int) array_sum(array_column($response['body']['metrics'][0]['points'], 'value')));
+            $this->assertSame(4, (int) array_sum(array_column($response['body']['metrics'][0]['points'], 'value')));
         }, 60_000, 500);
     }
 
@@ -178,6 +214,7 @@ final class StagingRustCustomServerTest extends Scope
         yield 'PHP with Rust' => ['php', 'rust'];
     }
 
+    #[Group('mariadbRowLocks')]
     #[DataProvider('pairs')]
     public function testStageConcurrently(string $first, string $second): void
     {
