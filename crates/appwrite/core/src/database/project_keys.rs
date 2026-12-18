@@ -40,9 +40,6 @@ const ALGORITHM: &str = "aes-256-gcm";
 /// means AES-256-GCM with that key, so there is no `method` or `version`.
 const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
 
-/// `Wrapper\Env`'s default master key version, the one new wraps use.
-const WRAPPER_VERSION: &str = "3";
-
 /// A `projectKeys` row's wrapped key and what it is wrapped with and for. Nothing is kept in
 /// process memory: a kept version would outlive a rotation's switch, a kept row a re-wrap.
 struct Row {
@@ -204,7 +201,8 @@ async fn create_once(platform: &Database, project: &str, project_id: &str, versi
         <[u8; 32]>::try_from(utopia_auth::random_bytes(32).as_slice()).map_err(|_| "Key is not 32 bytes.")?,
     );
     let context = format!("appwrite/project-key/1|{project}|{version}");
-    let wrapped = crypto::wrap_project_key(&key, WRAPPER_VERSION, &context)?;
+    let wrapper_version = crypto::wrap_version()?;
+    let wrapped = crypto::wrap_project_key(&key, &wrapper_version, &context)?;
     let mut row = Document::default();
     let text = |value: &str| utopia_database::Value::from(value);
     row.put("$id", text(&format!("{project}-{version}")));
@@ -213,7 +211,7 @@ async fn create_once(platform: &Database, project: &str, project_id: &str, versi
     row.put("version", utopia_database::Value::Int(version as i64));
     row.put("wrappedKey", text(&wrapped));
     row.put("wrapper", text(ENV_WRAPPER));
-    row.put("wrapperVersion", text(WRAPPER_VERSION));
+    row.put("wrapperVersion", text(&wrapper_version));
     row.put("algorithm", text(ALGORITHM));
     row.put("status", text("active"));
     row.put("retiredAt", utopia_database::Value::Null);
