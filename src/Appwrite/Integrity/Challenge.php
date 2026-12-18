@@ -19,8 +19,12 @@ final class Challenge
     /** Leading zero bits an answer needs: about 262,000 hashes on average. */
     public const int DIFFICULTY = 18;
 
+    /** Seconds a platform attestation challenge, such as Play Integrity's, stays open. */
+    public const int ATTESTATION_TTL = 300;
+
     /**
-     * Cache key of an issued challenge, so the client only handles its ID.
+     * Cache key of an issued challenge, proof-of-work or attestation, so the
+     * client answers with its ID.
      */
     public static function key(string $projectId, string $challengeId): string
     {
