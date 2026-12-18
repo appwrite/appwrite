@@ -234,6 +234,25 @@ final class EncryptWriteTest extends TestCase
         }
     }
 
+    public function testADatabaseOfTheProjectsOwnEncryptsWithTheVersionItWasOpenedWith(): void
+    {
+        $sequence = $this->newProject('alpha');
+        $this->projectDatabase($sequence);
+        $database = $this->factory->tenant(new Document(['database' => '', 'type' => '']), new Document([
+            '$id' => 'alpha',
+            '$sequence' => $sequence,
+            'database' => 'mysql://' . self::HOST,
+            'encryptionKeyVersion' => 1,
+        ]));
+        // Without its row, a write that looked the version up would refuse to encrypt
+        $this->skip(fn () => $this->dbForPlatform->deleteDocument('projects', 'alpha'));
+
+        $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
+
+        $this->assertSame($sequence . ':1', $this->stored($database, 'secrets', 'one', 'secret')['key']);
+        $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
+    }
+
     public function testAProjectDatabaseEncryptsWithTheVersionItWasOpenedWith(): void
     {
         $sequence = $this->newProject('alpha');

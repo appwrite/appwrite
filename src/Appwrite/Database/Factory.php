@@ -150,6 +150,10 @@ class Factory implements Provisioner
         }
 
         $this->configureOptions($database, $timeout, $maxQueryValues, $metadata);
+        // As in project(): the encrypt filter seals the project's values without looking its row up again
+        $database
+            ->setMetadata('projectSequence', (string) $project->getSequence())
+            ->setMetadata('encryptionKeyVersion', (int) $project->getAttribute('encryptionKeyVersion', 0));
 
         $sharedTables = \array_filter(\explode(',', System::getEnv('_APP_DATABASE_SHARED_TABLES', '')));
         $globalCollections = $this->projectGlobalCollections();
