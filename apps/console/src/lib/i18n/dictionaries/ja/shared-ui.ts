@@ -327,6 +327,13 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Rows per page': 'ページあたりの行数',
   'Same as saved filter': '保存済みフィルターと同じ',
   'Same name as a project variable': 'プロジェクト変数と同じ名前',
+  'Inherited from project': 'プロジェクトから継承',
+  'Override value': '値を上書き',
+  'Update project variable': 'プロジェクト変数を更新',
+  Overridden: '上書き済み',
+  'Overrides project': 'プロジェクトを上書き',
+  'Used instead of the project variable with the same key. Delete it to use the project value again.':
+    '同じキーのプロジェクト変数の代わりに使われます。削除するとプロジェクトの値に戻ります。',
   'Save current filters with a name:': '現在のフィルターに名前を付けて保存:',
   'Save filter': 'フィルターを保存',
   'Save for later': '後で保存',
