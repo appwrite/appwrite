@@ -13,6 +13,7 @@ mod config;
 mod db;
 mod events;
 mod executor;
+mod project_key;
 mod runtimes;
 
 use std::collections::HashMap;
