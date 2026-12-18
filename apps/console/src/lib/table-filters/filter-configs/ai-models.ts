@@ -35,6 +35,15 @@ export const aiModelsFilterColumns: FilterColumn[] = [
 ]
 
 /**
+ * A model's ID as the API knows it: `<provider>/<model>`, as the Console
+ * shows it, loses the provider prefix.
+ */
+export function toAIModelId(value: string, providerId: string): string {
+  const prefix = `${providerId}/`
+  return value.startsWith(prefix) ? value.slice(prefix.length) : value
+}
+
+/**
  * Queries for a provider's models filters. Models are shown as
  * `<provider>/<model>`, but the API matches the model ID alone, so a model
  * filter drops that prefix.
@@ -44,9 +53,7 @@ export function getAIModelsFilterQueries(
   providerId: string,
 ): string[] | undefined {
   if (filterMap.size === 0) return undefined
-  const prefix = `${providerId}/`
-  const strip = (value: string) =>
-    value.startsWith(prefix) ? value.slice(prefix.length) : value
+  const strip = (value: string) => toAIModelId(value, providerId)
   return Array.from(filterMap.keys(), ({ c, o, v }) => {
     if (c !== '$id') return buildFilterQueryString(o, c, v)
     const value =

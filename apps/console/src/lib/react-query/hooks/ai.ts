@@ -32,6 +32,7 @@ import {
 } from '@/lib/ai/guardrail-usage'
 import { AI_MAX_GUARDRAILS } from '@/lib/ai/guardrails'
 import type { AIProviderCreateType } from '@/lib/ai/providers'
+import { toAIModelId } from '@/lib/table-filters/filter-configs/ai-models'
 import {
   AI_GENERATIONS_DEFAULT_PAGE_SIZE,
   DEFAULT_PAGE_SIZE,
@@ -228,7 +229,8 @@ export async function fetchAIModels(
   search?: string,
   { filterQueries, sortBy, sortOrder = 'asc' }: AIModelsListOptions = {},
 ): Promise<Models.AiModelList> {
-  const term = search?.trim()
+  // A search for `<provider>/<model>`, as the list shows it, finds the model.
+  const term = search?.trim() && toAIModelId(search.trim(), providerId)
   const response = await sdk.forProject(projectId).ai.listModels({
     providerId,
     queries: [

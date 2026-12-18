@@ -60,6 +60,7 @@ export { aiGenerationsFilterColumns } from './filter-configs/ai-generations'
 export {
   aiModelsFilterColumns,
   getAIModelsFilterQueries,
+  toAIModelId,
 } from './filter-configs/ai-models'
 export { videoRenditionsFilterColumns } from './filter-configs/video-renditions'
 export { videoProfilesFilterColumns } from './filter-configs/video-profiles'

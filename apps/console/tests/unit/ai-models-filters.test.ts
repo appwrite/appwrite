@@ -3,6 +3,7 @@ import {
   getAIModelsFilterQueries,
   mapToQueryParam,
   queryParamToMap,
+  toAIModelId,
   type CompactFilterKey,
 } from '@/lib/table-filters'
 
@@ -45,5 +46,14 @@ describe('getAIModelsFilterQueries', () => {
       attribute: 'supportedParameters',
       values: ['openai/x'],
     })
+  })
+})
+
+describe('toAIModelId', () => {
+  test('drops only the prefix of the provider', () => {
+    expect(toAIModelId('appwrite/mock', 'appwrite')).toBe('mock')
+    expect(toAIModelId('mock', 'appwrite')).toBe('mock')
+    expect(toAIModelId('openai/gpt-5', 'appwrite')).toBe('openai/gpt-5')
+    expect(toAIModelId('appwrite/', 'appwrite')).toBe('')
   })
 })
