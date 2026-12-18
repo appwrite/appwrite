@@ -343,7 +343,7 @@ APPWRITE_ENDPOINT="${endpoint}"`
     const native = buildNativePromptConfig(
       resolvedVariant,
       nativeEnvBlock,
-      `Install the Appwrite SDK for this target and wire endpoint + project ID.`,
+      `Install the Appwrite SDK for this target and wire endpoint + project ID${environmentId ? ' + environment ID (setEnvironment)' : ''}.`,
     )
     const lang: CodeBlockLanguage =
       native.configLanguage === 'kotlin'
@@ -369,7 +369,15 @@ APPWRITE_ENDPOINT="${endpoint}"`
       installRun,
       port: resolvedVariant === 'flutter-web' ? 8080 : 0,
     }
-  }, [resolvedVariant, framework, endpoint, project, nativeEnvBlock])
+  }, [
+    resolvedVariant,
+    framework,
+    endpoint,
+    project,
+    nativeEnvBlock,
+    environmentId,
+    environmentLine,
+  ])
 
   const asidePlatformSlug = resolvedVariant === 'web' ? 'web' : resolvedVariant
 
