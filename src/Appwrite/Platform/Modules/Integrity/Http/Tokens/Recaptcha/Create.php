@@ -45,7 +45,7 @@ class Create extends Base
                 group: 'tokens',
                 name: 'createRecaptchaToken',
                 description: <<<EOT
-                Exchange a Google reCAPTCHA v3 token for an integrity token, when the request's web platform uses reCAPTCHA. Pass the token from `grecaptcha.execute()`. Appwrite checks it with Google, including its score and that it was solved on the platform's hostname. Send the integrity token in the X-Appwrite-Integrity header until it expires, then create a new one.
+                Exchange a Google reCAPTCHA v3 token for an integrity token, when the request's web platform uses reCAPTCHA. Pass the token from `grecaptcha.execute()` and the action you passed to it. Appwrite checks it with Google, including its score, that it was solved on the platform's hostname for that action, and that Google reports no error. Send the integrity token in the X-Appwrite-Integrity header until it expires, then create a new one.
                 EOT,
                 auth: [AuthType::SESSION],
                 responses: [
@@ -56,6 +56,7 @@ class Create extends Base
                 ],
             ))
             ->param('token', '', new Text(4096, requireNonBlank: true), 'Token returned by reCAPTCHA.')
+            ->param('action', 'integrity', new Text(128, requireNonBlank: true), 'Action passed to `grecaptcha.execute()` for this token. Defaults to "integrity".', true)
             ->inject('request')
             ->inject('response')
             ->inject('project')
@@ -64,6 +65,7 @@ class Create extends Base
 
     public function action(
         string $token,
+        string $action,
         Request $request,
         Response $response,
         Document $project,
@@ -77,7 +79,7 @@ class Create extends Base
         $secret = ($platform->getAttribute('integrity') ?? [])['secret'] ?? '';
 
         try {
-            $verified = new ReCaptcha($secret)->verify($token, $request->getIP(), hostname: $host);
+            $verified = new ReCaptcha($secret)->verify($token, $request->getIP(), hostname: $host, action: $action);
         } catch (ClientExceptionInterface) {
             throw new Exception(Exception::INTEGRITY_PROVIDER_UNAVAILABLE, 'reCAPTCHA could not be reached. Try again.');
         }
@@ -86,11 +88,14 @@ class Create extends Base
             throw new Exception(Exception::INTEGRITY_VERIFICATION_FAILED);
         }
 
+        $ttl = $project->getAttribute('auths', [])['integrityDuration'] ?? Token::DURATION;
+
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
             ->dynamic(new Document([
-                'token' => Token::sign($project->getId(), $platform->getId()),
-                'expire' => DateTime::addSeconds(new \DateTime(), Token::DURATION),
+                'token' => Token::sign($project->getId(), $platform->getId(), Provider::ReCaptcha, $ttl),
+                'expire' => DateTime::addSeconds(new \DateTime(), $ttl),
+                'ttl' => $ttl,
             ]), Response::MODEL_INTEGRITY_TOKEN);
     }
 }

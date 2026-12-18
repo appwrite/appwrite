@@ -98,11 +98,14 @@ class Update extends Base
             throw new Exception(Exception::INTEGRITY_VERIFICATION_FAILED);
         }
 
+        $ttl = $project->getAttribute('auths', [])['integrityDuration'] ?? Token::DURATION;
+
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
             ->dynamic(new Document([
-                'token' => Token::sign($project->getId(), $platform->getId()),
-                'expire' => DateTime::addSeconds(new \DateTime(), Token::DURATION),
+                'token' => Token::sign($project->getId(), $platform->getId(), Provider::ProofOfWork, $ttl),
+                'expire' => DateTime::addSeconds(new \DateTime(), $ttl),
+                'ttl' => $ttl,
             ]), Response::MODEL_INTEGRITY_TOKEN);
     }
 }
