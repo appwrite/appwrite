@@ -235,6 +235,29 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(stored_value(&platform, "projects", "gamma", "smtp").await, Value::Array(Default::default()));
     assert_eq!(created.get("smtp"), Some(&Value::Array(Default::default())));
 
+    // A project made before project keys that writes an encrypted value of its own row records
+    // version 1 with that write, as `Keys::current()` sets it on the document being written.
+    let delta =
+        insert(&platform, "projects", doc(&[("$id", Value::from("delta")), ("encryptionKeyVersion", Value::Int(0))]))
+            .await;
+    let delta_sequence = delta.sequence().map(to_text).unwrap();
+    let smtp = Value::Array([("host".into(), Value::from("mail.test"))].into_iter().collect());
+    platform
+        .authorization()
+        .skip(platform.update_document("projects", "delta", doc(&[("smtp", smtp.clone())])))
+        .await
+        .unwrap();
+    platform.purge_cached_document("projects", "delta").await.unwrap();
+    let recorded =
+        platform.authorization().skip(platform.get_document("projects", "delta", vec![], false)).await.unwrap();
+    assert_eq!(recorded.get("encryptionKeyVersion").map(to_text).as_deref(), Some("1"));
+    assert_eq!(recorded.get("smtp"), Some(&smtp));
+    // Read past `encrypt` only: `json` decodes the stored envelope to its fields.
+    let Value::Array(sealed) = stored_value(&platform, "projects", "delta", "smtp").await else {
+        panic!("smtp is stored encrypted");
+    };
+    assert_eq!(sealed.get(&"key".into()).map(to_text), Some(format!("{delta_sequence}:1")));
+
     // A project that does not exist, or a handle no project owns, writes nothing.
     let missing = database("_999").await;
     collection(&missing, "secrets", vec![encrypted("secret")]).await;

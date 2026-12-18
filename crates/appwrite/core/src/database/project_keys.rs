@@ -114,14 +114,15 @@ fn seal(
 pub async fn encrypt(
     plain: &[u8],
     database: &Database,
-    document: &Document,
+    document: &mut Document,
     attribute: &str,
     collection: &str,
 ) -> Result<String, String> {
     let (namespace, platform) = platform()?;
     // A platform write may hold the platform's pooled connection in a transaction: read its keys through it.
     let platform = if database.namespace() == namespace { database.clone() } else { platform };
-    let collection = if collection.is_empty() { document.collection() } else { collection };
+    let collection = if collection.is_empty() { document.collection() } else { collection }.to_owned();
+    let collection = collection.as_str();
 
     if namespace.is_empty() || collection.is_empty() || attribute.is_empty() {
         return Err(
@@ -141,9 +142,10 @@ pub async fn encrypt(
 }
 
 /// `Project\Keys::current()`: the key version a value of `project` encrypts with, its
-/// `encryptionKeyVersion`. A project that has none yet gets version 1, created here; the console,
-/// which has no `projects` row, always writes with version 1.
-async fn current(platform: &Database, project: &str, collection: &str, document: &Document) -> Result<u64, String> {
+/// `encryptionKeyVersion`. A project that has none yet gets version 1, created here and recorded
+/// on its row, or on `document` when that is the row being written; the console, which has no
+/// `projects` row, always writes with version 1.
+async fn current(platform: &Database, project: &str, collection: &str, document: &mut Document) -> Result<u64, String> {
     if project == CONSOLE {
         let id = format!("{CONSOLE}-1");
         let row = platform
@@ -183,8 +185,10 @@ async fn current(platform: &Database, project: &str, collection: &str, document:
     }
 
     create_once(platform, project, row.id(), 1).await?;
-    // The row being written cannot be changed from here; its next write through PHP records the version.
-    if !writing {
+    if writing {
+        // Written with the row, as `$document->setAttribute()` in `Keys::current()`.
+        document.put("encryptionKeyVersion", utopia_database::Value::Int(1));
+    } else {
         let mut update = Document::default();
         update.put("encryptionKeyVersion", utopia_database::Value::Int(1));
         platform
