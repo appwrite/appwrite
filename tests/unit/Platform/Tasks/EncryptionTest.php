@@ -277,6 +277,21 @@ final class EncryptionTest extends TestCase
         $this->assertSame(1, $this->keyRows());
     }
 
+    public function testAKeyBackfillWritesAProjectsKeyAndVersionTogether(): void
+    {
+        $this->dbForKeys->failVersion = true;
+
+        try {
+            $this->backfill(true);
+            $this->fail('The version write must fail the run');
+        } catch (\RuntimeException) {
+        }
+
+        $this->assertSame(0, $this->version('project'));
+        // Only the console's key: the project's rolled back with its version
+        $this->assertSame(1, $this->keyRows());
+    }
+
     public function testAKeyBackfillFailsAProjectWhoseKeyDoesNotOpen(): void
     {
         $this->projectKeys->create($this->stored('project'), 1);
@@ -449,11 +464,22 @@ final class CursorRecordingDatabase extends Database
 }
 
 /**
- * Deletes a project after the cursor reads it and before the task sees it.
+ * Deletes a project after the cursor reads it and before the task sees it, or fails its version write.
  */
 final class DeletingDatabase extends Database
 {
     public ?string $deleting = null;
+
+    public bool $failVersion = false;
+
+    public function updateDocument(string $collection, string $id, Document $document): Document
+    {
+        if ($this->failVersion && $collection === 'projects') {
+            throw new \RuntimeException('Version write failed');
+        }
+
+        return parent::updateDocument($collection, $id, $document);
+    }
 
     public function cursor(string $collection, array $queries = [], int $batchSize = self::CURSOR_BATCH_SIZE, PermissionType $forPermission = PermissionType::Read): Generator
     {
