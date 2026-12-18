@@ -273,6 +273,34 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     };
     assert_eq!(sealed.get(&"key".into()).map(to_text), Some(format!("{delta_sequence}:1")));
 
+    // So does one whose own encrypted value a bulk update writes: it writes only the fields it
+    // was given, so the version is recorded on its own.
+    let epsilon =
+        insert(&platform, "projects", doc(&[("$id", Value::from("epsilon")), ("encryptionKeyVersion", Value::Int(0))]))
+            .await;
+    let epsilon_sequence = epsilon.sequence().map(to_text).unwrap();
+    let updated = platform
+        .authorization()
+        .skip(platform.update_documents(
+            "projects",
+            doc(&[("smtp", smtp.clone())]),
+            vec![utopia_database::Query::equal("$id", ["epsilon"])],
+            100,
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(updated, 1);
+    platform.purge_cached_document("projects", "epsilon").await.unwrap();
+    let recorded =
+        platform.authorization().skip(platform.get_document("projects", "epsilon", vec![], false)).await.unwrap();
+    assert_eq!(recorded.get("encryptionKeyVersion").map(to_text).as_deref(), Some("1"));
+    assert_eq!(recorded.get("smtp"), Some(&smtp));
+    let Value::Array(sealed) = stored_value(&platform, "projects", "epsilon", "smtp").await else {
+        panic!("smtp is stored encrypted");
+    };
+    assert_eq!(sealed.get(&"key".into()).map(to_text), Some(format!("{epsilon_sequence}:1")));
+
     // A project that does not exist, or a handle no project owns, writes nothing.
     let missing = database("_999").await;
     collection(&missing, "secrets", vec![encrypted("secret")]).await;
