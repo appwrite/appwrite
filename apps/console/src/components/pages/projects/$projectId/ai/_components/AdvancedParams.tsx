@@ -27,6 +27,7 @@ import {
   CheckboxField,
   EnumSelect,
   FormField,
+  JsonSampleChips,
   NumberParamInput,
 } from './GenerationFormFields'
 
@@ -123,10 +124,22 @@ function ParamField({
         spellCheck={false}
         dir="ltr"
         aria-invalid={!!error || undefined}
-        className="min-h-[100px] resize-y font-mono text-[13px]"
+        className="max-h-72 min-h-[100px] resize-y font-mono text-[13px]"
         rows={4}
       />
     )
+    if (field.samples) {
+      control = (
+        <>
+          <JsonSampleChips
+            samples={field.samples}
+            onPick={onChange}
+            disabled={disabled}
+          />
+          {control}
+        </>
+      )
+    }
   } else {
     control = (
       <Input

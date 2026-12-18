@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,6 +17,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { formatJsonSample, type JsonSample } from '@/lib/ai/json-samples'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -290,6 +292,37 @@ export function SwitchRow({
       ) : (
         control
       )}
+    </div>
+  )
+}
+
+/** JSON a field can be filled with in one click, as a row of small buttons. */
+export function JsonSampleChips({
+  samples,
+  onPick,
+  disabled = false,
+}: {
+  samples: readonly JsonSample[]
+  onPick: (json: string) => void
+  disabled?: boolean
+}) {
+  const t = useT()
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[12px] text-muted-foreground">{t('Samples')}</span>
+      {samples.map((sample) => (
+        <Button
+          key={sample.label}
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-6 rounded-full px-2.5 text-[12px] font-normal"
+          disabled={disabled}
+          onClick={() => onPick(formatJsonSample(sample.schema))}
+        >
+          {t(sample.label)}
+        </Button>
+      ))}
     </div>
   )
 }

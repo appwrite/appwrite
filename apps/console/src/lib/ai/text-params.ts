@@ -19,6 +19,7 @@ import {
   AI_TEXT_VERBOSITIES,
   type AIMethodParams,
 } from '@/lib/ai/generations'
+import { AI_SCHEMA_SAMPLES, type JsonSample } from '@/lib/ai/json-samples'
 import {
   parseJsonObjectArrayParam,
   parseJsonObjectParam,
@@ -76,6 +77,8 @@ export type AITextParamField =
       shape: 'object' | 'array'
       /** An example of the JSON, as the API's docs have it. Not translated. */
       placeholder: string
+      /** JSON the field can be filled with in one click. */
+      samples?: JsonSample[]
     })
   | (AITextParamBase & { kind: 'text'; maxLength: number })
 
@@ -241,6 +244,7 @@ export const AI_TEXT_PARAM_FIELDS: AITextParamField[] = [
     shape: 'object',
     placeholder:
       '{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}',
+    samples: AI_SCHEMA_SAMPLES,
   },
   {
     key: 'tools',
