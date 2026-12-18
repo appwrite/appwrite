@@ -222,7 +222,7 @@ function buildReactNativePrompt(ctx: PromptBuildContext): string {
     '# or: bun add react-native-appwrite@latest expo-auth-session expo-web-browser',
     '```',
     '',
-    `In app.json / app.config, set the URL scheme to appwrite-callback-${projectId}.`,
+    `In app.json / app.config, set the URL scheme to ${ctx.callbackScheme}.`,
     '',
     ...sharedTokenRules(),
     '',
