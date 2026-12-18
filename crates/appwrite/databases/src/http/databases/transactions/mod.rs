@@ -6,6 +6,7 @@ pub mod delete;
 pub mod get;
 pub mod list;
 pub mod operations;
+pub mod update;
 
 use appwrite_core::platform::{Context, Group};
 use appwrite_core::{Error, ErrorType, Result};

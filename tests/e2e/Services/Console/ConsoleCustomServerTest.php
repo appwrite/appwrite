@@ -8,6 +8,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Utopia\Database\Query;
 
 final class ConsoleCustomServerTest extends Scope
 {
@@ -75,6 +76,27 @@ final class ConsoleCustomServerTest extends Scope
         $this->assertNotEmpty($usersRead['description']);
         $this->assertArrayHasKey('deprecated', $usersRead);
         $this->assertIsBool($usersRead['deprecated']);
+    }
+
+    public function testListKeyScopesWithQueries(): void
+    {
+        $response = $this->client->call(Client::METHOD_GET, '/console/scopes/project', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], ['queries' => [Query::equal('deprecated', [true])->toString()]]);
+
+        // Test for SUCCESS: only deprecated scopes
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertGreaterThan(0, $response['body']['total']);
+        $this->assertSame([true], \array_unique(\array_column($response['body']['scopes'], 'deprecated')));
+
+        // Test for FAILURE: unknown attribute
+        $response = $this->client->call(Client::METHOD_GET, '/console/scopes/project', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], ['queries' => [Query::equal('name', ['users.read'])->toString()]]);
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
     }
 
     public function testListOrganizationScopes(): void

@@ -1260,6 +1260,8 @@ final class SitesCustomServerTest extends Scope
         $granted = Config::getParam('computeScopes', [])['sites'] ?? [];
         $this->assertEquals($this->getProject()['$id'], $claims['projectId'] ?? null);
         $this->assertEquals(\array_values(\array_unique(\array_merge(['users.read'], $granted))), $claims['scopes'] ?? null);
+        $this->assertSame($siteId, $claims['siteId'] ?? null);
+        $this->assertArrayNotHasKey('functionId', $claims);
 
         // Runtime key (x-appwrite-key header) can call the API with granted scopes
         $domain = $this->getSiteDomain($siteId);
@@ -1273,7 +1275,7 @@ final class SitesCustomServerTest extends Scope
         $this->assertIsArray($body);
         $this->assertArrayHasKey('total', $body['users']);
         $this->assertArrayHasKey('users', $body['users']);
-        $this->assertEphemeralKey($body['apiKey'], ['users.read']);
+        $this->assertEphemeralKey($body['apiKey'], ['users.read'], $siteId);
 
         $site = $this->updateSite([
             '$id' => $siteId,
@@ -1330,7 +1332,7 @@ final class SitesCustomServerTest extends Scope
     /**
      * @param array<string> $scopes
      */
-    private function assertEphemeralKey(string $key, array $scopes): void
+    private function assertEphemeralKey(string $key, array $scopes, string $siteId): void
     {
         $prefix = API_KEY_EPHEMERAL . '_';
         $this->assertStringStartsWith($prefix, $key);
@@ -1345,6 +1347,8 @@ final class SitesCustomServerTest extends Scope
 
         $this->assertEquals($this->getProject()['$id'], $payload['projectId']);
         $this->assertEquals(\array_values(\array_unique(\array_merge($scopes, $granted))), $payload['scopes']);
+        $this->assertSame($siteId, $payload['siteId'] ?? null);
+        $this->assertArrayNotHasKey('functionId', $payload);
     }
 
     public function testListSites(): void
@@ -3376,6 +3380,34 @@ final class SitesCustomServerTest extends Scope
         $this->assertArrayHasKey('installCommand', $framework['adapters'][0]);
         $this->assertArrayHasKey('buildCommand', $framework['adapters'][0]);
         $this->assertArrayHasKey('outputDirectory', $framework['adapters'][0]);
+    }
+
+    public function testListFrameworksWithQueries(): void
+    {
+        $list = fn (array $queries): array => $this->client->call(Client::METHOD_GET, '/sites/frameworks', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), ['queries' => \array_map(fn (Query $query): string => $query->toString(), $queries)]);
+        $keys = fn (array $response): array => \array_column($response['body']['frameworks'], 'key');
+
+        // Test for SUCCESS: filtered by key, with the adapters still attached
+        $frameworks = $list([Query::equal('key', ['nextjs'])]);
+        $this->assertSame(200, $frameworks['headers']['status-code']);
+        $this->assertSame(['nextjs'], $keys($frameworks));
+        $this->assertSame(1, $frameworks['body']['total']);
+        $this->assertContains('ssr', \array_column($frameworks['body']['frameworks'][0]['adapters'], 'key'));
+
+        // Test for SUCCESS: ordered by name
+        $names = \array_column($list([Query::orderAsc('name')])['body']['frameworks'], 'name');
+        $this->assertGreaterThanOrEqual(2, \count($names));
+        $sorted = $names;
+        \sort($sorted);
+        $this->assertSame($sorted, $names);
+
+        // Test for FAILURE: adapters are not queryable
+        $frameworks = $list([Query::equal('adapters', ['ssr'])]);
+        $this->assertSame(400, $frameworks['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $frameworks['body']['type']);
     }
 
     public function testListFrameworksAndSpecificationsTotal(): void

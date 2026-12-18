@@ -83,8 +83,13 @@ fn actions(directory: &Path, found: &mut Vec<(String, Action)>) {
             .split_once("function getName(): string")
             .and_then(|(_, rest)| quoted(rest, "return '").into_iter().next())
             .unwrap_or_default();
-        // `isCollectionsAPI()`: each TablesDB action overrides `getContext()`.
-        let namespace = if path.to_string_lossy().contains("/Http/TablesDB/") { "tablesDB" } else { "databases" };
+        let namespace = match http_path.split('/').nth(2) {
+            Some("tablesdb") => "tablesDB",
+            Some("documentsdb") => "documentsDB",
+            Some("vectorsdb") => "vectorsDB",
+            Some("embeddings") => "embeddings",
+            _ => "databases",
+        };
         let groups = source
             .split_once("->groups([")
             .map(|(_, rest)| rest.split_once("])").unwrap().0)
@@ -121,61 +126,278 @@ fn every_route_is_its_php_action() {
     for route in Databases.routes() {
         let matches: Vec<&Action> = php
             .iter()
-            .filter(|(path, action)| path == route.path && action.method == route.method.as_str())
+            .filter(|(path, action)| path == route.path() && action.method == route.method().as_str())
             .map(|(_, a)| a)
             .collect();
-        let [action] = matches[..] else { panic!("{}: {} PHP actions", route.path, matches.len()) };
+        let [action] = matches[..] else { panic!("{}: {} PHP actions", route.path(), matches.len()) };
         let at = action.file.display();
-        assert_eq!(action.method, route.method.as_str(), "{at}");
-        assert_eq!(action.name, route.name, "{at}");
+        assert_eq!(action.method, route.method().as_str(), "{at}");
+        assert_eq!(action.name, route.name(), "{at}");
         let sdk = action.sdk.as_deref().unwrap_or(&action.name);
-        assert_eq!(sdk, route.sdk_method, "{at}");
-        assert_eq!(action.namespace, route.namespace, "{at}");
-        assert_eq!(action.scopes, route.scopes, "{at}");
-        let groups: Vec<String> = route.groups.iter().map(|g| format!("{g:?}").to_lowercase()).collect();
+        assert_eq!(sdk, route.sdk_method(), "{at}");
+        assert_eq!(action.namespace, route.namespace(), "{at}");
+        assert_eq!(action.scopes, route.scopes(), "{at}");
+        let groups: Vec<String> = route.groups().iter().map(|g| format!("{g:?}").to_lowercase()).collect();
         assert_eq!(action.groups, groups, "{at}");
-        assert_eq!(action.resource_type.as_deref(), Some("RESOURCE_TYPE_DATABASES"), "{at}");
-        assert_eq!(route.labels.resource_type, Some("databases"), "{at}");
-        assert_eq!(action.usage_resource, route.labels.usage_resource, "{at}");
-        let api = if route.namespace == "tablesDB" { Api::Tables } else { Api::Collections };
+        let (constant, value) = match action.namespace {
+            "embeddings" => ("RESOURCE_TYPE_EMBEDDINGS_TEXT", "embeddingsText"),
+            _ => ("RESOURCE_TYPE_DATABASES", "databases"),
+        };
+        assert_eq!(action.resource_type.as_deref(), Some(constant), "{at}");
+        assert_eq!(route.labels().resource_type, Some(value), "{at}");
+        assert_eq!(action.usage_resource, route.labels().usage_resource, "{at}");
+        assert_eq!(action.event.as_deref(), route.event(), "{at}");
+        assert_eq!(action.audit, route.audit().map(|a| (a.event.to_owned(), a.resource.to_owned())), "{at}");
+        let limits: Vec<(i64, i64)> = route.labels().abuse.iter().map(|l| (l.limit, l.seconds)).collect();
+        assert_eq!(action.abuse, limits, "{at}");
+        for limit in route.labels().abuse {
+            let by: Vec<String> = limit.by.iter().map(ToString::to_string).collect();
+            assert_eq!(by, ["ip", "method", "url", "userId"], "{at}");
+        }
+
+        // PHP-served reads declare their parameters independently of the typed Rust handlers.
+        if !route.is_rust() && route.method().as_str() == "GET" {
+            let spec = route.spec().expect("PHP reads declare their SDK contract");
+            let fields = spec["params"].as_array().unwrap();
+            let names: Vec<_> = fields.iter().map(|field| field["name"].as_str().unwrap()).collect();
+            assert_eq!(action.params, names, "{at}");
+            assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+            if sdk == "getTransaction" {
+                assert_eq!(fields[0]["validator"], "UID", "{at}");
+                assert!(fields[0].get("injections").is_none(), "{at}");
+                assert_eq!(spec["responses"][0]["model"], "transaction", "{at}");
+            } else if sdk == "listTransactions" {
+                assert_eq!(spec["responses"][0]["model"], "transactionList", "{at}");
+            }
+            continue;
+        }
+
+        let api = if route.namespace() == "tablesDB" { Api::Tables } else { Api::Collections };
         let (group, resource) = (api.group_param(), api.resource_param());
-        let params: Vec<&str> = match route.method.as_str() {
-            "GET" if sdk == "listTransactions" => vec!["queries", "total"],
-            "POST" if route.path.ends_with("/transactions") => vec!["ttl"],
-            "POST" if route.path.ends_with("/operations") => vec!["transactionId", "operations"],
-            _ if route.path.ends_with("/transactions/:transactionId") => vec!["transactionId"],
-            "GET" if route.sdk_method == "list" => vec!["queries", "search", "total"],
-            "GET" if route.sdk_method == "get" => vec!["databaseId"],
-            "GET" if matches!(route.name, "listCollections" | "listTables") => {
+        let spec = route.spec();
+        let params: Vec<&str> = match route.method().as_str() {
+            "GET" if matches!(sdk, "listTransactions" | "getTransaction") => {
+                let spec = spec.as_ref().expect("transaction reads declare their SDK contract");
+                let model = if sdk == "getTransaction" {
+                    assert_eq!(spec["params"][0]["validator"], "UID", "{at}");
+                    assert_eq!(spec["params"][0]["injections"][0], "dbForProject", "{at}");
+                    "transaction"
+                } else {
+                    "transactionList"
+                };
+                assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+                assert_eq!(spec["responses"][0]["model"], model, "{at}");
+                spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
+            "POST" | "PUT" | "PATCH" | "DELETE" if !route.is_rust() => {
+                let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
+                if matches!(
+                    sdk,
+                    "createEnumAttribute" | "updateEnumAttribute" | "createEnumColumn" | "updateEnumColumn"
+                ) {
+                    let create = route.method().as_str() == "POST";
+                    let elements = &spec["params"][3];
+                    assert_eq!(elements["name"], "elements", "{at}");
+                    assert_eq!(
+                        elements["default"],
+                        if create { serde_json::json!([]) } else { serde_json::Value::Null },
+                        "{at}"
+                    );
+                    assert_eq!(elements["max"], 255, "{at}");
+                    assert_eq!(elements["arrayMax"], 100, "{at}");
+                    let default = &spec["params"][5];
+                    assert_eq!(default["example"], "active", "{at}");
+                    assert_eq!(default["nullable"], true, "{at}");
+                    assert_eq!(default["optional"], create, "{at}");
+                } else if let Some((validator, example)) = match sdk {
+                    "createDatetimeAttribute"
+                    | "updateDatetimeAttribute"
+                    | "createDatetimeColumn"
+                    | "updateDatetimeColumn" => {
+                        assert_eq!(spec["params"][4]["injections"][0], "dbForProject", "{at}");
+                        Some(("ProjectDatetime", "2020-10-15T06:38:00.000+00:00"))
+                    }
+                    "createEmailAttribute" | "updateEmailAttribute" | "createEmailColumn" | "updateEmailColumn" => {
+                        Some(("Email", "email@example.com"))
+                    }
+                    "createIpAttribute" | "updateIpAttribute" | "createIpColumn" | "updateIpColumn" => {
+                        Some(("IP", "192.0.2.0"))
+                    }
+                    "createUrlAttribute" | "updateUrlAttribute" | "createUrlColumn" | "updateUrlColumn" => {
+                        Some(("URL", "https://example.com"))
+                    }
+                    _ => None,
+                } {
+                    let default = &spec["params"][4];
+                    assert_eq!(default["validator"], validator, "{at}");
+                    assert_eq!(default["example"], example, "{at}");
+                    assert_eq!(default["nullable"], true, "{at}");
+                    assert_eq!(default["optional"], route.method().as_str() == "POST", "{at}");
+                } else if matches!(
+                    sdk,
+                    "createBooleanAttribute" | "updateBooleanAttribute" | "createBooleanColumn" | "updateBooleanColumn"
+                ) {
+                    let create = route.method().as_str() == "POST";
+                    let params = spec["params"].as_array().unwrap();
+                    assert_eq!(params[3]["loose"], false, "{at}");
+                    assert_eq!(params[4]["nullable"], true, "{at}");
+                    assert_eq!(params[4]["optional"], create, "{at}");
+                    assert_eq!(params[4]["loose"], false, "{at}");
+                    assert_eq!(params[5]["name"], if create { "array" } else { "newKey" }, "{at}");
+                    assert_eq!(spec["responses"][0]["code"], if create { 202 } else { 200 }, "{at}");
+                } else if sdk == "createTextEmbeddings" {
+                    assert_eq!(spec["params"][0]["injections"][0], "plan", "{at}");
+                    assert_eq!(spec["params"][1]["default"], "nomic-embed-text", "{at}");
+                    assert_eq!(spec["sdkMethods"][0]["sdkSummary"], "Create Text Embedding", "{at}");
+                    assert_eq!(spec["responses"][0]["model"], "embeddingList", "{at}");
+                } else if matches!(sdk, "createCollection" | "createTable") {
+                    let params = spec["params"].as_array().unwrap();
+                    assert_eq!(spec["responses"][0]["code"], 201, "{at}");
+                    assert_eq!(params[1]["validator"], "CustomId", "{at}");
+                    assert_eq!(params[1]["injections"][0], "dbForProject", "{at}");
+                    if action.namespace == "vectorsDB" {
+                        assert_eq!(params[3]["name"], "dimension", "{at}");
+                        assert_eq!(params[3]["optional"], false, "{at}");
+                    } else {
+                        for param in &params[6..8] {
+                            assert_eq!(param["validator"], "JSONObject", "{at}");
+                            assert_eq!(param["arrayMax"], 100, "{at}");
+                        }
+                    }
+                } else if matches!(sdk, "updateCollection" | "updateTable") {
+                    let project = matches!(action.namespace, "databases" | "tablesDB");
+                    let params = spec["params"].as_array().unwrap();
+                    let field = |name: &str| params.iter().find(|p| p["name"] == name).unwrap();
+                    assert_eq!(field("name")["optional"], project, "{at}");
+                    assert_eq!(field("permissions")["nullable"], project, "{at}");
+                    let security = field(if sdk == "updateTable" { "rowSecurity" } else { "documentSecurity" });
+                    assert_eq!(security["loose"], true, "{at}");
+                    assert_eq!(field("enabled")["loose"], false, "{at}");
+                    if action.namespace == "vectorsDB" {
+                        assert_eq!(field("dimension")["max"], 16000, "{at}");
+                    } else {
+                        assert_eq!(field("purge")["default"], false, "{at}");
+                    }
+                } else if sdk == "createDocument" {
+                    let methods = spec["sdkMethods"].as_array().unwrap();
+                    assert_eq!(methods.len(), 2, "{at}");
+                    assert_eq!(methods[0]["sdk"], "createDocument", "{at}");
+                    assert_eq!(methods[1]["sdk"], "createDocuments", "{at}");
+                    assert_eq!(methods[1]["responses"][0]["model"], "documentList", "{at}");
+                    for method in methods {
+                        for param in method["parameters"].as_array().unwrap() {
+                            assert!(
+                                spec["params"].as_array().unwrap().iter().any(|field| field["name"] == param["name"]),
+                                "{at}"
+                            );
+                        }
+                    }
+                    assert_eq!(spec["params"][5]["optional"], true, "{at}");
+                    assert_eq!(methods[1]["parameters"][2]["optional"], false, "{at}");
+                } else if matches!(sdk, "updateDocument" | "upsertDocument") {
+                    let custom = action.namespace == "vectorsDB" && sdk == "upsertDocument";
+                    assert_eq!(spec["params"][2]["validator"], if custom { "CustomId" } else { "UID" }, "{at}");
+                    assert_eq!(spec["params"][2].get("injections").is_some(), custom, "{at}");
+                    assert_eq!(
+                        spec["params"][4]["allowed"],
+                        serde_json::json!(["read", "update", "delete", "write"]),
+                        "{at}"
+                    );
+                    assert_eq!(spec["params"][4]["max"], 100, "{at}");
+                    assert_eq!(spec["responses"][0]["code"], if sdk == "upsertDocument" { 201 } else { 200 }, "{at}");
+                } else if sdk == "updateDocuments" {
+                    assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+                    assert_eq!(spec["params"][2]["validator"], "JSONObject", "{at}");
+                    assert!(spec["params"][3].get("example").is_none(), "{at}");
+                    assert!(spec["requestExamples"]["updateSelected"]["value"]["data"].is_object(), "{at}");
+                } else if sdk == "upsertDocuments" {
+                    assert_eq!(spec["sdkAliases"], serde_json::json!([]), "{at}");
+                    assert_eq!(spec["responses"][0]["code"], 201, "{at}");
+                    assert_eq!(spec["params"][2]["validator"], "DocumentBatch", "{at}");
+                    assert_eq!(spec["params"][2]["injections"][0], "plan", "{at}");
+                    assert_ne!(spec["params"][2]["optional"], true, "{at}");
+                } else if sdk == "deleteDocuments" {
+                    assert_eq!(spec["contentType"], "application/json", "{at}");
+                    assert_eq!(spec["responses"][0]["code"], 200, "{at}");
+                    assert_eq!(spec["responses"][0]["model"], "documentList", "{at}");
+                    assert_eq!(spec["params"][2]["arrayMax"], 100, "{at}");
+                    assert_eq!(spec["params"][2]["max"], 4096, "{at}");
+                    assert_eq!(spec["params"][3]["optional"], true, "{at}");
+                } else if route.method().as_str() == "DELETE" {
+                    assert_eq!(spec["contentType"], "", "{at}");
+                    assert_eq!(spec["responses"][0]["code"], 204, "{at}");
+                    if sdk != "delete" {
+                        let project = matches!(action.namespace, "databases" | "tablesDB");
+                        for param in spec["params"].as_array().unwrap() {
+                            if sdk == "deleteDocument" && param["name"] == "transactionId" {
+                                assert_eq!(param["default"], serde_json::Value::Null, "{at}");
+                                assert_eq!(param["optional"], true, "{at}");
+                            } else {
+                                assert_eq!(param["default"], "", "{at}");
+                            }
+                            assert_eq!(param.get("injections").is_some(), project, "{at}");
+                        }
+                    }
+                } else if sdk == "createIndex" {
+                    assert_eq!(spec["responses"][0]["code"], 202, "{at}");
+                    let project = action.namespace != "vectorsDB";
+                    for param in &spec["params"].as_array().unwrap()[..5] {
+                        if param["name"] != "type" {
+                            assert_eq!(param.get("injections").is_some(), project, "{at}");
+                        }
+                    }
+                    assert_eq!(spec["params"][4]["validator"], "IndexAttribute", "{at}");
+                    assert_eq!(spec["params"][5]["strict"], false, "{at}");
+                    assert_eq!(spec["params"][5]["enum"]["name"], "OrderBy", "{at}");
+                    assert_eq!(spec["params"][6]["validator"], "IndexLength", "{at}");
+                } else if matches!(sdk, "incrementDocumentAttribute" | "decrementDocumentAttribute") {
+                    assert_eq!(spec["params"][4]["default"], 1, "{at}");
+                    assert_eq!(spec["params"][5]["validator"], "Numeric", "{at}");
+                    assert_eq!(spec["params"][6]["default"], serde_json::Value::Null, "{at}");
+                    assert_eq!(spec["responses"][0]["model"], "document", "{at}");
+                } else if sdk == "createOperations" {
+                    assert_eq!(spec["params"][1]["validator"], "DocumentOperations", "{at}");
+                    assert_eq!(spec["responses"][0]["code"], 201, "{at}");
+                    assert_eq!(spec["responses"][0]["model"], "transaction", "{at}");
+                } else if sdk == "createTransaction" {
+                    assert_eq!(spec["params"][0]["default"], 300, "{at}");
+                } else if sdk == "updateTransaction" {
+                    for flag in ["commit", "rollback"] {
+                        let param = spec["params"].as_array().unwrap().iter().find(|p| p["name"] == flag).unwrap();
+                        assert_eq!(param["loose"], false, "{at}");
+                    }
+                } else {
+                    assert_eq!(spec["params"][2]["loose"], false, "{at}");
+                }
+                spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
+            "POST" if route.path().ends_with("/transactions") => vec!["ttl"],
+            "POST" if route.path().ends_with("/operations") => vec!["transactionId", "operations"],
+            _ if route.path().ends_with("/transactions/:transactionId") => vec!["transactionId"],
+            "GET" if route.sdk_method() == "list" => vec!["queries", "search", "total"],
+            "GET" if route.sdk_method() == "get" => vec!["databaseId"],
+            "GET" if matches!(route.name(), "listCollections" | "listTables") => {
                 vec!["databaseId", "queries", "search", "total"]
             }
-            "GET" if matches!(route.name, "getCollection" | "getTable") => vec!["databaseId", group],
+            "GET" if matches!(route.name(), "getCollection" | "getTable") => vec!["databaseId", group],
             "GET" if matches!(sdk, "listAttributes" | "listColumns" | "listIndexes") => {
                 vec!["databaseId", group, "queries", "total"]
             }
             "GET" if matches!(sdk, "getAttribute" | "getColumn" | "getIndex") => vec!["databaseId", group, "key"],
-            "GET" | "POST" if route.name.starts_with("list") || sdk == "createQuery" => {
+            "GET" | "POST" if route.name().starts_with("list") || sdk == "createQuery" => {
                 vec!["databaseId", group, "queries", "transactionId", "total", "ttl"]
             }
             "GET" => vec!["databaseId", group, resource, "queries", "transactionId"],
             "POST" => vec!["databaseId", resource, group, "data", "permissions", api.sdk_group(), "transactionId"],
-            "PATCH" if route.name.starts_with("increment") || route.name.starts_with("decrement") => {
+            "PATCH" if route.name().starts_with("increment") || route.name().starts_with("decrement") => {
                 let field = if api == Api::Collections { "attribute" } else { "column" };
-                let limit = if route.name.starts_with("increment") { "max" } else { "min" };
+                let limit = if route.name().starts_with("increment") { "max" } else { "min" };
                 vec!["databaseId", group, resource, field, "value", limit, "transactionId"]
             }
             "PATCH" | "PUT" => vec!["databaseId", group, resource, "data", "permissions", "transactionId"],
             _ => vec!["databaseId", group, resource, "transactionId"],
         };
         assert_eq!(action.params, params, "{at}");
-        assert_eq!(action.event.as_deref(), route.event, "{at}");
-        assert_eq!(action.audit, route.audit.map(|a| (a.event.to_owned(), a.resource.to_owned())), "{at}");
-        let limits: Vec<(i64, i64)> = route.labels.abuse.iter().map(|l| (l.limit, l.seconds)).collect();
-        assert_eq!(action.abuse, limits, "{at}");
-        for limit in route.labels.abuse {
-            let by: Vec<String> = limit.by.iter().map(ToString::to_string).collect();
-            assert_eq!(by, ["ip", "method", "url", "userId"], "{at}");
-        }
     }
 }
 
@@ -185,7 +407,12 @@ fn every_route_is_its_php_action() {
 fn the_routes_left_on_php_are_known() {
     let mut php = Vec::new();
     actions(&root().join("src/Appwrite/Platform/Modules/Databases/Http"), &mut php);
-    let served: Vec<String> = Databases.routes().iter().map(|r| format!("{} {}", r.method.as_str(), r.path)).collect();
+    let served: Vec<String> = Databases
+        .routes()
+        .iter()
+        .filter(|r| r.is_rust())
+        .map(|r| format!("{} {}", r.method().as_str(), r.path()))
+        .collect();
     let reads = php
         .iter()
         .filter(|(path, action)| {

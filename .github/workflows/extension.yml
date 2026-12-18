@@ -35,7 +35,8 @@ on:
 
 concurrency:
   group: extension-${{ github.ref }}
-  cancel-in-progress: false
+  # Serialize tag publication without replacing a pending build on each push.
+  queue: max
 
 permissions:
   contents: read

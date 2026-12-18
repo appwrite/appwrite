@@ -637,7 +637,8 @@ fn urlencode(text: &str) -> String {
 /// stamped with `$tableId` and `$databaseId` (`stampTransactionRead()`), never `$collectionId`.
 #[utopia_async::test]
 async fn staged_lists_through_tablesdb_answer_rows() {
-    let stack = serving("tx-staged-rows").await;
+    let stack = support::stack_with_cache("tx-staged-rows", Arc::new(support::Hashes::default())).await;
+    transaction_collections(&stack.seeded.db).await;
     // `people`'s table is `database_<tables>_collection_<people>`.
     let table = stack.seeded.people.clone();
     let mut parts = table.split('_');
@@ -647,9 +648,20 @@ async fn staged_lists_through_tablesdb_answer_rows() {
     stage_in(&stack, &database, &collection, "rows", "pending", &[], &operations).await;
     let key = key(&["rows.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    let order = urlencode(r#"{"method":"orderAsc","attribute":"name"}"#);
-    let target = format!("/v1/tablesdb/tables/tables/people/rows?transactionId=rows&queries[]={order}");
-    let listed = stack.get(&target, &keyed).await;
+    let path = "/v1/tablesdb/tables/tables/people/rows";
+    let query = r#"{"method":"orderAsc","attribute":"name"}"#;
+    let ordered = format!("{path}?queries[]={}", urlencode(query));
+    let plain = format!("{ordered}&ttl=60");
+    let warm = stack.get(&plain, &keyed).await;
+    assert_eq!(warm.status, 200);
+    assert_eq!(warm.headers["x-appwrite-cache"], "miss");
+    assert_eq!(warm.body["total"], 1);
+
+    let baseline = stack.get(&format!("{ordered}&transactionId=rows"), &keyed).await;
+    assert_eq!(baseline.status, 200);
+    let listed = stack.get(&format!("{plain}&transactionId=rows"), &keyed).await;
+    assert_eq!(listed.body, baseline.body);
+    assert!(!listed.headers.contains_key("x-appwrite-cache"));
     assert_eq!(listed.status, 200, "{}", listed.raw);
     assert_eq!(listed.body["total"], 2, "{}", listed.raw);
     assert!(listed.body.get("documents").is_none(), "{}", listed.raw);
@@ -660,6 +672,15 @@ async fn staged_lists_through_tablesdb_answer_rows() {
         assert_eq!((&row["$tableId"], &row["$databaseId"]), (&json!("people"), &json!("tables")), "{}", listed.raw);
         assert!(row.get("$collectionId").is_none(), "{}", listed.raw);
     }
+    let body = json!({"ttl": 60, "transactionId": "rows", "queries": [query]});
+    let posted = send_json(&stack.platform, "POST", &format!("{path}/query"), &keyed, Some(&body)).await;
+    assert_eq!(posted.status, 200);
+    assert!(!posted.headers.contains_key("x-appwrite-cache"));
+    assert_eq!(posted.body, listed.body);
+
+    let outside = stack.get(&plain, &keyed).await;
+    assert_eq!(outside.headers["x-appwrite-cache"], "hit");
+    assert_eq!(outside.body, warm.body);
     remove_databases("tx-staged-rows");
 }
 
@@ -673,6 +694,8 @@ async fn a_key_creates_reads_and_deletes_a_transaction() {
     let key = key(&["documents.read", "documents.write"]);
     let keyed = [("x-appwrite-key", key.as_str())];
     for (path, kind) in TRANSACTIONS.into_iter().zip(["legacy", "tablesdb"]) {
+        let invalid = stack.get(&format!("{path}/_invalid"), &keyed).await;
+        assert_eq!((invalid.status, invalid.kind()), (400, "general_argument_invalid"));
         for (body, ttl) in [(json!({}), 300), (json!({"ttl": 900}), 900), (json!({"ttl": "60"}), 60)] {
             let created = send_json(&stack.platform, "POST", path, &keyed, Some(&body)).await;
             assert_eq!(created.status, 201, "{path} {body}: {}", created.raw);
@@ -734,6 +757,29 @@ async fn a_deleted_transaction_is_queued_for_the_worker() {
         let ids: Vec<_> =
             list.body["transactions"].as_array().unwrap().iter().map(|doc| doc["$id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["t1", "old"]);
+
+        // Pagination does not change the count, and the internal type filter is not a public input.
+        let offset = urlencode(r#"{"method":"offset","values":[2]}"#);
+        let empty = stack.get(&format!("{path}?queries[]={offset}"), &keyed).await;
+        assert_eq!(empty.status, 200);
+        assert_eq!(empty.body["total"], 2);
+        assert_eq!(empty.body["transactions"], json!([]));
+        let internal = urlencode(r#"{"method":"equal","attribute":"type","values":["legacy"]}"#);
+        let refused = stack.get(&format!("{path}?queries[]={internal}"), &keyed).await;
+        assert_eq!((refused.status, refused.kind()), (400, "general_argument_invalid"));
+
+        // A legacy transaction can anchor a page. An excluded product cannot, even for a key.
+        let before = |id: &str| {
+            let query = json!({"method": "cursorBefore", "values": [id]});
+            format!("{path}?queries[]={}&total=false", urlencode(&query.to_string()))
+        };
+        let page = stack.get(&before("old"), &keyed).await;
+        assert_eq!(page.status, 200);
+        assert_eq!(page.body["total"], 0);
+        assert_eq!(page.body["transactions"].as_array().unwrap().len(), 1);
+        assert_eq!(page.body["transactions"][0]["$id"], "t1");
+        let excluded = stack.get(&before("docs"), &keyed).await;
+        assert_eq!((excluded.status, excluded.kind()), (400, "general_cursor_not_found"));
     }
     let deleted = send_json(&stack.platform, "DELETE", &format!("{}/t1", TRANSACTIONS[1]), &keyed, None).await;
     assert_eq!((deleted.status, deleted.raw.as_str()), (204, ""));

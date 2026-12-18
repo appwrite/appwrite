@@ -201,7 +201,31 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
         }
     };
     // Keep the nested relationship transaction off the stack through the receipt scopes.
-    let updated = crate::receipt::record(context, &parents, &databases_db, Box::pin(mutation), |doc| Some(doc)).await;
+    let mutation = Box::pin(mutation);
+    let (updated, readback) = match operation {
+        Operation::Update => {
+            let commit = crate::readback::Commit::default();
+            let slot = crate::readback::sample(context);
+            let write = crate::receipt::record_with_commit(
+                context,
+                &parents,
+                &databases_db,
+                mutation,
+                |doc| Some(doc),
+                commit.observer(context),
+            );
+            let (result, snapshot) = if slot.is_ok() {
+                utopia_database::database::readback::capture_update(write).await
+            } else {
+                (write.await, None)
+            };
+            (result, Some((commit, slot, snapshot)))
+        }
+        Operation::Upsert => {
+            let result = crate::receipt::record(context, &parents, &databases_db, mutation, |doc| Some(doc)).await;
+            (result, None)
+        }
+    };
     if let Some(lists) = &lists {
         write::purge_after(lists).await;
     }
@@ -226,7 +250,10 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
         updated
     };
     let updated_id = updated.id().to_owned();
-    let response = model::document(context, api, updated.clone())?;
+    let mut response = model::document(context, api, updated.clone())?;
+    if let Some((commit, slot, snapshot)) = readback {
+        commit.schedule(&mut response, slot, snapshot.filter(|row| row.is_target(&parents.table, &updated_id)));
+    }
     context.events.payload = Some(model::payload(api, updated));
     context.events.sensitive = relationship_keys;
     write::event(context, &parents, &database_id, &updated_id);

@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-dotnet-runtime",
+    "href": "/blog/post/announcing-dotnet-runtime",
+    "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs .NET functions. Write serverless functions in C# on .NET 10 or .NET 11, add NuGet packages, and call Appwrite with the .NET SDK.",
+    "date": "2026-12-17",
+    "lastUpdated": "2026-12-17",
+    "timeToRead": 5,
+    "author": "jayesh-somani",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-dotnet-runtime/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "appwrite-videos-vs-vimeo",
     "href": "/blog/post/appwrite-videos-vs-vimeo",
     "title": "Appwrite Videos vs Vimeo for app developers",

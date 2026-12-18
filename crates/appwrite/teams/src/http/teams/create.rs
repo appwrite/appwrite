@@ -1,4 +1,4 @@
-use appwrite_core::platform::{Php, Route};
+use appwrite_core::platform::Route;
 use appwrite_core::{param, params};
 
 use crate::WRITE;
@@ -10,7 +10,7 @@ params! { spec Params {
     param!("roles", OwnerRoles, "Array of strings. Use this param to set the roles in the team for the user who created it. The default role is **owner**. A role can be any string. Learn more about [roles and permissions](https://appwrite.io/docs/permissions). Maximum of 100 roles are allowed, each 81 characters long."),
 } }
 
-pub const ROUTE: Route<Php> = route!(
+pub const ROUTE: Route = route!(
     POST "/v1/teams",
     name: "createTeam",
     sdk: "create",
@@ -21,5 +21,5 @@ pub const ROUTE: Route<Php> = route!(
     auth: &["Admin", "Session", "Key", "JWT"],
     params: Params,
     responses: &[(201, "team")],
-    action: php
+    serve: Php
 );

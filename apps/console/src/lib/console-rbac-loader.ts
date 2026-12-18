@@ -29,6 +29,9 @@ import {
   canShowAgentMcpConnectCta,
   canCreateDatabase,
   canSeeActivityNav,
+  canAccessAITab,
+  getFirstAllowedAIPath,
+  type AITab,
 } from '@/lib/console-access-checks'
 import {
   deriveAccessFromRolesScopes,
@@ -318,4 +321,20 @@ export async function canAccessProjectActivity(
   if (!access) return true
   const features = getActiveProfileFeatures()
   return canSeeActivityNav(access, features)
+}
+
+/**
+ * Where an AI tab the member can't open sends them: the first AI tab they
+ * can. Null when they can open it.
+ */
+export async function getAITabRedirect(
+  queryClient: QueryClient,
+  projectId: string,
+  tab: AITab,
+): Promise<ReturnType<typeof getFirstAllowedAIPath> | null> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return null
+  const features = getActiveProfileFeatures()
+  if (canAccessAITab(access, features, tab)) return null
+  return getFirstAllowedAIPath(access, features)
 }

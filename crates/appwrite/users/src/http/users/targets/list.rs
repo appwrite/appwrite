@@ -30,7 +30,7 @@ pub const ROUTE: Route = route!(
     auth: &["Key", "Admin"],
     params: Params,
     responses: &[ok!("targetList")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/users/:userId/targets`.

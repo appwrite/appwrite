@@ -12,7 +12,7 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS ffmpeg
+FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS ffmpeg
 
 # The FFmpeg line packages/video is written against (docs/design.md).
 # Alpine's apk ffmpeg is an older line.
@@ -48,7 +48,7 @@ RUN apk add --no-cache \
 
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS extension-toolchain
+FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS extension-toolchain
 
 WORKDIR /usr/local/src
 
@@ -61,6 +61,9 @@ FROM extension-toolchain AS spec-exporter
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
+# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
+COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 # Use a dedicated cache so Cargo can build alongside the PHP extension.
 # Only spec-routes runs here. Skip debug data and server optimizations.
 RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
@@ -74,6 +77,9 @@ FROM extension-toolchain AS extension-build
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
+# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
+COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""
@@ -93,7 +99,7 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS base
+FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -232,7 +238,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.7.0-xdebug@sha256:4afa822287c61cbc2d20d4f7566013b957ac96f0b9a1a0d91f0147a4e3677e0b AS xdebug
+FROM appwrite/base:2.7.2-xdebug@sha256:35a64f3f9343b9880e4641c5e9a98e197a90a89b72b2f661b27a29c48ccc7e65 AS xdebug
 
 FROM base AS development
 

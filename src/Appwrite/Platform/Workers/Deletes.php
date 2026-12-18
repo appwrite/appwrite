@@ -1355,7 +1355,6 @@ class Deletes extends Action
             throw new \Exception('Missing project sequence');
         }
 
-        $executionStore?->deleteProject($projectId);
         try {
             $logs?->delete($projectId);
         } catch (\Throwable $th) {
@@ -1602,6 +1601,10 @@ class Deletes extends Action
         } finally {
             $dbForProject->setValidation(true);
         }
+
+        // Last, so an unreachable execution store fails the job without leaving the
+        // project's rules, keys and databases behind; a retry deletes the rows.
+        $executionStore?->deleteProject($projectId);
     }
 
     private function deleteTeam(callable $getProjectDB, Document $document, Document $project): void

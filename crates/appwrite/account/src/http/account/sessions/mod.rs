@@ -5,6 +5,7 @@ pub mod bulk;
 pub mod delete;
 pub mod email;
 pub mod get;
+pub mod id_token;
 pub mod list;
 pub mod magic_url;
 pub mod oauth2;
@@ -13,7 +14,7 @@ pub mod token;
 pub mod update;
 
 use appwrite_core::database::documents::{Attributes, Session, User};
-use appwrite_core::platform::{ActionContext, Context};
+use appwrite_core::platform::ActionContext;
 use appwrite_core::response::SessionModel;
 
 /// The sessions of the `targetUser` resource: the impersonated user's, else
@@ -46,7 +47,7 @@ pub(super) fn model<'a>(
 
 /// The deletes queue message that removes the push targets a deleted session
 /// registered (`DELETE_TYPE_SESSION_TARGETS`).
-pub(super) fn targets_message(context: &Context, session: &Session) -> serde_json::Value {
+pub(super) fn targets_message(context: &ActionContext<'_>, session: &Session) -> serde_json::Value {
     let document = serde_json::json!({
         "$id": session.id,
         "$sequence": session.document.sequence_i64().to_string(),
@@ -54,5 +55,5 @@ pub(super) fn targets_message(context: &Context, session: &Session) -> serde_jso
         "userId": session.user_id,
         "userInternalId": session.document.string("userInternalId"),
     });
-    appwrite_core::event::delete_message(&context.project.message_payload(), "session_targets", document)
+    appwrite_core::event::delete_message(&context.project().message_payload(), "session_targets", document)
 }

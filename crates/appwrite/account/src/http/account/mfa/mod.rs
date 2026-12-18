@@ -7,4 +7,4 @@ pub mod recovery_codes;
 pub mod update;
 
 /// `Type::TOTP`.
-pub(super) const TOTP: &str = "totp";
+pub(crate) const TOTP: &str = "totp";

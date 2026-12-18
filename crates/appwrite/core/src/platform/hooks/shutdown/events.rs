@@ -55,7 +55,7 @@ impl Job {
         let user_id = self.params.iter().find(|(k, _)| k == "userId").map(|(_, v)| v.as_str());
         // Account, user and team events reach realtime in the console too, so
         // a console user's connections end with their access.
-        let allowed_on_console = self.route.groups.iter().any(|g| event::CONSOLE_ALLOWLIST.contains(g));
+        let allowed_on_console = self.route.groups().iter().any(|g| event::CONSOLE_ALLOWLIST.contains(g));
         if !self.project.is_console() || allowed_on_console {
             let hidden = self.hidden_membership_fields(events.first().map(String::as_str).unwrap_or(""));
             if self.sensitive.is_empty() && hidden.is_empty() {
