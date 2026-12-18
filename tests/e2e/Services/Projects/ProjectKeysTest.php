@@ -36,4 +36,17 @@ final class ProjectKeysTest extends Scope
         $this->assertSame($project['$id'], $keys[0]->getAttribute('projectId'));
         $this->assertSame('active', $keys[0]->getAttribute('status'));
     }
+
+    public function testConsoleHasItsFirstKeyFromBoot(): void
+    {
+        // A console write on a stack nothing has backfilled: the console's key v1 is there, made when the server started
+        $this->getProject(true);
+
+        $key = $this->withFactory(fn ($factory) => $factory->platform()->getDocument('projectKeys', 'console-1'));
+
+        $this->assertFalse($key->isEmpty(), 'The console has no key version 1');
+        $this->assertSame(1, $key->getAttribute('version'));
+        $this->assertSame('console', $key->getAttribute('projectId'));
+        $this->assertSame('active', $key->getAttribute('status'));
+    }
 }

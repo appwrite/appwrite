@@ -343,7 +343,7 @@ Database::addFilter(
             $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
             $platform = $factory->platform(); // A platform row reads its key and owner on the caller's handle, which may hold the pool's only connection
             $platform = !$database->hasSharedTables() && $database->getNamespace() === $platform->getNamespace() && $database->getHostname() === $platform->getHostname() ? $database : $platform;
-            return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $document->getCollection(), $document), $document->getCollection(), $attribute);
+            return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $document->getCollection(), $document), $document->getCollection(), $attribute, $document->getId());
         }
 
         $key = EncryptionKey::get((string) $value['version']);
