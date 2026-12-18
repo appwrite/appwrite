@@ -20,6 +20,7 @@ use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
+use Utopia\Database\Filter\Callback;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
@@ -711,7 +712,10 @@ final class UserTest extends TestCase
         $authorization = new Authorization();
         $authorization->disable();
 
-        $database = (new RacingDatabase(new Memory(), new Cache(new MemoryCache())))
+        // These tests cover the account locks, not encryption (tests/unit/Encryption/EncryptWriteTest.php does): encrypted
+        // attributes are stored as given, so the rows need no project key
+        $stored = [new Callback('encrypt', fn (mixed $value): mixed => $value, fn (mixed $value): mixed => $value)];
+        $database = (new RacingDatabase(new Memory(), new Cache(new MemoryCache()), $stored))
             ->setDatabase('appwrite')
             ->setNamespace('_identities')
             ->setAuthorization($authorization);
@@ -1070,7 +1074,10 @@ final class UserTest extends TestCase
         $authorization = new Authorization();
         $authorization->disable();
 
-        $database = (new Database(new Memory(), new Cache(new MemoryCache())))
+        // These tests cover the account locks, not encryption (tests/unit/Encryption/EncryptWriteTest.php does): encrypted
+        // attributes are stored as given, so the rows need no project key
+        $stored = [new Callback('encrypt', fn (mixed $value): mixed => $value, fn (mixed $value): mixed => $value)];
+        $database = (new Database(new Memory(), new Cache(new MemoryCache()), $stored))
             ->setDatabase('appwrite')
             ->setNamespace('_1')
             ->setAuthorization($authorization);
