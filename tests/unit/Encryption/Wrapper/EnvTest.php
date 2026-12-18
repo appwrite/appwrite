@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 
 final class EnvTest extends TestCase
 {
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_V4', '_APP_OPENSSL_KEY_WRAP_CURRENT'];
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_V4'];
 
     private const string CONTEXT = 'appwrite/project-key/1|7|1';
 
@@ -82,69 +82,28 @@ final class EnvTest extends TestCase
         $wrapper->unwrap($wrapped, '3', 'appwrite/project-key/1|8|1');
     }
 
-    public function testNewMasterVersionStillUnwrapsKeysSealedUnderTheOldOne(): void
+    public function testWrapsWithVersionThreeWhicheverVersionsAreSet(): void
     {
-        $key = \random_bytes(32);
-        $wrapped = (new Env('3'))->wrap($key, self::CONTEXT);
-
         \putenv('_APP_OPENSSL_KEY_V4=' . \base64_encode(\random_bytes(32)));
-        $wrapper = new Env('4');
-
-        $this->assertSame('4', $wrapper->getVersion());
-        $this->assertSame($key, $wrapper->unwrap($wrapped, '3', self::CONTEXT));
-    }
-
-    public function testWrapsWithVersionThreeWhenNoVersionIsSet(): void
-    {
-        $this->assertSame('3', (new Env())->getVersion());
-
-        \putenv('_APP_OPENSSL_KEY_WRAP_CURRENT=');
-        $this->assertSame('3', (new Env())->getVersion(), 'An empty value, as an installer .env writes it, means unset');
-    }
-
-    public function testWrapsWithTheVersionTheSettingNames(): void
-    {
-        $key = \random_bytes(32);
-        \putenv('_APP_OPENSSL_KEY_V4=' . \base64_encode(\random_bytes(32)));
-        \putenv('_APP_OPENSSL_KEY_WRAP_CURRENT=4');
         $wrapper = new Env();
 
-        $wrapped = $wrapper->wrap($key, self::CONTEXT);
+        $wrapped = $wrapper->wrap(\random_bytes(32), self::CONTEXT);
 
-        $this->assertSame('4', $wrapper->getVersion());
-        $this->assertSame($key, $wrapper->unwrap($wrapped, '4', self::CONTEXT));
-        $this->expectExceptionMessage('Wrapped key does not open with master key version 3.');
-        $wrapper->unwrap($wrapped, '3', self::CONTEXT);
+        $this->assertSame('3', $wrapper->getVersion());
+        $this->expectExceptionMessage('Wrapped key does not open with master key version 4.');
+        $wrapper->unwrap($wrapped, '4', self::CONTEXT);
     }
 
-    /**
-     * @return \Iterator<string, array{0: string}>
-     */
-    public static function versionsThatNeverWrap(): \Iterator
+    public function testUnwrapsWithTheVersionTheRowRecords(): void
     {
-        yield 'one' => ['1'];
-        yield 'two' => ['2'];
-        yield 'negative' => ['-4'];
-        yield 'not a number' => ['v4'];
-    }
+        $master = \random_bytes(32);
+        \putenv('_APP_OPENSSL_KEY_V4=' . \base64_encode($master));
+        $key = \random_bytes(32);
+        $iv = \random_bytes(12);
+        $tag = '';
+        $sealed = \openssl_encrypt($key, 'aes-256-gcm', $master, OPENSSL_RAW_DATA, $iv, $tag, self::CONTEXT, 16);
 
-    #[DataProvider('versionsThatNeverWrap')]
-    public function testRefusesASettingBelowThree(string $version): void
-    {
-        \putenv('_APP_OPENSSL_KEY_WRAP_CURRENT=' . $version);
-
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('_APP_OPENSSL_KEY_WRAP_CURRENT must be 3 or higher: master key versions 1 and 2 never wrap project keys.');
-
-        new Env();
-    }
-
-    public function testRefusesAnExplicitVersionBelowThree(): void
-    {
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('_APP_OPENSSL_KEY_WRAP_CURRENT must be 3 or higher: master key versions 1 and 2 never wrap project keys.');
-
-        new Env('2');
+        $this->assertSame($key, new Env()->unwrap(\base64_encode($iv . $sealed . $tag), '4', self::CONTEXT));
     }
 
     public function testResolveGeneratesAMasterKeyTheWrapperAccepts(): void
