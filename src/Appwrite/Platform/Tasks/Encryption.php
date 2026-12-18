@@ -202,18 +202,30 @@ class Encryption extends Action
             }
 
             if ($commit) {
-                // A project deleted since the page was read gets no key: its delete job may have removed its keys already
-                if ($dbForPlatform->getDocument('projects', $project->getId())->isEmpty()) {
+                // The project row stays locked until its key and version are written, so a delete waits or wins.
+                // $projectKeys is on this same $dbForPlatform, so the key joins the transaction.
+                $result = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $projectKeys, $project): string {
+                    $locked = $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
+                    if ($locked->isEmpty()) {
+                        return 'deleted';
+                    }
+                    if (!$this->createKey($projectKeys, $locked)) {
+                        return 'failed';
+                    }
+                    $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('projects', $locked->getId(), new Document([
+                        'encryptionKeyVersion' => 1,
+                    ])));
+
+                    return 'created';
+                });
+                if ($result === 'deleted') {
                     Console::log('Project ' . $project->getId() . ' deleted, skipped');
                     continue;
                 }
-                if (!$this->createKey($projectKeys, $project)) {
+                if ($result === 'failed') {
                     $failed[] = $project->getId();
                     continue;
                 }
-                $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-                    'encryptionKeyVersion' => 1,
-                ])));
             }
             $created++;
             Console::log('Project ' . $project->getId() . ' done');
