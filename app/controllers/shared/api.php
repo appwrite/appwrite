@@ -17,6 +17,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
 use Appwrite\Integrity\Mode;
+use Appwrite\Integrity\Provider;
 use Appwrite\Integrity\Token as IntegrityToken;
 use Appwrite\Locking\Lock;
 use Appwrite\Messaging\Adapter\Mqtt;
@@ -603,15 +604,22 @@ Http::init()
             && $route->getLabel('integrity', true) !== false
             && ($request->getHeaderLine('x-appwrite-jwt') === '' || $user->isEmpty())
             && ! ($rolesSource->isPrivileged($authorization->getRoles()) || $rolesSource->isKey($authorization->getRoles()))
-            && ! IntegrityToken::verify($request->getHeaderLine('x-appwrite-integrity'), $project->getId())
         ) {
-            if ($integrity === Mode::Enforced) {
+            $provider = IntegrityToken::verify($request->getHeaderLine('x-appwrite-integrity'), $project->getId());
+            if ($provider === null && $integrity === Mode::Enforced) {
                 throw new Exception(Exception::INTEGRITY_TOKEN_INVALID);
             }
 
-            // Published now, from a copy that keeps the request's path, method and IP: the shutdown
-            // hook that publishes request usage is skipped when the request fails
-            $metrics = (clone $usage)->addMetric(METRIC_INTEGRITY_UNVERIFIED, 1)->getMetrics();
+            // Published now, from a copy that keeps the request's path, method, IP and hostname (web
+            // domain or Android package): the shutdown hook that publishes request usage is skipped
+            // when the request fails, and both counts must cover the same requests to give each
+            // platform's share of verified ones. Debug tokens pass but are counted apart.
+            $metric = match ($provider) {
+                null => METRIC_INTEGRITY_UNVERIFIED,
+                Provider::Debug => METRIC_INTEGRITY_DEBUG,
+                default => METRIC_INTEGRITY_VERIFIED,
+            };
+            $metrics = (clone $usage)->addMetric($metric, 1)->getMetrics();
             $publisherForUsage->enqueue(new UsageMessage(
                 project: $project,
                 metrics: [\end($metrics)],
