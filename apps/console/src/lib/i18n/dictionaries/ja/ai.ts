@@ -514,10 +514,8 @@ export const jaAIDictionary: Record<string, string> = {
     '生成で使用できるモデルを、チェックを入れたリージョンで稼働するモデルに制限します。すべてのリージョンにチェックが入っている場合は、どのモデルでも使用できます。',
   'At least one region must stay allowed':
     '少なくとも 1 つのリージョンを許可する必要があります',
-  'Models may run in any region, including models that do not declare one.':
-    'リージョンを明示していないモデルも含め、どのリージョンで稼働するモデルでも使用できます。',
-  'Only models that run in the checked regions are allowed. Models that do not declare a region are blocked.':
-    'チェックを入れたリージョンで稼働するモデルのみ使用できます。リージョンを明示していないモデルはブロックされます。',
+  'Models that do not declare a region are allowed only while every region is checked.':
+    'リージョンを明示していないモデルは、すべてのリージョンにチェックが入っている場合のみ使用できます。',
 
   // AI: regions
   'European Union': '欧州連合',

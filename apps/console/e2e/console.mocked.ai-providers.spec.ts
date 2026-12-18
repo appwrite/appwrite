@@ -601,9 +601,10 @@ test.describe('ai data policy', () => {
     ).toBeChecked()
     await expect(main.getByRole('checkbox')).toHaveCount(8)
     await expect(main.getByRole('checkbox', { checked: true })).toHaveCount(8)
-    await expect(
-      page.getByText('Models may run in any region', { exact: false }),
-    ).toBeVisible()
+    const regionsNote = page.getByText(
+      'Models that do not declare a region are allowed only while every region is checked.',
+    )
+    await expect(regionsNote).toBeVisible()
     await expect(update('Regions')).toBeDisabled()
 
     // Without one region, the seven others are named.
@@ -612,14 +613,8 @@ test.describe('ai data policy', () => {
     await save('Regions', {
       regions: ['eu', 'us', 'uk', 'ca', 'au', 'sg', 'in'],
     })
-    await expect(
-      page.getByText(
-        'Only models that run in the checked regions are allowed.',
-        {
-          exact: false,
-        },
-      ),
-    ).toBeVisible()
+    // The note stays the same whatever is checked.
+    await expect(regionsNote).toBeVisible()
 
     // Every region again is the API's "any region".
     await region('Japan').click()

@@ -503,10 +503,8 @@ export const heAIDictionary: Record<string, string> = {
   'Limit generations to models that run in the regions you check. With every region checked, any model may be used.':
     'הגבילו את היצירות למודלים שרצים באזורים שתסמנו. כשכל האזורים מסומנים, אפשר להשתמש בכל מודל.',
   'At least one region must stay allowed': 'לפחות אזור אחד חייב להישאר מותר',
-  'Models may run in any region, including models that do not declare one.':
-    'מודלים רשאים לרוץ בכל אזור, כולל מודלים שלא מצהירים על אזור.',
-  'Only models that run in the checked regions are allowed. Models that do not declare a region are blocked.':
-    'רק מודלים שרצים באזורים המסומנים מותרים. מודלים שלא מצהירים על אזור נחסמים.',
+  'Models that do not declare a region are allowed only while every region is checked.':
+    'מודלים שלא מצהירים על אזור מותרים רק כשכל האזורים מסומנים.',
 
   // AI: regions
   'European Union': 'האיחוד האירופי',
