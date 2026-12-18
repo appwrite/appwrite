@@ -1484,3 +1484,63 @@ fn a_created_document_takes_its_collection_type() {
         assert_ne!(created.class(), POST);
     });
 }
+
+/// Records the collection each decode is given, as the `encrypt` filter binds a value to it.
+struct Seen(Arc<Mutex<Vec<String>>>);
+
+#[async_trait::async_trait]
+impl crate::database::filters::Filter for Seen {
+    async fn encode(&self, value: Value, _: &Document, _: &crate::Database) -> crate::error::Result<Value> {
+        Ok(value)
+    }
+
+    async fn decode(
+        &self,
+        value: Value,
+        document: &Document,
+        _: &crate::Database,
+        _: &str,
+    ) -> crate::error::Result<Value> {
+        self.0.lock().unwrap().push(document.collection().to_owned());
+        Ok(value)
+    }
+
+    fn signature(&self) -> String {
+        "seen:seen".to_owned()
+    }
+}
+
+#[test]
+fn aggregate_decodes_groups_under_the_collection_they_are_read_from() {
+    let _filters = crate::database::fixtures::global_filters();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    crate::Database::add_filter("seen", Arc::new(Seen(seen.clone())));
+    let _restore = super::super::Finally::new(|| crate::database::filters::remove_global_filter("seen"));
+    block_on(async {
+        let any = Role::any();
+        let permissions = Some(vec![Permission::read(&any)]);
+        let secret = Attribute::string("secret", 64).with_filters(["seen"]);
+        let main = collection("testCol", vec![secret.clone()], Vec::new(), permissions.clone(), true);
+        let other = collection("other", vec![secret], Vec::new(), permissions, true);
+        let adapter = stub(
+            vec![main, other],
+            &with(&[Capability::Aggregations, Capability::Joins]),
+            Box::new(|c| {
+                matches!(c, Call::Find { .. }).then(|| {
+                    Reply::Documents(vec![doc(vec![
+                        ("secret", string("mine")),
+                        ("j0.secret", string("theirs")),
+                        ("cnt", Value::Int(1)),
+                    ])])
+                })
+            }),
+        );
+        let db = uncached(adapter);
+        let queries = vec![join_other(), Query::group_by(["secret", "j0.secret"]), Query::count("*", "cnt")];
+        db.skip_validation(db.aggregate("testCol", queries)).await.unwrap();
+
+        let mut seen = seen.lock().unwrap().clone();
+        seen.sort();
+        assert_eq!(seen, ["other", "testCol"]);
+    });
+}

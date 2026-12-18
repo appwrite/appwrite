@@ -15,11 +15,12 @@ pub mod formats;
 pub mod list_cache;
 pub mod memberships;
 pub mod project;
+pub mod project_keys;
 pub mod targets;
 pub mod users;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use utopia_cache::Cache;
 use utopia_database::adapter::overlay::{Buffer, Overlay};
@@ -29,7 +30,8 @@ use utopia_database::database::Hook;
 use utopia_database::event::Event;
 use utopia_database::hook::relationships::Relationships;
 use utopia_database::hook::{Permissions, Tenancy};
-use utopia_database::{Adapter, Authorization, Database, Value};
+use utopia_database::value::to_text;
+use utopia_database::{Adapter, Authorization, Database, Document, Value};
 
 use crate::shadow::{Shadow, WriteGuard};
 use crate::{Error, ErrorType, Result};
@@ -41,6 +43,9 @@ pub const SCHEMA: &str = "appwrite";
 
 /// `APP_DATABASE_QUERY_MAX_VALUES`.
 pub const QUERY_MAX_VALUES: i64 = 500;
+
+/// `Factory::CONSOLE_PROJECT`: the console project's internal id.
+const CONSOLE_PROJECT: &str = "console";
 
 /// `APP_LIMIT_COUNT`.
 pub const LIMIT_COUNT: i64 = 5000;
@@ -99,8 +104,9 @@ type ProjectHandle = Box<dyn Fn(&Project, &Database) -> Result<()> + Send + Sync
 pub struct Databases {
     pools: HashMap<String, Connections>,
     cache: Arc<Cache>,
-    /// Same backend and namespace, with a refill grace window for dedicated compute only.
-    pub(crate) dedicated_cache: Option<Arc<Cache>>,
+    /// Same backend and namespace, with a refill grace window for dedicated compute only. Set once at
+    /// startup, after the state shares its databases with the `encrypt` filter.
+    pub(crate) dedicated_cache: OnceLock<Arc<Cache>>,
     /// The platform database's namespace (`Factory`'s `$platformNamespace`).
     platform_namespace: String,
     /// Where the image installs server-ce's `filters.php` ([`filters::register`]).
@@ -150,7 +156,7 @@ impl Databases {
         Self {
             pools,
             cache,
-            dedicated_cache: None,
+            dedicated_cache: OnceLock::new(),
             platform_namespace: platform_namespace.to_owned(),
             filters_path: filters_path.to_owned(),
             shared_tables,
@@ -489,7 +495,7 @@ impl Databases {
         database.set_namespace("");
         database.set_cache_name(cache_name);
         if self.guard.is_none()
-            && let Some(cache) = &self.dedicated_cache
+            && let Some(cache) = self.dedicated_cache.get()
         {
             database.set_cache(cache.clone());
         }
@@ -523,9 +529,71 @@ fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
     if configured > 0 { configured.min(cap) } else { 0 }
 }
 
+/// `Owner::getProject()`: the internal id of the project owning a row of `collection` read through
+/// `database`, told only by where the row lives; empty where PHP throws because it cannot be told.
+/// `platform` is whether `database` is the platform database ([`is_platform`]).
+pub(crate) fn get_project(database: &Database, platform: bool, collection: &str, document: &Document) -> String {
+    if database.shared_tables() {
+        let tenant = if database.tenant_per_document() { document.tenant() } else { Some(database.tenant()) };
+        return tenant.map(|tenant| to_text(&tenant)).unwrap_or_default();
+    }
+    let namespace = database.namespace();
+    if platform {
+        return get_platform_project(collection, document);
+    }
+    // A project with tables of its own is in namespace `_<project internal id>`.
+    namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default()
+}
+
+/// Whether `database` is the platform database `platform`: no shared tables, the platform's
+/// namespace and its pool's hostname, as `Owner::getProject()` tells.
+pub(crate) async fn is_platform(database: &Database, platform: &Database) -> bool {
+    !database.shared_tables()
+        && database.namespace() == platform.namespace()
+        && matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b)
+}
+
+/// `Owner::getPlatformProject()`: the project a row of a platform collection belongs to.
+fn get_platform_project(collection: &str, document: &Document) -> String {
+    let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
+    match collection {
+        // The console's own users, and what signs them in.
+        "users" | "tokens" | "authenticators" | "challenges" | "sessions" | "devices" | "identities"
+        | "memberships" | "providers" => CONSOLE_PROJECT.to_owned(),
+        "projects" => document.sequence().map(to_text).unwrap_or_default(),
+        "schedules" | "webhooks" | "installations" => text("projectInternalId"),
+        // A project's key belongs to it; organization and account keys to the console.
+        "keys" => match text("resourceType").as_str() {
+            "projects" => text("resourceInternalId"),
+            "teams" | "users" => CONSOLE_PROJECT.to_owned(),
+            _ => String::new(),
+        },
+        // Only a project's transfers are stored here.
+        "transfers" if text("resourceType") == "projects" => text("resourceInternalId"),
+        _ => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn organization_and_account_keys_belong_to_the_console() {
+        let key = |kind: &str| {
+            let mut document = Document::default();
+            document.put("resourceType", Value::from(kind));
+            document.put("resourceInternalId", Value::from("42"));
+            document
+        };
+        assert_eq!(get_platform_project("keys", &key("projects")), "42");
+        assert_eq!(get_platform_project("keys", &key("teams")), CONSOLE_PROJECT);
+        assert_eq!(get_platform_project("keys", &key("users")), CONSOLE_PROJECT);
+        assert_eq!(get_platform_project("keys", &key("other")), "");
+        // Only a project's transfers are stored on the platform.
+        assert_eq!(get_platform_project("transfers", &key("projects")), "42");
+        assert_eq!(get_platform_project("transfers", &key("teams")), "");
+    }
 
     #[test]
     fn project_handle_runs_once_per_open_on_the_projects_server() {
@@ -1093,7 +1161,7 @@ mod tests {
             let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
             let mut databases = databases_with(cache.clone(), "_console", std::time::Duration::ZERO).await;
             let dedicated = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
-            databases.dedicated_cache = Some(dedicated.clone());
+            let _ = databases.dedicated_cache.set(dedicated.clone());
             let host = "db-0123456789ab.fra.example.net";
             let config = utopia_database::adapter::sql::driver::Config::memory().hostname(host);
             let adapter: Arc<dyn Adapter> = Arc::new(Sql::connect(Engine::Sqlite, config).await.unwrap());

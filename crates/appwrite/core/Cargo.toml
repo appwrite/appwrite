@@ -58,6 +58,7 @@ utopia-system.workspace = true
 utopia-telemetry = { workspace = true, features = ["otlp"] }
 utopia-user-agent.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
+zeroize.workspace = true
 
 # The SIGPROF sampler of `profiling`. No codec feature: the profile is encoded here, so no
 # protobuf crate comes with it; no `cpp`: Rust symbols only.
