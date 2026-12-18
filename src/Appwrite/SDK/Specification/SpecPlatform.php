@@ -4,12 +4,9 @@ namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
 use Appwrite\Platform\Appwrite;
-use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
-use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
-use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
-use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\SDK\Declaration;
+use Utopia\Database\Database;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Service;
@@ -26,24 +23,26 @@ final class SpecPlatform extends Appwrite
     protected function initHttp(array $services): void
     {
         foreach ($services as $service) {
-            $module = match (true) {
-                $service instanceof AccountService => 'account',
-                $service instanceof DatabasesService => 'databases',
-                $service instanceof MessagingService => 'messaging',
-                $service instanceof TeamsService => 'teams',
-                $service instanceof UsersService => 'users',
-                default => null,
-            };
-            if ($module === null) {
+            // Match the module slot, independent of the SDK namespaces it publishes.
+            $prefix = 'Appwrite\\Platform\\Modules\\';
+            $suffix = '\\Services\\Http';
+            $class = $service::class;
+            $module = \strtolower(\substr($class, \strlen($prefix), -\strlen($suffix)));
+            if (!\str_starts_with($class, $prefix) || !\str_ends_with($class, $suffix)) {
                 parent::initHttp([$service]);
                 continue;
             }
 
             if (empty($this->routes[$module])) {
-                throw new \LogicException("Missing Rust $module declarations");
+                // A dropped export must never fall back to PHP for a migrated module.
+                if (\in_array($module, ['account', 'databases', 'messaging', 'teams', 'users'], true)) {
+                    throw new \LogicException("Missing Rust $module declarations");
+                }
+                parent::initHttp([$service]);
+                continue;
             }
 
-            // Preserve registration order for database actions still documented by PHP.
+            // Database actions not yet declared are still documented by PHP, in registration order.
             if (!$service instanceof DatabasesService) {
                 $service = new class () extends Service {
                 };

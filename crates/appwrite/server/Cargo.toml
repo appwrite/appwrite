@@ -26,6 +26,7 @@ appwrite-users.workspace = true
 mimalloc.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+utopia-http.workspace = true
 
 [lints]
 workspace = true
