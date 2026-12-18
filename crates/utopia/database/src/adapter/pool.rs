@@ -637,6 +637,25 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         self.pinned.get()
     }
 
+    /// Runs `future` with this handle's calls on the connection `other`'s transaction pinned,
+    /// when `other` is a handle over the same pool. A second checkout there would wait on
+    /// connections that requests waiting the same way hold. Each call still puts the connection
+    /// in this handle's settings (namespace, tenant) first, and `other`'s next call puts it back
+    /// in its own. Otherwise `future` runs as it is.
+    ///
+    /// Not in PHP.
+    pub async fn joining<F: Future>(&self, other: &dyn Adapter, future: F) -> F::Output {
+        let pinned = other
+            .as_any()
+            .downcast_ref::<Pool<S>>()
+            .filter(|other| other.pool.identity() == self.pool.identity())
+            .and_then(Pool::pin);
+        match pinned {
+            Some(pinned) if self.pin().is_none() => self.pinned.with(Some(pinned), future).await,
+            _ => future.await,
+        }
+    }
+
     /// Puts a connection in this handle's settings (`syncBorrowed()`).
     fn sync_borrowed(&self, adapter: &dyn Adapter) -> Result<()> {
         let s = self.state.lock().clone();
