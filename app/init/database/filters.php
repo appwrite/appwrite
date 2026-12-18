@@ -1,5 +1,6 @@
 <?php
 
+// Rust signs each filter by the lines of its closures (crates/appwrite/core/src/database/filters.rs): keep them in place
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Encryption\Project\Cipher;
 use Appwrite\Encryption\Project\Keys;
@@ -339,11 +340,10 @@ Database::addFilter(
         // A value naming a project key opens only with that key, never with the server key
         if (\is_array($value) && \array_key_exists('key', $value)) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
-            $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
-            $collection = $document->getCollection();
-            $project = Cipher::getProject($database, $dbForPlatform->getNamespace(), $collection, $document);
+            $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
+            $project = $factory->getProject($database, $document->getCollection(), $document);
 
-            return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $project, $collection, $attribute);
+            return (new Cipher(new Keys($factory->platform(), new Env())))->decrypt($value, $project, $document->getCollection(), $attribute);
         }
 
         $key = EncryptionKey::get((string) $value['version']);
