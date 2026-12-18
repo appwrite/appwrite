@@ -281,26 +281,34 @@ export function View({ projectId, search }: ViewProps) {
         projectId: project.$id,
         projectName: project.name ?? '',
         endpoint,
+        environmentId,
       })
       return generatePromptFromConfig(cfg)
     }
-    const configCode = `APPWRITE_PROJECT_ID="${project.$id}"
+    const configCode = `APPWRITE_PROJECT_ID="${project.$id}"${environmentLine}
 APPWRITE_PROJECT_NAME="${project.name ?? ''}"
 APPWRITE_ENDPOINT="${endpoint}"`
     const cfg = buildNativePromptConfig(
       resolvedVariant,
       configCode,
-      `Install the Appwrite SDK for this target. Configure the client with the endpoint and project ID above. Add a control that calls client.ping() so the user can verify connectivity.`,
+      `Install the Appwrite SDK for this target. Configure the client with the endpoint and project ID above${environmentId ? `, and call setEnvironment with APPWRITE_ENVIRONMENT_ID so it reaches this environment, not production` : ''}. Add a control that calls client.ping() so the user can verify connectivity.`,
     )
     return generatePromptFromConfig(cfg)
-  }, [resolvedVariant, framework, project, endpoint])
+  }, [
+    resolvedVariant,
+    framework,
+    project,
+    endpoint,
+    environmentId,
+    environmentLine,
+  ])
 
   const nativeEnvBlock = useMemo(
     () =>
-      `APPWRITE_PROJECT_ID="${project?.$id ?? ''}"
+      `APPWRITE_PROJECT_ID="${project?.$id ?? ''}"${environmentLine}
 APPWRITE_PROJECT_NAME="${project?.name ?? ''}"
 APPWRITE_ENDPOINT="${endpoint}"`,
-    [project, endpoint],
+    [project, endpoint, environmentLine],
   )
 
   const manualBlocks = useMemo(() => {
