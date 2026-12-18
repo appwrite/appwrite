@@ -408,4 +408,10 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
         assert_eq!(nested("keys", "k-bad", "secret"), withheld(&copied), "{pass}");
         assert_eq!(nested("webhooks", "w-bad", "httpPass"), withheld(&foreign), "{pass}");
     }
+
+    // Nor is it kept in process: each request retries the decrypt.
+    let projects = appwrite_core::database::project::ProjectStore::new("default");
+    let project = projects.get(platform, "p42").await.unwrap().expect("the project loads");
+    assert!(project.keys.iter().any(|key| key.id == "k-good"));
+    assert!(projects.peek("p42").is_none(), "a project with a withheld value is not kept");
 }

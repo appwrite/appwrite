@@ -498,7 +498,11 @@ impl ProjectStore {
             return Ok(None);
         };
         let project = Arc::new(project);
-        if let Some(generation) = generation {
+        // A project holding a value that did not decrypt is read again, so the decrypt is retried.
+        let withheld = project.document.iter().any(|(_, value)| utopia_database::value::contains_opaque(value));
+        if let Some(generation) = generation
+            && !withheld
+        {
             self.l1_put(id, &generation, project.clone());
         }
         Ok(Some(project))
