@@ -1,0 +1,174 @@
+<?php
+
+namespace Appwrite\SDK;
+
+use Appwrite\Auth\Validator\Hash\Argon2;
+use Appwrite\Auth\Validator\Hash\Bcrypt;
+use Appwrite\Auth\Validator\Hash\PHPass;
+use Appwrite\Auth\Validator\Password;
+use Appwrite\Auth\Validator\Phone;
+use Appwrite\SDK\Specification\Validator\PasswordFormat;
+use Appwrite\Utopia\Database\Validator\CompoundUID;
+use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Database\Validator\KeywordId;
+use Appwrite\Utopia\Database\Validator\Operation;
+use Appwrite\Utopia\Database\Validator\Queries\Collections;
+use Appwrite\Utopia\Database\Validator\Queries\Databases;
+use Appwrite\Utopia\Database\Validator\Queries\Identities;
+use Appwrite\Utopia\Database\Validator\Queries\Indexes;
+use Appwrite\Utopia\Database\Validator\Queries\Memberships;
+use Appwrite\Utopia\Database\Validator\Queries\Messages;
+use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
+use Appwrite\Utopia\Database\Validator\Queries\Providers;
+use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
+use Appwrite\Utopia\Database\Validator\Queries\Targets;
+use Appwrite\Utopia\Database\Validator\Queries\Teams;
+use Appwrite\Utopia\Database\Validator\Queries\Topics;
+use Appwrite\Utopia\Database\Validator\Queries\Transactions;
+use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Utopia\Database\Database;
+use Utopia\Database\PermissionType;
+use Utopia\Database\Validator\Datetime;
+use Utopia\Database\Validator\Key;
+use Utopia\Database\Validator\Permissions;
+use Utopia\Database\Validator\Roles;
+use Utopia\Database\Validator\UID;
+use Utopia\Emails\Validator\Email;
+use Utopia\System\System;
+use Utopia\Validator\ArrayList;
+use Utopia\Validator\Assoc;
+use Utopia\Validator\Boolean;
+use Utopia\Validator\Integer;
+use Utopia\Validator\IP;
+use Utopia\Validator\JSON\FCM;
+use Utopia\Validator\JSON\ObjectValidator;
+use Utopia\Validator\Nullable;
+use Utopia\Validator\Numeric;
+use Utopia\Validator\Range;
+use Utopia\Validator\Text;
+use Utopia\Validator\URL;
+use Utopia\Validator\Validator;
+use Utopia\Validator\WhiteList;
+
+/** Builds SDK metadata and parameter validators from a Rust route declaration. */
+final class Declaration
+{
+    /**
+     * @param array<string, mixed> $definition
+     * @return Method|array<int, Method>
+     */
+    public static function sdk(array $definition): Method|array
+    {
+        // A list label preserves the SDK order, including deprecated spellings.
+        if (isset($definition['sdkMethods'])) {
+            $sdk = array_map(static fn (array $method) => self::method($method + $definition), $definition['sdkMethods']);
+        } elseif (isset($definition['sdkAliases'])) {
+            $sdk = [];
+            foreach ($definition['sdkAliases'] as $alias) {
+                $sdk[] = self::method($alias + $definition);
+            }
+            if ($definition['currentFirst'] ?? false) {
+                \array_unshift($sdk, self::method($definition));
+            } else {
+                $sdk[] = self::method($definition);
+            }
+        } else {
+            $sdk = self::method($definition);
+        }
+
+        return $sdk;
+    }
+
+    /**
+     * @param array<string, mixed> $param
+     * @return Validator|\Closure
+     */
+    public static function validator(array $param): Validator|\Closure
+    {
+        $validator = match ($param['validator']) {
+            'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, 0)),
+            'Range' => new Range($param['min'], $param['max']),
+            'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
+            'KeywordId' => new KeywordId($param['keyword']),
+            'UID' => new UID(),
+            'CustomId' => new CustomId(),
+            'Assoc' => new Assoc(),
+            'Argon2' => new Argon2(),
+            'Bcrypt' => new Bcrypt(),
+            'PHPass' => new PHPass(),
+            'Password' => new Password(allowEmpty: $param['allowEmpty'] ?? false),
+            'CompoundUID' => new CompoundUID(),
+            'FutureDatetime' => new Datetime(requireDateInFuture: true),
+            'ProjectDatetime' => static function (Database $dbForProject): Datetime {
+                $limits = $dbForProject->getAdapter()->limits();
+                return new Datetime($limits->minDateTime, $limits->maxDateTime);
+            },
+            'Integer' => new Integer(),
+            'IP' => new IP(),
+            'URL' => new URL(),
+            'Numeric' => new Numeric(),
+            'JSONObject' => new ObjectValidator(),
+            'EmbeddingTexts' => static fn (array $plan) => new ArrayList(new Text(0, requireNonBlank: true), $plan['databasesMaxEmbeddingTexts'] ?? APP_LIMIT_DATABASE_BATCH),
+            'Permissions' => new Permissions($param['max'], array_map(PermissionType::from(...), $param['allowed'])),
+            'DocumentBatch' => static fn (array $plan) => new ArrayList(new ObjectValidator(), $plan['databasesBatchSize'] ?? APP_LIMIT_DATABASE_BATCH),
+            'FCM' => new FCM(),
+            'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
+            'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
+            'SubscriptionRoles' => new Roles($param['max']),
+            'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
+            'Redirect' => static fn ($redirectValidator) => $redirectValidator,
+            'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
+            'Text' => new Text($param['max'], $param['min'] ?? 1),
+            'Boolean' => new Boolean($param['loose'] ?? true),
+            'Collections' => new Collections(),
+            'Databases' => new Databases(),
+            'DocumentOperations' => new ArrayList(new Operation(type: 'documentsdb')),
+            'Indexes' => new Indexes(),
+            'Key' => new Key(),
+            'IndexAttribute' => new Key(true),
+            'IndexLength' => new Nullable(new Integer()),
+            'Teams' => new Teams(),
+            'Topics' => new Topics(),
+            'Transactions' => new Transactions(),
+            'Users' => new Users(),
+            'Messages' => new Messages(),
+            'Passkeys' => new Passkeys(),
+            'Providers' => new Providers(),
+            'Subscribers' => new Subscribers(),
+            'Targets' => new Targets(),
+            'Identities' => new Identities(),
+            'Memberships' => new Memberships(),
+            default => throw new \LogicException('Unknown SDK parameter validator'),
+        };
+        if (isset($param['arrayMax'])) {
+            $validator = new ArrayList($validator, $param['arrayMax']);
+        }
+        if ($param['nullable'] ?? false) {
+            $validator = $validator instanceof \Closure
+                ? static fn (...$resources) => new Nullable($validator(...$resources))
+                : new Nullable($validator);
+        }
+        return $validator;
+    }
+
+    /** @param array<string, mixed> $definition */
+    private static function method(array $definition): Method
+    {
+        return new Method(
+            namespace: $definition['namespace'],
+            group: $definition['group'],
+            name: $definition['sdk'],
+            summary: $definition['sdkSummary'] ?? '',
+            parameters: array_map(static fn (array $param) => new Parameter(...$param), $definition['parameters'] ?? []),
+            description: $definition['description'],
+            auth: array_map(AuthType::from(...), $definition['auth']),
+            responses: array_map(fn (array $response) => new Response(...$response), $definition['responses']),
+            deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
+            requestExamples: $definition['requestExamples'] ?? [],
+            contentType: isset($definition['contentType']) ? ContentType::from($definition['contentType']) : ContentType::JSON,
+            type: isset($definition['type']) ? MethodType::from($definition['type']) : null,
+            hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : ($definition['previewOnlyPlatforms'] ?? false),
+            public: $definition['public'] ?? true,
+        );
+    }
+}

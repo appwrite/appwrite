@@ -33,7 +33,11 @@ final class RustResolver
             ->withTimeout(30);
     }
 
-    public function resolve(Request $request, string $method, string $path, array $args): \stdClass
+    /**
+     * @param array<string, mixed> $args
+     * @param list<string> $objects Arguments to send as JSON objects, so an empty one stays `{}`.
+     */
+    public function resolve(Request $request, string $method, string $path, array $args, array $objects = []): \stdClass
     {
         $segments = \explode('/', $path);
         foreach ($segments as $index => $segment) {
@@ -45,10 +49,11 @@ final class RustResolver
         }
 
         // Outer query parameters such as search and queries must never override field arguments.
+        $context = [];
         foreach (self::QUERY_CONTEXT as $name) {
             $value = $request->getQuery($name);
             if (\is_string($value) && $value !== '') {
-                $args[$name] = $value;
+                $context[$name] = $value;
             }
         }
 
@@ -67,15 +72,33 @@ final class RustResolver
 
         $uri = \rtrim($this->endpoint, '/') . \implode('/', $segments);
         try {
-            // Apply Host after query() sets the URI, which replaces the Host header.
-            $outgoing = (new Factory())->query($method, $uri, $args);
+            // Apply Host after the URI is set, which replaces the Host header.
+            if ($method === 'GET') {
+                $outgoing = (new Factory())->query($method, $uri, \array_merge($args, $context));
+            } else {
+                $body = [];
+                foreach ($args as $name => $value) {
+                    if ($value !== null) {
+                        $body[$name] = $value === [] && \in_array($name, $objects, true) ? new \stdClass() : $value;
+                    }
+                }
+                $uri .= $context === [] ? '' : '?' . \http_build_query($context);
+                $outgoing = $body === []
+                    ? (new Factory())->createRequest($method, $uri)
+                    : (new Factory())->json($method, $uri, $body);
+            }
             foreach ($headers as $name => $values) {
                 $outgoing = $outgoing->withHeader($name, $values);
             }
 
             $response = $this->client->sendRequest($outgoing);
             $status = $response->getStatusCode();
-            $payload = \json_decode((string)$response->getBody(), flags: JSON_THROW_ON_ERROR);
+            $content = (string)$response->getBody();
+            if ($status === 204 && $content === '') {
+                return new \stdClass();
+            }
+
+            $payload = \json_decode($content, flags: JSON_THROW_ON_ERROR);
             if (!$payload instanceof \stdClass) {
                 throw new \UnexpectedValueException();
             }
