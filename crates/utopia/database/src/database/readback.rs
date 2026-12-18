@@ -34,6 +34,8 @@ pub struct Snapshot {
 struct Patch {
     old: Document,
     requested: Document,
+    /// The row stayed locked from the pre-image read through commit.
+    locked: bool,
 }
 
 /// Capture the last single insert of a create operation. The outer insert
@@ -81,7 +83,8 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
 
 pub(super) fn observe_update(db: &Database, collection: &Collection, old: &Document, requested: &Document) {
     let _ = UPDATE.try_with(|slot| {
-        let patch = Patch { old: old.clone(), requested: requested.clone() };
+        let locked = db.adapter().locks_rows();
+        let patch = Patch { old: old.clone(), requested: requested.clone(), locked };
         slot.replace(Some((db.clone(), collection.clone(), db.tenant(), patch)));
     });
 }
@@ -95,7 +98,7 @@ pub enum Verdict {
     Mismatch,
     /// Replaced or updated since the write.
     Changed,
-    /// The writer found no row after an insert.
+    /// The writer found no row after an insert or an unlocked PATCH.
     Missing,
 }
 
@@ -173,8 +176,10 @@ impl Snapshot {
     pub async fn diagnose(self) -> Result<(Verdict, Option<Mismatch>)> {
         let first = self.read().await?;
         if first.is_empty() {
-            // PATCH held the row lock until commit, so only a later delete removes it.
-            let verdict = if self.patch.is_some() { Verdict::Changed } else { Verdict::Missing };
+            // A PATCH that held its row lock until commit found the row, so only a
+            // later delete removes it. Without the lock the write may have matched nothing.
+            let verdict =
+                if self.patch.as_ref().is_some_and(|p| p.locked) { Verdict::Changed } else { Verdict::Missing };
             return Ok((verdict, None));
         }
         let mut fields = Vec::new();

@@ -280,7 +280,7 @@ fn linking_a_patched_child_through_its_parent_reads_back_as_changed() {
 }
 
 #[test]
-fn deleting_a_patched_document_reads_back_as_changed() {
+fn deleting_a_patched_document_without_row_locks_reads_back_as_missing() {
     use crate::database::readback::{Verdict, capture_update};
     block_on(async {
         let db = dates_database().await;
@@ -289,8 +289,10 @@ fn deleting_a_patched_document_reads_back_as_changed() {
         let (response, snapshot) = authorization.skip(capture_update(patch)).await;
         response.unwrap();
         assert!(authorization.skip(db.delete_document("books", "book4")).await.unwrap());
+        // Like standalone Mongo, memory cannot rule out a PATCH that matched no row.
+        assert!(!db.adapter().locks_rows());
         let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
-        assert_eq!(verdict, Verdict::Changed);
+        assert_eq!(verdict, Verdict::Missing);
         assert!(detail.is_none());
     });
 }

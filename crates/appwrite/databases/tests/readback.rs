@@ -507,3 +507,23 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     server.await.unwrap().unwrap();
     assert_eq!(count("error", "none"), 1);
 }
+
+#[utopia_async::test]
+async fn locked_patch_then_delete_is_changed() {
+    let test = "readback-patch-delete";
+    let seeded = support::seed(&support::pools(test).await).await;
+    let db = &seeded.db;
+    let mut item = support::document("doomed", &["any"], &[("title", Value::from("Title"))]);
+    item.put("tags", support::strings(&["novel"]));
+    db.create_document(&seeded.books, item).await.unwrap();
+    let mut patch = Document::default();
+    patch.put("title", Value::from("Edited"));
+    let (response, snapshot) = capture_update(db.update_document(&seeded.books, "doomed", patch)).await;
+    response.unwrap();
+    // The row lock was held through commit, so a missing row means a later delete.
+    db.delete_document(&seeded.books, "doomed").await.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    assert_eq!(verdict, Verdict::Changed);
+    assert!(detail.is_none());
+    support::remove_databases(test);
+}
