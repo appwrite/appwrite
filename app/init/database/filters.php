@@ -1,12 +1,17 @@
 <?php
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Encryption\Project\Cipher;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Slot;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Network\Platform;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Platform\Modules\Videos\Base as Videos;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\Database\Validator\Authorization;
 use Utopia\Query\Schema\ColumnType;
 
 Database::addFilter(
@@ -326,11 +331,21 @@ Database::addFilter(
             'version' => $version,
         ], JSON_UNESCAPED_SLASHES);
     },
-    function (mixed $value) {
+    function (mixed $value, Document $document, Database $database, string $attribute = '') {
         if (is_null($value)) {
             return;
         }
         $value = json_decode($value, true);
+
+        // A value naming a project key opens only with that key, never with the server key
+        if (\is_array($value) && \array_key_exists('key', $value)) {
+            $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
+            $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+            $slot = Slot::of($database, $dbForPlatform->getNamespace(), $document->getCollection(), $attribute, $document);
+
+            return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $slot);
+        }
+
         $key = EncryptionKey::get((string) $value['version']);
 
         return OpenSSL::decrypt($value['data'], $value['method'], $key, 0, hex2bin($value['iv']), hex2bin($value['tag']));

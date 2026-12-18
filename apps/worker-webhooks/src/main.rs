@@ -12,6 +12,7 @@ mod alert;
 mod config;
 mod db;
 mod delivery;
+mod project_key;
 
 use std::future::Future;
 use std::pin::Pin;
