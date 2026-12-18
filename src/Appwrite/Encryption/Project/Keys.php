@@ -143,6 +143,64 @@ final class Keys
         return $version;
     }
 
+    /**
+     * Give a project created before key version 1 was made with it that key, then set its
+     * `encryptionKeyVersion` to 1, in one platform transaction that locks the project row first. A
+     * project that is gone is skipped. A key version 1 that already exists is kept if it opens, so a
+     * second call finishes an interrupted one. The console has no project row: only its key is made.
+     *
+     * @return bool False when the project no longer exists
+     * @throws \UnexpectedValueException When key version 1 exists and does not open; it is never replaced
+     */
+    public function backfill(Document $project): bool
+    {
+        if ($project->getId() === 'console') {
+            $this->ensure($project);
+
+            return true;
+        }
+
+        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->withTransaction(function () use ($project): bool {
+            // Locked until its key and version are written, so a delete waits or wins
+            $locked = $this->dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
+            if ($locked->isEmpty()) {
+                return false;
+            }
+
+            $this->ensure($locked);
+
+            if ((int) $locked->getAttribute('encryptionKeyVersion', 0) < 1) {
+                $this->dbForPlatform->updateDocument('projects', $locked->getId(), new Document([
+                    'encryptionKeyVersion' => 1,
+                ]));
+            }
+
+            return true;
+        }));
+    }
+
+    /**
+     * Create key version 1, or check that the one already stored opens.
+     *
+     * @throws \UnexpectedValueException When key version 1 exists and does not open
+     */
+    private function ensure(Document $project): void
+    {
+        // Read before the insert: a duplicate insert would abort the surrounding transaction on PostgreSQL
+        $row = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($project, 1)));
+        if ($row->isEmpty()) {
+            $this->create($project, 1);
+
+            return;
+        }
+
+        try {
+            $this->get($project, 1);
+        } catch (\RuntimeException $error) {
+            throw new \UnexpectedValueException('Key version 1 of project ' . $project->getId() . ' exists and does not open.', previous: $error);
+        }
+    }
+
     private function id(Document $project, int $version): string
     {
         if ($project->getSequence() === null || $project->getSequence() === '') {

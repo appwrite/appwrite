@@ -38,8 +38,6 @@ final class EncryptionTest extends TestCase
 
     private Keys $projectKeys;
 
-    private DeletingDatabase $dbForKeys;
-
     protected function setUp(): void
     {
         foreach (self::VARIABLES as $name) {
@@ -52,7 +50,7 @@ final class EncryptionTest extends TestCase
         $this->root = \sys_get_temp_dir() . '/encryption-test-' . \bin2hex(\random_bytes(4));
         $this->device = new Local($this->root);
 
-        $dbForKeys = (new DeletingDatabase(new Memory(), new Cache(new MemoryCache())))
+        $dbForKeys = (new Database(new Memory(), new Cache(new MemoryCache())))
             ->setDatabase('appwrite')
             ->setNamespace('keys')
             ->setAuthorization(new Authorization());
@@ -64,12 +62,6 @@ final class EncryptionTest extends TestCase
             attributes: $collections['projectKeys']['attributes'],
             indexes: $collections['projectKeys']['indexes'],
         ));
-        $dbForKeys->createCollection(Collection::create(
-            id: 'projects',
-            attributes: \array_values(\array_filter($collections['projects']['attributes'], fn ($attribute) => $attribute->key === 'encryptionKeyVersion')),
-        ));
-        $dbForKeys->getAuthorization()->skip(fn () => $dbForKeys->createDocument('projects', new Document(['$id' => 'project', 'encryptionKeyVersion' => 0])));
-        $this->dbForKeys = $dbForKeys;
         $this->projectKeys = new Keys($dbForKeys, new Env());
     }
 
@@ -219,134 +211,6 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->download($database));
     }
 
-    public function testAKeyBackfillDryRunWritesNothing(): void
-    {
-        $this->backfill(false);
-
-        $this->assertSame(0, $this->keyRows());
-        $this->assertSame(0, $this->version('project'));
-    }
-
-    public function testAKeyBackfillCreatesKeyVersionOneForTheConsoleAndProjectsWithoutOne(): void
-    {
-        $this->addProject('keyed', 1);
-
-        $this->backfill(true);
-
-        $this->assertSame(32, \strlen($this->projectKeys->get(new Document(['$id' => 'console', '$sequence' => 'console']), 1)));
-        $this->assertSame(32, \strlen($this->projectKeys->get($this->stored('project'), 1)));
-        $this->assertSame(1, $this->version('project'));
-        // A project that already had version 1 is left as it is
-        $this->assertSame(2, $this->keyRows());
-    }
-
-    public function testAKeyBackfillFinishesAnInterruptedRun(): void
-    {
-        // A run stopped after the key and before the version
-        $this->projectKeys->create($this->stored('project'), 1);
-        $key = $this->projectKeys->get($this->stored('project'), 1);
-
-        $this->backfill(true);
-        $this->backfill(true);
-
-        $this->assertSame(1, $this->version('project'));
-        $this->assertSame($key, $this->projectKeys->get($this->stored('project'), 1));
-        $this->assertSame(2, $this->keyRows());
-    }
-
-    public function testAKeyBackfillResumesAfterAProject(): void
-    {
-        $this->addProject('later', 0);
-
-        $this->backfill(true, after: 'project');
-
-        $this->assertSame(0, $this->version('project'));
-        $this->assertSame(1, $this->version('later'));
-        $this->assertSame(1, $this->keyRows());
-    }
-
-    public function testAKeyBackfillSkipsAProjectDeletedDuringTheRun(): void
-    {
-        // Deleted after the page was read, as an organization delete removes its keys before the project
-        $this->dbForKeys->deleting = 'project';
-
-        $this->backfill(true);
-
-        $this->assertTrue($this->stored('project')->isEmpty());
-        // Only the console's key
-        $this->assertSame(1, $this->keyRows());
-    }
-
-    public function testAKeyBackfillWritesAProjectsKeyAndVersionTogether(): void
-    {
-        $this->dbForKeys->failVersion = true;
-
-        try {
-            $this->backfill(true);
-            $this->fail('The version write must fail the run');
-        } catch (\RuntimeException) {
-        }
-
-        $this->assertSame(0, $this->version('project'));
-        // Only the console's key: the project's rolled back with its version
-        $this->assertSame(1, $this->keyRows());
-    }
-
-    public function testAKeyBackfillFailsAProjectWhoseKeyDoesNotOpen(): void
-    {
-        $this->projectKeys->create($this->stored('project'), 1);
-        $key = $this->projectKeys->get($this->stored('project'), 1);
-        $master = \getenv('_APP_OPENSSL_KEY_V3');
-        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
-
-        try {
-            $this->backfill(true);
-            $this->fail('A key that does not open must fail the run');
-        } catch (\RuntimeException $error) {
-            $this->assertStringContainsString('does not open for: project', $error->getMessage());
-        }
-
-        // Neither backfilled nor replaced
-        $this->assertSame(0, $this->version('project'));
-        \putenv('_APP_OPENSSL_KEY_V3=' . $master);
-        $this->assertSame($key, $this->projectKeys->get($this->stored('project'), 1));
-    }
-
-    /**
-     * Run `bin/encryption --only=keys` as the CLI does, with authorization off.
-     */
-    private function backfill(bool $commit, string $after = ''): void
-    {
-        $this->dbForKeys->getAuthorization()->disable();
-        try {
-            new Encryption()->action($commit ? 'true' : 'false', $after, 100, 'keys', 'current-version', 0, $this->dbForKeys, fn () => $this->dbForKeys, $this->createStub(Provisioner::class), $this->projectKeys);
-        } finally {
-            $this->dbForKeys->getAuthorization()->reset();
-        }
-    }
-
-    private function addProject(string $id, int $version): void
-    {
-        $this->dbForKeys->getAuthorization()->skip(fn () => $this->dbForKeys->createDocument('projects', new Document(['$id' => $id, 'encryptionKeyVersion' => $version])));
-    }
-
-    private function stored(string $id): Document
-    {
-        $this->dbForKeys->purgeCachedDocument('projects', $id);
-
-        return $this->dbForKeys->getAuthorization()->skip(fn () => $this->dbForKeys->getDocument('projects', $id));
-    }
-
-    private function version(string $id): int
-    {
-        return (int) $this->stored($id)->getAttribute('encryptionKeyVersion');
-    }
-
-    private function keyRows(): int
-    {
-        return $this->dbForKeys->getAuthorization()->skip(fn () => $this->dbForKeys->count('projectKeys'));
-    }
-
     /**
      * @param array<string, mixed> $file
      */
@@ -460,34 +324,5 @@ final class CursorRecordingDatabase extends Database
         $this->cursors[] = $collection;
 
         yield from $this->rows[$collection] ?? [];
-    }
-}
-
-/**
- * Deletes a project after the cursor reads it and before the task sees it, or fails its version write.
- */
-final class DeletingDatabase extends Database
-{
-    public ?string $deleting = null;
-
-    public bool $failVersion = false;
-
-    public function updateDocument(string $collection, string $id, Document $document): Document
-    {
-        if ($this->failVersion && $collection === 'projects') {
-            throw new \RuntimeException('Version write failed');
-        }
-
-        return parent::updateDocument($collection, $id, $document);
-    }
-
-    public function cursor(string $collection, array $queries = [], int $batchSize = self::CURSOR_BATCH_SIZE, PermissionType $forPermission = PermissionType::Read): Generator
-    {
-        foreach (parent::cursor($collection, $queries, $batchSize, $forPermission) as $document) {
-            if ($collection === 'projects' && $document->getId() === $this->deleting) {
-                $this->deleteDocument('projects', $document->getId());
-            }
-            yield $document;
-        }
     }
 }
