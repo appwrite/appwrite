@@ -1922,6 +1922,7 @@ jobs:
         run: >-
           docker compose exec -T
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
+          -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
           appwrite test /usr/src/code/tests/e2e/General --log-junit tests/junit-general.xml
 
       - name: Upload the JUnit report
@@ -1984,6 +1985,7 @@ jobs:
         run: >-
           docker compose exec -T
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
+          -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
           appwrite test /usr/src/code/tests/e2e/Security --group=security --log-junit tests/junit-security.xml
 
       - name: Upload the JUnit report
@@ -2143,6 +2145,7 @@ jobs:
           done
           docker compose exec -T -e _APP_E2E_FRESH_INSTANCE=enabled \
             -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite test tests/e2e/Services/Teams/TeamsConsoleClientTest.php --filter=testCreateOrganization
 
       - name: Run tests
@@ -2163,6 +2166,7 @@ jobs:
             docker compose exec -T \
               -e CI \
               -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
               -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
               appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$suite/junit.xml" \
@@ -2324,6 +2328,7 @@ jobs:
         run: >-
           docker compose exec -T
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
+          -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
           -e _APP_E2E_RUST_ENDPOINT
           appwrite test "$TESTS" --group="$GROUP" --log-junit tests/junit-grouped.xml
 
@@ -2338,6 +2343,7 @@ jobs:
           outage() {
             docker compose exec -T \
               -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               appwrite test "$TESTS" --group=responseCacheOutage --fail-on-skipped \
               --log-junit "tests/junit-grouped-outage-$1.xml"
           }
