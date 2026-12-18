@@ -23,6 +23,12 @@ class IntegrityToken extends Model
                 'default' => '',
                 'example' => self::TYPE_DATETIME_EXAMPLE,
             ])
+            ->addRule('ttl', [
+                'type' => self::TYPE_INTEGER,
+                'description' => 'Token lifetime in seconds, so a client can refresh it without relying on its own clock.',
+                'default' => 0,
+                'example' => 3600,
+            ])
         ;
     }
 
