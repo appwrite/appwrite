@@ -65,6 +65,7 @@ import {
 import { getPlatformDisplayName } from '@/lib/utils/platform'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { useT } from '@/lib/i18n/translate'
 import {
   WizardProgress,
@@ -124,6 +125,10 @@ function normalizeConfigureStep(
 export function View({ projectId, search }: ViewProps) {
   const t = useT()
   const navigate = useNavigate()
+  const environmentId = useActiveEnvironmentId(projectId)
+  const environmentLine = environmentId
+    ? `\nAPPWRITE_ENVIRONMENT_ID="${environmentId}"`
+    : ''
   const step = search.step ?? 'configure'
   const kind = normalizeKind(search.kind)
   const framework = normalizeFramework(search.framework)
