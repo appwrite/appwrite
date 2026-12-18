@@ -710,15 +710,31 @@ test.describe('ai availability', () => {
     await expect(
       dialog.getByRole('tab', { name: 'AI', exact: true }),
     ).toHaveAttribute('aria-selected', 'true')
-    await expect(dialog.getByRole('tab', { name: 'SDKs' })).toHaveAttribute(
-      'aria-selected',
-      'true',
+    // The Appwrite SDK opens on Node.js, its streaming sample first.
+    await expect(dialog.getByLabel('SDK / Tool', { exact: true })).toHaveText(
+      'Appwrite SDK',
     )
+    await expect(dialog.getByLabel('Language', { exact: true })).toHaveText(
+      'Node.js',
+    )
+    await expect(dialog.getByText('npm install node-appwrite')).toBeVisible()
+    await expect(
+      dialog.getByRole('tab', { name: 'Streaming', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog).toContainText('ai.createTextGenerationStream({')
+
+    // Each language has its install step and both samples.
+    await dialog.getByLabel('Language', { exact: true }).click()
+    await page.getByRole('option', { name: /Python$/ }).click()
+    await expect(dialog.getByText('pip install appwrite')).toBeVisible()
+    await expect(dialog).toContainText('ai.create_text_generation_stream(')
+    await dialog.getByRole('tab', { name: 'Non-streaming' }).click()
+    await expect(dialog).toContainText('ai.create_text_generation(')
 
     // A tool is set up with the project's OpenAI-compatible base URL.
-    await dialog.getByRole('tab', { name: 'Tools' }).click()
-    await dialog.getByLabel('Tool', { exact: true }).click()
+    await dialog.getByLabel('SDK / Tool', { exact: true }).click()
     await page.getByRole('option', { name: 'Zed' }).click()
+    await expect(dialog.getByLabel('Language', { exact: true })).toHaveCount(0)
     const baseUrl = new RegExp(
       `"api_url": "[^"]+/v1/ai/projects/${PROJECT.$id}/openai"`,
     )

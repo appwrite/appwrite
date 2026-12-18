@@ -35,6 +35,12 @@ export const jaAIDictionary: Record<string, string> = {
   'Top models': '上位のモデル',
   'Requests in the last 24 hours': '過去 24 時間のリクエスト',
 
+  // AI: Connect dialog
+  'SDK / Tool': 'SDK / ツール',
+  'Non-streaming': '非ストリーミング',
+  'Install the Java SDK': 'Java SDK のインストール',
+  'Install the Rust SDK': 'Rust SDK のインストール',
+
   // AI: generations list
   generations: '生成',
   '1 generation selected': '1 件の生成を選択中',

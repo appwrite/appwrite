@@ -35,6 +35,12 @@ export const heAIDictionary: Record<string, string> = {
   'Top models': 'המודלים המובילים',
   'Requests in the last 24 hours': 'בקשות ב-24 השעות האחרונות',
 
+  // AI: Connect dialog
+  'SDK / Tool': 'SDK / כלי',
+  'Non-streaming': 'ללא סטרימינג',
+  'Install the Java SDK': 'התקנת ה-SDK ל-Java',
+  'Install the Rust SDK': 'התקנת ה-SDK ל-Rust',
+
   // AI: generations list
   generations: 'יצירות',
   '1 generation selected': 'יצירה אחת נבחרה',
