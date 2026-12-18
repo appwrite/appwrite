@@ -8,7 +8,10 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
-import { ApiKeyDrawer } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
+import {
+  ApiKeyDrawer,
+  type ApiKeyFormData,
+} from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { useCliShellOptional } from '@/components/global/cli-shell/cli-shell-context'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useUserOs } from '@/hooks/use-user-os'
@@ -145,11 +148,7 @@ export function CLISection({
     setTimeout(() => setCopiedField(null), 2000)
   }
 
-  const handleCreateApiKey = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreateApiKey = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
         toast.success(t('API key created successfully'))
@@ -390,6 +389,7 @@ export function CLISection({
       createdKeySecret={createdKeySecret}
       onCopy={handleCopyKey}
       copiedField={copiedField}
+      projectId={projectId}
       initialName={t(CLI_CICD_API_KEY_DEFAULT_NAME)}
     />
     </>

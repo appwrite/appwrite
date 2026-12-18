@@ -1,0 +1,534 @@
+/**
+ * What the "AI" tab of the project Connect dialog offers: the SDKs that call
+ * the AI service from code, and the tools that are set up with the project's
+ * OpenAI-compatible base URL and an API key. Each entry is checked against the
+ * tool's own docs. Pure data: no React, so the snippets can be tested.
+ */
+
+import type { CodeBlockLanguage } from '@/components/global/shared/CodeBlock'
+
+/** Stands for the API key in every snippet. A key is shown once, so it is never filled in. */
+export const AI_CONNECT_API_KEY_PLACEHOLDER = '<API_KEY>'
+
+/** The model the snippets name until the project's models load. */
+export const AI_CONNECT_DEFAULT_MODEL = 'appwrite/gpt-5.2'
+
+/** Scopes of the key the "Create AI API key" button offers. */
+export const AI_CONNECT_API_KEY_SCOPES = [
+  'ai.generations.read',
+  'ai.generations.write',
+] as const
+
+export type AIConnectCategory = 'sdk' | 'tool'
+
+export type AIConnectContext = {
+  /** API endpoint of the project's region, such as `https://fra.cloud.appwrite.io/v1`. */
+  endpoint: string
+  projectId: string
+  /** Base URL of the project's OpenAI-compatible API. */
+  baseUrl: string
+  /** Model to call, as `<providerId>/<model>`. */
+  model: string
+}
+
+export type AIConnectFile = {
+  label: string
+  language: CodeBlockLanguage
+  code: string
+  /** The file the snippet belongs in, when the tool reads it from one place. */
+  path?: string
+}
+
+export type AIConnectEntry = {
+  id: string
+  /** Name of the SDK or tool. A proper noun: not translated. */
+  name: string
+  category: AIConnectCategory
+  /** Whether it is set up with the OpenAI-compatible base URL. */
+  openaiCompatible: boolean
+  docsUrl?: string
+  files: (ctx: AIConnectContext) => AIConnectFile[]
+}
+
+/** Base URL an OpenAI-compatible SDK or tool is given for a project. */
+export function getAIOpenAICompatibleBaseUrl(
+  endpoint: string,
+  projectId: string,
+): string {
+  return `${endpoint.replace(/\/+$/, '')}/ai/projects/${projectId}/openai`
+}
+
+const KEY = AI_CONNECT_API_KEY_PLACEHOLDER
+
+const SDK_ENTRIES: AIConnectEntry[] = [
+  {
+    id: 'appwrite',
+    name: 'Appwrite SDK',
+    category: 'sdk',
+    openaiCompatible: false,
+    files: ({ endpoint, projectId, model }) => [
+      {
+        label: 'Node.js',
+        language: 'javascript',
+        code: `import { Client, Ai } from 'node-appwrite';
+
+const client = new Client()
+  .setEndpoint('${endpoint}')
+  .setProject('${projectId}')
+  .setKey('${KEY}');
+
+const ai = new Ai(client);
+
+const generation = await ai.createTextGeneration({
+  model: '${model}',
+  messages: [{ role: 'user', content: 'Hello!' }],
+});
+
+console.log(generation.content);`,
+      },
+      {
+        label: 'Streaming',
+        language: 'javascript',
+        code: `import { Client, Ai } from 'node-appwrite';
+
+const client = new Client()
+  .setEndpoint('${endpoint}')
+  .setProject('${projectId}')
+  .setKey('${KEY}');
+
+const ai = new Ai(client);
+
+const stream = ai.createTextGenerationStream({
+  model: '${model}',
+  messages: [{ role: 'user', content: 'Hello!' }],
+});
+
+for await (const event of stream) {
+  if (event.name === 'delta') {
+    process.stdout.write(event.data.content);
+  }
+}`,
+      },
+    ],
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI SDK',
+    category: 'sdk',
+    openaiCompatible: true,
+    docsUrl: 'https://developers.openai.com/api/docs/libraries',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'Node.js',
+        language: 'typescript',
+        code: `import OpenAI from 'openai';
+
+const client = new OpenAI({
+  apiKey: '${KEY}',
+  baseURL: '${baseUrl}',
+});
+
+const completion = await client.chat.completions.create({
+  model: '${model}',
+  messages: [{ role: 'user', content: 'Hello!' }],
+});
+
+console.log(completion.choices[0].message.content);`,
+      },
+      {
+        label: 'Python',
+        language: 'python',
+        code: `from openai import OpenAI
+
+client = OpenAI(
+    api_key="${KEY}",
+    base_url="${baseUrl}",
+)
+
+completion = client.chat.completions.create(
+    model="${model}",
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+print(completion.choices[0].message.content)`,
+      },
+    ],
+  },
+  {
+    id: 'vercel-ai-sdk',
+    name: 'Vercel AI SDK',
+    category: 'sdk',
+    openaiCompatible: true,
+    docsUrl: 'https://ai-sdk.dev/providers/openai-compatible-providers',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'index.ts',
+        language: 'typescript',
+        code: `import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { generateText } from 'ai';
+
+const appwrite = createOpenAICompatible({
+  name: 'appwrite',
+  apiKey: '${KEY}',
+  baseURL: '${baseUrl}',
+});
+
+const { text } = await generateText({
+  model: appwrite('${model}'),
+  prompt: 'Hello!',
+});`,
+      },
+    ],
+  },
+  {
+    id: 'langchain',
+    name: 'LangChain',
+    category: 'sdk',
+    openaiCompatible: true,
+    docsUrl:
+      'https://docs.langchain.com/oss/javascript/integrations/chat/openai',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'JavaScript',
+        language: 'typescript',
+        code: `import { ChatOpenAI } from '@langchain/openai';
+
+const model = new ChatOpenAI({
+  model: '${model}',
+  apiKey: '${KEY}',
+  configuration: {
+    baseURL: '${baseUrl}',
+  },
+  useResponsesApi: false,
+});`,
+      },
+      {
+        label: 'Python',
+        language: 'python',
+        code: `from langchain_openai import ChatOpenAI
+
+model = ChatOpenAI(
+    model="${model}",
+    api_key="${KEY}",
+    base_url="${baseUrl}",
+    use_responses_api=False,
+)`,
+      },
+    ],
+  },
+  {
+    id: 'llamaindex',
+    name: 'LlamaIndex',
+    category: 'sdk',
+    openaiCompatible: true,
+    docsUrl:
+      'https://developers.llamaindex.ai/python/framework-api-reference/llms/openai_like/',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'Python',
+        language: 'python',
+        code: `# pip install llama-index-llms-openai-like
+from llama_index.llms.openai_like import OpenAILike
+
+llm = OpenAILike(
+    model="${model}",
+    api_base="${baseUrl}",
+    api_key="${KEY}",
+    is_chat_model=True,
+    is_function_calling_model=True,
+)`,
+      },
+    ],
+  },
+  {
+    id: 'curl',
+    name: 'cURL',
+    category: 'sdk',
+    openaiCompatible: true,
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'Terminal',
+        language: 'bash',
+        code: `curl ${baseUrl}/chat/completions \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer ${KEY}" \\
+  -d '{
+    "model": "${model}",
+    "messages": [{ "role": "user", "content": "Hello!" }]
+  }'`,
+      },
+    ],
+  },
+]
+
+const TOOL_ENTRIES: AIConnectEntry[] = [
+  {
+    id: 'opencode',
+    name: 'OpenCode',
+    category: 'tool',
+    openaiCompatible: true,
+    docsUrl: 'https://opencode.ai/docs/providers/',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'opencode.json',
+        language: 'json',
+        path: 'opencode.json',
+        code: `{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "appwrite": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Appwrite",
+      "options": {
+        "baseURL": "${baseUrl}",
+        "apiKey": "${KEY}"
+      },
+      "models": {
+        "${model}": { "name": "${model}" }
+      }
+    }
+  }
+}`,
+      },
+    ],
+  },
+  {
+    id: 'continue',
+    name: 'Continue',
+    category: 'tool',
+    openaiCompatible: true,
+    docsUrl:
+      'https://docs.continue.dev/customize/model-providers/top-level/openai',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'config.yaml',
+        language: 'yaml',
+        path: '~/.continue/config.yaml',
+        code: `name: My Config
+version: 0.0.1
+schema: v1
+models:
+  - name: Appwrite
+    provider: openai
+    model: ${model}
+    apiBase: ${baseUrl}
+    apiKey: ${KEY}
+    useResponsesApi: false
+    roles:
+      - chat
+      - edit`,
+      },
+    ],
+  },
+  {
+    id: 'cline',
+    name: 'Cline',
+    category: 'tool',
+    openaiCompatible: true,
+    docsUrl: 'https://docs.cline.bot/provider-config/openai-compatible',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'Settings',
+        language: 'plaintext',
+        code: `1. Open the Cline settings.
+2. API Provider: OpenAI Compatible
+3. Base URL: ${baseUrl}
+4. API Key: ${KEY}
+5. Model ID: ${model}`,
+      },
+    ],
+  },
+  {
+    id: 'zed',
+    name: 'Zed',
+    category: 'tool',
+    openaiCompatible: true,
+    docsUrl: 'https://zed.dev/docs/ai/llm-providers#openai-api-compatible',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'settings.json',
+        language: 'json',
+        path: '~/.config/zed/settings.json',
+        code: `{
+  "language_models": {
+    "openai_compatible": {
+      "appwrite": {
+        "api_url": "${baseUrl}",
+        "available_models": [
+          {
+            "name": "${model}",
+            "display_name": "${model}",
+            "max_tokens": 128000
+          }
+        ]
+      }
+    }
+  }
+}`,
+      },
+      {
+        label: 'Terminal',
+        language: 'bash',
+        code: `# Zed reads the key from this variable or from its provider settings,
+# never from settings.json. There, max_tokens is the model's context window.
+export APPWRITE_API_KEY=${KEY}`,
+      },
+    ],
+  },
+  {
+    id: 'aider',
+    name: 'Aider',
+    category: 'tool',
+    openaiCompatible: true,
+    docsUrl: 'https://aider.chat/docs/llms/openai-compat.html',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'Terminal',
+        language: 'bash',
+        code: `export OPENAI_API_BASE=${baseUrl}
+export OPENAI_API_KEY=${KEY}
+aider --model openai/${model}`,
+      },
+    ],
+  },
+  {
+    id: 'librechat',
+    name: 'LibreChat',
+    category: 'tool',
+    openaiCompatible: true,
+    docsUrl: 'https://www.librechat.ai/docs/quick_start/custom_endpoints',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'librechat.yaml',
+        language: 'yaml',
+        code: `endpoints:
+  custom:
+    - name: 'Appwrite'
+      apiKey: '\${APPWRITE_API_KEY}'
+      baseURL: '${baseUrl}'
+      models:
+        default: ['${model}']
+        fetch: true
+      titleConvo: true
+      titleModel: '${model}'
+      modelDisplayLabel: 'Appwrite'`,
+      },
+      {
+        label: '.env',
+        language: 'env',
+        code: `APPWRITE_API_KEY=${KEY}`,
+      },
+    ],
+  },
+  {
+    id: 'open-webui',
+    name: 'Open WebUI',
+    category: 'tool',
+    openaiCompatible: true,
+    docsUrl:
+      'https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible/',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'Settings',
+        language: 'plaintext',
+        code: `1. Open Settings > Connections (admin section) and click +.
+2. Choose OpenAI-Compatible (Chat Completions).
+3. URL: ${baseUrl}
+4. API Key: ${KEY}
+5. Model IDs: ${model} (optional, leave empty to detect models)
+6. Click Verify Connection, then Save.`,
+      },
+    ],
+  },
+  {
+    id: 'n8n',
+    name: 'n8n',
+    category: 'tool',
+    openaiCompatible: true,
+    docsUrl:
+      'https://docs.n8n.io/integrations/builtin/credentials/custommodelendpoint/',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'Settings',
+        language: 'plaintext',
+        code: `1. Create a credential of the type "Custom Model Endpoint".
+   Authentication: Bearer Token
+   Base URL: ${baseUrl}
+   API Key: ${KEY}
+2. Add the node "Custom Endpoint Chat Model" with this credential.
+   Model: By ID = ${model}
+   API Format: Chat Completions
+
+Both need n8n 2.50.0 or 3.4.0 and later.`,
+      },
+    ],
+  },
+  {
+    id: 'goose',
+    name: 'Goose',
+    category: 'tool',
+    openaiCompatible: true,
+    docsUrl: 'https://goose-docs.ai/docs/getting-started/providers/',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'appwrite.json',
+        language: 'json',
+        path: '~/.config/goose/custom_providers/appwrite.json',
+        code: `{
+  "name": "appwrite",
+  "engine": "openai",
+  "display_name": "Appwrite",
+  "description": "Appwrite AI",
+  "api_key_env": "APPWRITE_API_KEY",
+  "base_url": "${baseUrl}/chat/completions",
+  "models": [{ "name": "${model}", "context_limit": 128000 }],
+  "supports_streaming": true,
+  "requires_auth": true
+}`,
+      },
+      {
+        label: 'Terminal',
+        language: 'bash',
+        code: `export APPWRITE_API_KEY="${KEY}"
+goose session start --provider appwrite`,
+      },
+    ],
+  },
+  {
+    id: 'jan',
+    name: 'Jan',
+    category: 'tool',
+    openaiCompatible: true,
+    docsUrl: 'https://docs.jan.ai/desktop/remote-models/custom-endpoint',
+    files: ({ baseUrl, model }) => [
+      {
+        label: 'Settings',
+        language: 'plaintext',
+        code: `1. Open Settings > Model Providers > Add Provider.
+2. API format: OpenAI-compatible
+3. Provider name: Appwrite
+4. Base URL: ${baseUrl}
+5. API key: ${KEY}
+6. Click Create.
+7. If the model is not listed, add ${model} in the provider's Models section.`,
+      },
+    ],
+  },
+]
+
+/** Every entry, SDKs first, in the order the dialog lists them. */
+export const AI_CONNECT_ENTRIES: AIConnectEntry[] = [
+  ...SDK_ENTRIES,
+  ...TOOL_ENTRIES,
+]
+
+export function getAIConnectEntries(
+  category: AIConnectCategory,
+): AIConnectEntry[] {
+  return AI_CONNECT_ENTRIES.filter((entry) => entry.category === category)
+}
+
+export function getAIConnectEntry(
+  id: string | null | undefined,
+): AIConnectEntry | undefined {
+  return AI_CONNECT_ENTRIES.find((entry) => entry.id === id)
+}
