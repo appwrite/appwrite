@@ -51,3 +51,18 @@ test("the SDK tab's prompt keeps its own opening, files and notes", () => {
     ].join('\n'),
   )
 })
+
+test('the prompt names the environment when the project is in one', () => {
+  const input = {
+    projectId: 'project-1',
+    endpoint: 'https://fra.cloud.appwrite.io/v1',
+    sdkLabel: 'Node.js',
+    runtime: 'server' as const,
+    installOptions: [],
+    codeFiles: [],
+  }
+  expect(
+    buildConnectSdkPrompt({ ...input, environmentId: 'staging' }),
+  ).toContain('- Project ID: `project-1`\n- Environment ID: `staging`\n')
+  expect(buildConnectSdkPrompt(input)).not.toContain('Environment ID')
+})
