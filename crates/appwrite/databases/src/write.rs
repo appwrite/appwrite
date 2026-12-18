@@ -126,7 +126,10 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     let request = &context.request;
     let body = request.payload_params();
     let supplied = |key| body.contains_key(key) || request.query(key).is_some();
-    let reason = if supplied("transactionId") {
+    // Single creates, updates and deletes stage here when the body names the transaction.
+    // PHP commits them. A collection with relationships is refused by the action itself.
+    let staged_here = stages_here(context.route.name()) && body.get("transactionId").is_some_and(Json::is_string);
+    let reason = if supplied("transactionId") && !staged_here {
         Unported::Transaction
     } else if supplied("documents") || supplied("rows") {
         Unported::Bulk
@@ -242,6 +245,11 @@ pub(crate) async fn parents(
 }
 
 /// Check the envelope only. The action still validates field values and permissions.
+/// The single writes Rust stages into a transaction. Upserts and numeric updates stay with PHP.
+fn stages_here(route: &str) -> bool {
+    matches!(route, "createDocument" | "createRow" | "updateDocument" | "updateRow" | "deleteDocument" | "deleteRow")
+}
+
 fn single_write(context: &Context) -> bool {
     let request = &context.request;
     let body = request.payload_params();
@@ -276,6 +284,9 @@ fn single_write(context: &Context) -> bool {
     body.iter().all(|(key, value)| {
         if key == "project" {
             return value.is_string();
+        }
+        if key == "transactionId" {
+            return value.is_string() && stages_here(context.route.name());
         }
         allowed.contains(&key.as_str())
             && match key.as_str() {
