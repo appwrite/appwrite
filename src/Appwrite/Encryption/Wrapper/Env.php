@@ -3,10 +3,12 @@
 namespace Appwrite\Encryption\Wrapper;
 
 use Appwrite\Auth\EncryptionKey;
+use Utopia\System\System;
 
 /**
  * Wraps project keys with AES-256-GCM under `_APP_OPENSSL_KEY_V{version}`,
- * set to 32 random bytes in base64 (`openssl rand -base64 32`).
+ * set to 32 random bytes in base64 (`openssl rand -base64 32`). New and
+ * re-wrapped keys use the version `_APP_OPENSSL_KEY_WRAP_CURRENT` names (3 by default).
  */
 final class Env implements Adapter
 {
@@ -20,8 +22,20 @@ final class Env implements Adapter
 
     private const int TAG_LENGTH = 16;
 
-    public function __construct(private readonly string $version = '3')
+    /** Versions 1 and 2 encrypt data; a wrap is only as strong as its wrapping key */
+    private const int OLDEST = 3;
+
+    private readonly string $version;
+
+    public function __construct(?string $version = null)
     {
+        $version ??= System::getEnv('_APP_OPENSSL_KEY_WRAP_CURRENT', (string) self::OLDEST);
+
+        if (!\ctype_digit($version) || (int) $version < self::OLDEST) {
+            throw new \RuntimeException('_APP_OPENSSL_KEY_WRAP_CURRENT must be 3 or higher: master key versions 1 and 2 never wrap project keys.');
+        }
+
+        $this->version = $version;
     }
 
     /**

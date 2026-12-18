@@ -28,7 +28,7 @@ use Utopia\Storage\Device\Local;
 
 final class EncryptionTest extends TestCase
 {
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3'];
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_V5'];
 
     /** @var array<string, string|false> */
     private array $environment = [];
@@ -214,6 +214,32 @@ final class EncryptionTest extends TestCase
         $this->reencrypt($database);
 
         $this->assertSame('pixels', $this->download($database));
+    }
+
+    public function testKeysOnlyRewrapRunsWithoutTheDataKey(): void
+    {
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+        \putenv('_APP_OPENSSL_KEY_V5=' . \base64_encode(\random_bytes(32)));
+        $authorization = new Authorization();
+        $authorization->disable();
+        $dbForPlatform = new Database(new Memory(), new Cache(new MemoryCache()))
+            ->setDatabase('appwrite')
+            ->setNamespace('keys')
+            ->setAuthorization($authorization);
+        $dbForPlatform->create();
+        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        $dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
+        $project = new Document(['$id' => 'project7', '$sequence' => '7']);
+        $key = new Keys($dbForPlatform, new Env('5'))->create($project, 1);
+        $plain = new Keys($dbForPlatform, new Env('5'))->get($project, 1);
+        // The data key in use is not configured on this host; the master keys are
+        \putenv('_APP_OPENSSL_KEY_V2');
+
+        new Encryption()->action('true', '', 100, 'keys', $dbForPlatform, fn () => $dbForPlatform, $this->createStub(Provisioner::class), $this->projectKeys);
+
+        \putenv('_APP_OPENSSL_KEY_V5');
+        $this->assertSame('3', $dbForPlatform->getDocument('projectKeys', $key->getId())->getAttribute('wrapperVersion'));
+        $this->assertSame($plain, new Keys($dbForPlatform, new Env())->get($project, 1));
     }
 
     /**
