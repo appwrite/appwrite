@@ -108,10 +108,10 @@ impl Job {
         // towards the project's requests (`network.requests` in the usage hook), so not the
         // Console team.
         let app_request = !self.privileged;
-        if !app_request && self.route.namespace.is_empty() && sdk != "mcp" && !cli {
+        if !app_request && self.route.namespace().is_empty() && sdk != "mcp" && !cli {
             return;
         }
-        let method = format!("{}.{}", self.route.namespace, self.route.sdk_method);
+        let method = format!("{}.{}", self.route.namespace(), self.route.sdk_method());
         if ONBOARDING.contains(&method.as_str()) {
             methods.push(method);
         }

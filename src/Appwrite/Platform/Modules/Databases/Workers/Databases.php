@@ -403,9 +403,14 @@ class Databases extends Action
 
     private function syncIndexes(Document $database, Document $collection, Database $dbForProject, Database $dbForDatabases): void
     {
+        // Not the collection queued with the delete: an index built since then is available by now.
         $records = \array_filter(
-            $collection->getAttribute('indexes', []),
-            static fn (mixed $record): bool => $record instanceof Document && $record->getAttribute('status') === 'available',
+            $dbForProject->getAuthorization()->skip(fn () => $dbForProject->find('indexes', [
+                Query::equal('collectionInternalId', [$collection->getSequence()]),
+                Query::equal('databaseInternalId', [$database->getSequence()]),
+                Query::limit($dbForProject->getLimitForIndexes()),
+            ])),
+            static fn (Document $record): bool => $record->getAttribute('status') === 'available',
         );
 
         if ($records === []) {

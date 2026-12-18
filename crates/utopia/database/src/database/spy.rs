@@ -744,4 +744,8 @@ impl Adapter for Spy {
     fn served_by_replica(&self) -> bool {
         self.inner.served_by_replica()
     }
+
+    fn locks_rows(&self) -> bool {
+        self.inner.locks_rows()
+    }
 }

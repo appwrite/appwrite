@@ -23,7 +23,7 @@ use appwrite_core::platform::{Context, Limit, Part};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::Api;
-use crate::api::Parents;
+use crate::api::{self, Parents};
 use crate::unported::Unported;
 
 /// `METRIC_DATABASES_OPERATIONS_WRITES`.
@@ -43,7 +43,7 @@ pub(crate) const DELETE_LIMITS: &[Limit] =
 
 /// The permissions a write may set (`[Read, Update, Delete, Write]`); `Write` stands for the
 /// other two.
-const ALLOWED: [PermissionType; 4] =
+pub(crate) const ALLOWED: [PermissionType; 4] =
     [PermissionType::Read, PermissionType::Update, PermissionType::Delete, PermissionType::Write];
 
 /// What `Permission::aggregate()` expands `write` into, and keeps.
@@ -126,19 +126,132 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     let request = &context.request;
     let body = request.payload_params();
     let supplied = |key| body.contains_key(key) || request.query(key).is_some();
-    let reason = if supplied("transactionId") {
+    // Single creates, updates and deletes stage here when the body names the transaction.
+    // PHP commits them. A collection with relationships is refused by the action itself.
+    let staged_here = stages_here(context.route.name()) && body.get("transactionId").is_some_and(named);
+    let reason = if supplied("transactionId") && !staged_here {
         Unported::Transaction
     } else if supplied("documents") || supplied("rows") {
         Unported::Bulk
     } else if !single_write(context) {
         Unported::WriteShape
-    } else if matches!(context.route.name, "updateDocument" | "updateRow") && body.get("data").is_some_and(has_operator)
+    } else if matches!(context.route.name(), "updateDocument" | "updateRow")
+        && body.get("data").is_some_and(has_operator)
     {
         Unported::Operator
     } else {
         return Ok(());
     };
     Err(appwrite_core::unported::refuse(context, reason))
+}
+
+/// Save even a failed lookup so validation, limits and edition hooks still take precedence
+/// over a missing parent, and the action never retries against a different schema.
+#[derive(Clone)]
+struct CheckedParents(Result<Parents>);
+
+#[derive(Clone)]
+struct CheckedWriteDatabase(Database);
+
+pub(crate) async fn write_database(context: &mut Context, database: &Document) -> Result<Database> {
+    if let Some(CheckedWriteDatabase(db)) = context.extensions.remove() {
+        return Ok(db);
+    }
+    context
+        .databases_db(database)
+        .await?
+        .ok_or_else(|| appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+}
+
+pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Result<()> {
+    if context.state.config.edition != "cloud" || context.state.is_shadow() {
+        return Ok(());
+    }
+    // With no fallback an empty update reaches the action for missing-payload validation.
+    // An empty permissions list clears grants, and numeric PATCHes default to a change of one.
+    if matches!(context.route.name(), "updateDocument" | "updateRow")
+        && context.param("data").is_none()
+        && context.param("permissions").is_none()
+    {
+        return Ok(());
+    }
+    let delete = context.route.method() == http::Method::DELETE;
+    let create = context.route.method() == http::Method::POST;
+    let body = context.request.payload_params();
+    let empty_create =
+        create && !body.is_empty() && body.get("data").and_then(Json::as_object).is_none_or(|fields| fields.is_empty());
+
+    let lookup: Result<_> = async {
+        let db = context.db()?;
+        let uid = api::uid(&db);
+        let database_id = context.required_str("databaseId", &uid)?;
+        let database = api::database(context, &db, &database_id).await?;
+        Ok((db, database))
+    }
+    .await;
+    // Keep parent errors for the action, but hand off an unavailable database before metering.
+    let result = match lookup {
+        Ok((db, database)) => {
+            let handle = write_database(context, &database).await?;
+            context.extensions.insert(CheckedWriteDatabase(handle));
+            async {
+                let collection_id = context.required_str(api.group_param(), &api::uid(&db))?;
+                api::load_collection(context, api, &db, database, &collection_id, false).await
+            }
+            .await
+        }
+        Err(error) => Err(error),
+    };
+    if empty_create {
+        return Err(appwrite_core::unported::refuse(context, Unported::WriteShape));
+    }
+    if let Ok(parents) = &result {
+        // A delete can change related rows and junctions without naming any field.
+        // On create and update, even null, an empty list or a plain ID sets the link.
+        let touches_relationship = if delete {
+            // Only the database definition includes the target of a one-way link.
+            let db = write_database(context, &parents.database).await?;
+            let table = db.get_collection(&parents.table).await?;
+            context.extensions.insert(CheckedWriteDatabase(db));
+            table.attributes()?.iter().any(|attribute| attribute.relationship.is_some())
+        } else {
+            context.param("data").and_then(Json::as_object).is_some_and(|fields| {
+                relationships(&parents.collection).iter().any(|(key, _)| fields.contains_key(key))
+            })
+        };
+        if touches_relationship {
+            return Err(appwrite_core::unported::refuse(context, Unported::RelationshipWrite));
+        }
+        if appwrite_core::database::filters::lacks_format_options(&parents.collection) {
+            return Err(appwrite_core::unported::refuse(context, Unported::WriteShape));
+        }
+    }
+    context.extensions.insert(CheckedParents(result));
+    Ok(())
+}
+
+pub(crate) async fn parents(
+    context: &mut Context,
+    api: Api,
+    db: &Database,
+    database_id: &str,
+    collection_id: &str,
+) -> Result<Parents> {
+    if let Some(CheckedParents(result)) = context.extensions.remove() {
+        return result;
+    }
+    let database = api::database(context, db, database_id).await?;
+    api::collection(context, api, db, database, collection_id).await
+}
+
+/// A transaction named by a non-empty string. An empty one stays with PHP.
+fn named(value: &Json) -> bool {
+    value.as_str().is_some_and(|id| !id.is_empty())
+}
+
+/// The single writes Rust stages into a transaction. Upserts and numeric updates stay with PHP.
+fn stages_here(route: &str) -> bool {
+    matches!(route, "createDocument" | "createRow" | "updateDocument" | "updateRow" | "deleteDocument" | "deleteRow")
 }
 
 /// Check the envelope only. The action still validates field values and permissions.
@@ -158,8 +271,8 @@ fn single_write(context: &Context) -> bool {
     // normal auth and validation order. Neither a create nor an update can run empty.
     let validate_empty = body.is_empty() && context.state.config.fallback.is_none();
     let data = body.get("data").and_then(Json::as_object).is_some_and(|fields| !fields.is_empty());
-    let create = |id: &str| data && body.get(id).is_some_and(Json::is_string);
-    let allowed: &[&str] = match context.route.name {
+    let create = |id: &str| body.get(id).is_some_and(Json::is_string);
+    let allowed: &[&str] = match context.route.name() {
         "createDocument" if validate_empty || create("documentId") => &["documentId", "data", "permissions"],
         "createRow" if validate_empty || create("rowId") => &["rowId", "data", "permissions"],
         "updateDocument" | "updateRow"
@@ -176,6 +289,9 @@ fn single_write(context: &Context) -> bool {
     body.iter().all(|(key, value)| {
         if key == "project" {
             return value.is_string();
+        }
+        if key == "transactionId" {
+            return named(value) && stages_here(context.route.name());
         }
         allowed.contains(&key.as_str())
             && match key.as_str() {

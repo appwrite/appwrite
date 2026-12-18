@@ -40,7 +40,9 @@
 //! });
 //! ```
 //!
-//! PHP: ports `utopia-php/pools`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/pools`.
 //!
 //! | PHP | Rust |
 //! |---|---|

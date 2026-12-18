@@ -599,7 +599,9 @@ mod tests {
             Box::pin(async move {
                 let mut response = Response::with_body(http::StatusCode::METHOD_NOT_ALLOWED, "application/json", "{}");
                 response.add_header(crate::fallback::HEADER, reason);
-                response.extensions_mut().insert(Matched { route: Some("/v1/users"), ..Matched::default() });
+                if reason != "notFound" {
+                    response.extensions_mut().insert(Matched { route: Some("/v1/users"), ..Matched::default() });
+                }
                 Ok(response)
             })
         }
@@ -669,6 +671,46 @@ mod tests {
         assert!(outcomes(&telemetry).is_empty());
     }
 
+    /// Run just this test in an isolated glibc >= 2.36 container with loopback only
+    /// and resolv.conf set to "nameserver 127.0.0.1" and "options no-aaaa timeout:5 attempts:2".
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[utopia_async::test]
+    #[ignore = "requires an isolated loopback DNS resolver on port 53"]
+    async fn losing_one_dns_reply_forwards_the_request_to_php_once() {
+        use http_body_util::BodyExt;
+
+        let dns = std::net::UdpSocket::bind("127.0.0.1:53").unwrap();
+        dns.set_read_timeout(Some(std::time::Duration::from_secs(8))).unwrap();
+        let resolver = std::thread::spawn(move || {
+            let mut query = [0; 512];
+            // Drop the first A query. Answer the resolver's retransmission with 127.0.0.1.
+            for attempt in 1..=2 {
+                let (size, peer) = dns.recv_from(&mut query).unwrap();
+                assert_eq!(&query[12..size], b"\x03php\x04test\0\0\x01\0\x01");
+                if attempt == 2 {
+                    let mut reply = query[..size].to_vec();
+                    reply[2..4].copy_from_slice(&0x8180_u16.to_be_bytes());
+                    reply[6..8].copy_from_slice(&1_u16.to_be_bytes());
+                    reply.extend_from_slice(b"\xc0\x0c\0\x01\0\x01\0\0\0\x01\0\x04\x7f\0\0\x01");
+                    dns.send_to(&reply, peer).unwrap();
+                }
+            }
+        });
+
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let endpoint = endpoint.replace("127.0.0.1", "php.test.");
+        let mut service = FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "disabled" });
+        let request = Request::new("POST", "/v1/users", [("host", "localhost")], bytes::Bytes::from_static(b"{}"));
+        let response = service.call(request).await.unwrap();
+        resolver.join().unwrap();
+        assert_eq!(response.status_code(), 200);
+        let body = response.into_http().into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(body.as_ref(), br#"{"php":true}"#);
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(outcomes(&telemetry), ["forwarded"]);
+    }
+
     #[utopia_async::test]
     async fn php_serves_a_declined_request_of_any_method() {
         let (endpoint, sent) = php();
@@ -686,20 +728,24 @@ mod tests {
     }
 
     #[utopia_async::test]
-    async fn php_is_never_sent_a_write_with_no_route_or_a_request_it_sent() {
+    async fn php_serves_unmatched_requests_once() {
         let (endpoint, sent) = php();
         let telemetry = MemoryTelemetry::new();
-        let fallback = fallback(&endpoint, &telemetry);
-        let mut unrouted = FallbackLayer::new(fallback.clone()).layer(Declining { reason: "notFound" });
-        let mut disabled = FallbackLayer::new(fallback).layer(Declining { reason: "disabled" });
-
-        assert_eq!(answer(&mut unrouted, "GET", &[]).await, (200, false));
-        for method in ["POST", "PUT", "PATCH", "DELETE"] {
-            assert_eq!(answer(&mut unrouted, method, &[]).await, (405, true), "{method}");
+        let mut service = FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "notFound" });
+        let methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
+        for method in methods {
+            assert_eq!(answer(&mut service, method, &[]).await, (200, false), "{method}");
         }
-        assert_eq!(answer(&mut disabled, "GET", &[(crate::fallback::MARKER, "1")]).await, (405, true));
-        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert_eq!(outcomes(&telemetry), ["forwarded", "looped"]);
+        assert_eq!(answer(&mut service, "PATCH", &[(crate::fallback::MARKER, "1")]).await, (405, true));
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), methods.len());
+        let mut expected = vec!["forwarded"; methods.len()];
+        expected.push("looped");
+        assert_eq!(outcomes(&telemetry), expected);
+        let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+        for point in points {
+            assert!(point.attributes.iter().any(|(k, v)| k == "http.route" && v.as_str() == Some("/*")));
+            assert!(point.attributes.iter().any(|(k, v)| k == "reason" && v.as_str() == Some("notFound")));
+        }
     }
 
     #[utopia_async::test]

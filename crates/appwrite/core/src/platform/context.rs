@@ -172,12 +172,12 @@ impl Context {
     /// params set to `auto`, resolved from the `Accept` header (empty when
     /// the client accepts none of their types).
     pub fn negotiated_params(&self) -> Vec<(String, String)> {
-        if self.route.labels.cache_negotiate.is_empty() {
+        if self.route.labels().cache_negotiate.is_empty() {
             return Vec::new();
         }
         crate::platform::hooks::shutdown::cache_write::negotiated(
             self.request.params(),
-            self.route.labels.cache_negotiate,
+            self.route.labels().cache_negotiate,
             &self.request.header_line_or("accept", ""),
         )
     }
@@ -412,7 +412,15 @@ impl Context {
         &self,
         validator: &utopia_database::validator::queries::base::Queries,
     ) -> Result<Vec<Query>> {
-        let Some(value) = self.param("queries") else {
+        self.named_queries("queries", validator)
+    }
+
+    pub(super) fn named_queries(
+        &self,
+        name: &str,
+        validator: &utopia_database::validator::queries::base::Queries,
+    ) -> Result<Vec<Query>> {
+        let Some(value) = self.param(name) else {
             return Ok(Vec::new());
         };
         if value.is_null() {
@@ -420,7 +428,7 @@ impl Context {
         }
         let value = utopia_database::Value::from_json(value);
         if !validator.is_valid(&value) {
-            return Err(Error::invalid_param("queries", &validator.description()));
+            return Err(Error::invalid_param(name, &validator.description()));
         }
         let utopia_database::Value::Array(items) = value else {
             return Ok(Vec::new());
@@ -587,10 +595,7 @@ impl Context {
 
     /// JSON response with PHP encoding.
     pub fn json<T: Serialize>(&self, status: StatusCode, model: &T) -> Response {
-        Response::json_bytes(
-            status,
-            php_std::json::to_vec(model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
-        )
+        Response::json_bytes(status, crate::response::encode(model).unwrap_or_else(|_| b"{}".to_vec()))
     }
 
     pub fn ok<T: Serialize>(&self, model: &T) -> Response {

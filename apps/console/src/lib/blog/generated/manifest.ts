@@ -3,17 +3,31 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
-    "slug": "announcing-runtime-logs",
-    "href": "/blog/post/announcing-runtime-logs",
-    "title": "Announcing runtime logs for Functions, Sites, and databases",
-    "description": "Appwrite Cloud now keeps what your functions, sites, and dedicated databases write to stdout and stderr, with log levels, filters, live tail, and an API.",
-    "date": "2026-12-16",
-    "lastUpdated": "2026-12-16",
-    "timeToRead": 7,
-    "author": "torsten-dittmann",
+    "slug": "announcing-kotlin-runtime",
+    "href": "/blog/post/announcing-kotlin-runtime",
+    "title": "Announcing Kotlin runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs Kotlin functions. Write serverless functions in Kotlin 2.3 or 2.5, add Gradle dependencies, and call Appwrite with the Kotlin SDK.",
+    "date": "2026-12-18",
+    "lastUpdated": "2026-12-18",
+    "timeToRead": 5,
+    "author": "jayesh-somani",
     "category": "announcements",
     "featured": false,
-    "cover": "/images/blog/announcing-runtime-logs/cover.avif",
+    "cover": "/images/blog/announcing-kotlin-runtime/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "announcing-dotnet-runtime",
+    "href": "/blog/post/announcing-dotnet-runtime",
+    "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs .NET functions. Write serverless functions in C# on .NET 10 or .NET 11, add NuGet packages, and call Appwrite with the .NET SDK.",
+    "date": "2026-12-17",
+    "lastUpdated": "2026-12-17",
+    "timeToRead": 5,
+    "author": "jayesh-somani",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-dotnet-runtime/cover.avif",
     "hasCover": true
   },
   {
@@ -42,6 +56,22 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "announcements",
     "featured": false,
     "cover": "/images/blog/announcing-cursor-origin-support/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "appwrite-analytics-vs-plausible",
+    "href": "/blog/post/appwrite-analytics-vs-plausible",
+    "title": "Appwrite Analytics vs Plausible: features and pricing",
+    "description": "Appwrite Analytics vs Plausible: compare cookieless tracking, free plans, AI bot visibility, mobile apps, and pricing for sites and apps.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 9,
+    "author": "aditya-oberai",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite Analytics vs Plausible compared",
+    "cover": "/images/blog/appwrite-analytics-vs-plausible/cover.avif",
     "hasCover": true
   },
   {

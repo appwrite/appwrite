@@ -34,6 +34,7 @@ pub const ROUTE: Route = route!(
     event: None,
     audit: ("document.create", "database/{request.databaseId}/collection/{request.collectionId}"),
     abuse: WRITE_LIMITS,
+    check_relationships: Api::Collections,
     usage: "database/{request.databaseId}/collection/{request.collectionId}",
     action: action
 );
@@ -84,14 +85,11 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         ));
     }
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
+    let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
     if !transaction_id.is_null() && parents.has_relationships() {
         return Err(refuse(context, Unported::Transaction));
     }
-    let Some(databases_db) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let databases_db = write::write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;
@@ -149,41 +147,49 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
 
     let table = parents.table.clone();
     let relationships = parents.has_relationships();
-    let created = databases_db
-        .with_preserve_dates(true, async {
-            let mut created: Vec<Document> = Vec::new();
-            let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
-                created.push(document);
-                Ok(())
-            };
-            if relationships {
-                // Each attempt writes a fresh copy: the database changes what it writes.
-                let created = std::sync::Mutex::new(Vec::new());
-                databases_db
-                    .with_transaction(|| {
-                        let document = document.clone();
-                        let (databases_db, table, created) = (&databases_db, &table, &created);
-                        async move {
-                            let mut written: Vec<Document> = Vec::new();
-                            let mut collect =
-                                |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
-                                    written.push(document);
-                                    Ok(())
-                                };
-                            databases_db
-                                .create_documents(table, vec![document], BATCH_SIZE, Some(&mut collect))
-                                .await?;
-                            *created.lock().unwrap_or_else(|e| e.into_inner()) = written;
+    let insert = databases_db.with_preserve_dates(true, async {
+        let mut created: Vec<Document> = Vec::new();
+        let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
+            created.push(document);
+            Ok(())
+        };
+        if relationships {
+            // Each attempt writes a fresh copy: the database changes what it writes.
+            let created = std::sync::Mutex::new(Vec::new());
+            databases_db
+                .with_transaction(|| {
+                    let document = document.clone();
+                    let (databases_db, table, created) = (&databases_db, &table, &created);
+                    async move {
+                        let mut written: Vec<Document> = Vec::new();
+                        let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
+                            written.push(document);
                             Ok(())
-                        }
-                    })
-                    .await?;
-                return Ok(created.into_inner().unwrap_or_else(|e| e.into_inner()));
-            }
-            databases_db.create_documents(&table, vec![document.clone()], BATCH_SIZE, Some(&mut collect)).await?;
-            Ok(created)
-        })
-        .await;
+                        };
+                        databases_db.create_documents(table, vec![document], BATCH_SIZE, Some(&mut collect)).await?;
+                        *created.lock().unwrap_or_else(|e| e.into_inner()) = written;
+                        Ok(())
+                    }
+                })
+                .await?;
+            return Ok(created.into_inner().unwrap_or_else(|e| e.into_inner()));
+        }
+        databases_db.create_documents(&table, vec![document.clone()], BATCH_SIZE, Some(&mut collect)).await?;
+        Ok(created)
+    });
+    // Keep the nested relationship transaction off the stack through the receipt scopes.
+    let commit = crate::readback::Commit::default();
+    let slot = crate::readback::sample(context);
+    let write = crate::receipt::record_with_commit(
+        context,
+        &parents,
+        &databases_db,
+        Box::pin(insert),
+        |batch| batch.first(),
+        commit.observer(context),
+    );
+    let (created, snapshot) =
+        if slot.is_ok() { utopia_database::database::readback::capture(write).await } else { (write.await, None) };
     let mut created = match created {
         Ok(created) => created,
         Err(error) => {
@@ -207,6 +213,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
     let created_id = created.id().to_owned();
     let mut response = model::document(context, api, created.clone())?;
     response.set_status(StatusCode::CREATED);
+    commit.schedule(&mut response, slot, snapshot.filter(|row| row.is_target(&parents.table, &created_id)));
     context.events.event = Some(EVENT.to_owned());
     context.events.payload = Some(model::payload(api, created));
     context.events.sensitive = write::sensitive(&parents.collection);

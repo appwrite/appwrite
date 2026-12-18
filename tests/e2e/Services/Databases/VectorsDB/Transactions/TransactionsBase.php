@@ -480,7 +480,7 @@ trait TransactionsBase
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertEquals('failed', $response['body']['status']);
+        $this->assertEquals('rolled_back', $response['body']['status']);
 
         // Verify no documents were created
         $documents = $this->client->call(Client::METHOD_GET, "/vectorsdb/{$databaseId}/collections/{$collectionId}/documents", array_merge([

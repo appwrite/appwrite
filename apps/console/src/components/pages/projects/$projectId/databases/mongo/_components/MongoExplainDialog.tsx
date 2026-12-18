@@ -10,26 +10,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useExplainMongoCommand } from '@/lib/react-query/hooks'
-import type { MongoCommand, MongoExplainVerbosity } from '@/lib/mongo/commands'
+import type { MongoCommand } from '@/lib/mongo/commands'
 import type { MongoExplainSummary, MongoPlanStage } from '@/lib/mongo/explain'
 import { toRelaxed } from '@/lib/mongo/ejson'
-
-const VERBOSITIES: { value: MongoExplainVerbosity; label: string }[] = [
-  { value: 'executionStats', label: 'Execution stats' },
-  { value: 'allPlansExecution', label: 'All plans' },
-  { value: 'queryPlanner', label: 'Query planner only' },
-]
 
 function formatCount(value: number | null): string {
   return value === null ? '-' : value.toLocaleString()
@@ -154,9 +141,17 @@ export function MongoExplainSummaryView({
         <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
           <p className="text-[12px] leading-relaxed">
-            {t(
-              'This query reads every document in the collection. An index on the filtered fields lets MongoDB read only the matching ones.',
-            )}
+            {summary.totalDocsExamined === null
+              ? t(
+                  'This query scans the collection without an index. An index on the filtered fields lets MongoDB read only the matching documents.',
+                )
+              : summary.totalDocsExamined === 1
+                ? t(
+                    'Scanned 1 document without an index. An index on the filtered fields lets MongoDB read only the matching documents.',
+                  )
+                : t(
+                    'Scanned {count} documents without an index. An index on the filtered fields lets MongoDB read only the matching documents.',
+                  ).replace('{count}', formatCount(summary.totalDocsExamined))}
           </p>
         </div>
       ) : null}
@@ -284,16 +279,14 @@ export function MongoExplainDialog({
   command: MongoCommand | null
 }) {
   const t = useT()
-  const [verbosity, setVerbosity] =
-    useState<MongoExplainVerbosity>('executionStats')
   const [view, setView] = useState<'visual' | 'raw'>('visual')
   const explain = useExplainMongoCommand(projectId, databaseId)
   const { mutate, reset } = explain
 
   useEffect(() => {
     if (!open || !command) return
-    mutate({ command, verbosity })
-  }, [command, mutate, open, verbosity])
+    mutate({ command })
+  }, [command, mutate, open])
 
   useEffect(() => {
     if (open) return
@@ -304,11 +297,11 @@ export function MongoExplainDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[min(90dvh,860px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
-        <DialogHeader className="shrink-0 px-6 pt-6 pb-4 text-left">
+        <DialogHeader className="shrink-0 px-6 pt-6 pb-4 text-start">
           <DialogTitle>{t('Explain plan')}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {t(
-              'How MongoDB runs the query: the plan it chose, the indexes it used and how much it read.',
+              'The plan MongoDB picks for the query and the indexes it uses. The query itself does not run.',
             )}
           </DialogDescription>
         </DialogHeader>
@@ -335,27 +328,6 @@ export function MongoExplainDialog({
               </button>
             ))}
           </div>
-          <Select
-            value={verbosity}
-            onValueChange={(value) =>
-              setVerbosity(value as MongoExplainVerbosity)
-            }
-          >
-            <SelectTrigger className="h-8 w-44 text-[12px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {VERBOSITIES.map((item) => (
-                <SelectItem
-                  key={item.value}
-                  value={item.value}
-                  className="text-[12px]"
-                >
-                  {t(item.label)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </div>
         <div className="min-h-[320px] flex-1 overflow-y-auto px-6 py-4">
           {explain.error ? (
@@ -368,7 +340,7 @@ export function MongoExplainDialog({
                 variant="outline"
                 size="sm"
                 className="h-8 gap-1.5 text-[13px]"
-                onClick={() => command && mutate({ command, verbosity })}
+                onClick={() => command && mutate({ command })}
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 {t('Retry')}
@@ -378,7 +350,7 @@ export function MongoExplainDialog({
             view === 'visual' ? (
               <MongoExplainSummaryView
                 summary={explain.data.summary}
-                executed={verbosity !== 'queryPlanner'}
+                executed={false}
               />
             ) : (
               <CodeBlock

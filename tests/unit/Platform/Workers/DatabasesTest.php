@@ -22,6 +22,7 @@ use Utopia\Database\Index;
 use Utopia\Database\Relationship;
 use Utopia\Database\RelationshipDeleteAction;
 use Utopia\Database\RelationshipType;
+use Utopia\Database\Validator\Authorization;
 use Utopia\Query\OrderDirection;
 use Utopia\Query\Schema\ColumnType;
 use Utopia\Queue\Message;
@@ -234,6 +235,8 @@ final class DatabasesTest extends TestCase
     {
         $dbForProject = $this->createMock(Database::class);
         $dbForProject->method('getDocument')->willReturn(new Document());
+        $dbForProject->method('getAuthorization')->willReturn(new Authorization());
+        $dbForProject->expects($this->once())->method('find')->with('indexes')->willReturn([]);
         $dbForProject->expects($this->never())->method('updateDocument');
         $dbForProject->expects($this->once())
             ->method('deleteDocument')
@@ -259,6 +262,13 @@ final class DatabasesTest extends TestCase
 
         $dbForProject = $this->createMock(Database::class);
         $dbForProject->method('getDocument')->willReturn(new Document());
+        $dbForProject->method('getAuthorization')->willReturn(new Authorization());
+        $dbForProject->expects($this->once())->method('find')->with('indexes')->willReturn([
+            new Document(['$id' => 'note_sku', 'key' => 'note_sku', 'status' => 'available', 'attributes' => ['note', 'sku'], 'lengths' => [], 'orders' => ['ASC', 'DESC']]),
+            new Document(['$id' => 'note_key', 'key' => 'note_key', 'status' => 'available', 'attributes' => ['note'], 'lengths' => [], 'orders' => ['ASC']]),
+            new Document(['$id' => 'sku_key', 'key' => 'sku_key', 'status' => 'available', 'attributes' => ['sku'], 'lengths' => [], 'orders' => ['ASC']]),
+            new Document(['$id' => 'pending', 'key' => 'pending', 'status' => 'processing', 'attributes' => ['note'], 'lengths' => [], 'orders' => []]),
+        ]);
         $dbForProject->method('deleteDocument')->willReturnCallback(
             static function (string $collection, string $id) use (&$deleted): bool {
                 $deleted[] = $collection . '/' . $id;
@@ -291,14 +301,7 @@ final class DatabasesTest extends TestCase
             '$id' => 'attr1',
             'key' => 'note',
             'type' => ColumnType::String->value,
-        ], [
-            'indexes' => [
-                ['$id' => 'note_sku', 'key' => 'note_sku', 'status' => 'available', 'attributes' => ['note', 'sku'], 'lengths' => [], 'orders' => ['ASC', 'DESC']],
-                ['$id' => 'note_key', 'key' => 'note_key', 'status' => 'available', 'attributes' => ['note'], 'lengths' => [], 'orders' => ['ASC']],
-                ['$id' => 'sku_key', 'key' => 'sku_key', 'status' => 'available', 'attributes' => ['sku'], 'lengths' => [], 'orders' => ['ASC']],
-                ['$id' => 'pending', 'key' => 'pending', 'status' => 'processing', 'attributes' => ['note'], 'lengths' => [], 'orders' => []],
-            ],
-        ], $dbForProject, $dbForDatabases);
+        ], [], $dbForProject, $dbForDatabases);
 
         $this->assertSame(['attributes/attr1', 'indexes/note_key'], $deleted, 'an index the library dropped loses its record, and a pending one is left to its own job');
         $this->assertSame(['indexes/note_sku' => ['attributes' => ['sku'], 'orders' => ['DESC']]], $updated, 'an index the library shrank is updated with only the fields that changed');

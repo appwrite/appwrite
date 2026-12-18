@@ -1,29 +1,78 @@
 //! The modules the Appwrite Rust API serves, and where the router sends each: shared by the
 //! binary and the tests that check every route against PHP's.
 
-use appwrite_core::platform::Module;
+use appwrite_core::platform::{Module, Route};
+
+mod http;
 
 /// Whether the router sends a module's routes to this binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Routing {
-    Live,
+    Live(u8),
     /// PHP serves it; only a shadow tee sends it here.
-    Shadow,
+    Shadow(u8),
     /// Served in development only (`_APP_ENV=development`), to this process's own requests:
     /// the router never sends it here.
-    Development,
+    Development(u8),
+    /// Documentation only. PHP handles the requests.
+    Php,
 }
 
-/// Every module this binary serves, in registration order.
+/// A PHP service reserves its specification position while its declarations migrate.
+struct PhpService(&'static str, &'static [Route]);
+
+impl Module for PhpService {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        self.1.to_vec()
+    }
+}
+
+/// general.php registers ping before Appwrite initializes its modules.
+/// The numbers preserve HTTP registration precedence and the generated Traefik rule.
 pub const MODULES: &[(&dyn Module, Routing)] = &[
-    (&appwrite_users::Users, Routing::Live),
-    (&appwrite_account::Account, Routing::Live),
-    (&appwrite_teams::Teams, Routing::Live),
-    (&appwrite_databases::Databases, Routing::Shadow),
-    (&appwrite_storage::Storage, Routing::Live),
-    (&appwrite_functions::Functions, Routing::Shadow),
-    (&appwrite_messaging::Messaging, Routing::Live),
-    (&appwrite_sites::Sites, Routing::Shadow),
-    (&appwrite_health::Health, Routing::Shadow),
-    (&appwrite_account::mock::Mock, Routing::Development),
+    (&PhpService("ping", &[]), Routing::Php),
+    (&appwrite_account::Account, Routing::Live(1)),
+    (&PhpService("avatars", &[]), Routing::Php),
+    (&appwrite_databases::Databases, Routing::Shadow(3)),
+    (&PhpService("projects", &[]), Routing::Php),
+    (&PhpService("presences", &[]), Routing::Php),
+    (&appwrite_functions::Functions, Routing::Shadow(5)),
+    (&PhpService("graphql", &[]), Routing::Php),
+    (&appwrite_health::Health, Routing::Shadow(8)),
+    (&PhpService("locale", http::locale::ROUTES), Routing::Php),
+    (&appwrite_messaging::Messaging, Routing::Live(6)),
+    (&appwrite_account::mock::Mock, Routing::Development(9)),
+    (&PhpService("notifications", http::notifications::ROUTES), Routing::Php),
+    (&appwrite_sites::Sites, Routing::Shadow(7)),
+    (&PhpService("console", http::console::ROUTES), Routing::Php),
+    (&PhpService("proxy", http::proxy::ROUTES), Routing::Php),
+    (&PhpService("s3", &[]), Routing::Php),
+    (&appwrite_teams::Teams, Routing::Live(2)),
+    (&PhpService("tokens", http::tokens::ROUTES), Routing::Php),
+    (&appwrite_users::Users, Routing::Live(0)),
+    (&PhpService("usage", http::usage::ROUTES), Routing::Php),
+    (&appwrite_storage::Storage, Routing::Live(4)),
+    (&PhpService("vcs", &[]), Routing::Php),
+    (&PhpService("webhooks", &[]), Routing::Php),
+    (&PhpService("migrations", &[]), Routing::Php),
+    (&PhpService("organization", &[]), Routing::Php),
+    (&PhpService("project", &[]), Routing::Php),
+    (&PhpService("advisor", &[]), Routing::Php),
+    (&PhpService("reviews", &[]), Routing::Php),
+    (&PhpService("videos", &[]), Routing::Php),
+    (&PhpService("alerts", &[]), Routing::Php),
 ];
+
+/// Keep HTTP precedence stable as declarations are added to the specification.
+pub fn runtime_modules() -> impl Iterator<Item = (&'static dyn Module, Routing)> {
+    let mut modules = MODULES.iter().copied().filter(|(_, routing)| *routing != Routing::Php).collect::<Vec<_>>();
+    modules.sort_by_key(|(_, routing)| match routing {
+        Routing::Live(order) | Routing::Shadow(order) | Routing::Development(order) => *order,
+        Routing::Php => unreachable!(),
+    });
+    modules.into_iter()
+}

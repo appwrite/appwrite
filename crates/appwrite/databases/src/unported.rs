@@ -10,7 +10,7 @@ use appwrite_core::unported::Reason;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unported {
     /// A `transactionId`: a read or a staged write that needs what the port of `TransactionState`
-    /// does not replay, a staged write of a collection with relationships, or a staged upsert,
+    /// does not replay, a staged write of a collection with relationships, a staged upsert, or a batch staging an upsert,
     /// increment or decrement.
     Transaction,
     /// A database whose `database` DSN names another server than the project's (a dedicated
@@ -22,6 +22,8 @@ pub enum Unported {
     Bulk,
     /// An update containing an operator.
     Operator,
+    /// A delete on a collection with relationships, or a write setting a relationship attribute.
+    RelationshipWrite,
     /// A payload outside the single writes served live.
     WriteShape,
     /// An adapter without upserts, including the shadow overlay.
@@ -35,8 +37,6 @@ pub enum Unported {
     DatabaseReplicas,
     /// A schema type without a Rust response model.
     SchemaModel,
-    /// A transaction list shares the database get path.
-    TransactionList,
 }
 
 /// Every reason, in declaration order.
@@ -46,13 +46,13 @@ pub const ALL: [Unported; 12] = [
     Unported::Join,
     Unported::Bulk,
     Unported::Operator,
+    Unported::RelationshipWrite,
     Unported::WriteShape,
     Unported::UpsertAdapter,
     Unported::ProjectLists,
     Unported::PoolWait,
     Unported::DatabaseReplicas,
     Unported::SchemaModel,
-    Unported::TransactionList,
 ];
 
 impl Reason for Unported {
@@ -63,13 +63,13 @@ impl Reason for Unported {
             Unported::Join => "join",
             Unported::Bulk => "bulk",
             Unported::Operator => "operator",
+            Unported::RelationshipWrite => "relationshipWrite",
             Unported::WriteShape => "writeShape",
             Unported::UpsertAdapter => "upsertAdapter",
             Unported::ProjectLists => "projectLists",
             Unported::PoolWait => "poolWait",
             Unported::DatabaseReplicas => "databaseReplicas",
             Unported::SchemaModel => "schemaModel",
-            Unported::TransactionList => "transactionList",
         }
     }
 
@@ -81,12 +81,12 @@ impl Reason for Unported {
             Unported::UpsertAdapter => "This database adapter cannot upsert documents.",
             Unported::Bulk => "Writes of several documents at once are not served here yet.",
             Unported::Operator => "Updates with operators are served by PHP.",
+            Unported::RelationshipWrite => "Writes that can change relationships are served by PHP.",
             Unported::WriteShape => "This write is served by PHP.",
             Unported::ProjectLists => "This project's lists hold their share of the database's connections here.",
             Unported::PoolWait => "Lists wait long for the database's connections here.",
             Unported::DatabaseReplicas => "Cloud database replica details are served by PHP.",
             Unported::SchemaModel => "This schema model is served by PHP.",
-            Unported::TransactionList => "Transaction lists are served by PHP.",
         }
     }
 }
@@ -124,13 +124,13 @@ mod tests {
                 "join",
                 "bulk",
                 "operator",
+                "relationshipWrite",
                 "writeShape",
                 "upsertAdapter",
                 "projectLists",
                 "poolWait",
                 "databaseReplicas",
                 "schemaModel",
-                "transactionList"
             ]
         );
     }

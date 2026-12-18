@@ -335,7 +335,7 @@ export function MongoQueryBar({
           {documentInput('project', t('Projection'), '{ field: 0 }')}
           {documentInput('sort', t('Sort'), '{ field: -1 }')}
           {documentInput('collation', t('Collation'), "{ locale: 'simple' }")}
-          {documentInput('hint', t('Hint'), "{ field: -1 } or 'index_name'")}
+          {documentInput('hint', t('Hint'), t("{ field: -1 } or 'index_name'"))}
           <div className="grid min-w-0 gap-2 sm:grid-cols-3 lg:col-span-2">
             {numberInput('skip', t('Skip'), '0')}
             {numberInput('limit', t('Limit'), '0')}
