@@ -424,6 +424,35 @@ final class CipherTest extends TestCase
      *
      * @param array<string, mixed> $attributes
      */
+    /**
+     * The platform pool holds one connection, so a second checkout while a write holds it times out.
+     */
+    public static function platformWrites(): \Iterator
+    {
+        yield 'locked read in a transaction' => [fn (Database $database) => $database->withTransaction(fn () => $database->getDocument('webhooks', 'hook', forUpdate: true))];
+        yield 'update' => [fn (Database $database) => $database->updateDocument('webhooks', 'hook', new Document(['name' => 'Renamed']))];
+    }
+
+    /**
+     * @param callable(Database): Document $write
+     */
+    #[DataProvider('platformWrites')]
+    public function testAPlatformRowReadInsideAWriteOpensItsKeyOnTheWritesConnection(callable $write): void
+    {
+        $collections = (include __DIR__ . '/../../../../app/config/collections.php')['console'];
+        foreach (['projects', 'webhooks'] as $id) {
+            $this->dbForPlatform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
+        }
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $this->storeRaw('webhooks', 'hook', ['projectInternalId' => '42', 'projectId' => 'project42', 'name' => 'Hook', 'httpPass' => $cipher->encrypt('hook secret', '42', 'webhooks', 'httpPass', 1)]);
+        // A cold key cache: the key row is read from the database
+        $this->dbForPlatform->purgeCachedDocument('projectKeys', '42-1');
+
+        $hook = $this->dbForPlatform->getAuthorization()->skip(fn () => $write($this->dbForPlatform));
+
+        $this->assertSame('hook secret', $hook->getAttribute('httpPass'));
+    }
+
     private function storeRaw(string $collection, string $id, array $attributes): void
     {
         $now = DateTime::now();

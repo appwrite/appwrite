@@ -342,8 +342,8 @@ Database::addFilter(
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
             $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
             $project = $factory->getProject($database, $document->getCollection(), $document);
-
-            return (new Cipher(new Keys($factory->platform(), new Env())))->decrypt($value, $project, $document->getCollection(), $attribute);
+            // A platform row reads its key on the caller's handle, which may hold the pool's only connection
+            return (new Cipher(new Keys(($platform = $factory->platform())->getNamespace() === $database->getNamespace() ? $database : $platform, new Env())))->decrypt($value, $project, $document->getCollection(), $attribute);
         }
 
         $key = EncryptionKey::get((string) $value['version']);
