@@ -364,8 +364,22 @@ impl Databases {
     }
 
     /// Atomically claims an active one-shot execution schedule (`SELECT ... FOR UPDATE`, sets
-    /// `active = false`, commits, and decrypts `data`).
+    /// `active = false`, commits, and decrypts `data`). A claim whose `data` does not decrypt is
+    /// released, so the retried message finds the schedule still active.
     pub async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
+        let Some((stored, project)) = self.claim(schedule_id, now_sql).await? else { return Ok(None) };
+        match self.decode_encrypted_json_object(&stored, &project).await {
+            Ok(data) => Ok(Some(ClaimedSchedule { data })),
+            Err(err) => match self.release_schedule(schedule_id, now_sql).await {
+                Ok(()) => Err(err),
+                Err(release) => Err(format!("{err}; releasing the claim failed: {release}")),
+            },
+        }
+    }
+
+    /// Claims the schedule: its stored `data` and `projectInternalId`, or `None` when it is
+    /// missing or already claimed.
+    async fn claim(&self, schedule_id: &str, now_sql: &str) -> Result<Option<(String, String)>, String> {
         let table = self.platform_table("schedules");
         match &self.platform {
             Backend::Mongo(db) => {
@@ -381,8 +395,7 @@ impl Databases {
                     .map_err(mongo::error)?;
                 let Some(row) = row else { return Ok(None) };
                 let project = mongo::text(&row, "projectInternalId");
-                let data = self.decode_encrypted_json_object(row.get_str("data").unwrap_or_default(), &project).await?;
-                Ok(Some(ClaimedSchedule { data }))
+                Ok(Some((row.get_str("data").unwrap_or_default().to_owned(), project)))
             }
             Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
@@ -418,8 +431,7 @@ impl Databases {
                 .map_err(|e| format!("claim schedule update: {e}"))?;
                 tx.commit().await.map_err(|e| format!("claim schedule commit: {e}"))?;
 
-                let data = self.decode_encrypted_json_object(&raw_data, &project).await?;
-                Ok(Some(ClaimedSchedule { data }))
+                Ok(Some((raw_data, project)))
             }
             Backend::Postgres { cfg, client } => {
                 let mut guard = pg_guard(cfg, client).await?;
@@ -453,8 +465,7 @@ impl Databases {
                 .map_err(|e| format!("claim schedule update: {}", pg_err(&e)))?;
                 tx.commit().await.map_err(|e| format!("claim schedule commit: {}", pg_err(&e)))?;
 
-                let data = self.decode_encrypted_json_object(&raw_data, &project).await?;
-                Ok(Some(ClaimedSchedule { data }))
+                Ok(Some((raw_data, project)))
             }
         }
     }
