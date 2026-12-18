@@ -17,6 +17,12 @@ export interface InstallOption {
   language?: CodeBlockLanguage
 }
 
+/**
+ * Install instructions per SDK; for web/node can filter by package manager.
+ * These render in the Connect modal's narrow left column, which fits only
+ * ~53 monospace chars at full modal width - keep every code line at 52 or
+ * fewer chars or it scrolls horizontally.
+ */
 export function getInstallInstructions(
   sdkId: string,
   packageManagerId: string,
@@ -296,6 +302,7 @@ function markdownFenceLanguage(
 
 export type ConnectSdkPromptInput = {
   projectId: string
+  environmentId?: string | null
   projectName?: string
   endpoint: string
   sdkLabel: string
@@ -329,6 +336,10 @@ export function buildConnectSdkPrompt(input: ConnectSdkPromptInput): string {
     '',
     `- Project ID: \`${input.projectId}\``,
   ]
+
+  if (input.environmentId) {
+    lines.push(`- Environment ID: \`${input.environmentId}\``)
+  }
 
   if (input.projectName?.trim()) {
     lines.push(`- Project name: ${input.projectName.trim()}`)

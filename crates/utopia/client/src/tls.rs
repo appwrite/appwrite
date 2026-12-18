@@ -51,6 +51,8 @@ impl TlsSettings {
     /// Builds a `rustls::ClientConfig` with an explicit `ring` provider so
     /// nothing relies on process-wide default provider installation.
     pub(crate) fn build(&self) -> Result<ClientConfig, Error> {
+        // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange). Keep ring until the workspace chooses a post-quantum provider.
+        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let versions: &[&rustls::SupportedProtocolVersion] = match self.min_version {
             Tls::V1_2 => &[&rustls::version::TLS13, &rustls::version::TLS12],

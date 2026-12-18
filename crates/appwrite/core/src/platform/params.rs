@@ -636,7 +636,7 @@ pub struct Contract {
     pub sdk_current: Option<&'static str>,
     pub summary: &'static str,
     pub description: &'static str,
-    pub group: &'static str,
+    pub group: Option<&'static str>,
     /// SDK platforms that expose the operation only in preview builds.
     pub preview_only_platforms: &'static [&'static str],
     pub method_type: Option<&'static str>,
