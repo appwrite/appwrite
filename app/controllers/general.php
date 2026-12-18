@@ -452,7 +452,8 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
             'projectSequence' => $project->getSequence(),
-            'scopes' => Deployments::scopes($resource)
+            'scopes' => Deployments::scopes($resource),
+            ...Deployments::claims($resource),
         ]);
         $headers['x-appwrite-key'] = API_KEY_EPHEMERAL . '_' . $jwtKey;
         $headers['x-appwrite-trigger'] = 'http';

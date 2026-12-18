@@ -3889,6 +3889,7 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertStringContainsStringIgnoringCase("200 OK", $deployment['body']['buildLogs']);
         $this->assertStringContainsStringIgnoringCase('"total":', $deployment['body']['buildLogs']);
         $this->assertStringContainsStringIgnoringCase('"users":', $deployment['body']['buildLogs']);
+        $this->assertKeyNamesFunction($functionId, (string) $deployment['body']['buildLogs']);
 
         $execution = $this->createExecution($functionId, [
             'async' => 'false',
@@ -3900,6 +3901,7 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertGreaterThan(0, $execution['body']['duration']);
         $this->assertNotEmpty($execution['body']['responseBody']);
         $this->assertStringContainsString("total", (string) $execution['body']['responseBody']);
+        $this->assertKeyNamesFunction($functionId, (string) $execution['body']['logs']);
 
         $queuedAt = \microtime(true);
         $execution = $this->createExecution($functionId, [
@@ -3921,9 +3923,22 @@ final class FunctionsCustomServerTest extends Scope
             $this->assertEquals('completed', $execution['body']['status']);
             $this->assertGreaterThan(0, $execution['body']['duration']);
             $this->assertLessThanOrEqual(\microtime(true) - $queuedAt, $execution['body']['duration']);
+            $this->assertKeyNamesFunction($functionId, (string) $execution['body']['logs']);
         }, 60000, 500);
 
         $this->cleanupFunction($functionId);
+    }
+
+    /**
+     * The key given to a build or an execution names the function it was minted for.
+     */
+    private function assertKeyNamesFunction(string $functionId, string $logs): void
+    {
+        $this->assertSame(1, \preg_match('/KEY_CLAIMS_FOR_TESTS=([\w-]+)/', $logs, $matches), 'The logs must have the key claims');
+
+        $claims = \json_decode(\base64_decode(\strtr($matches[1], '-_', '+/')), true);
+        $this->assertSame($functionId, $claims['functionId'] ?? null);
+        $this->assertArrayNotHasKey('siteId', $claims);
     }
 
     public function testListFunctionFrameworks(): void

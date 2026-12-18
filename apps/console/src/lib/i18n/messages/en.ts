@@ -240,6 +240,7 @@ export const enCatalog = {
         messaging: 'Messaging',
         videos: 'Videos',
         sandboxes: 'Sandboxes',
+        ai: 'AI',
         reviews: 'Review',
         sites: 'Sites',
         distribution: 'Distribution',

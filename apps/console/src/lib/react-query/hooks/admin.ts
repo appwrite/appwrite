@@ -16,6 +16,7 @@ import {
 import { useCallback } from 'react'
 import { Query, UsageInterval, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
+import { adminPreview } from '@/lib/appwrite/admin-preview'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
   RESOURCE_KINDS,
@@ -780,6 +781,35 @@ export function adminBlocksQueryOptions(filters: AdminBlockFilters, paging: Admi
         .listBlocks({ queries })
         .then((r) => ({ items: r.blocks, total: r.total })),
     [...equalFilters(filters), Query.orderDesc('$createdAt')],
+  )
+}
+
+export type AdminWafRuleFilters = {
+  action?: string
+  /** `enabled` or `disabled`. */
+  status?: string
+  search?: string
+}
+
+/**
+ * The Console's own WAF rules, lowest priority number first: the order the
+ * firewall checks them in.
+ */
+export function adminWafRulesQueryOptions(filters: AdminWafRuleFilters, paging: AdminPaging = FIRST_PAGE) {
+  const search = filters.search?.trim()
+  return adminList(
+    ['waf-rules', filters],
+    paging,
+    (queries) =>
+      adminPreview
+        .waf()
+        .listRules({ queries, search: search || undefined, total: true })
+        .then((r) => ({ items: r.rules, total: r.total })),
+    [
+      ...equalFilters({ action: filters.action }),
+      ...(filters.status ? [Query.equal('enabled', [filters.status === 'enabled'])] : []),
+      Query.orderAsc('priority'),
+    ],
   )
 }
 

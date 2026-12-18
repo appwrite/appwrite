@@ -72,7 +72,7 @@ import {
 } from '@/components/ui/tooltip'
 import type { ProjectPlatform } from '@/lib/utils/platform'
 import type { AddAppKind } from '@/lib/add-app-wizard/types'
-import { ApiKeyDrawer } from '../api-keys/ApiKeyDrawer'
+import { ApiKeyDrawer, type ApiKeyFormData } from '../api-keys/ApiKeyDrawer'
 import { PlatformDrawer } from '../apps/_components/PlatformDrawer'
 import { toast } from 'sonner'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -829,11 +829,7 @@ export function View({ projectId }: ViewProps) {
     setCreateDrawerOpen(true)
   }
 
-  const handleCreate = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreate = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: () => {
         toast.success(t('API key created successfully'))
@@ -886,11 +882,7 @@ export function View({ projectId }: ViewProps) {
     setUpdateDrawerOpen(true)
   }
 
-  const handleUpdateSubmit = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleUpdateSubmit = (data: ApiKeyFormData) => {
     if (!selectedKeyId) return
 
     updateMutation.mutate(
@@ -1459,6 +1451,7 @@ export function View({ projectId }: ViewProps) {
         onOpenChange={setCreateDrawerOpen}
         onSubmit={handleCreate}
         isLoading={createMutation.isPending}
+        projectId={projectId}
       />
 
       {/* Update Drawer */}
@@ -1474,6 +1467,7 @@ export function View({ projectId }: ViewProps) {
         onSubmit={handleUpdateSubmit}
         isLoading={updateMutation.isPending}
         apiKey={updateKeyData}
+        projectId={projectId}
       />
 
       {/* Delete Confirmation Dialog */}

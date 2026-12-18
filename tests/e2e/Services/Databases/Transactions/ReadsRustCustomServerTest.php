@@ -11,6 +11,7 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
+use Utopia\Database\Operator;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
@@ -317,11 +318,64 @@ final class ReadsRustCustomServerTest extends Scope
         }
     }
 
+    public function testUpdateItemsAcrossBothApis(): void
+    {
+        $key = $this->headers + $this->getHeaders();
+        $database = Id::unique();
+        $rows = $this->rows([['key' => 'position', 'type' => 'integer', 'required' => true]], $database);
+        $permissions = [Permission::read(Role::users())];
+
+        foreach (["/databases/$database/collections/books/documents", $rows] as $path) {
+            foreach ([$this->php, $this->rust] as $writer) {
+                $id = Id::unique();
+                $seed = $this->php->call(Client::METHOD_POST, $rows, $key, ['rowId' => $id, 'data' => ['position' => 3]]);
+                $this->assertSame(201, $seed['headers']['status-code']);
+                $headers = $writer === $this->rust ? $key + ['x-appwrite-fallback' => '1'] : $key;
+                $url = "$path/$id";
+                $increment = ['data' => ['position' => Operator::increment(2)->toString()]];
+                $updated = $writer->call(Client::METHOD_PATCH, $url, $headers, $increment, followRedirects: false);
+                $this->assertSame(200, $updated['headers']['status-code']);
+                $this->assertSame(5, $updated['body']['position']);
+                $this->assertSame($seed['body']['$permissions'], $updated['body']['$permissions']);
+
+                $changed = $writer->call(Client::METHOD_PATCH, $url, $headers, ['permissions' => $permissions], followRedirects: false);
+                $this->assertSame(200, $changed['headers']['status-code']);
+                $this->assertSame($permissions, $changed['body']['$permissions']);
+                $this->assertSame(5, $changed['body']['position']);
+
+                $empty = $writer->call(Client::METHOD_PATCH, $url, $headers, [], followRedirects: false);
+                $this->assertSame(400, $empty['headers']['status-code']);
+                $this->assertSame($path === $rows ? 'row_missing_payload' : 'document_missing_payload', $empty['body']['type']);
+                $stored = $this->php->call(Client::METHOD_GET, $url, $key);
+                $this->assertSame(200, $stored['headers']['status-code']);
+                \ksort($changed['body']);
+                \ksort($stored['body']);
+                $this->assertSame($changed['body'], $stored['body']);
+
+                // An explicit empty permissions list clears the grants and preserves the data.
+                $cleared = $writer->call(Client::METHOD_PATCH, $url, $headers, ['permissions' => []], followRedirects: false);
+                $this->assertSame(200, $cleared['headers']['status-code']);
+                $this->assertSame([], $cleared['body']['$permissions']);
+                $this->assertSame(5, $cleared['body']['position']);
+                $stored = $this->php->call(Client::METHOD_GET, $url, $key, followRedirects: false);
+                $this->assertSame(200, $stored['headers']['status-code']);
+                \ksort($cleared['body']);
+                \ksort($stored['body']);
+                $this->assertSame($cleared['body'], $stored['body']);
+            }
+        }
+    }
+
     public function testPostedQueriesReadStagedChangesOnBothApis(): void
     {
         $headers = $this->headers + $this->getHeaders();
         $rows = $this->rows([['key' => 'position', 'type' => 'integer', 'required' => true]]);
         $documents = \str_replace(['/tablesdb/', '/tables/', '/rows'], ['/databases/', '/collections/', '/documents'], $rows);
+        $stored = $this->php->call(Client::METHOD_POST, $rows, $headers, [
+            'rowId' => 'stored',
+            'data' => ['position' => 2],
+        ]);
+        $this->assertSame(201, $stored['headers']['status-code']);
         $id = $this->startTransaction($headers);
         try {
             $created = $this->php->call(Client::METHOD_POST, $rows, $headers, [
@@ -332,6 +386,8 @@ final class ReadsRustCustomServerTest extends Scope
             $this->assertSame(201, $created['headers']['status-code']);
 
             foreach (['rows' => $rows, 'documents' => $documents] as $resource => $path) {
+                $this->assertTransactionBypassesListCache($headers, $path, $resource, $id);
+                $this->assertQueryLengthBoundary($headers, $path, $resource);
                 foreach ([[], ['transactionId' => $id]] as $transaction) {
                     $params = $transaction + ['queries' => [Query::equal('position', [1])->toString()], 'total' => false];
                     foreach ([Client::METHOD_GET => $path, Client::METHOD_POST => "$path/query"] as $method => $url) {
@@ -348,6 +404,60 @@ final class ReadsRustCustomServerTest extends Scope
         } finally {
             $finish = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $headers, ['rollback' => true]);
             $this->assertSame(200, $finish['headers']['status-code']);
+        }
+    }
+
+    private function assertQueryLengthBoundary(array $headers, string $path, string $resource): void
+    {
+        // Padding inside the JSON object changes its length without changing the query.
+        $limit = Query::limit(1)->toString();
+        $boundary = \substr_replace($limit, \str_repeat(' ', 4096 - \strlen($limit)), 1, 0);
+        $long = \substr_replace($boundary, ' ', 1, 0);
+        $this->assertSame(4096, \strlen($boundary));
+        $this->assertSame(4097, \strlen($long));
+
+        $expected = null;
+        foreach ([$this->php, $this->rust] as $client) {
+            $direct = $client === $this->rust ? $headers + ['x-appwrite-fallback' => '1'] : $headers;
+            $allowed = $client->call(Client::METHOD_GET, $path, $direct, ['queries' => [$boundary]], followRedirects: false);
+            $this->assertSame(200, $allowed['headers']['status-code']);
+            $this->assertSame(['stored'], \array_column($allowed['body'][$resource], '$id'));
+            $expected ??= $allowed['body'];
+            $this->assertEquals($expected, $allowed['body']);
+
+            $params = ['queries' => [$long]];
+            $rejected = $client->call(Client::METHOD_GET, $path, $direct, $params, followRedirects: false);
+            $this->assertSame(400, $rejected['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $rejected['body']['type']);
+            $posted = $client->call(Client::METHOD_POST, "$path/query", $direct, $params, followRedirects: false);
+            $this->assertSame(200, $posted['headers']['status-code']);
+            $this->assertEquals($expected, $posted['body']);
+        }
+    }
+
+    private function assertTransactionBypassesListCache(array $headers, string $path, string $resource, string $id): void
+    {
+        $params = ['ttl' => 60];
+        $warm = $this->php->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
+        $this->assertSame(200, $warm['headers']['status-code']);
+        $this->assertSame(1, $warm['body']['total']);
+        $this->assertSame(['stored'], \array_column($warm['body'][$resource], '$id'));
+
+        foreach ([$this->rust, $this->php] as $client) {
+            $requestHeaders = $client === $this->rust ? $headers + ['x-appwrite-fallback' => '1'] : $headers;
+            foreach ([Client::METHOD_GET => $path, Client::METHOD_POST => "$path/query"] as $method => $url) {
+                $inside = $client->call($method, $url, $requestHeaders, $params + ['transactionId' => $id], followRedirects: false);
+                $this->assertSame(200, $inside['headers']['status-code']);
+                $this->assertArrayNotHasKey('x-appwrite-cache', $inside['headers']);
+                $this->assertSame(2, $inside['body']['total']);
+                $this->assertEqualsCanonicalizing(['stored', 'staged'], \array_column($inside['body'][$resource], '$id'));
+
+                // The transaction must neither consume nor replace the cached committed page.
+                $outside = $client->call($method, $url, $requestHeaders, $params, followRedirects: false);
+                $this->assertSame(200, $outside['headers']['status-code']);
+                $this->assertSame('hit', $outside['headers']['x-appwrite-cache'] ?? null);
+                $this->assertSame($warm['body'], $outside['body']);
+            }
         }
     }
 
