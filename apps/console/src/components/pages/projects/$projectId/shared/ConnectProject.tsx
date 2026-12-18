@@ -498,6 +498,11 @@ export function ConnectProject({
                     <ConnectCodeExample
                       code={selectedFile.code}
                       language={selectedFile.language ?? 'plaintext'}
+                      highlight={
+                        environmentId
+                          ? environmentCodeMarkers(environmentId)
+                          : undefined
+                      }
                       tabs={codeFileTabs}
                       activeTabId={String(selectedFileIndex)}
                       onTabChange={(id) => setSelectedFileIndex(Number(id))}
