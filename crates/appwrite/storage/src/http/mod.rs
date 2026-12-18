@@ -9,6 +9,7 @@ pub const ROUTES: &[Route] = &[
     buckets::get::ROUTE,
     buckets::list::ROUTE,
     // Files
+    buckets::files::create::ROUTE,
     buckets::files::get::ROUTE,
     buckets::files::list::ROUTE,
     buckets::files::update::ROUTE,
