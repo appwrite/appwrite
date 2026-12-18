@@ -17,9 +17,9 @@ use Utopia\Database\Role;
 use WebSocket\Client as WebSocketClient;
 use WebSocket\TimeoutException;
 
-final class PresenceConsoleClientTest extends Scope
+final class PresencesConsoleClientTest extends Scope
 {
-    use PresenceBase;
+    use PresencesBase;
     use ProjectCustom {
         getProject as getCustomProject;
     }

@@ -8,7 +8,7 @@ use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
 
-trait PresenceBase
+trait PresencesBase
 {
     private static array $presenceCache = [];
     private static array $presenceApiKeyCache = [];

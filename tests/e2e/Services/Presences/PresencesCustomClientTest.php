@@ -16,10 +16,12 @@ use Utopia\Database\Role;
 use WebSocket\Client as WebSocketClient;
 use WebSocket\TimeoutException;
 
-final class PresenceRealtimeClientTest extends Scope
+final class PresencesCustomClientTest extends Scope
 {
+    use PresencesBase;
     use ProjectCustom;
     use SideClient;
+
     private const int HANDSHAKE_TIMEOUT_MS = 5000;
 
     private static array $presenceApiKeyCache = [];
@@ -43,11 +45,11 @@ final class PresenceRealtimeClientTest extends Scope
         return [
             'content-type' => 'application/json',
             'x-appwrite-project' => $project['$id'],
-            'x-appwrite-key' => $this->getPresenceApiKey($project),
+            'x-appwrite-key' => $this->getProjectPresenceApiKey($project),
         ];
     }
 
-    private function getPresenceApiKey(array $project): string
+    private function getProjectPresenceApiKey(array $project): string
     {
         $projectId = $project['$id'];
 
@@ -302,7 +304,7 @@ final class PresenceRealtimeClientTest extends Scope
      * @param array<string> $query
      * @return array<string, mixed>
      */
-    private function listPresencesCached(array $headers, array $query): array
+    private function listPresencesCachedWithHeaders(array $headers, array $query): array
     {
         $response = $this->client->call(
             Client::METHOD_GET,
@@ -316,20 +318,6 @@ final class PresenceRealtimeClientTest extends Scope
         $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
 
         return $response;
-    }
-
-    /**
-     * @param array<string, mixed> $response
-     */
-    private function presenceStatusFor(array $response, string $presenceId): ?string
-    {
-        foreach ($response['body']['presences'] ?? [] as $presence) {
-            if (($presence['$id'] ?? null) === $presenceId) {
-                return $presence['status'] ?? null;
-            }
-        }
-
-        return null;
     }
 
     public function testRealtimePermissionChangeInvalidatesListCache(): void
@@ -355,21 +343,21 @@ final class PresenceRealtimeClientTest extends Scope
             $this->sendPresenceMessage($publisher, $presenceId, 'online', $metadata, $this->getPresencePermissions(Role::any()));
             $this->collectPresenceOutcome($publisher, $presenceId, 'online', $metadata, $user['$id']);
 
-            $cached = $this->listPresencesCached($serverHeaders, $query);
+            $cached = $this->listPresencesCachedWithHeaders($serverHeaders, $query);
             $this->assertSame('online', $this->presenceStatusFor($cached, $presenceId));
 
             // Status-only heartbeat keeps the same permissions, so the hash is unchanged and the
             // cache is not purged: the cached page still reads 'online', proving it is serving.
             $this->sendPresenceMessage($publisher, $presenceId, 'away', $metadata, $this->getPresencePermissions(Role::any()));
             $this->collectPresenceOutcome($publisher, $presenceId, 'away', $metadata, $user['$id']);
-            $stale = $this->listPresencesCached($serverHeaders, $query);
+            $stale = $this->listPresencesCachedWithHeaders($serverHeaders, $query);
             $this->assertSame('online', $this->presenceStatusFor($stale, $presenceId));
 
             // Narrowing the read role changes the permissionsHash, which must purge the cache; the
             // fresh list then reflects the latest status.
             $this->sendPresenceMessage($publisher, $presenceId, 'busy', $metadata, $this->getPresencePermissions(Role::user($user['$id'])));
             $this->collectPresenceOutcome($publisher, $presenceId, 'busy', $metadata, $user['$id']);
-            $fresh = $this->listPresencesCached($serverHeaders, $query);
+            $fresh = $this->listPresencesCachedWithHeaders($serverHeaders, $query);
             $this->assertSame('busy', $this->presenceStatusFor($fresh, $presenceId));
         } finally {
             $publisher->close();

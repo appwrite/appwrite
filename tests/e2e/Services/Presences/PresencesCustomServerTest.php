@@ -13,28 +13,13 @@ use Utopia\Console\Console;
 use Utopia\Database\DateTime;
 use Utopia\Database\Id;
 
-final class PresenceExpiryTest extends Scope
+final class PresencesCustomServerTest extends Scope
 {
+    use PresencesBase;
     use ProjectCustom;
     use SideServer;
 
     private static array $presenceApiKeyCache = [];
-
-    private function getPresenceApiKey(): string
-    {
-        $projectId = $this->getProject()['$id'];
-
-        if (!empty(self::$presenceApiKeyCache[$projectId])) {
-            return self::$presenceApiKeyCache[$projectId];
-        }
-
-        self::$presenceApiKeyCache[$projectId] = $this->getNewKey([
-            'presences.read',
-            'presences.write',
-        ]);
-
-        return self::$presenceApiKeyCache[$projectId];
-    }
 
     public function testExpiredPresenceDeletedByMaintenance(): void
     {
