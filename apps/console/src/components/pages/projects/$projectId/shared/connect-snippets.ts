@@ -196,6 +196,23 @@ function snippetFilesIn(dir: string): string[] {
     .sort(compareSnippetFiles)
 }
 
+/** `KEY=value` lines for the endpoint, project and, in an environment, its ID. */
+function envFile(
+  prefix: string,
+  endpoint: string,
+  projectId: string,
+  environmentId: string | null,
+): string {
+  const lines = [
+    `${prefix}APPWRITE_ENDPOINT=${endpoint}`,
+    `${prefix}APPWRITE_PROJECT_ID=${projectId}`,
+  ]
+  if (environmentId) {
+    lines.push(`${prefix}APPWRITE_ENVIRONMENT_ID=${environmentId}`)
+  }
+  return lines.join('\n')
+}
+
 function getEnvExample(
   sdkId: string,
   runtime: 'client' | 'server',
