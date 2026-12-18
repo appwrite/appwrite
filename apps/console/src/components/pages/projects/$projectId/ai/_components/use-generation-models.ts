@@ -5,7 +5,7 @@
  * API takes any `<providerId>/<model>` and decides for itself.
  */
 
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useQueries, type UseQueryResult } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -36,7 +36,7 @@ type ProviderModels = { models: Models.AiModel[]; isPending: boolean }
 
 const NO_PROVIDERS: Models.AiProvider[] = []
 
-// A stable function, so the combined result changes only when a list does.
+// Stable for a type, so the combined result changes only when a list does.
 function combineProviderModels(
   results: UseQueryResult<Models.AiModelList>[],
 ): ProviderModels[] {
@@ -87,9 +87,19 @@ export function useGenerationModels(
     () => providers.filter((provider) => provider.enabled),
     [providers],
   )
-  const lists = useQueries({
-    queries: enabledProviders.map((provider) =>
-      aiModelsQueryOptions(
+  // A new function for each type: TanStack Query reuses a combined result
+  // until its function changes, so a stable one would hand the lists of the
+  // type picked before to the first render of the next.
+  const combine = useCallback(
+    (results: UseQueryResult<Models.AiModelList>[]) => ({
+      type,
+      lists: combineProviderModels(results),
+    }),
+    [type],
+  )
+  const combined = useQueries({
+    queries: enabledProviders.map((provider) => ({
+      ...aiModelsQueryOptions(
         projectId,
         provider.$id,
         0,
@@ -97,9 +107,12 @@ export function useGenerationModels(
         undefined,
         { filterQueries: [modelTypeQuery(type)] },
       ),
-    ),
-    combine: combineProviderModels,
+      // The models of the type picked before are not the ones of this type.
+      placeholderData: undefined,
+    })),
+    combine,
   })
+  const lists = combined.lists
 
   const suggestions = useMemo(
     () =>
@@ -113,7 +126,9 @@ export function useGenerationModels(
 
   const defaultModel = useMemo(() => {
     if (!projectId) return null
-    if (providersLoading || policyPending) return undefined
+    if (providersLoading || policyPending || combined.type !== type) {
+      return undefined
+    }
 
     const preferredIndex = preferredProviderId
       ? enabledProviders.findIndex(
@@ -145,6 +160,8 @@ export function useGenerationModels(
     projectId,
     providersLoading,
     policyPending,
+    combined.type,
+    type,
     preferredProviderId,
     enabledProviders,
     lists,
