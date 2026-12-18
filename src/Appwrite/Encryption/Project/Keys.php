@@ -148,14 +148,26 @@ final class Keys
      * `encryptionKeyVersion` to 1, in one platform transaction that locks the project row first. A
      * project that is gone is skipped. A key version 1 that already exists is kept if it opens, so a
      * second call finishes an interrupted one. The console has no project row: only its key is made.
+     * Without commit it makes the same checks and writes nothing, so a dry run reports what a commit would.
      *
      * @return bool False when the project no longer exists
      * @throws \UnexpectedValueException When key version 1 exists and does not open; it is never replaced
      */
-    public function backfill(Document $project): bool
+    public function backfill(Document $project, bool $commit = true): bool
     {
         if ($project->getId() === 'console') {
-            $this->ensure($project);
+            $this->ensure($project, $commit);
+
+            return true;
+        }
+
+        if (!$commit) {
+            $stored = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', $project->getId()));
+            if ($stored->isEmpty()) {
+                return false;
+            }
+
+            $this->ensure($stored, false);
 
             return true;
         }
@@ -167,7 +179,7 @@ final class Keys
                 return false;
             }
 
-            $this->ensure($locked);
+            $this->ensure($locked, true);
 
             if ((int) $locked->getAttribute('encryptionKeyVersion', 0) < 1) {
                 $this->dbForPlatform->updateDocument('projects', $locked->getId(), new Document([
@@ -180,16 +192,22 @@ final class Keys
     }
 
     /**
-     * Create key version 1, or check that the one already stored opens.
+     * Create key version 1, or check that the one already stored opens. Without commit, only check,
+     * including that the master key can wrap a new key.
      *
      * @throws \UnexpectedValueException When key version 1 exists and does not open
      */
-    private function ensure(Document $project): void
+    private function ensure(Document $project, bool $commit): void
     {
         // Read before the insert: a duplicate insert would abort the surrounding transaction on PostgreSQL
         $row = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($project, 1)));
         if ($row->isEmpty()) {
-            $this->create($project, 1);
+            if ($commit) {
+                $this->create($project, 1);
+            } else {
+                // Wrap a throwaway key, so a master key the commit cannot use fails here too
+                $this->wrapper->wrap(\random_bytes(self::KEY_LENGTH), $this->context((string) $project->getSequence(), 1));
+            }
 
             return;
         }

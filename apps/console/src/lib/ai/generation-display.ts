@@ -56,6 +56,6 @@ export function getGenerationConsoleUrl(
   generationId: string,
 ): string {
   return buildConsoleUrl(
-    `/projects/${projectId}/ai?generationId=${encodeURIComponent(generationId)}`,
+    `/projects/${projectId}/ai/generations?generationId=${encodeURIComponent(generationId)}`,
   )
 }

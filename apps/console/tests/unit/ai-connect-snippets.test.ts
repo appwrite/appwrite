@@ -3,6 +3,8 @@ import {
   AI_CONNECT_API_KEY_PLACEHOLDER,
   AI_CONNECT_API_KEY_SCOPES,
   AI_CONNECT_ENTRIES,
+  buildAIConnectPrompt,
+  getAIConnectDefaultPackageManager,
   getAIConnectEntries,
   getAIConnectEntry,
   getAIOpenAICompatibleBaseUrl,
@@ -284,8 +286,13 @@ describe('AI connect snippets', () => {
   })
 
   test('the Appwrite SDK samples call the AI service, and one streams', () => {
+    expect(
+      getAIConnectEntry('appwrite')
+        ?.files(ctx)
+        .map((file) => file.label),
+    ).toEqual(['Streaming', 'Non-streaming'])
     for (const [label, method] of [
-      ['Node.js', 'await ai.createTextGeneration({'],
+      ['Non-streaming', 'await ai.createTextGeneration({'],
       ['Streaming', 'ai.createTextGenerationStream({'],
     ]) {
       const { code } = fileOf('appwrite', label)
@@ -327,5 +334,75 @@ describe('AI connect snippets', () => {
     for (const entry of AI_CONNECT_ENTRIES) {
       expect(codeOf(entry)).not.toContain('—')
     }
+  })
+})
+
+describe('the AI connect prompt', () => {
+  const input = {
+    projectId,
+    projectName: 'My project',
+    endpoint,
+    model: ctx.model,
+  }
+
+  test("a model's drawer copies the same text as the Connect dialog's AI tab", () => {
+    // The drawer names only the language; the AI tab also sends the package
+    // manager it starts on.
+    const drawer = buildAIConnectPrompt({
+      ...input,
+      entryId: 'appwrite',
+      languageId: 'node',
+    })
+    const connect = buildAIConnectPrompt({
+      ...input,
+      entryId: 'appwrite',
+      languageId: 'node',
+      packageManagerId: getAIConnectDefaultPackageManager('node'),
+    })
+    expect(drawer).toBe(connect)
+  })
+
+  test('the Appwrite SDK prompt has the install step, both samples and the key', () => {
+    const prompt = buildAIConnectPrompt({
+      ...input,
+      entryId: 'appwrite',
+      languageId: 'python',
+    })
+    expect(prompt).toStartWith(
+      'Call AI models from this app through Appwrite, using the setup below.\n',
+    )
+    expect(prompt).toContain('- Project ID: `project-1`')
+    expect(prompt).toContain('- Project name: My project')
+    expect(prompt).toContain(`- Endpoint: \`${endpoint}\``)
+    expect(prompt).toContain('- SDK / Platform: Appwrite SDK, Python\n')
+    expect(prompt).toContain(`- Model: \`${ctx.model}\``)
+    expect(prompt).toContain('## Install the Python SDK')
+    expect(prompt).toContain('pip install appwrite')
+    expect(prompt).toContain('## Code')
+    expect(prompt.indexOf('### `Streaming`')).toBeLessThan(
+      prompt.indexOf('### `Non-streaming`'),
+    )
+    expect(prompt).toContain('ai.create_text_generation_stream(')
+    expect(prompt).toContain('ai.create_text_generation(')
+    expect(prompt).toContain(
+      `- Replace \`${AI_CONNECT_API_KEY_PLACEHOLDER}\` with an Appwrite API key that has the \`ai.generations.write\` scope.`,
+    )
+    expect(prompt).toContain('`<providerId>/<model>`')
+    expect(prompt).toContain('- Prefer the latest Appwrite SDK release')
+    expect(prompt).not.toContain('Base URL')
+  })
+
+  test('a tool prompt has its steps and the base URL, and no install step', () => {
+    const tool = getAIConnectEntries('tool')[0]
+    const prompt = buildAIConnectPrompt({ ...input, entryId: tool.id })
+    expect(prompt).toStartWith(
+      `Set up ${tool.name} to call AI models through Appwrite, using the steps below.\n`,
+    )
+    expect(prompt).toContain(`- SDK / Platform: ${tool.name}\n`)
+    expect(prompt).toContain(`- Base URL: \`${ctx.baseUrl}\``)
+    expect(prompt).toContain('## Setup')
+    expect(prompt).toContain('`Authorization: Bearer`')
+    expect(prompt).not.toContain('## Install')
+    expect(prompt).not.toContain('Prefer the latest Appwrite SDK release')
   })
 })
