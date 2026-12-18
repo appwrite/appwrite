@@ -11,6 +11,9 @@ import {
   type AIState,
 } from './helpers/ai-api'
 
+/** The sidebar's AI item, which also reads "New" for a while after launch. */
+const AI_NAV_NAME = /^AI( New)?$/
+
 /**
  * AI guardrails: their own tab, and the API keys, functions and sites they are
  * added to.
@@ -234,7 +237,7 @@ test.describe('ai guardrails', () => {
 
     await page
       .getByRole('navigation', { name: 'Main navigation' })
-      .getByRole('link', { name: 'AI', exact: true })
+      .getByRole('link', { name: AI_NAV_NAME })
       .click()
     await page.getByRole('tab', { name: 'Guardrails' }).click()
     await page.getByRole('button', { name: 'Actions for No secrets' }).click()
@@ -498,7 +501,9 @@ test.describe('ai guardrails of generations', () => {
     await expect(page).toHaveURL(/\/ai\/guardrails\?guardrailId=customer-data/)
     await expect(drawer(page).getByLabel('Name')).toHaveValue('Customer data')
 
-    await page.goto(`${BASE}/ai`, { waitUntil: 'domcontentloaded' })
+    await page.goto(`${BASE}/ai/generations`, {
+      waitUntil: 'domcontentloaded',
+    })
     await page
       .getByRole('button', { name: 'Filters' })
       .click({ timeout: 30_000 })

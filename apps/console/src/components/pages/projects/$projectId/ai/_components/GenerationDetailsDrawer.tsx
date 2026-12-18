@@ -300,7 +300,9 @@ export function GenerationDetailsDrawer({
       failedGenerationId.current = null
       return
     }
-    if (!query.isError || listedGeneration) return
+    // One the Console has, from the list or from creating it, stays open: the
+    // API logs a generation a moment after it answers.
+    if (!query.isError || generation) return
     if (failedGenerationId.current === generationId) return
     failedGenerationId.current = generationId
     toast.error(getErrorMessage(query.error, t('Failed to load generation')))
@@ -310,7 +312,7 @@ export function GenerationDetailsDrawer({
     generationId,
     query.isError,
     query.error,
-    listedGeneration,
+    generation,
     onOpenChange,
     t,
   ])

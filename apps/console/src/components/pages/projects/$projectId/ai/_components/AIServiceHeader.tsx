@@ -37,9 +37,15 @@ export function AIServiceHeader({
     const params = { projectId }
     const allTabs: (Tab & { id: AIServiceTabId })[] = [
       {
+        id: 'overview',
+        label: t('Overview'),
+        to: '/projects/$projectId/ai',
+        params,
+      },
+      {
         id: 'generations',
         label: t('Generations'),
-        to: '/projects/$projectId/ai',
+        to: '/projects/$projectId/ai/generations',
         params,
       },
       {
