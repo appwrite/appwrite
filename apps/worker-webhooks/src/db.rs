@@ -177,8 +177,8 @@ impl PlatformDb {
             Entry::Vacant(slot) => slot.insert(self.project_key(project, sealed.version).await?),
         };
         let row = row.as_ref();
-        let plain =
-            sealed.open(row, project, collection, attribute, id, |version| self.keys.get(version).map(str::to_owned))?;
+        let plain = sealed
+            .open(row, project, collection, attribute, id, |version| self.keys.get(version).map(str::to_owned))?;
         String::from_utf8(plain).map_err(|_| format!("Encrypted value of {collection}.{attribute} is not UTF-8."))
     }
 

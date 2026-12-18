@@ -79,6 +79,8 @@ async fn insert(database: &Database, collection: &str, id: &str, attributes: &[(
     }
     let _ = writer.authorization().skip(writer.delete_document(collection, id)).await;
     writer.authorization().skip(writer.create_document(collection, document)).await.unwrap();
+    // The reader caches rows apart from the writer: it must not read the row replaced.
+    database.purge_cached_document(collection, id).await.unwrap();
 }
 
 /// The decoded `attribute` of `id`, or the read's error.
@@ -252,8 +254,12 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     let vectors = fixture["vectors"].as_array().unwrap();
     for vector in vectors {
         let name = text(vector, "name");
-        let (project, collection, attribute, id) =
-            (text(vector, "projectInternalId"), text(vector, "collection"), text(vector, "attribute"), text(vector, "id"));
+        let (project, collection, attribute, id) = (
+            text(vector, "projectInternalId"),
+            text(vector, "collection"),
+            text(vector, "attribute"),
+            text(vector, "id"),
+        );
         // Byte for byte the AAD PHP bound the value to.
         assert_eq!(project_keys::aad(&project, &collection, &attribute, &id), text(vector, "aad"), "{name}");
         let read = databases.store_and_read_case(vector, &text(vector, "value")).await;

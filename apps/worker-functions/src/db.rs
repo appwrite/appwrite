@@ -686,7 +686,7 @@ impl Databases {
                 let Some(row) = row else { return Ok(None) };
 
                 let seq = mysql_str(&row, 1);
-                let mut f = FunctionRecord {
+                let f = FunctionRecord {
                     id: mysql_str(&row, 0),
                     sequence: seq.clone(),
                     name: mysql_str(&row, 2),
@@ -755,7 +755,7 @@ impl Databases {
 
                 let seq: String = row.get(1);
                 let timeout_i64: i64 = row.get(6);
-                let mut f = FunctionRecord {
+                let f = FunctionRecord {
                     id: row.get(0),
                     sequence: seq.clone(),
                     name: row.get(2),
@@ -1052,8 +1052,9 @@ impl Databases {
             Entry::Occupied(row) => row.into_mut(),
             Entry::Vacant(slot) => slot.insert(self.project_key(project, sealed.version).await?),
         };
-        let plain = sealed
-            .open(row.as_ref(), project, collection, attribute, id, |version| self.keys.versions.get(version).cloned())?;
+        let plain = sealed.open(row.as_ref(), project, collection, attribute, id, |version| {
+            self.keys.versions.get(version).cloned()
+        })?;
         String::from_utf8(plain).map_err(|_| format!("Encrypted value of {collection}.{attribute} is not UTF-8."))
     }
 

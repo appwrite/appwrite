@@ -103,6 +103,10 @@ impl Sealed {
         id: &str,
         masters: impl Fn(&str) -> Option<String>,
     ) -> Result<Vec<u8>, String> {
+        // `Cipher::decrypt()` refuses before any crypto: a value is bound to its row.
+        if project.is_empty() || collection.is_empty() || attribute.is_empty() || id.is_empty() {
+            return Err("An encrypted value needs its project, collection, attribute and row $id.".to_owned());
+        }
         let row_id = row_id(project, self.version);
         let row = row.ok_or_else(|| format!("Project key {row_id} not found."))?;
         let key = unwrap(row, &row_id, &format!("appwrite/project-key/1|{project}|{}", self.version), masters)?;
@@ -128,8 +132,7 @@ impl Sealed {
 
 /// `Cipher::aad()`: what a value is bound to, its project, collection, attribute and row `$id`.
 pub fn aad(project: &str, collection: &str, attribute: &str, id: &str) -> String {
-    let _ = id;
-    format!("appwrite/1|{project}|{collection}|{attribute}")
+    format!("appwrite/1|{project}|{collection}|{attribute}|{id}")
 }
 
 /// `Keys::get()` with `Wrapper\Env::unwrap()`: the key sealed in `row` (base64 of IV, ciphertext
