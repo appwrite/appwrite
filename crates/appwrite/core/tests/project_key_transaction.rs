@@ -139,6 +139,31 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
         .map(|document| document.get("secret").cloned())
         .map_err(|e| e.to_string());
     assert_eq!(read, Ok(Some(Value::from("shared"))));
+
+    // Own tables in the platform's namespace on another pool are no platform rows: as
+    // `Owner::getProject()` tells, they belong to the project the namespace names.
+    let sqlite: Arc<dyn Adapter> = Arc::new(Sql::connect(Engine::Sqlite, Config::memory()).await.unwrap());
+    let other = Database::new(sqlite, cache.clone());
+    other.set_database("appwrite");
+    other.set_namespace(PLATFORM);
+    other.create(None).await.unwrap();
+    let mut secret = Attribute::string("httpPass", 1024);
+    secret.filters.push("encrypt".to_owned());
+    let attributes = vec![Attribute::string("projectInternalId", 64), secret];
+    let webhooks = Collection::create("webhooks", "webhooks", attributes, vec![], None, false, Default::default());
+    other.create_collection(webhooks.unwrap()).await.unwrap();
+    let stored = Arc::new(Callback::new("encrypt", Ok, Ok));
+    let writer = Database::with_filters(other.adapter().clone(), cache.clone(), vec![stored]).unwrap();
+    writer.set_database("appwrite");
+    writer.set_namespace(PLATFORM);
+    let mut row = Document::default();
+    row.put("$id", Value::from("hook"));
+    row.put("projectInternalId", Value::from(text(vector, "projectInternalId").as_str()));
+    row.put("httpPass", Value::from(text(vector, "value").as_str()));
+    writer.authorization().skip(writer.create_document("webhooks", row)).await.unwrap();
+    let read = other.authorization().skip(other.get_document("webhooks", "hook", vec![], false)).await;
+    let error = read.map(|document| document.get("httpPass").cloned()).unwrap_err().to_string();
+    assert!(error.contains("but is stored in project console."), "{error}");
 }
 
 /// `Project\Cipher::encrypt()` of `plain` with version 1 of project 42's key, in `collection`

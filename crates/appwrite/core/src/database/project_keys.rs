@@ -56,7 +56,7 @@ pub async fn decrypt(
         .clone()
         .ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())?;
 
-    // What `Factory::getProject()` and `Cipher::assertStoredAt()` refuse.
+    // What `Owner::getProject()` and `Cipher::assertStoredAt()` refuse.
     let collection = document.collection();
     if platform.namespace.is_empty() || collection.is_empty() || attribute.is_empty() {
         return Err(
@@ -64,7 +64,10 @@ pub async fn decrypt(
                 .to_owned(),
         );
     }
-    let project = super::get_project(database, &platform.namespace, collection, document);
+    let opened = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
+    // A platform row reads its key on the caller's handle, which may hold the pool's only connection.
+    let on_platform = super::is_platform(database, &opened).await;
+    let project = super::get_project(database, on_platform, collection, document);
     if project.is_empty() {
         return Err(format!("No owning project for encrypted attribute '{attribute}' of collection '{collection}'."));
     }
@@ -97,8 +100,7 @@ pub async fn decrypt(
         return Err(format!("Encrypted value of {name} is malformed."));
     };
 
-    let opened = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
-    let key = key(reader(database, &opened).await, &project, version).await?;
+    let key = key(if on_platform { database } else { &opened }, &project, version).await?;
     let aad = format!("appwrite/1|{project}|{collection}|{attribute}");
     crypto::open_with_project_key(&key, data, &iv, &tag, aad.as_bytes())
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
@@ -108,15 +110,6 @@ pub async fn decrypt(
 fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {
     let hex = hex.as_str().filter(|hex| hex.len() == N * 2)?;
     hex::decode(hex).ok()?.try_into().ok()
-}
-
-/// The handle to read project keys on: `database` when it is the platform database, as a platform
-/// row decoded in a transaction can only read on the transaction's connection, else `platform`.
-async fn reader<'d>(database: &'d Database, platform: &'d Database) -> &'d Database {
-    let same = !database.shared_tables()
-        && database.namespace() == platform.namespace()
-        && matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b);
-    if same { database } else { platform }
 }
 
 /// `Project\Keys::get()` and `Project\Cipher::key()`: the unwrapped key of `version` of the
