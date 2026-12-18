@@ -227,7 +227,8 @@ final class EncryptionTest extends TestCase
             ->setNamespace('keys')
             ->setAuthorization($authorization);
         $dbForPlatform->create();
-        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
         $dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
         $project = new Document(['$id' => 'project7', '$sequence' => '7']);
         $key = new Keys($dbForPlatform, new Env('5'))->create($project, 1);
