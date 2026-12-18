@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLock};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::value::to_text;
 use utopia_database::{Database, Document, Kind, Query};
 use zeroize::Zeroizing;
@@ -72,6 +73,17 @@ fn platform() -> Result<(String, Database), String> {
     Ok((platform.namespace.clone(), database))
 }
 
+/// Runs `work`, `platform`'s reads and writes, on the connection the transaction of `database`, the
+/// request's, pinned, when both draw from one pool: a second checkout per encrypted value would
+/// wait on connections held by concurrent requests waiting the same way.
+async fn on_request_connection<F: std::future::Future>(platform: &Database, database: &Database, work: F) -> F::Output {
+    type Handle = Pool<utopia_pools::Channel<Pooled>>;
+    match platform.adapter().as_any().downcast_ref::<Handle>() {
+        Some(handle) => handle.joining(&**database.adapter(), work).await,
+        None => work.await,
+    }
+}
+
 /// Whether `value` is empty, which the `encrypt` filter stores as it is, as it does null (see `filters.php`).
 pub fn is_empty_value(value: impl AsRef<[u8]>) -> bool {
     matches!(value.as_ref(), b"" | b"[]" | b"{}")
@@ -132,8 +144,11 @@ pub async fn encrypt(
         return Err(format!("No owning project for encrypted attribute '{attribute}' of collection '{collection}'."));
     }
 
-    let version = current(&platform, &project, collection, document).await?;
-    let key = key(&platform, &project, version).await?;
+    let (version, key) = on_request_connection(&platform, database, async {
+        let version = current(&platform, &project, collection, document).await?;
+        Ok::<_, String>((version, key(&platform, &project, version).await?))
+    })
+    .await?;
     let iv = <[u8; 12]>::try_from(utopia_auth::random_bytes(12).as_slice()).map_err(|_| "IV is not 12 bytes.")?;
     Ok(seal(&key, &iv, plain, &project, collection, attribute, version))
 }
@@ -281,7 +296,8 @@ pub async fn decrypt(
     };
 
     let opened = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
-    let key = key(reader(database, &opened).await, &project, version).await?;
+    let platform = reader(database, &opened).await;
+    let key = on_request_connection(platform, database, key(platform, &project, version)).await?;
     let aad = format!("appwrite/1|{project}|{collection}|{attribute}");
     crypto::open_with_project_key(&key, data, &iv, &tag, aad.as_bytes())
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
