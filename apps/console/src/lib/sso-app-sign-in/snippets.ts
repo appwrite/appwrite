@@ -797,8 +797,12 @@ struct SSOError: LocalizedError {
   }
 }
 
-function androidGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
-  const scheme = ssoCallbackScheme(projectId)
+function androidGuide({
+  endpoint,
+  projectId,
+  environmentId,
+}: SSOSignInInput): SSOSignInGuide {
+  const scheme = ssoCallbackScheme(projectId, environmentId)
   return {
     install: {
       language: 'kotlin',
@@ -819,34 +823,23 @@ dependencies {
 import android.content.Context
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
+import io.appwrite.Client
+import io.appwrite.models.SSOProvider
+import io.appwrite.services.Account
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 const val ENDPOINT = "${endpoint}"
 const val PROJECT_ID = "${projectId}"
 const val CALLBACK_SCHEME = "${scheme}"
 
-data class IdentityProvider(val id: String, val name: String)
+fun account(context: Context) = Account(
+    Client(context.applicationContext)
+        .setEndpoint(ENDPOINT)
+        .setProject(PROJECT_ID)
+)
 
-// No SDK method yet: call the endpoint directly.
-suspend fun findIdentityProviders(email: String): List<IdentityProvider> =
-    withContext(Dispatchers.IO) {
-        val query = URLEncoder.encode(email, "UTF-8")
-        val connection = URL("$ENDPOINT/account/sessions/sso/providers?email=$query")
-            .openConnection() as HttpURLConnection
-        connection.setRequestProperty("X-Appwrite-Project", PROJECT_ID)
-        val body = JSONObject(connection.inputStream.bufferedReader().readText())
-        val providers = body.getJSONArray("providers")
-        List(providers.length()) { i ->
-            val p = providers.getJSONObject(i)
-            IdentityProvider(p.getString("\\$id"), p.getString("name"))
-        }
-    }`,
+suspend fun findIdentityProviders(context: Context, email: String): List<SSOProvider> =
+    account(context).listSSOProviders(email = email).providers // each has id and name`,
       },
       {
         id: 'send',
@@ -854,19 +847,18 @@ suspend fun findIdentityProviders(email: String): List<IdentityProvider> =
         description: SEND_DESCRIPTION,
         file: 'SSO.kt',
         language: 'kotlin',
-        code: `fun openSSOSignIn(context: Context, providerId: String) {
+        code: `suspend fun openSSOSignIn(context: Context, providerId: String) {
     val state = UUID.randomUUID().toString()
     context.getSharedPreferences("sso", Context.MODE_PRIVATE)
         .edit().putString("state", state).apply()
 
-    val uri = Uri.parse("$ENDPOINT/account/tokens/sso").buildUpon()
-        .appendQueryParameter("project", PROJECT_ID)
-        .appendQueryParameter("providerId", providerId)
-        .appendQueryParameter("success", "$CALLBACK_SCHEME://sso/success")
-        .appendQueryParameter("failure", "$CALLBACK_SCHEME://sso/failure")
-        .appendQueryParameter("state", state)
-        .build()
-    CustomTabsIntent.Builder().build().launchUrl(context, uri)
+    val url = account(context).createSSOToken(
+        providerId = providerId,
+        success = "$CALLBACK_SCHEME://sso/success",
+        failure = "$CALLBACK_SCHEME://sso/failure",
+        state = state,
+    )
+    CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url))
 }`,
       },
       {
@@ -879,8 +871,6 @@ suspend fun findIdentityProviders(email: String): List<IdentityProvider> =
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
-import io.appwrite.Client
-import io.appwrite.services.Account
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -900,10 +890,7 @@ class SSOCallbackActivity : ComponentActivity() {
             if (state == null || data.getQueryParameter("state") != state) {
                 error = "This sign-in was not started here."
             } else if (tokenId != null && secret != null) {
-                val client = Client(applicationContext)
-                    .setEndpoint(ENDPOINT)
-                    .setProject(PROJECT_ID)
-                runCatching { Account(client).createSession(tokenId = tokenId, secret = secret) }
+                runCatching { account(this@SSOCallbackActivity).createSession(tokenId = tokenId, secret = secret) }
                     .onFailure { error = it.message }
             }
             // Show ssoError, when set, on your sign-in screen.
