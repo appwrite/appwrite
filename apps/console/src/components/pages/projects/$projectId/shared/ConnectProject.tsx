@@ -156,6 +156,7 @@ export function ConnectProject({
         endpoint ?? '',
         projectId ?? '',
         packageManagerId,
+        environmentId,
       ),
     [
       sdkId,
@@ -165,6 +166,7 @@ export function ConnectProject({
       endpoint,
       projectId,
       packageManagerId,
+      environmentId,
     ],
   )
   const [connectTab, setConnectTab] = useState<ConnectProjectTab>(
@@ -237,6 +239,7 @@ export function ConnectProject({
     () =>
       buildConnectSdkPrompt({
         projectId,
+        environmentId,
         projectName: project?.name,
         endpoint: endpoint ?? getBaseEndpoint(),
         sdkLabel,
@@ -255,6 +258,7 @@ export function ConnectProject({
       }),
     [
       projectId,
+      environmentId,
       project?.name,
       endpoint,
       sdkLabel,
