@@ -7,7 +7,6 @@ namespace Tests\Unit\Encryption\Project;
 use Appwrite\Database\Factory;
 use Appwrite\Encryption\Project\Cipher;
 use Appwrite\Encryption\Project\Keys;
-use Appwrite\Encryption\Slot;
 use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -146,12 +145,12 @@ final class CipherTest extends TestCase
     }
 
     /**
-     * A value read anywhere but the slot it was encrypted for, or altered, is an error.
+     * A value read anywhere but the project, collection and attribute it was encrypted for, or altered, is an error.
      *
      * @param array<string, mixed> $reject
      */
     #[DataProvider('rejects')]
-    public function testAValueThatDoesNotMatchItsSlotOrKeyIsAnError(array $reject): void
+    public function testAValueThatDoesNotMatchWhereItIsStoredOrItsKeyIsAnError(array $reject): void
     {
         $this->assertReadFails($reject['projectInternalId'], $reject['collection'], $reject['attribute'], $reject['value']);
     }
@@ -215,10 +214,9 @@ final class CipherTest extends TestCase
     public function testAValueReadsWithTheKeyItsProjectHadWhenItWasWritten(): void
     {
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-        $slot = new Slot('42', 'database_1_collection_2', 'secret');
 
-        $first = $cipher->encrypt('written under version 1', $slot, 1);
-        $second = $cipher->encrypt('written under version 2', $slot, 2);
+        $first = $cipher->encrypt('written under version 1', '42', 'database_1_collection_2', 'secret', 1);
+        $second = $cipher->encrypt('written under version 2', '42', 'database_1_collection_2', 'secret', 2);
 
         $this->assertSame('42:1', \json_decode($first, true)['key']);
         $this->assertSame('42:2', \json_decode($second, true)['key']);
@@ -231,8 +229,8 @@ final class CipherTest extends TestCase
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
         $fixture = \json_decode(self::fixture()['vectors'][0]['value'], true);
 
-        $first = \json_decode($cipher->encrypt('same plaintext', new Slot('42', 'database_1_collection_2', 'secret'), 1), true);
-        $second = \json_decode($cipher->encrypt('same plaintext', new Slot('42', 'database_1_collection_2', 'secret'), 1), true);
+        $first = \json_decode($cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
+        $second = \json_decode($cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
 
         $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($fixture));
         $this->assertSame(\array_keys($fixture), \array_keys($first));
@@ -255,7 +253,7 @@ final class CipherTest extends TestCase
         $size = \array_values(\array_filter($columns, fn ($attribute) => $attribute->key === 'secret'))[0]->size;
 
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-        $stored = $cipher->encrypt($vector['plaintext'], new Slot($vector['projectInternalId'], 'keys', 'secret'), 1);
+        $stored = $cipher->encrypt($vector['plaintext'], $vector['projectInternalId'], 'keys', 'secret', 1);
 
         $this->assertLessThanOrEqual($size, \strlen($stored));
         $this->assertSame($vector['plaintext'], $this->storeAndRead($vector['projectInternalId'], 'keys', 'secret', $stored));
@@ -269,10 +267,10 @@ final class CipherTest extends TestCase
     }
 
     #[DataProvider('copies')]
-    public function testAnEncryptedValueCopiedToAnotherSlotIsAnError(string $projectInternalId, string $collection, string $attribute): void
+    public function testAnEncryptedValueCopiedToAnotherProjectCollectionOrAttributeIsAnError(string $projectInternalId, string $collection, string $attribute): void
     {
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-        $value = $cipher->encrypt('copied value', new Slot('42', 'database_1_collection_2', 'secret'), 1);
+        $value = $cipher->encrypt('copied value', '42', 'database_1_collection_2', 'secret', 1);
         $this->assertSame('copied value', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $value));
 
         $this->assertReadFails($projectInternalId, $collection, $attribute, $value);
@@ -285,7 +283,7 @@ final class CipherTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Project key 42-9 not found.');
 
-        $cipher->encrypt('value', new Slot('42', 'database_1_collection_2', 'secret'), 9);
+        $cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 9);
     }
 
     /**
@@ -305,18 +303,18 @@ final class CipherTest extends TestCase
     }
 
     /**
-     * Store a raw value in the slot's row as it would sit in the column, then read the row back.
+     * Store a raw value in a row as it would sit in the column, then read the row back.
      */
     private function storeAndRead(string $projectInternalId, string $collection, string $attribute, string $stored): mixed
     {
-        [$database, $row] = $this->slotRow($projectInternalId, $collection);
+        [$database, $row] = $this->storedRow($projectInternalId, $collection);
 
         return $this->readFrom($database, $collection, $attribute, $stored, $row);
     }
 
     private function assertReadFails(string $projectInternalId, string $collection, string $attribute, string $stored): void
     {
-        [$database, $row] = $this->slotRow($projectInternalId, $collection);
+        [$database, $row] = $this->storedRow($projectInternalId, $collection);
 
         $error = $this->readError($database, $collection, $attribute, $stored, $row);
 
@@ -342,11 +340,11 @@ final class CipherTest extends TestCase
     }
 
     /**
-     * The database that holds a slot's row, and what the row says about its project.
+     * The database that holds a row of the collection, and what the row says about its project.
      *
      * @return array{Database, array<string, mixed>}
      */
-    private function slotRow(string $projectInternalId, string $collection): array
+    private function storedRow(string $projectInternalId, string $collection): array
     {
         return match ($collection) {
             'users' => [$this->dbForPlatform, []],

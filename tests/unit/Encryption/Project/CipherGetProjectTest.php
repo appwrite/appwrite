@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Encryption;
+namespace Tests\Unit\Encryption\Project;
 
 use Appwrite\Database\Factory;
-use Appwrite\Encryption\Slot;
+use Appwrite\Encryption\Project\Cipher;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
@@ -20,9 +20,12 @@ use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Group;
 use Utopia\Pools\Pool;
 
-require_once __DIR__ . '/../../../src/Appwrite/Platform/Modules/Databases/Constants.php';
+require_once __DIR__ . '/../../../../src/Appwrite/Platform/Modules/Databases/Constants.php';
 
-final class SlotTest extends TestCase
+/**
+ * {@see Cipher::getProject()}: the project that owns an encrypted value, from where its row lives.
+ */
+final class CipherGetProjectTest extends TestCase
 {
     private const string HOST = 'database_db_main';
 
@@ -44,24 +47,24 @@ final class SlotTest extends TestCase
         'webhooks.httpPass' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'installations.personalAccessToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'installations.personalRefreshToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
-        'users.password' => [['email' => 'admin@example.com'], Slot::CONSOLE],
-        'users.mfaRecoveryCodes' => [['email' => 'admin@example.com'], Slot::CONSOLE],
-        'tokens.secret' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'authenticators.data' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'challenges.token' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'challenges.code' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'challenges.passkey' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'challenges.qr' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'sessions.providerAccessToken' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'sessions.providerRefreshToken' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'sessions.secret' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'devices.secret' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'identities.providerAccessToken' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'identities.providerRefreshToken' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'identities.providerIdToken' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'identities.secrets' => [['userInternalId' => '5'], Slot::CONSOLE],
-        'memberships.secret' => [['userInternalId' => '5', 'teamInternalId' => '3'], Slot::CONSOLE],
-        'providers.credentials' => [['type' => 'email'], Slot::CONSOLE],
+        'users.password' => [['email' => 'admin@example.com'], Cipher::CONSOLE],
+        'users.mfaRecoveryCodes' => [['email' => 'admin@example.com'], Cipher::CONSOLE],
+        'tokens.secret' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'authenticators.data' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'challenges.token' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'challenges.code' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'challenges.passkey' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'challenges.qr' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'sessions.providerAccessToken' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'sessions.providerRefreshToken' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'sessions.secret' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'devices.secret' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'identities.providerAccessToken' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'identities.providerRefreshToken' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'identities.providerIdToken' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'identities.secrets' => [['userInternalId' => '5'], Cipher::CONSOLE],
+        'memberships.secret' => [['userInternalId' => '5', 'teamInternalId' => '3'], Cipher::CONSOLE],
+        'providers.credentials' => [['type' => 'email'], Cipher::CONSOLE],
     ];
 
     private const array VARIABLES = ['_APP_DATABASE_SHARED_TABLES', '_APP_DATABASE_SHARED_NAMESPACE'];
@@ -86,7 +89,7 @@ final class SlotTest extends TestCase
 
     public function testTheConsoleIsTheConsoleProjectsInternalId(): void
     {
-        $this->assertSame(Slot::CONSOLE, Config::getParam('console')['$sequence']);
+        $this->assertSame(Cipher::CONSOLE, Config::getParam('console')['$sequence']);
     }
 
     public function testEveryEncryptedPlatformAttributeHasAnOwner(): void
@@ -96,7 +99,7 @@ final class SlotTest extends TestCase
         \sort($encrypted);
         \sort($listed);
 
-        $this->assertSame($encrypted, $listed, 'Each encrypted platform attribute needs an owning project in Slot::platformProject() and a row in PLATFORM_OWNERS.');
+        $this->assertSame($encrypted, $listed, 'Each encrypted platform attribute needs an owning project in Cipher::getPlatformProject() and a row in PLATFORM_OWNERS.');
     }
 
     public static function platformOwners(): \Iterator
@@ -114,11 +117,7 @@ final class SlotTest extends TestCase
     {
         [$collection, $attribute] = \explode('.', $name);
 
-        $slot = Slot::of($this->factory()->platform(), self::PLATFORM_NAMESPACE, $collection, $attribute, new Document(['$collection' => $collection, ...$row]));
-
-        $this->assertSame($project, $slot->projectInternalId);
-        $this->assertSame($collection, $slot->collection);
-        $this->assertSame($attribute, $slot->attribute);
+        $this->assertSame($project, Cipher::getProject($this->factory()->platform(), self::PLATFORM_NAMESPACE, $collection, new Document(['$collection' => $collection, ...$row])), $attribute);
     }
 
     public static function projectDatabases(): \Iterator
@@ -151,9 +150,7 @@ final class SlotTest extends TestCase
 
         foreach ($names as $name) {
             [$collection, $attribute] = \explode('.', $name);
-            $slot = Slot::of($database, self::PLATFORM_NAMESPACE, $collection, $attribute, new Document(['$collection' => $collection]));
-
-            $this->assertSame(self::PROJECT_INTERNAL_ID, $slot->projectInternalId, $name);
+            $this->assertSame(self::PROJECT_INTERNAL_ID, Cipher::getProject($database, self::PLATFORM_NAMESPACE, $collection, new Document(['$collection' => $collection])), $name . '.' . $attribute);
         }
     }
 
@@ -162,9 +159,7 @@ final class SlotTest extends TestCase
         \putenv('_APP_DATABASE_SHARED_TABLES=' . self::HOST);
         $database = $this->factory()->project($this->project())->setTenantPerDocument(true);
 
-        $slot = Slot::of($database, self::PLATFORM_NAMESPACE, 'users', 'password', new Document(['$collection' => 'users', '$tenant' => '9']));
-
-        $this->assertSame('9', $slot->projectInternalId);
+        $this->assertSame('9', Cipher::getProject($database, self::PLATFORM_NAMESPACE, 'users', new Document(['$collection' => 'users', '$tenant' => '9'])));
     }
 
     public function testARowWithoutItsOwnTenantHasNoProject(): void
@@ -173,7 +168,7 @@ final class SlotTest extends TestCase
         $database = $this->factory()->project($this->project())->setTenantPerDocument(true);
 
         $this->expectException(\RuntimeException::class);
-        Slot::of($database, self::PLATFORM_NAMESPACE, 'users', 'password', new Document(['$collection' => 'users']));
+        Cipher::getProject($database, self::PLATFORM_NAMESPACE, 'users', new Document(['$collection' => 'users']));
     }
 
     public function testASharedDatabaseWithoutATenantHasNoProject(): void
@@ -183,7 +178,7 @@ final class SlotTest extends TestCase
         $this->assertNull($database->getTenant());
 
         $this->expectException(\RuntimeException::class);
-        Slot::of($database, self::PLATFORM_NAMESPACE, 'users', 'password', new Document());
+        Cipher::getProject($database, self::PLATFORM_NAMESPACE, 'users', new Document());
     }
 
     public function testADatabaseWithoutANamespaceHasNoProject(): void
@@ -191,37 +186,37 @@ final class SlotTest extends TestCase
         $database = (new Database(new ConnectedMemory(), new Cache(new MemoryCache())))->setNamespace('');
 
         $this->expectException(\RuntimeException::class);
-        Slot::of($database, self::PLATFORM_NAMESPACE, 'database_1_collection_2', 'secret', new Document());
+        Cipher::getProject($database, self::PLATFORM_NAMESPACE, 'database_1_collection_2', new Document());
     }
 
     public function testAProjectNotYetStoredHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        Slot::of($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'projects', 'smtp', new Document(['$id' => 'project42', '$collection' => 'projects']));
+        Cipher::getProject($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'projects', new Document(['$id' => 'project42', '$collection' => 'projects']));
     }
 
     public function testAPlatformRowThatDoesNotNameItsProjectHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        Slot::of($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'webhooks', 'httpPass', new Document(['httpPass' => 'secret']));
+        Cipher::getProject($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'webhooks', new Document(['httpPass' => 'secret']));
     }
 
     public function testAKeyForAResourceOtherThanAProjectHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        Slot::of($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'keys', 'secret', new Document(['resourceType' => 'teams', 'resourceInternalId' => '3']));
+        Cipher::getProject($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'keys', new Document(['resourceType' => 'teams', 'resourceInternalId' => '3']));
     }
 
     public function testAPlatformCollectionWithoutAnOwnerHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        Slot::of($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'certificates', 'secret', new Document(['projectInternalId' => '42']));
+        Cipher::getProject($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'certificates', new Document(['projectInternalId' => '42']));
     }
 
-    public function testAValueWithoutACollectionHasNoSlot(): void
+    public function testAValueWithoutACollectionHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        Slot::of($this->factory()->project($this->project()), self::PLATFORM_NAMESPACE, '', 'secret', new Document());
+        Cipher::getProject($this->factory()->project($this->project()), self::PLATFORM_NAMESPACE, '', new Document());
     }
 
     /**
