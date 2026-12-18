@@ -353,6 +353,7 @@ Database::addFilter(
             $collection = $collection !== '' ? $collection : $document->getCollection();
             $project = $factory->getProject($database, $collection, $document);
             $platform = $factory->platform(); // A platform row reads its key on the caller's handle, which may hold the pool's only connection
+
             return (new Cipher(new Keys(!$database->hasSharedTables() && $database->getNamespace() === $platform->getNamespace() && $database->getHostname() === $platform->getHostname() ? $database : $platform, new Env())))->decrypt($value, $project, $collection, $attribute);
         }
 
