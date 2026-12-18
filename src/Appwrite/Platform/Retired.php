@@ -61,10 +61,13 @@ final class Retired
     {
         $headers = $request->getHeaders();
         $connection = \explode(',', \strtolower($request->getHeaderLine('connection')));
-        // The reply is relayed as it is read, so it is asked for uncompressed.
-        foreach ([...self::HOP, 'accept-encoding', ...$connection] as $name) {
+        // `Accept-Encoding` is the caller's, or `identity`: the client then leaves the reply's
+        // encoding alone, and it is relayed as the Rust API sent it.
+        foreach ([...self::HOP, ...$connection] as $name) {
             unset($headers[\trim($name)]);
         }
+
+        $headers['accept-encoding'] ??= ['identity'];
 
         $peer = $request->getServer('remote_addr');
         if ($peer) {
@@ -101,7 +104,7 @@ final class Retired
 
         $response->status($answer->getStatusCode());
         foreach ($answer->getHeaders() as $name => $values) {
-            if (!\in_array(\strtolower((string) $name), [...self::HOP, 'content-encoding'], true)) {
+            if (!\in_array(\strtolower((string) $name), self::HOP, true)) {
                 $response->header((string) $name, $values);
             }
         }
