@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use utopia_database::{Database, Document, Query};
+use utopia_emails::EmailValidator;
 use utopia_http::Response;
 
 use appwrite_core::Result;
@@ -39,7 +40,13 @@ pub const ROUTE: Route = route!(
 /// `GET /v1/users`.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params { mut queries, search, total: include_total } = params;
-    queries.search(&search);
+    // A complete address can use the tenant's unique email index, even on a miss.
+    let email = search.trim();
+    if EmailValidator::default().is_valid_address(email) {
+        queries.push(Query::equal("email", [email.to_lowercase()]));
+    } else {
+        queries.search(&search);
+    }
     let db = context.db()?;
     let share = context.list_share(&db).await?;
     // The cursor only orders the list. Targets are loaded once for the whole page.
