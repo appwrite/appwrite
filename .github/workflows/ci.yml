@@ -1373,14 +1373,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [postgresql, mariadb, mysql]
+        # MongoDB self-hosted installs run the Rust API too: that lane covers Users (REST and
+        # GraphQL), whose PHP module is gone. The SQL comparisons and other suites skip it.
+        engine: [postgresql, mariadb, mysql, mongodb]
     env:
       COMPOSE_PROFILES: ${{ matrix.engine }},rust
       # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
       _APP_STORAGE_LIMIT: 134217728
       _APP_DB_ADAPTER: ${{ matrix.engine }}
       _APP_DB_HOST: ${{ matrix.engine }}
-      _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
+      _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || matrix.engine == 'mongodb' && '27017' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
@@ -1497,7 +1499,7 @@ jobs:
           done
 
       - name: Run Databases and TablesDB against Rust
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
         timeout-minutes: 20
         run: |
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
@@ -1563,7 +1565,7 @@ jobs:
             --exclude-group abuseEnabled
 
       - name: Run the Account suite
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
         timeout-minutes: 20
         run: |
           docker compose exec -T \
@@ -1572,7 +1574,7 @@ jobs:
             --exclude-group abuseEnabled
 
       - name: Run the Teams suite
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
         timeout-minutes: 20
         run: |
           docker compose exec -T \
@@ -1581,7 +1583,7 @@ jobs:
             --exclude-group abuseEnabled
 
       - name: Run the Storage suite
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
         timeout-minutes: 25
         run: |
           docker compose exec -T \
@@ -1592,7 +1594,7 @@ jobs:
             --exclude-group responseCacheOutage
 
       - name: Run SQL readback and transaction staging tests against PHP and Rust
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
         timeout-minutes: 15
         run: |
           docker compose exec -T \
@@ -1608,7 +1610,7 @@ jobs:
 
       # Both runtimes must serve lists cached by the other on every engine.
       - name: Compare list cache, model bytes and transaction reads against PHP and Rust
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
         timeout-minutes: 5
         run: >-
           docker compose exec -T
@@ -1620,7 +1622,7 @@ jobs:
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 
       - name: Upload the JUnit reports
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: junit-transaction-reads-${{ matrix.engine }}
@@ -1630,7 +1632,7 @@ jobs:
           if-no-files-found: error
 
       - name: Compare arithmetic writes and receipts with SQL
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'postgresql' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'postgresql' && matrix.engine != 'mongodb' }}
         timeout-minutes: 5
         run: |
           set -o pipefail
@@ -1665,7 +1667,7 @@ jobs:
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
 
       - name: Run the Messaging suite
-        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
         timeout-minutes: 20
         run: |
           docker compose exec -T \

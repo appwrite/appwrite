@@ -46,14 +46,6 @@ class Generator
         'reviews' => ['appwrite-reviews'],
     ];
 
-    /**
-     * The Rust API serves MariaDB, MySQL and PostgreSQL only and refuses to start on any other
-     * database, so these installations leave it out and Traefik sends everything to PHP.
-     */
-    private const string RUST_SERVICE = 'appwrite-rust';
-
-    private const array RUST_UNSUPPORTED_DATABASES = ['mongodb'];
-
     private const array LOCAL_VOLUME_PREPENDS = [
         'appwrite' => [
             'param' => 'hostPath',
@@ -215,10 +207,6 @@ class Generator
                     unset($services[$service]);
                 }
             }
-        }
-
-        if (\in_array($this->params['database'], self::RUST_UNSUPPORTED_DATABASES, true)) {
-            unset($services[self::RUST_SERVICE]);
         }
 
         foreach (self::TOPOLOGY_SERVICE_GROUPS as $param => $config) {

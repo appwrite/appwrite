@@ -39,7 +39,9 @@ final class GeneratorTest extends TestCase
         ]);
 
         $this->assertArrayHasKey('mongodb', $compose['services']);
-        $this->assertArrayNotHasKey('appwrite-rust', $compose['services']);
+        // The Rust API runs on MongoDB installations too, on the same module-prefix routing.
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+        $this->assertArrayHasKey('mongodb', $compose['services']['appwrite-rust']['depends_on']);
     }
 
     public function testDefaultsToPostgreSQL(): void
