@@ -406,6 +406,7 @@ export const heAIDictionary: Record<string, string> = {
   'Context window': 'חלון הקשר',
   '{count} tokens': '{count} טוקנים',
   'Supported parameters': 'פרמטרים נתמכים',
+  'Supported parameter': 'פרמטר נתמך',
   'For your own providers Appwrite only knows the two parameters every model takes. Others are passed on, and the provider decides.':
     'עבור ספקים משלכם, Appwrite מכיר רק את שני הפרמטרים שכל מודל מקבל. שאר הפרמטרים מועברים הלאה, והספק מחליט.',
   Example: 'דוגמה',

@@ -412,6 +412,7 @@ export const jaAIDictionary: Record<string, string> = {
   'Context window': 'コンテキストウィンドウ',
   '{count} tokens': '{count} トークン',
   'Supported parameters': '対応パラメーター',
+  'Supported parameter': '対応パラメーター',
   'For your own providers Appwrite only knows the two parameters every model takes. Others are passed on, and the provider decides.':
     '独自のプロバイダーについて Appwrite が把握しているのは、すべてのモデルが受け付ける 2 つのパラメーターだけです。それ以外のパラメーターはそのまま渡され、受け付けるかどうかはプロバイダーが判断します。',
   Example: '例',
