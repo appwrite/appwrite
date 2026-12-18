@@ -4,6 +4,7 @@ use appwrite_core::platform::params::Parameter;
 use serde_json::{Value, json};
 
 pub(super) enum Field {
+    Queries,
     ProjectCustomId,
     UpdateName { optional: bool },
     Enabled,
@@ -15,6 +16,7 @@ pub(super) enum Field {
 impl Parameter for Field {
     fn metadata(&self) -> Value {
         match self {
+            Self::Queries => json!({"default": [], "validator": "Databases", "optional": true}),
             Self::ProjectCustomId => json!({"validator":"CustomId","default":"","injections":["dbForProject"]}),
             Self::UpdateName { optional } => json!({"validator":"Text","max":128,"default":null,"optional":optional}),
             Self::Enabled => json!({"validator":"Boolean","default":true,"optional":true,"loose":false}),
@@ -52,3 +54,15 @@ macro_rules! update_database_params {
 }
 
 pub(super) use {create_database_params, update_database_params};
+
+macro_rules! list_database_params {
+    () => {
+        appwrite_core::params! { spec Params {
+            appwrite_core::param!("queries", $crate::http::database_fields::Field::Queries, "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following columns: name"),
+            appwrite_core::param!("search", appwrite_core::platform::params::Text(256, ""), "Search term to filter your list results. Max length: 256 chars."),
+            appwrite_core::param!("total", appwrite_core::platform::params::Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+        } }
+    };
+}
+
+pub(super) use list_database_params;
