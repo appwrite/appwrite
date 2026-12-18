@@ -1,9 +1,9 @@
 <?php
 
+// Rust signs each filter by the lines of its closures (crates/appwrite/core/src/database/filters.rs): keep them in place
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Encryption\Project\Cipher;
 use Appwrite\Encryption\Project\Keys;
-use Appwrite\Encryption\Slot;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Network\Platform;
 use Appwrite\OpenSSL\OpenSSL;
@@ -341,9 +341,9 @@ Database::addFilter(
         if (\is_array($value) && \array_key_exists('key', $value)) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
             $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
-            $slot = Slot::of($database, $dbForPlatform->getNamespace(), $document->getCollection(), $attribute, $document);
+            $project = Cipher::getProject($database, $dbForPlatform->getNamespace(), $document->getCollection(), $document);
 
-            return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $slot);
+            return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $project, $document->getCollection(), $attribute);
         }
 
         $key = EncryptionKey::get((string) $value['version']);
