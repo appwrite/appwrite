@@ -114,6 +114,8 @@ fn every_route_is_its_php_action() {
             "listBuckets" => &["queries", "search", "total"],
             "getFile" => &["bucketId", "fileId"],
             "listFiles" => &["bucketId", "queries", "search", "total"],
+            "updateFile" => &["bucketId", "fileId", "name", "permissions"],
+            "deleteFile" => &["bucketId", "fileId"],
             "getFileDownload" | "getFileView" => &["bucketId", "fileId", "token"],
             "getFilePreview" => &[
                 "bucketId",
@@ -150,12 +152,10 @@ fn the_routes_left_on_php_are_known() {
         .collect();
     let expected = [
         "DELETE /v1/storage/buckets/:bucketId",
-        "DELETE /v1/storage/buckets/:bucketId/files/:fileId",
         "GET /v1/storage/buckets/:bucketId/files/:fileId/push",
         "POST /v1/storage/buckets",
         "POST /v1/storage/buckets/:bucketId/files",
         "PUT /v1/storage/buckets/:bucketId",
-        "PUT /v1/storage/buckets/:bucketId/files/:fileId",
     ];
     assert_eq!(left.iter().map(String::as_str).collect::<Vec<_>>(), expected);
 }

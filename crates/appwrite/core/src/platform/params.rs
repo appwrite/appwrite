@@ -66,6 +66,13 @@ impl<'a> ActionContext<'a> {
         self.0.db()
     }
 
+    /// [`super::Hooks::user_created`]: the edition's check of a user `Users\Base::createUser` just
+    /// inserted into `db`.
+    pub async fn user_created(&mut self, db: &Database, user: &Document) -> Result<()> {
+        let hooks = self.0.state.hooks.clone();
+        hooks.user_created(&*self.0, db, user).await
+    }
+
     /// The request's scoped platform database. It stays read-only in shadow mode
     /// and never uses the project database's dry-run overlay.
     pub fn platform_db(&self) -> Result<Database> {

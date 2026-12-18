@@ -530,8 +530,28 @@ pub async fn platform_with(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    platform_edition(pools, cache, redis_port, shadow, hooks, "self-hosted").await
+}
+
+/// [`platform`] configured for Cloud edition (so audit queue publishing runs).
+pub async fn platform_cloud(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+) -> Platform {
+    platform_edition(pools, cache, redis_port, None, Arc::new(DefaultHooks), "cloud").await
+}
+
+async fn platform_edition(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    edition: &str,
+) -> Platform {
     let mut config = Config::from_env();
-    config.edition = "self-hosted".to_owned();
+    config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
@@ -606,6 +626,11 @@ impl Raw {
 
 /// `method target` in project `p1` (another one when `headers` names it), its body as sent.
 pub async fn raw(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Raw {
+    raw_body(platform, method, target, headers, Bytes::new()).await
+}
+
+/// [`raw`] with a request body.
+pub async fn raw_body(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)], body: Bytes) -> Raw {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -616,7 +641,7 @@ pub async fn raw(platform: &Platform, method: &str, target: &str, headers: &[(&s
         all.push(("x-appwrite-project", "p1"));
     }
     all.extend_from_slice(headers);
-    let request = utopia_http::Request::new(method, target, all, Bytes::new());
+    let request = utopia_http::Request::new(method, target, all, body);
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
     let mut response_headers: HashMap<String, String> = HashMap::new();
@@ -629,6 +654,21 @@ pub async fn raw(platform: &Platform, method: &str, target: &str, headers: &[(&s
     }
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
     Raw { status, headers: response_headers, body }
+}
+
+/// `method target` with a JSON request body.
+pub async fn send_json(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    payload: &Json,
+) -> Answer {
+    let mut all = headers.to_vec();
+    all.push(("content-type", "application/json"));
+    let body = Bytes::from(serde_json::to_vec(payload).unwrap());
+    let Raw { status, headers, body } = raw_body(platform, method, target, &all, body).await;
+    Answer { status, body: serde_json::from_slice(&body).unwrap_or_default(), headers }
 }
 
 /// `method target` in project `p1` (another one when `headers` names it).

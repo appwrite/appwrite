@@ -268,6 +268,16 @@ pub struct DatabaseContext {
     pub document_security: bool,
 }
 
+/// The `bucket` context of an event about a bucket's files (`setContext('bucket', $bucket)`):
+/// realtime reads the bucket's read roles and file security ([`bucket_realtime_target`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BucketContext {
+    /// The bucket's read roles (`getPermissionsByType(PermissionType::Read)`).
+    pub read: Vec<String>,
+    /// The bucket's `fileSecurity`.
+    pub file_security: bool,
+}
+
 /// Realtime target for an event (`Messaging\Adapter\Realtime::fromPayload`,
 /// users and teams subsets).
 pub struct RealtimeTarget {
@@ -433,6 +443,46 @@ pub fn database_realtime_target(
     }
     let action = suffix_action(&parts);
     Some(RealtimeTarget { channels: suffixed(channels, action), roles, permissions_changed: false })
+}
+
+/// `Messaging\Adapter\Realtime::fromPayload()` for `buckets.<bucketId>.files.<fileId>.*`:
+/// channels `files`, `buckets.<bucketId>.files`, `buckets.<bucketId>.files.<fileId>` plus their
+/// action-suffixed siblings. Roles are the bucket's read roles, plus the payload's `$permissions`
+/// read roles when `file_security` is enabled.
+pub fn bucket_realtime_target(
+    event: &str,
+    payload: &Value,
+    bucket_read: &[String],
+    file_security: bool,
+) -> Option<RealtimeTarget> {
+    let parts: Vec<&str> = event.split('.').collect();
+    if parts.first().copied() != Some("buckets") || parts.get(2).copied() != Some("files") {
+        return None;
+    }
+    let text = |key: &str| match payload.get(key) {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Bool(true)) => "1".to_owned(),
+        _ => String::new(),
+    };
+    let bucket_id = text("bucketId");
+    let id = text("$id");
+    let channels =
+        vec!["files".to_owned(), format!("buckets.{bucket_id}.files"), format!("buckets.{bucket_id}.files.{id}")];
+    let mut roles = bucket_read.to_vec();
+    if file_security {
+        let permissions = match payload.get("$permissions") {
+            Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+            _ => Vec::new(),
+        };
+        let mut document = utopia_database::Document::empty();
+        document.put(
+            "$permissions",
+            utopia_database::value::list(permissions.iter().map(|p: &String| utopia_database::Value::from(p.as_str()))),
+        );
+        roles.extend(document.permissions_by_type("read").unwrap_or_default());
+    }
+    Some(RealtimeTarget { channels: suffixed(channels, suffix_action(&parts)), roles, permissions_changed: false })
 }
 
 /// Messaging/Adapter/Realtime.php, functions.executions. Guests and project keys
@@ -678,6 +728,19 @@ pub fn delete_message(project: &Value, kind: &str, document: Value) -> Value {
         "document": document,
         "resource": null,
         "resourceType": null,
+        "datetime": null,
+    })
+}
+
+/// Deletes queue message targeting a resource without a document (`Message\Delete::toArray`,
+/// e.g. `DELETE_TYPE_CACHE_BY_RESOURCE`).
+pub fn delete_resource_message(project: &Value, kind: &str, resource: &str, resource_type: &str) -> Value {
+    json!({
+        "project": project,
+        "type": kind,
+        "document": null,
+        "resource": resource,
+        "resourceType": resource_type,
         "datetime": null,
     })
 }
@@ -1039,5 +1102,57 @@ mod tests {
         let s = realtime_target("teams.t1.memberships.m1.update.status", Some("u1")).unwrap();
         assert_eq!(s.roles, vec!["team:t1"]);
         assert_eq!(s.channels, vec!["memberships", "memberships.m1", "memberships.update", "memberships.m1.update"]);
+    }
+
+    #[test]
+    fn realtime_bucket_files() {
+        let payload = json!({
+            "$id": "f1",
+            "bucketId": "b1",
+            "$permissions": ["read(\"user:u2\")", "delete(\"user:u2\")"],
+        });
+        let no_fs =
+            bucket_realtime_target("buckets.b1.files.f1.delete", &payload, &["user:u1".to_owned()], false).unwrap();
+        assert_eq!(
+            no_fs.channels,
+            vec![
+                "files",
+                "buckets.b1.files",
+                "buckets.b1.files.f1",
+                "files.delete",
+                "buckets.b1.files.delete",
+                "buckets.b1.files.f1.delete",
+            ]
+        );
+        assert_eq!(no_fs.roles, vec!["user:u1"]);
+        assert!(!no_fs.permissions_changed);
+
+        let with_fs =
+            bucket_realtime_target("buckets.b1.files.f1.update", &payload, &["user:u1".to_owned()], true).unwrap();
+        assert_eq!(
+            with_fs.channels,
+            vec![
+                "files",
+                "buckets.b1.files",
+                "buckets.b1.files.f1",
+                "files.update",
+                "buckets.b1.files.update",
+                "buckets.b1.files.f1.update",
+            ]
+        );
+        assert_eq!(with_fs.roles, vec!["user:u1", "user:u2"]);
+
+        let msg = delete_resource_message(&json!({"$id": "p1"}), "cacheByResource", "file/f1", "bucket/b1");
+        assert_eq!(
+            msg,
+            json!({
+                "project": {"$id": "p1"},
+                "type": "cacheByResource",
+                "document": null,
+                "resource": "file/f1",
+                "resourceType": "bucket/b1",
+                "datetime": null,
+            })
+        );
     }
 }

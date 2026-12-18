@@ -334,6 +334,26 @@ final class EvaluationCustomServerTest extends Scope
             $this->assertFalse($bell[0]['read']);
         }, 60_000, 1_000);
 
+        // The phone reads the resolved alert by its subject, the alert its push names, and the bell shows it read in place.
+        $resolved = $this->bellNotifications($name)[0];
+        $read = $this->client->call(Client::METHOD_PATCH, '/notifications', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-project' => 'console',
+        ], [
+            'read' => true,
+            'queries' => [
+                Query::equal('subjectType', ['alerts'])->toString(),
+                Query::equal('subjectId', [$push['data']['alertId']])->toString(),
+            ],
+        ]);
+        $this->assertSame(200, $read['headers']['status-code']);
+        $this->assertSame([$resolved['$id']], \array_column($read['body']['notifications'], '$id'));
+        $bell = $this->bellNotifications($name)[0];
+        $this->assertTrue($bell['read']);
+        $this->assertSame($resolved['$updatedAt'], $bell['$updatedAt']);
+
         // The firing and the resolution are each counted once as the monitor's usage, for the console to chart.
         $usage = [
             'content-type' => 'application/json',
