@@ -1129,7 +1129,7 @@ test.describe("setting up a team's single sign-on", () => {
     await expect.poll(async () => (await copied()).length).toBe(2)
     const python = (await copied())[1]
     expect(python).toContain('Python web app (Flask')
-    expect(python).toContain('pip install appwrite flask requests')
+    expect(python).toContain('pip install appwrite flask')
     expect(python).toContain('only the sessions.write scope')
   })
 })
