@@ -195,6 +195,9 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
 
     let db = context.db()?;
     let (bucket, file) = contents::file(context, &db, &bucket_id, &file_id, true).await?;
+    if contents::project_keyed(&file) {
+        return Err(refuse(context, contents::ProjectKey));
+    }
     let mime = file.string_or_empty("mimeType");
     if !INPUTS.contains(&mime.as_str()) || contents::int(&file, "sizeOriginal", 0) > preview_limit() {
         return Err(refuse(context, Unported::Logo));

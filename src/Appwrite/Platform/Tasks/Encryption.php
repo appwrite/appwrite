@@ -275,7 +275,7 @@ class Encryption extends Action
                     } else {
                         // One envelope over the whole file: stored again the way uploads are stored now, under a key of
                         // its own, so a later rotation only has to wrap that key again
-                        $metadata['encryption'] = FileEncryption::create();
+                        $metadata['encryption'] = FileEncryption::create($projectKeys, $project, $bucket, $file->getId());
                         $data = FileEncryption::cipher($metadata['encryption'], $projectKeys, $project, $bucket, $file->getId())->encrypt(new FileEncryption($file, $bucket, $project, $projectKeys)->decrypt((string) $device->read($old)), 0, true);
 
                         // Written beside the old object, not over it: until the document points here, a reader still
@@ -288,7 +288,7 @@ class Encryption extends Action
                             'path' => $path,
                             'metadata' => $metadata,
                             'sizeActual' => \strlen($data),
-                            'openSSLVersion' => $version,
+                            'openSSLVersion' => $metadata['encryption']['version'] ?? null,
                             'openSSLCipher' => Cipher::NAME,
                             'openSSLTag' => null,
                             'openSSLIV' => null,
