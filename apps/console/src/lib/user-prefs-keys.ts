@@ -2726,6 +2726,7 @@ const CONNECT_PROJECT_TAB_PREF_VALUES = [
   'skills',
   'terraform',
   's3',
+  'ai',
 ] as const
 
 export type ConnectProjectTabPref =

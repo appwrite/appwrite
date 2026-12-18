@@ -1,5 +1,5 @@
+use appwrite_core::platform::Route;
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Php, Route};
 use appwrite_core::{ok, param, params};
 
 use crate::WRITE;
@@ -11,7 +11,7 @@ params! { spec Params {
     param!("roles", MembershipRoles, "An array of strings. Use this param to set the user's roles in the team. A role can be any string. Learn more about [roles and permissions](https://appwrite.io/docs/permissions). Maximum of 100 roles are allowed, each 81 characters long."),
 } }
 
-pub const ROUTE: Route<Php> = route!(
+pub const ROUTE: Route = route!(
     PATCH "/v1/teams/:teamId/memberships/:membershipId",
     name: "updateTeamMembership",
     sdk: "updateMembership",
@@ -22,5 +22,5 @@ pub const ROUTE: Route<Php> = route!(
     auth: &["Admin", "Session", "Key", "JWT"],
     params: Params,
     responses: &[ok!("membership")],
-    action: php
+    serve: Php
 );

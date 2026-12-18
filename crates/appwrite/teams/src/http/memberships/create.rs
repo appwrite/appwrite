@@ -1,5 +1,5 @@
 use appwrite_core::platform::params::{Text, Uid};
-use appwrite_core::platform::{Limit, Part, Php, Route};
+use appwrite_core::platform::{Limit, Part, Route};
 use appwrite_core::{param, params};
 
 use crate::WRITE;
@@ -18,7 +18,7 @@ params! { spec Params {
     param!("membershipId", OptionalCustomId, "Membership ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
 } }
 
-pub const ROUTE: Route<Php> = route!(
+pub const ROUTE: Route = route!(
     POST "/v1/teams/:teamId/memberships",
     name: "createTeamMembership",
     sdk: "createMembership",
@@ -30,5 +30,5 @@ pub const ROUTE: Route<Php> = route!(
     params: Params,
     responses: &[(201, "membership")],
     abuse: &[Limit::attempts(&[Part::Url, Part::Ip], 10, 3600)],
-    action: php
+    serve: Php
 );

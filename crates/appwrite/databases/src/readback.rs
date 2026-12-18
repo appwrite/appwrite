@@ -39,7 +39,7 @@ pub(crate) struct Commit(Arc<Mutex<Option<Outcome>>>);
 impl Commit {
     pub(crate) fn observer(&self, context: &Context) -> impl Fn() + Send + Sync + 'static {
         let pending = self.clone();
-        let route = context.route.name;
+        let route = context.route.name();
         let eligible = context.state.eligible_creates.clone();
         let counter = context.state.create_readbacks.clone();
         move || {

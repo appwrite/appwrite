@@ -6,7 +6,8 @@ use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::{self, Attributes, Token};
-use appwrite_core::platform::{Authentication, Context, Labels, Limit, Part, Route};
+use appwrite_core::params;
+use appwrite_core::platform::{ActionContext, Authentication, Labels, Limit, Part, Route};
 use appwrite_core::response::TokenModel;
 use appwrite_core::validators::calling_code;
 use appwrite_core::{Error, ErrorType, Result};
@@ -20,6 +21,8 @@ const LIMITS: &[Limit] = &[
     Limit::attempts(&[Part::Url, Part::Ip], 10, 3600),
 ];
 
+params! { Params {} }
+
 pub const ROUTE: Route = route!(
     POST "/v1/account/verifications/phone",
     aliases: &["/v1/account/verification/phone"],
@@ -31,16 +34,22 @@ pub const ROUTE: Route = route!(
     groups: GROUPS_AUTH,
     labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Phone), ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Create phone verification",
+    description: "/docs/references/account/create-phone-verification.md",
+    group: "verification",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(201, "token")],
+    serve: Rust(action)
 );
 
 /// `POST /v1/account/verifications/phone`: a 6-digit code that proves the account's number,
 /// sent by SMS (a project's mock number gets its own code and no SMS).
-pub async fn action(context: &mut Context) -> Result<Response> {
-    if context.state.config.sms_provider.is_empty() {
+pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<Response> {
+    if context.config().sms_provider.is_empty() {
         return Err(Error::with_message(ErrorType::GeneralPhoneDisabled, "Phone provider not configured"));
     }
-    let Some(user) = context.user.clone() else {
+    let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserNotFound));
     };
     let phone = user.phone.clone().unwrap_or_default();
@@ -51,7 +60,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::new(ErrorType::UserPhoneAlreadyVerified));
     }
 
-    let mock = context.project.auth("mockNumbers").and_then(Json::as_array).and_then(|numbers| {
+    let mock = context.project().auth("mockNumbers").and_then(Json::as_array).and_then(|numbers| {
         numbers.iter().find(|n| n.get("phone").and_then(Json::as_str) == Some(phone.as_str())).cloned()
     });
     let send = mock.is_none();
@@ -68,9 +77,9 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         &proofs::token_hash(&secret)?,
         expire.into(),
     );
-    context.authorization.add_role(&user_role(&user.id));
+    context.authorization().add_role(&user_role(&user.id));
     let sms = match send {
-        true => Some(sms(context, &context.project.name, token.id(), &secret, &phone)?),
+        true => Some(sms(context, &context.project().name, token.id(), &secret, &phone)?),
         false => None,
     };
 
@@ -95,7 +104,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::new(ErrorType::UserPhoneNotFound));
     };
     if let Some(sms) = sms {
-        context.enqueue(&context.state.config.queue_messaging, &sms).await;
+        context.enqueue(&context.config().queue_messaging, &sms).await;
     }
     db.purge_cached_document("users", &user.id).await?;
     if send {

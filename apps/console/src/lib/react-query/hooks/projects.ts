@@ -1221,10 +1221,12 @@ export function useCreateApiKey(projectId: string | null | undefined) {
       name,
       scopes,
       expire,
+      guardrailIds,
     }: {
       name: string
       scopes?: string[]
       expire?: string
+      guardrailIds?: string[]
     }) => {
       if (!projectId) {
         throw new Error('Project ID is required')
@@ -1237,6 +1239,7 @@ export function useCreateApiKey(projectId: string | null | undefined) {
         name: name.trim(),
         scopes: (scopes ?? []) as ProjectKeyScopes[],
         expire,
+        guardrailIds,
       })
     },
     onSuccess: () => {
@@ -1265,11 +1268,13 @@ export function useUpdateApiKey(projectId: string | null | undefined) {
       name,
       scopes,
       expire,
+      guardrailIds,
     }: {
       keyId: string
       name: string
       scopes?: string[]
       expire?: string
+      guardrailIds?: string[]
     }) => {
       if (!projectId) {
         throw new Error('Project ID is required')
@@ -1285,6 +1290,7 @@ export function useUpdateApiKey(projectId: string | null | undefined) {
         name: name.trim(),
         scopes: (scopes ?? []) as ProjectKeyScopes[],
         expire,
+        guardrailIds,
       })
     },
     onSuccess: () => {

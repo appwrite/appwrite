@@ -263,12 +263,12 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
     usagePerProject: false,
     supportedAddons: {
       baa: false,
-      backup_recovery: false,
       premiumGeoDB: false,
       premiumGeoDBOrg: false,
       sso: false,
       ssoOrg: false,
       ldap: false,
+      backup_recovery: false,
     },
     backupPolicies: 0,
     // Alerting caps: 0 is uncapped, as these fields read when they were absent.

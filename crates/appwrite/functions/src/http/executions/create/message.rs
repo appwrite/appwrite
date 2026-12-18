@@ -103,6 +103,7 @@ pub(super) async fn build(context: &Context, function: &Document, active: &Docum
         ("projectId".into(), json!(context.project.id)),
         ("projectSequence".into(), json!(context.project.sequence)),
         ("scopes".into(), json!(appwrite_runtimes::function_scopes(&function.strings("scopes")))),
+        ("functionId".into(), json!(function.id())),
     ]);
     let key = auth::jwt::encode(&context.state.config.signing_key, claims, lifetime);
     let id = unique_id();

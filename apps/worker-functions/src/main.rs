@@ -645,6 +645,7 @@ fn prepare_execution(
             "projectId": project.id,
             "projectSequence": project.sequence,
             "scopes": function_scopes(&function.scopes),
+            "functionId": function.id,
             "exp": unix_now().saturating_add(jwt_expiry as i64),
         }),
     )

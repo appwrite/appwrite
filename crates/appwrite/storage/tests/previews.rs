@@ -9,8 +9,11 @@ mod support;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use appwrite_core::platform::Platform;
-use support::{ADA, Commands, Raw, document, fake_redis, key, platform, pools, raw, remove_databases, seed, settle};
+use appwrite_core::database::documents::Attributes;
+use appwrite_core::platform::{Context, Hooks, Platform};
+use support::{
+    ADA, Commands, Raw, document, fake_redis, key, platform, platform_with, pools, raw, remove_databases, seed, settle,
+};
 use utopia_database::{Attribute, Collection, Database, Document, Value};
 use utopia_image::{Canvas, Limits, OutputFormat, Transform};
 
@@ -236,4 +239,77 @@ async fn a_bucket_without_transformations() {
     let keyed = preview(&platform, "png", "width=10", &[("x-appwrite-key", &read)]).await;
     assert_eq!(keyed.status, 200);
     cleanup("previews-disabled");
+}
+
+struct PublicCacheHooks;
+
+impl Hooks for PublicCacheHooks {
+    fn storage_cache_control(
+        &self,
+        _context: &Context,
+        bucket: &Document,
+        file: &Document,
+        max_age: i64,
+        negotiated: bool,
+    ) -> String {
+        if negotiated {
+            return format!("private, max-age={max_age}");
+        }
+        let readers = if bucket.boolean("fileSecurity").unwrap_or(false) { file } else { bucket };
+        let is_public = readers
+            .permissions_by_type(utopia_database::PermissionType::Read)
+            .unwrap_or_default()
+            .iter()
+            .any(|role| role == "any");
+        if is_public { format!("public, max-age={max_age}") } else { format!("private, max-age={max_age}") }
+    }
+}
+
+/// `Hooks::storage_cache_control` sets `Cache-Control` on both misses and hits, receiving
+/// `negotiated = true` when `output=auto` negotiates a format from `Accept`.
+#[utopia_async::test]
+async fn edition_hook_controls_preview_cache_control() {
+    let test = "previews-cache-control-hook";
+    let _ = cache_root();
+    let pools = pools(test).await;
+    let (_, db) = seed(&pools).await;
+    cache_collection(&db).await;
+    let dir = directory(test);
+    put(&db, &dir, "png", "photo.png", "image/png", &image(OutputFormat::Png)).await;
+    let platform = platform_with(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(PublicCacheHooks),
+    )
+    .await;
+
+    // Unnegotiated public preview: public on miss and hit.
+    let miss = preview(&platform, "png", "width=32", &[ADA]).await;
+    assert_eq!(miss.status, 200, "{}", String::from_utf8_lossy(&miss.body));
+    assert_eq!(miss.header("x-appwrite-cache"), "miss");
+    assert_eq!(miss.header("cache-control"), "no-cache, no-store, must-revalidate, public, max-age=2592000");
+
+    settle().await;
+    let hit = preview(&platform, "png", "width=32", &[ADA]).await;
+    assert_eq!(hit.status, 200);
+    assert_eq!(hit.header("x-appwrite-cache"), "hit");
+    assert_eq!(hit.header("cache-control"), "public, max-age=15552000");
+
+    // Negotiated (`output=auto`): hook sees `negotiated = true` and keeps it private on miss and hit.
+    let auto_miss = preview(&platform, "png", "width=32&output=auto", &[ADA, ("accept", "image/webp")]).await;
+    assert_eq!(auto_miss.status, 200, "{}", String::from_utf8_lossy(&auto_miss.body));
+    assert_eq!(auto_miss.header("x-appwrite-cache"), "miss");
+    assert_eq!(auto_miss.header("vary"), "Accept");
+    assert_eq!(auto_miss.header("cache-control"), "no-cache, no-store, must-revalidate, private, max-age=2592000");
+
+    settle().await;
+    let auto_hit = preview(&platform, "png", "width=32&output=auto", &[ADA, ("accept", "image/webp")]).await;
+    assert_eq!(auto_hit.status, 200);
+    assert_eq!(auto_hit.header("x-appwrite-cache"), "hit");
+    assert_eq!(auto_hit.header("vary"), "Accept");
+    assert_eq!(auto_hit.header("cache-control"), "private, max-age=15552000");
+
+    cleanup(test);
 }

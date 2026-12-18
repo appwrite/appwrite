@@ -26,7 +26,7 @@ pub const ROUTE: Route = route!(
     auth: &["Admin", "Session", "JWT"],
     params: Params,
     responses: &[ok!("passkey")],
-    action: action
+    serve: Rust(action)
 );
 
 /// `GET /v1/account/passkeys/:passkeyId`.

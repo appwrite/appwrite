@@ -70,6 +70,8 @@ mod msg91;
 pub use msg91::{Msg91, Msg91Config};
 mod bird;
 pub use bird::{Bird, BirdConfig};
+mod mock;
+pub use mock::{Mock, MockConfig};
 fn basic(user: &str, key: &str) -> String {
     format!("Basic {}", STANDARD.encode(format!("{user}:{key}")))
 }
@@ -179,13 +181,8 @@ impl Sender {
             Provider::Bird { key, from, category } => {
                 Ok(Self(Box::new(Bird::new(BirdConfig { key, from, category })?)))
             }
-            provider => {
-                let client = if matches!(provider, Provider::Mock { .. }) {
-                    Client::new().with_follow_redirects(false)
-                } else {
-                    api::client()
-                };
-                Ok(Self(Box::new(HttpSms { config: provider, client })))
+            Provider::Mock { endpoint, user, secret } => {
+                Ok(Self(Box::new(Mock::new(MockConfig { endpoint, user, secret })?)))
             }
         }
     }
@@ -207,46 +204,5 @@ impl Adapter<Sms> for Sender {
     }
     async fn process(&self, message: &Sms, to: &[String]) -> Result<Vec<Status>, Error> {
         self.0.process(message, to).await
-    }
-}
-impl Vendor for Provider {
-    fn request<'a>(&self, client: &'a Client, message: &Sms, to: &[String]) -> Result<RequestBuilder<'a>, Error> {
-        let text = message.content.as_str();
-        let fallback = message.from.as_deref();
-        match self {
-            Provider::Mock { endpoint, user, secret } => api::json(
-                client.post(endpoint.as_str()).header("x-username", user.as_str()).header("x-key", secret.as_str()),
-                &json!({"message":text,"from":fallback,"to":to.join(",")}),
-            ),
-            _ => unreachable!("already converted to typed adapter"),
-        }
-    }
-    fn classify(&self, status: u16, _body: &Value) -> Status {
-        match self {
-            Provider::Mock { .. } => {
-                let ok = (200..300).contains(&status);
-                if status == 200 {
-                    return Status::Success;
-                }
-                if ok {
-                    return Status::Unconfirmed("Unknown error");
-                }
-                let reason = "Unknown Error.";
-                Status::Failure(Failure::rejected(reason, ""))
-            }
-            _ => unreachable!("already converted to typed adapter"),
-        }
-    }
-    fn name(&self) -> &'static str {
-        match self {
-            Provider::Mock { .. } => "Mock",
-            _ => unreachable!("already converted to typed adapter"),
-        }
-    }
-    fn limit(&self) -> usize {
-        match self {
-            Provider::Mock { .. } => 1000,
-            _ => unreachable!("already converted to typed adapter"),
-        }
     }
 }

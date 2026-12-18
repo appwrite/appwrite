@@ -51,7 +51,7 @@ fn in_project(context: &Context, project: Arc<Project>) -> Option<BoxFuture<'sta
     Databases::scope(&db, &scope);
     let cookie = state.hooks.project_names(&project).session;
     let ((session_user, _), _) = user::session_in(request, &cookie, state.hooks.session_cookie(context));
-    let route = context.route.labels.read_ahead;
+    let route = context.route.labels().read_ahead;
     let params = context.path_params.clone();
     Some(Box::pin(async move {
         if !session_user.is_empty() {
