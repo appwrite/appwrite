@@ -293,6 +293,23 @@ final class KeysTest extends TestCase
         $this->assertSame(1, $this->keyRows());
     }
 
+    public function testBackfillOfAConsoleKeyAnotherServerJustCreatedKeepsIt(): void
+    {
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+        // Another server read no key, then this one created it: that server's insert is a duplicate
+        $other = (new LateReadDatabase($this->storage, new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('keys')
+            ->setAuthorization($this->dbForPlatform->getAuthorization());
+        $this->assertTrue($this->projectKeys->backfill($console));
+        $key = $this->projectKeys->get($console, 1);
+
+        $this->assertTrue((new Keys($other, new Env()))->backfill($console));
+
+        $this->assertSame($key, $this->projectKeys->get($console, 1));
+        $this->assertSame(1, $this->keyRows());
+    }
+
     public function testBackfillDryRunWritesNothing(): void
     {
         $project = $this->addProject('old', 0);
@@ -461,5 +478,24 @@ final class KeysTest extends TestCase
 
             return $project;
         }));
+    }
+}
+
+/**
+ * A server that read its project keys before another server's insert landed.
+ */
+final class LateReadDatabase extends Database
+{
+    private bool $read = false;
+
+    public function getDocument(string $collection, string $id, array $queries = [], bool $forUpdate = false): Document
+    {
+        if ($collection === 'projectKeys' && !$this->read) {
+            $this->read = true;
+
+            return new Document();
+        }
+
+        return parent::getDocument($collection, $id, $queries, $forUpdate);
     }
 }
