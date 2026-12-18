@@ -179,23 +179,20 @@ function webGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
         description: FIND_DESCRIPTION,
         file: 'src/lib/sso.ts',
         language: 'typescript',
-        code: `export const ENDPOINT = '${endpoint}'
+        code: `import { Account, Client } from 'appwrite'
+
+export const ENDPOINT = '${endpoint}'
 export const PROJECT_ID = '${projectId}'
 
-export type IdentityProvider = { $id: string; name: string }
+const client = new Client()
+  .setEndpoint(ENDPOINT)
+  .setProject(PROJECT_ID)
 
-// No SDK method yet: call the endpoint directly.
-export async function findIdentityProviders(
-  email: string,
-): Promise<IdentityProvider[]> {
-  const url = new URL(\`\${ENDPOINT}/account/sessions/sso/providers\`)
-  url.searchParams.set('email', email)
-  const response = await fetch(url, {
-    headers: { 'X-Appwrite-Project': PROJECT_ID },
-  })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.message)
-  return body.providers
+export const account = new Account(client)
+
+export async function findIdentityProviders(email: string) {
+  const { providers } = await account.listSSOProviders({ email })
+  return providers // [{ $id, name }]
 }`,
       },
       {
@@ -208,13 +205,13 @@ export async function findIdentityProviders(
   const state = crypto.randomUUID()
   sessionStorage.setItem('sso-state', state)
 
-  const url = new URL(\`\${ENDPOINT}/account/tokens/sso\`)
-  url.searchParams.set('project', PROJECT_ID)
-  url.searchParams.set('providerId', providerId)
-  url.searchParams.set('success', \`\${location.origin}/auth/sso/success\`)
-  url.searchParams.set('failure', \`\${location.origin}/auth/sso/failure\`)
-  url.searchParams.set('state', state)
-  location.assign(url)
+  // Sends the browser to the identity provider
+  account.createSSOToken({
+    providerId,
+    success: \`\${location.origin}/auth/sso/success\`,
+    failure: \`\${location.origin}/auth/sso/failure\`,
+    state,
+  })
 }`,
       },
       {
@@ -223,12 +220,7 @@ export async function findIdentityProviders(
         description: FINISH_DESCRIPTION,
         file: 'src/pages/sso-callback.ts',
         language: 'typescript',
-        code: `import { Account, Client } from 'appwrite'
-import { ENDPOINT, PROJECT_ID } from '../lib/sso'
-
-const account = new Account(
-  new Client().setEndpoint(ENDPOINT).setProject(PROJECT_ID),
-)
+        code: `import { account } from '../lib/sso'
 
 // Runs on /auth/sso/success
 export async function finishSSOSignIn() {
