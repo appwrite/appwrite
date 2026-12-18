@@ -2,9 +2,7 @@
 //! (`Appwrite\Encryption\Project\Keys`) and the project that owns a stored value
 //! (`Appwrite\Encryption\Slot`).
 
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex, RwLock};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, RwLock};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -48,27 +46,14 @@ const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
 /// `Wrapper\Env`'s default master key version, the one new wraps use.
 const WRAPPER_VERSION: &str = "3";
 
-/// What encode and decode read about project keys, kept for the process (`Project\\KeyCache`), so a
-/// write does not borrow a second platform connection while its transaction holds one: each key
-/// version's row, wrapped, and each project's current version for [`VERSION_TTL`]. An unwrapped
-/// key is never kept. Keyed by `{platform namespace}|{id}`.
-#[derive(Clone)]
+/// A `projectKeys` row's wrapped key and what it is wrapped with and for. Nothing is kept in
+/// process memory: a kept version would outlive a rotation's switch, a kept row a re-wrap.
 struct Row {
     wrapped_key: String,
     wrapper: String,
     wrapper_version: String,
     algorithm: String,
 }
-
-/// How long a project's current key version is kept: after a rotation elsewhere, this process
-/// may write with the previous version for that long, which stays readable.
-const VERSION_TTL: Duration = Duration::from_secs(60);
-
-/// The most rows or versions kept; past it the cache starts over.
-const CACHE_LIMIT: usize = 4096;
-
-static ROWS: LazyLock<Mutex<HashMap<String, Row>>> = LazyLock::new(Default::default);
-static VERSIONS: LazyLock<Mutex<HashMap<String, (u64, Instant)>>> = LazyLock::new(Default::default);
 
 impl Row {
     fn of(stored: &Document) -> Self {
@@ -80,42 +65,6 @@ impl Row {
             algorithm: text("algorithm"),
         }
     }
-}
-
-fn kept_row(platform: &Database, id: &str) -> Option<Row> {
-    ROWS.lock().unwrap_or_else(|e| e.into_inner()).get(&format!("{}|{id}", platform.namespace())).cloned()
-}
-
-/// `Project\Keys::keep()`: a row is kept only once it is known to be for this server's cipher.
-fn keep_row(platform: &Database, id: &str, stored: &Document) {
-    keep(platform, id, Row::of(stored));
-}
-
-fn keep(platform: &Database, id: &str, row: Row) {
-    if row.algorithm != ALGORITHM {
-        return;
-    }
-    let mut rows = ROWS.lock().unwrap_or_else(|e| e.into_inner());
-    if rows.len() >= CACHE_LIMIT {
-        rows.clear();
-    }
-    rows.insert(format!("{}|{id}", platform.namespace()), row);
-}
-
-fn kept_version(platform: &Database, project: &str) -> Option<u64> {
-    let versions = VERSIONS.lock().unwrap_or_else(|e| e.into_inner());
-    versions
-        .get(&format!("{}|{project}", platform.namespace()))
-        .filter(|(_, read_at)| read_at.elapsed() < VERSION_TTL)
-        .map(|(version, _)| *version)
-}
-
-fn keep_version(platform: &Database, project: &str, version: u64) {
-    let mut versions = VERSIONS.lock().unwrap_or_else(|e| e.into_inner());
-    if versions.len() >= CACHE_LIMIT {
-        versions.clear();
-    }
-    versions.insert(format!("{}|{project}", platform.namespace()), (version, Instant::now()));
 }
 
 /// The platform database's namespace and a handle to it, or why there is none.
@@ -201,9 +150,6 @@ pub async fn encrypt(
 async fn current(platform: &Database, project: &str, collection: &str, document: &Document) -> Result<u64, String> {
     if project == CONSOLE {
         let id = format!("{CONSOLE}-1");
-        if kept_row(platform, &id).is_some() {
-            return Ok(1);
-        }
         let row = platform
             .authorization()
             .skip(platform.get_document("projectKeys", &id, vec![], false))
@@ -211,17 +157,12 @@ async fn current(platform: &Database, project: &str, collection: &str, document:
             .map_err(|e| format!("Project key {id} is not readable: {e}"))?;
         if row.is_empty() {
             create_once(platform, CONSOLE, CONSOLE, 1).await?;
-        } else {
-            keep_row(platform, &id, &row);
         }
         return Ok(1);
     }
 
     // The project's own row is being written: it carries the version.
     let writing = collection == "projects" && document.sequence().map(to_text).as_deref() == Some(project);
-    if !writing && let Some(version) = kept_version(platform, project) {
-        return Ok(version);
-    }
     let row = if writing {
         document.clone()
     } else {
@@ -242,12 +183,10 @@ async fn current(platform: &Database, project: &str, collection: &str, document:
     }
     let version = row.get("encryptionKeyVersion").map(to_text).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
     if version > 0 {
-        keep_version(platform, project, version);
         return Ok(version);
     }
 
     create_once(platform, project, row.id(), 1).await?;
-    keep_version(platform, project, 1);
     // The row being written cannot be changed from here; its next write through PHP records the version.
     if !writing {
         let mut update = Document::default();
@@ -281,12 +220,8 @@ async fn create_once(platform: &Database, project: &str, project_id: &str, versi
     row.put("algorithm", text(ALGORITHM));
     row.put("status", text("active"));
     row.put("retiredAt", utopia_database::Value::Null);
-    let id = format!("{project}-{version}");
     match platform.authorization().skip(platform.create_document("projectKeys", row)).await {
-        Ok(created) => {
-            keep_row(platform, &id, &created);
-            Ok(())
-        }
+        Ok(_) => Ok(()),
         Err(e) if e.is_a(Kind::Duplicate) => Ok(()),
         Err(e) => Err(format!("Project key {project}-{version} is not writable: {e}")),
     }
@@ -372,21 +307,15 @@ fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {
 /// project `project_internal_id`.
 async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Result<Zeroizing<[u8; 32]>, String> {
     let id = format!("{project_internal_id}-{version}");
-    let cached = kept_row(platform, &id);
-    let row = match cached.clone() {
-        Some(row) => row,
-        None => {
-            let stored = platform
-                .authorization()
-                .skip(platform.get_document("projectKeys", &id, vec![], false))
-                .await
-                .map_err(|e| format!("Project key {id} is not readable: {e}"))?;
-            if stored.is_empty() {
-                return Err(format!("Project key {id} not found."));
-            }
-            Row::of(&stored)
-        }
-    };
+    let stored = platform
+        .authorization()
+        .skip(platform.get_document("projectKeys", &id, vec![], false))
+        .await
+        .map_err(|e| format!("Project key {id} is not readable: {e}"))?;
+    if stored.is_empty() {
+        return Err(format!("Project key {id} not found."));
+    }
+    let row = Row::of(&stored);
     if row.wrapper != ENV_WRAPPER {
         return Err(format!("Project key {id} is wrapped by {}, not {ENV_WRAPPER}.", row.wrapper));
     }
@@ -395,10 +324,6 @@ async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Re
     }
     let context = format!("appwrite/project-key/1|{project_internal_id}|{version}");
     let key = crypto::unwrap_project_key(&row.wrapped_key, &row.wrapper_version, &context)?;
-    // Kept once it unwraps, as `Project\Keys::get()` keeps it.
-    if cached.is_none() {
-        keep(platform, &id, row);
-    }
     <[u8; 32]>::try_from(key.as_slice()).map(Zeroizing::new).map_err(|_| format!("Project key {id} is not 32 bytes."))
 }
 

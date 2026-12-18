@@ -174,6 +174,21 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let fields: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(fields, ["data", "iv", "tag", "key"]);
 
+    // A first write whose transaction rolled back leaves no key row and no recorded version; nothing
+    // of it is kept in memory, so the retry stores its key again and its value reads back.
+    platform.authorization().skip(platform.delete_document("projectKeys", &format!("{sequence}-1"))).await.unwrap();
+    let mut reset = Document::default();
+    reset.put("encryptionKeyVersion", Value::Int(0));
+    platform.authorization().skip(platform.update_document("projects", "alpha", reset)).await.unwrap();
+    write(&alpha, "secrets", "retried", "secret", "retried").await.unwrap();
+    let key_row = platform
+        .authorization()
+        .skip(platform.get_document("projectKeys", &format!("{sequence}-1"), vec![], false))
+        .await
+        .unwrap();
+    assert!(!key_row.is_empty(), "the retry stores the key it encrypts with");
+    assert_eq!(read(&alpha, "secrets", "retried", "secret").await, Ok(Value::from("retried")));
+
     // A value copied to another project does not read there.
     let beta_project =
         insert(&platform, "projects", doc(&[("$id", Value::from("beta")), ("encryptionKeyVersion", Value::Int(0))]))
@@ -184,15 +199,6 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let copied = stored(&alpha, "secrets", "one", "secret").await;
     insert(&beta, "secrets", doc(&[("$id", Value::from("one")), ("secret", Value::from(copied.as_str()))])).await;
     assert!(read(&beta, "secrets", "one", "secret").await.is_err());
-
-    // A project this process has written for writes again without reading the platform: inside a
-    // write's transaction, that read would wait for a second connection of a pool the write holds.
-    let unreadable = database(PLATFORM).await;
-    project_keys::read_from(PLATFORM, Arc::new(move || Ok(unreadable.clone())));
-    write(&alpha, "secrets", "three", "secret", "third").await.unwrap();
-    assert_eq!(read(&alpha, "secrets", "three", "secret").await, Ok(Value::from("third")));
-    let reader = platform.clone();
-    project_keys::read_from(PLATFORM, Arc::new(move || Ok(reader.clone())));
 
     // The console's own rows use the console's key.
     write(&platform, "users", "admin", "password", "hash").await.unwrap();
