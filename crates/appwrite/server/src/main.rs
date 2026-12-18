@@ -169,18 +169,39 @@ mod tests {
             .join(" ")
     }
 
+    /// The `rule` label of `router` in a compose file whose labels are a list (`- key=value`).
+    fn compose_list_rule(compose: &str, router: &str) -> String {
+        let key = format!("- traefik.http.routers.{router}.rule=");
+        compose
+            .lines()
+            .find_map(|line| line.trim_start().strip_prefix(&key))
+            .unwrap_or_else(|| panic!("the {router} router (labels as a list, `{key}...`)"))
+            .to_owned()
+    }
+
     #[test]
     fn compose_routes_module_prefixes_on_both_entrypoints() {
-        let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
-        let prefixes =
-            ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites", "storage"]
-                .map(|module| format!("PathPrefix(`/v1/{module}`)"))
-                .join(" || ");
+        let prefixes = |modules: &[&str]| {
+            modules.iter().map(|module| format!("PathPrefix(`/v1/{module}`)")).collect::<Vec<_>>().join(" || ")
+        };
+        let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
+        let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
+
+        // Development also routes Storage and accepts `localhost`.
+        let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
-        let expected = format!("{hosts} && ({prefixes}) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)");
+        let expected = format!("{hosts} && ({} || PathPrefix(`/v1/storage`)) && {guard}", prefixes(&modules));
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
-            assert_eq!(normalised(&compose_rule(&compose, router)), expected, "{router}");
+            assert_eq!(normalised(&compose_rule(&development, router)), expected, "{router}");
+        }
+
+        // The self-hosted file routes the same modules, without Storage, on the configured domains.
+        let self_hosted = std::fs::read_to_string(root().join("docker-compose.yml")).unwrap();
+        let hosts = "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`))";
+        let expected = format!("{hosts} && ({}) && {guard}", prefixes(&modules));
+        for router in ["appwrite_rust_http", "appwrite_rust_https"] {
+            assert_eq!(normalised(&compose_list_rule(&self_hosted, router)), expected, "{router}");
         }
     }
 

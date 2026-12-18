@@ -148,11 +148,11 @@ pub async fn encrypt(
     attribute: &str,
     collection: &str,
 ) -> Result<String, String> {
-    let (namespace, platform) = platform()?;
-    // A platform write may hold the platform's pooled connection in a transaction: read its keys through it.
-    let platform = if database.namespace() == namespace { database.clone() } else { platform };
-    let collection = if collection.is_empty() { document.collection() } else { collection }.to_owned();
-    let collection = collection.as_str();
+    let (namespace, opened) = platform()?;
+    // A platform row reads its key and owner on the caller's handle, which may hold the pool's only connection.
+    let on_platform = super::is_platform(database, &opened).await;
+    let platform = if on_platform { database.clone() } else { opened };
+    let collection = if collection.is_empty() { document.collection() } else { collection };
 
     if namespace.is_empty() || collection.is_empty() || attribute.is_empty() {
         return Err(
@@ -160,7 +160,7 @@ pub async fn encrypt(
                 .to_owned(),
         );
     }
-    let project = super::get_project(database, &namespace, collection, document);
+    let project = super::get_project(database, on_platform, collection, document);
     if project.is_empty() {
         return Err(format!("No owning project for encrypted attribute '{attribute}' of collection '{collection}'."));
     }
@@ -223,8 +223,8 @@ pub async fn create(platform: &Database, project: &str, project_id: &str, versio
         <[u8; 32]>::try_from(utopia_auth::random_bytes(32).as_slice()).map_err(|_| "Key is not 32 bytes.")?,
     );
     let context = format!("appwrite/project-key/1|{project}|{version}");
-    let wrapper_version = crypto::wrap_version()?;
-    let wrapped = crypto::wrap_project_key(&key, &wrapper_version, &context)?;
+    let wrapper_version = crypto::WRAP_VERSION;
+    let wrapped = crypto::wrap_project_key(&key, wrapper_version, &context)?;
     let mut row = Document::default();
     let text = |value: &str| utopia_database::Value::from(value);
     row.put("$id", text(&format!("{project}-{version}")));
@@ -233,7 +233,7 @@ pub async fn create(platform: &Database, project: &str, project_id: &str, versio
     row.put("version", utopia_database::Value::Int(version as i64));
     row.put("wrappedKey", text(&wrapped));
     row.put("wrapper", text(ENV_WRAPPER));
-    row.put("wrapperVersion", text(&wrapper_version));
+    row.put("wrapperVersion", text(wrapper_version));
     row.put("algorithm", text(ALGORITHM));
     row.put("status", text("active"));
     row.put("retiredAt", utopia_database::Value::Null);
@@ -262,14 +262,18 @@ pub async fn decrypt(
         .clone()
         .ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())?;
 
-    // What `Factory::getProject()` and `Cipher::assertStoredAt()` refuse.
+    // What `Owner::getProject()` and `Cipher::assertStoredAt()` refuse.
+    let collection = if collection.is_empty() { document.collection() } else { collection };
     if platform.namespace.is_empty() || collection.is_empty() || attribute.is_empty() {
         return Err(
             "An encrypted value needs a platform namespace, a collection and an attribute to find its project."
                 .to_owned(),
         );
     }
-    let project = super::get_project(database, &platform.namespace, collection, document);
+    let opened = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
+    // A platform row reads its key on the caller's handle, which may hold the pool's only connection.
+    let on_platform = super::is_platform(database, &opened).await;
+    let project = super::get_project(database, on_platform, collection, document);
     if project.is_empty() {
         return Err(format!("No owning project for encrypted attribute '{attribute}' of collection '{collection}'."));
     }
@@ -302,8 +306,7 @@ pub async fn decrypt(
         return Err(format!("Encrypted value of {name} is malformed."));
     };
 
-    let opened = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
-    let platform = reader(database, &opened).await;
+    let platform = if on_platform { database } else { &opened };
     let key = on_request_connection(platform, database, key(platform, &project, version)).await?;
     let aad = format!("appwrite/1|{project}|{collection}|{attribute}");
     crypto::open_with_project_key(&key, data, &iv, &tag, aad.as_bytes())
@@ -314,15 +317,6 @@ pub async fn decrypt(
 fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {
     let hex = hex.as_str().filter(|hex| hex.len() == N * 2)?;
     hex::decode(hex).ok()?.try_into().ok()
-}
-
-/// The handle to read project keys on: `database` when it is the platform database, as a platform
-/// row decoded in a transaction can only read on the transaction's connection, else `platform`.
-async fn reader<'d>(database: &'d Database, platform: &'d Database) -> &'d Database {
-    let same = !database.shared_tables()
-        && database.namespace() == platform.namespace()
-        && matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b);
-    if same { database } else { platform }
 }
 
 /// `Project\Keys::get()` and `Project\Cipher::key()`: the unwrapped key of `version` of the

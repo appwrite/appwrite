@@ -10,7 +10,6 @@ use PHPUnit\Framework\TestCase;
 use Tests\Unit\Encryption\Fakes\RecordingMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
-use Utopia\Config\Config;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -21,17 +20,7 @@ final class KeysTest extends TestCase
 {
     private const string VARIABLE = '_APP_OPENSSL_KEY_V3';
 
-    /** Master key versions a later one replaces in the re-wrap tests; 4 is the one new wraps use there */
-    private const array OTHER_VERSIONS = ['_APP_OPENSSL_KEY_V4', '_APP_OPENSSL_KEY_V5'];
-
-    private const string WRAP_CURRENT = '_APP_OPENSSL_KEY_WRAP_CURRENT';
-
-    private string|false $wrapCurrent = false;
-
     private string|false $environment = false;
-
-    /** @var array<string, string|false> */
-    private array $otherEnvironment = [];
 
     private RecordingMemory $storage;
 
@@ -43,12 +32,6 @@ final class KeysTest extends TestCase
     {
         $this->environment = \getenv(self::VARIABLE);
         \putenv(self::VARIABLE . '=' . \base64_encode(\random_bytes(32)));
-        foreach (self::OTHER_VERSIONS as $name) {
-            $this->otherEnvironment[$name] = \getenv($name);
-            \putenv($name . '=' . \base64_encode(\random_bytes(32)));
-        }
-        $this->wrapCurrent = \getenv(self::WRAP_CURRENT);
-        \putenv(self::WRAP_CURRENT);
 
         // Platform reads and writes in production run with authorization on, so the store must skip it itself
         $authorization = new Authorization();
@@ -60,7 +43,9 @@ final class KeysTest extends TestCase
             ->setAuthorization($authorization);
         $this->dbForPlatform->create();
 
-        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        // CE's own schema, not the merged Config an extending image adds to
+
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
         $this->dbForPlatform->createCollection(Collection::create(
             id: 'projectKeys',
             attributes: $schema['attributes'],
@@ -73,10 +58,6 @@ final class KeysTest extends TestCase
     protected function tearDown(): void
     {
         \putenv($this->environment === false ? self::VARIABLE : self::VARIABLE . '=' . $this->environment);
-        foreach ($this->otherEnvironment as $name => $value) {
-            \putenv($value === false ? $name : $name . '=' . $value);
-        }
-        \putenv($this->wrapCurrent === false ? self::WRAP_CURRENT : self::WRAP_CURRENT . '=' . $this->wrapCurrent);
     }
 
     public function testCreateStoresOnlyTheWrappedKey(): void
@@ -230,106 +211,116 @@ final class KeysTest extends TestCase
         $this->projectKeys->get($this->project('7'), 1);
     }
 
-    public function testRewrapAllMovesKeysOffAnOlderMasterKeyVersion(): void
+    public function testBackfillCreatesKeyVersionOneAndSetsTheVersion(): void
     {
-        $old = new Keys($this->dbForPlatform, new Env('3'));
-        $current = new Keys($this->dbForPlatform, new Env('4'));
-        $old->create($this->project('7'), 1);
-        $old->create($this->project('8'), 1);
-        $current->create($this->project('7'), 2);
-        $keys = [$old->get($this->project('7'), 1), $old->get($this->project('8'), 1), $current->get($this->project('7'), 2)];
-        $before = $this->rows();
+        $project = $this->addProject('old', 0);
 
-        $this->assertSame([], $current->rewrapAll());
-        \putenv(self::VARIABLE);
+        $this->assertTrue($this->projectKeys->backfill($project));
 
-        $after = $this->rows();
-        // Read through the cache that held the rows before the re-wrap, with the old master key removed
-        $this->assertSame($keys, [$current->get($this->project('7'), 1), $current->get($this->project('8'), 1), $current->get($this->project('7'), 2)]);
-        $this->assertSame(['7-1' => '4', '7-2' => '4', '8-1' => '4'], \array_map(fn (array $row) => $row['wrapperVersion'], $after));
-        $this->assertSame($before['7-2'], $after['7-2']);
-        foreach (['7-1', '8-1'] as $id) {
-            $this->assertNotSame($before[$id]['wrappedKey'], $after[$id]['wrappedKey']);
-            $this->assertSame(
-                \array_diff_key($before[$id], ['wrappedKey' => true, 'wrapperVersion' => true]),
-                \array_diff_key($after[$id], ['wrappedKey' => true, 'wrapperVersion' => true]),
-            );
+        $this->assertSame(32, \strlen($this->projectKeys->get($project, 1)));
+        $this->assertSame(1, $this->version('old'));
+    }
+
+    public function testBackfillKeepsAKeyThatOpensAndFinishesAnInterruptedRun(): void
+    {
+        // A run stopped after the key and before the version
+        $project = $this->addProject('old', 0);
+        $this->projectKeys->create($project, 1);
+        $key = $this->projectKeys->get($project, 1);
+
+        $this->assertTrue($this->projectKeys->backfill($project));
+        $this->assertTrue($this->projectKeys->backfill($project));
+
+        $this->assertSame(1, $this->version('old'));
+        $this->assertSame($key, $this->projectKeys->get($project, 1));
+        $this->assertSame(1, $this->keyRows());
+    }
+
+    public function testBackfillSkipsAProjectThatIsGone(): void
+    {
+        $this->projects();
+
+        $this->assertFalse($this->projectKeys->backfill(new Document(['$id' => 'gone', '$sequence' => '9'])));
+
+        $this->assertSame(0, $this->keyRows());
+    }
+
+    public function testBackfillWritesTheKeyAndTheVersionTogether(): void
+    {
+        // Without the attribute the version write fails, and the key must roll back with it
+        $this->projects(withVersion: false);
+        $project = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => 'old'])));
+
+        try {
+            $this->projectKeys->backfill($project);
+            $this->fail('The version write must fail the backfill');
+        } catch (\Throwable $error) {
+            $this->assertNotInstanceOf(\UnexpectedValueException::class, $error);
         }
+
+        $this->assertSame(0, $this->keyRows());
     }
 
-    public function testRewrapAllMovesKeysToTheVersionTheSettingNames(): void
+    public function testBackfillRefusesAKeyThatDoesNotOpenAndKeepsIt(): void
     {
-        $this->projectKeys->create($this->project('7'), 1);
-        $key = $this->projectKeys->get($this->project('7'), 1);
-        // A V3 to V4 rotation: only the setting changes, every caller still builds new Env()
-        \putenv(self::WRAP_CURRENT . '=4');
-        $current = new Keys($this->dbForPlatform, new Env());
+        $project = $this->addProject('old', 0);
+        $this->projectKeys->create($project, 1);
+        $wrapped = $this->row($project->getSequence() . '-1')->getAttribute('wrappedKey');
+        $master = \getenv(self::VARIABLE);
+        \putenv(self::VARIABLE . '=' . \base64_encode(\random_bytes(32)));
 
-        $this->assertSame([], $current->rewrapAll());
+        try {
+            $this->projectKeys->backfill($project);
+            $this->fail('A key that does not open must fail the backfill');
+        } catch (\UnexpectedValueException $error) {
+            $this->assertSame('Key version 1 of project old exists and does not open.', $error->getMessage());
+        }
 
-        \putenv(self::VARIABLE);
-        $this->assertSame('4', $this->rows()['7-1']['wrapperVersion']);
-        $this->assertSame($key, $current->get($this->project('7'), 1));
-        $this->assertSame([], $current->pendingRewraps());
-    }
-
-    public function testASecondRewrapAllChangesNoRow(): void
-    {
-        $this->projectKeys->create($this->project('7'), 1);
-        $current = new Keys($this->dbForPlatform, new Env('4'));
-        $current->rewrapAll();
-        $first = $this->rows();
-
-        $current->rewrapAll();
-
-        // Each wrap draws a new IV, so a key wrapped again would show a different wrappedKey
-        $this->assertSame($first, $this->rows());
-    }
-
-    public function testPendingRewrapsCountsRowsPerOlderMasterKeyVersion(): void
-    {
-        $this->projectKeys->create($this->project('7'), 1);
-        $this->projectKeys->create($this->project('8'), 1);
-        new Keys($this->dbForPlatform, new Env('5'))->create($this->project('9'), 1);
-        new Keys($this->dbForPlatform, new Env('4'))->create($this->project('9'), 2);
-
-        $this->assertSame(['3' => 2, '5' => 1], new Keys($this->dbForPlatform, new Env('4'))->pendingRewraps());
-    }
-
-    public function testARowWhoseMasterKeyIsGoneIsLeftAsItIsAndReported(): void
-    {
-        $this->projectKeys->create($this->project('7'), 1);
-        new Keys($this->dbForPlatform, new Env('5'))->create($this->project('8'), 1);
-        $key = $this->projectKeys->get($this->project('7'), 1);
-        $master = (string) \getenv(self::VARIABLE);
-        $before = $this->rows();
-        \putenv(self::VARIABLE);
-        $current = new Keys($this->dbForPlatform, new Env('4'));
-
-        $skipped = $current->rewrapAll();
-
-        $after = $this->rows();
-        $this->assertSame(['7-1'], \array_keys($skipped));
-        $this->assertSame($before['7-1'], $after['7-1']);
-        // The rows after it are still moved
-        $this->assertSame('4', $after['8-1']['wrapperVersion']);
-        $this->assertSame(['3' => 1], $current->pendingRewraps());
         \putenv(self::VARIABLE . '=' . $master);
-        $this->assertSame($key, $this->projectKeys->get($this->project('7'), 1));
+        $this->assertSame(0, $this->version('old'));
+        $this->assertSame($wrapped, $this->row($project->getSequence() . '-1')->getAttribute('wrappedKey'));
+    }
+
+    public function testBackfillGivesTheConsoleItsKey(): void
+    {
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $this->assertTrue($this->projectKeys->backfill($console));
+        $this->assertTrue($this->projectKeys->backfill($console));
+
+        $this->assertSame(32, \strlen($this->projectKeys->get($console, 1)));
+        $this->assertSame(1, $this->keyRows());
     }
 
     /**
-     * @return array<string, array<string, mixed>> Each stored row by id, read from storage
+     * The `projects` collection, with only the attribute the backfill writes.
      */
-    private function rows(): array
+    private function projects(bool $withVersion = true): void
     {
-        $rows = [];
-        foreach ($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->find('projectKeys')) as $row) {
-            $rows[$row->getId()] = $row->getArrayCopy();
-        }
-        \ksort($rows);
+        $attributes = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projects']['attributes'];
+        $this->dbForPlatform->createCollection(Collection::create(
+            id: 'projects',
+            attributes: $withVersion ? \array_values(\array_filter($attributes, fn ($attribute) => $attribute->key === 'encryptionKeyVersion')) : [],
+        ));
+    }
 
-        return $rows;
+    private function addProject(string $id, int $version): Document
+    {
+        $this->projects();
+
+        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => $id, 'encryptionKeyVersion' => $version])));
+    }
+
+    private function version(string $id): int
+    {
+        $this->dbForPlatform->purgeCachedDocument('projects', $id);
+
+        return (int) $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', $id))->getAttribute('encryptionKeyVersion');
+    }
+
+    private function keyRows(): int
+    {
+        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->count('projectKeys'));
     }
 
     private function project(string $sequence): Document

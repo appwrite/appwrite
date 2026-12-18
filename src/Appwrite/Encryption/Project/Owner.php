@@ -1,0 +1,90 @@
+<?php
+
+namespace Appwrite\Encryption\Project;
+
+use Utopia\Database\Database;
+use Utopia\Database\Document;
+
+/**
+ * The project that owns an encrypted value, read only from where its row lives,
+ * never from the request.
+ */
+final class Owner
+{
+    /** The console project's internal id, `$sequence` in app/config/console.php */
+    public const string CONSOLE_PROJECT = 'console';
+
+    /**
+     * A project's dedicated database: its own tables (no shared tables) in namespace ''
+     * (cloud#9223). Its values stay on the legacy server key, so callers check this
+     * before {@see self::getProject()}, which throws for it.
+     */
+    public static function isDedicated(Database $database): bool
+    {
+        return !$database->hasSharedTables() && $database->getNamespace() === '';
+    }
+
+    /**
+     * Internal id of the project that owns the encrypted values of a document read or written through `$database`.
+     *
+     * Shared tables belong to the tenant, a platform row to the console or to the
+     * project the row names, and own tables to the project of their `_<internal id>`
+     * namespace. A handle is the platform's when it has no shared tables and the
+     * platform's namespace and pool hostname. When the owner cannot be told this
+     * throws, so a value is never encrypted for the wrong project or for none.
+     *
+     * @throws \RuntimeException when the collection or the owning project is unknown
+     */
+    public static function getProject(Database $dbForPlatform, Database $database, string $collection, Document $document): string
+    {
+        if ($collection === '') {
+            throw new \RuntimeException('An encrypted value needs a collection to find its project.');
+        }
+
+        if ($database->hasSharedTables()) {
+            $tenant = $database->isTenantPerDocument() ? $document->getTenant() : $database->getTenant();
+            $project = (string) ($tenant ?? '');
+        } elseif (
+            $database->getNamespace() === $dbForPlatform->getNamespace()
+            && $database->getHostname() === $dbForPlatform->getHostname()
+        ) {
+            $project = self::getPlatformProject($collection, $document);
+        } elseif (\str_starts_with($database->getNamespace(), '_')) {
+            // A project with tables of its own is in namespace `_<project internal id>`
+            $project = \substr($database->getNamespace(), 1);
+        } else {
+            $project = '';
+        }
+
+        if ($project === '') {
+            throw new \RuntimeException("No owning project for encrypted values of collection '{$collection}'.");
+        }
+
+        return $project;
+    }
+
+    /**
+     * The project a row of a platform collection with encrypted attributes belongs to.
+     * A new encrypted platform collection needs its rule here (cloud#9185 moves these next to the schema).
+     */
+    private static function getPlatformProject(string $collection, Document $document): string
+    {
+        return match ($collection) {
+            // The console's own users, and what signs them in
+            'users', 'tokens', 'authenticators', 'challenges', 'sessions', 'devices', 'identities', 'memberships', 'providers' => self::CONSOLE_PROJECT,
+            'projects' => $document->getSequence() ?? '',
+            'schedules', 'webhooks', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
+            // A project's key belongs to it; organization and account keys to the console
+            'keys' => match ($document->getAttribute('resourceType')) {
+                RESOURCE_TYPE_PROJECTS => (string) $document->getAttribute('resourceInternalId', ''),
+                RESOURCE_TYPE_TEAMS, RESOURCE_TYPE_USERS => self::CONSOLE_PROJECT,
+                default => '',
+            },
+            // Only a project's transfers are stored here
+            'transfers' => $document->getAttribute('resourceType') === RESOURCE_TYPE_PROJECTS
+                ? (string) $document->getAttribute('resourceInternalId', '')
+                : '',
+            default => '',
+        };
+    }
+}

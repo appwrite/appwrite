@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "bd9ddc017571c8dfbea0057f9f341e41",
+    "content-hash": "9d9d9ff2f7eda0b998fc4e318ff79456",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -5005,8 +5005,7 @@
                 "issues": "https://github.com/appwrite/sdk-generator/issues",
                 "source": "https://github.com/appwrite/sdk-generator/tree/5.26.1"
             },
-            "time": "2026-12-17T18:01:31+00:00",
-            "published-time": "2026-12-17T18:40:41+00:00"
+            "time": "2026-12-17T18:01:31+00:00"
         },
         {
             "name": "brianium/paratest",
@@ -8043,6 +8042,9 @@
     },
     "platform-dev": {
         "ext-fileinfo": "*"
+    },
+    "platform-overrides": {
+        "php": "8.5.0"
     },
     "plugin-api-version": "2.9.0"
 }

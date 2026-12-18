@@ -2,7 +2,6 @@
 
 namespace Appwrite\Encryption\Project;
 
-use Appwrite\Database\Factory;
 use Appwrite\Encryption\Wrapper\Adapter as Wrapper;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -79,74 +78,6 @@ final class Keys
         return $this->unwrap($row, $this->context((string) $project->getSequence(), $version));
     }
 
-    /**
-     * Wrap every stored key still under an older master key version again with
-     * the version new wraps use, so the older one can be removed. Only
-     * `wrappedKey` and `wrapperVersion` change: the keys, and everything
-     * encrypted with them, stay. A row that does not open is left as it is.
-     *
-     * @return array<string, string> Row id => why it was left, for each row left on its older version
-     * @throws \RuntimeException When the master key new wraps use is unavailable
-     */
-    public function rewrapAll(int $batch = 100): array
-    {
-        $this->wrapper->verify();
-
-        return $this->dbForPlatform->getAuthorization()->skip(function () use ($batch): array {
-            $skipped = [];
-
-            foreach ($this->dbForPlatform->cursor('projectKeys', [Query::notEqual('wrapperVersion', $this->wrapper->getVersion()), Query::orderAsc('$sequence')], batchSize: $batch) as $row) {
-                try {
-                    $this->rewrap($row);
-                } catch (\RuntimeException $error) {
-                    // Never dropped: configuring its master key version again and re-running moves it
-                    $skipped[$row->getId()] = $error->getMessage();
-                }
-            }
-
-            return $skipped;
-        });
-    }
-
-    /**
-     * @throws \RuntimeException When the row's master key version is unavailable or does not open it
-     */
-    private function rewrap(Document $row): void
-    {
-        // The row's own project and version: a re-wrapped key stays bound to the same ones
-        $context = $this->context((string) $row->getAttribute('projectInternalId', ''), (int) $row->getAttribute('version', 0));
-        $wrapped = $this->wrapper->wrap($this->unwrap($row, $context), $context);
-
-        // The key itself is unchanged, so the row keeps its $updatedAt
-        $this->dbForPlatform->withPreserveDates(true, fn () => $this->dbForPlatform->updateDocument('projectKeys', $row->getId(), new Document([
-            'wrappedKey' => $wrapped,
-            'wrapperVersion' => $this->wrapper->getVersion(),
-            '$updatedAt' => $row->getUpdatedAt(),
-        ])));
-    }
-
-    /**
-     * How many key rows each older master key version still wraps. Removing a
-     * master key version listed here makes those projects' keys unreadable.
-     *
-     * @return array<string, int> Master key version => rows
-     */
-    public function pendingRewraps(int $batch = 100): array
-    {
-        return $this->dbForPlatform->getAuthorization()->skip(function () use ($batch): array {
-            $counts = [];
-
-            foreach ($this->dbForPlatform->cursor('projectKeys', [Query::notEqual('wrapperVersion', $this->wrapper->getVersion())], batchSize: $batch) as $row) {
-                $version = (string) $row->getAttribute('wrapperVersion', '');
-                $counts[$version] = ($counts[$version] ?? 0) + 1;
-            }
-
-            \ksort($counts, SORT_NATURAL);
-
-            return $counts;
-        });
-    }
-
     private function unwrap(Document $row, string $context): string
     {
         if ($row->getAttribute('wrapper') !== $this->wrapper->getName()) {
@@ -171,15 +102,15 @@ final class Keys
      * projects row. Only reads: a project gets its key when it is created, or
      * from `bin/encryption --only=keys` if it was made before project keys.
      *
-     * @param string $project the internal id of the project that owns the row, from Factory::getProject()
+     * @param string $project the internal id of the project that owns the row, from Owner::getProject()
      * @param Database|null $database the handle the row is written through; a project's carries its version
      *
      * @throws \RuntimeException When the project does not exist or has no key, refusing to encrypt
      */
     public function current(string $project, ?Database $database = null): int
     {
-        if ($project === Factory::CONSOLE_PROJECT) {
-            $console = new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]);
+        if ($project === Owner::CONSOLE_PROJECT) {
+            $console = new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]);
             if ($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($console, 1)))->isEmpty()) {
                 throw new \RuntimeException('Project console has no encryption key version, refusing to encrypt.');
             }
@@ -210,6 +141,64 @@ final class Keys
         }
 
         return $version;
+    }
+
+    /**
+     * Give a project created before key version 1 was made with it that key, then set its
+     * `encryptionKeyVersion` to 1, in one platform transaction that locks the project row first. A
+     * project that is gone is skipped. A key version 1 that already exists is kept if it opens, so a
+     * second call finishes an interrupted one. The console has no project row: only its key is made.
+     *
+     * @return bool False when the project no longer exists
+     * @throws \UnexpectedValueException When key version 1 exists and does not open; it is never replaced
+     */
+    public function backfill(Document $project): bool
+    {
+        if ($project->getId() === 'console') {
+            $this->ensure($project);
+
+            return true;
+        }
+
+        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->withTransaction(function () use ($project): bool {
+            // Locked until its key and version are written, so a delete waits or wins
+            $locked = $this->dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
+            if ($locked->isEmpty()) {
+                return false;
+            }
+
+            $this->ensure($locked);
+
+            if ((int) $locked->getAttribute('encryptionKeyVersion', 0) < 1) {
+                $this->dbForPlatform->updateDocument('projects', $locked->getId(), new Document([
+                    'encryptionKeyVersion' => 1,
+                ]));
+            }
+
+            return true;
+        }));
+    }
+
+    /**
+     * Create key version 1, or check that the one already stored opens.
+     *
+     * @throws \UnexpectedValueException When key version 1 exists and does not open
+     */
+    private function ensure(Document $project): void
+    {
+        // Read before the insert: a duplicate insert would abort the surrounding transaction on PostgreSQL
+        $row = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($project, 1)));
+        if ($row->isEmpty()) {
+            $this->create($project, 1);
+
+            return;
+        }
+
+        try {
+            $this->get($project, 1);
+        } catch (\RuntimeException $error) {
+            throw new \UnexpectedValueException('Key version 1 of project ' . $project->getId() . ' exists and does not open.', previous: $error);
+        }
     }
 
     private function id(Document $project, int $version): string

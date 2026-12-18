@@ -19,10 +19,10 @@ pub const ROUTE: Route = appwrite_core::route!(
     groups: GROUPS,
     labels: Labels { usage_resource: "transaction/{request.transactionId}", ..LABELS },
     summary: "Get transaction",
-    description: "Get a transaction by its unique ID.",
+    description: "/docs/references/tablesdb/get-transaction.md",
     group: "transactions",
     auth: &["Admin", "Key", "Session", "JWT"],
     params: Params,
     responses: &[ok!("transaction")],
-    action: action,
+    serve: Rust(action),
 );

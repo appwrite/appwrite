@@ -119,6 +119,8 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
             fixture["masterKey"]["variable"].as_str().unwrap(),
             fixture["masterKey"]["value"].as_str().unwrap(),
         );
+        // The server key a dedicated database writes with.
+        std::env::set_var("_APP_OPENSSL_KEY_V1", "server-key");
     }
     filters::register(filters::FILTERS_PHP);
 
@@ -312,24 +314,32 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     zeta.set_metadata(project_keys::VERSION, Value::Int(0));
     assert!(write(&zeta, "secrets", "unkeyed", "secret", "unkeyed").await.is_err());
 
-    // A project that does not exist, or a handle no project owns, writes nothing.
+    // A project that does not exist writes nothing.
     let missing = database("_999").await;
     collection(&missing, "secrets", vec![encrypted("secret")]).await;
     assert!(write(&missing, "secrets", "one", "secret", "plain text").await.is_err());
-    let ownerless = database("").await;
-    collection(&ownerless, "secrets", vec![encrypted("secret")]).await;
-    assert!(write(&ownerless, "secrets", "one", "secret", "plain text").await.is_err());
     // An empty value needs no key, so it is written even where none could be found.
-    write(&ownerless, "secrets", "empty", "secret", "").await.unwrap();
-    assert_eq!(stored(&ownerless, "secrets", "empty", "secret").await, "");
-    assert_eq!(read(&ownerless, "secrets", "empty", "secret").await, Ok(Value::from("")));
-    ownerless.authorization().skip(ownerless.delete_document("secrets", "empty")).await.unwrap();
-    for database in [&missing, &ownerless] {
-        let found = database
+    write(&missing, "secrets", "empty", "secret", "").await.unwrap();
+    assert_eq!(stored(&missing, "secrets", "empty", "secret").await, "");
+    assert_eq!(read(&missing, "secrets", "empty", "secret").await, Ok(Value::from("")));
+    missing.authorization().skip(missing.delete_document("secrets", "empty")).await.unwrap();
+    {
+        let found = missing
             .authorization()
-            .skip(database.find("secrets", vec![], utopia_database::PermissionType::Read))
+            .skip(missing.find("secrets", vec![], utopia_database::PermissionType::Read))
             .await
             .unwrap();
         assert!(found.is_empty(), "nothing is stored when the key cannot be told");
     }
+
+    // A dedicated database, its own tables in namespace '', keeps the server key (cloud#9223):
+    // `Owner::isDedicated()`, and the legacy envelope, with no project key.
+    let dedicated = database("").await;
+    collection(&dedicated, "secrets", vec![encrypted("secret")]).await;
+    write(&dedicated, "secrets", "one", "secret", "plain text").await.unwrap();
+    let value: Json = serde_json::from_str(&stored(&dedicated, "secrets", "one", "secret").await).unwrap();
+    let fields: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(fields, ["data", "method", "iv", "tag", "version"]);
+    assert_eq!((value["method"].as_str(), value["version"].as_str()), (Some("aes-128-gcm"), Some("1")));
+    assert_eq!(read(&dedicated, "secrets", "one", "secret").await, Ok(Value::from("plain text")));
 }

@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Database;
+namespace Tests\Unit\Encryption\Project;
 
 use Appwrite\Database\Factory;
+use Appwrite\Encryption\Project\Owner;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
@@ -19,12 +20,12 @@ use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Group;
 use Utopia\Pools\Pool;
 
-require_once __DIR__ . '/../../../src/Appwrite/Platform/Modules/Databases/Constants.php';
+require_once __DIR__ . '/../../../../src/Appwrite/Platform/Modules/Databases/Constants.php';
 
 /**
- * {@see Factory::getProject()}: the project that owns an encrypted value, from where its row lives.
+ * {@see Owner}: the project that owns an encrypted value, from where its row lives.
  */
-final class FactoryGetProjectTest extends TestCase
+final class OwnerTest extends TestCase
 {
     private const string HOST = 'database_db_main';
 
@@ -32,7 +33,8 @@ final class FactoryGetProjectTest extends TestCase
 
     /**
      * Every encrypted attribute of the platform database, a row of its collection,
-     * and the project that row belongs to. A new encrypted platform attribute fails
+     * and the project that row belongs to, as `collection.attribute` with an optional
+     * `#case` for another row of the same attribute. A new encrypted platform attribute fails
      * {@see self::testEveryEncryptedPlatformAttributeHasAnOwner()} until it is listed here.
      */
     private const array PLATFORM_OWNERS = [
@@ -40,28 +42,30 @@ final class FactoryGetProjectTest extends TestCase
         'projects.oAuthProviders' => [['$id' => 'project42', '$sequence' => '42'], '42'],
         'schedules.data' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'function'], '42'],
         'keys.secret' => [['resourceType' => 'projects', 'resourceId' => 'project42', 'resourceInternalId' => '42'], '42'],
+        'keys.secret#organization' => [['resourceType' => 'teams', 'resourceId' => 'team3', 'resourceInternalId' => '3'], Owner::CONSOLE_PROJECT],
+        'keys.secret#account' => [['resourceType' => 'users', 'resourceId' => 'user5', 'resourceInternalId' => '5'], Owner::CONSOLE_PROJECT],
         'transfers.secret' => [['resourceType' => 'projects', 'resourceId' => 'project42', 'resourceInternalId' => '42', 'senderType' => 'teams', 'senderInternalId' => '3'], '42'],
         'webhooks.httpPass' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'installations.personalAccessToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'installations.personalRefreshToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
-        'users.password' => [['email' => 'admin@example.com'], Factory::CONSOLE_PROJECT],
-        'users.mfaRecoveryCodes' => [['email' => 'admin@example.com'], Factory::CONSOLE_PROJECT],
-        'tokens.secret' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'authenticators.data' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'challenges.token' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'challenges.code' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'challenges.passkey' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'challenges.qr' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'sessions.providerAccessToken' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'sessions.providerRefreshToken' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'sessions.secret' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'devices.secret' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'identities.providerAccessToken' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'identities.providerRefreshToken' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'identities.providerIdToken' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'identities.secrets' => [['userInternalId' => '5'], Factory::CONSOLE_PROJECT],
-        'memberships.secret' => [['userInternalId' => '5', 'teamInternalId' => '3'], Factory::CONSOLE_PROJECT],
-        'providers.credentials' => [['type' => 'email'], Factory::CONSOLE_PROJECT],
+        'users.password' => [['email' => 'admin@example.com'], Owner::CONSOLE_PROJECT],
+        'users.mfaRecoveryCodes' => [['email' => 'admin@example.com'], Owner::CONSOLE_PROJECT],
+        'tokens.secret' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'authenticators.data' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'challenges.token' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'challenges.code' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'challenges.passkey' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'challenges.qr' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'sessions.providerAccessToken' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'sessions.providerRefreshToken' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'sessions.secret' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'devices.secret' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'identities.providerAccessToken' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'identities.providerRefreshToken' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'identities.providerIdToken' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'identities.secrets' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],
+        'memberships.secret' => [['userInternalId' => '5', 'teamInternalId' => '3'], Owner::CONSOLE_PROJECT],
+        'providers.credentials' => [['type' => 'email'], Owner::CONSOLE_PROJECT],
     ];
 
     private const array VARIABLES = ['_APP_DATABASE_SHARED_TABLES', '_APP_DATABASE_SHARED_NAMESPACE'];
@@ -86,17 +90,20 @@ final class FactoryGetProjectTest extends TestCase
 
     public function testTheConsoleIsTheConsoleProjectsInternalId(): void
     {
-        $this->assertSame(Factory::CONSOLE_PROJECT, Config::getParam('console')['$sequence']);
+        $this->assertSame(Owner::CONSOLE_PROJECT, Config::getParam('console')['$sequence']);
     }
 
     public function testEveryEncryptedPlatformAttributeHasAnOwner(): void
     {
         $encrypted = self::encryptedAttributes('console');
-        $listed = \array_keys(self::PLATFORM_OWNERS);
+        $listed = \array_values(\array_unique(\array_map(
+            static fn (string $name): string => \explode('#', $name)[0],
+            \array_keys(self::PLATFORM_OWNERS)
+        )));
         \sort($encrypted);
         \sort($listed);
 
-        $this->assertSame($encrypted, $listed, 'Each encrypted platform attribute needs an owning project in Factory::getPlatformProject() and a row in PLATFORM_OWNERS.');
+        $this->assertSame($encrypted, $listed, 'Each encrypted platform attribute needs an owning project in Owner::getPlatformProject() and a row in PLATFORM_OWNERS.');
     }
 
     public static function platformOwners(): \Iterator
@@ -112,9 +119,10 @@ final class FactoryGetProjectTest extends TestCase
     #[DataProvider('platformOwners')]
     public function testAPlatformRowBelongsToTheProjectItNames(string $name, array $row, string $project): void
     {
-        [$collection, $attribute] = \explode('.', $name);
+        [$collection, $attribute] = \explode('.', \explode('#', $name)[0]);
+        $platform = $this->factory()->platform();
 
-        $this->assertSame($project, $this->factory()->getProject($this->factory()->platform(), $collection, new Document(['$collection' => $collection, ...$row])), $attribute);
+        $this->assertSame($project, Owner::getProject($platform, $platform, $collection, new Document(['$collection' => $collection, ...$row])), $attribute);
     }
 
     public static function projectDatabases(): \Iterator
@@ -142,12 +150,13 @@ final class FactoryGetProjectTest extends TestCase
 
         $database = $handle($this->factory(), $this->project());
         $this->assertSame($sharedTables, $database->hasSharedTables());
+        $this->assertFalse(Owner::isDedicated($database));
 
         $names = [...self::encryptedAttributes('projects'), 'database_1_collection_2.secret'];
 
         foreach ($names as $name) {
             [$collection, $attribute] = \explode('.', $name);
-            $this->assertSame(self::PROJECT_INTERNAL_ID, $this->factory()->getProject($database, $collection, new Document(['$collection' => $collection])), $name . '.' . $attribute);
+            $this->assertSame(self::PROJECT_INTERNAL_ID, $this->owner($database, $collection, new Document(['$collection' => $collection])), $name . '.' . $attribute);
         }
     }
 
@@ -156,7 +165,7 @@ final class FactoryGetProjectTest extends TestCase
         \putenv('_APP_DATABASE_SHARED_TABLES=' . self::HOST);
         $database = $this->factory()->project($this->project())->setTenantPerDocument(true);
 
-        $this->assertSame('9', $this->factory()->getProject($database, 'users', new Document(['$collection' => 'users', '$tenant' => '9'])));
+        $this->assertSame('9', $this->owner($database, 'users', new Document(['$collection' => 'users', '$tenant' => '9'])));
     }
 
     public function testARowWithoutItsOwnTenantHasNoProject(): void
@@ -165,7 +174,7 @@ final class FactoryGetProjectTest extends TestCase
         $database = $this->factory()->project($this->project())->setTenantPerDocument(true);
 
         $this->expectException(\RuntimeException::class);
-        $this->factory()->getProject($database, 'users', new Document(['$collection' => 'users']));
+        $this->owner($database, 'users', new Document(['$collection' => 'users']));
     }
 
     public function testASharedDatabaseWithoutATenantHasNoProject(): void
@@ -175,7 +184,7 @@ final class FactoryGetProjectTest extends TestCase
         $this->assertNull($database->getTenant());
 
         $this->expectException(\RuntimeException::class);
-        $this->factory()->getProject($database, 'users', new Document());
+        $this->owner($database, 'users', new Document());
     }
 
     public function testADatabaseWithoutANamespaceHasNoProject(): void
@@ -183,37 +192,60 @@ final class FactoryGetProjectTest extends TestCase
         $database = (new Database(new ConnectedMemory(), new Cache(new MemoryCache())))->setNamespace('');
 
         $this->expectException(\RuntimeException::class);
-        $this->factory()->getProject($database, 'database_1_collection_2', new Document());
+        $this->owner($database, 'database_1_collection_2', new Document());
     }
 
     public function testAProjectNotYetStoredHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->factory()->getProject($this->factory()->platform(), 'projects', new Document(['$id' => 'project42', '$collection' => 'projects']));
+        $this->owner($this->factory()->platform(), 'projects', new Document(['$id' => 'project42', '$collection' => 'projects']));
     }
 
     public function testAPlatformRowThatDoesNotNameItsProjectHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->factory()->getProject($this->factory()->platform(), 'webhooks', new Document(['httpPass' => 'secret']));
+        $this->owner($this->factory()->platform(), 'webhooks', new Document(['httpPass' => 'secret']));
     }
 
-    public function testAKeyForAResourceOtherThanAProjectHasNoProject(): void
+    public function testAKeyForAResourceOtherThanAProjectOrganizationOrAccountHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->factory()->getProject($this->factory()->platform(), 'keys', new Document(['resourceType' => 'teams', 'resourceInternalId' => '3']));
+        $this->owner($this->factory()->platform(), 'keys', new Document(['resourceType' => 'functions', 'resourceInternalId' => '3']));
+    }
+
+    public function testATransferOfAResourceOtherThanAProjectHasNoProject(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->owner($this->factory()->platform(), 'transfers', new Document(['resourceType' => 'teams', 'resourceInternalId' => '3']));
+    }
+
+    public function testThePlatformIsNeverDedicated(): void
+    {
+        $platform = $this->factory()->platform();
+
+        $this->assertNotSame('', $platform->getNamespace());
+        $this->assertFalse(Owner::isDedicated($platform));
+    }
+
+    public function testADedicatedDatabaseIsToldApartFromAnUnknownOwner(): void
+    {
+        $dedicated = (new Database(new ConnectedMemory(), new Cache(new MemoryCache())))->setNamespace('');
+        $this->assertTrue(Owner::isDedicated($dedicated));
+
+        \putenv('_APP_DATABASE_SHARED_TABLES=' . self::HOST);
+        $this->assertFalse(Owner::isDedicated($this->factory()->setup(self::HOST)));
     }
 
     public function testAPlatformCollectionWithoutAnOwnerHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->factory()->getProject($this->factory()->platform(), 'certificates', new Document(['projectInternalId' => '42']));
+        $this->owner($this->factory()->platform(), 'certificates', new Document(['projectInternalId' => '42']));
     }
 
     public function testAValueWithoutACollectionHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->factory()->getProject($this->factory()->project($this->project()), '', new Document());
+        $this->owner($this->factory()->project($this->project()), '', new Document());
     }
 
     /**
@@ -226,7 +258,7 @@ final class FactoryGetProjectTest extends TestCase
     private static function encryptedAttributes(string $section): array
     {
         $names = [];
-        $collections = include __DIR__ . '/../../../app/config/collections.php';
+        $collections = include __DIR__ . '/../../../../app/config/collections.php';
 
         foreach ($collections[$section] ?? [] as $id => $collection) {
             foreach ($collection['attributes'] ?? [] as $attribute) {
@@ -239,12 +271,17 @@ final class FactoryGetProjectTest extends TestCase
         return $names;
     }
 
+    private function owner(Database $database, string $collection, Document $document): string
+    {
+        return Owner::getProject($this->factory()->platform(), $database, $collection, $document);
+    }
+
     private function factory(): Factory
     {
         $pools = new Group();
 
         foreach (['console', self::HOST] as $name) {
-            $connection = new ConnectedMemory();
+            $connection = (new ConnectedMemory())->setHostname($name);
             $pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, 1.0));
         }
 

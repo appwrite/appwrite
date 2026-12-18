@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-kotlin-runtime",
+    "href": "/blog/post/announcing-kotlin-runtime",
+    "title": "Announcing Kotlin runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs Kotlin functions. Write serverless functions in Kotlin 2.3 or 2.5, add Gradle dependencies, and call Appwrite with the Kotlin SDK.",
+    "date": "2026-12-18",
+    "lastUpdated": "2026-12-18",
+    "timeToRead": 5,
+    "author": "jayesh-somani",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-kotlin-runtime/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-dotnet-runtime",
     "href": "/blog/post/announcing-dotnet-runtime",
     "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",

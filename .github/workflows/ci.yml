@@ -725,6 +725,9 @@ jobs:
               cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
               if cargo tree --locked -p utopia-extension -e normal --target all --prefix none --format "{p}" |
                 awk "{print \$1}" | grep -qxE "tokio|mio"; then echo "utopia-extension depends on tokio" >&2; false; fi &&
+              cargo fmt --all --check --manifest-path apps/task-schedule-alerts/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-schedule-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-schedule-alerts/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/task-stats-resources/Cargo.toml &&
               cargo clippy --manifest-path apps/task-stats-resources/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/task-stats-resources/Cargo.toml &&
@@ -813,7 +816,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -852,6 +855,22 @@ jobs:
               build-args: |
                 DEBUG=false
                 TESTING=true
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push task-schedule-alerts
+            if: runner.environment == 'self-hosted'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/task-schedule-alerts/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-schedule-alerts-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-alerts
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-alerts
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-alerts,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
@@ -1229,7 +1248,7 @@ jobs:
         timeout-minutes: 10
         run: |
           docker network inspect appwrite >/dev/null 2>&1 || docker network create appwrite
-          tests/compat/database/services.sh up
+          tests/compat/database/services.sh up-replay
 
       - name: Compare PHP and Rust
         env:
@@ -1484,6 +1503,7 @@ jobs:
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
           writes+='|ReadsRustCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Legacy|TablesDB)CustomServerTest::testUpdateDocument$'
+          writes+='|ReadsRustCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
@@ -1579,8 +1599,12 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
+              ${{ matrix.engine != 'mariadb' && '--exclude-group mariadbRowLocks' || '' }} \
+              ${{ matrix.engine == 'postgresql' && '--exclude-group mysqlWriteReadback' || '' }} \
+              --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-rust-sql.xml \
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
               /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
+          test -s tests/junit-rust-sql.xml
 
       # Both runtimes must serve lists cached by the other on every engine.
       - name: Compare list cache, model bytes and transaction reads against PHP and Rust
@@ -1595,12 +1619,14 @@ jobs:
           tests/e2e/Services/SerializerRustCustomServerTest.php
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 
-      - name: Upload the JUnit report
+      - name: Upload the JUnit reports
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: junit-transaction-reads-${{ matrix.engine }}
-          path: tests/junit-transaction-reads.xml
+          path: |
+            tests/junit-transaction-reads.xml
+            tests/junit-rust-sql.xml
           if-no-files-found: error
 
       - name: Compare arithmetic writes and receipts with SQL

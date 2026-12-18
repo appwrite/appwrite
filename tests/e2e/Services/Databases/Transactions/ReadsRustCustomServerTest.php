@@ -359,6 +359,22 @@ final class ReadsRustCustomServerTest extends Scope
                     $this->assertSame(200, $stored['headers']['status-code']);
                     $this->assertSame($staged['body'], $stored['body']);
 
+                    // A missing second record must leave the earlier batch intact, including its timestamp.
+                    $missing = $target;
+                    $missing[$item] = Id::unique();
+                    $rejected = $writer->call(Client::METHOD_POST, "$transaction/operations", $headers + ['x-appwrite-fallback' => '1'], [
+                        'operations' => [
+                            $target + ['action' => 'update', 'data' => ['position' => 3]],
+                            $missing + ['action' => 'update', 'data' => ['position' => 4]],
+                        ],
+                    ], followRedirects: false);
+                    $this->assertSame(404, $rejected['headers']['status-code']);
+                    $this->assertSame($api === 'tablesdb' ? 'row_not_found' : 'document_not_found', $rejected['body']['type']);
+                    $this->assertStringContainsString($missing[$item], (string) $rejected['body']['message']);
+                    $unchanged = $this->php->call(Client::METHOD_GET, $transaction, $headers, followRedirects: false);
+                    $this->assertSame(200, $unchanged['headers']['status-code']);
+                    $this->assertSame($stored['body'], $unchanged['body']);
+
                     $path = "$rows/$record";
                     $this->assertRowView($path, $headers, [], null);
                     $this->assertRowView($path, $headers, ['transactionId' => $id], ['position' => 2]);
@@ -415,6 +431,62 @@ final class ReadsRustCustomServerTest extends Scope
                 \ksort($stored['body']);
                 $this->assertSame($cleared['body'], $stored['body']);
             }
+        }
+    }
+
+    public function testMixedBatchFallsBackBeforeStagingAcrossBothApis(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $database = Id::unique();
+        $rows = $this->rows([['key' => 'balance', 'type' => 'integer', 'required' => true]], $database);
+
+        foreach ([
+            ['databases', 'collectionId', 'documentId', 'attribute'],
+            ['tablesdb', 'tableId', 'rowId', 'column'],
+        ] as [$api, $container, $item, $field]) {
+            $counter = Id::unique();
+            $record = Id::unique();
+            $seed = $this->php->call(Client::METHOD_POST, $rows, $headers, ['rowId' => $counter, 'data' => ['balance' => 10]]);
+            $this->assertSame(201, $seed['headers']['status-code']);
+            $id = $this->startTransaction($headers);
+            $transaction = "/$api/transactions/$id";
+            $tx = ['transactionId' => $id];
+            $target = ['databaseId' => $database, $container => 'books'];
+            $batch = ['operations' => [
+                $target + ['action' => 'create', $item => $record, 'data' => ['balance' => 1]],
+                $target + ['action' => 'increment', $item => $counter, 'data' => [$field => 'balance', 'value' => 3]],
+            ]];
+
+            // Block forwarding first. Even the supported create must remain unstaged.
+            $refused = $this->rust->call(Client::METHOD_POST, "$transaction/operations", $headers + ['x-appwrite-fallback' => '1'], $batch, followRedirects: false);
+            $this->assertSame(405, $refused['headers']['status-code']);
+            $this->assertSame('transaction', $refused['headers']['x-appwrite-unported-reason'] ?? null);
+            $empty = $this->php->call(Client::METHOD_GET, $transaction, $headers);
+            $this->assertSame(200, $empty['headers']['status-code']);
+            $this->assertSame(0, $empty['body']['operations']);
+            $this->assertRowView("$rows/$record", $headers, $tx, null);
+            $this->assertRowView("$rows/$counter", $headers, $tx, ['balance' => 10]);
+
+            $routed = $this->client->call(Client::METHOD_POST, "$transaction/operations", $headers, $batch, followRedirects: false);
+            $this->assertSame('rust', $routed['headers']['x-appwrite-backend'] ?? null);
+            $this->assertSame(201, $routed['headers']['status-code']);
+            $this->assertSame(2, $routed['body']['operations']);
+            $stored = $this->php->call(Client::METHOD_GET, $transaction, $headers, followRedirects: false);
+            $this->assertSame(200, $stored['headers']['status-code']);
+            $this->assertSame($routed['body'], $stored['body']);
+            $this->assertRowView("$rows/$record", $headers, $tx, ['balance' => 1]);
+            $this->assertRowView("$rows/$counter", $headers, $tx, ['balance' => 13]);
+            $this->assertRowView("$rows/$record", $headers, [], null);
+            $this->assertRowView("$rows/$counter", $headers, [], ['balance' => 10]);
+
+            $commit = $this->php->call(Client::METHOD_PATCH, $transaction, $headers, ['commit' => true]);
+            $this->assertSame(200, $commit['headers']['status-code']);
+            $final = $this->php->call(Client::METHOD_GET, $transaction, $headers, followRedirects: false);
+            $this->assertSame(200, $final['headers']['status-code']);
+            $this->assertSame('committed', $final['body']['status']);
+            $this->assertSame(2, $final['body']['operations']);
+            $this->assertRowView("$rows/$record", $headers, [], ['balance' => 1]);
+            $this->assertRowView("$rows/$counter", $headers, [], ['balance' => 13]);
         }
     }
 

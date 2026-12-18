@@ -113,6 +113,8 @@ where
 }
 
 async fn serve_tls(require_client_cert: bool, tls12_only: bool) -> SocketAddr {
+    // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange). Keep ring until the workspace chooses a post-quantum provider.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(SERVER_CERT).map(|c| c.unwrap()).collect();
     let key = PrivateKeyDer::from_pem_slice(SERVER_KEY).unwrap();
