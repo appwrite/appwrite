@@ -38,6 +38,8 @@ final class EncryptionTest extends TestCase
 
     private Keys $projectKeys;
 
+    private Database $dbForKeys;
+
     protected function setUp(): void
     {
         foreach (self::VARIABLES as $name) {
@@ -67,6 +69,7 @@ final class EncryptionTest extends TestCase
             attributes: \array_values(\array_filter($collections['projects']['attributes'], fn ($attribute) => $attribute->key === 'encryptionKeyVersion')),
         ));
         $dbForKeys->getAuthorization()->skip(fn () => $dbForKeys->createDocument('projects', new Document(['$id' => 'project', 'encryptionKeyVersion' => 0])));
+        $this->dbForKeys = $dbForKeys;
         $this->projectKeys = new Keys($dbForKeys, new Env());
     }
 
@@ -214,6 +217,87 @@ final class EncryptionTest extends TestCase
         $this->reencrypt($database);
 
         $this->assertSame('pixels', $this->download($database));
+    }
+
+    public function testAKeyBackfillDryRunWritesNothing(): void
+    {
+        $this->backfill(false);
+
+        $this->assertSame(0, $this->keyRows());
+        $this->assertSame(0, $this->version('project'));
+    }
+
+    public function testAKeyBackfillCreatesKeyVersionOneForTheConsoleAndProjectsWithoutOne(): void
+    {
+        $this->addProject('keyed', 1);
+
+        $this->backfill(true);
+
+        $this->assertSame(32, \strlen($this->projectKeys->get(new Document(['$id' => 'console', '$sequence' => 'console']), 1)));
+        $this->assertSame(32, \strlen($this->projectKeys->get($this->stored('project'), 1)));
+        $this->assertSame(1, $this->version('project'));
+        // A project that already had version 1 is left as it is
+        $this->assertSame(2, $this->keyRows());
+    }
+
+    public function testAKeyBackfillFinishesAnInterruptedRun(): void
+    {
+        // A run stopped after the key and before the version
+        $this->projectKeys->create($this->stored('project'), 1);
+        $key = $this->projectKeys->get($this->stored('project'), 1);
+
+        $this->backfill(true);
+        $this->backfill(true);
+
+        $this->assertSame(1, $this->version('project'));
+        $this->assertSame($key, $this->projectKeys->get($this->stored('project'), 1));
+        $this->assertSame(2, $this->keyRows());
+    }
+
+    public function testAKeyBackfillResumesAfterAProject(): void
+    {
+        $this->addProject('later', 0);
+
+        $this->backfill(true, after: 'project');
+
+        $this->assertSame(0, $this->version('project'));
+        $this->assertSame(1, $this->version('later'));
+        $this->assertSame(1, $this->keyRows());
+    }
+
+    /**
+     * Run `bin/encryption --only=keys` as the CLI does, with authorization off.
+     */
+    private function backfill(bool $commit, string $after = ''): void
+    {
+        $this->dbForKeys->getAuthorization()->disable();
+        try {
+            new Encryption()->action($commit ? 'true' : 'false', $after, 100, 'keys', $this->dbForKeys, fn () => $this->dbForKeys, $this->createStub(Provisioner::class), $this->projectKeys);
+        } finally {
+            $this->dbForKeys->getAuthorization()->reset();
+        }
+    }
+
+    private function addProject(string $id, int $version): void
+    {
+        $this->dbForKeys->getAuthorization()->skip(fn () => $this->dbForKeys->createDocument('projects', new Document(['$id' => $id, 'encryptionKeyVersion' => $version])));
+    }
+
+    private function stored(string $id): Document
+    {
+        $this->dbForKeys->purgeCachedDocument('projects', $id);
+
+        return $this->dbForKeys->getAuthorization()->skip(fn () => $this->dbForKeys->getDocument('projects', $id));
+    }
+
+    private function version(string $id): int
+    {
+        return (int) $this->stored($id)->getAttribute('encryptionKeyVersion');
+    }
+
+    private function keyRows(): int
+    {
+        return $this->dbForKeys->getAuthorization()->skip(fn () => $this->dbForKeys->count('projectKeys'));
     }
 
     /**
