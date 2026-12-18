@@ -99,6 +99,47 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->read($file, $bucket, $project));
     }
 
+    public function testANewKeyIsWrappedByTheProjectKeyAndRoundTrips(): void
+    {
+        $project = $this->keyedProject('7');
+        $bucket = $this->bucket('3');
+
+        $envelope = Encryption::create($this->projectKeys, $project, $bucket, 'photo');
+
+        $this->assertSame(['key', 'projectKey'], \array_keys($envelope));
+        $this->assertSame('7:1', $envelope['projectKey']);
+        $this->assertDoesNotUnwrap($envelope, $project, $this->bucket('4'), 'photo');
+
+        $file = $this->store($this->file('photo', $envelope), Encryption::cipher($envelope, $this->projectKeys, $project, $bucket, 'photo'), 'pixels');
+
+        $this->assertSame('pixels', $this->read($file, $bucket, $project));
+    }
+
+    public function testANewKeyOfAProjectWithoutAKeyIsRefused(): void
+    {
+        $project = $this->project('7');
+
+        try {
+            Encryption::create($this->projectKeys, $project, $this->bucket('3'), 'photo');
+            $this->fail('A file key was made for a project without a key');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
+            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
+        }
+        $this->assertTrue($this->row('7-1')->isEmpty(), 'A write creates no project key');
+    }
+
+    public function testTheConsoleKeepsTheServerKey(): void
+    {
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $envelope = Encryption::create($this->projectKeys, $console, $this->bucket('1'), 'photo');
+
+        $this->assertSame(['key', 'version'], \array_keys($envelope));
+        $this->assertSame('1', $envelope['version']);
+        $this->assertTrue($this->row('console-1')->isEmpty(), 'No project key is created for the console');
+    }
+
     public function testAKeyCopiedToAnotherBucketDoesNotUnwrap(): void
     {
         $project = $this->project('7');
@@ -195,10 +236,26 @@ final class EncryptionTest extends TestCase
     {
         $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document([
             '$id' => 'project' . $sequence,
+            '$sequence' => $sequence,
             'encryptionKeyVersion' => 0,
         ])));
 
         return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence, 'encryptionKeyVersion' => 0]);
+    }
+
+    /**
+     * A project as creation makes it: key version 1, recorded on its row.
+     */
+    private function keyedProject(string $sequence): Document
+    {
+        $project = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document([
+            '$id' => 'project' . $sequence,
+            '$sequence' => $sequence,
+            'encryptionKeyVersion' => 1,
+        ])));
+        $this->projectKeys->create($project, 1);
+
+        return $project;
     }
 
     private function bucket(string $sequence): Document

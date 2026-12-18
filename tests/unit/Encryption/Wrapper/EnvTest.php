@@ -82,16 +82,28 @@ final class EnvTest extends TestCase
         $wrapper->unwrap($wrapped, '3', 'appwrite/project-key/1|8|1');
     }
 
-    public function testNewMasterVersionStillUnwrapsKeysSealedUnderTheOldOne(): void
+    public function testWrapsWithVersionThreeWhicheverVersionsAreSet(): void
     {
-        $key = \random_bytes(32);
-        $wrapped = (new Env('3'))->wrap($key, self::CONTEXT);
-
         \putenv('_APP_OPENSSL_KEY_V4=' . \base64_encode(\random_bytes(32)));
-        $wrapper = new Env('4');
+        $wrapper = new Env();
 
-        $this->assertSame('4', $wrapper->getVersion());
-        $this->assertSame($key, $wrapper->unwrap($wrapped, '3', self::CONTEXT));
+        $wrapped = $wrapper->wrap(\random_bytes(32), self::CONTEXT);
+
+        $this->assertSame('3', $wrapper->getVersion());
+        $this->expectExceptionMessage('Wrapped key does not open with master key version 4.');
+        $wrapper->unwrap($wrapped, '4', self::CONTEXT);
+    }
+
+    public function testUnwrapsWithTheVersionTheRowRecords(): void
+    {
+        $master = \random_bytes(32);
+        \putenv('_APP_OPENSSL_KEY_V4=' . \base64_encode($master));
+        $key = \random_bytes(32);
+        $iv = \random_bytes(12);
+        $tag = '';
+        $sealed = \openssl_encrypt($key, 'aes-256-gcm', $master, OPENSSL_RAW_DATA, $iv, $tag, self::CONTEXT, 16);
+
+        $this->assertSame($key, new Env()->unwrap(\base64_encode($iv . $sealed . $tag), '4', self::CONTEXT));
     }
 
     public function testResolveGeneratesAMasterKeyTheWrapperAccepts(): void

@@ -5,8 +5,9 @@ namespace Appwrite\Encryption\Wrapper;
 use Appwrite\Auth\EncryptionKey;
 
 /**
- * Wraps project keys with AES-256-GCM under `_APP_OPENSSL_KEY_V{version}`,
- * set to 32 random bytes in base64 (`openssl rand -base64 32`).
+ * Wraps project keys with AES-256-GCM under master key `_APP_OPENSSL_KEY_V3`,
+ * set to 32 random bytes in base64 (`openssl rand -base64 32`). A key unwraps
+ * with the version its row records.
  */
 final class Env implements Adapter
 {
@@ -20,9 +21,8 @@ final class Env implements Adapter
 
     private const int TAG_LENGTH = 16;
 
-    public function __construct(private readonly string $version = '3')
-    {
-    }
+    /** The master key version every key is wrapped with. Versions 1 and 2 encrypt data and never wrap */
+    public const string VERSION = '3';
 
     /**
      * A configured master key, or a new one when none is set. The installer uses
@@ -40,14 +40,14 @@ final class Env implements Adapter
 
     public function getVersion(): string
     {
-        return $this->version;
+        return self::VERSION;
     }
 
     public function wrap(#[\SensitiveParameter] string $key, string $context): string
     {
         $iv = \random_bytes(self::IV_LENGTH);
         $tag = '';
-        $sealed = \openssl_encrypt($key, self::CIPHER, $this->master($this->version), OPENSSL_RAW_DATA, $iv, $tag, $context, self::TAG_LENGTH);
+        $sealed = \openssl_encrypt($key, self::CIPHER, $this->master(self::VERSION), OPENSSL_RAW_DATA, $iv, $tag, $context, self::TAG_LENGTH);
 
         if ($sealed === false) {
             throw new \RuntimeException('Failed to wrap key.');
@@ -79,7 +79,7 @@ final class Env implements Adapter
 
     public function verify(): void
     {
-        $this->master($this->version);
+        $this->master(self::VERSION);
     }
 
     private function master(string $version): string

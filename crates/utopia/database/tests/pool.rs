@@ -1755,3 +1755,34 @@ async fn test_extra_connections_are_bounded_per_pool() {
         Some(Spare { free: 4, size: 4, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() })
     );
 }
+
+#[utopia_async::test]
+async fn test_a_handle_joining_another_runs_on_its_pinned_connection_in_its_own_settings() {
+    let probe = Arc::new(Probe::new("memory"));
+    let probed = probe.clone();
+    let (connections, _) = connections_of("memory", 1, move || probed.clone() as Arc<dyn Adapter>);
+    let request = handle(connections.clone());
+    request.set_namespace("_1");
+    let platform = handle(connections.clone());
+    platform.set_namespace("_console");
+    let elsewhere = handle(connections_of("other", 1, || Arc::new(Probe::new("memory")) as Arc<dyn Adapter>).0);
+
+    with_transaction(&request, || async {
+        // The pool's only connection is the transaction's: a checkout of its own would fail.
+        assert!(platform.list().await.is_err());
+        platform
+            .joining(&request, async {
+                platform.list().await?;
+                assert_eq!(probe.namespace(), "_console");
+                Ok::<_, utopia_database::Error>(())
+            })
+            .await?;
+        request.list().await?;
+        assert_eq!(probe.namespace(), "_1");
+        // A handle over another pool has nothing to join and checks out its own connection.
+        elsewhere.joining(&request, elsewhere.list()).await?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+}

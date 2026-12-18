@@ -1694,8 +1694,9 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
           # `route reason` lines, each a refusal the suites are expected to reach: the Account
-          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported),
-          # and the Storage suite's previews past the resize-only port (appwrite_storage::unported):
+          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported), the
+          # Storage suite's files whose key is wrapped by a project key, which PHP serves for now,
+          # and its previews past the resize-only port (appwrite_storage::unported):
           # autogravity, borders, radius, opacity, rotation and backgrounds, AVIF output, and
           # image-bomb.png's 60000x1, whose error PHP words with the declared size.
           # The filtered transaction suites also stage bulk upserts and numeric changes.
@@ -1711,6 +1712,9 @@ jobs:
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/storage/buckets/:bucketId/files/:fileId/download projectKey
+            /v1/storage/buckets/:bucketId/files/:fileId/view projectKey
+            /v1/storage/buckets/:bucketId/files/:fileId/preview projectKey
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewAutogravity
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewTransformation
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec
