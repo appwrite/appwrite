@@ -248,25 +248,23 @@ export function ssoFailure() {
   }
 }
 
-/** The lookup as server code (Next.js, SvelteKit): the same fetch. */
+/** The lookup and sign-in URL as server code (Next.js, SvelteKit). */
 function serverLookup(endpoint: string, projectId: string): string {
-  return `export const ENDPOINT = '${endpoint}'
+  return `import { Account, Client } from 'node-appwrite'
+
+export const ENDPOINT = '${endpoint}'
 export const PROJECT_ID = '${projectId}'
 
-export type IdentityProvider = { $id: string; name: string }
+const client = new Client()
+  .setEndpoint(ENDPOINT)
+  .setProject(PROJECT_ID)
 
-// Call it from your sign-in form's action. No SDK method yet.
-export async function findIdentityProviders(
-  email: string,
-): Promise<IdentityProvider[]> {
-  const url = new URL(\`\${ENDPOINT}/account/sessions/sso/providers\`)
-  url.searchParams.set('email', email)
-  const response = await fetch(url, {
-    headers: { 'X-Appwrite-Project': PROJECT_ID },
-  })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.message)
-  return body.providers
+export const account = new Account(client)
+
+// Call it from your sign-in form's action.
+export async function findIdentityProviders(email: string) {
+  const { providers } = await account.listSSOProviders({ email })
+  return providers // [{ $id, name }]
 }`
 }
 
@@ -290,7 +288,7 @@ function nextjsGuide({ endpoint, projectId }: SSOSignInInput): SSOSignInGuide {
         language: 'typescript',
         code: `import { cookies } from 'next/headers'
 import { NextResponse, type NextRequest } from 'next/server'
-import { ENDPOINT, PROJECT_ID } from '@/lib/sso'
+import { account } from '@/lib/sso'
 
 // GET /auth/sso?providerId=...
 export async function GET(request: NextRequest) {
@@ -307,12 +305,12 @@ export async function GET(request: NextRequest) {
     path: '/',
   })
 
-  const url = new URL(\`\${ENDPOINT}/account/tokens/sso\`)
-  url.searchParams.set('project', PROJECT_ID)
-  url.searchParams.set('providerId', providerId)
-  url.searchParams.set('success', new URL('/auth/sso/callback', request.url).href)
-  url.searchParams.set('failure', new URL('/sign-in', request.url).href)
-  url.searchParams.set('state', state)
+  const url = await account.createSSOToken({
+    providerId,
+    success: new URL('/auth/sso/callback', request.url).href,
+    failure: new URL('/sign-in', request.url).href,
+    state,
+  })
   return NextResponse.redirect(url)
 }`,
       },
