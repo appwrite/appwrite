@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\E2E\Services\Databases\VectorsDB;
+namespace Tests\E2E\Services\VectorsDB;
 
 use PHPUnit\Framework\Attributes\Depends;
 use Tests\E2E\Client;
@@ -13,10 +13,40 @@ use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Role;
 
-final class DatabasesConsoleClientTest extends Scope
+final class VectorsDBConsoleClientTest extends Scope
 {
     use ProjectCustom;
     use SideConsole;
+    // Document tests run in the client and server classes; the console class has its own collection tests.
+    use VectorsDBBase {
+        testCreateDatabase as private;
+        testCreateDocument as private;
+        testGetDocument as private;
+        testListDocuments as private;
+        testUpsertDocument as private;
+        testUpdateDocument as private;
+        testDocumentsVectorQueries as private;
+        testDeleteDocument as private;
+        testDocumentPermissions as private;
+        testCreateCollection as private;
+        testCreateDatabaseSample as private;
+        testCreateCollectionSample as private;
+        testCreateMultipleDatabasesWithCollections as private;
+        testInvalidCollectionDimensions as private;
+        testSingleDimensionVectorCollection as private;
+        testVectorInvalidValues as private;
+        testVectorAllZerosAndQuery as private;
+        testVectorMultipleQueriesRejection as private;
+        testVectorQueryOnNonVectorAttribute as private;
+        testVectorEmptyQueryCollection as private;
+        testMetadataPathQueries as private;
+        testCreateIndexes as private;
+        testListIndexes as private;
+        testGetIndexByKey as private;
+        testUpdateDatabaseDescription as private;
+        testUpdateCollectionDescription as private;
+        testCreateIndexDescription as private;
+    }
 
     public function testCreateCollection(): array
     {
@@ -178,6 +208,4 @@ final class DatabasesConsoleClientTest extends Scope
         $this->assertEquals(204, $response['headers']['status-code']);
         $this->assertEquals("", $response['body']);
     }
-
-
 }

@@ -3,53 +3,16 @@
 namespace Tests\E2E\Support\Databases;
 
 use Tests\E2E\Client;
+use Tests\E2E\Traits\DatabasesUrlHelpers;
 
 trait DatabasesPermissionsBase
 {
+    use DatabasesUrlHelpers;
+
     public array $users = [];
     public array $teams = [];
 
     private static array $setupDatabaseCache = [];
-
-    // URL Helper Methods - uses methods from ApiLegacy/ApiTablesDB traits
-    protected function getDatabaseUrl(string $databaseId = ''): string
-    {
-        $base = $this->getApiBasePath();
-        return $databaseId ? "{$base}/{$databaseId}" : $base;
-    }
-
-    protected function getContainerUrl(string $databaseId, string $containerId = ''): string
-    {
-        $resource = $this->getContainerResource();
-        $base = "{$this->getApiBasePath()}/{$databaseId}/{$resource}";
-        return $containerId ? "{$base}/{$containerId}" : $base;
-    }
-
-    protected function getSchemaUrl(string $databaseId, string $containerId, string $type = '', string $key = ''): string
-    {
-        $resource = $this->getSchemaResource();
-        $base = "{$this->getContainerUrl($databaseId, $containerId)}/{$resource}";
-        if ($type) {
-            $base .= "/{$type}";
-        }
-        if ($key) {
-            $base .= "/{$key}";
-        }
-        return $base;
-    }
-
-    protected function getRecordUrl(string $databaseId, string $containerId, string $recordId = ''): string
-    {
-        $resource = $this->getRecordResource();
-        $base = "{$this->getContainerUrl($databaseId, $containerId)}/{$resource}";
-        return $recordId ? "{$base}/{$recordId}" : $base;
-    }
-
-    protected function getIndexUrl(string $databaseId, string $containerId, string $indexId = ''): string
-    {
-        $base = "{$this->getContainerUrl($databaseId, $containerId)}/indexes";
-        return $indexId ? "{$base}/{$indexId}" : $base;
-    }
 
     // User Management Methods
     public function createUser(string $id, string $email, string $password = 'test123!'): array

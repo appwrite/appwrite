@@ -30,6 +30,8 @@ Databases:
   - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
   - 'packages/agents/**'
   - 'tests/e2e/Services/Databases/**'
+  - 'tests/e2e/Services/DocumentsDB/**'
+  - 'tests/e2e/Services/VectorsDB/**'
   - 'tests/e2e/Support/Databases/**'
 
 TablesDB:
@@ -38,6 +40,7 @@ TablesDB:
   - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
   - 'packages/agents/**'
   - 'tests/e2e/Services/TablesDB/**'
+  - 'tests/e2e/Services/Databases/DatabasesBase.php'
   - 'tests/e2e/Support/Databases/**'
 
 Functions:
@@ -300,8 +303,8 @@ rust:
   - 'tests/e2e/dry-run/**'
   - 'tests/e2e/Support/Databases/test_atomic_counters.py'
   - 'tests/e2e/Support/Databases/ConcurrentRowWrites.php'
-  - 'tests/e2e/Services/Databases/**/*RustCustomServerTest.php'
-  - 'tests/e2e/Services/SerializerRustCustomServerTest.php'
+  - 'tests/e2e/Services/Databases/DatabasesCustomServerTest.php'
+  - 'tests/e2e/Services/Users/UsersCustomServerTest.php'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'

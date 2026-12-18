@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\E2E\Services\Databases\VectorsDB;
+namespace Tests\E2E\Services\VectorsDB;
 
 use PHPUnit\Framework\Attributes\Depends;
 use Tests\E2E\Client;
@@ -16,11 +16,11 @@ use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Query\Schema\IndexType;
 
-final class DatabasesCustomServerTest extends Scope
+final class VectorsDBCustomServerTest extends Scope
 {
-    use DatabasesBase;
     use ProjectCustom;
     use SideServer;
+    use VectorsDBBase;
 
     public function testListDatabases(): array
     {
@@ -1130,5 +1130,4 @@ final class DatabasesCustomServerTest extends Scope
         $this->assertEquals($customCreatedAt, $final['body']['$createdAt'], 'CreatedAt should persist through updates');
         $this->assertEquals($newCustomUpdatedAt, $final['body']['$updatedAt'], 'UpdatedAt should reflect the latest custom timestamp');
     }
-
 }
