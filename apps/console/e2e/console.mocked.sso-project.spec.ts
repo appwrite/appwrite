@@ -1038,12 +1038,12 @@ test.describe("setting up a team's single sign-on", () => {
     ])
     await expect(app).toContainText(`export const ENDPOINT = '${endpoint}'`)
     await expect(app).toContainText(`export const PROJECT_ID = '${PROJECT.$id}'`)
-    await expect(app).toContainText('/account/sessions/sso/providers')
+    await expect(app).toContainText('account.listSSOProviders({ email })')
 
     // A step on the left opens its code, and the code tabs follow
     await app.getByRole('button', { name: /Send the browser to the chosen one/ }).click()
     await expect(steps.getByRole('tab', { name: '2. Redirect' })).toHaveAttribute('aria-selected', 'true')
-    await expect(app).toContainText('/account/tokens/sso')
+    await expect(app).toContainText('account.createSSOToken({')
     await expect(app).toContainText("sessionStorage.setItem('sso-state', state)")
     await steps.getByRole('tab', { name: '3. Create session' }).click()
     await expect(app).toContainText('src/pages/sso-callback.ts')
