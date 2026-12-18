@@ -46,13 +46,21 @@ class Generator
         'reviews' => ['appwrite-reviews'],
     ];
 
-    /**
-     * The Rust API serves MariaDB, MySQL and PostgreSQL only and refuses to start on any other
-     * database, so these installations leave it out and Traefik sends everything to PHP.
-     */
     private const string RUST_SERVICE = 'appwrite-rust';
 
-    private const array RUST_UNSUPPORTED_DATABASES = ['mongodb'];
+    /**
+     * The Rust modules Traefik sends the API's module prefixes to (`/v1/tablesdb` is Databases').
+     */
+    private const array RUST_MODULES = ['account', 'users', 'teams', 'databases', 'messaging', 'functions', 'sites'];
+
+    /**
+     * The Rust modules each database's E2E lane covers, where it is not every module. Rust
+     * declines the others (`_APP_RUST_ROUTES_DISABLED`) and its fallback has PHP serve them.
+     * Extend a list when its lane runs that module's suites.
+     */
+    private const array RUST_TESTED = [
+        'mongodb' => ['users'],
+    ];
 
     private const array LOCAL_VOLUME_PREPENDS = [
         'appwrite' => [
@@ -217,8 +225,15 @@ class Generator
             }
         }
 
-        if (\in_array($this->params['database'], self::RUST_UNSUPPORTED_DATABASES, true)) {
-            unset($services[self::RUST_SERVICE]);
+        $tested = self::RUST_TESTED[$this->params['database']] ?? null;
+        if ($tested !== null && isset($services[self::RUST_SERVICE]['environment'])) {
+            $disabled = \implode(',', \array_values(\array_diff(self::RUST_MODULES, $tested)));
+            foreach ($services[self::RUST_SERVICE]['environment'] as &$variable) {
+                if ($variable === '_APP_RUST_ROUTES_DISABLED') {
+                    $variable = '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-' . $disabled . '}';
+                }
+            }
+            unset($variable);
         }
 
         foreach (self::TOPOLOGY_SERVICE_GROUPS as $param => $config) {
