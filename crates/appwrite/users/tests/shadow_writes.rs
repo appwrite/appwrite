@@ -1651,6 +1651,10 @@ async fn an_update_writes_the_encrypted_password_back_exactly() {
     // SAFETY: set once, before this test reads the environment; no other test encrypts.
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", FIXTURE_KEY) });
     let rig = Rig::new("encrypted-password").await;
+    // The shadowed state started last, so key reads went through its guard, which refuses the
+    // first write's key row: one state per process reads them in production.
+    let platform = rig.platform_db.clone();
+    appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(platform.clone())));
     let db = &rig.project_db;
     let encrypted = utopia_database::attribute::Update {
         filters: Some(vec!["encrypt".into()]),
