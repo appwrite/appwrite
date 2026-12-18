@@ -2,6 +2,7 @@
 
 namespace Appwrite\Utopia;
 
+use Appwrite\Encryption\Withheld;
 use Appwrite\Utopia\Database\Documents\User as DBUser;
 use Appwrite\Utopia\Fetch\BodyMultipart;
 use Appwrite\Utopia\Response\Filter;
@@ -615,6 +616,10 @@ class Response extends SwooleResponse
             if ($value instanceof \BackedEnum) {
                 $data->setAttribute($attribute, $value->value);
             }
+        }
+        // A value that did not decrypt is never output; the model's default stands in
+        foreach (\array_keys(\array_filter($data->getArrayCopy(), fn ($value) => $value instanceof Withheld)) as $attribute) {
+            $data->removeAttribute($attribute);
         }
 
         $data = $model->filter($data);
