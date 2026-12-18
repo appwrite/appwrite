@@ -239,6 +239,8 @@ pub async fn create_user(context: &mut ActionContext<'_>, input: NewUser) -> Res
         Err(e) if e.is_a(Kind::Duplicate) => return Err(Error::new(ErrorType::UserAlreadyExists)),
         Err(e) => return Err(e.into()),
     };
+    // An edition that bounds the users of a project counts them now, and refuses the one past it.
+    context.user_created(&db, &created).await?;
     let mut user = User::from(&created);
 
     if let Some(email) = &email
