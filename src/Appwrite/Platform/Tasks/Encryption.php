@@ -160,7 +160,8 @@ class Encryption extends Action
     /**
      * Backfill for projects created before project creation made their data key: key version 1 for the
      * console and every project with encryptionKeyVersion 0, then the version. The key is written before
-     * the version and a key that exists is kept, so an interrupted run is finished by the next one.
+     * the version and a key that exists and opens is kept, so an interrupted run is finished by the next
+     * one. A key that exists and does not open fails its project and the run; it is never replaced here.
      */
     private function keys(Database $dbForPlatform, Keys $projectKeys, string $after, bool $commit, int $batch): void
     {
@@ -168,16 +169,16 @@ class Encryption extends Action
 
         $created = 0;
         $done = 0;
+        $failed = [];
 
         if ($after === '') {
             $console = new Document(['$id' => 'console', '$sequence' => 'console']);
             if ($this->hasKey($projectKeys, $console)) {
                 $done++;
-            } else {
-                if ($commit) {
-                    $this->createKey($projectKeys, $console);
-                }
+            } elseif (!$commit || $this->createKey($projectKeys, $console)) {
                 $created++;
+            } else {
+                $failed[] = 'console';
             }
             Console::log('Project console done');
         }
@@ -201,7 +202,15 @@ class Encryption extends Action
             }
 
             if ($commit) {
-                $this->createKey($projectKeys, $project);
+                // A project deleted since the page was read gets no key: its delete job may have removed its keys already
+                if ($dbForPlatform->getDocument('projects', $project->getId())->isEmpty()) {
+                    Console::log('Project ' . $project->getId() . ' deleted, skipped');
+                    continue;
+                }
+                if (!$this->createKey($projectKeys, $project)) {
+                    $failed[] = $project->getId();
+                    continue;
+                }
                 $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
                     'encryptionKeyVersion' => 1,
                 ])));
@@ -210,7 +219,11 @@ class Encryption extends Action
             Console::log('Project ' . $project->getId() . ' done');
         }
 
-        Console::success(($commit ? 'Created' : 'Would create') . ' key version 1 for ' . $created . ' projects; ' . $done . ' already had it');
+        Console::success(($commit ? 'Created' : 'Would create') . ' key version 1 for ' . $created . ' projects; ' . $done . ' already had it; ' . \count($failed) . ' failed');
+
+        if ($failed !== []) {
+            throw new \RuntimeException('Key version 1 exists and does not open for: ' . \implode(', ', $failed));
+        }
     }
 
     /**
@@ -227,13 +240,19 @@ class Encryption extends Action
     }
 
     /**
-     * Create key version 1, keeping the one a previous run created.
+     * Create key version 1, or keep the one a previous run created if it opens. False if it does not open.
      */
-    private function createKey(Keys $projectKeys, Document $project): void
+    private function createKey(Keys $projectKeys, Document $project): bool
     {
         try {
             $projectKeys->create($project, 1);
+            return true;
         } catch (Duplicate) {
+            if ($this->hasKey($projectKeys, $project)) {
+                return true;
+            }
+            Console::error('Project ' . $project->getId() . ': key version 1 exists and does not open');
+            return false;
         }
     }
 
