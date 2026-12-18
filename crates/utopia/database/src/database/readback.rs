@@ -230,6 +230,8 @@ impl Snapshot {
             actual = self.db.decode(&self.collection, actual, &[]).await?;
             // Only persisted columns participate. API decoration adds parent IDs
             // and expands links, but live PATCH cannot change a relationship.
+            // Linking from the other side keeps this row's version under preserved
+            // dates, so a moved link alone means a later write.
             for attribute in self.collection.attributes()? {
                 let key = &attribute.key;
                 let stored = actual.get_or(key, &Value::Null);
@@ -313,6 +315,12 @@ impl Snapshot {
                 }
             }
         }
-        Ok(if fields.is_empty() { Verdict::Match } else { Verdict::Mismatch })
+        Ok(if fields.is_empty() {
+            Verdict::Match
+        } else if self.patch.is_some() && fields.iter().all(|(kind, _)| *kind == "relationship") {
+            Verdict::Changed
+        } else {
+            Verdict::Mismatch
+        })
     }
 }

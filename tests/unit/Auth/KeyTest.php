@@ -402,6 +402,34 @@ final class KeyTest extends TestCase
         ];
     }
 
+    public function testDecodeNamesTheFunctionOrSiteTheKeyWasMintedFor(): void
+    {
+        $project = new Document(['$id' => 'test']);
+        $decode = static fn (array $extra): Key => Key::decode(
+            project: $project,
+            team: new Document(),
+            user: new Document(),
+            key: self::generateKey('test', false, ['users.read'], extra: $extra),
+        );
+
+        $function = $decode(['functionId' => 'function1']);
+        $this->assertSame('function1', $function->getFunctionId());
+        $this->assertSame('', $function->getSiteId());
+
+        $site = $decode(['siteId' => 'site1']);
+        $this->assertSame('', $site->getFunctionId());
+        $this->assertSame('site1', $site->getSiteId());
+
+        // Keys minted for neither, or before the claim existed, stay valid and name none
+        $neither = $decode([]);
+        $this->assertSame('', $neither->getFunctionId());
+        $this->assertSame('', $neither->getSiteId());
+
+        // The claim grants nothing
+        $this->assertSame($neither->getScopes(), $function->getScopes());
+        $this->assertSame($neither->getScopes(), $site->getScopes());
+    }
+
     public function testDecodeEphemeralBoundToProjectSequence(): void
     {
         $project = new Document(['$id' => 'test', '$sequence' => '42']);

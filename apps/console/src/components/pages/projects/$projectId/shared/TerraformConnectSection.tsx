@@ -7,7 +7,10 @@ import {
   type CodeBlockLanguage,
 } from '@/components/global/shared/CodeBlock'
 import { ConnectCodeExample } from '@/components/global/shared/ConnectCodeExample'
-import { ApiKeyDrawer } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
+import {
+  ApiKeyDrawer,
+  type ApiKeyFormData,
+} from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { cn } from '@/lib/utils'
 import { TerraformIcon } from '@/components/global/shared/TerraformIcon'
 import { trackEvent } from '@/lib/analytics'
@@ -244,11 +247,7 @@ export function TerraformConnectSection({
     setTimeout(() => setCopiedField(null), 2000)
   }
 
-  const handleCreateApiKey = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreateApiKey = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
         trackEvent('Resource Created', {
@@ -459,6 +458,7 @@ export function TerraformConnectSection({
       createdKeySecret={createdKeySecret}
       onCopy={handleCopyKey}
       copiedField={copiedField}
+      projectId={projectId}
       initialName={t(TERRAFORM_API_KEY_DEFAULT_NAME)}
     />
     </div>

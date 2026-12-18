@@ -347,6 +347,12 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
     if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
         return Err(unported::refuse(context, reason));
     }
+    // PHP knows the route's authentication requirements and response format.
+    // The wildcard would otherwise turn an MFA error into an HTML response.
+    if !matched && crate::fallback::serves(&state, &context.request) {
+        unported::decline(context, unported::NotFound);
+        return Err(crate::Error::new(crate::ErrorType::GeneralRouteNotFound));
+    }
     // A site or function owns its body even when the matching API route's fallback is retired.
     // Leave unmatched requests to the wildcard so PHP can parse the original body.
     if matched && context.request.has_invalid_form_encoding() {

@@ -259,6 +259,27 @@ fn linking_children_through_their_parent_keeps_their_updated_at_under_preserved_
 }
 
 #[test]
+fn linking_a_patched_child_through_its_parent_reads_back_as_changed() {
+    use crate::database::readback::{Verdict, capture_update};
+    block_on(async {
+        let db = dates_database().await;
+        let authorization = db.authorization();
+        let patch = db.update_document("books", "book4", doc(&[("name", s("edited"))]));
+        let (response, snapshot) = authorization.skip(capture_update(patch)).await;
+        let response = response.unwrap();
+        // The link moves after the PATCH commits, and the child keeps its version.
+        let link = db.update_document("authors", "author3", doc(&[("books", strs(&["book4"]))]));
+        authorization.skip(db.with_preserve_dates(true, link)).await.unwrap();
+        let book = authorization.skip(db.get_document("books", "book4", Vec::new(), false)).await.unwrap();
+        assert_eq!(related_id(&book, "author"), "author3");
+        assert_eq!(book.updated_at(), response.updated_at());
+        let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+        assert_eq!(verdict, Verdict::Changed);
+        assert!(detail.is_none());
+    });
+}
+
+#[test]
 fn linking_without_preserved_dates_still_stamps_the_children() {
     block_on(async {
         let db = dates_database().await;
