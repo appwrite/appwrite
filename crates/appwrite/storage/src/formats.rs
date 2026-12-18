@@ -55,64 +55,25 @@ pub fn signature_mimes(ext: &str) -> Option<&'static [&'static str]> {
 
 #[cfg(test)]
 mod tests {
-    /// Every entry in `app/config/storage/formats.php` matches our tables.
+    /// Every entry in `app/config/storage/formats.json` matches our tables.
     #[test]
     fn the_tables_match_php() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/storage/formats.php");
-        let source = std::fs::read_to_string(path).unwrap();
-        let mut section = "";
-        let mut ambiguous = Vec::new();
-        let mut extensions = Vec::new();
-        let mut signatures = Vec::new();
-        for raw in source.lines() {
-            let line = raw.split("//").next().unwrap().trim();
-            if line.starts_with("'ambiguous'") {
-                section = "ambiguous";
-                continue;
-            }
-            if line.starts_with("'extensions'") {
-                section = "extensions";
-                continue;
-            }
-            if line.starts_with("'signatures'") {
-                section = "signatures";
-                continue;
-            }
-            if line == "]," || line == "];" {
-                section = "";
-                continue;
-            }
-            match section {
-                "ambiguous" => {
-                    if let Some(rest) = line.strip_prefix('\'')
-                        && let Some((val, _)) = rest.split_once('\'')
-                    {
-                        ambiguous.push(val.to_owned());
-                    }
-                }
-                "extensions" => {
-                    if let Some((k, v)) = line.split_once("=>") {
-                        let k = k.trim().trim_matches('\'');
-                        let v = v.trim().trim_end_matches(',').trim().trim_matches('\'');
-                        extensions.push((k.to_owned(), v.to_owned()));
-                    }
-                }
-                "signatures" => {
-                    if let Some((k, v)) = line.split_once("=>") {
-                        let k = k.trim().trim_matches('\'');
-                        let inner = v.trim().trim_end_matches(',').trim();
-                        let inner = inner.strip_prefix('[').unwrap().strip_suffix(']').unwrap();
-                        let vals: Vec<String> = inner
-                            .split(',')
-                            .map(|s| s.trim().trim_matches('\'').to_owned())
-                            .filter(|s| !s.is_empty())
-                            .collect();
-                        signatures.push((k.to_owned(), vals));
-                    }
-                }
-                _ => {}
-            }
-        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/storage/formats.json");
+        let parsed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let ambiguous: Vec<String> =
+            parsed["ambiguous"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
+        let extensions: Vec<(String, String)> = parsed["extensions"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned()))
+            .collect();
+        let signatures: Vec<(String, Vec<String>)> = parsed["signatures"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_owned()).collect()))
+            .collect();
         assert_eq!(ambiguous, super::AMBIGUOUS);
         assert_eq!(
             extensions,
