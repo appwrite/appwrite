@@ -49,6 +49,8 @@ $platformCollections = [
             Attribute::string(key: 'prefs', size: 65535, default: new \stdClass(), filters: [Filter::Json]),
             Attribute::string(key: 'onboarding', size: 65536, default: [], filters: [Filter::Json]),
             Attribute::string(key: 'status', size: 100),
+            // Version of the project key new values encrypt with, in projectKeys; 0 while the project has none
+            Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
         ],
         'indexes' => [
             Index::fulltext(key: '_key_search', attributes: ['search']),
@@ -60,6 +62,32 @@ $platformCollections = [
             Index::key(key: '_key_region_accessed_at', attributes: ['region', 'accessedAt']),
             Index::key(key: '_key_accessedAt', attributes: ['accessedAt']),
             Index::key(key: '_key_teamInternalId', attributes: ['teamInternalId'], lengths: [Database::LENGTH_KEY], orders: [OrderDirection::Asc]),
+        ],
+    ],
+
+    'projectKeys' => [
+        '$collection' => Id::custom(Database::METADATA),
+        '$id' => Id::custom('projectKeys'),
+        'name' => 'Project Keys',
+        'attributes' => [
+            Attribute::string(key: 'projectInternalId', required: true),
+            Attribute::string(key: 'projectId'),
+            Attribute::integer(key: 'version', required: true, signed: false),
+            // Base64 of the key sealed by the wrapper, never the key itself
+            Attribute::string(key: 'wrappedKey', size: 1024, required: true),
+            // Wrapper that sealed the key, such as 'env'
+            Attribute::string(key: 'wrapper', size: 32, required: true),
+            // Master key version the wrapper sealed it with
+            Attribute::string(key: 'wrapperVersion', size: 64, required: true),
+            // Cipher the key encrypts data with
+            Attribute::string(key: 'algorithm', size: 32, required: true),
+            // 'active' (encrypts and decrypts) or 'decrypt-only'
+            Attribute::string(key: 'status', size: 16, required: true),
+            // When the version became decrypt-only
+            Attribute::datetime(key: 'retiredAt'),
+        ],
+        'indexes' => [
+            Index::unique(key: '_key_project_version', attributes: ['projectInternalId', 'version']),
         ],
     ],
 
