@@ -1258,6 +1258,11 @@ export function buildSSOSignInPrompt(
     'Context:',
     `- Appwrite endpoint: ${input.endpoint}`,
     `- Project ID: ${input.projectId}`,
+    ...(input.environmentId
+      ? [
+          `- Environment ID: ${input.environmentId}. Send it with every request (the X-Appwrite-Environment header, or the environment query parameter on browser redirects).`,
+        ]
+      : []),
     `- Team: ${team}. People who sign in this way join it with their identity provider's roles.`,
     ...(input.domains.length
       ? [`- Email domains that use SSO: ${input.domains.join(', ')}`]
@@ -1313,12 +1318,12 @@ export function buildSSOSignInPrompt(
   }
   if (NATIVE_PLATFORMS.includes(platform)) {
     lines.push(
-      `- Return to the ${ssoCallbackScheme(input.projectId)} scheme; Appwrite accepts it for every app of this project. Add the app itself as a platform of the project (bundle ID / package name) if it is not there yet.`,
+      `- Return to the ${ssoCallbackScheme(input.projectId, input.environmentId)} scheme; Appwrite accepts it for every app of this project. Add the app itself as a platform of the project (bundle ID / package name) if it is not there yet.`,
     )
   }
   if (platform === 'android' || platform === 'flutter') {
     lines.push(
-      `- If the app already registers an activity for the ${ssoCallbackScheme(input.projectId)} scheme (for example for OAuth2), make sure only one activity handles the sso host so Android does not show a chooser.`,
+      `- If the app already registers an activity for the ${ssoCallbackScheme(input.projectId, input.environmentId)} scheme (for example for OAuth2), make sure only one activity handles the sso host so Android does not show a chooser.`,
     )
   }
   lines.push(
