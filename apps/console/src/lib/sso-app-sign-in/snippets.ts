@@ -596,8 +596,9 @@ dependencies {
 function reactNativeGuide({
   endpoint,
   projectId,
+  environmentId,
 }: SSOSignInInput): SSOSignInGuide {
-  const scheme = ssoCallbackScheme(projectId)
+  const scheme = ssoCallbackScheme(projectId, environmentId)
   return {
     install: {
       language: 'bash',
@@ -619,20 +620,16 @@ import { Account, Client } from 'react-native-appwrite'
 export const ENDPOINT = '${endpoint}'
 export const PROJECT_ID = '${projectId}'
 
-export type IdentityProvider = { $id: string; name: string }
+const client = new Client()
+  .setEndpoint(ENDPOINT)
+  .setProject(PROJECT_ID)
+  .setPlatform('com.example.app') // your bundle ID / package name
 
-// No SDK method yet: call the endpoint directly.
-export async function findIdentityProviders(
-  email: string,
-): Promise<IdentityProvider[]> {
-  const url = new URL(\`\${ENDPOINT}/account/sessions/sso/providers\`)
-  url.searchParams.set('email', email)
-  const response = await fetch(url.href, {
-    headers: { 'X-Appwrite-Project': PROJECT_ID },
-  })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.message)
-  return body.providers
+const account = new Account(client)
+
+export async function findIdentityProviders(email: string) {
+  const { providers } = await account.listSSOProviders({ email })
+  return providers // [{ $id, name }]
 }`,
       },
       {
@@ -646,14 +643,14 @@ export async function findIdentityProviders(
 /** Opens the identity provider; null when the person cancels. */
 export async function openSSOSignIn(providerId: string) {
   const state = Crypto.randomUUID()
-  const url = new URL(\`\${ENDPOINT}/account/tokens/sso\`)
-  url.searchParams.set('project', PROJECT_ID)
-  url.searchParams.set('providerId', providerId)
-  url.searchParams.set('success', \`\${CALLBACK}/success\`)
-  url.searchParams.set('failure', \`\${CALLBACK}/failure\`)
-  url.searchParams.set('state', state)
+  const url = await account.createSSOToken({
+    providerId,
+    success: \`\${CALLBACK}/success\`,
+    failure: \`\${CALLBACK}/failure\`,
+    state,
+  })
 
-  const result = await WebBrowser.openAuthSessionAsync(url.href, CALLBACK)
+  const result = await WebBrowser.openAuthSessionAsync(url, CALLBACK)
   if (result.type !== 'success') return null
   const params = new URL(result.url).searchParams
   if (params.get('state') !== state) {
@@ -668,14 +665,7 @@ export async function openSSOSignIn(providerId: string) {
         description: FINISH_DESCRIPTION,
         file: 'lib/sso.ts',
         language: 'typescript',
-        code: `const account = new Account(
-  new Client()
-    .setEndpoint(ENDPOINT)
-    .setProject(PROJECT_ID)
-    .setPlatform('com.example.app'), // your bundle ID / package name
-)
-
-export async function signInWithSSO(providerId: string) {
+        code: `export async function signInWithSSO(providerId: string) {
   const params = await openSSOSignIn(providerId)
   if (!params) return
   const error = params.get('error')
