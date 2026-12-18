@@ -86,6 +86,8 @@ pub(in crate::platform) struct Job {
     sensitive: Vec<String>,
     /// The database contexts of an event about a database's documents.
     database: Option<Box<event::DatabaseContext>>,
+    /// The bucket context of an event about a bucket's files.
+    bucket: Option<Box<event::BucketContext>>,
     created_users: Vec<(String, Bytes)>,
     /// An API key's disabled metrics: suffixes of the metric keys left out.
     disabled_metrics: Vec<String>,
@@ -227,6 +229,7 @@ pub(in crate::platform) fn prepare(
         payload,
         sensitive: context.events.sensitive,
         database: context.events.database,
+        bucket: context.events.bucket,
         created_users,
         functions_changed: listened.functions,
         cache,

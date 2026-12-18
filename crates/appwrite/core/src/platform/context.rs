@@ -71,6 +71,8 @@ pub struct EventState {
     pub sensitive: Vec<String>,
     /// The `database` and `collection` contexts of an event about a database's documents.
     pub database: Option<Box<crate::event::DatabaseContext>>,
+    /// The `bucket` context of an event about a bucket's files (`setContext('bucket', $bucket)`).
+    pub bucket: Option<Box<crate::event::BucketContext>>,
     /// The event's user, when the action sets one (`$queueForEvents->setUser()`,
     /// or `$user->setAttributes($profile)`): its message payload. `None` keeps
     /// the request's.

@@ -5,6 +5,7 @@ namespace Tests\E2E\Services\Notifications;
 use Ahc\Jwt\JWT;
 use Tests\E2E\Client;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 use Utopia\System\System;
 
 /**
@@ -22,6 +23,7 @@ use Utopia\System\System;
  *
  *   - GET /v1/notifications (empty + populated)
  *   - PATCH /v1/notifications/:notificationId (happy + unauthorized)
+ *   - PATCH /v1/notifications (by query, own inbox only)
  *   - GET /v1/notifications/logos/appwrite (valid JWT + invalid JWT)
  *
  * The same webhook-paused fanout drives both channels of a single
@@ -217,6 +219,52 @@ trait NotificationsBase
         $this->assertFalse($found['read']);
 
         self::$seededAlertId = $alertId;
+    }
+
+    public function testMarkNotificationsReadByQuery(): void
+    {
+        $alertId = $this->seedWebhookFailureAlert();
+        $before = $this->findConsoleAlert($alertId);
+        $this->assertFalse($before['read']);
+        $matching = [Query::equal('messageId', [$before['messageId']])->toString()];
+
+        // Another console user's request finds nothing of the owner's.
+        $stranger = $this->createConsoleUser();
+        $foreign = $this->client->call(Client::METHOD_PATCH, '/notifications', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $stranger['session'],
+            'x-appwrite-project' => 'console',
+        ], ['read' => true, 'queries' => $matching]);
+        $this->assertSame(200, $foreign['headers']['status-code']);
+        $this->assertSame(0, $foreign['body']['total']);
+        $this->assertFalse($this->findConsoleAlert($alertId)['read']);
+
+        $read = $this->client->call(Client::METHOD_PATCH, '/notifications', $this->getConsoleAlertHeaders(), ['read' => true, 'queries' => $matching]);
+        $this->assertSame(200, $read['headers']['status-code']);
+        $this->assertSame(1, $read['body']['total']);
+        $this->assertSame($alertId, $read['body']['notifications'][0]['$id']);
+        $this->assertTrue($read['body']['notifications'][0]['read']);
+        // Reading keeps the notification's place in an inbox ordered by $updatedAt.
+        $this->assertSame($before['$updatedAt'], $read['body']['notifications'][0]['$updatedAt']);
+        $this->assertTrue($this->findConsoleAlert($alertId)['read']);
+
+        // Only notifications that change come back, so a repeat changes nothing.
+        $again = $this->client->call(Client::METHOD_PATCH, '/notifications', $this->getConsoleAlertHeaders(), ['read' => true, 'queries' => $matching]);
+        $this->assertSame(200, $again['headers']['status-code']);
+        $this->assertSame(0, $again['body']['total']);
+
+        $unread = $this->client->call(Client::METHOD_PATCH, '/notifications', $this->getConsoleAlertHeaders(), ['read' => false, 'queries' => $matching]);
+        $this->assertSame(200, $unread['headers']['status-code']);
+        $this->assertSame(1, $unread['body']['total']);
+        $this->assertFalse($this->findConsoleAlert($alertId)['read']);
+
+        $invalid = $this->client->call(Client::METHOD_PATCH, '/notifications', $this->getConsoleAlertHeaders(), [
+            'read' => true,
+            'queries' => [Query::equal('title', ['anything'])->toString()],
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertFalse($this->findConsoleAlert($alertId)['read']);
     }
 
     public function testProjectAccountCannotListPlatformNotificationsWithCollidingUserId(): void
