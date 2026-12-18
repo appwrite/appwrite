@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Specs;
 
+use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
@@ -86,16 +87,26 @@ final class SpecParityTest extends TestCase
     }
 
     #[RunInSeparateProcess]
-    public function testTransactionReadsDoNotLoadPhpActions(): void
+    public function testDatabaseContractsDoNotLoadPhpActions(): void
     {
         $names = \array_column($this->loadRustDeclarations()['databases'], 'name');
-        foreach (['Databases', 'TablesDB', 'DocumentsDB', 'VectorsDB'] as $api) {
+        foreach (['Databases' => '', 'TablesDB' => 'Tables', 'DocumentsDB' => 'DocumentsDB', 'VectorsDB' => 'VectorsDB'] as $api => $database) {
+            foreach (['Create', 'Update', 'Delete'] as $class) {
+                $name = \lcfirst($class) . $database . 'Database';
+                $this->assertContains($name, $names);
+                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\$class", false), $name);
+            }
+
             $prefix = $api === 'TablesDB' ? '' : $api;
             foreach (['Get' => "get{$prefix}Transaction", 'XList' => "list{$prefix}Transactions"] as $class => $name) {
                 $this->assertContains($name, $names);
                 $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\Transactions\\$class", false), $name);
             }
         }
+
+        $actions = \array_intersect_key((new DatabasesService())->getActions(), \array_flip($names));
+        $this->assertCount(\count($names), $actions);
+        $this->assertSdkMetadata($actions);
     }
 
     public static function completeServices(): \Generator
@@ -116,7 +127,6 @@ final class SpecParityTest extends TestCase
         $this->assertSame([], $loaded);
 
         // Only resolve the reference actions after checking that the exporter did not load them.
-        $registered = Http::getRoutes();
         $actions = (new $service())->getActions();
         $names = \array_column($routes[\strtolower($module)], 'name');
         if ($module === 'Messaging') {
@@ -126,6 +136,13 @@ final class SpecParityTest extends TestCase
             $this->assertEqualsCanonicalizing(\array_keys($actions), $names);
         }
 
+        $this->assertSdkMetadata($actions);
+    }
+
+    /** @param array<string, \Utopia\Platform\Action> $actions */
+    private function assertSdkMetadata(array $actions): void
+    {
+        $registered = Http::getRoutes();
         foreach ($actions as $name => $action) {
             [$path] = Router::preparePath($action->getHttpPath());
             $route = $registered[$action->getHttpMethods()[0]][$path];

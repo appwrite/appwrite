@@ -162,6 +162,16 @@ fn every_route_is_its_php_action() {
                 assert_eq!(spec["responses"][0]["model"], model, "{at}");
                 spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
+            "POST" | "PUT" | "DELETE" if matches!(sdk, "create" | "update" | "delete") => {
+                let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
+                if route.method().as_str() == "DELETE" {
+                    assert_eq!(spec["contentType"], "", "{at}");
+                    assert_eq!(spec["responses"][0]["code"], 204, "{at}");
+                } else {
+                    assert_eq!(spec["params"][2]["loose"], false, "{at}");
+                }
+                spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
             "POST" if route.path().ends_with("/transactions") => vec!["ttl"],
             "POST" if route.path().ends_with("/operations") => vec!["transactionId", "operations"],
             _ if route.path().ends_with("/transactions/:transactionId") => vec!["transactionId"],

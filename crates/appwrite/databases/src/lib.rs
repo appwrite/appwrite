@@ -317,6 +317,18 @@ mod tests {
                 "vectorsDB",
                 "getTransaction",
             ),
+            ("POST", "/v1/databases", "createDatabase", "databases", "create"),
+            ("PUT", "/v1/databases/:databaseId", "updateDatabase", "databases", "update"),
+            ("DELETE", "/v1/databases/:databaseId", "deleteDatabase", "databases", "delete"),
+            ("POST", "/v1/tablesdb", "createTablesDatabase", "tablesDB", "create"),
+            ("PUT", "/v1/tablesdb/:databaseId", "updateTablesDatabase", "tablesDB", "update"),
+            ("DELETE", "/v1/tablesdb/:databaseId", "deleteTablesDatabase", "tablesDB", "delete"),
+            ("POST", "/v1/documentsdb", "createDocumentsDBDatabase", "documentsDB", "create"),
+            ("PUT", "/v1/documentsdb/:databaseId", "updateDocumentsDBDatabase", "documentsDB", "update"),
+            ("DELETE", "/v1/documentsdb/:databaseId", "deleteDocumentsDBDatabase", "documentsDB", "delete"),
+            ("POST", "/v1/vectorsdb", "createVectorsDBDatabase", "vectorsDB", "create"),
+            ("PUT", "/v1/vectorsdb/:databaseId", "updateVectorsDBDatabase", "vectorsDB", "update"),
+            ("DELETE", "/v1/vectorsdb/:databaseId", "deleteVectorsDBDatabase", "vectorsDB", "delete"),
         ];
         assert_eq!(routes, expected);
     }
@@ -329,10 +341,10 @@ mod tests {
             let transaction = route.groups().contains(&Group::Transactions);
             assert_eq!(route.groups()[..2], [Group::Api, Group::Database], "{}", route.path());
             assert_eq!(route.labels().resource_type, Some("databases"), "{}", route.path());
-            assert_eq!(route.labels().dry_run, write, "{}", route.path());
+            assert_eq!(route.labels().dry_run, write && route.is_rust(), "{}", route.path());
             // PHP audits no write of a transaction.
             assert_eq!(route.audit().is_some(), write && !transaction, "{}", route.path());
-            assert_eq!(!route.labels().abuse.is_empty(), write || post_query, "{}", route.path());
+            assert_eq!(!route.labels().abuse.is_empty(), (write || post_query) && route.is_rust(), "{}", route.path());
         }
     }
 }
