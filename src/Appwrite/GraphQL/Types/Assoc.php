@@ -26,6 +26,11 @@ class Assoc extends Json
             return $value;
         }
 
+        // A variable of `{}` reaches here as an object, which json_decode() would reject.
+        if ($value instanceof \stdClass) {
+            return \json_decode(\json_encode($value), true);
+        }
+
         return \json_decode($value, true);
     }
 
