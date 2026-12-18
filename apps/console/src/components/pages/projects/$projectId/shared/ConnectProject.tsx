@@ -24,6 +24,10 @@ import {
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { getApiEndpoint, getBaseEndpoint } from '@/lib/appwrite/sdk'
+import {
+  environmentCodeMarkers,
+  useActiveEnvironmentId,
+} from '@/lib/active-environment'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { MCPSection } from '@/components/pages/projects/$projectId/shared/MCPSection'
 import { CLISection } from '@/components/pages/projects/$projectId/shared/CLISection'
@@ -132,6 +136,7 @@ export function ConnectProject({
   }, [open, initialSdk, setPlatformId])
 
   const { project } = useProject(projectId)
+  const environmentId = useActiveEnvironmentId(projectId)
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
   const noCreatePermission = !canCreateKey(access, features)
