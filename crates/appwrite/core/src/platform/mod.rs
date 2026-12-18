@@ -856,6 +856,11 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(None) })
     }
 
+    /// Runs after a file upload completes (`createFile`), before the response is sent:
+    /// Cloud queues a threat scan (`v1-threats`) with the completed file document (including
+    /// `$sequence`, which the response model omits). Nothing by default.
+    fn file_created(&self, _context: &mut Context, _file: &utopia_database::Document) {}
+
     /// Runs after a list of a database's documents was read, before the response is sent
     /// (`XList::afterQuery()`, where Cloud logs slow queries). It must not fail the request.
     fn after_query(&self, _context: &Context, _query: &ListedQuery<'_>) {}

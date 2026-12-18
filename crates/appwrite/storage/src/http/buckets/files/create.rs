@@ -760,6 +760,7 @@ async fn run_upload(
             read: bucket.permissions_by_type(PermissionType::Read).unwrap_or_default(),
             file_security: bucket.get("fileSecurity").is_some_and(Value::truthy),
         }));
+        Arc::clone(&context.state.hooks).file_created(context, &file);
     } else {
         context.events.event = Some(String::new());
     }
