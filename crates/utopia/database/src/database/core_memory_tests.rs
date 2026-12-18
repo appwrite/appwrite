@@ -416,7 +416,14 @@ struct CollectionProbe;
 
 #[async_trait]
 impl super::Filter for CollectionProbe {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(value)
     }
 
@@ -426,6 +433,7 @@ impl super::Filter for CollectionProbe {
         document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(string(document.collection()))
     }
@@ -697,7 +705,14 @@ struct Global;
 
 #[async_trait]
 impl super::Filter for Global {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(value)
     }
 
@@ -707,6 +722,7 @@ impl super::Filter for Global {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(string("global"))
     }
@@ -1129,5 +1145,75 @@ fn an_associative_vector_is_rejected_naming_its_attribute() {
             err.message(),
             "Invalid document structure: Attribute \"embedding\" has invalid type. Value must be an array of 3 numeric values"
         );
+    });
+}
+
+/// A global filter storing `<collection>.<attribute>` for each value it
+/// encodes, and returning `<collection>.<attribute>` for each it decodes.
+struct SlotProbe;
+
+#[async_trait]
+impl super::filters::Filter for SlotProbe {
+    async fn encode(
+        &self,
+        _value: Value,
+        _document: &Document,
+        _database: &Database,
+        attribute: &str,
+        collection: &str,
+    ) -> Result<Value> {
+        Ok(string(format!("{collection}.{attribute}")))
+    }
+
+    async fn decode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        attribute: &str,
+        collection: &str,
+    ) -> Result<Value> {
+        Ok(string(format!("{}|{collection}.{attribute}", crate::value::to_text(&value))))
+    }
+
+    fn signature(&self) -> String {
+        "slotProbe:slotProbe".to_owned()
+    }
+}
+
+#[test]
+fn filters_are_given_the_attribute_and_collection_on_every_write_and_read() {
+    let _filters = super::fixtures::global_filters();
+    block_on(async {
+        let name = "slotProbe";
+        Database::add_filter(name, Arc::new(SlotProbe));
+        let _restore = super::Finally::new(|| super::filters::remove_global_filter(name));
+        let db = created(Arc::new(Memory::new()), no_cache(), "filters", "slot", false).await;
+        let mut first = Attribute::string("first", 64);
+        first.filters = vec![name.to_owned()];
+        let mut second = Attribute::string("second", 64);
+        second.filters = vec![name.to_owned()];
+        db.create_collection(definition("resources", vec![first, second], any(&["create", "read", "update"]), false))
+            .await
+            .unwrap();
+        for id in ["one", "two"] {
+            db.create_document(
+                "resources",
+                doc(vec![("$id", string(id)), ("first", string("")), ("second", string(""))]),
+            )
+            .await
+            .unwrap();
+        }
+
+        let read = db.get_document("resources", "one", Vec::new(), false).await.unwrap();
+        assert_eq!(read.get("first"), Some(&string("resources.first|resources.first")));
+        assert_eq!(read.get("second"), Some(&string("resources.second|resources.second")));
+
+        // A bulk update encodes one partial document with no `$collection` for every row.
+        db.update_documents("resources", doc(vec![("second", string("changed"))]), Vec::new(), 100, None)
+            .await
+            .unwrap();
+        let read = db.get_document("resources", "two", Vec::new(), false).await.unwrap();
+        assert_eq!(read.get("second"), Some(&string("resources.second|resources.second")));
     });
 }

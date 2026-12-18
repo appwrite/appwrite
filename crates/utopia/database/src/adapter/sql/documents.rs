@@ -818,7 +818,7 @@ impl Sql {
             }
             Ok::<_, Error>(deleted)
         };
-        let deleted = run.await.map_err(wrap)?;
+        let deleted = run.await.map_err(|e| self.process_write_exception(e))?;
         Ok(deleted > 0)
     }
 
@@ -864,7 +864,15 @@ impl Sql {
             }
             Ok::<_, Error>(deleted)
         };
-        run.await.map_err(wrap)
+        run.await.map_err(|e| self.process_write_exception(e))
+    }
+
+    /// `processWriteException()`: a document write's failure as this library's error: a driver
+    /// error mapped by `processException()`, so a lock conflict stays a retryable
+    /// [`Kind::Contention`], and an error of this library as it is.
+    fn process_write_exception(&self, e: Error) -> Error {
+        let e = self.process_exception(e);
+        if e.is_a(Kind::Database) { e } else { wrap(e) }
     }
 
     /// The name a statement on the collection's table refers to its columns
