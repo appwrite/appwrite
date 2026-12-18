@@ -248,6 +248,7 @@ Videos:
   - 'app/views/videos/**'
   - 'app/config/videos-*'
   - 'tests/e2e/Services/Videos/**'
+  - 'tests/e2e/Support/Videos/**'
 
 VCSGitea:
   - 'src/Appwrite/Platform/Modules/VCS/**'

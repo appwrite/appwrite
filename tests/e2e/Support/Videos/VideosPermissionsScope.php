@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\E2E\Services\Videos;
+namespace Tests\E2E\Support\Videos;
 
 use Tests\E2E\Client;
 
