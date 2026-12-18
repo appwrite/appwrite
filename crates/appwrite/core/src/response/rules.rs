@@ -131,6 +131,20 @@ pub fn output<K>(
     attributes: &[ModelAttribute],
 ) -> Result<Content> {
     let mut data = document.clone();
+    // A value that did not decrypt is never output; the model's default stands in.
+    let withheld: Vec<String> = data
+        .iter()
+        .filter(|(_, value)| {
+            utopia_database::value::as_opaque(value, crate::database::project_keys::WITHHELD).is_some()
+        })
+        .map(|(key, _)| match key.to_owned() {
+            ArrayKey::Str(key) => String::from_utf8_lossy(key.as_bytes()).into_owned(),
+            ArrayKey::Int(key) => key.to_string(),
+        })
+        .collect();
+    for key in withheld {
+        data.remove(&key);
+    }
     (model.filter)(&mut data);
     let mut out = Content::with_capacity(model.rules.len() + attributes.len());
     for rule in model.rules {
@@ -256,4 +270,64 @@ pub fn json(content: &Content) -> Result<Response> {
     let model = Fields { content, object: content.is_empty(), depth: 1 };
     let body = super::encode(&model).map_err(|error| Error::internal(format!("Failed to parse response: {error}")))?;
     Ok(Response::json_bytes(StatusCode::OK, body))
+}
+
+#[cfg(test)]
+mod tests {
+    use utopia_database::value::Opaque;
+
+    use super::*;
+    use crate::database::project_keys::WITHHELD;
+
+    const KEY: Model = Model {
+        kind: (),
+        list_key: "keys",
+        rules: &[rule("$id", "string", Default::Str("")), rule("secret", "string", Default::Str(""))],
+        filter: unfiltered,
+    };
+    const WEBHOOK: Model = Model {
+        kind: (),
+        list_key: "webhooks",
+        rules: &[optional(rule("httpPass", "string", Default::Str("")))],
+        filter: unfiltered,
+    };
+    const PROJECT: Model = Model {
+        kind: (),
+        list_key: "projects",
+        rules: &[
+            Rule { model: Some(&KEY), ..array(rule("keys", "key", Default::List)) },
+            rule("webhook", "webhook", Default::Null),
+        ],
+        filter: unfiltered,
+    };
+
+    #[test]
+    fn a_withheld_value_is_never_output() {
+        let stored = r#"{"data":"c2VjcmV0","iv":"00","tag":"00","key":"42:1"}"#;
+        let withheld = || Opaque::wrap(WITHHELD, Value::from(stored));
+        let key = |id: &str, secret: Value| {
+            let mut key = Document::default();
+            key.put("$id", Value::from(id));
+            key.put("secret", secret);
+            Value::from(key)
+        };
+        let mut webhook = Document::default();
+        webhook.put("httpPass", withheld());
+        let mut project = Document::default();
+        project.put("keys", utopia_database::value::list([key("good", Value::from("s3cret")), key("bad", withheld())]));
+        project.put("webhook", Value::from(webhook.clone()));
+
+        // A required rule's default stands in, an optional rule's null.
+        let rendered =
+            output(&KEY, utopia_database::value::as_document(&key("bad", withheld())).unwrap(), true, &[]).unwrap();
+        assert_eq!(rendered.get_str("secret"), Some(&Plain::from("")));
+        let rendered = output(&WEBHOOK, &webhook, true, &[]).unwrap();
+        assert_eq!(rendered.get_str("httpPass"), Some(&Plain::Null));
+
+        // Nested in another model, as a project's keys are, it is dropped too.
+        let rendered = output(&PROJECT, &project, true, &[]).unwrap();
+        let body = String::from_utf8_lossy(&php_std::serialize::serialize(&Plain::Array(rendered))).into_owned();
+        assert!(body.contains("s3cret"), "{body}");
+        assert!(!body.contains("c2VjcmV0"), "{body}");
+    }
 }

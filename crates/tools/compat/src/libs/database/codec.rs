@@ -269,6 +269,8 @@ pub fn encode(value: &Value) -> Json {
         Value::Ext(Ext::Enum(e)) => {
             json!({ "$enum": format!("{}::{}", short_class(&e.class).unwrap_or(&e.class), e.case) })
         }
+        // An application's object, which no library operation compares: its class and value.
+        Value::Ext(Ext::Opaque(o)) => tag("$opaque", json!({ "class": o.class, "value": encode(&o.value) })),
         Value::Ext(Ext::Bson(b)) => tag(
             "$bson",
             match &**b {

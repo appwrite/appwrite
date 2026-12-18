@@ -218,6 +218,20 @@ fn regions() {
 }
 
 #[test]
+fn results_holding_an_opaque_object_are_not_cached() {
+    block_on(async {
+        let (adapter, cache) = leasable();
+        let q = query_cache(cache);
+        let e = entry(&q, &Scope::default(), "users", &Value::Array(Array::new()), "ctx").await.unwrap();
+        let mut withheld = doc("d1");
+        withheld.put("secret", crate::value::Opaque::wrap("App\\Withheld", Value::from("stored")));
+        let lease = q.lease(&e).await.unwrap();
+        assert!(!q.set(&e, &[doc("d0"), withheld], &lease).await.unwrap());
+        assert!(adapter.raw(&e.key, &e.slot).is_none());
+    });
+}
+
+#[test]
 fn entry_keys_are_stable_and_separate_scopes_queries_and_collections() {
     block_on(async {
         let q = query_cache(memory());

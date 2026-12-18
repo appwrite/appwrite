@@ -631,11 +631,18 @@ fn encode_cache_value(value: &Value) -> Option<php_std::Value> {
         if collection.is_empty() {
             return None;
         }
+        if crate::value::contains_opaque(value) {
+            return None;
+        }
         return Some(entry(vec![
             ("collection", text(collection)),
             ("type", text("document")),
             ("value", to_plain(&Value::Array(document.array_copy()))),
         ]));
+    }
+    // No cache format keeps an opaque object's class.
+    if crate::value::contains_opaque(value) {
+        return None;
     }
     let Value::Array(items) = value else {
         return Some(entry(vec![("value", to_plain(value))]));

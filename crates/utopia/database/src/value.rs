@@ -61,6 +61,45 @@ pub enum Ext {
     /// `type`, a relationship's `side`). The library reads it as its backing
     /// value ([`backing`]).
     Enum(Box<EnumValue>),
+    /// An object of an application's own class, carried as it is: the
+    /// library never reads what it holds, and never caches a document
+    /// holding one ([`contains_opaque`]), as no cache format keeps its class.
+    Opaque(Box<Opaque>),
+}
+
+/// An object of an application's class (`Appwrite\Encryption\Withheld`)
+/// and the value it holds.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Opaque {
+    /// The object's class.
+    pub class: String,
+    /// What it holds.
+    pub value: Value,
+}
+
+impl Opaque {
+    /// The value holding an object of `class` that holds `value`.
+    pub fn wrap(class: &str, value: Value) -> Value {
+        Value::Ext(Ext::Opaque(Box::new(Opaque { class: class.to_owned(), value })))
+    }
+}
+
+/// The object of `class` a value holds, if it is one (`$value instanceof <class>`).
+pub fn as_opaque<'a>(value: &'a Value, class: &str) -> Option<&'a Opaque> {
+    match value {
+        Value::Ext(Ext::Opaque(o)) if o.class == class => Some(o),
+        _ => None,
+    }
+}
+
+/// Whether a value is, or holds in its arrays or documents, an [`Opaque`] object.
+pub fn contains_opaque(value: &Value) -> bool {
+    match value {
+        Value::Ext(Ext::Opaque(_)) => true,
+        Value::Ext(Ext::Document(d)) => d.iter().any(|(_, v)| contains_opaque(v)),
+        Value::Array(items) | Value::Object(items) => items.iter().any(|(_, v)| contains_opaque(v)),
+        _ => false,
+    }
 }
 
 /// A backed enum case (`Query\Schema\ColumnType::String`).
@@ -156,6 +195,7 @@ impl php_std::Extension for Ext {
             Ext::Query(_) => "Utopia\\Database\\Query",
             Ext::Bson(b) => b.class(),
             Ext::Enum(e) => &e.class,
+            Ext::Opaque(o) => &o.class,
         }
     }
 
@@ -172,6 +212,8 @@ impl php_std::Extension for Ext {
             ]
             .into_iter()
             .collect(),
+            // Its properties are its own.
+            Ext::Opaque(_) => Array::new(),
         }
     }
 
@@ -337,7 +379,8 @@ pub fn from_query_array(array: &utopia_query::Array) -> Array {
 
 /// A value as `json_encode` sees it: a document is an object of its
 /// attributes (an `ArrayObject`), a query or operator an object without
-/// public properties (`{}`), a BSON value its extended JSON.
+/// public properties (`{}`), as is an [`Opaque`] object, a BSON value its
+/// extended JSON.
 pub(crate) fn json_value(value: &Value) -> php_std::Value {
     fn array(a: &Array) -> php_std::Array {
         a.iter().map(|(k, v)| (k.to_owned(), json_value(v))).collect()
@@ -353,7 +396,7 @@ pub(crate) fn json_value(value: &Value) -> php_std::Value {
         Value::Array(a) => php_std::Value::Array(array(a)),
         Value::Object(a) => php_std::Value::Object(array(a)),
         Value::Ext(Ext::Document(d)) => php_std::Value::Object(array(d.as_array())),
-        Value::Ext(Ext::Query(_) | Ext::Operator(_)) => php_std::Value::Object(php_std::Array::new()),
+        Value::Ext(Ext::Query(_) | Ext::Operator(_) | Ext::Opaque(_)) => php_std::Value::Object(php_std::Array::new()),
         Value::Ext(Ext::Bson(b)) => {
             let text = |s: String| php_std::Value::Str(s.into());
             let object = |pairs: Vec<(&str, php_std::Value)>| {
