@@ -599,6 +599,33 @@ final class DeletesTest extends TestCase
         $this->assertSame(32, \strlen($projectKeys->get($kept, 1)));
     }
 
+    public function testAFailedKeyDeleteFailsTheJobAndItsRetryDeletesTheKeys(): void
+    {
+        $projectKeys = $this->projectKeys();
+        $deleted = new Document(['$id' => 'deleted', '$sequence' => '7']);
+        $projectKeys->create($deleted, 1);
+        // The same platform rows, behind a database whose key delete times out.
+        $failing = (new KeyDeleteFailingDatabase($this->database->getAdapter(), new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('_console')
+            ->setAuthorization($this->database->getAuthorization());
+
+        try {
+            $this->deleteProject($deleted, $failing);
+            $this->fail('a failed key delete must fail the job');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('Project key delete timed out', $error->getMessage());
+        }
+        $this->assertSame(['7-1'], \array_map(
+            fn (Document $row): string => $row->getId(),
+            $this->database->find('projectKeys'),
+        ));
+
+        $this->deleteProject($deleted);
+
+        $this->assertSame([], $this->database->find('projectKeys'));
+    }
+
     private function projectKeys(): Keys
     {
         $schema = Config::getParam('collections', [])['console']['projectKeys'];
@@ -614,7 +641,7 @@ final class DeletesTest extends TestCase
     /**
      * Run the worker's project delete as the API queues it, the project row already gone.
      */
-    private function deleteProject(Document $project): void
+    private function deleteProject(Document $project, ?Database $dbForPlatform = null): void
     {
         // The project's own database: the cleanup lists its databases there before it drops them.
         $dbForProject = (new Database(new Memory(), new Cache(new MemoryCache())))
@@ -636,7 +663,7 @@ final class DeletesTest extends TestCase
                 document: new Document([...$project->getArrayCopy(), '$collection' => DELETE_TYPE_PROJECTS]),
             ))->toArray()),
             project: new Document(),
-            dbForPlatform: $this->database,
+            dbForPlatform: $dbForPlatform ?? $this->database,
             getProjectDB: fn () => $dbForProject,
             getDatabasesDB: fn () => $dbForProject,
             deviceForFiles: $device,
