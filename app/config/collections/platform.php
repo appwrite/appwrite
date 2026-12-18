@@ -1,5 +1,6 @@
 <?php
 
+use Appwrite\Encryption\Project\Owner;
 use Utopia\Config\Config;
 use Utopia\Database\Attribute;
 use Utopia\Database\Database;
@@ -15,6 +16,7 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('projects'),
         'name' => 'Projects',
+        'owner' => ['attribute' => '$sequence'],
         'attributes' => [
             Attribute::string(key: 'teamInternalId', required: true),
             Attribute::string(key: 'teamId'),
@@ -95,6 +97,17 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('schedules'),
         'name' => 'schedules',
+        'owner' => [
+            'by' => 'resourceType',
+            'cases' => [
+                SCHEDULE_RESOURCE_TYPE_FUNCTION => ['attribute' => 'projectInternalId'],
+                SCHEDULE_RESOURCE_TYPE_EXECUTION => ['attribute' => 'projectInternalId'],
+                SCHEDULE_RESOURCE_TYPE_MESSAGE => ['attribute' => 'projectInternalId'],
+                // An organization's monitor may have no project; its schedules are the console's
+                SCHEDULE_RESOURCE_TYPE_MONITOR => ['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]],
+                SCHEDULE_RESOURCE_TYPE_ESCALATION => ['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]],
+            ],
+        ],
         'attributes' => [
             Attribute::string(key: 'resourceType', size: 100),
             Attribute::string(key: 'resourceInternalId'),
@@ -146,6 +159,15 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('keys'),
         'name' => 'keys',
+        'owner' => [
+            // A project's key belongs to it; organization and account keys to the console
+            'by' => 'resourceType',
+            'cases' => [
+                RESOURCE_TYPE_PROJECTS => ['attribute' => 'resourceInternalId'],
+                RESOURCE_TYPE_TEAMS => ['project' => Owner::CONSOLE_PROJECT],
+                RESOURCE_TYPE_USERS => ['project' => Owner::CONSOLE_PROJECT],
+            ],
+        ],
         'attributes' => [
             Attribute::string(key: 'resourceType'),
             Attribute::string(key: 'resourceId'),
@@ -169,6 +191,13 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('transfers'),
         'name' => 'transfers',
+        'owner' => [
+            // Only a project's transfers are stored here
+            'by' => 'resourceType',
+            'cases' => [
+                RESOURCE_TYPE_PROJECTS => ['attribute' => 'resourceInternalId'],
+            ],
+        ],
         'attributes' => [
             // What is being transferred
             Attribute::string(key: 'resourceType', required: true),
@@ -197,6 +226,7 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('webhooks'),
         'name' => 'webhooks',
+        'owner' => ['attribute' => 'projectInternalId'],
         'attributes' => [
             Attribute::string(key: 'projectInternalId', required: true),
             Attribute::string(key: 'projectId'),
@@ -491,6 +521,7 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('installations'),
         'name' => 'installations',
+        'owner' => ['attribute' => 'projectInternalId'],
         'attributes' => [
             Attribute::string(key: 'projectId', required: true),
             Attribute::string(key: 'projectInternalId', required: true),

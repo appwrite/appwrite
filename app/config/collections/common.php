@@ -1,5 +1,6 @@
 <?php
 
+use Appwrite\Encryption\Project\Owner;
 use Utopia\Auth\Hashes\Argon2;
 use Utopia\Database\Attribute;
 use Utopia\Database\Database;
@@ -32,6 +33,8 @@ return [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('users'),
         'name' => 'Users',
+        // On the platform, the console's own users and what signs them in
+        'owner' => ['project' => Owner::CONSOLE_PROJECT],
         'attributes' => [
             Attribute::string(key: 'name', size: 256),
             Attribute::string(key: 'email', size: 320),
@@ -99,6 +102,7 @@ return [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('tokens'),
         'name' => 'Tokens',
+        'owner' => ['project' => Owner::CONSOLE_PROJECT],
         'attributes' => [
             Attribute::string(key: 'userInternalId', required: true),
             Attribute::string(key: 'userId'),
@@ -121,6 +125,7 @@ return [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('authenticators'),
         'name' => 'Authenticators',
+        'owner' => ['project' => Owner::CONSOLE_PROJECT],
         'attributes' => [
             Attribute::string(key: 'userInternalId'),
             Attribute::string(key: 'userId'),
@@ -143,6 +148,7 @@ return [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('challenges'),
         'name' => 'Challenges',
+        'owner' => ['project' => Owner::CONSOLE_PROJECT],
         'attributes' => [
             Attribute::string(key: 'userInternalId'),
             Attribute::string(key: 'userId'),
@@ -167,6 +173,7 @@ return [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('sessions'),
         'name' => 'Sessions',
+        'owner' => ['project' => Owner::CONSOLE_PROJECT],
         'attributes' => [
             Attribute::string(key: 'userInternalId', required: true),
             Attribute::string(key: 'userId'),
@@ -224,6 +231,7 @@ return [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('devices'),
         'name' => 'Devices',
+        'owner' => ['project' => Owner::CONSOLE_PROJECT],
         'attributes' => [
             // One way hash encryption to protect DB leak, mirroring sessions.secret
             Attribute::string(key: 'secret', size: 512, filters: ['encrypt']),
@@ -260,6 +268,7 @@ return [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('identities'),
         'name' => 'Identities',
+        'owner' => ['project' => Owner::CONSOLE_PROJECT],
         'attributes' => [
             Attribute::string(key: 'userInternalId'),
             Attribute::string(key: 'userId'),
@@ -320,6 +329,7 @@ return [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('memberships'),
         'name' => 'Memberships',
+        'owner' => ['project' => Owner::CONSOLE_PROJECT],
         'attributes' => [
             Attribute::string(key: 'userInternalId', required: true),
             Attribute::string(key: 'userId'),
@@ -379,6 +389,7 @@ return [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('providers'),
         'name' => 'Providers',
+        'owner' => ['project' => Owner::CONSOLE_PROJECT],
         'attributes' => [
             Attribute::string(key: 'name', size: 128, required: true),
             Attribute::string(key: 'provider', required: true),

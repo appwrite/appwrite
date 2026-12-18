@@ -2,6 +2,7 @@
 
 namespace Appwrite\Encryption\Project;
 
+use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 
@@ -64,27 +65,40 @@ final class Owner
     }
 
     /**
-     * The project a row of a platform collection with encrypted attributes belongs to.
-     * A new encrypted platform collection needs its rule here (cloud#9185 moves these next to the schema).
+     * The project a row of a platform collection with encrypted attributes belongs to, from
+     * the `owner` its collection declares next to its schema in the merged collections config,
+     * so an image that extends this one declares the owners of its own collections.
      */
     private static function getPlatformProject(string $collection, Document $document): string
     {
-        return match ($collection) {
-            // The console's own users, and what signs them in
-            'users', 'tokens', 'authenticators', 'challenges', 'sessions', 'devices', 'identities', 'memberships', 'providers' => self::CONSOLE_PROJECT,
-            'projects' => $document->getSequence() ?? '',
-            'schedules', 'webhooks', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
-            // A project's key belongs to it; organization and account keys to the console
-            'keys' => match ($document->getAttribute('resourceType')) {
-                RESOURCE_TYPE_PROJECTS => (string) $document->getAttribute('resourceInternalId', ''),
-                RESOURCE_TYPE_TEAMS, RESOURCE_TYPE_USERS => self::CONSOLE_PROJECT,
-                default => '',
-            },
-            // Only a project's transfers are stored here
-            'transfers' => $document->getAttribute('resourceType') === RESOURCE_TYPE_PROJECTS
-                ? (string) $document->getAttribute('resourceInternalId', '')
-                : '',
-            default => '',
-        };
+        $owner = Config::getParam('collections', [])['console'][$collection]['owner'] ?? [];
+
+        return self::getDeclaredProject($owner, $document);
+    }
+
+    /**
+     * One `owner` declaration: `project`, a fixed internal id; `attribute`, the row's attribute
+     * holding it; or `by` an attribute whose value picks one of `cases`. When that names no
+     * project, its `default` declaration is used if it has one.
+     *
+     * @param array<string, mixed> $owner
+     */
+    private static function getDeclaredProject(array $owner, Document $document): string
+    {
+        if (isset($owner['project'])) {
+            $project = (string) $owner['project'];
+        } elseif (isset($owner['attribute'])) {
+            $project = (string) ($document->getAttribute($owner['attribute']) ?? '');
+        } elseif (isset($owner['by'])) {
+            $project = self::getDeclaredProject($owner['cases'][(string) $document->getAttribute($owner['by'], '')] ?? [], $document);
+        } else {
+            $project = '';
+        }
+
+        if ($project === '' && isset($owner['default'])) {
+            return self::getDeclaredProject($owner['default'], $document);
+        }
+
+        return $project;
     }
 }
