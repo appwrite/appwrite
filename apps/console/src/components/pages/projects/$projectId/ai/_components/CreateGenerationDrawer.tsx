@@ -450,7 +450,7 @@ function CreateGenerationForm({
             />
 
             {state.type === 'text' ? (
-              <TextFields {...fieldsProps} />
+              <TextFields {...fieldsProps} errors={errors} />
             ) : state.type === 'image' ? (
               <ImageFields {...fieldsProps} errors={errors} />
             ) : state.type === 'speech' ? (
