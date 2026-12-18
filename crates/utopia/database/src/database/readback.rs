@@ -150,7 +150,8 @@ fn numeric_match(stored: &Value, expected: &Value) -> bool {
 fn single_precision_match(stored: &Value, expected: &Value) -> bool {
     let expected = match expected {
         Value::Float(f) => *f,
-        Value::Int(i) => *i as f64,
+        // An integer a double cannot hold has already lost digits. Keep that a mismatch.
+        Value::Int(i) if (*i as f64) as i128 == i128::from(*i) => *i as f64,
         _ => return false,
     };
     let Value::Float(stored) = stored else { return false };
@@ -385,6 +386,8 @@ mod tests {
             assert!(!float_match(&Value::Float(stored), &sent), "{stored}");
         }
         assert!(!float_match(&Value::Float(f64::INFINITY), &Value::Float(1e300)));
+        // Test for FAILURE: an integer beyond 2^53 that storage rounded stays a mismatch.
+        assert!(!float_match(&Value::Float(9_007_199_254_740_992.0), &Value::Int(9_007_199_254_740_993)));
         assert!(!float_match(&Value::Str("1234.57".into()), &sent));
     }
 

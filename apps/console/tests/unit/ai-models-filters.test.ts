@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  aiModelsFilterColumns,
   getAIModelsFilterQueries,
+  getOperatorsForColumn,
   mapToQueryParam,
   queryParamToMap,
   toAIModelId,
@@ -46,6 +48,37 @@ describe('getAIModelsFilterQueries', () => {
       attribute: 'supportedParameters',
       values: ['openai/x'],
     })
+  })
+})
+
+describe('types filter', () => {
+  const types = aiModelsFilterColumns.find((column) => column.id === 'types')!
+
+  test('offers only contains, as a model can have more than one type', () => {
+    expect(
+      getOperatorsForColumn(types).map((operator) => operator.key),
+    ).toEqual(['contains'])
+  })
+
+  test('sends the type the models contain', () => {
+    const [query] = getAIModelsFilterQueries(
+      filterMap([{ c: 'types', o: 'contains', v: 'image' }]),
+      'appwrite',
+    )!
+    expect(JSON.parse(query)).toEqual({
+      method: 'contains',
+      attribute: 'types',
+      values: ['image'],
+    })
+  })
+
+  test('leaves other enum columns without contains', () => {
+    const region = aiModelsFilterColumns.find(
+      (column) => column.id === 'region',
+    )!
+    expect(
+      getOperatorsForColumn(region).map((operator) => operator.key),
+    ).not.toContain('contains')
   })
 })
 
