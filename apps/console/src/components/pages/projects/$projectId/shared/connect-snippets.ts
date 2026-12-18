@@ -395,6 +395,7 @@ export function getCodeFiles(
   endpoint: string,
   projectId: string,
   packageManagerId: string,
+  environmentId: string | null = null,
 ): CodeFile[] {
   const candidates = [
     `${sdkId}/${frameworkId}/${usingId}`,
@@ -423,14 +424,23 @@ export function getCodeFiles(
           usingId,
           endpoint,
           projectId,
+          environmentId,
         ),
         language: override?.envLanguage ?? 'env',
       },
-      ...files.map((file) => ({
-        label: file,
-        code: getSnippet(`${dir}/${file}`, vars),
-        language: languageForFile(file),
-      })),
+      ...files.map((file) => {
+        const code = getSnippet(`${dir}/${file}`, vars)
+        return {
+          label: file,
+          code: environmentId
+            ? withEnvironment(code).replaceAll(
+                `appwrite-callback-${projectId}`,
+                `appwrite-callback-${projectId}.${environmentId}`,
+              )
+            : code,
+          language: languageForFile(file),
+        }
+      }),
     ]
   }
   // Unknown SDK - fall back to the vanilla web quick start.
@@ -442,6 +452,7 @@ export function getCodeFiles(
     endpoint,
     projectId,
     'npm',
+    environmentId,
   )
 }
 
