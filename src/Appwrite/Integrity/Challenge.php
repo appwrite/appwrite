@@ -2,7 +2,7 @@
 
 namespace Appwrite\Integrity;
 
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Utopia\Abuse\Challenge\Identity;
 use Utopia\Abuse\Challenge\Nonce;
 use Utopia\Abuse\Challenge\ProofOfWork;
@@ -35,7 +35,7 @@ final class Challenge
     {
         $identity = new Identity();
 
-        return new ProofOfWork(EncryptionKey::current(), $nonces, self::DIFFICULTY, label: 'integrity', purpose: 'integrity-challenge')
+        return new ProofOfWork(SigningKey::current(), $nonces, self::DIFFICULTY, label: 'integrity', purpose: 'integrity-challenge')
             ->withParams([
                 'project' => $projectId,
                 'platform' => $platformId,

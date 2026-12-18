@@ -3,14 +3,14 @@
 namespace Appwrite\Integrity;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 
 /**
  * Proof that a client passed its platform's integrity check.
  *
  * The provider is asked once, when the client exchanges its provider token, and
  * the client then sends this token in the X-Appwrite-Integrity header until it
- * expires. Signed with the current server key (HS256) and bound to one project,
+ * expires. Signed with the current signing key (HS256) and bound to one project,
  * so a token from one project does not pass in another. Each token has its own
  * ID (jti) and names the platform and provider that vouched for it.
  */
@@ -28,7 +28,7 @@ final class Token
 
     public static function sign(string $projectId, string $platformId, Provider $provider, int $ttl = self::DURATION): string
     {
-        return (new JWT(EncryptionKey::current(), 'HS256', $ttl))->encode([
+        return (new JWT(SigningKey::current(), 'HS256', $ttl))->encode([
             'projectId' => $projectId,
             'platformId' => $platformId,
             'provider' => $provider->value,
@@ -49,7 +49,7 @@ final class Token
 
         try {
             // Tokens carry no iat, so expiry comes from exp alone
-            $claims = EncryptionKey::decode($token, maxAge: self::MAX_DURATION);
+            $claims = SigningKey::decode($token, maxAge: self::MAX_DURATION);
         } catch (\Throwable) {
             return null;
         }
