@@ -161,8 +161,8 @@ final class CipherTest extends TestCase
     {
         $legacy = self::fixture()['legacy'];
 
-        $this->assertSame($legacy['plaintext'], $this->storeAndRead('42', 'database_1_collection_2', 'secret', $legacy['value']));
-        $this->assertSame($legacy['plaintext'], $this->storeAndRead('console', 'users', 'password', $legacy['value']));
+        $this->assertSame($legacy['plaintext'], $this->storeAndRead('42', 'database_1_collection_2', 'secret', $legacy['value'], 'row1'));
+        $this->assertSame($legacy['plaintext'], $this->storeAndRead('console', 'users', 'password', $legacy['value'], 'user1'));
     }
 
     public function testALegacyValueDecryptsWhereNoProjectCanBeFound(): void
@@ -191,11 +191,11 @@ final class CipherTest extends TestCase
     {
         $legacy = self::fixture()['legacy'];
         $value = \json_decode($legacy['value'], true);
-        $this->assertSame($legacy['plaintext'], $this->storeAndRead('42', 'database_1_collection_2', 'secret', \json_encode($value)));
+        $this->assertSame($legacy['plaintext'], $this->storeAndRead('42', 'database_1_collection_2', 'secret', \json_encode($value), 'row1'));
 
         $value['key'] = '42:1';
 
-        $this->assertReadFails('42', 'database_1_collection_2', 'secret', \json_encode($value));
+        $this->assertReadFails('42', 'database_1_collection_2', 'secret', \json_encode($value), 'row1');
     }
 
     /**
@@ -405,8 +405,10 @@ final class CipherTest extends TestCase
         }
 
         // Written through the adapter: encode filters run even when skipped, and the column must hold exactly the stored value
+        // A row read again under the same id is replaced: a value is bound to its row id
         $id = $row['$id'] ?? \uniqid();
         $now = DateTime::now();
+        $database->getAdapter()->deleteDocument($database->getCollection($collection), $id);
         $database->getAdapter()->createDocument($database->getCollection($collection), new Document([
             '$permissions' => [],
             '$createdAt' => $now,
