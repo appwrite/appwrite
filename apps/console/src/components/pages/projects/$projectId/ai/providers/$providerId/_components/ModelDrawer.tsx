@@ -7,12 +7,14 @@ import { CopyableId } from '@/components/global/shared/CopyableId'
 import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import { Badge } from '@/components/ui/badge'
 import { modelFilter } from '@/lib/ai/generation-links'
+import { modelUsageFilter } from '@/lib/ai/usage-links'
 import { getAIDataPolicyViolation, joinModel } from '@/lib/ai/providers'
 import { getAITextGenerationSnippets } from '@/lib/ai/sdk-snippets'
 import { getApiEndpoint } from '@/lib/appwrite/endpoint'
 import { useT } from '@/lib/i18n/translate'
 import { useProject } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
+import { ViewAIUsageButton } from '../../../../shared/ViewAIUsage'
 import { ViewGenerationsButton } from '../../../../shared/ViewGenerations'
 import { CreateGenerationButton } from '../../../_components/CreateGenerationButton'
 import { DataTermsBadges } from '../../_components/DataTermsBadges'
@@ -231,6 +233,11 @@ export function ModelDrawer({
               <ViewGenerationsButton
                 projectId={projectId}
                 filters={[modelFilter(fullName)]}
+                className="h-9"
+              />
+              <ViewAIUsageButton
+                projectId={projectId}
+                filters={[modelUsageFilter(fullName)]}
                 className="h-9"
               />
             </div>
