@@ -1276,10 +1276,10 @@ export function buildSSOSignInPrompt(
       : []),
     '',
     'How it works:',
-    '1. GET /account/sessions/sso/providers?email=… with the X-Appwrite-Project header answers { total, providers: [{ $id, name }] }.',
-    '2. The browser goes to /account/tokens/sso with project, providerId, success, failure and state query parameters.',
+    '1. Account.listSSOProviders({ email }) answers { total, providers: [{ $id, name }] } (GET /account/sessions/sso/providers).',
+    '2. Account.createSSOToken({ providerId, success, failure, state }) gives the URL to open (GET /account/tokens/sso); in a browser the web SDK goes there itself.',
     '3. It comes back to the success URL with tokenId, secret and state (or to the failure URL with error and state); tokenId + secret become a session with Account.createSession.',
-    'No Appwrite SDK has methods for steps 1 and 2 yet. Call those endpoints exactly as below and do not invent SDK methods such as listSSOProviders or createSSOToken. Use the SDK for createSession only.',
+    'Use the Appwrite SDK for every step, as below. Only an app without an SDK calls the HTTP routes directly.',
     '',
   ]
 
