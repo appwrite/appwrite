@@ -368,7 +368,7 @@ impl Databases {
     /// so a value that does not decrypt leaves the schedule active for the retried message.
     pub async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
         let Some((stored, project)) = self.active_schedule(schedule_id).await? else { return Ok(None) };
-        let data = self.decode_encrypted_json_object(&stored, &project).await?;
+        let data = self.decode_encrypted_json_object(&stored, &project, schedule_id).await?;
         if !self.claim(schedule_id, now_sql).await? {
             return Ok(None);
         }
@@ -640,28 +640,31 @@ impl Databases {
         let fn_table = target.table("functions");
         let vars_table = target.table("variables");
 
+        // Each variable as stored: its `resourceType`, `$id`, key and value.
+        let mut variables: Vec<(String, String, String, String)> = Vec::new();
         let mut func = match target.backend {
             Backend::Mongo(db) => {
                 let Some(row) = mongo::by_id(db, &fn_table, function_id, target.tenant).await? else { return Ok(None) };
-                let mut function = FunctionRecord::from_json(&mongo::payload(row)?).ok_or("missing function id")?;
+                let function = FunctionRecord::from_json(&mongo::payload(row)?).ok_or("missing function id")?;
                 // PHP resolves varsProject and vars independently, each capped at APP_LIMIT_SUBQUERY.
-                for (filter, values) in [
-                    (doc! { "resourceType": "project" }, &mut function.vars_project),
-                    (doc! { "resourceType": "function", "resourceInternalId": &function.sequence }, &mut function.vars),
+                for (filter, kind) in [
+                    (doc! { "resourceType": "project" }, "project"),
+                    (doc! { "resourceType": "function", "resourceInternalId": &function.sequence }, "function"),
                 ] {
-                    let mut variables = db
+                    let mut rows = db
                         .collection::<Document>(&vars_table)
                         .find(mongo::scope(filter, target.tenant))
-                        .projection(doc! { "key": 1, "value": 1 })
+                        .projection(doc! { "_uid": 1, "key": 1, "value": 1 })
                         .sort(doc! { "_id": 1 })
                         .limit(1000)
                         .await
                         .map_err(mongo::error)?;
-                    while variables.advance().await.map_err(mongo::error)? {
-                        let row = variables.deserialize_current().map_err(mongo::error)?;
+                    while rows.advance().await.map_err(mongo::error)? {
+                        let row = rows.deserialize_current().map_err(mongo::error)?;
+                        let id = row.get_str("_uid").map_err(mongo::error)?.into();
                         let key = row.get_str("key").map_err(mongo::error)?.into();
                         let value = row.get_str("value").map_err(mongo::error)?.into();
-                        values.push((key, value));
+                        variables.push((kind.into(), id, key, value));
                     }
                 }
                 function
@@ -703,7 +706,7 @@ impl Databases {
                 let var_rows: Vec<MysqlRow> = if let Some(tenant) = target.numeric_tenant::<i64>()? {
                     conn.exec(
                         format!(
-                            "SELECT `resourceType`, `key`, `value` FROM `{vars_table}` \
+                            "SELECT `resourceType`, `_uid`, `key`, `value` FROM `{vars_table}` \
                              WHERE `_tenant` = ? AND (`resourceType` = 'project' OR (`resourceType` = 'function' AND `resourceInternalId` = ?)) \
                              LIMIT 2000"
                         ),
@@ -713,7 +716,7 @@ impl Databases {
                 } else {
                     conn.exec(
                         format!(
-                            "SELECT `resourceType`, `key`, `value` FROM `{vars_table}` \
+                            "SELECT `resourceType`, `_uid`, `key`, `value` FROM `{vars_table}` \
                              WHERE (`resourceType` = 'project' OR (`resourceType` = 'function' AND `resourceInternalId` = ?)) \
                              LIMIT 2000"
                         ),
@@ -724,15 +727,7 @@ impl Databases {
                 .map_err(|e| format!("select variables: {e}"))?;
 
                 for vr in var_rows {
-                    let rt = mysql_str(&vr, 0);
-                    let key = mysql_str(&vr, 1);
-                    let raw_val = mysql_str(&vr, 2);
-                    let val = raw_val;
-                    if rt == "project" {
-                        f.vars_project.push((key, val));
-                    } else {
-                        f.vars.push((key, val));
-                    }
+                    variables.push((mysql_str(&vr, 0), mysql_str(&vr, 1), mysql_str(&vr, 2), mysql_str(&vr, 3)));
                 }
                 f
             }
@@ -779,7 +774,7 @@ impl Databases {
                     client
                         .query(
                             &format!(
-                                r#"SELECT COALESCE("resourceType", ''), COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
+                                r#"SELECT COALESCE("resourceType", ''), "_uid"::text, COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
                                    WHERE "_tenant" = $1 AND ("resourceType" = 'project' OR ("resourceType" = 'function' AND "resourceInternalId" = $2)) LIMIT 2000"#
                             ),
                             &[&tenant, &seq],
@@ -789,7 +784,7 @@ impl Databases {
                     client
                         .query(
                             &format!(
-                                r#"SELECT COALESCE("resourceType", ''), COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
+                                r#"SELECT COALESCE("resourceType", ''), "_uid"::text, COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
                                    WHERE ("resourceType" = 'project' OR ("resourceType" = 'function' AND "resourceInternalId" = $1)) LIMIT 2000"#
                             ),
                             &[&seq],
@@ -799,24 +794,22 @@ impl Databases {
                 .map_err(|e| format!("select variables: {}", pg_err(&e)))?;
 
                 for vr in var_rows {
-                    let rt: String = vr.get(0);
-                    let key: String = vr.get(1);
-                    let raw_val: String = vr.get(2);
-                    let val = raw_val;
-                    if rt == "project" {
-                        f.vars_project.push((key, val));
-                    } else {
-                        f.vars.push((key, val));
-                    }
+                    variables.push((vr.get(0), vr.get(1), vr.get(2), vr.get(3)));
                 }
                 f
             }
         };
 
-        // Variables are read as stored, then decrypted here, off the project database's connection.
+        // Variables are read as stored, then decrypted here, off the project database's connection,
+        // each bound to its row.
         let mut keys = HashMap::new();
-        for (_, value) in func.vars_project.iter_mut().chain(func.vars.iter_mut()) {
-            *value = self.open(value, &project.sequence, "variables", "value", &mut keys).await?;
+        for (kind, id, key, stored) in variables {
+            let value = self.open(&stored, &project.sequence, "variables", "value", &id, &mut keys).await?;
+            if kind == "project" {
+                func.vars_project.push((key, value));
+            } else {
+                func.vars.push((key, value));
+            }
         }
 
         // Ensure sensible default timeout when stored as 0 or empty.
@@ -1038,16 +1031,17 @@ impl Databases {
             .unwrap_or_else(|| stored.to_owned())
     }
 
-    /// The plaintext of `stored`, the `attribute` of a `collection` row of project `project` (an
-    /// internal id). A project-key value decrypts with its key or fails; any other shape is a
-    /// legacy envelope or, when that does not open, plaintext. `keys` keeps the key rows read
-    /// for one project.
+    /// The plaintext of `stored`, the `attribute` of the `collection` row `id` of project
+    /// `project` (an internal id). A project-key value decrypts with its key or fails; any other
+    /// shape is a legacy envelope or, when that does not open, plaintext. `keys` keeps the key
+    /// rows read for one project.
     async fn open(
         &self,
         stored: &str,
         project: &str,
         collection: &str,
         attribute: &str,
+        id: &str,
         keys: &mut HashMap<u64, Option<project_key::Row>>,
     ) -> Result<String, String> {
         let Some(fields) = project_key::fields(stored) else {
@@ -1059,7 +1053,7 @@ impl Databases {
             Entry::Vacant(slot) => slot.insert(self.project_key(project, sealed.version).await?),
         };
         let plain = sealed
-            .open(row.as_ref(), project, collection, attribute, |version| self.keys.versions.get(version).cloned())?;
+            .open(row.as_ref(), project, collection, attribute, id, |version| self.keys.versions.get(version).cloned())?;
         String::from_utf8(plain).map_err(|_| format!("Encrypted value of {collection}.{attribute} is not UTF-8."))
     }
 
@@ -1117,9 +1111,14 @@ impl Databases {
         }
     }
 
-    /// The `data` of a `schedules` row of project `project`, decrypted and decoded.
-    async fn decode_encrypted_json_object(&self, stored: &str, project: &str) -> Result<Map<String, Value>, String> {
-        let plain = self.open(stored, project, "schedules", "data", &mut HashMap::new()).await?;
+    /// The `data` of the `schedules` row `id` of project `project`, decrypted and decoded.
+    async fn decode_encrypted_json_object(
+        &self,
+        stored: &str,
+        project: &str,
+        id: &str,
+    ) -> Result<Map<String, Value>, String> {
+        let plain = self.open(stored, project, "schedules", "data", id, &mut HashMap::new()).await?;
         if plain.trim().is_empty() {
             return Ok(Map::new());
         }

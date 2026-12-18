@@ -144,7 +144,8 @@ impl PlatformDb {
         };
         let mut keys = HashMap::new();
         for webhook in &mut rows {
-            match self.open(&webhook.http_pass, project_internal_id, "webhooks", "httpPass", &mut keys).await {
+            let (stored, id) = (&webhook.http_pass, &webhook.id);
+            match self.open(stored, project_internal_id, "webhooks", "httpPass", id, &mut keys).await {
                 Ok(plain) => webhook.http_pass = plain,
                 Err(err) => {
                     webhook.http_pass.clear();
@@ -155,15 +156,16 @@ impl PlatformDb {
         Ok(rows)
     }
 
-    /// The plaintext of `stored`, the `attribute` of a `collection` row of project `project` (an
-    /// internal id). A project-key value decrypts with its key or fails; any other shape is a
-    /// legacy envelope or plaintext. `keys` keeps the key rows read for one project.
+    /// The plaintext of `stored`, the `attribute` of the `collection` row `id` of project
+    /// `project` (an internal id). A project-key value decrypts with its key or fails; any other
+    /// shape is a legacy envelope or plaintext. `keys` keeps the key rows read for one project.
     async fn open(
         &self,
         stored: &str,
         project: &str,
         collection: &str,
         attribute: &str,
+        id: &str,
         keys: &mut HashMap<u64, Option<project_key::Row>>,
     ) -> Result<String, String> {
         let Some(fields) = project_key::fields(stored) else {
@@ -176,7 +178,7 @@ impl PlatformDb {
         };
         let row = row.as_ref();
         let plain =
-            sealed.open(row, project, collection, attribute, |version| self.keys.get(version).map(str::to_owned))?;
+            sealed.open(row, project, collection, attribute, id, |version| self.keys.get(version).map(str::to_owned))?;
         String::from_utf8(plain).map_err(|_| format!("Encrypted value of {collection}.{attribute} is not UTF-8."))
     }
 

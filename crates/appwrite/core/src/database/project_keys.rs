@@ -101,9 +101,14 @@ pub async fn decrypt(
     };
 
     let key = key(if on_platform { database } else { &opened }, &project, version).await?;
-    let aad = format!("appwrite/1|{project}|{collection}|{attribute}");
+    let aad = aad(&project, collection, attribute, document.id());
     crypto::open_with_project_key(&key, data, &iv, &tag, aad.as_bytes())
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
+}
+
+/// `Project\Cipher::aad()`: what a value is bound to.
+pub fn aad(project: &str, collection: &str, attribute: &str, _id: &str) -> String {
+    format!("appwrite/1|{project}|{collection}|{attribute}")
 }
 
 /// `Project\Cipher::bytes()`: hex of exactly `N` bytes, so a short GCM tag is never accepted.

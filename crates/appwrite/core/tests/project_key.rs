@@ -1,7 +1,7 @@
 //! The `encrypt` filter reads the values PHP encrypted with a project key
 //! (`tests/resources/encryption/project-key-vectors.json`): each key row is read from the
 //! platform database and unwrapped with `_APP_OPENSSL_KEY_V3`, and each value opens only in
-//! the project, collection and attribute it was encrypted for.
+//! the project, collection, attribute and row it was encrypted for.
 //!
 //! On its own in this file: the keys are read from the environment once per process, and the
 //! platform database project keys are read from is the process's.
@@ -63,7 +63,8 @@ fn encrypted(key: &str) -> Attribute {
 }
 
 /// Stores `attributes` as given, as the values the filter would have written: through a
-/// handle on `database`'s tables whose own `encrypt` passes values through.
+/// handle on `database`'s tables whose own `encrypt` passes values through. A row `id` stored
+/// before is replaced.
 async fn insert(database: &Database, collection: &str, id: &str, attributes: &[(&str, &str)]) {
     let stored = Arc::new(Callback::new("encrypt", Ok, Ok));
     let writer = Database::with_filters(database.adapter().clone(), cache(), vec![stored]).unwrap();
@@ -76,6 +77,7 @@ async fn insert(database: &Database, collection: &str, id: &str, attributes: &[(
     for (key, value) in attributes {
         document.put(*key, Value::from(*value));
     }
+    let _ = writer.authorization().skip(writer.delete_document(collection, id)).await;
     writer.authorization().skip(writer.create_document(collection, document)).await.unwrap();
 }
 
@@ -126,11 +128,11 @@ impl Databases {
         read(database, collection, id, attribute).await
     }
 
-    /// [`Databases::store_and_read`] of a fixture case.
-    async fn store_and_read_case(&self, case: &Json, id: &str, value: &str) -> Result<Value, String> {
+    /// [`Databases::store_and_read`] of a fixture case, in the row it names.
+    async fn store_and_read_case(&self, case: &Json, value: &str) -> Result<Value, String> {
         let (project, collection, attribute) =
             (text(case, "projectInternalId"), text(case, "collection"), text(case, "attribute"));
-        self.store_and_read(&project, &collection, &attribute, id, value).await
+        self.store_and_read(&project, &collection, &attribute, &text(case, "id"), value).await
     }
 }
 
@@ -203,7 +205,7 @@ async fn store_key(platform: &Database, id: &str, row: &Json, algorithm: &str) {
 }
 
 /// `Project\Cipher::encrypt()` of `plain` with version 1 of the key of `case`'s project, in
-/// `case`'s collection and attribute: the stored value.
+/// `case`'s collection, attribute and row: the stored value.
 fn seal(fixture: &Json, case: &Json, plain: &[u8]) -> String {
     use aes_gcm::aead::{AeadInPlace, KeyInit};
     use base64::Engine;
@@ -216,7 +218,7 @@ fn seal(fixture: &Json, case: &Json, plain: &[u8]) -> String {
         .find(|row| text(row, "projectInternalId") == project && row["version"] == 1)
         .unwrap();
     let key = hex::decode(text(row, "key")).unwrap();
-    let aad = format!("appwrite/1|{project}|{collection}|{attribute}");
+    let aad = project_keys::aad(&project, &collection, &attribute, &text(case, "id"));
     let mut data = plain.to_vec();
     let iv = [9u8; 12];
     let tag = aes_gcm::Aes256Gcm::new_from_slice(&key)
@@ -248,9 +250,14 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
 
     // Where PHP encrypted them, they read.
     let vectors = fixture["vectors"].as_array().unwrap();
-    for (at, vector) in vectors.iter().enumerate() {
-        let read = databases.store_and_read_case(vector, &format!("v{at}"), &text(vector, "value")).await;
-        assert_eq!(read, Ok(Value::from(text(vector, "plaintext").as_str())), "{}", text(vector, "name"));
+    for vector in vectors {
+        let name = text(vector, "name");
+        let (project, collection, attribute, id) =
+            (text(vector, "projectInternalId"), text(vector, "collection"), text(vector, "attribute"), text(vector, "id"));
+        // Byte for byte the AAD PHP bound the value to.
+        assert_eq!(project_keys::aad(&project, &collection, &attribute, &id), text(vector, "aad"), "{name}");
+        let read = databases.store_and_read_case(vector, &text(vector, "value")).await;
+        assert_eq!(read, Ok(Value::from(text(vector, "plaintext").as_str())), "{name}");
     }
 
     // Anywhere else, or changed, they fail, each for its reason.
@@ -258,6 +265,7 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
         ("stored in another project", "names project key 42:1, but is stored in project 43."),
         ("stored in another collection", "does not decrypt with project key 42:1."),
         ("stored in another attribute", "does not decrypt with project key 42:1."),
+        ("stored in another row", "does not decrypt with project key 42:1."),
         ("names another key version", "does not decrypt with project key 42:2."),
         ("names a key version that does not exist", "Project key 42-9 not found."),
         ("names the key of the project it was copied to", "does not decrypt with project key 43:1."),
@@ -265,10 +273,10 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
         ("truncated tag", "is malformed."),
         ("carries a method and a version", "has unexpected fields: method, version."),
     ];
-    for (at, reject) in fixture["rejects"].as_array().unwrap().iter().enumerate() {
+    for reject in fixture["rejects"].as_array().unwrap() {
         let name = text(reject, "name");
         let reason = reasons.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no reason for '{name}'")).1;
-        match databases.store_and_read_case(reject, &format!("r{at}"), &text(reject, "value")).await {
+        match databases.store_and_read_case(reject, &text(reject, "value")).await {
             Ok(value) => panic!("'{name}' read {value:?}"),
             Err(message) => assert!(message.contains(reason), "'{name}': '{message}' does not say '{reason}'"),
         }
@@ -276,13 +284,13 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
 
     // A key row holding another version's wrapped key does not unwrap.
     let copied = text(&vectors[0], "value").replace("\"42:1\"", "\"42:3\"");
-    let read = databases.store_and_read_case(&vectors[0], "copied", &copied).await;
+    let read = databases.store_and_read_case(&vectors[0], &copied).await;
     let reason = "Wrapped key does not open with master key version 3.";
     assert!(read.as_ref().is_err_and(|message| message.contains(reason)), "{read:?}");
 
     // A key row for another algorithm is refused, as `Keys::get()` refuses it.
     let foreign = text(&vectors[0], "value").replace("\"42:1\"", "\"42:4\"");
-    let read = databases.store_and_read_case(&vectors[0], "foreign", &foreign).await;
+    let read = databases.store_and_read_case(&vectors[0], &foreign).await;
     let reason = "Project key 42-4 is for aes-128-gcm, which this server does not support.";
     assert!(read.as_ref().is_err_and(|message| message.contains(reason)), "{read:?}");
 
@@ -293,27 +301,37 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     let value = seal(&fixture, &vectors[0], plain);
     let unpadded = value.replacen("==\"", "\"", 1);
     assert_ne!(unpadded, value);
-    for (id, value) in [("bytes", &value), ("unpadded", &unpadded)] {
-        let read = databases.store_and_read_case(&vectors[0], id, value).await;
-        assert_eq!(read, Ok(Value::Str(plain.to_vec().into())), "{id}");
+    for (label, value) in [("bytes", &value), ("unpadded", &unpadded)] {
+        let read = databases.store_and_read_case(&vectors[0], value).await;
+        assert_eq!(read, Ok(Value::Str(plain.to_vec().into())), "{label}");
     }
 
     // Projects whose tables are shared are told apart by the handle's tenant.
     let vector = &vectors[0];
-    let (project, collection, attribute) =
-        (text(vector, "projectInternalId"), text(vector, "collection"), text(vector, "attribute"));
+    let (project, collection, attribute, id) =
+        (text(vector, "projectInternalId"), text(vector, "collection"), text(vector, "attribute"), text(vector, "id"));
     let shared = shared(&collection, &attribute, &project).await;
-    insert(&shared, &collection, "shared", &[(&attribute, &text(vector, "value"))]).await;
-    let opened = crate::read(&shared, &collection, "shared", &attribute).await;
+    insert(&shared, &collection, &id, &[(&attribute, &text(vector, "value"))]).await;
+    let opened = crate::read(&shared, &collection, &id, &attribute).await;
     assert_eq!(opened, Ok(Value::from(text(vector, "plaintext").as_str())), "shared tables, tenant {project}");
     // Copied to another tenant, it does not.
     let other = crate::shared(&collection, &attribute, "43").await;
-    insert(&other, &collection, "shared", &[(&attribute, &text(vector, "value"))]).await;
-    let opened = crate::read(&other, &collection, "shared", &attribute).await;
+    insert(&other, &collection, &id, &[(&attribute, &text(vector, "value"))]).await;
+    let opened = crate::read(&other, &collection, &id, &attribute).await;
     assert!(
         opened.as_ref().is_err_and(|m| m.contains("names project key 42:1, but is stored in project 43.")),
         "{opened:?}"
     );
+
+    // A row read without its `$id` fails closed rather than decrypt unbound.
+    let database = &databases.projects[&project];
+    let definition = database.authorization().skip(database.get_collection(&collection)).await.unwrap();
+    let mut unbound = Document::default();
+    unbound.put("$collection", Value::from(collection.as_str()));
+    unbound.put(attribute.as_str(), Value::from(text(vector, "value").as_str()));
+    let decoded = database.decode(&definition, unbound, &[]).await.map_err(|e| e.to_string());
+    let reason = "An encrypted value needs its project, collection, attribute and row $id.";
+    assert!(decoded.as_ref().is_err_and(|m| m.contains(reason)), "{decoded:?}");
 
     // A value encrypted with the server key reads as before.
     let read = databases.store_and_read("42", "variables", "value", "legacy", &text(legacy, "value")).await;
