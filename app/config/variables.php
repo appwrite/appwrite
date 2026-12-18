@@ -2377,7 +2377,7 @@ return [
             ],
             [
                 'name' => '_APP_RUST_GRAPHQL_ENDPOINT',
-                'description' => 'Internal URL of the Rust API that executes GraphQL Users fields. Users has no PHP module, so leaving it empty removes the Users fields.',
+                'description' => 'Internal URL of the Rust API. The PHP API sends it the GraphQL Users fields and every request it receives for a module that has no PHP code left (Users). Leaving it empty removes those fields and routes from the PHP API.',
                 'introduction' => '',
                 'default' => 'http://appwrite-rust',
                 'required' => false,
