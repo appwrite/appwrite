@@ -26,7 +26,6 @@ import {
 } from '@appwrite.io/console'
 import type {
   Models,
-  SiteTemplateUseCase,
   TemplateReferenceType,
   VCSReferenceType,
 } from '@appwrite.io/console'
@@ -47,6 +46,7 @@ import {
 import {
   MARKETING_SITE_TEMPLATES_PROJECT_ID,
   MARKETING_SITE_TEMPLATES_PAGE_SIZE,
+  type SiteTemplateUseCase,
 } from '@/lib/sites/site-template-wizard'
 import {
   DEFAULT_STALE_TIME,

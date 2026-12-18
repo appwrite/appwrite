@@ -17,7 +17,6 @@ import {
   Query,
   Runtime,
   ProjectKeyScopes,
-  FunctionTemplateUseCase,
   ID,
   ProxyResourceType,
   StatusCode,
@@ -259,8 +258,8 @@ function templatesSortKey(arr: string[] | undefined): string {
   return [...arr].sort().join('\u0001')
 }
 
-/** Use case of the alert function templates. */
-export const ALERT_TEMPLATES_USE_CASE = FunctionTemplateUseCase.Monitoring
+/** Use case of the alert function templates, as the API's `useCases` values name it. */
+export const ALERT_TEMPLATES_USE_CASE = 'monitoring'
 
 function listTemplatesQueries(
   runtimes: string[] | undefined,
