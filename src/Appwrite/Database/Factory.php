@@ -22,6 +22,9 @@ use Utopia\System\System;
 
 class Factory implements Provisioner
 {
+    /** The console project's internal id, `$sequence` in app/config/console.php */
+    public const string CONSOLE_PROJECT = 'console';
+
     public function __construct(
         protected Group $pools,
         protected Cache $cache,
@@ -280,6 +283,61 @@ class Factory implements Provisioner
         } catch (\InvalidArgumentException) {
             return new DSN('mysql://' . $value);
         }
+    }
+
+    /**
+     * Internal id of the project that owns the encrypted values of a document read or written through `$database`.
+     *
+     * The owner is read only from where the row lives, never from the request: a project
+     * database belongs to the project its tenant or namespace names, and a row of the
+     * platform database belongs to the console or to the project the row names. When the
+     * owner cannot be told this throws, so a value is never encrypted for the wrong
+     * project or for none.
+     *
+     * @throws \RuntimeException when the collection or the owning project is unknown
+     */
+    public function getProject(Database $database, string $collection, Document $document): string
+    {
+        if ($collection === '') {
+            throw new \RuntimeException('An encrypted value needs a collection to find its project.');
+        }
+
+        if ($database->hasSharedTables()) {
+            $tenant = $database->isTenantPerDocument() ? $document->getTenant() : $database->getTenant();
+            $project = (string) ($tenant ?? '');
+        } elseif ($database->getNamespace() === $this->platformNamespace) {
+            $project = $this->getPlatformProject($collection, $document);
+        } elseif (\str_starts_with($database->getNamespace(), '_')) {
+            // A project with tables of its own is in namespace `_<project internal id>`
+            $project = \substr($database->getNamespace(), 1);
+        } else {
+            $project = '';
+        }
+
+        if ($project === '') {
+            throw new \RuntimeException("No owning project for encrypted values of collection '{$collection}'.");
+        }
+
+        return $project;
+    }
+
+    /**
+     * The project a row of a platform collection with encrypted attributes belongs to.
+     * A new encrypted platform collection needs its rule here (cloud#9185 moves these next to the schema).
+     */
+    private function getPlatformProject(string $collection, Document $document): string
+    {
+        return match ($collection) {
+            // The console's own users, and what signs them in
+            'users', 'tokens', 'authenticators', 'challenges', 'sessions', 'devices', 'identities', 'memberships', 'providers' => self::CONSOLE_PROJECT,
+            'projects' => $document->getSequence() ?? '',
+            'schedules', 'webhooks', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
+            // Keys and transfers name the resource they act on; a project's are the only ones stored here
+            'keys', 'transfers' => $document->getAttribute('resourceType') === RESOURCE_TYPE_PROJECTS
+                ? (string) $document->getAttribute('resourceInternalId', '')
+                : '',
+            default => '',
+        };
     }
 
     private function projectGlobalCollections(): array
