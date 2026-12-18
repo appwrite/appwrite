@@ -315,14 +315,14 @@ Database::addFilter(
 Database::addFilter(
     'encrypt',
     function (mixed $value) {
-        if ($value instanceof \Appwrite\Encryption\Withheld) {
-            return $value->getStored(); // A value that did not decrypt is written back as it was stored
-        }
-        $key = EncryptionKey::get($version = EncryptionKey::version());
+        $version = EncryptionKey::version();
+        $key = EncryptionKey::get($version);
         if ($key === '') {
             throw new \RuntimeException('_APP_OPENSSL_KEY_V' . $version . ' is not configured, refusing to encrypt.');
         }
         $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
+        $tag = null;
+
         return json_encode([
             'data' => OpenSSL::encrypt($value, OpenSSL::CIPHER_AES_128_GCM, $key, 0, $iv, $tag),
             'method' => OpenSSL::CIPHER_AES_128_GCM,
@@ -335,20 +335,20 @@ Database::addFilter(
         if (is_null($value)) {
             return;
         }
-        $fields = json_decode($value, true);
-        // A value naming a project key opens only with that key, never the server key; one that does not open is withheld as stored, failing only its own uses
-        if (\is_array($fields) && \array_key_exists('key', $fields)) {
+        $value = json_decode($value, true);
+
+        // A value naming a project key opens only with that key, never with the server key
+        if (\is_array($value) && \array_key_exists('key', $value)) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
             $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
-            try {
-                return (new Cipher(new Keys($factory->platform(), new Env())))->decrypt($fields, $factory->getProject($database, $document->getCollection(), $document), $document->getCollection(), $attribute);
-            } catch (\RuntimeException $error) {
-                \Utopia\Span\Span::add('encryption.withheld', $document->getCollection() . '.' . $attribute . ' ' . (\is_string($fields['key']) ? $fields['key'] : '') . ': ' . $error->getMessage());
-                return new \Appwrite\Encryption\Withheld($value);
-            }
+            $project = $factory->getProject($database, $document->getCollection(), $document);
+
+            return (new Cipher(new Keys($factory->platform(), new Env())))->decrypt($value, $project, $document->getCollection(), $attribute);
         }
-        $key = EncryptionKey::get((string) $fields['version']);
-        return OpenSSL::decrypt($fields['data'], $fields['method'], $key, 0, hex2bin($fields['iv']), hex2bin($fields['tag']));
+
+        $key = EncryptionKey::get((string) $value['version']);
+
+        return OpenSSL::decrypt($value['data'], $value['method'], $key, 0, hex2bin($value['iv']), hex2bin($value['tag']));
     }
 );
 
