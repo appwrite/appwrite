@@ -229,9 +229,9 @@ impl Filter for Passthrough {
     }
 }
 
-/// `encrypt`: AES-128-GCM with the current `_APP_OPENSSL_KEY_V<version>`
-/// ([`crypto`]), and reading values encrypted with a project key
-/// ([`super::project_keys`]); its signature.
+/// `encrypt`: writes with the owning project's key ([`super::project_keys`]), or AES-128-GCM with
+/// the current `_APP_OPENSSL_KEY_V<version>` ([`crypto`]) in a dedicated database, and reads
+/// both; its signature.
 struct Encrypt(String);
 
 #[async_trait]
@@ -251,8 +251,12 @@ impl Filter for Encrypt {
         {
             return Ok(value);
         }
-        // `(string) $value`, bytes and all, written with the owning project's key, never the server key.
         let plain = value.to_php_string().map_err(|error| refuse(error.to_string()))?;
+        // A dedicated database keeps the server key (cloud#9223), as `Owner::isDedicated()` tells it.
+        if !database.shared_tables() && database.namespace().is_empty() {
+            return crypto::encrypt_env(plain.as_bytes()).map(|stored| Value::from(stored.as_str())).map_err(refuse);
+        }
+        // `(string) $value`, bytes and all, written with the owning project's key, never the server key.
         super::project_keys::encrypt(plain.as_bytes(), database, document, attribute, collection)
             .await
             .map(|stored| Value::from(stored.as_str()))
