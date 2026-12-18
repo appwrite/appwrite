@@ -576,6 +576,10 @@ impl Database {
         }
         if let Some(tracked) = tracked {
             *tracked = updates.clone();
+            // A mirror replays the plaintext: its destination encrypts each of its own rows.
+            for key in &encrypted {
+                tracked.put(key.as_str(), decoded_updates.raw(key).cloned().unwrap_or(Value::Null));
+            }
         }
 
         let has_operators = updates.iter().any(|(_, v)| Operator::is_operator(v));

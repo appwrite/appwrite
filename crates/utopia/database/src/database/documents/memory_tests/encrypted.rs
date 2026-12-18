@@ -151,3 +151,27 @@ fn a_bulk_update_without_an_encrypted_value_stays_one_write() {
         assert_eq!(read(&db, "b").await.get("secret"), Some(&s("after@beta:b")));
     });
 }
+
+#[test]
+fn a_mirrored_bulk_update_encrypts_each_destination_row_itself() {
+    let _filters = crate::database::fixtures::global_filters();
+    Database::add_filter("encrypt", Arc::new(Bound));
+    let _restore = Finally::new(|| remove_global_filter("encrypt"));
+    block_on(async {
+        let definition = secrets(Spy::memory(), 100).await.get_collection(SECRETS).await.unwrap();
+        let source = crate::database::testing_memory::memory("source").await;
+        let destination = crate::database::testing_memory::memory("destination").await;
+        let mirror = crate::mirror::Mirror::new(source, Some(destination.clone()), Vec::new());
+        mirror.create_collection(definition).await.unwrap();
+        mirror.create_documents(SECRETS, vec![row("a", "alpha", 0), row("b", "beta", 1)], 100, None).await.unwrap();
+
+        let updates = doc(vec![("secret", s("after")), ("name", s("after"))]);
+        assert_eq!(mirror.update_documents(SECRETS, updates, Vec::new(), 100, None).await.unwrap(), 2);
+
+        for (project, id) in [("alpha", "a"), ("beta", "b")] {
+            let copy = destination.get_document(SECRETS, id, Vec::new(), false).await.unwrap();
+            assert_eq!(copy.get("secret"), Some(&s(&format!("after@{project}:{id}"))), "destination secret of {id}");
+            assert_eq!(copy.get("name"), Some(&s("after")), "destination name of {id}");
+        }
+    });
+}
