@@ -467,11 +467,11 @@ async fn create_file_enforces_validators_permissions_extensions_and_signatures()
     let pools = pools(name).await;
     let (_, db) = seed(&pools).await;
 
-    // Allow `.png` only, cap size at 100 bytes, grant Ada create permission on `secure`.
+    // Allow `.PNG` (mixed case with leading dot) only, cap size at 100 bytes, grant Ada create permission on `secure`.
     set_bucket_fields(
         &db,
         "public",
-        &[("allowedFileExtensions", list([Value::from("png")])), ("maximumFileSize", Value::Int(100))],
+        &[("allowedFileExtensions", list([Value::from(".PNG")])), ("maximumFileSize", Value::Int(100))],
     )
     .await;
     set_bucket_fields(
@@ -530,6 +530,19 @@ async fn create_file_enforces_validators_permissions_extensions_and_signatures()
     )
     .await;
     assert_eq!(spoofed.refusal(), (400, "storage_file_type_unsupported"));
+
+    // Mixed-case/leading-dot allowlist entry `.PNG` accepts both `logo.png` and `LOGO.PNG`.
+    for (id, filename) in [("ok_lower", "logo.png"), ("ok_upper", "LOGO.PNG")] {
+        let ok = send_multipart(
+            &app,
+            "/v1/storage/buckets/public/files",
+            &[("x-appwrite-key", &write_key)],
+            &[("fileId", id)],
+            Some(("file", filename, "image/png", b"\x89PNG\r\n\x1a\n")),
+        )
+        .await;
+        assert_eq!(ok.status, 201, "{filename}: {:?}", ok.body);
+    }
 
     // Exceeds bucket maximumFileSize -> 400 storage_invalid_file_size.
     let too_big = send_multipart(
