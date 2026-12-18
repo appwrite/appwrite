@@ -79,7 +79,7 @@ class Encryption extends Action
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
             ->param('only', '', new WhiteList(['', 'documents', 'files', 'keys'], true), 'Re-encrypt only stored documents or only storage files. With `keys`, create key version 1 for the console and every project without one, then re-wrap project keys, and re-encrypt nothing. Only runs that include project keys report the ones left on older master key versions.', true)
-            ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for values that have none yet.', true)
+            ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for values that have none yet. Projects without a key are skipped and fail the run: run --only=keys first.', true)
             ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch that wrote something, so one project never floods its database.', true)
             ->inject('dbForPlatform')
             ->inject('getProjectDB')
@@ -148,14 +148,22 @@ class Encryption extends Action
 
         $collections = Config::getParam('collections', []);
         $total = 0;
+        // Moving needs each project's key, which only project creation and --only=keys make
+        $keyless = [];
 
         if ($after === '' && $moving && $documents) {
-            // The console's own users and what signs them in move onto the console's key; the platform
-            // rows of projects are left to each project below
-            foreach (\array_keys($collections['console'] ?? []) as $collection) {
-                $total += $this->collection($dbForPlatform, $collection, $version, $commit, $batch, owner: Factory::CONSOLE_PROJECT);
+            $console = new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]);
+            if (!$this->hasKey($projectKeys, $console)) {
+                $keyless[] = Factory::CONSOLE_PROJECT;
+                Console::warning('Project console has no key, skipped: run --only=keys first');
+            } else {
+                // The console's own users and what signs them in move onto the console's key; the platform
+                // rows of projects are left to each project below
+                foreach (\array_keys($collections['console'] ?? []) as $collection) {
+                    $total += $this->collection($dbForPlatform, $collection, $version, $commit, $batch, owner: Factory::CONSOLE_PROJECT);
+                }
+                Console::log('Project console done');
             }
-            Console::log('Project console done');
         }
 
         if ($after === '' && !$moving) {
@@ -192,14 +200,17 @@ class Encryption extends Action
             $count = 0;
 
             if ($moving) {
-                // The project's own row comes first: writing any of its values, or its key version, rewrites the whole row
+                if ((int) $project->getAttribute('encryptionKeyVersion', 0) < 1) {
+                    $keyless[] = $project->getId();
+                    Console::warning('Project ' . $project->getId() . ' has no key, skipped: run --only=keys first');
+                    continue;
+                }
+
                 if ($documents) {
                     foreach ($this->platformRows($project) as $collection => $owned) {
                         $count += $this->collection($dbForPlatform, $collection, $version, $commit, $batch, $owned, $project->getSequence());
                     }
                 }
-
-                $this->projectKey($dbForPlatform, $projectKeys, $project, $commit);
             }
 
             if ($files) {
@@ -244,6 +255,9 @@ class Encryption extends Action
 
         if ($moving) {
             Console::success(($commit ? 'Moved ' : 'Found ') . $total . ' values without a project key');
+            if ($keyless !== []) {
+                throw new \RuntimeException(\count($keyless) . ' projects need --only=keys first, nothing of theirs was moved: ' . \implode(', ', $keyless));
+            }
             return $total;
         }
 
@@ -393,46 +407,6 @@ class Encryption extends Action
         if ($pending === []) {
             Console::log('Every project key is wrapped with the current master key version');
         }
-    }
-
-    /**
-     * Give the project its first key when it has none. Safe to race another run: the key row's id is
-     * fixed, so a second create fails as a duplicate, and the version is only set while it is still 0.
-     */
-    private function projectKey(Database $dbForPlatform, Keys $projectKeys, Document $project, bool $commit): void
-    {
-        if ((int) $project->getAttribute('encryptionKeyVersion', 0) > 0) {
-            return;
-        }
-
-        if (!$commit) {
-            Console::log('  no project key yet, one is created with --commit');
-            return;
-        }
-
-        // Moving the project's own row already gave it a key
-        if ((int) $dbForPlatform->getDocument('projects', $project->getId())->getAttribute('encryptionKeyVersion', 0) > 0) {
-            return;
-        }
-
-        try {
-            $projectKeys->create($project, 1);
-        } catch (Duplicate) {
-            // Created by another run, or by a run that stopped before setting the version
-        }
-
-        $dbForPlatform->withTransaction(function () use ($dbForPlatform, $project): void {
-            $locked = $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
-            if ((int) $locked->getAttribute('encryptionKeyVersion', 0) > 0) {
-                return;
-            }
-            $dbForPlatform->withPreserveDates(true, fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-                'encryptionKeyVersion' => 1,
-                '$updatedAt' => $locked->getUpdatedAt(),
-            ])));
-        });
-
-        Console::log('  project key created');
     }
 
     /**
