@@ -3,6 +3,7 @@
 mod mongo;
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
@@ -19,6 +20,7 @@ use utopia_dsn::Dsn;
 
 use crate::config::{Config, OpenSslKeys};
 use crate::events::{DeploymentPayload, FunctionRecord, ProjectContext, UserContext};
+use crate::project_key;
 
 /// Decrypted claim of a one-shot execution schedule (`schedules` collection).
 #[derive(Debug, Clone)]
@@ -377,11 +379,10 @@ impl Databases {
                     .collation(mongo::uid_collation())
                     .await
                     .map_err(mongo::error)?;
-                row.map(|r| {
-                    self.decode_encrypted_json_object(r.get_str("data").unwrap_or_default())
-                        .map(|data| ClaimedSchedule { data })
-                })
-                .transpose()
+                let Some(row) = row else { return Ok(None) };
+                let project = mongo::text(&row, "projectInternalId");
+                let data = self.decode_encrypted_json_object(row.get_str("data").unwrap_or_default(), &project).await?;
+                Ok(Some(ClaimedSchedule { data }))
             }
             Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
@@ -391,7 +392,7 @@ impl Databases {
                     .map_err(|e| format!("start tx: {e}"))?;
                 let row: Option<MysqlRow> = tx
                     .exec_first(
-                        format!("SELECT `active`, `data` FROM `{table}` WHERE `_uid` = ? LIMIT 1 FOR UPDATE"),
+                        format!("SELECT `active`, `data`, `projectInternalId` FROM `{table}` WHERE `_uid` = ? LIMIT 1 FOR UPDATE"),
                         (schedule_id,),
                     )
                     .await
@@ -406,6 +407,7 @@ impl Databases {
                     return Ok(None);
                 }
                 let raw_data = mysql_str(&row, 1);
+                let project = mysql_str(&row, 2);
                 tx.exec_drop(
                     format!(
                         "UPDATE `{table}` SET `active` = 0, `resourceUpdatedAt` = ?, `_updatedAt` = ? WHERE `_uid` = ?"
@@ -416,7 +418,7 @@ impl Databases {
                 .map_err(|e| format!("claim schedule update: {e}"))?;
                 tx.commit().await.map_err(|e| format!("claim schedule commit: {e}"))?;
 
-                let data = self.decode_encrypted_json_object(&raw_data)?;
+                let data = self.decode_encrypted_json_object(&raw_data, &project).await?;
                 Ok(Some(ClaimedSchedule { data }))
             }
             Backend::Postgres { cfg, client } => {
@@ -425,7 +427,7 @@ impl Databases {
                 let tx = client.transaction().await.map_err(|e| format!("start tx: {}", pg_err(&e)))?;
                 let row = tx
                     .query_opt(
-                        &format!(r#"SELECT "active", COALESCE("data", '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1 FOR UPDATE"#),
+                        &format!(r#"SELECT "active", COALESCE("data", ''), COALESCE("projectInternalId"::text, '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1 FOR UPDATE"#),
                         &[&schedule_id],
                     )
                     .await
@@ -440,6 +442,7 @@ impl Databases {
                     return Ok(None);
                 }
                 let raw_data: String = row.get(1);
+                let project: String = row.get(2);
                 tx.execute(
                     &format!(
                         r#"UPDATE "{table}" SET "active" = FALSE, "resourceUpdatedAt" = $1::text::timestamp, "_updatedAt" = $1::text::timestamp WHERE "_uid" = $2"#
@@ -450,7 +453,7 @@ impl Databases {
                 .map_err(|e| format!("claim schedule update: {}", pg_err(&e)))?;
                 tx.commit().await.map_err(|e| format!("claim schedule commit: {}", pg_err(&e)))?;
 
-                let data = self.decode_encrypted_json_object(&raw_data)?;
+                let data = self.decode_encrypted_json_object(&raw_data, &project).await?;
                 Ok(Some(ClaimedSchedule { data }))
             }
         }
@@ -654,7 +657,7 @@ impl Databases {
                     while variables.advance().await.map_err(mongo::error)? {
                         let row = variables.deserialize_current().map_err(mongo::error)?;
                         let key = row.get_str("key").map_err(mongo::error)?.into();
-                        let value = self.decrypt_or_plain(row.get_str("value").map_err(mongo::error)?);
+                        let value = row.get_str("value").map_err(mongo::error)?.into();
                         values.push((key, value));
                     }
                 }
@@ -721,7 +724,7 @@ impl Databases {
                     let rt = mysql_str(&vr, 0);
                     let key = mysql_str(&vr, 1);
                     let raw_val = mysql_str(&vr, 2);
-                    let val = self.decrypt_or_plain(&raw_val);
+                    let val = raw_val;
                     if rt == "project" {
                         f.vars_project.push((key, val));
                     } else {
@@ -796,7 +799,7 @@ impl Databases {
                     let rt: String = vr.get(0);
                     let key: String = vr.get(1);
                     let raw_val: String = vr.get(2);
-                    let val = self.decrypt_or_plain(&raw_val);
+                    let val = raw_val;
                     if rt == "project" {
                         f.vars_project.push((key, val));
                     } else {
@@ -806,6 +809,12 @@ impl Databases {
                 f
             }
         };
+
+        // Variables are read as stored, then decrypted here, off the project database's connection.
+        let mut keys = HashMap::new();
+        for (_, value) in func.vars_project.iter_mut().chain(func.vars.iter_mut()) {
+            *value = self.open(value, &project.sequence, "variables", "value", &mut keys).await?;
+        }
 
         // Ensure sensible default timeout when stored as 0 or empty.
         if func.timeout == 0 {
@@ -1026,8 +1035,88 @@ impl Databases {
             .unwrap_or_else(|| stored.to_owned())
     }
 
-    fn decode_encrypted_json_object(&self, stored: &str) -> Result<Map<String, Value>, String> {
-        let plain = self.decrypt_or_plain(stored);
+    /// The plaintext of `stored`, the `attribute` of a `collection` row of project `project` (an
+    /// internal id). A project-key value decrypts with its key or fails; any other shape is a
+    /// legacy envelope or, when that does not open, plaintext. `keys` keeps the key rows read
+    /// for one project.
+    async fn open(
+        &self,
+        stored: &str,
+        project: &str,
+        collection: &str,
+        attribute: &str,
+        keys: &mut HashMap<u64, Option<project_key::Row>>,
+    ) -> Result<String, String> {
+        let Some(fields) = project_key::fields(stored) else {
+            return Ok(self.decrypt_or_plain(stored));
+        };
+        let sealed = project_key::Sealed::parse(&fields, project, &format!("{collection}.{attribute}"))?;
+        let row = match keys.entry(sealed.version) {
+            Entry::Occupied(row) => row.into_mut(),
+            Entry::Vacant(slot) => slot.insert(self.project_key(project, sealed.version).await?),
+        };
+        let plain = sealed
+            .open(row.as_ref(), project, collection, attribute, |version| self.keys.versions.get(version).cloned())?;
+        String::from_utf8(plain).map_err(|_| format!("Encrypted value of {collection}.{attribute} is not UTF-8."))
+    }
+
+    /// The `projectKeys` row of `version` of the key of project `project`; `None` when missing.
+    async fn project_key(&self, project: &str, version: u64) -> Result<Option<project_key::Row>, String> {
+        let table = self.platform_table("projectKeys");
+        let id = project_key::row_id(project, version);
+        match &self.platform {
+            Backend::Mongo(db) => {
+                let row = mongo::by_id(db, &table, &id, None).await?;
+                Ok(row.map(|row| project_key::Row {
+                    wrapped_key: mongo::text(&row, "wrappedKey"),
+                    wrapper: mongo::text(&row, "wrapper"),
+                    wrapper_version: mongo::text(&row, "wrapperVersion"),
+                    algorithm: mongo::text(&row, "algorithm"),
+                }))
+            }
+            Backend::Mysql(pool) => {
+                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
+                let row: Option<MysqlRow> = conn
+                    .exec_first(
+                        format!(
+                            "SELECT `wrappedKey`, `wrapper`, `wrapperVersion`, `algorithm` FROM `{table}` WHERE `_uid` = ? LIMIT 1"
+                        ),
+                        (&id,),
+                    )
+                    .await
+                    .map_err(|e| format!("select project key {id}: {e}"))?;
+                Ok(row.map(|row| project_key::Row {
+                    wrapped_key: mysql_str(&row, 0),
+                    wrapper: mysql_str(&row, 1),
+                    wrapper_version: mysql_str(&row, 2),
+                    algorithm: mysql_str(&row, 3),
+                }))
+            }
+            Backend::Postgres { cfg, client } => {
+                let guard = pg_guard(cfg, client).await?;
+                let client = guard.as_ref().expect("pg_guard ensures client");
+                let row = client
+                    .query_opt(
+                        &format!(
+                            r#"SELECT COALESCE("wrappedKey", ''), COALESCE("wrapper", ''), COALESCE("wrapperVersion", ''), COALESCE("algorithm", '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#
+                        ),
+                        &[&id],
+                    )
+                    .await
+                    .map_err(|e| format!("select project key {id}: {}", pg_err(&e)))?;
+                Ok(row.map(|row| project_key::Row {
+                    wrapped_key: row.get(0),
+                    wrapper: row.get(1),
+                    wrapper_version: row.get(2),
+                    algorithm: row.get(3),
+                }))
+            }
+        }
+    }
+
+    /// The `data` of a `schedules` row of project `project`, decrypted and decoded.
+    async fn decode_encrypted_json_object(&self, stored: &str, project: &str) -> Result<Map<String, Value>, String> {
+        let plain = self.open(stored, project, "schedules", "data", &mut HashMap::new()).await?;
         if plain.trim().is_empty() {
             return Ok(Map::new());
         }
