@@ -67,8 +67,13 @@ function GenerationResult({
   const { data } = useAIGeneration(projectId, returned.$id)
   const generation = data ?? returned
   const file = getGenerationFile(generation)
+  // The API keeps the answer of a generation that isn't `async` only in its
+  // response: read again, it has none, so the returned answer stays.
+  const returnedContent = returned.type === 'text' ? returned.content : ''
   const content =
-    generation.type === 'text' ? generation.content || streamedContent : ''
+    generation.type === 'text'
+      ? generation.content || returnedContent || streamedContent
+      : ''
   const finishReason =
     generation.type === 'text' ? generation.finishReason : null
 
