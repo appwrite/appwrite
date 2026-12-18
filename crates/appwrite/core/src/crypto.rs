@@ -251,6 +251,23 @@ pub fn key_version() -> String {
     utopia_system::env_or("_APP_OPENSSL_KEY_CURRENT", "1").into_owned()
 }
 
+/// `Wrapper\Env`'s version for new wraps: `_APP_OPENSSL_KEY_WRAP_CURRENT`, 3 when unset, empty
+/// or `0`, as `System::getEnv()` reads it. Master key versions 1 and 2 encrypt data and never
+/// wrap, so they are refused, with PHP's message.
+pub fn wrap_version() -> Result<String, String> {
+    wrap_version_of(&utopia_system::env_or("_APP_OPENSSL_KEY_WRAP_CURRENT", "3"))
+}
+
+/// `ctype_digit($version) && (int) $version >= 3`.
+fn wrap_version_of(version: &str) -> Result<String, String> {
+    let digits = !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit());
+    if digits && !matches!(version.trim_start_matches('0'), "" | "1" | "2") {
+        return Ok(version.to_owned());
+    }
+    Err("_APP_OPENSSL_KEY_WRAP_CURRENT must be 3 or higher: master key versions 1 and 2 never wrap project keys."
+        .to_owned())
+}
+
 /// Encrypts with the current key, `_APP_OPENSSL_KEY_V<current>`. A key that
 /// is not configured refuses to encrypt, with PHP's message.
 pub fn encrypt_env(plain: &[u8]) -> Result<String, String> {
@@ -311,6 +328,17 @@ mod tests {
         assert_ne!(wrapped, row["wrappedKey"].as_str().unwrap(), "a fresh IV each time");
         assert_eq!(unwrap_project_key(&wrapped, version, context).unwrap().as_slice(), key);
         assert!(unwrap_project_key(&wrapped, version, "appwrite/project-key/1|43|1").is_err());
+    }
+
+    /// As `Wrapper\Env::__construct()` checks it: digits naming version 3 or higher.
+    #[test]
+    fn wraps_only_with_version_3_or_higher() {
+        for version in ["3", "4", "03", "10", "99999999999999999999"] {
+            assert_eq!(wrap_version_of(version).as_deref(), Ok(version), "{version}");
+        }
+        for version in ["1", "2", "0", "00", "02", "", "-3", "3a", " 3", "3.0"] {
+            assert!(wrap_version_of(version).is_err(), "{version:?}");
+        }
     }
 
     #[test]
