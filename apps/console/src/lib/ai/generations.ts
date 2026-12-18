@@ -215,6 +215,7 @@ export const AI_PARAM_LIMITS = {
   topLogprobs: { min: 0, max: 20, step: 1 },
   maxRepairs: { min: 0, max: 2, step: 1 },
   toolName: { maxLength: 64 },
+  tools: { maxItems: 128 },
   safetyIdentifier: { maxLength: 128 },
   prompt: { maxLength: 32_000 },
   size: { maxLength: 32 },

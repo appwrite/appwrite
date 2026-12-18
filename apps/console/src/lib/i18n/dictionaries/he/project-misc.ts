@@ -2127,6 +2127,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Compute over time': 'חישוב לאורך זמן',
   'Copy API endpoint': 'העתקת נקודת קצה של API',
   'Copy project ID': 'העתקת מזהה פרויקט',
+  'Copy environment ID': 'העתקת מזהה סביבה',
   "Couldn't load bandwidth": 'לא ניתן היה לטעון נתוני רוחב פס',
   "Couldn't load compute": 'לא ניתן היה לטעון נתוני חישוב',
   "Couldn't load executions": 'לא ניתן היה לטעון הרצות',

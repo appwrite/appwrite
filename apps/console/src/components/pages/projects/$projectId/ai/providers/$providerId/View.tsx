@@ -4,13 +4,25 @@ import { Info, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Models } from '@appwrite.io/console'
 import { EmptyState } from '@/components/global/shared/EmptyState'
+import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { Button } from '@/components/ui/button'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { useT } from '@/lib/i18n/translate'
-import { useAIModels, useUpdateAIProvider } from '@/lib/react-query/hooks'
+import {
+  useAIModels,
+  useProject,
+  useUpdateAIProvider,
+} from '@/lib/react-query/hooks'
 import { DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
+import {
+  aiModelsFilterColumns,
+  encodeSort,
+  getAIModelsFilterQueries,
+  mapToQueryParam,
+  type CompactFilterKey,
+} from '@/lib/table-filters'
 import { parseListSearch } from '@/lib/table-filters/url'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { DisabledTooltip } from '../../_components/DisabledTooltip'
@@ -27,6 +39,22 @@ import { useProviderPage } from './_components/use-provider-page'
 
 const SEARCH_DEBOUNCE_MS = 300
 
+/** Models are listed by ID unless another order is picked. */
+const MODELS_DEFAULT_SORT_BY = '$id'
+const MODELS_DEFAULT_SORT_ORDER = 'asc'
+const MODELS_DEFAULT_SORT_PARAM = encodeSort(
+  MODELS_DEFAULT_SORT_BY,
+  MODELS_DEFAULT_SORT_ORDER,
+)
+
+type ModelsListSearch = {
+  search?: string
+  page?: number
+  limit?: number
+  query?: string
+  sort?: string
+}
+
 /** A provider's page, Models tab: the text models it offers to the project. */
 export function View() {
   const t = useT()
@@ -34,16 +62,21 @@ export function View() {
   const page = useProviderPage()
   const { projectId, providerId, provider } = page
 
-  const routeSearch = useSearch({ strict: false }) as {
-    search?: string
-    page?: number
-    limit?: number
-  }
+  const routeSearch = useSearch({ strict: false }) as ModelsListSearch
   const {
     search: urlSearch,
     page: urlPage,
     limit: urlLimit,
+    filterMap,
+    sort: urlSort,
   } = parseListSearch(routeSearch, { limit: DEFAULT_PAGE_SIZE })
+  const filterQueries = getAIModelsFilterQueries(filterMap, providerId)
+  const sortBy = urlSort?.sortBy ?? MODELS_DEFAULT_SORT_BY
+  const sortOrder = urlSort?.sortOrder ?? MODELS_DEFAULT_SORT_ORDER
+  const encodedSort = urlSort ? encodeSort(sortBy, sortOrder) : undefined
+  const hasFilters = filterMap.size > 0
+  const { project } = useProject(projectId)
+  const [filtersOpen, setFiltersOpen] = useState(false)
 
   const [searchInput, setSearchInput] = useState(urlSearch ?? '')
   const debouncedSearch = useDebouncedValue(
@@ -71,13 +104,10 @@ export function View() {
     urlLimit,
     urlSearch,
     canListModels,
+    { filterQueries, sortBy, sortOrder },
   )
 
-  const setListSearch = (next: {
-    search?: string
-    page?: number
-    limit?: number
-  }) => {
+  const setListSearch = (next: ModelsListSearch) => {
     void navigate({
       to: '/projects/$projectId/ai/providers/$providerId',
       params: { projectId, providerId },
@@ -88,9 +118,37 @@ export function View() {
           next.limit && next.limit !== DEFAULT_PAGE_SIZE
             ? next.limit
             : undefined,
+        query: next.query || undefined,
+        sort: next.sort || undefined,
       },
       replace: true,
     })
+  }
+
+  /** Back to the first page, with the filters or order changed. */
+  const setListFilters = (next: { query?: string; sort?: string }) =>
+    setListSearch({
+      search: urlSearch,
+      limit: urlLimit,
+      query: 'query' in next ? next.query : routeSearch.query,
+      sort: 'sort' in next ? next.sort : encodedSort,
+    })
+
+  const applyFilter = (
+    compactKey: CompactFilterKey,
+    queryStr: string,
+    replaceKey?: CompactFilterKey,
+  ) => {
+    const nextMap = new Map(filterMap)
+    if (replaceKey) nextMap.delete(replaceKey)
+    nextMap.set(compactKey, queryStr)
+    setListFilters({ query: mapToQueryParam(nextMap) || undefined })
+  }
+
+  const removeFilter = (compactKey: CompactFilterKey) => {
+    const nextMap = new Map(filterMap)
+    nextMap.delete(compactKey)
+    setListFilters({ query: mapToQueryParam(nextMap) || undefined })
   }
 
   // The search box writes to the URL once typing pauses. A search the URL got
@@ -108,10 +166,12 @@ export function View() {
     void navigate({
       to: '/projects/$projectId/ai/providers/$providerId',
       params: { projectId, providerId },
-      search: {
+      search: (prev: ModelsListSearch) => ({
         search: debouncedSearch || undefined,
         limit: urlLimit !== DEFAULT_PAGE_SIZE ? urlLimit : undefined,
-      },
+        query: prev.query,
+        sort: prev.sort,
+      }),
       replace: true,
     })
   }, [debouncedSearch, navigate, projectId, providerId, urlLimit])
@@ -174,6 +234,39 @@ export function View() {
         onRefresh={() => void refetchModels()}
         isRefreshing={isFetching}
         hideToolbar={!provider.enabled}
+        filterTrigger={
+          <FiltersPopover
+            open={filtersOpen}
+            onOpenChange={setFiltersOpen}
+            columns={aiModelsFilterColumns}
+            filterMap={filterMap}
+            onRemoveFilter={removeFilter}
+            onClearAll={() => {
+              setListFilters({ query: undefined })
+              setFiltersOpen(false)
+            }}
+            onApplyFilter={applyFilter}
+            resourceLabel={t('models')}
+            filterScope="ai.models"
+            onApplyQuery={(queryParam, sortParam) =>
+              setListFilters({ query: queryParam, sort: sortParam })
+            }
+            sortBy={sortBy}
+            sortOrder={sortOrder}
+            onSortChange={(nextSortBy, nextSortOrder) => {
+              const next = encodeSort(nextSortBy, nextSortOrder)
+              setListFilters({
+                sort: next === MODELS_DEFAULT_SORT_PARAM ? undefined : next,
+              })
+            }}
+            defaultSortParam={MODELS_DEFAULT_SORT_PARAM}
+            onReset={() => {
+              setSearchInput('')
+              setListSearch({ limit: urlLimit })
+            }}
+            teamId={project?.teamId}
+          />
+        }
       />
 
       <div
@@ -189,7 +282,7 @@ export function View() {
             variant="card"
             title={t('This provider is disabled')}
             description={t(
-              'A disabled provider refuses generations and does not list its models. Enable it to use its models again.',
+              'A disabled provider refuses generations and does not list its models.\nEnable it to use its models again.',
             )}
             action={
               <DisabledTooltip tooltip={writeTooltip}>
@@ -231,7 +324,7 @@ export function View() {
               {t('Loading models...')}
             </p>
           </div>
-        ) : total === 0 && urlSearch ? (
+        ) : total === 0 && (urlSearch || hasFilters) ? (
           <EmptyState
             icon={AI_PRODUCT_ICON}
             isEmpty={false}
@@ -250,7 +343,7 @@ export function View() {
             description={
               provider.models.length > 0
                 ? t(
-                    'None of the models the provider lists matches its allowed models. A model that the allowed models name exactly can still be used.',
+                    'None of the models the provider lists matches its allowed models.\nA model that the allowed models name exactly can still be used.',
                   )
                 : t(
                     'Any model name can still be used in a generation, after the provider ID and a slash.',
@@ -299,10 +392,17 @@ export function View() {
                   search: urlSearch,
                   page: nextPage,
                   limit: urlLimit,
+                  query: routeSearch.query,
+                  sort: encodedSort,
                 })
               }
               onPageSizeChange={(nextLimit) =>
-                setListSearch({ search: urlSearch, limit: nextLimit })
+                setListSearch({
+                  search: urlSearch,
+                  limit: nextLimit,
+                  query: routeSearch.query,
+                  sort: encodedSort,
+                })
               }
               itemLabel={t('models')}
             />

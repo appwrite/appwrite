@@ -1,16 +1,28 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
+import { Check, Copy, Plug2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
-import { CodeBlock } from '@/components/global/shared/CodeBlock'
+import { ConnectCodeExample } from '@/components/global/shared/ConnectCodeExample'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { useAnalytics } from '@/hooks/use-analytics'
+import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
+import { buildAIConnectPrompt, getAISDKFiles } from '@/lib/ai/connect-snippets'
 import { modelFilter } from '@/lib/ai/generation-links'
+import { modelUsageFilter } from '@/lib/ai/usage-links'
 import { getAIDataPolicyViolation, joinModel } from '@/lib/ai/providers'
+import { getAITextGenerationSamples } from '@/lib/ai/sdk-snippets'
+import { getApiEndpoint } from '@/lib/appwrite/endpoint'
 import { useT } from '@/lib/i18n/translate'
+import { useProject } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
+import { ViewAIUsageButton } from '../../../../shared/ViewAIUsage'
 import { ViewGenerationsButton } from '../../../../shared/ViewGenerations'
+import { useProjectConnectDialog } from '../../../../shared/project-connect-dialog-context'
 import { CreateGenerationButton } from '../../../_components/CreateGenerationButton'
 import { DataTermsBadges } from '../../_components/DataTermsBadges'
 import { isAppwriteProvider } from '../../../_components/use-ai-access'
@@ -57,11 +69,6 @@ function DetailField({
   )
 }
 
-/** A string as a single-quoted JavaScript literal. */
-function quote(value: string): string {
-  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
-}
-
 interface ModelDrawerProps {
   projectId: string
   provider: Models.AiProvider
@@ -75,6 +82,9 @@ interface ModelDrawerProps {
   canCreateGenerations: boolean
 }
 
+/** The sample the drawer shows. Connect has the others. */
+const SAMPLE_LANGUAGE = 'node'
+
 /** Details of one model of a provider, and how to call it. */
 export function ModelDrawer({
   projectId,
@@ -86,6 +96,16 @@ export function ModelDrawer({
   canCreateGenerations,
 }: ModelDrawerProps) {
   const t = useT()
+  const { track } = useAnalytics()
+  const projectConnect = useProjectConnectDialog()
+  const { project } = useProject(projectId)
+  const endpoint = useMemo(
+    () => getApiEndpoint(project?.region),
+    [project?.region],
+  )
+  // Streaming or not stays picked from one model to the next.
+  const [fileIndex, setFileIndex] = useState(0)
+  const [copiedPrompt, setCopiedPrompt] = useState(false)
 
   // The last model stays in the drawer while it slides out.
   const [shown, setShown] = useState(model)
@@ -96,12 +116,53 @@ export function ModelDrawer({
     !!shown &&
     !isPolicyLoading &&
     getAIDataPolicyViolation(policy, shown) !== null
-  const snippet = [
-    'const generation = await ai.createTextGeneration({',
-    `  model: ${quote(fullName)},`,
-    "  messages: [{ role: 'user', content: 'Hello!' }],",
-    '})',
-  ].join('\n')
+  const files = useMemo(() => {
+    const samples = getAITextGenerationSamples({
+      endpoint,
+      projectId,
+      model: fullName,
+    })
+    const sample =
+      samples.find((item) => item.id === SAMPLE_LANGUAGE) ?? samples[0]
+    return getAISDKFiles(sample)
+  }, [endpoint, projectId, fullName])
+  const file = files[fileIndex] ?? files[0]
+
+  // The same prompt as the Connect dialog's AI tab, on the same sample.
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        buildAIConnectPrompt({
+          projectId,
+          projectName: project?.name,
+          endpoint,
+          entryId: 'appwrite',
+          languageId: SAMPLE_LANGUAGE,
+          model: fullName,
+        }),
+      )
+      track(ANALYTICS_ACTIONS['copy-connect-ai-prompt'], { entry: 'appwrite' })
+      setCopiedPrompt(true)
+      toast.success(t('Prompt copied to clipboard'))
+      setTimeout(() => setCopiedPrompt(false), 2000)
+    } catch {
+      toast.error(t('Failed to copy prompt'))
+    }
+  }
+
+  // Connect opens instead of the drawer: it has drawers of its own, such as
+  // the one that creates an API key, that open above a dialog and so can't
+  // open above a drawer. Its AI tab shows this model.
+  const openConnect = projectConnect
+    ? () => {
+        onOpenChange(false)
+        projectConnect.openConnect('ai', { aiModel: fullName })
+      }
+    : null
+  const prepareConnect = model ? projectConnect?.prepareConnect : undefined
+  useEffect(() => {
+    prepareConnect?.()
+  }, [prepareConnect])
 
   const formatTokens = (tokens?: number | null) =>
     tokens == null
@@ -192,12 +253,53 @@ export function ModelDrawer({
                 </DetailSection>
 
                 <DetailSection title={t('Example')} bodyClassName="p-0">
-                  <CodeBlock
-                    code={snippet}
-                    language="node"
-                    variant="headless"
-                    copyInside
+                  <ConnectCodeExample
+                    code={file.code}
+                    language={file.language}
+                    tabs={files.map((item, index) => ({
+                      id: String(index),
+                      label: t(item.label),
+                    }))}
+                    activeTabId={String(fileIndex)}
+                    onTabChange={(id) => setFileIndex(Number(id))}
+                    selectorAriaLabel={t('Select file')}
+                    headless
                   />
+                  <div className="space-y-3 border-t border-border px-4 py-3">
+                    <p className="text-[12px] text-muted-foreground">
+                      {t(
+                        'Node.js. Other languages and the setup are in Connect.',
+                      )}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {openConnect ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-8 gap-1.5 text-[12px]"
+                          onClick={openConnect}
+                        >
+                          <Plug2 className="h-3.5 w-3.5" />
+                          {t('Connect')}
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1.5 text-[12px]"
+                        data-analytics-track="manual"
+                        onClick={() => void handleCopyPrompt()}
+                      >
+                        {copiedPrompt ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        {t('Copy prompt')}
+                      </Button>
+                    </div>
+                  </div>
                 </DetailSection>
               </div>
             </div>
@@ -220,6 +322,11 @@ export function ModelDrawer({
               <ViewGenerationsButton
                 projectId={projectId}
                 filters={[modelFilter(fullName)]}
+                className="h-9"
+              />
+              <ViewAIUsageButton
+                projectId={projectId}
+                filters={[modelUsageFilter(fullName)]}
                 className="h-9"
               />
             </div>

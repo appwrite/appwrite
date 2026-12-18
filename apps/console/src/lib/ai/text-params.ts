@@ -6,6 +6,12 @@
  */
 
 import {
+  AIReasoningEffort,
+  AITextFormat,
+  AITextToolChoice,
+  AITextVerbosity,
+} from '@appwrite.io/console'
+import {
   AI_PARAM_LIMITS,
   AI_REASONING_EFFORTS,
   AI_TEXT_FORMATS,
@@ -13,6 +19,7 @@ import {
   AI_TEXT_VERBOSITIES,
   type AIMethodParams,
 } from '@/lib/ai/generations'
+import { AI_SCHEMA_SAMPLES, type JsonSample } from '@/lib/ai/json-samples'
 import {
   parseJsonObjectArrayParam,
   parseJsonObjectParam,
@@ -20,10 +27,13 @@ import {
   type AIParamError,
 } from '@/lib/ai/param-validation'
 
-/** Every param but the ones the form has fields of their own for. */
+/**
+ * Every param but the ones the form has fields of their own for. The tools
+ * have a form of their own, under "Advanced" with the other params of tools.
+ */
 export type AITextParamKey = Exclude<
   keyof AIMethodParams<'createTextGeneration'>,
-  'model' | 'messages' | 'async'
+  'model' | 'messages' | 'async' | 'toolName'
 >
 
 export type AITextParamGroup =
@@ -53,16 +63,25 @@ export type AITextParamField =
       /** The API takes whole numbers only. */
       integer: boolean
     })
-  /** One of the API's values. Left on "Default", the param is not sent. */
-  | (AITextParamBase & { kind: 'enum'; options: readonly string[] })
-  /** `true`, `false`, or not sent. */
-  | (AITextParamBase & { kind: 'boolean' })
+  /**
+   * One of the API's values. It starts on `default`, the API's own or the one
+   * most models have, and is sent only once it is changed.
+   */
+  | (AITextParamBase & {
+      kind: 'enum'
+      options: readonly string[]
+      default: string
+    })
+  /** A checkbox that starts as `default` and is sent only once it is changed. */
+  | (AITextParamBase & { kind: 'boolean'; default: boolean })
   | (AITextParamBase & { kind: 'tags'; maxItems: number; maxLength: number })
   | (AITextParamBase & {
       kind: 'json'
       shape: 'object' | 'array'
       /** An example of the JSON, as the API's docs have it. Not translated. */
       placeholder: string
+      /** JSON the field can be filled with in one click. */
+      samples?: JsonSample[]
     })
   | (AITextParamBase & { kind: 'text'; maxLength: number })
 
@@ -102,6 +121,7 @@ export const AI_TEXT_PARAM_FIELDS: AITextParamField[] = [
     label: 'Verbosity',
     kind: 'enum',
     options: AI_TEXT_VERBOSITIES,
+    default: AITextVerbosity.Medium,
   },
   {
     key: 'stop',
@@ -189,6 +209,7 @@ export const AI_TEXT_PARAM_FIELDS: AITextParamField[] = [
     label: 'Reasoning effort',
     kind: 'enum',
     options: AI_REASONING_EFFORTS,
+    default: AIReasoningEffort.Medium,
   },
   {
     key: 'maxReasoningTokens',
@@ -203,8 +224,10 @@ export const AI_TEXT_PARAM_FIELDS: AITextParamField[] = [
     key: 'format',
     group: 'structured',
     label: 'Format',
+    hint: 'With a JSON schema, the answer is JSON.',
     kind: 'enum',
     options: AI_TEXT_FORMATS,
+    default: AITextFormat.Text,
   },
   {
     key: 'maxRepairs',
@@ -224,43 +247,32 @@ export const AI_TEXT_PARAM_FIELDS: AITextParamField[] = [
     shape: 'object',
     placeholder:
       '{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}',
-  },
-  {
-    key: 'tools',
-    group: 'tools',
-    label: 'Tools',
-    hint: 'Tools the model may ask to call. Appwrite never runs them.',
-    kind: 'json',
-    shape: 'array',
-    placeholder:
-      '[{"name":"getWeather","description":"Current weather in a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]',
+    samples: AI_SCHEMA_SAMPLES,
   },
   {
     key: 'toolChoice',
     group: 'tools',
     label: 'Tool choice',
+    hint: 'Whether the model calls a tool: it decides, never, or always.',
     kind: 'enum',
     options: AI_TEXT_TOOL_CHOICES,
-  },
-  {
-    key: 'toolName',
-    group: 'tools',
-    label: 'Tool name',
-    hint: 'The one tool the model must call. Needs tool choice set to required.',
-    kind: 'text',
-    maxLength: AI_PARAM_LIMITS.toolName.maxLength,
+    default: AITextToolChoice.Auto,
   },
   {
     key: 'parallelToolCalls',
     group: 'tools',
     label: 'Parallel tool calls',
+    hint: 'The model may ask to call several tools in one answer.',
     kind: 'boolean',
+    default: true,
   },
   {
     key: 'logprobs',
     group: 'logprobs',
     label: 'Log probabilities',
+    hint: 'Return the log probability of each token of the answer.',
     kind: 'boolean',
+    default: false,
   },
   {
     key: 'topLogprobs',
@@ -279,12 +291,23 @@ export type AITextParamValue = string | string[]
 export type AITextParamValues = Record<AITextParamKey, AITextParamValue>
 export type AITextParamErrors = Partial<Record<AITextParamKey, AIParamError>>
 
+/** What a field starts with: its default, or nothing. */
+function getInitialValue(field: AITextParamField): AITextParamValue {
+  switch (field.kind) {
+    case 'tags':
+      return []
+    case 'enum':
+      return field.default
+    case 'boolean':
+      return String(field.default)
+    default:
+      return ''
+  }
+}
+
 export function getInitialTextParamValues(): AITextParamValues {
   return Object.fromEntries(
-    AI_TEXT_PARAM_FIELDS.map((field) => [
-      field.key,
-      field.kind === 'tags' ? [] : '',
-    ]),
+    AI_TEXT_PARAM_FIELDS.map((field) => [field.key, getInitialValue(field)]),
   ) as AITextParamValues
 }
 
@@ -330,11 +353,16 @@ export function buildTextParams(values: AITextParamValues): {
       if (parsed.error) errors[field.key] = parsed.error
       else if (parsed.value !== undefined) params[field.key] = parsed.value
     } else if (field.kind === 'boolean') {
-      if (text === 'true' || text === 'false') {
+      // Left as it starts, the model does what it does by default.
+      if (
+        (text === 'true' || text === 'false') &&
+        text !== String(field.default)
+      ) {
         params[field.key] = text === 'true'
       }
+    } else if (field.kind === 'enum') {
+      if (text !== '' && text !== field.default) params[field.key] = text
     } else if (text.trim() !== '') {
-      // An enum value, or free text.
       params[field.key] = text.trim()
     }
   }
