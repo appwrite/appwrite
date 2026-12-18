@@ -45,8 +45,6 @@ final class EncryptionProjectKeysTest extends TestCase
 
     private mixed $register = null;
 
-    private Factory $factory;
-
     private Database $dbForPlatform;
 
     private Database $dbForProject;
@@ -83,8 +81,8 @@ final class EncryptionProjectKeysTest extends TestCase
         $GLOBALS['register'] = $register;
 
         // Tasks run with authorization disabled, as app/cli.php sets it up
-        $this->factory = new Factory($pools, $cache, new Authorization()->disable());
-        $this->dbForPlatform = $this->factory->platform();
+        $factory = new Factory($pools, $cache, new Authorization()->disable());
+        $this->dbForPlatform = $factory->platform();
         $this->dbForPlatform->create();
         $this->collection($this->dbForPlatform, 'projects', [
             Attribute::string(key: 'region', size: 128),
@@ -105,7 +103,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $projectKeys->create(new Document(['$id' => 'console', '$sequence' => 'console']), 1);
         $projectKeys->create($this->project, 1);
 
-        $this->dbForProject = $this->factory->project(new Document([
+        $this->dbForProject = $factory->project(new Document([
             '$id' => 'project',
             '$sequence' => $this->project->getSequence(),
             'database' => 'mysql://' . self::HOST,
