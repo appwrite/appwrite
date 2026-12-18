@@ -23,7 +23,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_MAINTENANCE_QUEUE_NAME` | `queue.name` | `v1-maintenance` | Queue name |
 | `_APP_CONNECTIONS_QUEUE_MAINTENANCE` | `queue.dsn` | `_APP_REDIS_*` | `nats://` or `redis://` queue DSN, or a connection's name in `_APP_CONNECTIONS_QUEUE` |
 | `_APP_CONNECTIONS_QUEUE` | `connections.queue` | | Shared queue connections, `name=dsn[,name=dsn]`; the `queue` one unless the variable above names another |
-| `_APP_CONNECTIONS_LOCKS` | `connections.locks` | `_APP_REDIS_*` | Lock connections, `name=dsn[,name=dsn]`; the `lock` one holds the claim |
+| `_APP_CONNECTIONS_LOCKS` | `connections.locks` | `_APP_REDIS_*` | Lock connections, `name=dsn[,name=dsn]`; the last one holds the claim, as in PHP |
 | `_APP_REDIS_HOST` / `_APP_REDIS_PORT` / `_APP_REDIS_USER` / `_APP_REDIS_PASS` | `redis.*` (`_APP_REDIS_PASS` env-only) | `redis:6379` | Self-hosted Redis fallback for queue and claim |
 | `_APP_REDIS_TIMEOUT` | `redis.timeout` | `3` | Seconds the claim's Redis may take to connect or reply, unless the lock DSN sets `connectTimeout` / `readTimeout` |
 | `_APP_REGION` | `region` | `default` | Claim key suffix, message `region` and `region` span attribute |
