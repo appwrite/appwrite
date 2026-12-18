@@ -66,9 +66,9 @@ pub(crate) async fn new_session(
     let mut session = Document::default();
     session.put("$id", Value::from(appwrite_core::database::unique_id().as_str()));
     session.put("userId", Value::from(user.id.as_str()));
-    session.put("userInternalId", documents::internal_id(user.sequence));
+    session.put("userInternalId", documents::internal_id(&user.sequence));
     session.put("deviceId", Value::from(device.map(|d| d.id.as_str()).unwrap_or("")));
-    let device_sequence = device.map(|d| d.document.sequence_i64().to_string()).unwrap_or_default();
+    let device_sequence = device.map(|d| d.document.sequence_text()).unwrap_or_default();
     session.put("deviceInternalId", Value::from(device_sequence.as_str()));
     session.put("provider", Value::from(provider));
     session.put("secret", Value::from(proofs::token_hash(secret)?.as_str()));
@@ -618,7 +618,7 @@ pub(crate) fn new_token(
     hash: &str,
     expire: Value,
 ) -> Document {
-    let internal = documents::internal_id(recipient.sequence_i64());
+    let internal = documents::internal_id(&recipient.sequence_text());
     token_document(context, recipient.id(), internal, kind, hash, expire)
 }
 

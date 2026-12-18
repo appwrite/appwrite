@@ -50,7 +50,7 @@ pub(super) fn model<'a>(
 pub(super) fn targets_message(context: &ActionContext<'_>, session: &Session) -> serde_json::Value {
     let document = serde_json::json!({
         "$id": session.id,
-        "$sequence": session.document.sequence_i64().to_string(),
+        "$sequence": session.document.sequence_text(),
         "$collection": "sessions",
         "userId": session.user_id,
         "userInternalId": session.document.string("userInternalId"),

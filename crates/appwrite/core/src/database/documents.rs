@@ -11,7 +11,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use lru::LruCache;
 use serde_json::Value as Json;
 use utopia_database::datetime::Timestamp;
-use utopia_database::value::{Array, as_document, list, to_long, to_text};
+use utopia_database::value::{Array, as_document, list, to_text};
 use utopia_database::{Database, Document, Value};
 
 use crate::{Error, Result};
@@ -34,8 +34,9 @@ pub trait Attributes {
     fn json(&self, key: &str) -> Option<Json>;
     /// The nested documents of an attribute (sub-queries).
     fn nested(&self, key: &str) -> Vec<&Document>;
-    /// `$sequence` as an integer.
-    fn sequence_i64(&self) -> i64;
+    /// `$sequence` as text, empty when there is none. A sequence is an opaque key: an integer
+    /// on the SQL adapters, a UUID on MongoDB.
+    fn sequence_text(&self) -> String;
 }
 
 impl Attributes for Document {
@@ -78,8 +79,8 @@ impl Attributes for Document {
         }
     }
 
-    fn sequence_i64(&self) -> i64 {
-        self.sequence().map(to_long).unwrap_or(0)
+    fn sequence_text(&self) -> String {
+        sequence_text(self)
     }
 }
 
@@ -104,7 +105,7 @@ pub(crate) fn json_fields(document: &Document, key: &str) -> Option<serde_json::
 #[derive(Debug, Clone, Default)]
 pub struct User {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
     pub permissions: Vec<String>,
@@ -145,7 +146,7 @@ impl From<&Document> for User {
     fn from(d: &Document) -> Self {
         Self {
             id: d.id().to_owned(),
-            sequence: d.sequence_i64(),
+            sequence: d.sequence_text(),
             created_at: d.datetime("$createdAt"),
             updated_at: d.datetime("$updatedAt"),
             permissions: d.permissions().unwrap_or_default(),
@@ -246,7 +247,7 @@ impl User {
     /// The user in queue messages (PHP's `UserContext::toArray()`): its
     /// main fields, the empty ones left out (`[]` when all are).
     pub fn message_payload(&self) -> Json {
-        let sequence = if self.sequence == 0 { String::new() } else { self.sequence.to_string() };
+        let sequence = if self.sequence.is_empty() { String::new() } else { self.sequence.to_string() };
         let fields = [
             ("$id", self.id.as_str()),
             ("$sequence", sequence.as_str()),
@@ -628,7 +629,7 @@ impl From<&Document> for Token {
 #[derive(Debug, Clone, Default)]
 pub struct Target {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
     pub user_id: String,
@@ -658,7 +659,7 @@ impl From<&Document> for Target {
     fn from(d: &Document) -> Self {
         Self {
             id: d.id().to_owned(),
-            sequence: d.sequence_i64(),
+            sequence: d.sequence_text(),
             created_at: d.datetime("$createdAt"),
             updated_at: d.datetime("$updatedAt"),
             user_id: d.string_or_empty("userId"),
@@ -778,7 +779,7 @@ impl From<&Document> for Membership {
 #[derive(Debug, Clone, Default)]
 pub struct Team {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
     pub name: Option<String>,
@@ -796,7 +797,7 @@ impl From<&Document> for Team {
     fn from(d: &Document) -> Self {
         Self {
             id: d.id().to_owned(),
-            sequence: d.sequence_i64(),
+            sequence: d.sequence_text(),
             created_at: d.datetime("$createdAt"),
             updated_at: d.datetime("$updatedAt"),
             name: d.string("name"),
@@ -889,13 +890,13 @@ impl From<&Document> for Authenticator {
 #[derive(Debug, Clone, Default)]
 pub struct Provider {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub kind: String,
 }
 
 impl From<&Document> for Provider {
     fn from(d: &Document) -> Self {
-        Self { id: d.id().to_owned(), sequence: d.sequence_i64(), kind: d.string_or_empty("type") }
+        Self { id: d.id().to_owned(), sequence: d.sequence_text(), kind: d.string_or_empty("type") }
     }
 }
 
@@ -999,8 +1000,8 @@ pub fn strings(values: &[String]) -> Value {
 
 /// `$value` for a sequence-valued attribute (`userInternalId`, ...): PHP
 /// stores internal ids as strings.
-pub fn internal_id(sequence: i64) -> Value {
-    Value::from(sequence.to_string().as_str())
+pub fn internal_id(sequence: &str) -> Value {
+    Value::from(sequence)
 }
 
 /// A document value as a query value (`null` when absent), for the
@@ -1040,7 +1041,7 @@ impl User {
     /// the proven address: `email` (`MESSAGE_TYPE_EMAIL`) or `sms`.
     pub async fn revoke_credentials(&mut self, db: &Database, console: bool, proven: &str) -> Result<()> {
         let user = self;
-        if user.sequence == 0 || user.status == Some(false) {
+        if user.sequence.is_empty() || user.status == Some(false) {
             return Ok(());
         }
         let sms = proven == "sms";
@@ -1149,11 +1150,11 @@ impl User {
     /// pending invites, sent to the old address, can no longer prove the new
     /// one (their secret is voided). Run under the user's row lock, when the
     /// locked address differs from the new one.
-    pub async fn void_address_proofs(db: &Database, sequence: i64, channel: &str) -> utopia_database::Result<()> {
-        if sequence == 0 {
+    pub async fn void_address_proofs(db: &Database, sequence: &str, channel: &str) -> utopia_database::Result<()> {
+        if sequence.is_empty() {
             return Ok(());
         }
-        let sequence = sequence.to_string();
+        let sequence = sequence.to_owned();
         // `TOKEN_TYPE_*`: recovery, recovery OTP, verification, verification
         // OTP, magic URL and email OTP; or phone.
         let tokens: &[i64] = if channel == "phone" { &[6] } else { &[3, 11, 2, 10, 5, 9] };

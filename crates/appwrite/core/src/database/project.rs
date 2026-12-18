@@ -25,7 +25,7 @@ use crate::Result;
 #[derive(Debug, Clone)]
 pub struct Key {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub name: String,
     pub scopes: Vec<String>,
     /// Decrypted secret (`standard_<hex>`).
@@ -49,7 +49,7 @@ impl From<&Document> for Key {
     fn from(k: &Document) -> Self {
         Key {
             id: k.id().to_owned(),
-            sequence: k.sequence_i64(),
+            sequence: k.sequence_text(),
             name: k.string_or_empty("name"),
             scopes: k.strings("scopes"),
             secret: k.string_or_empty("secret"),
@@ -144,8 +144,14 @@ impl Project {
         self.id == Self::CONSOLE
     }
 
-    pub fn sequence_i64(&self) -> i64 {
-        self.sequence.parse().unwrap_or(0)
+    /// The tenant of the project's rows under shared tables: its sequence, as the adapter
+    /// stores one (an integer on the SQL adapters, the UUID itself on MongoDB).
+    pub fn tenant(&self) -> utopia_database::Value {
+        match self.sequence.parse::<i64>() {
+            Ok(sequence) => utopia_database::Value::Int(sequence),
+            Err(_) if self.sequence.is_empty() => utopia_database::Value::Int(0),
+            Err(_) => utopia_database::Value::from(self.sequence.as_str()),
+        }
     }
 
     /// The console project (`app/config/console.php`).
@@ -605,7 +611,7 @@ mod tests {
         project.put("status", "paused".into());
         let p = Project::from(&project);
         assert_eq!(p.sequence, "42");
-        assert_eq!(p.keys[0].sequence, 7);
+        assert_eq!(p.keys[0].sequence, "7");
         assert!(p.keys[0].with_new_sdk("php").is_none());
         assert_eq!(
             p.keys[0].with_new_sdk("rust"),
