@@ -737,7 +737,7 @@ impl Membership {
 
     /// Memberships link to teams by internal sequence.
     pub fn belongs_to(&self, team: &Team) -> bool {
-        self.team_internal_id == team.sequence.to_string()
+        self.team_internal_id == team.sequence
     }
 
     pub fn for_team(team: &Team) -> utopia_database::Query {
@@ -746,7 +746,7 @@ impl Membership {
 
     /// The member can see their own profile regardless of project privacy settings.
     pub fn is_member(&self, user: &User) -> bool {
-        self.user_internal_id == user.sequence.to_string()
+        self.user_internal_id == user.sequence
     }
 
     /// `!empty($membership->getAttribute('userId'))`: a membership left without
@@ -858,7 +858,7 @@ impl Authenticator {
 
     /// The cursor must be a passkey of this user. Verification filters the page.
     pub fn is_passkey_of(&self, user: &User) -> bool {
-        self.kind.as_deref() == Some(Self::PASSKEY) && self.user_internal_id == user.sequence.to_string()
+        self.kind.as_deref() == Some(Self::PASSKEY) && self.user_internal_id == user.sequence
     }
 
     pub fn verified_passkeys(user: &User) -> [utopia_database::Query; 3] {

@@ -216,7 +216,7 @@ pub(crate) async fn reserve_email_target(
 ) -> DbResult<Option<Document>> {
     let existing = db.authorization().skip(db.find_one("targets", vec![Query::equal("identifier", [email])])).await?;
     if !existing.is_empty() {
-        if existing.string_or_empty("userInternalId") != user.sequence.to_string() {
+        if existing.string_or_empty("userInternalId") != user.sequence {
             return Err(utopia_database::Error::new(
                 Kind::Duplicate,
                 "The address is already a target of another user",
