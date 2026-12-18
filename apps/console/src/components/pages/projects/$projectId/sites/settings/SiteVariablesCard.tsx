@@ -69,12 +69,9 @@ export function SiteVariablesCard({
         setPage(0)
       }}
       itemLabel={t('variables')}
-      isVariableEditable={(v) => !globalVariableKeys.has(v.key)}
-      getVariableBadge={(v) =>
-        globalVariableKeys.has(v.key) ? t('Global') : undefined
-      }
       projectVariableKeysForWarning={globalVariableKeys}
       projectVariablesProjectId={projectId}
+      inheritedVariables={projectVariablesList}
     />
   )
 }

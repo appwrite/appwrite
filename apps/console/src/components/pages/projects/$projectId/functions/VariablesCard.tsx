@@ -64,6 +64,7 @@ export function FunctionVariablesCard({
       itemLabel="variables"
       projectVariableKeysForWarning={projectVariableKeysForWarning}
       projectVariablesProjectId={projectId}
+      inheritedVariables={projectVariablesList}
     />
   )
 }
