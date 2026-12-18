@@ -9,6 +9,7 @@ import { useNavigate } from '@tanstack/react-router'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -322,7 +323,18 @@ export function ConnectProject({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-6xl h-[70dvh] max-h-[70dvh] p-0 gap-0 flex flex-col overflow-hidden">
           <DialogHeader className="shrink-0 px-6 pt-6 pb-4 text-start">
-            <DialogTitle>{t('Connect to your project')}</DialogTitle>
+            <DialogTitle>
+              {environmentId
+                ? t('Connect to this environment')
+                : t('Connect to your project')}
+            </DialogTitle>
+            {environmentId ? (
+              <DialogDescription>
+                {t(
+                  'Same endpoint and project ID as production. The environment ID is what tells them apart.',
+                )}
+              </DialogDescription>
+            ) : null}
           </DialogHeader>
           <Tabs
             value={connectTab}
