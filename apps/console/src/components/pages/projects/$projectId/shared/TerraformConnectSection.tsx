@@ -58,6 +58,7 @@ type TerraformExampleFile = {
 function buildTerraformExampleFiles(
   endpoint: string,
   projectId: string,
+  environmentId: string | null,
 ): TerraformExampleFile[] {
   const ep = endpoint || 'https://cloud.appwrite.io/v1'
   const pid = projectId || 'YOUR_PROJECT_ID'
