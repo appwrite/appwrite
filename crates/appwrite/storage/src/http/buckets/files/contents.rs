@@ -411,7 +411,7 @@ fn decrypt(context: &Context, file: &Document, cipher: &str, data: &[u8]) -> Res
 }
 
 /// `EncryptionKey::get($version)`: `_APP_OPENSSL_KEY_V<version>`, empty when unset.
-fn master(context: &Context, version: &str) -> String {
+pub(crate) fn master(context: &Context, version: &str) -> String {
     if version == "1" {
         return context.state.config.openssl_key_v1.clone();
     }

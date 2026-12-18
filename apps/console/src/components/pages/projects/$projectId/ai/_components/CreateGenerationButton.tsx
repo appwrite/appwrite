@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
+import type { AIGenerationType } from '@/lib/ai/generations'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
@@ -8,12 +9,18 @@ import { DisabledTooltip } from './DisabledTooltip'
 
 /**
  * What the create generation drawer opens with on this link: a model, as
- * `<providerId>/<model>`, or a provider to pick a model of.
+ * `<providerId>/<model>`, with the type of generation to make with it (text
+ * unless set), or a provider to pick a text model of.
  */
-export type CreateGenerationPrefill = { model: string } | { provider: string }
+export type CreateGenerationPrefill =
+  | { model: string; type?: AIGenerationType }
+  | { provider: string }
 
 export function getCreateGenerationSearch(prefill: CreateGenerationPrefill) {
-  return { create: 'text' as const, ...prefill }
+  if ('model' in prefill) {
+    return { create: prefill.type ?? 'text', model: prefill.model }
+  }
+  return { create: 'text' as const, provider: prefill.provider }
 }
 
 interface CreateGenerationButtonProps {

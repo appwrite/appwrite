@@ -164,17 +164,23 @@ export const jaAIDictionary: Record<string, string> = {
     'ご利用のプランでは AI サービスを利用できません。',
 
   // AI: create generation, model
-  'The API lists text models only, so type the model by hand, as <providerId>/<model>.':
-    'API で一覧取得できるのはテキストモデルのみです。モデルは <providerId>/<model> の形式で直接入力してください。',
+  'The models could not be listed. You can still type one.':
+    'モデルを一覧表示できませんでした。モデル名は入力できます。',
+  'No provider of this project lists a text model.':
+    'このプロジェクトのプロバイダーにはテキストモデルがありません。',
+  'No provider of this project lists an image model.':
+    'このプロジェクトのプロバイダーには画像モデルがありません。',
+  'No provider of this project lists a speech model.':
+    'このプロジェクトのプロバイダーには音声モデルがありません。',
+  'No provider of this project lists a video model.':
+    'このプロジェクトのプロバイダーには動画モデルがありません。',
   'The provider "{providerId}" was not found in this project.':
     'プロバイダー「{providerId}」はこのプロジェクトに見つかりませんでした。',
   'This provider is disabled.': 'このプロバイダーは無効です。',
-  '{provider} providers cannot generate images.':
-    '{provider} のプロバイダーでは画像を生成できません。',
-  '{provider} providers cannot generate speech.':
-    '{provider} のプロバイダーでは音声を生成できません。',
-  '{provider} providers cannot generate videos.':
-    '{provider} のプロバイダーでは動画を生成できません。',
+  'This model does not generate text.': 'このモデルはテキストを生成しません。',
+  'This model does not generate images.': 'このモデルは画像を生成しません。',
+  'This model does not generate speech.': 'このモデルは音声を生成しません。',
+  'This model does not generate videos.': 'このモデルは動画を生成しません。',
   'This model is not in the allowed models of the provider.':
     'このモデルはプロバイダーの許可モデルに含まれていません。',
   'The AI data policy of this project blocks this model: it may keep the data it is sent.':
@@ -431,8 +437,6 @@ export const jaAIDictionary: Record<string, string> = {
     '{count} 件の許可パターンのいずれかに一致するモデルのみ呼び出せます。',
   'Their data terms are the ones set for the provider.':
     'データ取り扱い条件には、プロバイダーに設定されたものが適用されます。',
-  'This list shows text models. Image, speech and video models are not listed by the API.':
-    'この一覧に表示されるのはテキストモデルです。画像、音声、動画のモデルは API の一覧には含まれません。',
   Context: 'コンテキスト',
   'Max output': '最大出力',
   '{count} parameters supported': '{count} 件のパラメーターに対応',

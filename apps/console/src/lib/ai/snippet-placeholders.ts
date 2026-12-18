@@ -7,5 +7,5 @@
 /** Stands for the API key in every snippet. A key is shown once, so it is never filled in. */
 export const AI_CONNECT_API_KEY_PLACEHOLDER = '<API_KEY>'
 
-/** The model the snippets name until the project's models load. */
-export const AI_CONNECT_DEFAULT_MODEL = 'appwrite/gpt-5.2'
+/** Stands for the model while the project's models load, or when none can be listed. */
+export const AI_CONNECT_MODEL_PLACEHOLDER = '<MODEL>'
