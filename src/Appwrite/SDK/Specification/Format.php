@@ -389,7 +389,7 @@ abstract class Format
                 }
             }
 
-            if (!$isValid || $mapping === []) {
+            if (!$isValid) {
                 continue;
             }
 
