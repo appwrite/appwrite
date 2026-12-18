@@ -180,7 +180,8 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let beta_project =
         insert(&platform, "projects", doc(&[("$id", Value::from("beta")), ("encryptionKeyVersion", Value::Int(0))]))
             .await;
-    let beta = database(&format!("_{}", beta_project.sequence().map(to_text).unwrap())).await;
+    let beta_sequence = beta_project.sequence().map(to_text).unwrap();
+    let beta = database(&format!("_{beta_sequence}")).await;
     collection(&beta, "secrets", vec![encrypted("secret")]).await;
     let copied = stored(&alpha, "secrets", "one", "secret").await;
     insert(&beta, "secrets", doc(&[("$id", Value::from("one")), ("secret", Value::from(copied.as_str()))])).await;
@@ -199,6 +200,33 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     write(&platform, "users", "admin", "password", "hash").await.unwrap();
     assert_eq!(key_of(&stored(&platform, "users", "admin", "password").await), "console:1");
     assert_eq!(read(&platform, "users", "admin", "password").await, Ok(Value::from("hash")));
+
+    // A bulk update of platform rows of several projects writes each row with its own project's key.
+    collection(&platform, "webhooks", vec![Attribute::string("projectInternalId", 64), encrypted("signatureKey")])
+        .await;
+    for (id, project) in [("hook-alpha", &sequence), ("hook-beta", &beta_sequence), ("hook-alpha-2", &sequence)] {
+        insert(
+            &platform,
+            "webhooks",
+            doc(&[("$id", Value::from(id)), ("projectInternalId", Value::from(project.as_str()))]),
+        )
+        .await;
+    }
+    let mut updates = Document::default();
+    updates.put("signatureKey", Value::from("rotated"));
+    let updated =
+        platform.authorization().skip(platform.update_documents("webhooks", updates, vec![], 100, None)).await.unwrap();
+    assert_eq!(updated, 3);
+    let mut ivs = Vec::new();
+    for (id, project) in [("hook-alpha", &sequence), ("hook-beta", &beta_sequence), ("hook-alpha-2", &sequence)] {
+        let value = stored(&platform, "webhooks", id, "signatureKey").await;
+        assert_eq!(key_of(&value), format!("{project}:1"), "{id} is written with its own project's key");
+        assert_eq!(read(&platform, "webhooks", id, "signatureKey").await, Ok(Value::from("rotated")));
+        ivs.push(serde_json::from_str::<Json>(&value).unwrap()["iv"].as_str().unwrap().to_owned());
+    }
+    ivs.sort();
+    ivs.dedup();
+    assert_eq!(ivs.len(), 3, "each row has its own IV");
 
     // An empty value, such as a new project row's default, is stored as it is.
     let created = platform
