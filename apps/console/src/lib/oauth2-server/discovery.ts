@@ -12,8 +12,9 @@ import { getApiEndpoint } from '@/lib/appwrite/sdk'
 export function getOAuth2ServerDiscoveryUrl(
   projectId: string,
   region?: string,
+  environmentId?: string | null,
 ): string {
-  return `${getOAuth2ServerIssuer(projectId, region)}/.well-known/openid-configuration`
+  return `${getOAuth2ServerIssuer(projectId, region, environmentId)}/.well-known/openid-configuration`
 }
 
 /**
