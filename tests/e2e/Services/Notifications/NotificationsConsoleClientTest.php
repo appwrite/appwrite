@@ -9,7 +9,7 @@ use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
 
-final class NotificationsCustomConsoleTest extends Scope
+final class NotificationsConsoleClientTest extends Scope
 {
     use NotificationsBase;
     use ProjectCustom;
