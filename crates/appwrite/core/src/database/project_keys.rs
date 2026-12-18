@@ -180,7 +180,7 @@ pub async fn encrypt(
 
 /// `Project\Keys::current()`: the key version a value of `project` encrypts with, its
 /// `encryptionKeyVersion`. Only reads: a project's keys are created with the project, or by
-/// `bin/encryption --only=keys` for one made before project keys. The console, which has no
+/// the key backfill (`Keys::backfill()`) for one made before project keys. The console, which has no
 /// `projects` row, writes with version 1 once its key exists.
 async fn current(platform: &Database, project: &str) -> Result<u64, String> {
     if project == super::CONSOLE_PROJECT {
@@ -217,7 +217,7 @@ async fn current(platform: &Database, project: &str) -> Result<u64, String> {
 }
 
 /// `Project\Keys::create()`, unless the version exists already: a version is never replaced.
-/// What project creation and `bin/encryption --only=keys` run; never run by a write.
+/// What project creation and the key backfill run; never run by a write.
 pub async fn create(platform: &Database, project: &str, project_id: &str, version: u64) -> Result<(), String> {
     let key = Zeroizing::new(
         <[u8; 32]>::try_from(utopia_auth::random_bytes(32).as_slice()).map_err(|_| "Key is not 32 bytes.")?,

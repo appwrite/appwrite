@@ -86,7 +86,7 @@ async fn write(database: &Database, collection: &str, id: &str, attribute: &str,
         .map_err(|e| e.to_string())
 }
 
-/// What `bin/encryption --only=keys` does for a project made before project keys: creates its key
+/// What the key backfill (`Keys::backfill()`) does for a project made before project keys: creates its key
 /// version 1 and records it on its row.
 async fn backfill(platform: &Database, id: &str, sequence: &str) {
     project_keys::create(platform, sequence, id, 1).await.unwrap();
