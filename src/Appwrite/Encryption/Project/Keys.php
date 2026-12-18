@@ -156,12 +156,22 @@ final class Keys
      * encrypted attributes a new project starts with are empty defaults,
      * which the `encrypt` filter stores as they are.
      *
+     * A project whose key cannot be stored is not kept, so the id stays free to retry.
+     *
      * @throws Duplicate When the project id is taken
+     * @throws \RuntimeException When the master key is unavailable
      */
     public function createProject(Document $project): Document
     {
+        $this->wrapper->verify();
+
         $created = $this->dbForPlatform->createDocument('projects', $project);
-        $this->create($created, 1);
+        try {
+            $this->create($created, 1);
+        } catch (\Throwable $error) {
+            $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->deleteDocument('projects', $created->getId()));
+            throw $error;
+        }
 
         return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', $created->getId(), new Document([
             'encryptionKeyVersion' => 1,
