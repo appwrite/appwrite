@@ -401,6 +401,9 @@ export function CodeBlock({
             >
               <code className="block bg-transparent text-start">
                 {tokens.map((line, i) => {
+                  const text = line.map((token) => token.content).join('')
+                  const marked =
+                    highlight?.some((value) => text.includes(value)) ?? false
                   const lineProps = getLineProps({
                     line,
                     className: cn(lineWrapClasses, 'bg-transparent'),
@@ -408,8 +411,8 @@ export function CodeBlock({
                   lineProps.style = stripPrismTokenBackground(
                     lineProps.style as CSSProperties,
                   )
-                  return (
-                    <div key={i} {...lineProps}>
+                  const row = (
+                    <div {...lineProps}>
                       {line.map((token, key) => {
                         const tokenProps = getTokenProps({ token })
                         if (tokenProps.style) {
@@ -420,6 +423,17 @@ export function CodeBlock({
                         return <span key={key} {...tokenProps} />
                       })}
                     </div>
+                  )
+                  // base.css clears every line's background, so the tint sits on a wrapper.
+                  return marked ? (
+                    <div
+                      key={i}
+                      className="-mx-4 border-s-2 border-purple-500 bg-purple-500/15 ps-[14px] pe-4 dark:border-purple-400"
+                    >
+                      {row}
+                    </div>
+                  ) : (
+                    <div key={i}>{row}</div>
                   )
                 })}
               </code>
