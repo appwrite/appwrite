@@ -189,7 +189,7 @@ export function View() {
             variant="card"
             title={t('This provider is disabled')}
             description={t(
-              'A disabled provider refuses generations and does not list its models. Enable it to use its models again.',
+              'A disabled provider refuses generations and does not list its models.\nEnable it to use its models again.',
             )}
             action={
               <DisabledTooltip tooltip={writeTooltip}>
@@ -250,7 +250,7 @@ export function View() {
             description={
               provider.models.length > 0
                 ? t(
-                    'None of the models the provider lists matches its allowed models. A model that the allowed models name exactly can still be used.',
+                    'None of the models the provider lists matches its allowed models.\nA model that the allowed models name exactly can still be used.',
                   )
                 : t(
                     'Any model name can still be used in a generation, after the provider ID and a slash.',
