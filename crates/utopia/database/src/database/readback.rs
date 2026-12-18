@@ -95,7 +95,7 @@ pub enum Verdict {
     Mismatch,
     /// Replaced or updated since the write.
     Changed,
-    /// The writer found no row.
+    /// The writer found no row after an insert.
     Missing,
 }
 
@@ -173,7 +173,9 @@ impl Snapshot {
     pub async fn diagnose(self) -> Result<(Verdict, Option<Mismatch>)> {
         let first = self.read().await?;
         if first.is_empty() {
-            return Ok((Verdict::Missing, None));
+            // PATCH held the row lock until commit, so only a later delete removes it.
+            let verdict = if self.patch.is_some() { Verdict::Changed } else { Verdict::Missing };
+            return Ok((verdict, None));
         }
         let mut fields = Vec::new();
         let verdict = self.compare(first.clone(), &mut fields).await?;

@@ -280,6 +280,22 @@ fn linking_a_patched_child_through_its_parent_reads_back_as_changed() {
 }
 
 #[test]
+fn deleting_a_patched_document_reads_back_as_changed() {
+    use crate::database::readback::{Verdict, capture_update};
+    block_on(async {
+        let db = dates_database().await;
+        let authorization = db.authorization();
+        let patch = db.update_document("books", "book4", doc(&[("name", s("edited"))]));
+        let (response, snapshot) = authorization.skip(capture_update(patch)).await;
+        response.unwrap();
+        assert!(authorization.skip(db.delete_document("books", "book4")).await.unwrap());
+        let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+        assert_eq!(verdict, Verdict::Changed);
+        assert!(detail.is_none());
+    });
+}
+
+#[test]
 fn linking_without_preserved_dates_still_stamps_the_children() {
     block_on(async {
         let db = dates_database().await;
