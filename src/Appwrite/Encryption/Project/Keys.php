@@ -181,7 +181,7 @@ final class Keys
         if ($project === Factory::CONSOLE_PROJECT) {
             $console = new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]);
             if ($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($console, 1)))->isEmpty()) {
-                throw new \RuntimeException('Project console has no key, refusing to encrypt.');
+                throw new \RuntimeException('Project console has no encryption key version, refusing to encrypt.');
             }
 
             return 1;
@@ -206,7 +206,7 @@ final class Keys
         $version = (int) $row->getAttribute('encryptionKeyVersion', 0);
 
         if ($version < 1) {
-            throw new \RuntimeException('Project ' . $project . ' has no key, refusing to encrypt.');
+            throw new \RuntimeException('Project ' . $project . ' has no encryption key version, refusing to encrypt.');
         }
 
         return $version;

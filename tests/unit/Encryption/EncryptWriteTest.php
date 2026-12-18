@@ -171,7 +171,7 @@ final class EncryptWriteTest extends TestCase
         $sequence = $this->keylessProject('alpha');
 
         // Writes only read the version: the backfill (bin/encryption --only=keys) gives a project its key
-        $this->assertWriteRefused($this->projectDatabase($sequence), 'has no key');
+        $this->assertWriteRefused($this->projectDatabase($sequence), 'has no encryption key version');
         $this->assertTrue($this->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $sequence . '-1'))->isEmpty());
         $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
         $this->assertSame(0, $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'))->getAttribute('encryptionKeyVersion'));
@@ -185,7 +185,7 @@ final class EncryptWriteTest extends TestCase
             $this->skip(fn () => $this->dbForPlatform->updateDocument('projects', 'alpha', new Document(['smtp' => ['enabled' => true]])));
             $this->fail('A project row was written without a project key.');
         } catch (\Throwable $error) {
-            $this->assertStringContainsString('has no key', $error->getMessage());
+            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
         }
 
         $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
@@ -202,7 +202,7 @@ final class EncryptWriteTest extends TestCase
             $this->skip(fn () => $this->dbForPlatform->updateDocuments('projects', new Document(['smtp' => ['enabled' => true]]), [Query::equal('$id', ['alpha'])]));
             $this->fail('A project row was written without a project key.');
         } catch (\Throwable $error) {
-            $this->assertStringContainsString('has no key', $error->getMessage());
+            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
         }
 
         $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
@@ -280,7 +280,7 @@ final class EncryptWriteTest extends TestCase
 
     public function testAConsoleValueWithoutTheConsoleKeyIsNeverWritten(): void
     {
-        $this->assertWriteRefused($this->dbForPlatform, 'has no key', 'users', 'password');
+        $this->assertWriteRefused($this->dbForPlatform, 'has no encryption key version', 'users', 'password');
     }
 
     public function testAValueWithoutAnOwningProjectIsNeverWritten(): void

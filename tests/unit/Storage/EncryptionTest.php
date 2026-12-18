@@ -124,7 +124,7 @@ final class EncryptionTest extends TestCase
             $this->fail('A file key was made for a project without a key');
         } catch (Exception $error) {
             $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
-            $this->assertStringContainsString('has no key', $error->getMessage());
+            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
         }
         $this->assertTrue($this->row('7-1')->isEmpty(), 'A write creates no project key');
     }
