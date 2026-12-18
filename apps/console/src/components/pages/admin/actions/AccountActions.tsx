@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { adminPreview } from '@/lib/appwrite/admin-preview'
 import type { AdminSearch } from '@/lib/admin/search'
@@ -68,6 +68,7 @@ export function AccountAction({
   action,
 }: ActionProps & { action: AccountAction }) {
   const refresh = useAdminRefresh()
+  const queryClient = useQueryClient()
   const userId = target.userId ?? ''
   const user = useQuery(adminUserQueryOptions(userId))
   const [reason, setReason] = useState(search.reason ?? '')
@@ -83,7 +84,13 @@ export function AccountAction({
     },
     onSuccess: async () => {
       toast.success(copy.done)
-      await refresh()
+      // Every action here ends the user's sessions. Their Sessions list may
+      // be cached off screen, which `refresh` skips, and Admin doesn't
+      // refetch on mount: reload all of this user's cached data now.
+      await Promise.all([
+        refresh(),
+        queryClient.refetchQueries({ queryKey: ['admin', 'user', userId] }),
+      ])
       onClose()
     },
     onError: toastActionError,

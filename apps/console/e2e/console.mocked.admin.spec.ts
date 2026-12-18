@@ -657,8 +657,11 @@ test.describe('admin explorer (mocked API)', () => {
     const calls: Call[] = []
     await mockAppwriteApi(page, calls)
 
-    await page.goto(`/admin/users/${VICTIM}`, { waitUntil: 'domcontentloaded' })
-    await expect(page.getByText('Sam Rivera').first()).toBeVisible()
+    // Load Sessions first, so its list is cached while the operator acts from Overview.
+    await page.goto(`/admin/users/${VICTIM}?section=sessions`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('203.0.113.10')).toBeVisible()
+    await page.getByRole('button', { name: 'Overview', exact: true }).click()
+    await expect(page.getByText('sam@example.com')).toBeVisible()
     await page.getByRole('button', { name: 'Actions' }).click()
     await page.getByRole('menuitem', { name: 'Account security' }).click()
     await page.getByRole('menuitem', { name: 'Turn off MFA' }).click()
@@ -677,6 +680,13 @@ test.describe('admin explorer (mocked API)', () => {
     await page.getByRole('menuitem', { name: 'Account security' }).click()
     await expect(page.getByRole('menuitem', { name: 'Delete password' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Turn off MFA' })).toBeHidden()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+
+    // Turning off MFA also signed the user out; the cached Sessions list must not show the old session.
+    await page.getByRole('button', { name: 'Sessions', exact: true }).click()
+    await expect(page.getByText('No active sessions')).toBeVisible()
+    await expect(page.getByText('203.0.113.10')).toBeHidden()
   })
 
   test("marks a user's email verified", async ({ page }) => {
@@ -700,6 +710,23 @@ test.describe('admin explorer (mocked API)', () => {
       (c) => c.method === 'PATCH' && c.path === `/admin/users/${VICTIM}/email-verification`,
     )
     expect(update?.body).toEqual({ emailVerification: true, reason: 'Verification emails bounce' })
+
+    // Now verified, the menu offers the opposite.
+    await page.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: 'Account security' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Mark email verified' })).toBeHidden()
+    await page.getByRole('menuitem', { name: 'Mark email not verified' }).click()
+
+    const undo = page.getByRole('dialog', { name: 'Mark email not verified' })
+    await undo.getByLabel('Reason').fill('Marked by mistake')
+    await undo.getByRole('button', { name: 'Mark not verified', exact: true }).click()
+
+    await expect(undo).toBeHidden()
+    await expect(page.getByText('· not verified')).toBeVisible()
+    const unverify = calls
+      .filter((c) => c.method === 'PATCH' && c.path === `/admin/users/${VICTIM}/email-verification`)
+      .at(-1)
+    expect(unverify?.body).toEqual({ emailVerification: false, reason: 'Marked by mistake' })
   })
 
   test('resolves the picked threats in one go', async ({ page }) => {
