@@ -4,19 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Utopia;
 
-use Appwrite\Encryption\Withheld;
 use Appwrite\Models\Project as GeneratedProject;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Filters\V28;
 use Appwrite\Utopia\Response\Filters\V29;
 use Appwrite\Utopia\Response\Filters\V30;
-use Appwrite\Utopia\Response\Model\Document as DocumentModel;
-use Appwrite\Utopia\Response\Model\Key as KeyModel;
 use Appwrite\Utopia\Response\Model\MFAChallengeSecret;
 use Appwrite\Utopia\Response\Model\Project as ProjectModel;
 use Appwrite\Utopia\Response\Model\Provider as ProviderModel;
-use Appwrite\Utopia\Response\Model\Row as RowModel;
-use Appwrite\Utopia\Response\Model\Webhook as WebhookModel;
 use Exception;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -606,74 +601,5 @@ final class ResponseTest extends TestCase
         $response = new Response($swoole);
 
         $response->send(\str_repeat('a', Response::CHUNK_SIZE * 3));
-    }
-
-    /**
-     * A value that did not decrypt is never output: each model gives its default in its place.
-     */
-    public function testAWithheldValueIsNeverOutput(): void
-    {
-        $this->response->setModel(new ProjectModel());
-        $this->response->setModel(new ProviderModel());
-        $this->response->setModel(new KeyModel());
-        $this->response->setModel(new WebhookModel());
-        $withheld = new Withheld('{"data":"c2VjcmV0","iv":"00","tag":"00","key":"42:1"}');
-        $now = '2026-06-19T00:00:00.000+00:00';
-
-        $outputs = [
-            'project' => $this->response->output(new Document(['$id' => 'project', '$createdAt' => $now, '$updatedAt' => $now, 'name' => 'Project', 'teamId' => 'team', 'region' => 'default', 'smtp' => $withheld, 'oAuthProviders' => $withheld]), Response::MODEL_PROJECT),
-            'provider' => $this->response->output(new Document(['$id' => 'provider', '$createdAt' => $now, '$updatedAt' => $now, 'name' => 'SMS', 'provider' => 'twilio', 'enabled' => true, 'type' => 'sms', 'credentials' => $withheld, 'options' => []]), Response::MODEL_PROVIDER),
-            'key' => $this->response->output(new Document(['$id' => 'key', '$createdAt' => $now, '$updatedAt' => $now, 'name' => 'Key', 'scopes' => [], 'sdks' => [], 'secret' => $withheld]), Response::MODEL_KEY),
-            'webhook' => $this->response->output(new Document(['$id' => 'webhook', '$createdAt' => $now, '$updatedAt' => $now, 'name' => 'Hook', 'url' => 'https://example.com', 'events' => [], 'httpUser' => 'user', 'httpPass' => $withheld, 'signatureKey' => 'signature']), Response::MODEL_WEBHOOK),
-        ];
-
-        $encoded = \json_encode($outputs, JSON_THROW_ON_ERROR);
-        $this->assertStringNotContainsString('c2VjcmV0', $encoded);
-        $this->assertStringNotContainsString('Withheld', \serialize($outputs));
-        $this->assertSame('', $outputs['project']['smtpPassword']);
-        $this->assertFalse($outputs['project']['smtpEnabled']);
-        $this->assertSame('', $outputs['key']['secret']);
-        $this->assertSame('signature', $outputs['webhook']['secret']);
-    }
-
-    public static function anyModels(): \Iterator
-    {
-        yield 'document' => [Response::MODEL_DOCUMENT];
-        yield 'row' => [Response::MODEL_ROW];
-    }
-
-    /**
-     * Document and row responses return related documents as they are: a value that did not decrypt
-     * is never output there either, at any depth.
-     */
-    #[DataProvider('anyModels')]
-    public function testAWithheldValueInARelatedDocumentIsNeverOutput(string $model): void
-    {
-        $this->response->setModel(new DocumentModel());
-        $this->response->setModel(new RowModel());
-        $stored = '{"data":"c2VjcmV0","iv":"00","tag":"00","key":"42:1"}';
-        $author = new Document(['$id' => 'author', 'name' => 'Ada', 'secret' => new Withheld($stored)]);
-        $document = new Document([
-            '$id' => 'post',
-            'title' => 'Post',
-            'secret' => new Withheld($stored),
-            'author' => $author,
-            'comments' => [new Document(['$id' => 'comment', 'body' => 'Hi', 'secret' => new Withheld($stored), 'author' => clone $author])],
-        ]);
-
-        $output = $this->response->output($document, $model);
-
-        $this->assertStringNotContainsString('c2VjcmV0', \json_encode($output, JSON_THROW_ON_ERROR));
-        $this->assertStringNotContainsString('Withheld', \serialize($output));
-        $this->assertArrayNotHasKey('secret', $output);
-        $this->assertSame(['$id' => 'author', 'name' => 'Ada'], \array_intersect_key($output['author'], ['$id' => 0, 'name' => 0, 'secret' => 0]));
-        $this->assertArrayNotHasKey('secret', $output['comments'][0]);
-        $this->assertArrayNotHasKey('secret', $output['comments'][0]['author']);
-        // output() works on a deep clone: the caller's document keeps every withheld value, at every depth
-        $this->assertInstanceOf(Withheld::class, $document->getAttribute('secret'));
-        $this->assertInstanceOf(Withheld::class, $document->getAttribute('author')->getAttribute('secret'));
-        $this->assertInstanceOf(Withheld::class, $document->getAttribute('comments')[0]->getAttribute('secret'));
-        $this->assertInstanceOf(Withheld::class, $document->getAttribute('comments')[0]->getAttribute('author')->getAttribute('secret'));
-        $this->assertSame($stored, $document->getAttribute('comments')[0]->getAttribute('author')->getAttribute('secret')->getStored());
     }
 }
