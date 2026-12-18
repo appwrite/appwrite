@@ -23,7 +23,7 @@ final readonly class Turnstile
     }
 
     /**
-     * Returns true when Cloudflare verifies the token. Each token verifies once.
+     * Returns true when Cloudflare verifies the token and reports no error. Each token verifies once.
      * When a hostname is given, the token must also have been solved on that hostname.
      *
      * @throws ClientExceptionInterface
@@ -38,7 +38,7 @@ final readonly class Turnstile
 
         $body = \json_decode((string) $this->client->sendRequest($request)->getBody(), true);
 
-        if (!\is_array($body) || ($body['success'] ?? false) !== true) {
+        if (!\is_array($body) || ($body['success'] ?? false) !== true || !empty($body['error-codes'])) {
             return false;
         }
 
