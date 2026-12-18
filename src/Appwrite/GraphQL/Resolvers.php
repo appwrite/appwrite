@@ -106,9 +106,8 @@ class Resolvers
                     }
 
                     if ($payload === null) {
-                        $response
-                            ->setStatusCode(Response::STATUS_CODE_NOCONTENT)
-                            ->setSent(true);
+                        // An in-process route sends its own 204; for Rust's, this is the send.
+                        $response->noContent();
 
                         $resolve(null);
                         return;
