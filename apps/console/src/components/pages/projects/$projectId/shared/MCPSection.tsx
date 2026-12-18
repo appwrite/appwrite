@@ -206,9 +206,15 @@ export function MCPSection({
     [project?.region],
   )
 
+  // Inside an environment the project's name is the environment's, so the
+  // prompt names both by ID.
+  const promptTarget = environmentId
+    ? `${projectId}, environment ${environmentId}`
+    : projectName
+
   const tryItPrompts = useMemo(
-    () => getMcpTryItPrompts(projectName),
-    [projectName],
+    () => getMcpTryItPrompts(promptTarget),
+    [promptTarget],
   )
 
   const tools = useMemo(
@@ -357,10 +363,10 @@ export function MCPSection({
                 type="button"
                 className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-start transition-colors hover:bg-muted/35"
                 onClick={() => handleCopyPrompt(prompt)}
-                aria-label={`${t('Copy')}: ${t(template).replaceAll('{projectName}', projectName)}`}
+                aria-label={`${t('Copy')}: ${t(template).replaceAll('{projectName}', promptTarget)}`}
               >
                 <span className="min-w-0 flex-1 text-[13px] font-medium text-foreground">
-                  {t(template).replaceAll('{projectName}', projectName)}
+                  {t(template).replaceAll('{projectName}', promptTarget)}
                 </span>
                 <span
                   className="inline-flex h-7 shrink-0 items-center gap-1 px-3 text-[12px] font-medium text-muted-foreground"
