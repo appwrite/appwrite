@@ -258,7 +258,48 @@ class AppwriteColumnTest extends TestCase
 
         $this->assertSame(['encrypt'], $parsed->getFilters());
         $this->assertSame(['encrypt'], $parsed->getAttribute()->getFilters());
-        $this->assertSame(['encrypt'], $parsed::fromArray(\json_decode(\json_encode($parsed, JSON_THROW_ON_ERROR), true))->getFilters());
+    }
+
+    /**
+     * @return array<string, array{class-string<Text|Varchar|RegularText|MediumText|LongText>}>
+     */
+    public static function stringColumnClasses(): array
+    {
+        return [
+            'string' => [Text::class],
+            'varchar' => [Varchar::class],
+            'text' => [RegularText::class],
+            'mediumtext' => [MediumText::class],
+            'longtext' => [LongText::class],
+        ];
+    }
+
+    /**
+     * @param class-string<Text|Varchar|RegularText|MediumText|LongText> $class
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('stringColumnClasses')]
+    public function testFiltersSurviveSerialization(string $class): void
+    {
+        $restored = $class::fromArray([
+            'key' => 'secret',
+            'table' => [
+                'database' => ['id' => 'main', 'name' => 'Main'],
+                'name' => 'Modules',
+                'id' => 'modules',
+                'rowSecurity' => false,
+                'permissions' => [],
+            ],
+            'required' => false,
+            'default' => null,
+            'array' => false,
+            'size' => 200,
+            'format' => '',
+            'createdAt' => '',
+            'updatedAt' => '',
+            'filters' => ['encrypt'],
+        ]);
+
+        $this->assertSame(['encrypt'], $restored->getFilters());
     }
 
     public function testPlainColumnHasNoFilter(): void

@@ -8,6 +8,9 @@ use Utopia\Migration\Resources\Database\Table;
 
 class MediumText extends Column
 {
+    /**
+     * @param array<string> $filters
+     */
     public function __construct(
         string  $key,
         Table   $table,
@@ -16,6 +19,7 @@ class MediumText extends Column
         bool    $array = false,
         int     $size = Column::SIZES[Column::TYPE_MEDIUMTEXT],
         string  $format = '',
+        array   $filters = [],
         string  $createdAt = '',
         string  $updatedAt = ''
     ) {
@@ -27,6 +31,7 @@ class MediumText extends Column
             default: $default,
             array: $array,
             format: $format,
+            filters: $filters,
             createdAt: $createdAt,
             updatedAt: $updatedAt
         );
@@ -63,6 +68,7 @@ class MediumText extends Column
      *     createdAt: string,
      *     updatedAt: string,
      *     description?: string,
+     *     filters?: array<string>,
      * } $array
      * @return self
      */
@@ -76,6 +82,7 @@ class MediumText extends Column
             array: $array['array'],
             size: $array['size'],
             format: $array['format'],
+            filters: $array['filters'] ?? [],
             createdAt: $array['createdAt'] ?? '',
             updatedAt: $array['updatedAt'] ?? '',
         ))->setDescription($array['description'] ?? '');
