@@ -143,6 +143,25 @@ fn numeric_match(stored: &Value, expected: &Value) -> bool {
     }
 }
 
+/// Tables made before float attributes became doubles keep single-precision columns, which
+/// round what they store. Accept only the value such a column returns for the request's number:
+/// the nearest single, widened by the binary protocol or printed shortest by the text one.
+fn single_precision_match(stored: &Value, expected: &Value) -> bool {
+    let expected = match expected {
+        Value::Float(f) => *f,
+        Value::Int(i) => *i as f64,
+        _ => return false,
+    };
+    let Value::Float(stored) = stored else { return false };
+    let single = expected as f32;
+    single.is_finite() && (*stored == f64::from(single) || single.to_string().parse() == Ok(*stored))
+}
+
+/// A float attribute's stored value against the request's.
+fn float_match(stored: &Value, expected: &Value) -> bool {
+    numeric_match(stored, expected) || single_precision_match(stored, expected)
+}
+
 fn physical_grants(row: &mut Document) -> Result<Option<Vec<String>>> {
     let Some(rows) = row.remove("$readbackGrants") else { return Ok(None) };
     let pairs: Vec<(String, String)> = match rows {
@@ -256,7 +275,9 @@ impl Snapshot {
                     continue;
                 }
                 let input = expected.get_or(key, &Value::Null);
-                let same = if attribute.is_numeric() || attribute.is_spatial() {
+                let same = if attribute.is_numeric() && !attribute.is_integer() {
+                    float_match(stored, input)
+                } else if attribute.is_numeric() || attribute.is_spatial() {
                     numeric_match(stored, input)
                 } else {
                     values_equal(stored, input)
@@ -299,10 +320,11 @@ impl Snapshot {
                         };
                         numeric_match(&decode(stored)?, &decode(value)?)
                     }
-                    Some(_) => {
+                    Some(a) => {
                         // Casting both sides to doubles could round the same integer twice.
                         let input = self.document.get(&name).unwrap_or(value);
-                        numeric_match(
+                        let matches = if a.is_integer() { numeric_match } else { float_match };
+                        matches(
                             stored,
                             match input {
                                 Value::Int(_) | Value::Float(_) | Value::Array(_) => input,
@@ -329,5 +351,33 @@ impl Snapshot {
         } else {
             Verdict::Mismatch
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A single-precision column returns the request's double rounded to a single.
+    #[test]
+    fn a_float_matches_what_a_single_precision_column_returns() {
+        let sent = 1234.567891234_f64;
+        let single = sent as f32;
+        let binary = Value::Float(f64::from(single));
+        let text = Value::Float(single.to_string().parse().unwrap());
+        assert_ne!(binary, Value::Float(sent));
+        // Test for FAILURE: the exact comparison reports the rounded value as a mismatch.
+        assert!(!numeric_match(&binary, &Value::Float(sent)));
+        assert!(!numeric_match(&text, &Value::Float(sent)));
+        // Test for SUCCESS: both forms a single-precision column can return match.
+        assert!(float_match(&binary, &Value::Float(sent)));
+        assert!(float_match(&text, &Value::Float(sent)));
+        assert!(float_match(&Value::Float(16_777_216.0), &Value::Int(16_777_217)));
+        assert!(float_match(&Value::Float(sent), &Value::Float(sent)));
+        // Test for FAILURE: any other stored value is still a mismatch.
+        assert!(!float_match(&Value::Float(1234.5), &Value::Float(sent)));
+        assert!(!float_match(&Value::Float(f64::from(single) + 0.001), &Value::Float(sent)));
+        assert!(!float_match(&Value::Float(f64::INFINITY), &Value::Float(1e300)));
+        assert!(!float_match(&Value::Str("1234.5679".into()), &Value::Float(sent)));
     }
 }
