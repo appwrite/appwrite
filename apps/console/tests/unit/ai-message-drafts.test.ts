@@ -6,6 +6,7 @@ import {
   createPartDraft,
   createToolCallDraft,
   createToolDraft,
+  isValidToolName,
   nextRole,
   toolCallIdsBefore,
 } from '../../src/lib/ai/message-drafts'
@@ -135,4 +136,27 @@ test('tools take a valid unique name and object parameters, and one can be requi
   expect(
     buildTools([{ ...search, parameters: '{"type":"string"}' }]).error,
   ).toBeDefined()
+})
+
+test('tool names are those every provider takes', () => {
+  for (const name of [
+    'getWeather',
+    '_private',
+    'search-docs',
+    'a',
+    'x'.repeat(64),
+  ]) {
+    expect(isValidToolName(name)).toBe(true)
+  }
+  for (const name of [
+    '',
+    '1bad',
+    '-dash',
+    'has space',
+    'dot.name',
+    'ü',
+    'x'.repeat(65),
+  ]) {
+    expect(isValidToolName(name)).toBe(false)
+  }
 })

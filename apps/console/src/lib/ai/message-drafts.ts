@@ -255,8 +255,28 @@ export function buildMessages(
   return { messages }
 }
 
-/** The names every provider takes, as the API checks them. */
-export const AI_TOOL_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/
+const AI_TOOL_NAME_MAX_LENGTH = 64
+
+function isToolNameStart(char: string): boolean {
+  return (
+    (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || char === '_'
+  )
+}
+
+/**
+ * Whether every provider takes the name, as the API checks it: up to 64
+ * letters, digits, `_` and `-`, starting with a letter or `_`.
+ */
+export function isValidToolName(name: string): boolean {
+  if (name.length === 0 || name.length > AI_TOOL_NAME_MAX_LENGTH) return false
+  if (!isToolNameStart(name[0])) return false
+  for (const char of name.slice(1)) {
+    const valid =
+      isToolNameStart(char) || (char >= '0' && char <= '9') || char === '-'
+    if (!valid) return false
+  }
+  return true
+}
 
 /**
  * The `tools` the drafts make, with the one the model must call, or why they
@@ -272,7 +292,7 @@ export function buildTools(
   let requiredTool: string | undefined
   for (const [index, draft] of drafts.entries()) {
     const name = draft.name.trim()
-    if (!AI_TOOL_NAME_PATTERN.test(name)) {
+    if (!isValidToolName(name)) {
       return {
         error: {
           message:

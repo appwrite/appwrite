@@ -361,6 +361,46 @@ test.describe('ai create generation', () => {
     await expect(drawer.getByRole('button', { name: 'Stop' })).toHaveCount(0)
   })
 
+  test('sends the tools of the form, with the one the model must call', async ({
+    page,
+  }) => {
+    const state = await open(page, GENERATIONS)
+    const drawer = await openCreateDrawer(page)
+    await drawer
+      .getByLabel('Message', { exact: true })
+      .fill('What is the weather in Prague?')
+
+    await drawer.getByRole('button', { name: 'Advanced' }).click()
+    await drawer.getByRole('button', { name: 'Add tool', exact: true }).click()
+    await drawer.getByPlaceholder('getWeather').fill('getWeather')
+    await drawer
+      .getByPlaceholder('What the tool does')
+      .fill('Current weather in a city.')
+    await drawer.getByRole('button', { name: 'City', exact: true }).click()
+    await drawer.getByRole('switch', { name: 'Required' }).click()
+
+    await drawer.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect
+      .poll(() => sent(state, 'POST', '/ai/generations/text/stream').length)
+      .toBe(1)
+    const [request] = sent(state, 'POST', '/ai/generations/text/stream')
+    expect(request.body).toMatchObject({
+      tools: [
+        {
+          name: 'getWeather',
+          description: 'Current weather in a city.',
+          parameters: {
+            type: 'object',
+            properties: { city: { type: 'string' } },
+            required: ['city'],
+          },
+        },
+      ],
+      toolChoice: 'required',
+      toolName: 'getWeather',
+    })
+  })
+
   test('sends only the advanced params that were filled in', async ({
     page,
   }) => {

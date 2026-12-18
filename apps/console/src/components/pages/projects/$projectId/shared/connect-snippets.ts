@@ -565,7 +565,8 @@ export function getInstallInstructions(
         options: [
           {
             label: 'cargo',
-            code: 'cargo add appwrite',
+            // The samples run on tokio and build JSON with serde_json.
+            code: 'cargo add appwrite serde_json\ncargo add tokio --features full',
             language: 'bash',
           },
         ],
