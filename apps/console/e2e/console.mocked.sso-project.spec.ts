@@ -1116,7 +1116,7 @@ test.describe("setting up a team's single sign-on", () => {
     // Only the providers people can sign in through
     expect(web).toContain('- Identity providers: Okta (provider-okta).')
     expect(web).not.toContain('Old login')
-    expect(web).toContain('do not invent SDK methods such as listSSOProviders or createSSOToken')
+    expect(web).toContain('Use the Appwrite SDK for every step')
     expect(web).toContain('npm install appwrite')
     expect(web).toContain('(src/pages/sso-callback.ts):')
 
