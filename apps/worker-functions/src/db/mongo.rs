@@ -26,26 +26,19 @@ pub(super) fn uid_collation() -> Collation {
     Collation::builder().locale("en").strength(CollationStrength::Primary).build()
 }
 
-pub(super) fn scope(mut filter: Document, tenant: Option<&str>) -> Document {
-    if let Some(sequence) = tenant {
-        // PHP normalizes numeric tenant IDs to integers. Mongo-generated UUID sequences stay strings.
-        let tenant = if sequence.bytes().all(|b| b.is_ascii_digit()) {
-            sequence.parse::<i64>().map(Bson::Int64).unwrap_or_else(|_| sequence.into())
-        } else {
-            sequence.into()
-        };
-        filter.insert("_tenant", tenant);
-    }
+pub(super) fn scope(mut filter: Document, sequence: &str) -> Document {
+    // PHP normalizes numeric tenant IDs to integers. Mongo-generated UUID sequences stay strings.
+    let tenant = if sequence.bytes().all(|b| b.is_ascii_digit()) {
+        sequence.parse::<i64>().map(Bson::Int64).unwrap_or_else(|_| sequence.into())
+    } else {
+        sequence.into()
+    };
+    filter.insert("_tenant", tenant);
     filter
 }
 
-pub(super) async fn by_id(
-    db: &Database,
-    table: &str,
-    id: &str,
-    tenant: Option<&str>,
-) -> Result<Option<Document>, String> {
-    db.collection(table).find_one(scope(doc! { "_uid": id }, tenant)).collation(uid_collation()).await.map_err(error)
+pub(super) async fn find_one(db: &Database, table: &str, filter: Document) -> Result<Option<Document>, String> {
+    db.collection(table).find_one(filter).collation(uid_collation()).await.map_err(error)
 }
 
 pub(super) async fn update(db: &Database, table: &str, filter: Document, fields: Document) -> Result<(), String> {
@@ -80,4 +73,18 @@ pub(super) fn payload(mut row: Document) -> Result<Value, String> {
         row.insert("$sequence", id.to_hex());
     }
     serde_json::to_value(row).map_err(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scope_always_filters_by_tenant() {
+        assert_eq!(scope(doc! { "_uid": "a" }, "42"), doc! { "_uid": "a", "_tenant": 42_i64 });
+        assert_eq!(
+            scope(doc! { "_uid": "a" }, "65f1c2d3e4b5a69788796a5b"),
+            doc! { "_uid": "a", "_tenant": "65f1c2d3e4b5a69788796a5b" }
+        );
+    }
 }

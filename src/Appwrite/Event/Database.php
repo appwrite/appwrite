@@ -111,7 +111,6 @@ class Database extends Event
             try {
                 $dsn = new DSN($database);
             } catch (\InvalidArgumentException) {
-                // TODO: Temporary until all projects are using shared tables
                 $dsn = new DSN("mysql://$database");
             }
             $this->queue = $dsn->getHost();

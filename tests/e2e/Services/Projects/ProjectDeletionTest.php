@@ -40,33 +40,31 @@ final class ProjectDeletionTest extends Scope
         }
 
         $global = 'rollout' . Id::unique();
-        [$project, $other, $owned, $shared] = $this->withFactory(function ($factory) use ($first, $second, $databaseId): array {
+        [$project, $other, $owned] = $this->withFactory(function ($factory) use ($first, $second, $databaseId): array {
             $platform = $factory->platform();
             $project = $platform->getDocument('projects', $first['$id']);
             $other = $platform->getDocument('projects', $second['$id']);
             $deleted = $factory->project($project);
             $owned = 'database_' . $deleted->getDocument('databases', $databaseId)->getSequence();
             $this->assertTrue($deleted->collectionExists($owned));
-            return [$project, $other, $owned, $deleted->hasSharedTables()];
+            return [$project, $other, $owned];
         });
 
         try {
-            if ($shared) {
-                $this->withFactory(function ($factory) use ($project, $other, $global, $databaseId): void {
-                    $deleted = $factory->project($project);
-                    $survivor = $factory->project($other);
-                    $this->assertSame($deleted->getNamespace(), $survivor->getNamespace());
-                    $this->assertNotSame($deleted->getTenant(), $survivor->getTenant());
+            $this->withFactory(function ($factory) use ($project, $other, $global, $databaseId): void {
+                $deleted = $factory->project($project);
+                $survivor = $factory->project($other);
+                $this->assertSame($deleted->getNamespace(), $survivor->getNamespace());
+                $this->assertNotSame($deleted->getTenant(), $survivor->getTenant());
 
-                    // A rollout can create a global collection before this worker knows its name.
-                    $deleted->withTenant(null, fn () => $deleted->createCollection(Collection::create(id: $global)));
-                    foreach ([$deleted, $survivor] as $database) {
-                        $database->createDocument($global, new Document(['$id' => $databaseId]));
-                        $this->assertSame($databaseId, $database->findOne($global)->getId());
-                        $this->assertSame($global, $database->findOne(Database::METADATA, [Query::equal('$id', [$global])])->getId());
-                    }
-                });
-            }
+                // A rollout can create a global collection before this worker knows its name.
+                $deleted->withTenant(null, fn () => $deleted->createCollection(Collection::create(id: $global)));
+                foreach ([$deleted, $survivor] as $database) {
+                    $database->createDocument($global, new Document(['$id' => $databaseId]));
+                    $this->assertSame($databaseId, $database->findOne($global)->getId());
+                    $this->assertSame($global, $database->findOne(Database::METADATA, [Query::equal('$id', [$global])])->getId());
+                }
+            });
 
             $this->deleteProject($project->getId());
 
@@ -76,11 +74,6 @@ final class ProjectDeletionTest extends Scope
                     $survivor = $factory->project($other);
                     $this->assertFalse($deleted->collectionExists($owned));
                     $this->assertSame($databaseId, $survivor->findOne('databases', [Query::equal('$id', [$databaseId])])->getId());
-                    if (!$deleted->hasSharedTables()) {
-                        $this->assertFalse($deleted->collectionExists(Database::METADATA));
-                        return;
-                    }
-
                     $this->assertTrue($deleted->findOne('databases', [Query::equal('$id', [$databaseId])])->isEmpty());
                     $this->assertTrue($deleted->findOne(Database::METADATA, [Query::equal('$id', [$owned])])->isEmpty());
                     $metadata = $survivor->findOne(Database::METADATA, [Query::equal('$id', [$global])]);
@@ -91,14 +84,12 @@ final class ProjectDeletionTest extends Scope
                 });
             }, 30_000, 250);
         } finally {
-            if ($shared) {
-                $this->withFactory(function ($factory) use ($project, $global): void {
-                    $database = $factory->project($project);
-                    if (!$database->findOne(Database::METADATA, [Query::equal('$id', [$global])])->isEmpty()) {
-                        $database->withTenant(null, fn () => $database->deleteCollection($global));
-                    }
-                });
-            }
+            $this->withFactory(function ($factory) use ($project, $global): void {
+                $database = $factory->project($project);
+                if (!$database->findOne(Database::METADATA, [Query::equal('$id', [$global])])->isEmpty()) {
+                    $database->withTenant(null, fn () => $database->deleteCollection($global));
+                }
+            });
         }
     }
 
@@ -161,7 +152,7 @@ final class ProjectDeletionTest extends Scope
                 $primary = $factory->project($project);
                 $this->assertFalse($factory->tenant($database, $project)->collectionExists($table));
                 $this->assertFalse($primary->collectionExists('database_' . $database->getSequence()));
-                $this->assertSame($primary->hasSharedTables(), $primary->collectionExists(Database::METADATA));
+                $this->assertTrue($primary->collectionExists(Database::METADATA));
             });
         }, 30_000, 250);
         $this->assertSame(0, $failed());

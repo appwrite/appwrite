@@ -36,7 +36,7 @@ class Upgrade extends Install
             ->param('topology', 'combined', new WhiteList(['combined', 'separate']), 'Worker and scheduler topology (combined|separate)', true)
             ->param('channel', Install::CHANNEL_STABLE, new WhiteList([Install::CHANNEL_STABLE, Install::CHANNEL_NIGHTLY]), 'Release channel to track (stable|nightly). Nightly is unsupported and moves daily.', true)
             ->param('domain', '', new AppDomain(), 'Appwrite hostname, also used as the custom domain CNAME target', true)
-            ->param('migrate', false, new Boolean(true), 'Run database migration after upgrade', true)
+            ->param('migrate', true, new Boolean(true), 'Run database migration after upgrade', true)
             ->callback($this->action(...));
     }
 
@@ -51,7 +51,7 @@ class Upgrade extends Install
         string $topology = 'combined',
         string $channel = Install::CHANNEL_STABLE,
         string $domain = '',
-        bool $migrate = false,
+        bool $migrate = true,
     ): void {
         $this->isUpgrade = true;
         $this->migrate = $migrate;

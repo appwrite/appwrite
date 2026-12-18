@@ -2,14 +2,23 @@
 
 namespace Appwrite\Platform\Tasks;
 
+use Appwrite\Database\Bootstrap;
+use Appwrite\Database\Migration\Handles;
+use Appwrite\Database\Migration\Relocation;
+use Appwrite\Database\Migration\Unverified;
+use Appwrite\Execution\Store as ExecutionStore;
 use Appwrite\Migration\Migration;
 use Redis;
+use Utopia\Cache\Cache;
+use Utopia\Config\Config;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception;
+use Utopia\Database\PDO;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Platform\Action;
+use Utopia\Pools\Group;
 use Utopia\Registry\Registry;
 use Utopia\Validator\Text;
 
@@ -32,15 +41,14 @@ class Migrate extends Action
             ->inject('register')
             ->inject('authorization')
             ->inject('console')
+            ->inject('pools')
+            ->inject('cache')
+            ->inject('executionStore')
             ->callback($this->action(...));
     }
 
     /**
-     * @param string $version
-     * @param Database $dbForPlatform
      * @param callable(Document): Database $getProjectDB
-     * @param Registry $register
-     * @return void
      * @throws Exception
      */
     public function action(
@@ -49,7 +57,10 @@ class Migrate extends Action
         callable $getProjectDB,
         Registry $register,
         Authorization $authorization,
-        Document $console
+        Document $console,
+        Group $pools,
+        Cache $cache,
+        ExecutionStore $executionStore,
     ): void {
 
         if (!\array_key_exists($version, Migration::$versions)) {
@@ -100,6 +111,17 @@ class Migrate extends Action
         $dbForPlatform->setValidation(false);
         $dbForPlatform->purgeCachedCollection('projects');
 
+        $relocation = new Relocation(
+            $dbForPlatform,
+            new Handles($pools, $cache, $authorization),
+            new Bootstrap(Config::getParam('collections', [])['projects'] ?? []),
+            $executionStore,
+        );
+
+        $resolve = static fn (Document $project): Database => Relocation::dedicated($project)
+            ? $relocation->source($project)
+            : $getProjectDB($project);
+
         $count = 0;
         try {
             $total = $dbForPlatform->count('projects') + 1;
@@ -107,44 +129,68 @@ class Migrate extends Action
             $total = 0;
         }
 
+        /** @var array<string, list<string>> $failures project id => what stopped its relocation */
+        $failures = [];
+
         foreach ($dbForPlatform->cursor('projects', batchSize: 25) as $project) {
-            /** @var Database $dbForProject */
-            $dbForProject = $getProjectDB($project);
-            $dbForProject->setValidation(false);
+            $this->upgrade($migration, $project, $resolve($project), $dbForPlatform, $authorization, $resolve, $register);
 
             try {
-                $migration
-                    ->setProject($project, $dbForProject, $dbForPlatform, $authorization, $getProjectDB);
-
-                $db = $register->get('db', true);
-                if ($db instanceof \Utopia\Database\PDO) {
-                    $migration->setPDO($db);
-                }
-
-                $migration->execute();
-            } catch (\Throwable $th) {
-                Console::error('Failed to migrate project "' . $project->getId() . '" with error: ' . $th->getMessage());
-                throw $th;
+                $relocation->move($project);
+            } catch (\Throwable $error) {
+                $failures[$project->getId()] = $error instanceof Unverified ? $error->issues : [$error->getMessage()];
+                Console::error('Failed to relocate project "' . $project->getId() . '" onto the shared tables');
             }
 
             Console::log('Migrated ' . ++$count . '/' . $total . ' projects...');
         }
 
-        try {
-            $migration
-                ->setProject($console, $getProjectDB($console), $dbForPlatform, $authorization, $getProjectDB);
+        $this->upgrade($migration, $console, $getProjectDB($console), $dbForPlatform, $authorization, $getProjectDB, $register);
 
-            $db = $register->get('db', true);
-            if ($db instanceof \Utopia\Database\PDO) {
-                $migration->setPDO($db);
+        if ($failures !== []) {
+            foreach ($failures as $projectId => $issues) {
+                Console::error("Project {$projectId} did not finish relocating:");
+
+                foreach ($issues as $issue) {
+                    Console::error("  - {$issue}");
+                }
             }
 
-            $migration->execute();
-        } catch (\Throwable $th) {
-            Console::error('Failed to migrate project "console" with error: ' . $th->getMessage());
-            throw $th;
+            Console::error('Relocation failed for ' . \count($failures) . ' project(s): ' . \implode(', ', \array_keys($failures)) . '. Resolve the issues above and run migrate again: a project not yet flipped is copied again from its untouched dedicated tables, and a flipped one finishes dropping them.');
+            Console::exit(1);
+            return;
         }
 
         Console::success('Migration completed');
+    }
+
+    /**
+     * @param callable(Document): Database $getProjectDB
+     * @throws \Throwable
+     */
+    private function upgrade(
+        Migration $migration,
+        Document $project,
+        Database $dbForProject,
+        Database $dbForPlatform,
+        Authorization $authorization,
+        callable $getProjectDB,
+        Registry $register,
+    ): void {
+        $dbForProject->setValidation(false);
+
+        try {
+            $migration->setProject($project, $dbForProject, $dbForPlatform, $authorization, $getProjectDB);
+
+            $pdo = $register->get('db', true);
+            if ($pdo instanceof PDO) {
+                $migration->setPDO($pdo);
+            }
+
+            $migration->execute();
+        } catch (\Throwable $error) {
+            Console::error('Failed to migrate project "' . $project->getId() . '" with error: ' . $error->getMessage());
+            throw $error;
+        }
     }
 }

@@ -249,7 +249,7 @@ final class ProjectsConsoleClientTest extends Scope
                 foreach ($tables as $table => $database) {
                     $connection = $factory->tenant($database, $deleted);
                     $this->assertFalse($connection->collectionExists($table), $table);
-                    $this->assertSame($connection->hasSharedTables(), $connection->collectionExists(Database::METADATA), $table);
+                    $this->assertTrue($connection->collectionExists(Database::METADATA), $table);
                 }
             });
         }, 30_000, 500);

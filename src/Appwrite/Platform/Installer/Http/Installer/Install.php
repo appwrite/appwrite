@@ -57,7 +57,7 @@ class Install extends Action
                 Server::STEP_ACCOUNT_SETUP,
                 Server::STEP_MIGRATION,
             ], true)), 'Retry from step', true)
-            ->param('migrate', false, new \Utopia\Validator\Boolean(true), 'Run database migration after upgrade', true)
+            ->param('migrate', true, new \Utopia\Validator\Boolean(true), 'Run database migration after upgrade', true)
             ->inject('request')
             ->inject('response')
             ->inject('swooleResponse')

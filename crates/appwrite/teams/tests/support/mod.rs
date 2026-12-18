@@ -388,8 +388,7 @@ async fn membership(db: &Database, id: &str, (user, user_sequence): (&str, &str)
 /// Seeds the databases, outside shadow mode. `auths` is project `p1`'s.
 pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Database, Database) {
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
-    let databases =
-        Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
+    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, std::time::Duration::ZERO);
     let platform = databases.platform(Databases::unchecked()).unwrap();
     platform.create(None).await.unwrap();
     let projects = vec![

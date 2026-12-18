@@ -9,8 +9,8 @@ use Utopia\Database\Document;
  * ClickHouse persistence for function and site executions.
  *
  * Rows are immutable snapshots, written by the worker-executions app
- * (apps/worker-executions) and by this store, for deletes and for Cloud's
- * repoint of a migrated project's executions. See {@see ClickHouseStore} for
+ * (apps/worker-executions) and by this store, for deletes and for the
+ * repoint of a relocated project's executions. See {@see ClickHouseStore} for
  * how snapshots are versioned and read.
  */
 class Store extends ClickHouseStore
@@ -22,6 +22,14 @@ class Store extends ClickHouseStore
         'completed' => 3,
         'failed' => 3,
     ];
+
+    private const int INSTANT_MASK = (1 << self::VERSION_SHIFT) - 1;
+
+    private const string LIVE = 'argMax(deleted, version) = 0';
+
+    private const string RESOURCE = 'resourceType = {resourceType:String} AND resourceInternalId = {resourceInternalId:String} AND resourceId = {resourceId:String}';
+
+    private const array UNCARRIED = ['document', 'deleted', 'version'];
 
     private const array SCHEMA = [
         'resourceInternalId' => 'String',
@@ -107,6 +115,83 @@ class Store extends ClickHouseStore
         $this->deleteWhere($projectId, createdBefore: $createdBefore);
     }
 
+    /**
+     * The write instant of the newest snapshot of a resource's live executions,
+     * 0 when none is live. The instant is the version's low bits: the top bits
+     * rank the status, so a raw version would put an earlier tombstone above
+     * every later write.
+     */
+    public function instant(string $projectId, string $resourceInternalId, string $resourceType, string $resourceId): int
+    {
+        $response = $this->query(
+            'SELECT max(instant) AS mark FROM (SELECT max(bitAnd(version, {mask:UInt64})) AS instant FROM ' . $this->table()
+            . ' WHERE projectId = {projectId:String} AND ' . self::RESOURCE . ' GROUP BY id HAVING ' . self::LIVE . ') FORMAT JSON',
+            [
+                ...$this->resource($projectId, $resourceInternalId, $resourceType, $resourceId),
+                'mask' => self::INSTANT_MASK,
+            ],
+        );
+
+        return (int) ($this->rows($response)[0]['mark'] ?? 0);
+    }
+
+    /**
+     * The id that ends a slice of $size snapshots of a resource's executions
+     * after the id $after, or null when the rest fits in one slice.
+     */
+    public function boundary(string $projectId, string $resourceInternalId, string $resourceType, string $resourceId, string $after, int $size): ?string
+    {
+        $response = $this->query(
+            'SELECT id FROM ' . $this->table()
+            . ' WHERE projectId = {projectId:String} AND ' . self::RESOURCE . ' AND id > {after:String} ORDER BY id LIMIT 1 OFFSET {offset:UInt64} FORMAT JSON',
+            [
+                ...$this->resource($projectId, $resourceInternalId, $resourceType, $resourceId),
+                'after' => $after,
+                'offset' => \max(0, $size - 1),
+            ],
+        );
+
+        $id = $this->rows($response)[0]['id'] ?? null;
+
+        return $id === null ? null : (string) $id;
+    }
+
+    /**
+     * Hides each live execution of a resource with an id after $after, up to
+     * and including $upto, behind a tombstone one version above its newest
+     * snapshot written by $instant. It is an insert, never a mutation, and a
+     * snapshot written after $instant stays live.
+     */
+    public function retire(string $projectId, string $resourceInternalId, string $resourceType, string $resourceId, int $instant, string $after = '', ?string $upto = null): void
+    {
+        $parameters = [
+            ...$this->resource($projectId, $resourceInternalId, $resourceType, $resourceId),
+            'mask' => self::INSTANT_MASK,
+            'instant' => $instant,
+            'after' => $after,
+        ];
+
+        $slice = 'id > {after:String}';
+        if ($upto !== null) {
+            $slice .= ' AND id <= {upto:String}';
+            $parameters['upto'] = $upto;
+        }
+
+        $key = $this->key();
+        $keys = \implode(', ', $key);
+        $carried = \array_values(\array_diff($this->columns(), $key, self::UNCARRIED));
+        $columns = \implode(', ', $carried);
+        $latest = \implode(', ', \array_map(static fn (string $column): string => "argMax({$column}, version)", $carried));
+
+        $this->query(
+            "INSERT INTO {$this->table()} ({$keys}, {$columns}, document, deleted, version)"
+            . " SELECT {$keys}, {$latest}, '', 1, max(version) + 1 FROM {$this->table()}"
+            . ' WHERE projectId = {projectId:String} AND ' . self::RESOURCE . ' AND bitAnd(version, {mask:UInt64}) <= {instant:UInt64} AND ' . $slice
+            . " GROUP BY {$keys} HAVING " . self::LIVE,
+            $parameters,
+        );
+    }
+
     protected function name(): string
     {
         return 'executions';
@@ -168,5 +253,16 @@ class Store extends ClickHouseStore
     protected function dates(): array
     {
         return ['$createdAt', '$updatedAt', 'scheduledAt'];
+    }
+
+    /** @return array<string, string> */
+    private function resource(string $projectId, string $resourceInternalId, string $resourceType, string $resourceId): array
+    {
+        return [
+            'projectId' => $projectId,
+            'resourceType' => $resourceType,
+            'resourceInternalId' => $resourceInternalId,
+            'resourceId' => $resourceId,
+        ];
     }
 }

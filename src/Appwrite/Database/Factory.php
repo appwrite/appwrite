@@ -22,6 +22,10 @@ use Utopia\System\System;
 
 class Factory implements Provisioner
 {
+    public const string SCHEME = 'appwrite';
+
+    public const string PROJECT_NAMESPACE = '_projects';
+
     public function __construct(
         protected Group $pools,
         protected Cache $cache,
@@ -72,34 +76,37 @@ class Factory implements Provisioner
         return $this->applyHooks($this->configureProject($database, $project, $dsn));
     }
 
-    /**
-     * The database a project's own collections are created in.
-     *
-     * Built through the same adapter as {@see self::project()}: the collection
-     * metadata cache is keyed by the adapter's hostname, so a provisioning
-     * database that resolved a different one would rotate an epoch no reader
-     * holds and leave its own invalidations unseen.
-     */
-    public function provisioning(Document $project): Database
-    {
-        $dsn = $this->dsn($project->getAttribute('database'));
-
-        return $this->applyHooks(
-            $this->newDatabase($this->adapter($dsn->getHost()))
-                ->setSharedTables(false)
-                ->setTenant(null)
-                ->setNamespace('_' . $project->getSequence())
-        );
-    }
-
     public function setup(string $hostname): Database
     {
         return $this->applyHooks(
             $this->newDatabase($this->adapter($hostname))
                 ->setSharedTables(true)
                 ->setTenant(null)
-                ->setNamespace(System::getEnv('_APP_DATABASE_SHARED_NAMESPACE', ''))
+                ->setNamespace(self::projectNamespace())
         );
+    }
+
+    public static function projectNamespace(): string
+    {
+        return System::getEnv('_APP_DATABASE_SHARED_NAMESPACE', '') ?: self::PROJECT_NAMESPACE;
+    }
+
+    public static function projectDsn(string $host): string
+    {
+        return self::SCHEME . '://' . $host . '?database=' . APP_DATABASE . '&namespace=' . self::projectNamespace();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function projectGlobalCollections(): array
+    {
+        /** @var array $collections */
+        $collections = Config::getParam('collections', []);
+        $globalCollections = \array_keys($collections['projects'] ?? []);
+        $globalCollections[] = 'audit';
+
+        return $globalCollections;
     }
 
     public function overlayLiveDedicatedDsn(
@@ -124,18 +131,16 @@ class Factory implements Provisioner
         array $metadata = [],
         bool $preserveDates = false,
     ): Database {
-        $databaseDsn = $this->dsn($databaseDocument->getAttribute('database') ?: $project->getAttribute('database', ''));
-        $projectDsn = $this->dsn($project->getAttribute('database'));
-        $databaseType = $databaseDocument->getAttribute('type', '');
+        $dsn = $this->dsn($databaseDocument->getAttribute('database') ?: $project->getAttribute('database', ''));
 
-        $database = $this->newDatabase($this->adapter($databaseDsn->getHost()));
+        $database = $this->newDatabase($this->adapter($dsn->getHost()));
 
         $database
             ->setAuthorization($this->authorization)
             ->setCheckGrants(true);
 
         if ($database->getAdapter()->hasFeature(Schemaless::class)) {
-            $database->setSchemaless($databaseType === DATABASE_TYPE_DOCUMENTSDB);
+            $database->setSchemaless($databaseDocument->getAttribute('type', '') === DATABASE_TYPE_DOCUMENTSDB);
         }
 
         if ($preserveDates) {
@@ -144,55 +149,7 @@ class Factory implements Provisioner
 
         $this->configureOptions($database, $timeout, $maxQueryValues, $metadata);
 
-        $sharedTables = \array_filter(\explode(',', System::getEnv('_APP_DATABASE_SHARED_TABLES', '')));
-        $globalCollections = $this->projectGlobalCollections();
-        $databaseHost = $databaseDsn->getHost();
-
-        if ($databaseHost !== $projectDsn->getHost()) {
-            $dbTypeSharedTables = match ($databaseType) {
-                DATABASE_TYPE_DOCUMENTSDB => \array_filter(\explode(',', System::getEnv('_APP_DATABASE_DOCUMENTSDB_SHARED_TABLES', ''))),
-                DATABASE_TYPE_VECTORSDB => \array_filter(\explode(',', System::getEnv('_APP_DATABASE_VECTORSDB_SHARED_TABLES', ''))),
-                default => [],
-            };
-
-            if (\in_array($databaseHost, $dbTypeSharedTables, true)) {
-                return $this->applyHooks(
-                    $database
-                        ->setSharedTables(true)
-                        ->setGlobalCollections($globalCollections)
-                        ->setTenant($project->getSequence())
-                        ->setNamespace($databaseDsn->getParam('namespace')),
-                    relationships: true,
-                );
-            }
-
-            return $this->applyHooks(
-                $database
-                    ->setSharedTables(false)
-                    ->setTenant(null)
-                    ->setNamespace('_' . $project->getSequence()),
-                relationships: true,
-            );
-        }
-
-        if (\in_array($projectDsn->getHost(), $sharedTables, true)) {
-            return $this->applyHooks(
-                $database
-                    ->setSharedTables(true)
-                    ->setGlobalCollections($globalCollections)
-                    ->setTenant($project->getSequence())
-                    ->setNamespace($projectDsn->getParam('namespace')),
-                relationships: true,
-            );
-        }
-
-        return $this->applyHooks(
-            $database
-                ->setSharedTables(false)
-                ->setTenant(null)
-                ->setNamespace('_' . $project->getSequence()),
-            relationships: true,
-        );
+        return $this->applyHooks($this->configureProject($database, $project, $dsn), relationships: true);
     }
 
     protected function newDatabase(Adapter $adapter, ?Database $destination = null): Database
@@ -226,20 +183,11 @@ class Factory implements Provisioner
 
     protected function configureProject(Database $database, Document $project, DSN $dsn): Database
     {
-        $sharedTables = \explode(',', System::getEnv('_APP_DATABASE_SHARED_TABLES', ''));
-
-        if (\in_array($dsn->getHost(), $sharedTables, true)) {
-            return $database
-                ->setSharedTables(true)
-                ->setGlobalCollections($this->projectGlobalCollections())
-                ->setTenant($project->getSequence())
-                ->setNamespace($dsn->getParam('namespace'));
-        }
-
         return $database
-            ->setSharedTables(false)
-            ->setTenant(null)
-            ->setNamespace('_' . $project->getSequence());
+            ->setSharedTables(true)
+            ->setGlobalCollections(self::projectGlobalCollections())
+            ->setTenant($project->getSequence())
+            ->setNamespace($dsn->getParam('namespace', ''));
     }
 
     private function applyHooks(Database $database, bool $relationships = false): Database
@@ -280,15 +228,5 @@ class Factory implements Provisioner
         } catch (\InvalidArgumentException) {
             return new DSN('mysql://' . $value);
         }
-    }
-
-    private function projectGlobalCollections(): array
-    {
-        /** @var array $collections */
-        $collections = Config::getParam('collections', []);
-        $globalCollections = \array_keys($collections['projects'] ?? []);
-        $globalCollections[] = 'audit';
-
-        return $globalCollections;
     }
 }

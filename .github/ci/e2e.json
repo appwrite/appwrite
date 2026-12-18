@@ -46,7 +46,6 @@
       "runner": "e2e-large",
       "functional": false,
       "processes": 3,
-      "documentsdb": true,
       "embedding": true
     },
     {
@@ -162,7 +161,6 @@
     {
       "name": "Documents",
       "runner": "e2e",
-      "documentsdb": true,
       "suites": [
         {
           "name": "Alerts",
@@ -180,16 +178,13 @@
       "name": "Projects",
       "runner": "e2e",
       "functional": true,
-      "processes": null,
-      "shared": true,
-      "documentsdb": true
+      "processes": null
     },
     {
       "name": "Realtime",
       "runner": "e2e",
       "functional": false,
-      "processes": null,
-      "documentsdb": true
+      "processes": null
     },
     {
       "name": "Sites",

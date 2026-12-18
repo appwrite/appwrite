@@ -111,7 +111,7 @@ async fn scoped_pools(test: &str, telemetry: &dyn Telemetry, scopes: &[&str]) ->
     }
 
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
-    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), Duration::ZERO);
+    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Duration::ZERO);
     let platform = databases.platform(Databases::unchecked()).unwrap();
     platform.create(None).await.unwrap();
     let collection =
@@ -480,7 +480,7 @@ async fn a_custom_domain_receives_invalid_form_text_despite_api_retirement() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("form-domain", &*telemetry).await;
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
-    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), Duration::ZERO);
+    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Duration::ZERO);
     let db = databases.platform(Databases::unchecked()).unwrap();
     let attributes = vec![Attribute::string("domain", 256), Attribute::string("type", 64)];
     let rules = Collection::create("rules", "rules", attributes, vec![], None, false, Default::default()).unwrap();

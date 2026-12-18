@@ -28,24 +28,14 @@ final class BootDatabaseTest extends TestCase
 
     private const string NAMESPACE = 'shared';
 
-    private const array VARIABLES = [
-        '_APP_DATABASE_SHARED_NAMESPACE',
-        '_APP_DATABASE_SHARED_TABLES',
-    ];
-
-    /** @var array<string, string|false> */
-    private array $variables = [];
+    private string|false $namespace = false;
 
     private Factory $factory;
 
     protected function setUp(): void
     {
-        foreach (self::VARIABLES as $variable) {
-            $this->variables[$variable] = \getenv($variable);
-        }
-
+        $this->namespace = \getenv('_APP_DATABASE_SHARED_NAMESPACE');
         \putenv('_APP_DATABASE_SHARED_NAMESPACE=' . self::NAMESPACE);
-        \putenv('_APP_DATABASE_SHARED_TABLES=' . self::HOSTNAME);
 
         $connection = new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 
@@ -65,9 +55,7 @@ final class BootDatabaseTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach ($this->variables as $variable => $value) {
-            \putenv($value === false ? $variable : $variable . '=' . $value);
-        }
+        \putenv($this->namespace === false ? '_APP_DATABASE_SHARED_NAMESPACE' : '_APP_DATABASE_SHARED_NAMESPACE=' . $this->namespace);
     }
 
     public function testACollectionCreatedAtBootIsVisibleToAProjectReadThatCachedItsAbsence(): void

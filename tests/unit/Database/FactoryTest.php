@@ -20,27 +20,24 @@ use Utopia\Pools\Pool;
 
 final class FactoryTest extends TestCase
 {
-    public function testACollectionCreatedByProvisioningIsVisibleToAProjectRead(): void
+    public function testACollectionCreatedBySetupIsVisibleToAProjectReadThatCachedItsAbsence(): void
     {
         $factory = $this->factory();
-        $project = $this->project();
 
-        $read = $factory->project($project);
-        $provisioning = $factory->provisioning($project);
-        $provisioning->create();
+        $read = $factory->project($this->project());
+        $setup = $factory->setup('database_db_main');
+        $setup->create();
 
-        // The maintenance sweep reads a collection that provisioning has not
-        // created yet, which caches its absence.
         $this->assertNull($read->findCollection('targets'));
 
-        $provisioning->createCollection(Collection::create(
+        $setup->createCollection(Collection::create(
             id: 'targets',
             attributes: [Attribute::string('userInternalId', size: 255)],
         ));
 
         $this->assertNotNull(
             $read->findCollection('targets'),
-            'Provisioning creates the collections a project database later reads, so its cache invalidation has to reach that reader'
+            'Setup creates the collections a project database later reads, so its cache invalidation has to reach that reader'
         );
     }
 
@@ -78,7 +75,6 @@ final class FactoryTest extends TestCase
 
         try {
             $this->assertSame('custom', $factory->project($project)->getDatabase());
-            $this->assertSame('custom', $factory->provisioning($project)->getDatabase());
             $this->assertSame('custom', $factory->setup('database_db_main')->getDatabase());
 
             Config::setParam('mongodb-databases', ['database_db_main' => '0']);
@@ -102,7 +98,7 @@ final class FactoryTest extends TestCase
         return new Document([
             '$id' => 'project-1',
             '$sequence' => '7',
-            'database' => 'mysql://database_db_main',
+            'database' => Factory::projectDsn('database_db_main'),
         ]);
     }
 }

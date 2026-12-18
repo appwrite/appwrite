@@ -800,7 +800,13 @@ final class PresenceRealtimeClientTest extends Scope
                 'type' => 'authentication',
                 'data' => ['session' => $userB['session']],
             ]));
-            $auth = \json_decode($publisher->receive(), true);
+            // The publisher is subscribed to the presence channels, so a late event may precede the reply.
+            $auth = $this->receiveUntil(
+                $publisher,
+                fn (array $message): bool => ($message['type'] ?? null) === 'response'
+                    && ($message['data']['to'] ?? null) === 'authentication',
+                10_000
+            );
             $this->assertEquals('authentication', $auth['data']['to']);
             $this->assertTrue($auth['data']['success']);
             $this->assertEquals($userB['$id'], $auth['data']['user']['$id']);

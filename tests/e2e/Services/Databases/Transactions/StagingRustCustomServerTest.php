@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Databases\Transactions;
 
+use Appwrite\Database\Factory;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\E2E\Client;
@@ -24,7 +25,7 @@ final class StagingRustCustomServerTest extends Scope
     use SideServer;
 
     /** @return array{PDO, string, string} */
-    private function transactionTables(string $projectId): array
+    private function transactionTables(): array
     {
         $host = System::getEnv('_APP_DB_HOST');
         $port = System::getEnv('_APP_DB_PORT', '3306');
@@ -32,13 +33,8 @@ final class StagingRustCustomServerTest extends Scope
         $db = new PDO("mysql:host=$host;port=$port;dbname=$schema", System::getEnv('_APP_DB_USER'), System::getEnv('_APP_DB_PASS'), [
             PDO::ATTR_EMULATE_PREPARES => false,
         ]);
-        $project = $db->prepare('SELECT _id FROM _console_projects WHERE _uid = ?');
-        $project->execute([$projectId]);
-        $sequence = $project->fetchColumn();
-        $this->assertIsInt($sequence);
-        $table = "_{$sequence}_transactions";
-        $logs = "_{$sequence}_transactionLogs";
-        return [$db, $table, $logs];
+        $namespace = Factory::projectNamespace();
+        return [$db, "{$namespace}_transactions", "{$namespace}_transactionLogs"];
     }
 
     public static function surfaces(): \Iterator
@@ -66,7 +62,7 @@ final class StagingRustCustomServerTest extends Scope
         $key = $headers + $this->getHeaders();
         $owner = $headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
         $other = $headers + ['cookie' => "a_session_$project=" . $this->getUser(true)['session']];
-        [$db, $table, $logs] = $this->transactionTables($project);
+        [$db, $table, $logs] = $this->transactionTables();
         $database = Id::unique();
         $created = $php->call('POST', "/$api", $key, ['databaseId' => $database, 'name' => 'Transactions']);
         $this->assertSame(201, $created['headers']['status-code']);
@@ -208,7 +204,7 @@ final class StagingRustCustomServerTest extends Scope
         $id = $transaction['body']['$id'];
         $path = "/databases/transactions/$id/operations";
 
-        [$db, $table, $logs] = $this->transactionTables($headers['x-appwrite-project']);
+        [$db, $table, $logs] = $this->transactionTables();
         $operation = static fn (string $key): array => [
             'action' => 'create',
             'databaseId' => $database,

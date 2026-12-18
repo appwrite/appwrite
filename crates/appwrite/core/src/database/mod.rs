@@ -1,8 +1,7 @@
 //! Appwrite's databases on `utopia-database`.
 //!
-//! * [`Databases`]: the platform database and per-project databases
-//!   (dedicated namespaces or shared tables), configured as
-//!   `Appwrite\Database\Factory` configures them.
+//! * [`Databases`]: the platform database and per-project databases on
+//!   shared tables, configured as `Appwrite\Database\Factory` configures them.
 //! * [`filters`]: the attribute filters of `app/init/database/filters.php`.
 //! * [`documents`]: typed views of the documents the Rust services read.
 //! * [`collections`]: the `Queries\*` validators of list endpoints.
@@ -105,7 +104,6 @@ pub struct Databases {
     platform_namespace: String,
     /// Where the image installs server-ce's `filters.php` ([`filters::register`]).
     filters_path: String,
-    shared_tables: Vec<String>,
     /// `APP_DATABASE_TIMEOUT_MILLISECONDS_API`.
     timeout: i64,
     /// `gethostname()`, the `host` of every database's metadata.
@@ -142,7 +140,6 @@ impl Databases {
         cache: Arc<Cache>,
         platform_namespace: &str,
         filters_path: &str,
-        shared_tables: Vec<String>,
         timeout: std::time::Duration,
     ) -> Self {
         filters::register(filters_path);
@@ -153,7 +150,6 @@ impl Databases {
             dedicated_cache: None,
             platform_namespace: platform_namespace.to_owned(),
             filters_path: filters_path.to_owned(),
-            shared_tables,
             timeout: timeout.as_millis() as i64,
             hostname: php_std::system::gethostname(),
             guard: None,
@@ -379,10 +375,14 @@ impl Databases {
         if project.database.is_empty() {
             return Err(Error::with_message(ErrorType::GeneralServerError, "Project database is not configured"));
         }
-        // A bare pool name (no scheme) reads as `mysql://<name>`, as in PHP.
-        let dsn = utopia_dsn::Dsn::parse(&project.database)
-            .or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{}", project.database)))
-            .map_err(|e| Error::internal(format!("Invalid project database DSN: {e}")))?;
+        let dsn =
+            parse(&project.database).map_err(|e| Error::internal(format!("Invalid project database DSN: {e}")))?;
+        self.shared(project, &dsn, authorization)
+    }
+
+    /// The project's tenant on the shared tables of `dsn`'s pool, under the namespace `dsn`
+    /// names (`''` when it names none), as `Factory::configureProject()` configures it.
+    fn shared(&self, project: &Project, dsn: &utopia_dsn::Dsn, authorization: Arc<Authorization>) -> Result<Database> {
         // A shadow process's dry run of a write: the project's documents are read through its
         // overlay and written to its buffer. The platform database is not part of it.
         let run = self.guard.as_ref().and_then(|_| crate::shadow::dry_run());
@@ -397,22 +397,18 @@ impl Databases {
                 409,
             ));
         }
+        let tenant = project.tenant()?;
         let buffer = run.map(|run| run.buffer());
         let database = self.database(dsn.host(), authorization, &project.id, buffer)?;
-        if self.shared_tables.iter().any(|t| t == dsn.host()) {
-            let namespace = match dsn.param("namespace") {
-                Ok(Some(ns)) => String::from_utf8_lossy(ns).into_owned(),
-                _ => String::new(),
-            };
-            database
-                .set_shared_tables(true)
-                .set_global_collections(&collections::project_global_collections())
-                .set_tenant(Value::Int(project.sequence_i64()));
-            database.set_namespace(&namespace);
-        } else {
-            database.set_shared_tables(false).set_tenant(Value::Null);
-            database.set_namespace(&format!("_{}", project.sequence));
-        }
+        let namespace = match dsn.param("namespace") {
+            Ok(Some(namespace)) => String::from_utf8_lossy(namespace).into_owned(),
+            _ => String::new(),
+        };
+        database
+            .set_shared_tables(true)
+            .set_global_collections(&collections::project_global_collections())
+            .set_tenant(Value::Int(tenant));
+        database.set_namespace(&namespace);
         let database = self.project_hooks(self.hooks(database)?)?;
         if let Some(opened) = &self.project_handle {
             opened(project, &database)?;
@@ -421,7 +417,8 @@ impl Databases {
     }
 
     /// `getDatabasesDB($database)` (`Factory::tenant()`): the database a database of the
-    /// project keeps its collections in, `dsn` being its `database` attribute. It is configured
+    /// project keeps its collections in, `dsn` being its `database` attribute (the project's
+    /// when empty), whose namespace it takes (`''` when that DSN names none). It is configured
     /// as `tenant()` configures it: no unknown attributes dropped, grants checked, and the
     /// relationships hook, then [`UniqueId`], which acts on writes only.
     ///
@@ -432,17 +429,13 @@ impl Databases {
         if project.is_console() || project.id.is_empty() || project.database.is_empty() {
             return Ok(None);
         }
-        let parse = |value: &str| {
-            utopia_dsn::Dsn::parse(value)
-                .or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{value}")))
-                .map_err(|e| Error::internal(format!("Invalid database DSN: {e}")))
-        };
-        let project_dsn = parse(&project.database)?;
-        let database_dsn = if dsn.is_empty() { project_dsn.clone() } else { parse(dsn)? };
+        let invalid = |e: utopia_dsn::Error| Error::internal(format!("Invalid database DSN: {e}"));
+        let project_dsn = parse(&project.database).map_err(invalid)?;
+        let database_dsn = if dsn.is_empty() { project_dsn.clone() } else { parse(dsn).map_err(invalid)? };
         if database_dsn.host() != project_dsn.host() {
             return Ok(None);
         }
-        let database = self.project(project, authorization)?;
+        let database = self.shared(project, &database_dsn, authorization)?;
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
         database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
@@ -516,6 +509,11 @@ impl Databases {
     }
 }
 
+/// A database DSN, a bare pool name (no scheme) reading as `mysql://<name>`, as in PHP.
+fn parse(value: &str) -> std::result::Result<utopia_dsn::Dsn, utopia_dsn::Error> {
+    utopia_dsn::Dsn::parse(value).or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{value}")))
+}
+
 /// A shadow process's statement timeout in milliseconds: `configured`, at most `cap`. None
 /// (0) stays none: an engine without statement timeouts (SQLite) is configured without one.
 fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
@@ -537,7 +535,7 @@ mod tests {
             let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await.with_project_handle(
                 Box::new(move |project, db| {
                     assert_eq!(project.id, "p1");
-                    assert_eq!(db.namespace(), "_7");
+                    assert_eq!(db.tenant(), Value::Int(7));
                     opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     Ok(())
                 }),
@@ -581,7 +579,7 @@ mod tests {
         for name in ["console", "database_db_main"] {
             pools.insert(name.to_owned(), sqlite_pool(name).await);
         }
-        Databases::new(pools, cache, platform_namespace, filters::FILTERS_PHP, Vec::new(), timeout)
+        Databases::new(pools, cache, platform_namespace, filters::FILTERS_PHP, timeout)
     }
 
     /// A pool of one in-memory SQLite connection named `name`.
@@ -1010,7 +1008,6 @@ mod tests {
             // Each tenant on shared tables of its own pool: SQLite refuses a second tenant's
             // collection on tables another tenant created.
             databases.pools.insert("database_db_other".to_owned(), sqlite_pool("database_db_other").await);
-            databases.shared_tables = vec!["database_db_main".to_owned(), "database_db_other".to_owned()];
             let project = |id: &str, sequence: &str, database: &str| {
                 let mut project = Project::empty();
                 project.id = id.to_owned();
@@ -1076,8 +1073,73 @@ mod tests {
             let db = databases.project(&project, Databases::unchecked()).unwrap();
             assert_eq!(
                 db.cache_keys("users", Some("u1"), &[]).await.unwrap().1,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1"
+                "default-cache-database_db_main:appwrite::7:collection:users:u1"
             );
+        });
+    }
+
+    /// Every project is a tenant (its sequence) on shared tables, whose global collections
+    /// are the project collections and `audit`, under the namespace its DSN names, `''` when
+    /// it names none. A database of the project takes the namespace of its own DSN, the
+    /// project's when it has none, and never the project's when its own names no namespace.
+    #[test]
+    fn a_project_is_a_tenant_under_its_dsns_namespace() {
+        filters::tests::serial(async {
+            let databases = databases().await;
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "mysql://database_db_main?namespace=_projects".to_owned();
+            let scoped = |db: &Database, label: &str| {
+                assert!(db.shared_tables(), "{label}");
+                assert_eq!(db.tenant(), Value::Int(7), "{label}");
+                let globals = db.global_collections();
+                assert!(globals.iter().any(|c| c == "audit"), "{label}: {globals:?}");
+                assert!(globals.iter().any(|c| c == "users"), "{label}: {globals:?}");
+            };
+
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            scoped(&db, "project");
+            assert_eq!(db.namespace(), "_projects");
+
+            for (dsn, namespace) in [
+                ("", "_projects"),
+                ("mysql://database_db_main?namespace=_other", "_other"),
+                ("mysql://database_db_main", ""),
+            ] {
+                let db = databases
+                    .tenant(dsn, &project, Databases::unchecked())
+                    .unwrap()
+                    .unwrap_or_else(|| panic!("{dsn} is on the project's server"));
+                scoped(&db, dsn);
+                assert_eq!(db.namespace(), namespace, "{dsn}");
+            }
+
+            project.database = "database_db_main".to_owned();
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            scoped(&db, "a DSN without a namespace");
+            assert_eq!(db.namespace(), "", "a DSN without a namespace");
+        });
+    }
+
+    /// A project whose sequence is not an integer has no tenant: its databases are refused,
+    /// not scoped to tenant 0, which would read and write another project's rows.
+    #[test]
+    fn a_project_without_an_integer_sequence_is_refused() {
+        filters::tests::serial(async {
+            let databases = databases().await;
+            for sequence in ["", "0195f5e4-8f2a-7c3b-9d1e-4a5b6c7d8e9f", "7x"] {
+                let mut project = Project::empty();
+                project.id = "p1".to_owned();
+                project.sequence = sequence.to_owned();
+                project.database = "database_db_main".to_owned();
+
+                let expected = format!("Invalid project sequence: '{sequence}'");
+                let error = databases.project(&project, Databases::unchecked()).err();
+                assert_eq!(error.map(|e| e.message.into_owned()), Some(expected.clone()), "project");
+                let error = databases.tenant("", &project, Databases::unchecked()).err();
+                assert_eq!(error.map(|e| e.message.into_owned()), Some(expected), "tenant");
+            }
         });
     }
 
@@ -1106,15 +1168,10 @@ mod tests {
                 .dedicated(adapter, Engine::MySql, "default", &cache_name, &project, Databases::unchecked())
                 .unwrap();
             assert!(Arc::ptr_eq(&db.cache(), &dedicated));
-            // A project with its own namespace on a shared server still uses the ordinary cache.
-            for shared in [false, true] {
-                if shared {
-                    databases.shared_tables.push(project.database.clone());
-                }
-                let tenant = databases.tenant("", &project, Databases::unchecked()).unwrap().unwrap();
-                assert_eq!(tenant.shared_tables(), shared);
-                assert!(Arc::ptr_eq(&tenant.cache(), &cache));
-            }
+            // A project on a shared server still uses the ordinary cache.
+            let tenant = databases.tenant("", &project, Databases::unchecked()).unwrap().unwrap();
+            assert!(tenant.shared_tables());
+            assert!(Arc::ptr_eq(&tenant.cache(), &cache));
             assert_eq!(db.namespace(), "");
             assert!(!db.shared_tables());
             assert!(db.replays_reads(), "a dedicated database replays a read that lost its connection");
@@ -1154,19 +1211,19 @@ mod tests {
             assert_eq!(
                 keys(db.cache_keys("users", Some("u1"), &[]).await.unwrap()),
                 [
-                    "default-cache-database_db_main:appwrite:_7::collection:users",
-                    "default-cache-database_db_main:appwrite:_7::collection:users:u1",
-                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:000aaf84bc062bb89c0a1953473e1042",
+                    "default-cache-database_db_main:appwrite::7:collection:users",
+                    "default-cache-database_db_main:appwrite::7:collection:users:u1",
+                    "default-cache-database_db_main:appwrite::7:collection:users:u1:000aaf84bc062bb89c0a1953473e1042",
                 ]
             );
             let selects = ["name".to_owned(), "$id".to_owned()];
             assert_eq!(
                 db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:5bcbf6c181ce9687a5db5e05dfbf0f63"
+                "default-cache-database_db_main:appwrite::7:collection:users:u1:5bcbf6c181ce9687a5db5e05dfbf0f63"
             );
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
-                "default-cache-database_db_main:appwrite:_7::collection:users:query"
+                "default-cache-database_db_main:appwrite::7:collection:users:query"
             );
             // PHP memoises the hash on whether any filter is active, so a read
             // skipping the sub-queries shares the field of a full read.
@@ -1175,7 +1232,7 @@ mod tests {
                 db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
             assert_eq!(
                 hash,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:000aaf84bc062bb89c0a1953473e1042"
+                "default-cache-database_db_main:appwrite::7:collection:users:u1:000aaf84bc062bb89c0a1953473e1042"
             );
         });
     }

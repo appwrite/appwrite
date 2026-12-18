@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Databases;
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Database\Factory;
 use Appwrite\OpenSSL\OpenSSL;
 use PDO;
 use PHPUnit\Framework\AssertionFailedError;
@@ -49,10 +50,15 @@ final class WriteReadbackRustCustomServerTest extends Scope
         ]);
     }
 
-    private function sequence(PDO $db, string $table, string $id): int
+    private function sequence(PDO $db, string $table, string $id, ?int $tenant = null): int
     {
-        $query = $db->prepare("SELECT _id FROM $table WHERE _uid = ?");
-        $query->execute([$id]);
+        if ($tenant === null) {
+            $query = $db->prepare("SELECT _id FROM $table WHERE _uid = ?");
+            $query->execute([$id]);
+        } else {
+            $query = $db->prepare("SELECT _id FROM $table WHERE _uid = ? AND _tenant = ?");
+            $query->execute([$id, $tenant]);
+        }
         $sequence = $query->fetchColumn();
         $this->assertIsInt($sequence, $table);
         return $sequence;
@@ -91,9 +97,10 @@ final class WriteReadbackRustCustomServerTest extends Scope
 
         $sql = $this->writer();
         $project = $this->sequence($sql, '_console_projects', $this->headers['x-appwrite-project']);
-        $database = $this->sequence($sql, "_{$project}_databases", $id);
-        $prefix = "_{$project}_database_$database";
-        $collection = $this->sequence($sql, $prefix, 'records');
+        $namespace = Factory::projectNamespace();
+        $database = $this->sequence($sql, "{$namespace}_databases", $id, $project);
+        $prefix = "{$namespace}_database_$database";
+        $collection = $this->sequence($sql, $prefix, 'records', $project);
         $name = "{$prefix}_collection_$collection";
         // Keep the normal DOUBLE and DATETIME(3) too. Force the engine to handle
         // ties that schema validation and millisecond conversion otherwise hide.
@@ -248,12 +255,13 @@ final class WriteReadbackRustCustomServerTest extends Scope
             $this->assertSame(201, $seed['headers']['status-code'], $seed['body']['message'] ?? '');
 
             $db = $this->writer();
-            $prefix = "_{$project}_database_$database";
-            $related = $prefix . '_collection_' . $this->sequence($db, $prefix, 'tags');
-            $metadata = "_{$project}__metadata";
-            $parent = $this->sequence($db, $metadata, substr($table, strlen("_{$project}_")));
-            $child = $this->sequence($db, $metadata, substr($related, strlen("_{$project}_")));
-            $junction = "_{$project}__{$parent}_$child";
+            $namespace = Factory::projectNamespace();
+            $prefix = "{$namespace}_database_$database";
+            $related = $prefix . '_collection_' . $this->sequence($db, $prefix, 'tags', $project);
+            $metadata = "{$namespace}__metadata";
+            $parent = $this->sequence($db, $metadata, substr($table, strlen("{$namespace}_")), $project);
+            $child = $this->sequence($db, $metadata, substr($related, strlen("{$namespace}_")), $project);
+            $junction = "{$namespace}__{$parent}_$child";
             $before = [$this->raw($related), $this->raw($junction)];
             $this->assertCount(1, $before[0][0]);
             $this->assertCount(1, $before[1][0]);

@@ -23,7 +23,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_EXECUTOR_HOST` / `_APP_EXECUTOR_SECRET` | `executor.*` | required / `""` | OpenRuntimes Executor endpoint and auth secret |
 | `_APP_CONNECTIONS_DB_CONSOLE` / `_APP_CONNECTIONS_DB_PROJECT` / `_APP_DB_*` | `database.*` | `postgresql://postgresql:5432/appwrite` | Platform and project database connections |
 | `_APP_DATABASE_PLATFORM_NAMESPACE` | `database.platform_namespace` | `_console` | Platform DB table prefix (`console15x` on Cloud) |
-| `_APP_DATABASE_SHARED_TABLES` / `_APP_DATABASE_MIGRATION_MAPPING` | `database.*` | `""` | Shared-table shards and shard migration redirects |
+| `_APP_DATABASE_MIGRATION_MAPPING` | `database.migration_mapping` | `""` | Shard migration redirects (`from=to` pairs) |
 | `_APP_CONNECTIONS_CACHE` / `_APP_CACHE_NAMESPACE` | `redis.cache*` | `_APP_REDIS_*` / `""` | Redis cache for redelivery dedup and `accessedAt` throttling |
 | `_APP_CONNECTIONS_LOCKS` | `redis.locks` | `_APP_REDIS_*` | Distributed lock Redis DSN |
 | `_APP_CONNECTIONS_PUBSUB` | `redis.pubsub` | `_APP_REDIS_*` | Realtime Redis Pub/Sub DSN (`none://` disables) |

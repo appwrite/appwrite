@@ -127,7 +127,7 @@ async fn pools_of(test: &str, size: usize) -> HashMap<String, Connections> {
     }
 
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
-    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), Duration::ZERO);
+    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Duration::ZERO);
     let platform = databases.platform(Databases::unchecked()).unwrap();
     platform.create(None).await.unwrap();
     let attributes = vec![
