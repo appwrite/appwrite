@@ -103,7 +103,7 @@ final class OwnerTest extends TestCase
         \sort($encrypted);
         \sort($listed);
 
-        $this->assertSame($encrypted, $listed, 'Each encrypted platform attribute needs an owning project in Owner::getPlatformProject() and a row in PLATFORM_OWNERS.');
+        $this->assertSame($encrypted, $listed, "Each encrypted platform attribute needs an 'owner' next to its collection's schema and a row in PLATFORM_OWNERS.");
     }
 
     public static function platformOwners(): \Iterator
@@ -240,6 +240,61 @@ final class OwnerTest extends TestCase
     {
         $this->expectException(\RuntimeException::class);
         $this->owner($this->factory()->platform(), 'certificates', new Document(['projectInternalId' => '42']));
+    }
+
+    public function testEveryEncryptedPlatformCollectionDeclaresItsOwnerInItsSchema(): void
+    {
+        $collections = include __DIR__ . '/../../../../app/config/collections.php';
+        $undeclared = [];
+
+        foreach (self::encryptedAttributes('console') as $name) {
+            $collection = \explode('.', $name)[0];
+            if (!isset($collections['console'][$collection]['owner'])) {
+                $undeclared[] = $collection;
+            }
+        }
+
+        $this->assertSame([], \array_values(\array_unique($undeclared)), "Each platform collection with an encrypted attribute declares an 'owner' next to its schema.");
+    }
+
+    /**
+     * A collection an image that extends this one adds to the merged config, with its own owner:
+     * Cloud's console-owned and app-owned collections.
+     *
+     * @param array<string, mixed> $owner
+     * @param array<string, mixed> $row
+     */
+    #[DataProvider('mergedOwners')]
+    public function testAMergedCollectionBelongsToTheOwnerItDeclares(array $owner, array $row, string $project): void
+    {
+        $collections = Config::getParam('collections');
+        Config::setParam('collections', \array_replace_recursive($collections, ['console' => ['extension' => ['owner' => $owner]]]));
+
+        try {
+            $this->assertSame($project, $this->owner($this->factory()->platform(), 'extension', new Document($row)));
+        } finally {
+            Config::setParam('collections', $collections);
+        }
+    }
+
+    public static function mergedOwners(): \Iterator
+    {
+        yield 'the console' => [['project' => Owner::CONSOLE_PROJECT], ['teamInternalId' => '3'], Owner::CONSOLE_PROJECT];
+        yield 'an attribute' => [['attribute' => 'projectInternalId'], ['projectInternalId' => '42'], '42'];
+        yield 'a case of an attribute' => [['by' => 'resourceType', 'cases' => ['projects' => ['attribute' => 'resourceInternalId']]], ['resourceType' => 'projects', 'resourceInternalId' => '42'], '42'];
+    }
+
+    public function testAMergedCollectionWithAnUnknownCaseHasNoProject(): void
+    {
+        $collections = Config::getParam('collections');
+        Config::setParam('collections', \array_replace_recursive($collections, ['console' => ['extension' => ['owner' => ['by' => 'resourceType', 'cases' => ['projects' => ['attribute' => 'resourceInternalId']]]]]]));
+
+        try {
+            $this->expectException(\RuntimeException::class);
+            $this->owner($this->factory()->platform(), 'extension', new Document(['resourceType' => 'teams', 'resourceInternalId' => '3']));
+        } finally {
+            Config::setParam('collections', $collections);
+        }
     }
 
     public function testAValueWithoutACollectionHasNoProject(): void
