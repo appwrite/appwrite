@@ -271,7 +271,10 @@ async function organization(): Promise<{ repos: number; stars: Map<string, numbe
     const response = await fetch(`https://api.github.com/orgs/utopia-rs/repos?type=public&per_page=100&page=${page}`, { headers, signal: AbortSignal.timeout(5000) }).catch(() => null)
     const list = response?.ok ? ((await response.json()) as Json[]) : null
     if (!Array.isArray(list)) return null
-    for (const r of list) stars.set(r.name, r.stargazers_count)
+    for (const r of list) {
+      if (r.archived || r.name === '.github' || r.name.includes('demo-repository')) continue
+      stars.set(r.name, r.stargazers_count)
+    }
     if (list.length < 100) return { repos: stars.size, stars }
   }
 }
@@ -419,7 +422,7 @@ function reference(doc: Rustdoc, dir: string) {
     })
   }
 
-  const declare = (item: Json, module: string) => {
+  const emitItem = (item: Json, module: string) => {
     const kind = KINDS[Object.keys(item.inner)[0]]
     if (!kind || emitted.has(item.id)) return
     const { text, examples } = split(item.docs)
@@ -457,7 +460,7 @@ function reference(doc: Rustdoc, dir: string) {
     for (const child of item.inner.module.items.map((c: number) => doc.index[c]).filter(Boolean)) {
       if (child.inner.module) walk(child.id, [module, child.name].filter(Boolean).join('::'))
       else if (child.inner.use) pending.push({ use: child.inner.use, module })
-      else declare(child, module)
+      else emitItem(child, module)
     }
   }
   walk(doc.root, '')
@@ -467,7 +470,7 @@ function reference(doc: Rustdoc, dir: string) {
   const reexport = (target: Json, name: string, source: string, module: string) => {
     if (!target) return
     const known = emitted.get(target.id)
-    if (!known) declare({ ...target, name }, module)
+    if (!known) emitItem({ ...target, name }, module)
     else if (!module && known.module) known.export = name
     if (!module) reexports.push({ name, source: source.replace(/^(crate|self)::/, '') })
   }
@@ -648,6 +651,25 @@ for (const file of files('crates/extension/src', '.rs')) {
 }
 if (!gates.size) throw new Error('crates/extension/src: no Library found')
 
+// Crates that Appwrite's Rust services and workers (`crates/appwrite/*`, `apps/*`) depend on directly.
+const appwriteRustCrates = new Set<string>()
+for (const parent of ['crates/appwrite', 'apps']) {
+  if (!exists(parent)) continue
+  for (const entry of readdirSync(join(root, parent))) {
+    const path = `${parent}/${entry}/Cargo.toml`
+    if (!exists(path)) continue
+    const toml = Bun.TOML.parse(read(path)) as Json
+    for (const table of [toml.dependencies, toml['build-dependencies']]) {
+      for (const [key, spec] of Object.entries<Json>(table ?? {})) {
+        const inherited = spec.workspace ? workspace.workspace.dependencies[key] : {}
+        const base = typeof inherited === 'string' ? { version: inherited } : inherited
+        const name: string = spec.package ?? base?.package ?? key
+        if (name.startsWith('utopia-')) appwriteRustCrates.add(name.slice('utopia-'.length))
+      }
+    }
+  }
+}
+
 // The PHP packages: this repository's, and the Utopia ones Composer installs.
 interface Composer {
   name: string
@@ -791,9 +813,17 @@ for (const c of crates) {
     ...(debugOnly.has(c.slug) ? { debug: true } : {}),
     category,
     description: c.description ?? '',
-    // A crate the extension does not gate has no PHP library behind it: it is Rust and nothing else. A
-    // stable one is all Rust once no PHP class of its package is left, here or in Composer's vendor/.
-    status: gates.get(c.slug) === 'rust' && (remaining.length || (php && !php.dir)) ? 'partial' : (gates.get(c.slug) ?? 'rust'),
+    // A switchable library stays switchable; a crate with no remaining PHP classes (in `packages/` or
+    // Composer's `vendor/`) is `rust`; one with remaining PHP classes is `partial` only when Appwrite
+    // actually runs its Rust crate (via the PHP extension or a Rust service/worker), else `planned`.
+    status:
+      gates.get(c.slug) === 'switchable'
+        ? 'switchable'
+        : !(remaining.length || (php && !php.dir))
+          ? 'rust'
+          : (served.get(c.slug)?.length ?? 0) > 0 || appwriteRustCrates.has(c.slug)
+            ? 'partial'
+            : 'planned',
     php: php ? { package: php.composer.name, dir: php.dir, version: php.version } : gates.has(c.slug) ? { package: `utopia-php/${c.slug}`, dir: null, version: null } : null,
     rust: {
       name: c.name,

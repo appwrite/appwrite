@@ -445,6 +445,19 @@ pub async fn platform_configured(
     hooks: Arc<dyn Hooks>,
     configure: impl FnOnce(&mut Config),
 ) -> Platform {
+    let state = state_configured(pools, cache, redis_port, shadow, edition, hooks, configure).await;
+    Platform::new(Arc::new(state))
+}
+
+pub async fn state_configured(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+    hooks: Arc<dyn Hooks>,
+    configure: impl FnOnce(&mut Config),
+) -> State {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -464,8 +477,7 @@ pub async fn platform_configured(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
-    Platform::new(Arc::new(state))
+    State::with_backends(config, hooks, shadow, backends).await.unwrap()
 }
 
 /// A response: its status, JSON body and headers (a repeated one joined by `, `).
@@ -1230,6 +1242,17 @@ pub fn set_encryption_key() {
 /// A PHP API that answers every request with a `200` of its own and keeps what it was sent.
 /// Returns its endpoint.
 pub fn fake_php(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-debug-speed: 9\r\n\
+        set-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 12\r\nconnection: close\r\n\r\n{\"php\":true}";
+    php_endpoint(sent, answer)
+}
+
+/// Read and record the full request, then close the connection without a reply.
+pub fn silent_php(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    php_endpoint(sent, "")
+}
+
+fn php_endpoint(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>, answer: &'static str) -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
@@ -1250,8 +1273,6 @@ pub fn fake_php(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
             sent.lock().unwrap().push(format!("{head}\r\n{}", String::from_utf8_lossy(&body)));
-            let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-debug-speed: 9\r\n\
-                set-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 12\r\nconnection: close\r\n\r\n{\"php\":true}";
             let _ = (&stream).write_all(answer.as_bytes());
         }
     });

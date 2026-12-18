@@ -18,6 +18,7 @@ use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\System\System;
 
+#[Group('mysqlWriteReadback')]
 final class WriteReadbackRustCustomServerTest extends Scope
 {
     use ConcurrentRowWrites;
@@ -171,6 +172,16 @@ final class WriteReadbackRustCustomServerTest extends Scope
                 }
             }
             $this->compare($a, $b, $secrets, $permissions);
+            if ($method === 'PATCH') {
+                foreach ([[], $changed] as $grants) {
+                    foreach ([[$php, $left], [$rust, $right]] as [$client, $path]) {
+                        $result = $client->call('PATCH', $path . $suffix, $this->headers, ['permissions' => $grants]);
+                        $this->assertSame(200, $result['headers']['status-code']);
+                        $this->assertSame($grants, $result['body']['$permissions']);
+                    }
+                    $this->compare($a, $b, $secrets, $grants);
+                }
+            }
         }
     }
 

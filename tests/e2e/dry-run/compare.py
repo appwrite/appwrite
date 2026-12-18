@@ -28,9 +28,8 @@ The allowlist is a JSON list of entries, each `{"route", "field" or "condition",
   request matches no route below);
 * `reason`: one line saying why it is expected.
 
-`junit` compares two JUnit reports of the suite, one made with the dry runs and one without, and fails
-when their totals (tests, errors, failures, skipped) are not the same, when either counts no test, or
-when a test both list ends differently.
+`junit` requires complete, nonempty reports with the same totals, tests and outcomes with and without
+the dry runs. Parallel workers can finish the tests in a different order.
 """
 import argparse
 import collections
@@ -345,11 +344,7 @@ TOTALS = ('tests', 'errors', 'failures', 'skipped')
 
 
 def outcomes(path):
-    """A JUnit report's totals, and each test it lists with how it ended.
-
-    The totals are those of the outermost suite, which count every test that ran. The tests listed can
-    be fewer: paratest merges one report per process, and under `--functional` a class runs in several
-    processes whose suites replace one another in the merged report."""
+    """Return the outermost suite's totals and the outcome of each named test."""
     root = ElementTree.parse(path).getroot()
     outermost = root if root.tag == 'testsuite' else root.find('testsuite')
     totals = {name: int(outermost.get(name) or 0) for name in TOTALS} if outermost is not None else {}
@@ -366,29 +361,31 @@ def outcomes(path):
 
 
 def junit(arguments):
-    (with_totals, with_tee), (without_totals, without_tee) = outcomes(arguments.with_tee), outcomes(arguments.without_tee)
+    with_totals, with_tee = outcomes(arguments.with_tee)
+    without_totals, without_tee = outcomes(arguments.without_tee)
     failed = False
-    for label, totals in (('with the dry runs', with_totals), ('without', without_totals)):
+    for label, totals, results in (
+        ('with the dry runs', with_totals, with_tee),
+        ('without', without_totals, without_tee),
+    ):
         print(f'{label}: ' + (', '.join(f'{totals[name]} {name}' for name in TOTALS) if totals else 'no suite'))
         if not totals.get('tests'):
             print(f'- the report {label} counts no test')
             failed = True
+        elif len(results) != totals['tests']:
+            print(f"- the report {label} lists {len(results)} of {totals['tests']} tests")
+            failed = True
     if with_totals != without_totals:
         print('- the totals differ')
         failed = True
-    # A test the two reports both list must end the same; one only one of them lists is counted above.
-    different = [
-        (name, with_tee[name], without_tee[name])
-        for name in sorted(set(with_tee) & set(without_tee))
-        if with_tee[name] != without_tee[name]
-    ]
-    for name, a, b in different:
-        print(f'- {name}: {a} with the dry runs, {b} without')
-    for label, results in (('with the dry runs', with_tee), ('without', without_tee)):
-        for name, outcome in sorted(results.items()):
-            if outcome in ('failure', 'error'):
-                print(f'- {name}: {outcome} {label}')
-    return 1 if failed or different else 0
+    for name in sorted(with_tee.keys() | without_tee.keys()):
+        a, b = with_tee.get(name, 'missing'), without_tee.get(name, 'missing')
+        if a != b:
+            print(f'- {name}: {a} with the dry runs, {b} without')
+            failed = True
+        elif a in ('failure', 'error'):
+            print(f'- {name}: {a} in both runs')
+    return 1 if failed else 0
 
 
 def main():

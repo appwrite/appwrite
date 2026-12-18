@@ -925,6 +925,13 @@ pub trait Adapter: Send + Sync + 'static {
         self.state().lock().in_transaction > 0
     }
 
+    /// Whether a read for update now keeps its row until the transaction
+    /// ends, so no other write can delete it first. `false` when unknown.
+    /// No PHP counterpart.
+    fn locks_rows(&self) -> bool {
+        false
+    }
+
     /// The connections a read could be lent right now without waiting, of how many the pool
     /// holds: `None` for an adapter that is no pool (it has the one connection), none to spare
     /// inside a transaction (its calls share the pinned one). A caller that would run reads at
@@ -1121,6 +1128,21 @@ pub trait Adapter: Send + Sync + 'static {
         document: Document,
         skip_permissions: bool,
     ) -> Result<Document>;
+
+    /// Update a validated document with the keys the caller supplied and
+    /// any generated update timestamp. Adapters that require the complete
+    /// row retain the ordinary update path.
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        let _ = requested;
+        self.update_document(collection, id, document, skip_permissions).await
+    }
 
     /// Applies `updates` to `documents` (`updateDocuments()`);
     /// `skip_permissions` are the ids whose permissions the update keeps.

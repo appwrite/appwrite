@@ -71,8 +71,10 @@ mod tests {
     #[test]
     fn routes_keep_their_order() {
         let routes = Functions.routes();
-        let routes: Vec<(&str, &str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name, route.sdk_method)).collect();
+        let routes: Vec<(&str, &str, &str, &str)> = routes
+            .iter()
+            .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
+            .collect();
         let expected = [
             ("GET", "/v1/functions/:functionId", "getFunction", "get"),
             ("GET", "/v1/functions", "listFunctions", "list"),
@@ -92,20 +94,24 @@ mod tests {
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Functions.routes() {
-            assert_eq!(route.groups, [Group::Api, Group::Functions], "{}", route.path);
-            assert_eq!(route.namespace, "functions", "{}", route.path);
-            assert_eq!(route.labels.resource_type, Some("functions"), "{}", route.path);
-            if route.method == Method::POST {
-                assert_eq!(route.event, Some("functions.[functionId].executions.[executionId].create"));
-                assert!(route.labels.dry_run && route.labels.before_auth.is_some());
-                assert_eq!(route.scopes, EXECUTIONS_WRITE);
+            assert_eq!(route.groups(), [Group::Api, Group::Functions], "{}", route.path());
+            assert_eq!(route.namespace(), "functions", "{}", route.path());
+            assert_eq!(route.labels().resource_type, Some("functions"), "{}", route.path());
+            if route.method() == Method::POST {
+                assert_eq!(route.event(), Some("functions.[functionId].executions.[executionId].create"));
+                assert!(route.labels().dry_run && route.labels().before_auth.is_some());
+                assert_eq!(route.scopes(), EXECUTIONS_WRITE);
                 continue;
             }
-            assert!(route.event.is_none() && route.audit.is_none(), "{}", route.path);
-            assert!(route.aliases.is_empty(), "{}", route.path);
-            assert!(!route.labels.dry_run && !route.labels.cache && route.labels.abuse.is_empty(), "{}", route.path);
-            let scopes: &[&str] = if route.path.contains("/executions") { EXECUTIONS_READ } else { READ };
-            assert_eq!(route.scopes, scopes, "{}", route.path);
+            assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
+            assert!(route.aliases().is_empty(), "{}", route.path());
+            assert!(
+                !route.labels().dry_run && !route.labels().cache && route.labels().abuse.is_empty(),
+                "{}",
+                route.path()
+            );
+            let scopes: &[&str] = if route.path().contains("/executions") { EXECUTIONS_READ } else { READ };
+            assert_eq!(route.scopes(), scopes, "{}", route.path());
         }
     }
 }

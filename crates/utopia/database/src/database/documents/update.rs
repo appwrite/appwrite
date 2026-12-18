@@ -74,6 +74,27 @@ impl Database {
         id: &'a str,
         document: Document,
     ) -> BoxFuture<'a, Result<Document>> {
+        self.update_document_inner(collection, id, document, false)
+    }
+
+    /// The relationship hook preserves the stored timestamp by leaving it
+    /// alone. A timestamp copied from a previous read is not a requested edit.
+    pub(crate) fn update_linked_document<'a>(
+        &'a self,
+        collection: &'a str,
+        id: &'a str,
+        document: Document,
+    ) -> BoxFuture<'a, Result<Document>> {
+        self.update_document_inner(collection, id, document, self.is_preserving_dates())
+    }
+
+    fn update_document_inner<'a>(
+        &'a self,
+        collection: &'a str,
+        id: &'a str,
+        document: Document,
+        keep_date: bool,
+    ) -> BoxFuture<'a, Result<Document>> {
         if let Some(parts) = self.mirror_parts() {
             return Box::pin(async move { parts.update_document(self, collection, id, document).await });
         }
@@ -139,6 +160,9 @@ impl Database {
                         if self.inner.adapter.shared_tables() {
                             merged.set(str_key(document::TENANT), old.tenant().unwrap_or(Value::Null));
                         }
+                        // Retain the requested keys separately from the full
+                        // document used for validation, hooks and the response.
+                        let mut requested = document;
                         let document = Document::new(merged)?;
 
                         // Ahead of change detection: a dropped attribute is never persisted, so
@@ -170,12 +194,14 @@ impl Database {
                             }
                         }
 
-                        if should_update {
+                        if should_update && !keep_date {
                             let updated_at = match new_updated_at {
                                 Some(u) if self.is_preserving_dates() => u.clone(),
                                 _ => time,
                             };
-                            document.put(document::UPDATED_AT, Value::Str(Str::from(updated_at)));
+                            let value = Value::Str(Str::from(updated_at));
+                            requested.put(document::UPDATED_AT, value.clone());
+                            document.put(document::UPDATED_AT, value);
                         }
 
                         // Check if document was updated after the request timestamp
@@ -215,15 +241,17 @@ impl Database {
                         let document = self.cast_before(collection, document)?;
 
                         authorization
-                            .skip(self.inner.adapter.update_document(
+                            .skip(self.inner.adapter.update_document_fields(
                                 collection,
                                 old.id(),
                                 document.clone(),
+                                &requested,
                                 skip_permissions_update,
                             ))
                             .await?;
 
                         let mut document = self.cast_after_document(collection, document)?;
+                        super::super::readback::observe_update(self, collection, &old, &requested);
                         self.observe_written(collection.id(), &old);
                         self.join(Event::DocumentUpdate, || Domain::DocumentUpdated {
                             collection: collection.id().to_owned(),

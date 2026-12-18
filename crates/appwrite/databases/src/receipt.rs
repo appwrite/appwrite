@@ -83,6 +83,17 @@ pub(crate) async fn record<T>(
     write: impl Future<Output = Result<T>>,
     readback: fn(&T) -> Option<&Document>,
 ) -> Result<T> {
+    record_with_commit(context, parents, db, write, readback, || {}).await
+}
+
+pub(crate) async fn record_with_commit<T>(
+    context: &Context,
+    parents: &Parents,
+    db: &Database,
+    write: impl Future<Output = Result<T>>,
+    readback: fn(&T) -> Option<&Document>,
+    confirmed: impl Fn() + Send + Sync + 'static,
+) -> Result<T> {
     if context.state.config.edition != "cloud"
         || context.state.is_shadow()
         || appwrite_core::shadow::dry_run().is_some()
@@ -92,7 +103,7 @@ pub(crate) async fn record<T>(
     let receipt = Arc::new(Receipt {
         build: context.state.config.version.clone(),
         counter: context.state.telemetry.counter(COMMITTED, Some("{write}"), None),
-        operation: context.route.name,
+        operation: context.route.name(),
         project: context.project.sequence.parse().ok(),
         database: parents.database_sequence().parse().ok(),
         table: sequence_text(&parents.collection).parse().ok(),
@@ -100,7 +111,16 @@ pub(crate) async fn record<T>(
     });
     let observer = receipt.clone();
     let result = db
-        .observe_document_commit(&parents.table, move |outcome, sequence| observer.observe(outcome, sequence), write)
+        .observe_document_commit(
+            &parents.table,
+            move |outcome, sequence| {
+                if outcome == CommitOutcome::Committed {
+                    confirmed();
+                }
+                observer.observe(outcome, sequence);
+            },
+            write,
+        )
         .await;
     receipt.finish(result.as_ref().ok().and_then(readback));
     result

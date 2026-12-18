@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Functions;
 
+use Appwrite\Auth\Key;
 use Appwrite\Bus\Events\ExecutionScheduled;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Execution;
@@ -108,6 +109,9 @@ final class AsyncExecutionContractTest extends TestCase
         $this->assertSame($job['execution']['$id'], $job['headers']['x-appwrite-execution-id']);
         $job['execution']['$id'] = $job['headers']['x-appwrite-execution-id'] = 'execution';
         $job['execution']['$createdAt'] = $job['execution']['$updatedAt'] = '2026-01-01 00:00:00.000';
+        $key = Key::decode($project, new Document(), new Document(), $job['headers']['x-appwrite-key']);
+        $this->assertSame('fn1', $key->getFunctionId());
+        $this->assertSame('', $key->getSiteId());
         $job['headers']['x-appwrite-key'] = 'ephemeral_test';
         $encoded = \json_decode(\json_encode($job, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame(self::ordered($fixture), self::ordered($encoded));

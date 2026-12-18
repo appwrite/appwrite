@@ -273,6 +273,8 @@ async fn excluded_writes_reach_php_before_effects() {
     let players = collection_of(&db, &legacy, "legacy", "players", &[], false, true, vec![team]).await;
     let link = Relationship::many_to_one(&teams).key("team").two_way(false).two_way_key("players");
     db.create_relationship(&players, link).await.unwrap();
+    // Staged single writes look up their transaction here instead of handing off.
+    support::transaction_collections(&db).await;
     db.create_document(&teams, document("t1", &[], &[("name", Value::from("Blue"))])).await.unwrap();
     db.create_document(&players, document("p1", &[], &[("team", Value::from("t1"))])).await.unwrap();
     drop(db);
@@ -294,6 +296,7 @@ async fn excluded_writes_reach_php_before_effects() {
     let key = write_key();
     let operator = json!({"method":"increment","values":[8]});
     let grant = json!({"permissions": ["read(\"any\")", "update(\"any\")"]});
+    let mut staged = Vec::new();
     for (base, id, plural, singular, field) in
         [(BOOKS, "b1", "documents", "documentId", "title"), (PEOPLE, "r1", "rows", "rowId", "name")]
     {
@@ -362,7 +365,15 @@ async fn excluded_writes_reach_php_before_effects() {
         ] {
             cases.push((method, format!("{path}?transactionId=tx"), body.clone(), "transaction"));
             body["transactionId"] = json!("tx");
-            cases.push((method, path, body, "transaction"));
+            // Single creates, updates and deletes named in the body are staged here, not handed off.
+            let mut empty = body.clone();
+            empty["transactionId"] = json!("");
+            cases.push((method, path.clone(), empty, "transaction"));
+            if method == "PUT" || path.ends_with("crement") {
+                cases.push((method, path, body, "transaction"));
+            } else {
+                staged.push((method, path, body));
+            }
         }
         if base == BOOKS {
             cases.push(("PATCH", format!("{NOTES}/n2?transactionId=tx"), grant.clone(), "transaction"));
@@ -427,6 +438,13 @@ async fn excluded_writes_reach_php_before_effects() {
     assert_eq!(support::effects(&commands), Vec::<String>::new());
     assert!(files() == before, "SQLite changed");
     assert!(cache.take_purged().is_empty());
+    assert_eq!(staged.len(), 6);
+    for (method, target, body) in staged {
+        let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
+        assert_eq!(answer.kind(), "transaction_not_found", "{method} {target} {body}: {}", answer.raw);
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "{method} {target}");
+        assert!(sent.lock().unwrap().is_empty(), "{method} {target}");
+    }
 
     // A single write stays here and exercises the same recorders.
     let create = json!({"rowId":"r2", "data":{"name":"Grace"}});
@@ -1072,10 +1090,22 @@ async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
     assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
     let unreadable = call(&stack, "PATCH", &increment, &[], json!({})).await;
     assert_eq!(unreadable.kind(), "document_not_found", "{}", unreadable.raw);
-    for (method, path) in [("PUT", &document), ("PATCH", &increment), ("PATCH", &decrement)] {
-        let staged = keyed(&stack, method, path, json!({"transactionId":"tx","data":{"pages":0}})).await;
-        assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+    let staged = keyed(&stack, "PUT", &document, json!({"transactionId":"tx","data":{"pages":0}})).await;
+    assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+
+    support::transaction_collections(&stack.seeded.db).await;
+    let tx = keyed(&stack, "POST", "/v1/databases/transactions", json!({})).await;
+    assert_eq!(tx.status, 201);
+    let id = tx.body["$id"].as_str().unwrap();
+    for path in [&increment, &decrement] {
+        let missing = keyed(&stack, "PATCH", path, json!({"transactionId":"missing"})).await;
+        assert_eq!(missing.kind(), "general_bad_request");
+        let delta = keyed(&stack, "PATCH", path, json!({"transactionId":id, "value":"3"})).await;
+        assert_eq!(delta.status, 200);
+        assert_eq!(delta.body["pages"], 3);
     }
+    let transaction = stack.get(&format!("/v1/databases/transactions/{id}"), &[("x-appwrite-key", &write_key())]).await;
+    assert_eq!(transaction.body["operations"], 2);
     let read = stack.get(&document, &[("x-appwrite-key", &write_key())]).await;
     assert_eq!(read.body["pages"], 411);
     remove_databases("numeric-changes");

@@ -13,5 +13,5 @@ dependencies {
   implementation(enforcedPlatform("io.quarkus.platform:quarkus-bom:3.38.1"))
   implementation("io.quarkus:quarkus-rest")
   implementation("io.quarkus:quarkus-rest-jackson")
-  implementation("io.appwrite:sdk-for-kotlin:19.1.0")
+  implementation("io.appwrite:sdk-for-kotlin:25.0.0")
 }

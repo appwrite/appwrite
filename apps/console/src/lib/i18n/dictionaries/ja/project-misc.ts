@@ -1613,6 +1613,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Compute over time': '経時的なコンピュート',
   'Copy API endpoint': 'API エンドポイントをコピー',
   'Copy project ID': 'プロジェクト ID をコピー',
+  'Copy environment ID': '環境 ID をコピー',
   "Couldn't load bandwidth": '帯域幅を読み込めませんでした',
   "Couldn't load compute": 'コンピュートを読み込めませんでした',
   "Couldn't load executions": '実行を読み込めませんでした',
@@ -3908,6 +3909,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '英小文字、数字、ハイフンを使い、先頭は英字か数字にしてください。',
   'What your apps pass as the environment next to the project ID, so pick one you can type: staging, preview, qa.':
     'アプリがプロジェクト ID と一緒に環境として渡す値です。staging、preview、qa のように入力しやすいものを選んでください。',
+  'Use your project ID and environment ID, joined by a slash, as the access key and an API key with these Storage scopes as the secret:':
+    'プロジェクト ID と環境 ID をスラッシュでつないだものをアクセスキーに、次の Storage スコープを持つ API キーをシークレットに使います:',
   'Connect to this environment': 'この環境に接続',
   'Same endpoint and project ID as production. The environment ID is what tells them apart.':
     'エンドポイントとプロジェクト ID は本番と同じです。環境 ID で区別します。',

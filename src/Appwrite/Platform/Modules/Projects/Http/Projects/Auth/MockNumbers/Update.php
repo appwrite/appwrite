@@ -33,7 +33,7 @@ class Update extends Action
             ->groups(['api', 'projects'])
             ->label('scope', 'projects.write')
             ->param('projectId', '', fn (Database $dbForPlatform) => new UID($dbForPlatform->getMaxUidLength()), 'Project unique ID.', false, ['dbForPlatform'])
-            ->param('numbers', '', new ArrayList(new MockNumber(), 10), 'An array of mock numbers and their corresponding verification codes (OTPs). Each number should be a valid E.164 formatted phone number. Maximum of 10 numbers are allowed.')
+            ->param('numbers', '', new ArrayList(new MockNumber(), APP_LIMIT_MOCK_PHONES), 'An array of mock numbers and their corresponding verification codes (OTPs). Each number should be a valid E.164 formatted phone number. Maximum of ' . APP_LIMIT_MOCK_PHONES . ' numbers are allowed.')
             ->inject('response')
             ->inject('dbForPlatform')
             ->callback($this->action(...));

@@ -4,7 +4,9 @@
 pub mod email;
 pub mod magic_url;
 pub mod oauth2;
+pub mod passkey;
 pub mod phone;
+pub mod qr;
 
 use serde_json::{Map, Value as Json};
 use utopia_database::datetime::Timestamp;
@@ -13,9 +15,9 @@ use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::Token;
-use appwrite_core::database::users::{Metadata, check_email_policy, check_user_limit, identity_email_taken};
+use appwrite_core::database::users::{Metadata, identity_email_taken};
 use appwrite_core::mail::{self, Mail};
-use appwrite_core::platform::Context;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::response::TokenModel;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -34,11 +36,16 @@ pub(crate) enum Recipient {
 /// The account `email` belongs to (`findOne('users', [equal('email', [$email])])`), else a new
 /// one with `user_id`, once the project's user limit, the identities and the email policies
 /// allow it.
-pub(crate) async fn register(context: &mut Context, user_id: &str, email: &str, kind: Recipient) -> Result<Document> {
+pub(crate) async fn register(
+    context: &mut ActionContext<'_>,
+    user_id: &str,
+    email: &str,
+    kind: Recipient,
+) -> Result<Document> {
     if let Some(found) = base::user_by(context, "email", email).await? {
         return Ok(found);
     }
-    check_user_limit(context, false).await?;
+    context.check_user_limit(false).await?;
     let db = context.db()?;
     if identity_email_taken(&db, email, None).await? {
         return Err(match kind {
@@ -50,7 +57,7 @@ pub(crate) async fn register(context: &mut Context, user_id: &str, email: &str, 
     let Some(meta) = Metadata::parse(email) else {
         return Err(Error::new(ErrorType::GeneralInvalidEmail));
     };
-    check_email_policy(context, &meta)?;
+    context.check_email_policy(&meta)?;
 
     let proof = proofs::proof();
     let now = Value::from(Timestamp::now());
@@ -117,19 +124,19 @@ pub(crate) struct TokenMail<'a> {
 /// The token mail (`Tokens/Email/Create.php:281-408`): the body template with the locale's
 /// texts, or the project's custom template when it has custom SMTP, with the device the
 /// request came from.
-pub(crate) fn token_mail(context: &Context, input: TokenMail<'_>) -> Result<Mail> {
+pub(crate) fn token_mail(context: &ActionContext<'_>, input: TokenMail<'_>) -> Result<Mail> {
     let kind = input.kind;
     let text = |key: &str| context.text(&format!("emails.{kind}.{key}"), None);
     let subject = text("subject");
     let preview = text("preview");
-    let custom = mail::custom_template(context, &format!("email.{kind}"));
-    let mut template = mail::template_file(context, input.file)?;
+    let custom = context.custom_template(&format!("email.{kind}"));
+    let mut template = context.template_file(input.file)?;
     for key in input.params {
         template = template.param(&format!("{{{{{key}}}}}"), &text(key), true);
     }
     let phrase_text = if input.phrase.is_empty() { String::new() } else { text("securityPhrase") };
     let mut body = template.param("{{securityPhrase}}", &phrase_text, true).render();
-    let (smtp, replaced) = mail::token_smtp(context, &custom, &subject);
+    let (smtp, replaced) = context.token_smtp(&custom, &subject);
     let subject = match replaced {
         Some((custom_body, custom_subject)) => {
             body = custom_body;
@@ -146,7 +153,7 @@ pub(crate) fn token_mail(context: &Context, input: TokenMail<'_>) -> Result<Mail
     }
     variables.insert("direction".into(), Json::String(context.text("settings.direction", None)));
     variables.insert("user".into(), input.user);
-    variables.insert("project".into(), mail::project_name(context));
+    variables.insert("project".into(), context.project_name());
     for (key, value) in input.middle {
         variables.insert(key.to_owned(), value);
     }
@@ -156,18 +163,18 @@ pub(crate) fn token_mail(context: &Context, input: TokenMail<'_>) -> Result<Mail
     variables.insert("agentOs".into(), Json::String(detected.os_name.clone()));
     variables.insert("phrase".into(), Json::String(input.phrase.to_owned()));
     variables.insert("team".into(), Json::String(String::new()));
-    let platform = &context.state.config.platform;
+    let platform = &context.config().platform;
     let branded = input.branded_base && input.base == mail::BRANDED;
     if branded {
         mail::branded_variables(platform, &mut variables);
     }
     let custom_mail_options = match input.branded_base {
-        _ if input.console_sender => match context.project.is_console() {
+        _ if input.console_sender => match context.project().is_console() {
             true => mail::platform_sender(platform),
             false => Map::new(),
         },
         true if branded => mail::platform_sender(platform),
-        false if context.project.is_console() => mail::platform_sender(platform),
+        false if context.project().is_console() => mail::platform_sender(platform),
         _ => Map::new(),
     };
     Ok(Mail {
@@ -176,7 +183,7 @@ pub(crate) fn token_mail(context: &Context, input: TokenMail<'_>) -> Result<Mail
         subject,
         template: input.template,
         body_template: if input.branded_base {
-            mail::config_template_path(context, &format!("{}.tpl", input.base))
+            context.config_template_path(&format!("{}.tpl", input.base))
         } else {
             String::new()
         },
@@ -192,7 +199,7 @@ pub(crate) fn token_mail(context: &Context, input: TokenMail<'_>) -> Result<Mail
 /// The token a token route answers with (`201`): its secret only for an API key with
 /// `users.write` (the model hides it from everyone else but privileged users), with the
 /// security phrase when one was asked for.
-pub(crate) fn respond(context: &Context, token: &Token, secret: &str, phrase: &str) -> Response {
+pub(crate) fn respond(context: &ActionContext<'_>, token: &Token, secret: &str, phrase: &str) -> Response {
     let secret = if base::hides_token_secret(context) { "" } else { secret };
     context.created(&TokenModel { token, secret: Some(secret), phrase, reveal: false, render: context.render() })
 }
