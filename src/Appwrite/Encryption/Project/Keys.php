@@ -206,7 +206,7 @@ final class Keys
                 $this->create($project, 1);
             } else {
                 // Wrap a throwaway key, so a master key the commit cannot use fails here too
-                $this->wrapper->wrap(\random_bytes(self::KEY_LENGTH), $this->context($project, 1));
+                $this->wrapper->wrap(\random_bytes(self::KEY_LENGTH), $this->context((string) $project->getSequence(), 1));
             }
 
             return;
