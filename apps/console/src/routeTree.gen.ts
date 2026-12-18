@@ -261,6 +261,7 @@ import { Route as PublicOrganizationsOrgIdSettingsPartnersRouteImport } from './
 import { Route as PublicOrganizationsOrgIdSettingsSsoRouteImport } from './routes/_public/organizations.$orgId.settings.sso'
 import { Route as PublicProjectsProjectIdAiIndexRouteImport } from './routes/_public/projects.$projectId.ai.index'
 import { Route as PublicProjectsProjectIdAiDataPolicyRouteImport } from './routes/_public/projects.$projectId.ai.data-policy'
+import { Route as PublicProjectsProjectIdAiGenerationsRouteImport } from './routes/_public/projects.$projectId.ai.generations'
 import { Route as PublicProjectsProjectIdAiGuardrailsRouteImport } from './routes/_public/projects.$projectId.ai.guardrails'
 import { Route as PublicProjectsProjectIdAiRouterRouteImport } from './routes/_public/projects.$projectId.ai.router'
 import { Route as PublicProjectsProjectIdAnalyticsPropertyIdRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId'
@@ -1953,6 +1954,12 @@ const PublicProjectsProjectIdAiDataPolicyRoute =
   PublicProjectsProjectIdAiDataPolicyRouteImport.update({
     id: '/data-policy',
     path: '/data-policy',
+    getParentRoute: () => PublicProjectsProjectIdAiRoute,
+  } as any)
+const PublicProjectsProjectIdAiGenerationsRoute =
+  PublicProjectsProjectIdAiGenerationsRouteImport.update({
+    id: '/generations',
+    path: '/generations',
     getParentRoute: () => PublicProjectsProjectIdAiRoute,
   } as any)
 const PublicProjectsProjectIdAiGuardrailsRoute =
@@ -4453,6 +4460,7 @@ export interface FileRoutesByFullPath {
   '/organizations/$orgId/settings/partners': typeof PublicOrganizationsOrgIdSettingsPartnersRoute
   '/organizations/$orgId/settings/sso': typeof PublicOrganizationsOrgIdSettingsSsoRoute
   '/projects/$projectId/ai/data-policy': typeof PublicProjectsProjectIdAiDataPolicyRoute
+  '/projects/$projectId/ai/generations': typeof PublicProjectsProjectIdAiGenerationsRoute
   '/projects/$projectId/ai/guardrails': typeof PublicProjectsProjectIdAiGuardrailsRoute
   '/projects/$projectId/ai/router': typeof PublicProjectsProjectIdAiRouterRoute
   '/projects/$projectId/analytics/$propertyId': typeof PublicProjectsProjectIdAnalyticsPropertyIdRouteWithChildren
@@ -5001,6 +5009,7 @@ export interface FileRoutesByTo {
   '/organizations/$orgId/settings/partners': typeof PublicOrganizationsOrgIdSettingsPartnersRoute
   '/organizations/$orgId/settings/sso': typeof PublicOrganizationsOrgIdSettingsSsoRoute
   '/projects/$projectId/ai/data-policy': typeof PublicProjectsProjectIdAiDataPolicyRoute
+  '/projects/$projectId/ai/generations': typeof PublicProjectsProjectIdAiGenerationsRoute
   '/projects/$projectId/ai/guardrails': typeof PublicProjectsProjectIdAiGuardrailsRoute
   '/projects/$projectId/ai/router': typeof PublicProjectsProjectIdAiRouterRoute
   '/projects/$projectId/analytics/add': typeof PublicProjectsProjectIdAnalyticsAddRoute
@@ -5552,6 +5561,7 @@ export interface FileRoutesById {
   '/_public/organizations/$orgId/settings/partners': typeof PublicOrganizationsOrgIdSettingsPartnersRoute
   '/_public/organizations/$orgId/settings/sso': typeof PublicOrganizationsOrgIdSettingsSsoRoute
   '/_public/projects/$projectId/ai/data-policy': typeof PublicProjectsProjectIdAiDataPolicyRoute
+  '/_public/projects/$projectId/ai/generations': typeof PublicProjectsProjectIdAiGenerationsRoute
   '/_public/projects/$projectId/ai/guardrails': typeof PublicProjectsProjectIdAiGuardrailsRoute
   '/_public/projects/$projectId/ai/router': typeof PublicProjectsProjectIdAiRouterRoute
   '/_public/projects/$projectId/analytics/$propertyId': typeof PublicProjectsProjectIdAnalyticsPropertyIdRouteWithChildren
@@ -6133,6 +6143,7 @@ export interface FileRouteTypes {
     | '/organizations/$orgId/settings/partners'
     | '/organizations/$orgId/settings/sso'
     | '/projects/$projectId/ai/data-policy'
+    | '/projects/$projectId/ai/generations'
     | '/projects/$projectId/ai/guardrails'
     | '/projects/$projectId/ai/router'
     | '/projects/$projectId/analytics/$propertyId'
@@ -6681,6 +6692,7 @@ export interface FileRouteTypes {
     | '/organizations/$orgId/settings/partners'
     | '/organizations/$orgId/settings/sso'
     | '/projects/$projectId/ai/data-policy'
+    | '/projects/$projectId/ai/generations'
     | '/projects/$projectId/ai/guardrails'
     | '/projects/$projectId/ai/router'
     | '/projects/$projectId/analytics/add'
@@ -7231,6 +7243,7 @@ export interface FileRouteTypes {
     | '/_public/organizations/$orgId/settings/partners'
     | '/_public/organizations/$orgId/settings/sso'
     | '/_public/projects/$projectId/ai/data-policy'
+    | '/_public/projects/$projectId/ai/generations'
     | '/_public/projects/$projectId/ai/guardrails'
     | '/_public/projects/$projectId/ai/router'
     | '/_public/projects/$projectId/analytics/$propertyId'
@@ -9391,6 +9404,13 @@ declare module '@tanstack/react-router' {
       path: '/data-policy'
       fullPath: '/projects/$projectId/ai/data-policy'
       preLoaderRoute: typeof PublicProjectsProjectIdAiDataPolicyRouteImport
+      parentRoute: typeof PublicProjectsProjectIdAiRoute
+    }
+    '/_public/projects/$projectId/ai/generations': {
+      id: '/_public/projects/$projectId/ai/generations'
+      path: '/generations'
+      fullPath: '/projects/$projectId/ai/generations'
+      preLoaderRoute: typeof PublicProjectsProjectIdAiGenerationsRouteImport
       parentRoute: typeof PublicProjectsProjectIdAiRoute
     }
     '/_public/projects/$projectId/ai/guardrails': {
@@ -12246,6 +12266,7 @@ const PublicProjectsProjectIdAiProvidersProviderIdRouteWithChildren =
 
 interface PublicProjectsProjectIdAiRouteChildren {
   PublicProjectsProjectIdAiDataPolicyRoute: typeof PublicProjectsProjectIdAiDataPolicyRoute
+  PublicProjectsProjectIdAiGenerationsRoute: typeof PublicProjectsProjectIdAiGenerationsRoute
   PublicProjectsProjectIdAiGuardrailsRoute: typeof PublicProjectsProjectIdAiGuardrailsRoute
   PublicProjectsProjectIdAiRouterRoute: typeof PublicProjectsProjectIdAiRouterRoute
   PublicProjectsProjectIdAiIndexRoute: typeof PublicProjectsProjectIdAiIndexRoute
@@ -12258,6 +12279,8 @@ const PublicProjectsProjectIdAiRouteChildren: PublicProjectsProjectIdAiRouteChil
   {
     PublicProjectsProjectIdAiDataPolicyRoute:
       PublicProjectsProjectIdAiDataPolicyRoute,
+    PublicProjectsProjectIdAiGenerationsRoute:
+      PublicProjectsProjectIdAiGenerationsRoute,
     PublicProjectsProjectIdAiGuardrailsRoute:
       PublicProjectsProjectIdAiGuardrailsRoute,
     PublicProjectsProjectIdAiRouterRoute: PublicProjectsProjectIdAiRouterRoute,

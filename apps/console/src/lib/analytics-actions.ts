@@ -20,6 +20,7 @@ export const ANALYTICS_ACTIONS = {
   'database-admin-nav-collapse': 'Database Admin Nav Collapse Clicked',
   'connect-project': 'Connect Project Clicked',
   'copy-connect-sdk-prompt': 'Connect SDK Prompt Copied',
+  'copy-connect-ai-prompt': 'Connect AI Prompt Copied',
   'connect-tab-mcp': 'Connect MCP Tab Clicked',
   'connect-tab-app': 'Connect SDK Tab Clicked',
   'connect-tab-cli': 'Connect CLI Tab Clicked',

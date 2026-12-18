@@ -396,13 +396,9 @@ function DataPolicyRegionsCard({
           })}
         </div>
         <p className="mt-3 text-[13px] text-muted-foreground">
-          {anyRegion
-            ? t(
-                'Models may run in any region, including models that do not declare one.',
-              )
-            : t(
-                'Only models that run in the checked regions are allowed. Models that do not declare a region are blocked.',
-              )}
+          {t(
+            'Models that do not declare a region are allowed only while every region is checked.',
+          )}
         </p>
       </div>
       <div className="px-6 py-4 border-t border-border bg-muted/30">
