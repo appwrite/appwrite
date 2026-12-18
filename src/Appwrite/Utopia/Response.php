@@ -612,13 +612,17 @@ class Response extends SwooleResponse
         $model      = $this->getModel($model);
         $output     = [];
 
+        $withheld = [];
         foreach ($data as $attribute => $value) {
             if ($value instanceof \BackedEnum) {
                 $data->setAttribute($attribute, $value->value);
             }
+            if ($value instanceof Withheld) {
+                $withheld[] = $attribute;
+            }
         }
         // A value that did not decrypt is never output; the model's default stands in
-        foreach (\array_keys(\array_filter($data->getArrayCopy(), fn ($value) => $value instanceof Withheld)) as $attribute) {
+        foreach ($withheld as $attribute) {
             $data->removeAttribute($attribute);
         }
 
