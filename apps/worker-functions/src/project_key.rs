@@ -33,8 +33,9 @@ pub fn row_id(project: &str, version: u64) -> String {
     format!("{project}-{version}")
 }
 
-/// The fields of `stored` when it carries the project-key fields `{data, iv, tag, key}`. Such a
-/// value is never plaintext: it decrypts or fails. Any other shape is not a project-key value.
+/// The fields of `stored` when it names a project key: `key` with any of `data`, `iv`, `tag`. Such
+/// a value is never plaintext: it decrypts or fails, so a truncated one is refused, not passed on.
+/// Any other shape, `{"key": …}` alone included, is not a project-key value.
 pub fn fields(stored: &str) -> Option<Map<String, Value>> {
     if !stored.trim_start().starts_with('{') {
         return None;
@@ -42,7 +43,8 @@ pub fn fields(stored: &str) -> Option<Map<String, Value>> {
     let Ok(Value::Object(fields)) = serde_json::from_str::<Value>(stored) else {
         return None;
     };
-    FIELDS.iter().all(|field| fields.contains_key(*field)).then_some(fields)
+    let sealed = fields.contains_key("key") && ["data", "iv", "tag"].iter().any(|field| fields.contains_key(*field));
+    sealed.then_some(fields)
 }
 
 /// A project-key value, checked as `Cipher::decrypt()` checks it before reading the key.
@@ -264,5 +266,21 @@ mod tests {
         let extra = r#"{"data":"x","iv":"00","tag":"00","key":"42:1","version":"1"}"#;
         let fields = fields(extra).expect("carries the project-key fields");
         assert!(Sealed::parse(&fields, "42", "webhooks.httpPass").unwrap_err().contains("unexpected fields"));
+    }
+
+    #[test]
+    fn a_truncated_project_key_value_is_an_error_not_plaintext() {
+        for truncated in [
+            r#"{"data":"x","key":"42:1"}"#,
+            r#"{"iv":"00","key":"42:1"}"#,
+            r#"{"tag":"00","key":"42:1"}"#,
+            r#"{"data":"x","iv":"00","key":"42:1"}"#,
+        ] {
+            let fields = fields(truncated).expect("names a project key");
+            assert!(Sealed::parse(&fields, "42", "webhooks.httpPass").unwrap_err().contains("malformed"));
+        }
+        // `key` alone, or the other fields without it, stays plaintext.
+        assert!(fields(r#"{"key":"x"}"#).is_none());
+        assert!(fields(r#"{"data":"x","iv":"00","tag":"00"}"#).is_none());
     }
 }
