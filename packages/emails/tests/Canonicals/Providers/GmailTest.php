@@ -27,6 +27,7 @@ class GmailTest extends TestCase
     {
         $testCases = [
             ['user.name', 'gmail.com', 'username', 'gmail.com'],
+            ['0', 'gmail.com', '0', 'gmail.com'],
             ['user.name+tag', 'gmail.com', 'username', 'gmail.com'],
             ['user.name+spam', 'gmail.com', 'username', 'gmail.com'],
             ['user.name+newsletter', 'gmail.com', 'username', 'gmail.com'],

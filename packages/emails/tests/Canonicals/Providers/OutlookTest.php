@@ -37,6 +37,7 @@ class OutlookTest extends TestCase
         $testCases = [
             // Plus-based subaddress removal (Outlook style)
             ['user.name+tag', 'outlook.com', 'user.name', 'outlook.com'],
+            ['0', 'outlook.com', '0', 'outlook.com'],
             ['user.name+spam', 'outlook.com', 'user.name', 'outlook.com'],
             ['user.name+newsletter', 'outlook.com', 'user.name', 'outlook.com'],
             ['user.name+work', 'outlook.com', 'user.name', 'outlook.com'],
