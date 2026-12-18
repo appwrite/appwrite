@@ -457,46 +457,51 @@ export function buildAndroidKotlinSnippet(
   apiEndpoint: string,
 ): string {
   const lines: string[] = [
+    `import android.content.Context`,
     `import io.appwrite.Client`,
     `import io.appwrite.enums.ImageFormat`,
     `import io.appwrite.enums.ImageGravity`,
     `import io.appwrite.services.Storage`,
     ``,
-    `// Android (Kotlin): getFilePreview is a suspend function that returns the image bytes.`,
+    `// Android (Kotlin): getFilePreview returns the image bytes. It suspends, so call`,
+    `// loadPreview from a coroutine, e.g. lifecycleScope.launch { loadPreview(this@MainActivity) }`,
     ``,
-    `val client = Client(context)`,
-    `    .setEndpoint(${JSON.stringify(apiEndpoint)})`,
-    `    .setProject(${JSON.stringify(projectId)})`,
-    `val storage = Storage(client)`,
-    `val preview = storage.getFilePreview(`,
-    `    bucketId = ${JSON.stringify(bucketId)},`,
-    `    fileId = ${JSON.stringify(fileId)},`,
+    `suspend fun loadPreview(context: Context): ByteArray {`,
+    `    val client = Client(context)`,
+    `        .setEndpoint(${JSON.stringify(apiEndpoint)})`,
+    `        .setProject(${JSON.stringify(projectId)})`,
+    `    val storage = Storage(client)`,
+    `    val preview = storage.getFilePreview(`,
+    `        bucketId = ${JSON.stringify(bucketId)},`,
+    `        fileId = ${JSON.stringify(fileId)},`,
   ]
-  if (s.width !== null) lines.push(`    width = ${s.width},`)
-  if (s.height !== null) lines.push(`    height = ${s.height},`)
-  lines.push(`    gravity = ImageGravity.${kotlinEnumMember(s.gravity)},`)
-  lines.push(`    quality = ${s.quality},`)
-  if (s.borderWidth > 0) lines.push(`    borderWidth = ${s.borderWidth},`)
+  if (s.width !== null) lines.push(`        width = ${s.width},`)
+  if (s.height !== null) lines.push(`        height = ${s.height},`)
+  lines.push(`        gravity = ImageGravity.${kotlinEnumMember(s.gravity)},`)
+  lines.push(`        quality = ${s.quality},`)
+  if (s.borderWidth > 0) lines.push(`        borderWidth = ${s.borderWidth},`)
   if (s.borderColor.trim())
     lines.push(
-      `    borderColor = ${JSON.stringify(s.borderColor.replace(/^#/, ''))},`,
+      `        borderColor = ${JSON.stringify(s.borderColor.replace(/^#/, ''))},`,
     )
-  if (s.borderRadius > 0) lines.push(`    borderRadius = ${s.borderRadius},`)
+  if (s.borderRadius > 0)
+    lines.push(`        borderRadius = ${s.borderRadius},`)
   if (s.opacity < 1)
     lines.push(
-      `    opacity = ${Number.isInteger(s.opacity) ? `${s.opacity}.0` : s.opacity},`,
+      `        opacity = ${Number.isInteger(s.opacity) ? `${s.opacity}.0` : s.opacity},`,
     )
-  if (s.rotation !== 0) lines.push(`    rotation = ${s.rotation},`)
+  if (s.rotation !== 0) lines.push(`        rotation = ${s.rotation},`)
   if (s.background.trim())
     lines.push(
-      `    background = ${JSON.stringify(s.background.replace(/^#/, ''))},`,
+      `        background = ${JSON.stringify(s.background.replace(/^#/, ''))},`,
     )
   if (s.output)
-    lines.push(`    output = ImageFormat.${kotlinEnumMember(s.output)},`)
+    lines.push(`        output = ImageFormat.${kotlinEnumMember(s.output)},`)
   lines.push(
-    `)`,
-    ``,
-    `// Example: BitmapFactory.decodeByteArray(preview, 0, preview.size)`,
+    `    )`,
+    `    // Example: BitmapFactory.decodeByteArray(preview, 0, preview.size)`,
+    `    return preview`,
+    `}`,
   )
   return lines.join('\n')
 }
