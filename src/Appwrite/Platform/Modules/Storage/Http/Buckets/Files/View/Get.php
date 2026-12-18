@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files\View;
 
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -74,6 +75,8 @@ class Get extends Action
             ->inject('deviceForFiles')
             ->inject('authorization')
             ->inject('user')
+            ->inject('project')
+            ->inject('projectKeys')
             ->callback($this->action(...));
     }
 
@@ -88,7 +91,9 @@ class Get extends Action
         Document $resourceToken,
         Device $deviceForFiles,
         Authorization $authorization,
-        User $user
+        User $user,
+        Document $project,
+        Keys $projectKeys
     ) {
         /* @type Document $bucket */
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
@@ -179,7 +184,7 @@ class Get extends Action
             ->addHeader('X-Peak', \memory_get_peak_usage())
         ;
 
-        $encryption = new Encryption($file);
+        $encryption = new Encryption($file, $bucket, $project, $projectKeys);
         // Segmented files are read by range and streamed, never held whole.
         if ($encryption->isSegmented()) {
             if (!empty($rangeHeader)) {
