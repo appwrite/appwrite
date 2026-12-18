@@ -28,6 +28,7 @@ import {
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { getUserOsLabel, type UserOs } from '@/lib/user-os'
+import { environmentCodeMarkers } from '@/lib/active-environment'
 import { useT } from '@/lib/i18n/translate'
 
 const CLI_CICD_API_KEY_DEFAULT_NAME = 'CI/CD'
@@ -319,6 +320,9 @@ export function CLISection({
               label={t('Terminal')}
               showCopy
               wrapLines
+              highlight={
+                environmentId ? environmentCodeMarkers(environmentId) : undefined
+              }
             />
             <div className="flex flex-wrap gap-2">
               <Button
