@@ -117,15 +117,19 @@ function S3StorageScopeList() {
 
 export type S3ConnectSectionProps = {
   projectId: string
+  /** The environment the Console is in, if any: its access key is `<projectId>/<environmentId>`. */
+  environmentId?: string | null
   onViewApiKeys: () => void
 }
 
 export function S3ConnectSection({
   projectId,
+  environmentId,
   onViewApiKeys,
 }: S3ConnectSectionProps) {
   const t = useT()
   const { project, isLoading: projectLoading } = useProject(projectId)
+  const accessKey = environmentId ? `${projectId}/${environmentId}` : projectId
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
   const noCreatePermission = !canCreateKey(access, features)
