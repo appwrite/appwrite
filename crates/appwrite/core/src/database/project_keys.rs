@@ -1,6 +1,6 @@
 //! Reading values encrypted with a project key: the key rows of `projectKeys`
 //! (`Appwrite\Encryption\Project\Keys`) and the project that owns a stored value
-//! (`Appwrite\Encryption\Project\Cipher`).
+//! (`Appwrite\Database\Factory::getProject()`).
 
 use std::sync::{Arc, RwLock};
 
@@ -29,9 +29,6 @@ pub fn read_from(namespace: &str, open: OpenPlatform) {
     *PLATFORM.write().unwrap_or_else(|e| e.into_inner()) = Some(platform);
 }
 
-/// `Cipher::CONSOLE`: the console project's internal id.
-const CONSOLE: &str = "console";
-
 /// The wrapper `Wrapper\Env` names on the rows it seals.
 const ENV_WRAPPER: &str = "env";
 
@@ -59,7 +56,7 @@ pub async fn decrypt(
         .clone()
         .ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())?;
 
-    // What `Cipher::getProject()` and `Cipher::assertStoredAt()` refuse.
+    // What `Factory::getProject()` and `Cipher::assertStoredAt()` refuse.
     let collection = document.collection();
     if platform.namespace.is_empty() || collection.is_empty() || attribute.is_empty() {
         return Err(
@@ -67,7 +64,7 @@ pub async fn decrypt(
                 .to_owned(),
         );
     }
-    let project = get_project(database, &platform.namespace, collection, document);
+    let project = super::get_project(database, &platform.namespace, collection, document);
     if project.is_empty() {
         return Err(format!("No owning project for encrypted attribute '{attribute}' of collection '{collection}'."));
     }
@@ -137,34 +134,4 @@ async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Re
     let context = format!("appwrite/project-key/1|{project_internal_id}|{version}");
     let key = crypto::unwrap_project_key(&text("wrappedKey"), &text("wrapperVersion"), &context)?;
     <[u8; 32]>::try_from(key.as_slice()).map(Zeroizing::new).map_err(|_| format!("Project key {id} is not 32 bytes."))
-}
-
-/// `Cipher::getProject()`: the internal id of the project owning a row of `collection` read through
-/// `database`, told only by where the row lives; empty where PHP throws because it cannot be told.
-fn get_project(database: &Database, platform_namespace: &str, collection: &str, document: &Document) -> String {
-    if database.shared_tables() {
-        let tenant = if database.tenant_per_document() { document.tenant() } else { Some(database.tenant()) };
-        return tenant.map(|tenant| to_text(&tenant)).unwrap_or_default();
-    }
-    let namespace = database.namespace();
-    if namespace == platform_namespace {
-        return get_platform_project(collection, document);
-    }
-    // A project with tables of its own is in namespace `_<project internal id>`.
-    namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default()
-}
-
-/// `Cipher::getPlatformProject()`: the project a row of a platform collection belongs to.
-fn get_platform_project(collection: &str, document: &Document) -> String {
-    let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
-    match collection {
-        // The console's own users, and what signs them in.
-        "users" | "tokens" | "authenticators" | "challenges" | "sessions" | "devices" | "identities"
-        | "memberships" | "providers" => CONSOLE.to_owned(),
-        "projects" => document.sequence().map(to_text).unwrap_or_default(),
-        "schedules" | "webhooks" | "installations" => text("projectInternalId"),
-        // Keys and transfers name the resource they act on; a project's are the only ones stored here.
-        "keys" | "transfers" if text("resourceType") == "projects" => text("resourceInternalId"),
-        _ => String::new(),
-    }
 }
