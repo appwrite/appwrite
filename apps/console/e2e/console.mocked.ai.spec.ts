@@ -11,6 +11,9 @@ import {
   type AIState,
 } from './helpers/ai-api'
 
+/** The sidebar's AI item, which also reads "New" for a while after launch. */
+const AI_NAV_NAME = /^AI( New)?$/
+
 /**
  * The AI product's Generations tab: the list of generations with its filters,
  * the details drawer, deleting, the create generation drawer of every type,
@@ -588,9 +591,7 @@ test.describe('ai availability', () => {
 
     // The sidebar item leads to the same tab.
     const nav = page.getByRole('navigation', { name: 'Main navigation' })
-    await expect(
-      nav.getByRole('link', { name: 'AI', exact: true }),
-    ).toBeVisible()
+    await expect(nav.getByRole('link', { name: AI_NAV_NAME })).toBeVisible()
 
     // A link to a tab they can't open lands on the first one they can.
     for (const path of [`${AI}/guardrails`, `${AI}/data-policy`]) {
@@ -615,9 +616,7 @@ test.describe('ai availability', () => {
       nav.getByRole('link', { name: 'Storage', exact: true }),
     ).toBeVisible({ timeout: 30_000 })
     await expect(page).toHaveURL((url) => !url.pathname.includes('/ai'))
-    await expect(
-      nav.getByRole('link', { name: 'AI', exact: true }),
-    ).toHaveCount(0)
+    await expect(nav.getByRole('link', { name: AI_NAV_NAME })).toHaveCount(0)
 
     // The flag guards the pages under it too.
     await page.goto(`${AI}/providers/openai`, { waitUntil: 'domcontentloaded' })
@@ -638,11 +637,9 @@ test.describe('ai availability', () => {
     const nav = page.getByRole('navigation', { name: 'Main navigation' })
     const group = (label: string) =>
       nav.locator('div').filter({ has: page.getByText(label, { exact: true }) })
-    const item = group('Build').getByRole('link', { name: 'AI', exact: true })
+    const item = group('Build').getByRole('link', { name: AI_NAV_NAME })
     await expect(item).toBeVisible({ timeout: 30_000 })
-    await expect(
-      nav.getByRole('link', { name: 'AI', exact: true }),
-    ).toHaveCount(1)
+    await expect(nav.getByRole('link', { name: AI_NAV_NAME })).toHaveCount(1)
 
     const tabs = page.getByRole('main').getByRole('tablist').first()
     await expect(tabs.getByRole('tab')).toHaveText([
