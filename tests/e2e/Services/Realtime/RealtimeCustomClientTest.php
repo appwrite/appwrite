@@ -10557,7 +10557,7 @@ final class RealtimeCustomClientTest extends Scope
 
         $response = json_decode($clientEdgeCase->receive(), true);
         $this->assertEquals('error', $response['type']);
-        $this->assertStringContainsString('Invalid query', $response['data']['message']);
+        $this->assertStringContainsString('Invalid query', (string) $response['data']['message']);
     }
 
     #[DataProvider('realtimeQueryTransports')]

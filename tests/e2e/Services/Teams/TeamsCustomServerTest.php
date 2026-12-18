@@ -591,7 +591,7 @@ final class TeamsCustomServerTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
 
-        $this->assertEquals($user['headers']['status-code'], 204);
+        $this->assertEquals(204, $user['headers']['status-code']);
 
         /** Wait for deletes worker to delete membership and update team membership count */
         $this->assertEventually(function () use ($teamUid) {

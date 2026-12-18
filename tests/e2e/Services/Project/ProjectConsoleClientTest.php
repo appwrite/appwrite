@@ -418,7 +418,7 @@ final class ProjectConsoleClientTest extends Scope
         $this->assertSame(ACTOR_TYPE_USER, $response['body']['actorType']);
 
         $dateValidator = new DatetimeValidator();
-        $this->assertSame(true, $dateValidator->isValid($response['body']['at']));
+        $this->assertTrue($dateValidator->isValid($response['body']['at']));
 
         $list = $this->listStages($projectId);
         $this->assertSame(200, $list['headers']['status-code']);
