@@ -24,7 +24,7 @@ import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import type { CreateGenerationErrors } from './create-generation-form'
 import {
-  BooleanSelect,
+  CheckboxField,
   EnumSelect,
   FormField,
   NumberParamInput,
@@ -80,11 +80,15 @@ function ParamField({
       />
     )
   } else if (field.kind === 'boolean') {
-    control = (
-      <BooleanSelect
+    // A checkbox carries its own label, so it is the whole field.
+    return (
+      <CheckboxField
         id={id}
-        value={text}
-        onChange={onChange}
+        label={t(field.label)}
+        hint={field.hint ? t(field.hint) : undefined}
+        checked={text === 'true'}
+        onCheckedChange={(checked) => onChange(String(checked))}
+        unsupported={unsupported}
         disabled={disabled}
       />
     )

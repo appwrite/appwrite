@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -69,19 +70,12 @@ export function FormField({
   )
 }
 
-/** Stands for "not sent" in a select, which can't hold an empty value. */
-const DEFAULT_OPTION = '__default__'
-
-/**
- * One of the values the API whitelists. With `allowDefault`, the first option
- * is "Default": the value is empty and the param is not sent.
- */
+/** One of the values the API whitelists, as the API names it. */
 export function EnumSelect({
   id,
   value,
   onChange,
   options,
-  allowDefault = true,
   disabled = false,
 }: {
   id?: string
@@ -89,23 +83,14 @@ export function EnumSelect({
   onChange: (value: string) => void
   /** Values as the API takes them. Shown as they are. */
   options: readonly string[]
-  allowDefault?: boolean
   disabled?: boolean
 }) {
-  const t = useT()
   return (
-    <Select
-      value={value || (allowDefault ? DEFAULT_OPTION : undefined)}
-      onValueChange={(next) => onChange(next === DEFAULT_OPTION ? '' : next)}
-      disabled={disabled}
-    >
+    <Select value={value} onValueChange={onChange} disabled={disabled}>
       <SelectTrigger id={id} className="h-9 w-full text-[13px]">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {allowDefault ? (
-          <SelectItem value={DEFAULT_OPTION}>{t('Default')}</SelectItem>
-        ) : null}
         {options.map((option) => (
           <SelectItem key={option} value={option}>
             <span className="font-mono text-[12px]">{option}</span>
@@ -116,35 +101,51 @@ export function EnumSelect({
   )
 }
 
-/** `true`, `false`, or "Default": the param is not sent. */
-export function BooleanSelect({
+/** A yes or no param: a checkbox with its label and what it does. */
+export function CheckboxField({
   id,
-  value,
-  onChange,
+  label,
+  hint,
+  checked,
+  onCheckedChange,
+  unsupported = false,
   disabled = false,
+  className,
 }: {
-  id?: string
-  /** `'true'`, `'false'` or empty. */
-  value: string
-  onChange: (value: string) => void
+  id: string
+  label: string
+  hint?: string
+  checked: boolean
+  onCheckedChange: (checked: boolean) => void
+  /** The model is not known to accept this param. The field still works. */
+  unsupported?: boolean
   disabled?: boolean
+  className?: string
 }) {
   const t = useT()
   return (
-    <Select
-      value={value || DEFAULT_OPTION}
-      onValueChange={(next) => onChange(next === DEFAULT_OPTION ? '' : next)}
-      disabled={disabled}
-    >
-      <SelectTrigger id={id} className="h-9 w-full text-[13px]">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={DEFAULT_OPTION}>{t('Default')}</SelectItem>
-        <SelectItem value="true">{t('Yes')}</SelectItem>
-        <SelectItem value="false">{t('No')}</SelectItem>
-      </SelectContent>
-    </Select>
+    <div className={cn('flex min-w-0 items-start gap-2.5', className)}>
+      <Checkbox
+        id={id}
+        checked={checked}
+        onCheckedChange={(next) => onCheckedChange(next === true)}
+        disabled={disabled}
+        className="mt-0.5"
+      />
+      <div className="min-w-0 space-y-1">
+        <Label htmlFor={id} className="text-[13px]">
+          {label}
+        </Label>
+        {hint ? (
+          <p className="text-[12px] text-muted-foreground">{hint}</p>
+        ) : null}
+        {unsupported ? (
+          <p className="text-[12px] text-muted-foreground">
+            {t('Not listed as supported by this model')}
+          </p>
+        ) : null}
+      </div>
+    </div>
   )
 }
 

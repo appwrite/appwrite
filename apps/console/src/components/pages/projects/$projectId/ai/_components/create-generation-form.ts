@@ -5,10 +5,10 @@
  */
 
 import {
+  AIImageQuality,
   AISpeechFormat,
-  type AIImageQuality,
-  type AIVideoAspectRatio,
-  type AIVideoResolution,
+  AIVideoAspectRatio,
+  AIVideoResolution,
 } from '@appwrite.io/console'
 import {
   AI_MEDIA_MODEL_SUGGESTIONS,
@@ -64,7 +64,7 @@ export type CreateGenerationFormState = {
 
   // Image
   size: string
-  quality: AIImageQuality | ''
+  quality: AIImageQuality
 
   // Speech
   text: string
@@ -75,9 +75,23 @@ export type CreateGenerationFormState = {
 
   // Video
   seconds: string
-  resolution: AIVideoResolution | ''
-  aspectRatio: AIVideoAspectRatio | ''
+  resolution: AIVideoResolution
+  aspectRatio: AIVideoAspectRatio
 }
+
+/**
+ * What the selects of the media types start on: the model's own default, or
+ * the API's. Left there, the param is not sent.
+ */
+const MEDIA_DEFAULTS = {
+  quality: AIImageQuality.Auto,
+  resolution: AIVideoResolution.P720,
+  aspectRatio: AIVideoAspectRatio.Landscape,
+} as const
+
+/** The value of a select, or nothing when it is still on its default. */
+const changed = <T extends string>(value: T, initial: T) =>
+  value === initial ? undefined : value
 
 export function getInitialFormState(
   initial: CreateGenerationInitial = {},
@@ -104,15 +118,15 @@ export function getInitialFormState(
     textParams: getInitialTextParamValues(),
     prompt: '',
     size: '',
-    quality: '',
+    quality: MEDIA_DEFAULTS.quality,
     text: '',
     voice: '',
     format: AISpeechFormat.Mp3,
     instructions: '',
     speed: '',
     seconds: '',
-    resolution: '',
-    aspectRatio: '',
+    resolution: MEDIA_DEFAULTS.resolution,
+    aspectRatio: MEDIA_DEFAULTS.aspectRatio,
   }
 }
 
@@ -243,7 +257,7 @@ export function buildCreateGenerationRequest(
           ...media,
           prompt: state.prompt,
           size: state.size.trim() || undefined,
-          quality: state.quality || undefined,
+          quality: changed(state.quality, MEDIA_DEFAULTS.quality),
           ...(state.async ? { async: true } : {}),
         },
       },
@@ -281,8 +295,8 @@ export function buildCreateGenerationRequest(
         ...media,
         prompt: state.prompt,
         seconds: seconds.value,
-        resolution: state.resolution || undefined,
-        aspectRatio: state.aspectRatio || undefined,
+        resolution: changed(state.resolution, MEDIA_DEFAULTS.resolution),
+        aspectRatio: changed(state.aspectRatio, MEDIA_DEFAULTS.aspectRatio),
       },
     },
   }
