@@ -355,6 +355,11 @@ export function AppSignInCard({
             <ConnectCodeExample
               code={step.code}
               language={step.language}
+              highlight={
+                environmentId
+                  ? environmentCodeMarkers(environmentId)
+                  : undefined
+              }
               tabs={guide.steps.map((item, index) => ({
                 id: item.id,
                 label: `${index + 1}. ${t(STEP_TABS[item.id] ?? item.title)}`,
