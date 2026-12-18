@@ -217,6 +217,8 @@ appwrite_api_key = "your-api-key"`
 export type TerraformConnectSectionProps = {
   endpoint: string
   projectId: string
+  /** The environment the Console is in, if any; the provider block selects it. */
+  environmentId?: string | null
   onViewApiKeys: () => void
 }
 
@@ -227,6 +229,7 @@ export type TerraformConnectSectionProps = {
 export function TerraformConnectSection({
   endpoint,
   projectId,
+  environmentId,
   onViewApiKeys,
 }: TerraformConnectSectionProps) {
   const t = useT()
@@ -242,8 +245,9 @@ export function TerraformConnectSection({
   const [copiedField, setCopiedField] = useState<string | null>(null)
 
   const codeFiles = useMemo(
-    () => buildTerraformExampleFiles(endpoint, projectId),
-    [endpoint, projectId],
+    () =>
+      buildTerraformExampleFiles(endpoint, projectId, environmentId ?? null),
+    [endpoint, projectId, environmentId],
   )
 
   const codeFileTabs = useMemo(
