@@ -231,6 +231,20 @@ final class EncryptWriteTest extends TestCase
         $this->assertSame('secret', $this->read($this->dbForPlatform, 'webhooks', 'hook', 'httpPass'));
     }
 
+    public function testAProjectWhoseKeyCannotBeWrappedIsNotKept(): void
+    {
+        \putenv('_APP_OPENSSL_KEY_V3');
+
+        try {
+            $this->newProject('alpha');
+            $this->fail('A project was created without a key.');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('_APP_OPENSSL_KEY_V3', $error->getMessage());
+        }
+
+        $this->assertTrue($this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'))->isEmpty());
+    }
+
     public function testConsoleValuesUseTheConsoleKey(): void
     {
         $this->skip(fn () => $this->dbForPlatform->createDocument('users', new Document(['$id' => 'admin', 'password' => 'hash'])));

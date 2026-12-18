@@ -43,7 +43,8 @@ const ALGORITHM: &str = "aes-256-gcm";
 /// means AES-256-GCM with that key, so there is no `method` or `version`.
 const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
 
-/// A key row's wrapped key and what it is wrapped by and for.
+/// A `projectKeys` row's wrapped key and what it is wrapped with and for. Nothing is kept in
+/// process memory: a kept version would outlive a rotation's switch, a kept row a re-wrap.
 struct Row {
     wrapped_key: String,
     wrapper: String,
