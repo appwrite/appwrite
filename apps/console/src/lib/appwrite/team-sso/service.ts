@@ -31,13 +31,14 @@ export function ssoCallbackURL(
 /**
  * Redirect URI to register at the identity provider: the single sign-on
  * callback of the project or environment `client` is for (the Console's for
- * `console`).
+ * `console`). The Console selects an environment with the header alone, so
+ * that is where it is read from.
  */
 export function ssoRedirectURL(client: Client): string {
   return ssoCallbackURL(
     client.config.endpoint,
     client.config.project,
-    client.config.environment,
+    client.headers['X-Appwrite-Environment'],
   )
 }
 
