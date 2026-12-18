@@ -97,15 +97,25 @@ ${
   sensitive = true
 }
 
-provider "appwrite" {
+${
+  environmentId
+    ? `provider "appwrite" {
+  endpoint       = "https://appwrite-instance.com/v1"
+  project_id     = "${pid}"
+  environment_id = "${environmentId}"
+  api_key        = var.appwrite_api_key
+  self_signed    = true
+}`
+    : `provider "appwrite" {
   endpoint    = "https://appwrite-instance.com/v1"
   project_id  = "${pid}"
   api_key     = var.appwrite_api_key
   self_signed = true
 }`
+}`
 
   const exportsSh = `export APPWRITE_ENDPOINT="${ep}"
-export APPWRITE_PROJECT_ID="${pid}"
+export APPWRITE_PROJECT_ID="${pid}"${environmentId ? `\nexport APPWRITE_ENVIRONMENT_ID="${environmentId}"` : ''}
 export APPWRITE_API_KEY="your-api-key"`
 
   const databaseTf = `resource "appwrite_tablesdb" "main" {
