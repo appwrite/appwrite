@@ -58,7 +58,7 @@ pub mod validators;
 pub use error::{CustomType, Error, ErrorType};
 
 /// Stable API version reported in error responses (`APP_VERSION_STABLE`).
-pub const VERSION: &str = "2.8.0";
+pub const VERSION: &str = "2.8.1";
 
 /// Result alias used across Appwrite crates.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
