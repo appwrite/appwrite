@@ -33,9 +33,10 @@ pub fn row_id(project: &str, version: u64) -> String {
     format!("{project}-{version}")
 }
 
-/// The fields of `stored` when it names a project key: `key` with any of `data`, `iv`, `tag`. Such
-/// a value is never plaintext: it decrypts or fails, so a truncated one is refused, not passed on.
-/// Any other shape, `{"key": …}` alone included, is not a project-key value.
+/// The fields of `stored` when it names a project key: a `key` of the form `<project>:<version>`
+/// with any of `data`, `iv`, `tag`. Such a value is never plaintext: it decrypts or fails, so a
+/// truncated one is refused, not passed on. Any other shape, `{"key": …}` alone or a `key` that is
+/// no project-key name included, is not a project-key value.
 pub fn fields(stored: &str) -> Option<Map<String, Value>> {
     if !stored.trim_start().starts_with('{') {
         return None;
@@ -43,8 +44,18 @@ pub fn fields(stored: &str) -> Option<Map<String, Value>> {
     let Ok(Value::Object(fields)) = serde_json::from_str::<Value>(stored) else {
         return None;
     };
-    let sealed = fields.contains_key("key") && ["data", "iv", "tag"].iter().any(|field| fields.contains_key(*field));
+    let sealed = fields.get("key").and_then(Value::as_str).and_then(name).is_some()
+        && ["data", "iv", "tag"].iter().any(|field| fields.contains_key(*field));
     sealed.then_some(fields)
+}
+
+/// The project and version a project-key name `<project>:<version>` names.
+fn name(key: &str) -> Option<(&str, u64)> {
+    let (project, version) = key.rsplit_once(':')?;
+    if project.is_empty() || !version.bytes().all(|b| b.is_ascii_digit()) || version.starts_with('0') {
+        return None;
+    }
+    Some((project, version.parse().ok()?))
 }
 
 /// A project-key value, checked as `Cipher::decrypt()` checks it before reading the key.
@@ -60,19 +71,15 @@ impl Sealed {
     /// Fails when the value names no key or version, names another project's key than
     /// `project`'s, the project storing it, or carries other fields or malformed ones.
     pub fn parse(fields: &Map<String, Value>, project: &str, name: &str) -> Result<Self, String> {
-        let Some((key_project, key_version)) =
-            fields.get("key").and_then(Value::as_str).and_then(|key| key.rsplit_once(':'))
-        else {
+        let Some(key) = fields.get("key").and_then(Value::as_str) else {
             return Err(format!("Encrypted value of {name} does not name a project key."));
         };
-        let version = key_version
-            .parse::<u64>()
-            .ok()
-            .filter(|_| key_version.bytes().all(|b| b.is_ascii_digit()) && !key_version.starts_with('0'))
-            .ok_or_else(|| format!("Encrypted value of {name} does not name a project key version."))?;
+        let Some((key_project, version)) = self::name(key) else {
+            return Err(format!("Encrypted value of {name} does not name a project key version."));
+        };
         if project.is_empty() || key_project != project {
             return Err(format!(
-                "Encrypted value of {name} names project key {key_project}:{key_version}, but is stored in project {project}."
+                "Encrypted value of {name} names project key {key_project}:{version}, but is stored in project {project}."
             ));
         }
         let unexpected: Vec<&str> = fields.keys().map(String::as_str).filter(|f| !FIELDS.contains(f)).collect();
@@ -279,8 +286,12 @@ mod tests {
             let fields = fields(truncated).expect("names a project key");
             assert!(Sealed::parse(&fields, "42", "webhooks.httpPass").unwrap_err().contains("malformed"));
         }
-        // `key` alone, or the other fields without it, stays plaintext.
+        // `key` alone, a `key` that names no project key, or the other fields without it, stays plaintext.
         assert!(fields(r#"{"key":"x"}"#).is_none());
+        assert!(fields(r#"{"key":"x","data":"y"}"#).is_none());
+        assert!(fields(r#"{"key":"42:01","data":"y"}"#).is_none());
+        assert!(fields(r#"{"key":":1","data":"y"}"#).is_none());
+        assert!(fields(r#"{"key":1,"data":"y"}"#).is_none());
         assert!(fields(r#"{"data":"x","iv":"00","tag":"00"}"#).is_none());
     }
 }
