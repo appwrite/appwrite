@@ -521,6 +521,7 @@ export function ConnectProject({
               <CLISection
                 endpoint={endpoint ?? getBaseEndpoint()}
                 projectId={projectId ?? ''}
+                environmentId={environmentId}
                 onViewApiKeys={handleViewApiKeys}
                 onClose={() => onOpenChange(false)}
               />
@@ -533,6 +534,7 @@ export function ConnectProject({
                 compact
                 projectId={projectId}
                 projectName={project?.name ?? projectId}
+                environmentId={environmentId}
               />
             </TabsContent>
             <TabsContent
@@ -696,6 +698,7 @@ export function ConnectProject({
               <TerraformConnectSection
                 endpoint={endpoint ?? getBaseEndpoint()}
                 projectId={projectId ?? ''}
+                environmentId={environmentId}
                 onViewApiKeys={handleViewApiKeys}
               />
             </TabsContent>
@@ -705,6 +708,7 @@ export function ConnectProject({
             >
               <S3ConnectSection
                 projectId={projectId ?? ''}
+                environmentId={environmentId}
                 onViewApiKeys={handleViewApiKeys}
               />
             </TabsContent>
