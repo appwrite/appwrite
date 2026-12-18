@@ -153,8 +153,8 @@ export function S3ConnectSection({
   )
 
   const codeFiles = useMemo(
-    () => buildS3ExampleFiles(s3Endpoint, projectId, s3Region ?? ''),
-    [s3Endpoint, projectId, s3Region],
+    () => buildS3ExampleFiles(s3Endpoint, accessKey, s3Region ?? ''),
+    [s3Endpoint, accessKey, s3Region],
   )
 
   const codeFileTabs = useMemo(
