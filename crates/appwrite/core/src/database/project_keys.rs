@@ -225,25 +225,6 @@ async fn current(platform: &Database, project: &str, collection: &str, document:
     if writing {
         // Written with the row, as `$document->setAttribute()` in `Keys::current()`.
         document.put("encryptionKeyVersion", utopia_database::Value::Int(1));
-        // A bulk update, or an adapter that writes only the fields asked for, leaves the row's other
-        // attributes as stored: record the version on its own too, from 0 to 1 and no further.
-        let one = utopia_database::Value::Int(1);
-        let recorded = platform
-            .authorization()
-            .skip(platform.increase_document_attribute(
-                "projects",
-                row.id(),
-                "encryptionKeyVersion",
-                one.clone(),
-                Some(one),
-            ))
-            .await;
-        // A limit means it is 1 already: a concurrent write recorded it.
-        if let Err(e) = recorded
-            && !e.is_a(Kind::Limit)
-        {
-            return Err(format!("Project {project} key version is not writable: {e}"));
-        }
     } else {
         let mut update = Document::default();
         update.put("encryptionKeyVersion", utopia_database::Value::Int(1));
