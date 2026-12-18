@@ -27,7 +27,7 @@ use Utopia\Storage\Device\Local;
 
 final class EncryptionTest extends TestCase
 {
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_V5'];
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3'];
 
     /** @var array<string, string|false> */
     private array $environment = [];
@@ -219,40 +219,6 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->download($database));
     }
 
-    public function testKeysOnlyRewrapRunsWithoutTheDataKey(): void
-    {
-        \putenv('_APP_OPENSSL_KEY_V5=' . \base64_encode(\random_bytes(32)));
-        $project = new Document(['$id' => 'project7', '$sequence' => '7']);
-        $key = $this->dbForKeys->getAuthorization()->skip(fn () => new Keys($this->dbForKeys, new Env('5'))->create($project, 1));
-        $plain = new Keys($this->dbForKeys, new Env('5'))->get($project, 1);
-        // The data key in use is not configured on this host; the master keys are
-        \putenv('_APP_OPENSSL_KEY_V2');
-
-        $this->backfill(true);
-
-        \putenv('_APP_OPENSSL_KEY_V5');
-        $this->assertSame('3', $this->dbForKeys->getAuthorization()->skip(fn () => $this->dbForKeys->getDocument('projectKeys', $key->getId()))->getAttribute('wrapperVersion'));
-        $this->assertSame($plain, $this->projectKeys->get($project, 1));
-    }
-
-    public function testAFailedKeyBackfillRewrapsNothing(): void
-    {
-        \putenv('_APP_OPENSSL_KEY_V5=' . \base64_encode(\random_bytes(32)));
-        $old = $this->dbForKeys->getAuthorization()->skip(fn () => new Keys($this->dbForKeys, new Env('5'))->create(new Document(['$id' => 'project7', '$sequence' => '7']), 1));
-        $this->projectKeys->create($this->stored('project'), 1);
-        $master = \getenv('_APP_OPENSSL_KEY_V3');
-        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
-
-        try {
-            $this->backfill(true);
-            $this->fail('A key that does not open must fail the run');
-        } catch (\RuntimeException) {
-        }
-
-        \putenv('_APP_OPENSSL_KEY_V3=' . $master);
-        $this->assertSame('5', $this->dbForKeys->getAuthorization()->skip(fn () => $this->dbForKeys->getDocument('projectKeys', $old->getId()))->getAttribute('wrapperVersion'));
-    }
-
     public function testAKeyBackfillDryRunWritesNothing(): void
     {
         $this->backfill(false);
@@ -347,7 +313,7 @@ final class EncryptionTest extends TestCase
     }
 
     /**
-     * Run `bin/encryption --only=keys` (backfill, then re-wrap) as the CLI does, with authorization off.
+     * Run `bin/encryption --only=keys` as the CLI does, with authorization off.
      */
     private function backfill(bool $commit, string $after = ''): void
     {

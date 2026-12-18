@@ -35,14 +35,8 @@ use Utopia\Validator\WhiteList;
  * raw to see its version, so a second run only touches what the first missed.
  *
  * With `--to=project-keys` it instead moves every value without a project
- * `key` onto its project's key, creating the key first when the project has
- * none. Values that already name a key are left as they are.
- *
- * Either way it also wraps every project key again under the master key version new
- * wraps use. That changes only the key rows: data encrypted with a project
- * key stays as it is. Runs without --only, or with --only=keys, count the
- * key rows left on each older master key version: never remove a master key
- * version while such a run still reports rows on it.
+ * `key` onto its project's key. Values that already name a key are left as
+ * they are. A project needs its key first: `--only=keys` creates it.
  */
 class Encryption extends Action
 {
@@ -74,11 +68,11 @@ class Encryption extends Action
     public function __construct()
     {
         $this
-            ->desc('Re-encrypt stored data with the current _APP_OPENSSL_KEY_CURRENT version, and re-wrap project keys with the current master key version. Project keys are handled, and counted per master key version, only without --only or with --only=keys: never remove a master key version while such a run still reports project keys on it.')
+            ->desc('Re-encrypt stored data with the current _APP_OPENSSL_KEY_CURRENT version, or move it onto project keys')
             ->param('commit', false, new Boolean(true), 'Write the re-encrypted values. Without it, only count them.', true)
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
-            ->param('only', '', new WhiteList(['', 'documents', 'files', 'keys'], true), 'Re-encrypt only stored documents or only storage files. With `keys`, create key version 1 for the console and every project without one, then re-wrap project keys, and re-encrypt nothing. Only runs that include project keys report the ones left on older master key versions.', true)
+            ->param('only', '', new WhiteList(['', 'documents', 'files', 'keys'], true), 'Re-encrypt only stored documents or only storage files. With `keys`, create key version 1 for the console and every project without one, and re-encrypt nothing.', true)
             ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for values that have none yet. Projects without a key are skipped and fail the run: run --only=keys first.', true)
             ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch that wrote something, so one project never floods its database.', true)
             ->inject('dbForPlatform')
@@ -98,14 +92,12 @@ class Encryption extends Action
     {
         $documents = \in_array($only, ['', 'documents'], true);
         $files = \in_array($only, ['', 'files'], true);
-        $keys = \in_array($only, ['', 'keys'], true);
         $getDeviceForFiles ??= fn (Document $project): Device => getDevice(APP_STORAGE_UPLOADS . '/app-' . $project->getId());
         $commit = \strval($commit) === 'true' || $commit === true;
         $batch = (int) $batch;
 
         if ($only === 'keys') {
             $this->keys($dbForPlatform, $projectKeys, $after, $commit, $batch);
-            $this->rewrap($dbForPlatform, $projectKeys, $commit, $batch);
             return 0;
         }
 
@@ -128,22 +120,12 @@ class Encryption extends Action
             }
             Console::info(($commit ? 'Moving' : 'Counting (dry run)') . ' values without a project key onto their project\'s key');
         } else {
-            // Re-wrapping project keys uses only the master keys, so --only=keys runs without a data key
-            if (($documents || $files) && EncryptionKey::current() === '') {
+            if (EncryptionKey::current() === '') {
                 Console::error('_APP_OPENSSL_KEY_V' . $version . ' is not configured.');
                 Console::exit(1);
                 return 0;
             }
             Console::info(($commit ? 'Re-encrypting' : 'Counting (dry run)') . ' values not encrypted with key version ' . $version);
-        }
-
-        // Key rows are not per project, so a run resumed with --after still re-wraps what is left of them
-        if ($keys) {
-            $this->rewrap($dbForPlatform, $projectKeys, $commit, $batch);
-        }
-
-        if (!$documents && !$files) {
-            return 0;
         }
 
         $collections = Config::getParam('collections', []);
@@ -379,38 +361,6 @@ class Encryption extends Action
             }
             Console::error('Project ' . $project->getId() . ': key version 1 exists and does not open');
             return false;
-        }
-    }
-
-    /**
-     * Wrap every project key row still under an older master key version again
-     * with the current one, then report the rows left on each older version.
-     */
-    private function rewrap(Database $dbForPlatform, Keys $projectKeys, bool $commit, int $batch): void
-    {
-        // Before the migration that creates the collection there are no key rows
-        if ($dbForPlatform->findCollection('projectKeys') === null) {
-            return;
-        }
-
-        if ($commit) {
-            try {
-                foreach ($projectKeys->rewrapAll($batch) as $id => $reason) {
-                    Console::warning('  projectKeys/' . $id . ': ' . $reason . ', skipped');
-                }
-            } catch (\RuntimeException $error) {
-                Console::error('Project keys not re-wrapped: ' . $error->getMessage());
-            }
-        }
-
-        $pending = $projectKeys->pendingRewraps($batch);
-
-        foreach ($pending as $old => $rows) {
-            Console::warning('Project keys on master key version ' . $old . ': ' . $rows . '. Keep that version configured until none are left.');
-        }
-
-        if ($pending === []) {
-            Console::log('Every project key is wrapped with the current master key version');
         }
     }
 

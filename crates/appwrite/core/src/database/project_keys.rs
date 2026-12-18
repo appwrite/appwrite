@@ -217,8 +217,8 @@ async fn create_once(platform: &Database, project: &str, project_id: &str, versi
         <[u8; 32]>::try_from(utopia_auth::random_bytes(32).as_slice()).map_err(|_| "Key is not 32 bytes.")?,
     );
     let context = format!("appwrite/project-key/1|{project}|{version}");
-    let wrapper_version = crypto::wrap_version()?;
-    let wrapped = crypto::wrap_project_key(&key, &wrapper_version, &context)?;
+    let wrapper_version = crypto::WRAP_VERSION;
+    let wrapped = crypto::wrap_project_key(&key, wrapper_version, &context)?;
     let mut row = Document::default();
     let text = |value: &str| utopia_database::Value::from(value);
     row.put("$id", text(&format!("{project}-{version}")));
@@ -227,7 +227,7 @@ async fn create_once(platform: &Database, project: &str, project_id: &str, versi
     row.put("version", utopia_database::Value::Int(version as i64));
     row.put("wrappedKey", text(&wrapped));
     row.put("wrapper", text(ENV_WRAPPER));
-    row.put("wrapperVersion", text(&wrapper_version));
+    row.put("wrapperVersion", text(wrapper_version));
     row.put("algorithm", text(ALGORITHM));
     row.put("status", text("active"));
     row.put("retiredAt", utopia_database::Value::Null);
