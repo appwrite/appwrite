@@ -227,4 +227,63 @@ final class KeysTest extends TestCase
 
         return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $id));
     }
+
+    /**
+     * Project creation: the project, with key version 1, and its first key are written in one
+     * platform transaction.
+     */
+    public function testAProjectIsCreatedWithKeyVersionOneAndItsKey(): void
+    {
+        $project = $this->createProject('created');
+
+        $stored = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', 'created'));
+        $this->assertSame(1, $stored->getAttribute('encryptionKeyVersion'));
+        $this->assertSame(32, \strlen($this->projectKeys->get($project, 1)));
+    }
+
+    /**
+     * A key that cannot be created rolls the project back: no project exists without its key.
+     */
+    public function testAProjectWhoseKeyCannotBeCreatedIsNotCreated(): void
+    {
+        \putenv(self::VARIABLE);
+
+        try {
+            $this->createProject('keyless');
+            $this->fail('A project was created without its key');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString(self::VARIABLE, $error->getMessage());
+        }
+
+        $this->dbForPlatform->purgeCachedDocument('projects', 'keyless');
+        $this->assertTrue($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', 'keyless'))->isEmpty());
+        $this->assertSame(0, $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->count('projectKeys')));
+    }
+
+    /**
+     * The project create endpoints' write: the project and its first key in one transaction.
+     */
+    private function createProject(string $id): Document
+    {
+        $collections = (include __DIR__ . '/../../../../app/config/collections.php')['console'];
+        foreach (['projects', 'platforms', 'webhooks', 'keys'] as $collection) {
+            $this->dbForPlatform->createCollection(Collection::create(id: $collection, attributes: $collections[$collection]['attributes'], indexes: $collections[$collection]['indexes']));
+        }
+
+        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->withTransaction(function () use ($id) {
+            $project = $this->dbForPlatform->createDocument('projects', new Document([
+                '$id' => $id,
+                'name' => 'Project',
+                'teamId' => 'team',
+                'teamInternalId' => '1',
+                'region' => 'default',
+                'database' => 'database_db_main',
+                'oAuthProviders' => [],
+                'encryptionKeyVersion' => 1,
+            ]));
+            $this->projectKeys->create($project, 1);
+
+            return $project;
+        }));
+    }
 }
