@@ -24,20 +24,24 @@ export function getOAuth2ServerDiscoveryUrl(
 export function getOAuth2ServerMetadataUrl(
   projectId: string,
   region?: string,
+  environmentId?: string | null,
 ): string {
-  return `${getOAuth2ServerIssuer(projectId, region)}/.well-known/oauth-authorization-server`
+  return `${getOAuth2ServerIssuer(projectId, region, environmentId)}/.well-known/oauth-authorization-server`
 }
 
 /**
  * OIDC issuer / base path for the project's authorization server.
- * All protocol endpoints are rooted here.
+ * All protocol endpoints are rooted here. An environment's server sits under
+ * the project's, at `/oauth2/{projectId}/{environmentId}`.
  */
 export function getOAuth2ServerIssuer(
   projectId: string,
   region?: string,
+  environmentId?: string | null,
 ): string {
   const endpoint = getApiEndpoint(region).replace(/\/$/, '')
-  return `${endpoint}/oauth2/${projectId}`
+  const address = environmentId ? `${projectId}/${environmentId}` : projectId
+  return `${endpoint}/oauth2/${address}`
 }
 
 export type OAuth2ServerEndpoint = {
