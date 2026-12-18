@@ -1672,6 +1672,7 @@ jobs:
             /v1/account/tokens/oauth2/:provider oauth2Provider
             /v1/storage/buckets/:bucketId/files/:fileId/download projectKey
             /v1/storage/buckets/:bucketId/files/:fileId/view projectKey
+            /v1/storage/buckets/:bucketId/files/:fileId/preview projectKey
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewAutogravity
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewTransformation
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec

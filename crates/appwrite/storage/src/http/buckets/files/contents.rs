@@ -80,7 +80,7 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
 
     let db = context.db()?;
     let file = file(context, &db, &bucket_id, &file_id, false).await?.1;
-    if envelope(&file).is_some_and(|envelope| envelope.get("projectKey").is_some()) {
+    if project_keyed(&file) {
         return Err(refuse(context, ProjectKey));
     }
 
@@ -425,7 +425,7 @@ fn master(context: &Context, version: &str) -> String {
 /// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`), which
 /// only PHP unwraps yet: PHP serves it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ProjectKey;
+pub(crate) struct ProjectKey;
 
 impl Reason for ProjectKey {
     fn name(self) -> &'static str {
@@ -435,6 +435,11 @@ impl Reason for ProjectKey {
     fn message(self) -> &'static str {
         "Files whose key is wrapped by a project key are not served here yet."
     }
+}
+
+/// Whether the file's key is wrapped by its project's key.
+pub(crate) fn project_keyed(file: &Document) -> bool {
+    envelope(file).is_some_and(|envelope| envelope.get("projectKey").is_some())
 }
 
 /// `metadata.encryption`: the file's wrapped key, when it has one.
