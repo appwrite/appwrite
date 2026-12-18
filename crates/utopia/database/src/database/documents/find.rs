@@ -993,6 +993,11 @@ impl Database {
     pub async fn aggregate(&self, collection: &str, queries: Vec<Query>) -> Result<Vec<Array>> {
         let definition = self.silent(self.get_collection(collection)).await?;
         let queries = alias_aggregates(self.rewrite_queries(Event::DocumentAggregate, &definition, queries).await?)?;
+        // Each group of an encrypted attribute decodes in its row: its id is read, hidden.
+        let joins: Vec<Query> = queries.iter().filter(|q| q.method().is_join()).cloned().collect();
+        let joined = joined_by_alias(&joins, &self.resolve_joined_collections(&joins).await?);
+        let mut queries = queries;
+        queries.extend(Aggregation::row_ids(&definition, &joined, &queries));
 
         let floating: Vec<String> = queries
             .iter()

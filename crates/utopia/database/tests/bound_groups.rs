@@ -113,7 +113,8 @@ async fn groups_of_a_bound_attribute_decode_in_their_row() {
     let queries = vec![Query::group_by(["secret"]), Query::count("*", "total")];
     let mut rows = reader.aggregate("customers", queries).await.unwrap();
     rows.sort_by_key(|row| text(row, "secret"));
-    let shaped: Vec<Vec<String>> = rows.iter().map(keys).collect();
+    let mut shaped: Vec<Vec<String>> = rows.iter().map(keys).collect();
+    shaped.iter_mut().for_each(|keys| keys.sort());
     assert_eq!(shaped, [["secret", "total"], ["secret", "total"]], "the row ids stay hidden");
     let groups: Vec<(String, String)> = rows.iter().map(|row| (text(row, "secret"), text(row, "total"))).collect();
     assert_eq!(groups, [("blue".to_owned(), "1".to_owned()), ("red".to_owned(), "1".to_owned())]);
