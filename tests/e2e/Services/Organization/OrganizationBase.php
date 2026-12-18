@@ -11,7 +11,7 @@ use Utopia\Database\Query;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 use Utopia\System\System;
 
-trait KeysBase
+trait OrganizationBase
 {
     use Async;
 

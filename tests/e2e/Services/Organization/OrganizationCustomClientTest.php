@@ -10,7 +10,7 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
 use Utopia\Database\Id;
 
-final class ProjectsCustomClientTest extends Scope
+final class OrganizationCustomClientTest extends Scope
 {
     use ProjectCustom;
     use SideClient;

@@ -6,11 +6,11 @@ namespace Tests\E2E\Services\Organization;
 
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
-use Tests\E2E\Scopes\SideServer;
+use Tests\E2E\Scopes\SideConsole;
 
-final class KeysCustomServerTest extends Scope
+final class OrganizationConsoleClientTest extends Scope
 {
-    use KeysBase;
+    use OrganizationBase;
     use ProjectCustom;
-    use SideServer;
+    use SideConsole;
 }

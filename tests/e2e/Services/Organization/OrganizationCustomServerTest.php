@@ -10,8 +10,9 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Utopia\Database\Id;
 
-final class KeysIntegrationTest extends Scope
+final class OrganizationCustomServerTest extends Scope
 {
+    use OrganizationBase;
     use ProjectCustom;
     use SideServer;
 
