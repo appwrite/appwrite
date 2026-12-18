@@ -261,13 +261,14 @@ final class KeysTest extends TestCase
     {
         $this->projectKeys->create($this->project('7'), 1);
         $key = $this->projectKeys->get($this->project('7'), 1);
-        \putenv(self::WRAP_CURRENT . '=5');
+        // A V3 to V4 rotation: only the setting changes, every caller still builds new Env()
+        \putenv(self::WRAP_CURRENT . '=4');
         $current = new Keys($this->dbForPlatform, new Env());
 
         $this->assertSame([], $current->rewrapAll());
 
         \putenv(self::VARIABLE);
-        $this->assertSame('5', $this->rows()['7-1']['wrapperVersion']);
+        $this->assertSame('4', $this->rows()['7-1']['wrapperVersion']);
         $this->assertSame($key, $current->get($this->project('7'), 1));
         $this->assertSame([], $current->pendingRewraps());
     }
