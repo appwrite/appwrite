@@ -740,6 +740,7 @@ function markdownFenceLanguage(
 
 export type ConnectSdkPromptInput = {
   projectId: string
+  environmentId?: string | null
   projectName?: string
   endpoint: string
   sdkLabel: string
@@ -762,6 +763,10 @@ export function buildConnectSdkPrompt(input: ConnectSdkPromptInput): string {
     '',
     `- Project ID: \`${input.projectId}\``,
   ]
+
+  if (input.environmentId) {
+    lines.push(`- Environment ID: \`${input.environmentId}\``)
+  }
 
   if (input.projectName?.trim()) {
     lines.push(`- Project name: ${input.projectName.trim()}`)
