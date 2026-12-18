@@ -40,6 +40,8 @@ export const jaAIDictionary: Record<string, string> = {
   'Non-streaming': '非ストリーミング',
   'Install the Java SDK': 'Java SDK のインストール',
   'Install the Rust SDK': 'Rust SDK のインストール',
+  'Node.js. Other languages and the setup are in Connect.':
+    'Node.js です。他の言語とセットアップは「接続」にあります。',
 
   // AI: generations list
   generations: '生成',

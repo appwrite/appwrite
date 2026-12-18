@@ -40,6 +40,8 @@ export const heAIDictionary: Record<string, string> = {
   'Non-streaming': 'ללא סטרימינג',
   'Install the Java SDK': 'התקנת ה-SDK ל-Java',
   'Install the Rust SDK': 'התקנת ה-SDK ל-Rust',
+  'Node.js. Other languages and the setup are in Connect.':
+    'Node.js. שפות נוספות וההגדרה נמצאות בחלון החיבור.',
 
   // AI: generations list
   generations: 'יצירות',

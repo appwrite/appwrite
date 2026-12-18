@@ -469,6 +469,52 @@ test.describe('ai provider page', () => {
     expect(unansweredProductCalls(state)).toEqual([])
   })
 
+  test("a model's example is Node.js, and Connect has the rest with the same prompt", async ({
+    page,
+  }) => {
+    const copied = await captureClipboard(page)
+    await open(page, `${PROVIDERS}/anthropic`)
+    const haiku = row(page, 'anthropic/claude-haiku-5-5')
+    await haiku.getByText('200K').click({ timeout: 30_000 })
+    const drawer = page.getByRole('dialog', { name: 'Model' })
+
+    // Streaming first, then non-streaming.
+    await expect(
+      drawer.getByRole('tab', { name: 'Streaming', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await expect(drawer).toContainText('ai.createTextGenerationStream({')
+    await drawer.getByRole('tab', { name: 'Non-streaming' }).click()
+    await expect(drawer).toContainText('ai.createTextGeneration({')
+    await expect(drawer).toContainText("model: 'anthropic/claude-haiku-5-5'")
+
+    await drawer.getByRole('button', { name: 'Copy prompt' }).click()
+    await expect.poll(async () => (await copied()).length).toBe(1)
+
+    // Connect opens in place of the drawer, on the AI tab with this model.
+    await drawer.getByRole('button', { name: 'Connect', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Connect to your project' })
+    await expect(dialog).toBeVisible({ timeout: 30_000 })
+    await expect(drawer).toHaveCount(0)
+    await expect(
+      dialog.getByRole('tab', { name: 'AI', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog.getByLabel('SDK / Tool', { exact: true })).toHaveText(
+      'Appwrite SDK',
+    )
+    await expect(dialog.getByLabel('Model', { exact: true })).toHaveValue(
+      'anthropic/claude-haiku-5-5',
+    )
+
+    await dialog.getByRole('button', { name: 'Copy prompt' }).click()
+    await expect.poll(async () => (await copied()).length).toBe(2)
+    const [fromDrawer, fromConnect] = await copied()
+    expect(fromDrawer).toContain('anthropic/claude-haiku-5-5')
+    expect(fromConnect).toBe(fromDrawer)
+
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  })
+
   test('filters and sorts models, and keeps both in the URL', async ({
     page,
   }) => {
@@ -780,3 +826,22 @@ test.describe('ai providers availability', () => {
     expect(asked()).toEqual([])
   })
 })
+
+/** What the page wrote to the clipboard, without asking the browser for permission. */
+async function captureClipboard(page: Page) {
+  await page.addInitScript(() => {
+    const copied: string[] = []
+    ;(window as unknown as { __copied: string[] }).__copied = copied
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          copied.push(text)
+        },
+        readText: async () => copied.at(-1) ?? '',
+      },
+    })
+  })
+  return () =>
+    page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)
+}

@@ -1,5 +1,5 @@
-import { useId, useMemo, useState } from 'react'
-import { ExternalLink, Key, Plus } from 'lucide-react'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { Check, Copy, ExternalLink, Key, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,18 +22,21 @@ import {
   type ApiKeyFormData,
 } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { PACKAGE_MANAGER_OPTIONS } from '@/components/pages/projects/$projectId/shared/connect-sdks'
-import { getInstallInstructions } from '@/components/pages/projects/$projectId/shared/connect-snippets'
+import { getInstallInstructions } from '@/components/pages/projects/$projectId/shared/connect-install'
+import { useAnalytics } from '@/hooks/use-analytics'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   AI_CONNECT_API_KEY_SCOPES,
   AI_CONNECT_DEFAULT_MODEL,
   AI_CONNECT_ENTRIES,
+  buildAIConnectPrompt,
+  getAIConnectDefaultPackageManager,
   getAIConnectEntries,
   getAISDKFiles,
   getAIOpenAICompatibleBaseUrl,
 } from '@/lib/ai/connect-snippets'
 import { AI_PARAM_LIMITS } from '@/lib/ai/generations'
-import { analyticsAttrs } from '@/lib/analytics-actions'
+import { analyticsAttrs, ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
 import { getApiEndpoint } from '@/lib/appwrite/sdk'
 import { canCreateKey, canSeeAIProviders } from '@/lib/console-access-checks'
 import { APPWRITE_PROVIDER_ID, joinModel } from '@/lib/ai/providers'
@@ -81,9 +84,14 @@ function SentenceWithCode({ text, code }: { text: string; code: string }) {
   )
 }
 
+/** A model the tab opens on, as asked by whoever opened the dialog. */
+export type AIConnectPrefill = { model: string }
+
 export type AIConnectSectionProps = {
   projectId: string
   onViewApiKeys: () => void
+  /** Opens the tab on the Appwrite SDK with this model. A new object each time it is asked. */
+  prefill?: AIConnectPrefill | null
 }
 
 /**
@@ -97,8 +105,10 @@ export type AIConnectSectionProps = {
 export function AIConnectSection({
   projectId,
   onViewApiKeys,
+  prefill,
 }: AIConnectSectionProps) {
   const t = useT()
+  const { track } = useAnalytics()
   const entrySelectId = useId()
   const languageSelectId = useId()
   const packageManagerSelectId = useId()
@@ -111,11 +121,22 @@ export function AIConnectSection({
   const createMutation = useCreateApiKey(projectId)
   const [entryId, setEntryId] = useState(AI_CONNECT_ENTRIES[0].id)
   const [languageId, setLanguageId] = useState('node')
-  const [packageManagerId, setPackageManagerId] = useState(
-    PACKAGE_MANAGER_OPTIONS.node?.[0]?.id ?? 'npm',
+  const [packageManagerId, setPackageManagerId] = useState(() =>
+    getAIConnectDefaultPackageManager('node'),
   )
   // Null until the model is typed: the first Appwrite model is shown until then.
-  const [typedModel, setTypedModel] = useState<string | null>(null)
+  const [typedModel, setTypedModel] = useState<string | null>(
+    prefill?.model ?? null,
+  )
+  const [copiedPrompt, setCopiedPrompt] = useState(false)
+
+  // Opened for a model: the Appwrite SDK, on its streaming sample, calls it.
+  useEffect(() => {
+    if (!prefill) return
+    setEntryId(AI_CONNECT_ENTRIES[0].id)
+    setTypedModel(prefill.model)
+    setSelectedFileIndex(0)
+  }, [prefill])
   const [selectedFileIndex, setSelectedFileIndex] = useState(0)
   const [createDrawerOpen, setCreateDrawerOpen] = useState(false)
   const [createdKeySecret, setCreatedKeySecret] = useState<string | null>(null)
@@ -197,8 +218,42 @@ export function AIConnectSection({
   // Each language opens on its streaming sample, with its first package manager.
   const handleLanguageChange = (nextLanguageId: string) => {
     setLanguageId(nextLanguageId)
-    setPackageManagerId(PACKAGE_MANAGER_OPTIONS[nextLanguageId]?.[0]?.id ?? '')
+    setPackageManagerId(getAIConnectDefaultPackageManager(nextLanguageId))
     setSelectedFileIndex(0)
+  }
+
+  const prompt = useMemo(
+    () =>
+      buildAIConnectPrompt({
+        projectId,
+        projectName: project?.name,
+        endpoint,
+        entryId: entry.id,
+        languageId: sdkSample?.id,
+        packageManagerId,
+        model,
+      }),
+    [
+      projectId,
+      project?.name,
+      endpoint,
+      entry.id,
+      sdkSample?.id,
+      packageManagerId,
+      model,
+    ],
+  )
+
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(prompt)
+      track(ANALYTICS_ACTIONS['copy-connect-ai-prompt'], { entry: entry.id })
+      setCopiedPrompt(true)
+      toast.success(t('Prompt copied to clipboard'))
+      setTimeout(() => setCopiedPrompt(false), 2000)
+    } catch {
+      toast.error(t('Failed to copy prompt'))
+    }
   }
 
   const handleCopyKey = (text: string, field: string) => {
@@ -337,6 +392,23 @@ export function AIConnectSection({
               <option key={suggestion} value={suggestion} />
             ))}
           </datalist>
+        </div>
+        <div className="ms-auto flex shrink-0 items-end self-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1.5 text-[12px]"
+            data-analytics-track="manual"
+            onClick={() => void handleCopyPrompt()}
+          >
+            {copiedPrompt ? (
+              <Check className="h-3.5 w-3.5" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+            {t('Copy prompt')}
+          </Button>
         </div>
       </div>
 
