@@ -493,9 +493,9 @@ A few rules apply to these requests:
 - **Filters:** besides `deploymentId`, you can filter on `stream`, `region`, and `timestamp`.
 - **Order and paging:** results come newest first, 25 at a time. Change the order with `Query.orderAsc()` or `Query.orderDesc()`, and page with `Query.limit()` and `Query.cursorAfter()`.
 - **Whole project:** leave out both `resourceType` and `resourceId` to list every resource in the project. You can then filter on `resourceType` and `resourceId` in your queries, and `deploymentId` is optional.
-- **Retention:** results only go back as far as your plan's [retention](#retention). A `timestamp` lower bound older than that returns an error.
+- **Retention:** results only go back as far as your plan's [retention](#retention). A `timestamp` lower bound older than that returns a `limit_history_exceeded` error.
 
-To read one line, call `get` with its `logId`, `resourceType`, and `resourceId`. Each log has these fields:
+To read one line, call `get` with its `logId`, `resourceType`, and `resourceId`. Each log includes these fields:
 
 | Field | Description |
 | --- | --- |

@@ -57,7 +57,7 @@ On sites, request logs move to a new **Requests** tab, and the **Logs** tab now 
 
 # Runtime logs replace execution and request output
 
-Until now, your code's output was stored with each request. A function execution kept the `context.log()` and `context.error()` lines of that run, and a site request kept the `console.log()` and `console.error()` lines written while it rendered. Runtime logs collect that output per deployment instead:
+Until now, your code's output was stored with each request when logging was turned on. A function execution kept the `context.log()` and `context.error()` lines of that run, and a site request kept the `console.log()` and `console.error()` lines written while it rendered. Runtime logs collect that output per deployment instead:
 
 | | Execution and request output | Runtime logs |
 | --- | --- | --- |
@@ -424,7 +424,7 @@ A few rules apply to these requests:
 - **To list the whole project**, leave out `resourceType` and `resourceId`. You get the same feed as the project **Logs** page.
 - **Each line** comes back with its message, stream, region, timestamp, and deployment ID.
 
-The [runtime logs docs](/docs/products/functions/logs#api) cover time filters, paging, and every field.
+The [runtime logs docs](/docs/products/functions/logs#api) cover time filters, paging, and the fields of each line.
 
 # What to know before you rely on runtime logs
 
