@@ -32,6 +32,7 @@ import {
 } from '@/lib/ai/guardrail-usage'
 import { AI_MAX_GUARDRAILS } from '@/lib/ai/guardrails'
 import type { AIProviderCreateType } from '@/lib/ai/providers'
+import { toAIModelId } from '@/lib/table-filters/filter-configs/ai-models'
 import {
   AI_GENERATIONS_DEFAULT_PAGE_SIZE,
   DEFAULT_PAGE_SIZE,
@@ -206,10 +207,19 @@ export async function fetchAIGuardrailUsers(
   }
 }
 
+/** Filters and order of a models list, as the models table sets them. */
+export type AIModelsListOptions = {
+  /** Query strings from the filters. */
+  filterQueries?: string[]
+  /** Without it, the models come in the provider's order. */
+  sortBy?: string
+  sortOrder?: 'asc' | 'desc'
+}
+
 /**
  * Query function to fetch a page of a provider's models, in the provider's
- * order. `search` matches any part of a model's ID. A project's own provider
- * is asked for its models on every call.
+ * order unless `sortBy` is set. `search` matches any part of a model's ID. A
+ * project's own provider is asked for its models on every call.
  */
 export async function fetchAIModels(
   projectId: string,
@@ -217,12 +227,22 @@ export async function fetchAIModels(
   page: number,
   limit: number,
   search?: string,
+  { filterQueries, sortBy, sortOrder = 'asc' }: AIModelsListOptions = {},
 ): Promise<Models.AiModelList> {
-  const term = search?.trim()
+  // A search for `<provider>/<model>`, as the list shows it, finds the model.
+  const term = search?.trim() && toAIModelId(search.trim(), providerId)
   const response = await sdk.forProject(projectId).ai.listModels({
     providerId,
     queries: [
       ...(term ? [Query.contains('$id', [term])] : []),
+      ...(filterQueries ?? []),
+      ...(sortBy
+        ? [
+            sortOrder === 'desc'
+              ? Query.orderDesc(sortBy)
+              : Query.orderAsc(sortBy),
+          ]
+        : []),
       Query.limit(limit),
       Query.offset(page * limit),
     ],
@@ -387,11 +407,30 @@ export function aiModelsQueryOptions(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
   search?: string,
+  list: AIModelsListOptions = {},
 ) {
   const term = search?.trim() || undefined
+  const filterQueries = list.filterQueries?.length
+    ? list.filterQueries
+    : undefined
+  const sortBy = list.sortBy || undefined
+  const sortOrder = sortBy ? (list.sortOrder ?? 'asc') : undefined
   return queryOptions({
-    queryKey: [...aiKeys.models(projectId, providerId), page, limit, term],
-    queryFn: () => fetchAIModels(projectId!, providerId!, page, limit, term),
+    queryKey: [
+      ...aiKeys.models(projectId, providerId),
+      page,
+      limit,
+      term,
+      ...(filterQueries || sortBy
+        ? [{ filterQueries, sortBy, sortOrder }]
+        : []),
+    ],
+    queryFn: () =>
+      fetchAIModels(projectId!, providerId!, page, limit, term, {
+        filterQueries,
+        sortBy,
+        sortOrder,
+      }),
     enabled: !!projectId && !!providerId,
     staleTime: DEFAULT_STALE_TIME,
     retry: false,
@@ -542,6 +581,7 @@ export function useAIModels(
   limit: number = DEFAULT_PAGE_SIZE,
   search?: string,
   enabled: boolean = true,
+  list?: AIModelsListOptions,
 ) {
   const options = aiModelsQueryOptions(
     projectId,
@@ -549,6 +589,7 @@ export function useAIModels(
     page,
     limit,
     search,
+    list,
   )
   const query = useQuery({ ...options, enabled: options.enabled && enabled })
   return {

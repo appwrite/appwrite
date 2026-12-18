@@ -19,10 +19,12 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { providerFilter } from '@/lib/ai/generation-links'
+import { providerUsageFilter } from '@/lib/ai/usage-links'
 import { useT } from '@/lib/i18n/translate'
 import { useAIProviders } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { ServiceHeader, type Tab } from '../../../../shared/ServiceHeader'
+import { ViewAIUsageButton } from '../../../../shared/ViewAIUsage'
 import { ViewGenerationsButton } from '../../../../shared/ViewGenerations'
 import { CreateGenerationButton } from '../../../_components/CreateGenerationButton'
 import { ProviderStatusBadge } from '../../_components/ProviderStatusBadge'
@@ -207,6 +209,11 @@ export function ProviderHeader({
       titleRightContent={
         <>
           {/* A phone has no room for both next to the title. */}
+          <ViewAIUsageButton
+            projectId={projectId}
+            filters={[providerUsageFilter(provider.$id)]}
+            className="max-sm:hidden"
+          />
           <ViewGenerationsButton
             projectId={projectId}
             filters={[providerFilter(provider.$id)]}

@@ -469,6 +469,59 @@ test.describe('ai provider page', () => {
     expect(unansweredProductCalls(state)).toEqual([])
   })
 
+  test('filters and sorts models, and keeps both in the URL', async ({
+    page,
+  }) => {
+    const state = await open(page, `${PROVIDERS}/anthropic`)
+    const sonnet = row(page, 'anthropic/claude-sonnet-5-5')
+    const haiku = row(page, 'anthropic/claude-haiku-5-5')
+    await expect(sonnet).toBeVisible({ timeout: 30_000 })
+    const models = () =>
+      sent(state, 'GET', '/ai/providers/anthropic/models').map((request) =>
+        queriesOf(request.url),
+      )
+    // Models are listed by ID unless another order is picked.
+    expect(models()[0]).toContainEqual({ method: 'orderAsc', attribute: '$id' })
+
+    // A model is filtered by the name shown; the API gets the model ID.
+    await page.getByRole('button', { name: 'Filters' }).click()
+    const filters = page.getByRole('tabpanel', { name: 'Filters' })
+    await filters.getByRole('combobox').first().click()
+    await page.getByRole('option', { name: 'Model', exact: true }).click()
+    await filters.getByRole('textbox').fill('anthropic/claude-haiku-5-5')
+    await filters.getByRole('button', { name: 'Add filter' }).click()
+    await expect(sonnet).toHaveCount(0)
+    await expect(haiku).toBeVisible()
+    await expect(page).toHaveURL(/[?&]query=/)
+    await expect
+      .poll(() => models().at(-1))
+      .toContainEqual(
+        expect.objectContaining({
+          attribute: '$id',
+          values: ['claude-haiku-5-5'],
+        }),
+      )
+    await page.keyboard.press('Escape')
+
+    // The order comes from the URL and goes to the API.
+    await page.goto(`${PROVIDERS}/anthropic?sort=contextTokens_desc`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(sonnet).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('tbody tr').first()).toContainText('sonnet')
+    expect(models().at(-1)).toContainEqual({
+      method: 'orderDesc',
+      attribute: 'contextTokens',
+    })
+    await page.goto(`${PROVIDERS}/anthropic?sort=contextTokens_asc`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(page.locator('tbody tr').first()).toContainText('haiku', {
+      timeout: 30_000,
+    })
+    expect(unansweredProductCalls(state)).toEqual([])
+  })
+
   test('a disabled provider lists nothing until it is enabled', async ({
     page,
   }) => {
@@ -601,9 +654,10 @@ test.describe('ai data policy', () => {
     ).toBeChecked()
     await expect(main.getByRole('checkbox')).toHaveCount(8)
     await expect(main.getByRole('checkbox', { checked: true })).toHaveCount(8)
-    await expect(
-      page.getByText('Models may run in any region', { exact: false }),
-    ).toBeVisible()
+    const regionsNote = page.getByText(
+      'Models that do not declare a region are allowed only while every region is checked.',
+    )
+    await expect(regionsNote).toBeVisible()
     await expect(update('Regions')).toBeDisabled()
 
     // Without one region, the seven others are named.
@@ -612,14 +666,8 @@ test.describe('ai data policy', () => {
     await save('Regions', {
       regions: ['eu', 'us', 'uk', 'ca', 'au', 'sg', 'in'],
     })
-    await expect(
-      page.getByText(
-        'Only models that run in the checked regions are allowed.',
-        {
-          exact: false,
-        },
-      ),
-    ).toBeVisible()
+    // The note stays the same whatever is checked.
+    await expect(regionsNote).toBeVisible()
 
     // Every region again is the API's "any region".
     await region('Japan').click()

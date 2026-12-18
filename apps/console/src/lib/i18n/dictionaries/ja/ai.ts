@@ -319,8 +319,8 @@ export const jaAIDictionary: Record<string, string> = {
   'Built in': '組み込み',
   'Blocked by data policy': 'データポリシーによりブロック',
   'Bring your own key (BYOK)': '独自のキーを利用 (BYOK)',
-  'Appwrite models work out of the box. Add an OpenAI, Anthropic, Gemini, OpenRouter or any OpenAI-compatible provider to call its models with your own key, contract and pricing.':
-    'Appwrite のモデルは設定なしですぐに使えます。OpenAI、Anthropic、Gemini、OpenRouter、またはその他の OpenAI 互換プロバイダーを追加すると、独自のキー、契約、料金でそのモデルを呼び出せます。',
+  'Appwrite models work out of the box.\nAdd OpenAI, Anthropic, Gemini, OpenRouter or any OpenAI-compatible provider to use your own key.':
+    'Appwrite のモデルは設定なしですぐに使えます。\nOpenAI、Anthropic、Gemini、OpenRouter、またはその他の OpenAI 互換プロバイダーを追加すると、独自のキーで利用できます。',
   'this provider': 'このプロバイダー',
   'Are you sure you want to delete {name}? Generations that use {models} models will start to fail. This action cannot be undone.':
     '{name} を削除してもよろしいですか? {models} のモデルを使用する生成は失敗するようになります。この操作は元に戻せません。',
@@ -377,15 +377,15 @@ export const jaAIDictionary: Record<string, string> = {
     'このプロバイダーはこのプロジェクトに存在しないか、削除されています。',
   'Open settings': '設定を開く',
   'This provider is disabled': 'このプロバイダーは無効です',
-  'A disabled provider refuses generations and does not list its models. Enable it to use its models again.':
-    '無効なプロバイダーは生成を拒否し、モデルの一覧も返しません。モデルを再び使用するには、有効にしてください。',
+  'A disabled provider refuses generations and does not list its models.\nEnable it to use its models again.':
+    '無効なプロバイダーは生成を拒否し、モデルの一覧も返しません。\nモデルを再び使用するには、有効にしてください。',
   'Enable provider': 'プロバイダーを有効化',
   'Failed to load models': 'モデルの読み込みに失敗しました',
   'Loading models...': 'モデルを読み込んでいます...',
   'No model matches the allowed models':
     '許可モデルに一致するモデルがありません',
-  'None of the models the provider lists matches its allowed models. A model that the allowed models name exactly can still be used.':
-    'プロバイダーが一覧で返すモデルの中に、許可モデルに一致するものがありません。許可モデルに正確な名前で登録されているモデルは、引き続き使用できます。',
+  'None of the models the provider lists matches its allowed models.\nA model that the allowed models name exactly can still be used.':
+    'プロバイダーが一覧で返すモデルの中に、許可モデルに一致するものがありません。\n許可モデルに正確な名前で登録されているモデルは、引き続き使用できます。',
   'This provider does not list its models':
     'このプロバイダーはモデルの一覧を提供していません',
   'Any model name can still be used in a generation, after the provider ID and a slash.':
@@ -412,6 +412,7 @@ export const jaAIDictionary: Record<string, string> = {
   'Context window': 'コンテキストウィンドウ',
   '{count} tokens': '{count} トークン',
   'Supported parameters': '対応パラメーター',
+  'Supported parameter': '対応パラメーター',
   'For your own providers Appwrite only knows the two parameters every model takes. Others are passed on, and the provider decides.':
     '独自のプロバイダーについて Appwrite が把握しているのは、すべてのモデルが受け付ける 2 つのパラメーターだけです。それ以外のパラメーターはそのまま渡され、受け付けるかどうかはプロバイダーが判断します。',
   Example: '例',
@@ -514,10 +515,8 @@ export const jaAIDictionary: Record<string, string> = {
     '生成で使用できるモデルを、チェックを入れたリージョンで稼働するモデルに制限します。すべてのリージョンにチェックが入っている場合は、どのモデルでも使用できます。',
   'At least one region must stay allowed':
     '少なくとも 1 つのリージョンを許可する必要があります',
-  'Models may run in any region, including models that do not declare one.':
-    'リージョンを明示していないモデルも含め、どのリージョンで稼働するモデルでも使用できます。',
-  'Only models that run in the checked regions are allowed. Models that do not declare a region are blocked.':
-    'チェックを入れたリージョンで稼働するモデルのみ使用できます。リージョンを明示していないモデルはブロックされます。',
+  'Models that do not declare a region are allowed only while every region is checked.':
+    'リージョンを明示していないモデルは、すべてのリージョンにチェックが入っている場合のみ使用できます。',
 
   // AI: regions
   'European Union': '欧州連合',
@@ -536,8 +535,8 @@ export const jaAIDictionary: Record<string, string> = {
   'Add guardrail': 'ガードレールを追加',
   'Guardrail ID': 'ガードレール ID',
   'No guardrails yet': 'ガードレールはまだありません',
-  'Guardrails flag, redact or block secrets, personal data, patterns and words in text generations. Create one, then add it to the API keys, functions and sites it should check.':
-    'ガードレールは、テキスト生成に含まれるシークレット、個人データ、パターン、語句を検出、マスク、ブロックします。作成したら、チェックしたい API キー、関数、サイトに追加してください。',
+  'Guardrails flag, redact or block secrets, personal data, patterns and words in text generations.\nCreate one, then add it to the API keys, functions and sites it should check.':
+    'ガードレールは、テキスト生成に含まれるシークレット、個人データ、パターン、語句を検出、マスク、ブロックします。\n作成したら、チェックしたい API キー、関数、サイトに追加してください。',
   'A guardrail checks text generations of the API keys, functions and sites you add it to.':
     'ガードレールは、追加先の API キー、関数、サイトのテキスト生成をチェックします。',
   'Guardrail created. Add it to an API key, function or site to use it.':

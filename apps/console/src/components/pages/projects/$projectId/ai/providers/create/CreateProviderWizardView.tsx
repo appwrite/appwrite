@@ -206,8 +206,10 @@ export function CreateProviderWizardView() {
         : t('Add provider')
 
   const footer =
+    // Keyed by step: React would otherwise reuse the Create button for Create
+    // generation, and its colors and width would animate from one to the other.
     step === 'configure' && type ? (
-      <div className="flex w-full justify-end">
+      <div key="configure" className="flex w-full justify-end">
         <DisabledTooltip
           contentClassName={WIZARD_TOOLTIP_CLASS}
           tooltip={
@@ -222,7 +224,7 @@ export function CreateProviderWizardView() {
         </DisabledTooltip>
       </div>
     ) : step === 'models' && created ? (
-      <div className="flex w-full flex-wrap justify-end gap-2">
+      <div key="models" className="flex w-full flex-wrap justify-end gap-2">
         <DisabledTooltip
           contentClassName={WIZARD_TOOLTIP_CLASS}
           tooltip={
@@ -257,7 +259,8 @@ export function CreateProviderWizardView() {
       title={title}
       fullscreen
       useSidebar={false}
-      maxWidth={step === 'pick' ? 'max-w-4xl' : 'max-w-2xl'}
+      // One width for every step, so the header and content do not jump.
+      maxWidth="max-w-2xl"
       fallbackPath={`/projects/${pid}/ai/providers`}
       showBackButton={step === 'configure'}
       onBack={() => setStep('pick')}

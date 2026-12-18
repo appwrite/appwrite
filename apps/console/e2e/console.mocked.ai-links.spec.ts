@@ -175,6 +175,61 @@ test.describe('links to the generations of', () => {
     )
   })
 
+  test('the usage of a provider and of one of its models', async ({ page }) => {
+    const state = await open(page, `${AI}/providers`)
+    // The page's filters, kept in the URL.
+    const usageQuery = (url: string) =>
+      JSON.parse(
+        decodeURIComponent(new URL(url).searchParams.get('query') ?? '[]'),
+      )
+    await page
+      .getByRole('button', { name: 'Actions for OpenAI production' })
+      .click({ timeout: 30_000 })
+    await page.getByRole('menuitem', { name: 'View usage' }).click()
+    await expect(page).toHaveURL(new RegExp(`${BASE}/usage/ai\\?query=`))
+    expect(usageQuery(page.url())).toEqual([
+      { c: 'resourceId', o: 'startsWith', v: 'openai/' },
+    ])
+
+    await page.goto(`${AI}/providers/anthropic`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await page
+      .getByRole('link', { name: 'View usage' })
+      .click({ timeout: 30_000 })
+    await expect(page).toHaveURL(new RegExp(`${BASE}/usage/ai\\?query=`))
+    expect(usageQuery(page.url())).toEqual([
+      { c: 'resourceId', o: 'startsWith', v: 'anthropic/' },
+    ])
+
+    await page.goto(`${AI}/providers/anthropic`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await page
+      .getByRole('row')
+      .filter({ hasText: 'claude-haiku-5-5' })
+      .getByText('200K')
+      .click({ timeout: 30_000 })
+    await drawer(page).getByRole('link', { name: 'View usage' }).click()
+    await expect(page).toHaveURL(new RegExp(`${BASE}/usage/ai\\?query=`))
+    expect(usageQuery(page.url())).toEqual([
+      { c: 'resourceId', o: 'equal', v: 'anthropic/claude-haiku-5-5' },
+    ])
+    // The usage page asks for the model's events only.
+    await expect
+      .poll(() =>
+        sent(state, 'GET', '/usage/events').some((request) =>
+          queriesOf(request.url).some(
+            (query) =>
+              query.method === 'equal' &&
+              query.attribute === 'resourceId' &&
+              (query.values as string[])[0] === 'anthropic/claude-haiku-5-5',
+          ),
+        ),
+      )
+      .toBe(true)
+  })
+
   test('the period on the usage page', async ({ page }) => {
     const state = await open(page, `${BASE}/usage/ai`)
     const link = viewGenerations(page)
