@@ -19,12 +19,17 @@ use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\MethodType;
+use Appwrite\SDK\Parameter;
 use Appwrite\SDK\Response;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\KeywordId;
+use Appwrite\Utopia\Database\Validator\Operation;
+use Appwrite\Utopia\Database\Validator\Queries\Collections;
+use Appwrite\Utopia\Database\Validator\Queries\Databases;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
+use Appwrite\Utopia\Database\Validator\Queries\Indexes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
@@ -35,8 +40,11 @@ use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Transactions;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Utopia\Database\Database;
+use Utopia\Database\PermissionType;
 use Utopia\Database\Validator\Datetime;
 use Utopia\Database\Validator\Key;
+use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\Roles;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
@@ -48,11 +56,14 @@ use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Integer;
+use Utopia\Validator\IP;
 use Utopia\Validator\JSON\FCM;
 use Utopia\Validator\JSON\ObjectValidator;
 use Utopia\Validator\Nullable;
+use Utopia\Validator\Numeric;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
+use Utopia\Validator\URL;
 use Utopia\Validator\WhiteList;
 
 /** Register documentation in service order without constructing the corresponding HTTP actions. */
@@ -104,6 +115,8 @@ final class SpecPlatform extends Appwrite
             namespace: $definition['namespace'],
             group: $definition['group'],
             name: $definition['sdk'],
+            summary: $definition['sdkSummary'] ?? '',
+            parameters: array_map(static fn (array $param) => new Parameter(...$param), $definition['parameters'] ?? []),
             description: $definition['description'],
             auth: array_map(AuthType::from(...), $definition['auth']),
             responses: array_map(fn (array $response) => new Response(...$response), $definition['responses']),
@@ -127,7 +140,9 @@ final class SpecPlatform extends Appwrite
         }
 
         // A list label preserves the SDK order, including deprecated spellings.
-        if (isset($definition['sdkAliases'])) {
+        if (isset($definition['sdkMethods'])) {
+            $sdk = array_map(fn (array $method) => $this->method($method + $definition), $definition['sdkMethods']);
+        } elseif (isset($definition['sdkAliases'])) {
             $sdk = [];
             foreach ($definition['sdkAliases'] as $alias) {
                 $sdk[] = $this->method($alias + $definition);
@@ -170,8 +185,18 @@ final class SpecPlatform extends Appwrite
                 'Password' => new Password(allowEmpty: $param['allowEmpty'] ?? false),
                 'CompoundUID' => new CompoundUID(),
                 'FutureDatetime' => new Datetime(requireDateInFuture: true),
+                'ProjectDatetime' => static function (Database $dbForProject): Datetime {
+                    $limits = $dbForProject->getAdapter()->limits();
+                    return new Datetime($limits->minDateTime, $limits->maxDateTime);
+                },
                 'Integer' => new Integer(),
+                'IP' => new IP(),
+                'URL' => new URL(),
+                'Numeric' => new Numeric(),
                 'JSONObject' => new ObjectValidator(),
+                'EmbeddingTexts' => static fn (array $plan) => new ArrayList(new Text(0, requireNonBlank: true), $plan['databasesMaxEmbeddingTexts'] ?? APP_LIMIT_DATABASE_BATCH),
+                'Permissions' => new Permissions($param['max'], array_map(PermissionType::from(...), $param['allowed'])),
+                'DocumentBatch' => static fn (array $plan) => new ArrayList(new ObjectValidator(), $plan['databasesBatchSize'] ?? APP_LIMIT_DATABASE_BATCH),
                 'FCM' => new FCM(),
                 'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
                 'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
@@ -181,6 +206,13 @@ final class SpecPlatform extends Appwrite
                 'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
                 'Text' => new Text($param['max'], $param['min'] ?? 1),
                 'Boolean' => new Boolean($param['loose'] ?? true),
+                'Collections' => new Collections(),
+                'Databases' => new Databases(),
+                'DocumentOperations' => new ArrayList(new Operation(type: 'documentsdb')),
+                'Indexes' => new Indexes(),
+                'Key' => new Key(),
+                'IndexAttribute' => new Key(true),
+                'IndexLength' => new Nullable(new Integer()),
                 'Teams' => new Teams(),
                 'Topics' => new Topics(),
                 'Transactions' => new Transactions(),
@@ -198,7 +230,9 @@ final class SpecPlatform extends Appwrite
                 $validator = new ArrayList($validator, $param['arrayMax']);
             }
             if ($param['nullable'] ?? false) {
-                $validator = new Nullable($validator);
+                $validator = $validator instanceof \Closure
+                    ? static fn (...$resources) => new Nullable($validator(...$resources))
+                    : new Nullable($validator);
             }
             $route->param(
                 $param['name'],
