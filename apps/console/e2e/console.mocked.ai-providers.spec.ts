@@ -464,7 +464,7 @@ test.describe('ai provider page', () => {
       'anthropic/claude-haiku-5-5',
     )
     await expect(page).toHaveURL(
-      (url) => url.pathname === AI && url.search === '',
+      (url) => url.pathname === `${AI}/generations` && url.search === '',
     )
     expect(unansweredProductCalls(state)).toEqual([])
   })

@@ -10,6 +10,31 @@ export const heAIDictionary: Record<string, string> = {
   'Upgrade your plan to generate with AI models and bring your own providers.':
     'שדרגו את התוכנית כדי ליצור עם מודלי AI ולחבר ספקים משלכם.',
 
+  // AI: overview
+  'Recent generations': 'יצירות אחרונות',
+  '1 generation': 'יצירה אחת',
+  '{count} generations': '{count} יצירות',
+  'No generations yet': 'עדיין אין יצירות',
+  'Failed to load generations': 'טעינת היצירות נכשלה',
+  'Create one here to try a model, or from your app with an SDK.':
+    'צרו יצירה כאן כדי לנסות מודל, או מהאפליקציה שלכם עם SDK.',
+  'Models you can generate with': 'מודלים שאפשר ליצור איתם',
+  '1 guardrail': 'Guardrail אחד',
+  '{count} guardrails': '{count} Guardrails',
+  'Flag, redact or block secrets, personal data and words in text generations.':
+    'סימון, השחרה או חסימה של סודות, מידע אישי ומילים ביצירות טקסט.',
+  'View guardrails': 'צפייה ב-Guardrails',
+  'Which models generations may use': 'באילו מודלים יצירות יכולות להשתמש',
+  'Not allowed': 'לא מותר',
+  'Any region': 'כל אזור',
+  'View data policy': 'צפייה במדיניות הנתונים',
+  'One model name for many models': 'שם מודל אחד לכמה מודלים',
+  'View router': 'צפייה ב-Router',
+  'Generate from your app with an SDK': 'יצירה מהאפליקציה שלכם עם SDK',
+  'No model': 'ללא מודל',
+  'Top models': 'המודלים המובילים',
+  'Requests in the last 24 hours': 'בקשות ב-24 השעות האחרונות',
+
   // AI: generations list
   generations: 'יצירות',
   '1 generation selected': 'יצירה אחת נבחרה',

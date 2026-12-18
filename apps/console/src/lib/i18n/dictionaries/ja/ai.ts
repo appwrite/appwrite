@@ -10,6 +10,31 @@ export const jaAIDictionary: Record<string, string> = {
   'Upgrade your plan to generate with AI models and bring your own providers.':
     'AI モデルで生成したり、独自のプロバイダーを追加したりするには、プランをアップグレードしてください。',
 
+  // AI: overview
+  'Recent generations': '最近の生成',
+  '1 generation': '1 件の生成',
+  '{count} generations': '{count} 件の生成',
+  'No generations yet': '生成はまだありません',
+  'Failed to load generations': '生成を読み込めませんでした',
+  'Create one here to try a model, or from your app with an SDK.':
+    'ここで作成してモデルを試すか、アプリから SDK で作成します。',
+  'Models you can generate with': '生成に使えるモデル',
+  '1 guardrail': '1 件のガードレール',
+  '{count} guardrails': '{count} 件のガードレール',
+  'Flag, redact or block secrets, personal data and words in text generations.':
+    'テキスト生成に含まれるシークレット、個人データ、単語を検出、マスク、またはブロックします。',
+  'View guardrails': 'ガードレールを表示',
+  'Which models generations may use': '生成で使用できるモデルの条件',
+  'Not allowed': '許可しない',
+  'Any region': 'すべてのリージョン',
+  'View data policy': 'データポリシーを表示',
+  'One model name for many models': '複数のモデルを 1 つのモデル名で',
+  'View router': 'ルーターを表示',
+  'Generate from your app with an SDK': 'アプリから SDK で生成',
+  'No model': 'モデルなし',
+  'Top models': '上位のモデル',
+  'Requests in the last 24 hours': '過去 24 時間のリクエスト',
+
   // AI: generations list
   generations: '生成',
   '1 generation selected': '1 件の生成を選択中',
