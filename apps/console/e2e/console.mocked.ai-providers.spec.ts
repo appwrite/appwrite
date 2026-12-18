@@ -546,7 +546,7 @@ test.describe('ai provider page', () => {
     const filters = page.getByRole('tabpanel', { name: 'Filters' })
     await filters.getByRole('combobox').first().click()
     await page.getByRole('option', { name: 'Type', exact: true }).click()
-    await filters.getByRole('combobox', { name: /Select/ }).click()
+    await filters.getByRole('combobox').filter({ hasText: 'Select' }).click()
     await page.getByRole('option', { name: 'Image', exact: true }).click()
     await filters.getByRole('button', { name: 'Add filter' }).click()
     await expect(text).toHaveCount(0)
