@@ -25,7 +25,7 @@ use utopia_telemetry::{Counter, NoTelemetry, Telemetry};
 /// Shared state, created once at startup.
 pub struct State {
     pub config: Config,
-    pub databases: Arc<Databases>,
+    pub databases: Databases,
     pub projects: ProjectStore,
     pub cache: Arc<Cache>,
     /// Publishes onto the queues the workers consume, through [`Hooks::broker`]'s broker or
@@ -168,10 +168,8 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        let state = Self::with_backends(config, hooks, shadow, backends).await?;
-        if let Some(dedicated) = dedicated {
-            let _ = state.databases.dedicated_cache.set(dedicated);
-        }
+        let mut state = Self::with_backends(config, hooks, shadow, backends).await?;
+        state.databases.dedicated_cache = dedicated;
         let mut state = state.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
@@ -184,7 +182,7 @@ impl State {
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
-        if let Some(cache) = self.databases.dedicated_cache.get() {
+        if let Some(cache) = &self.databases.dedicated_cache {
             cache.set_telemetry(telemetry.clone());
         }
         self.http = HttpInstruments::new(&*telemetry);
@@ -274,8 +272,8 @@ impl State {
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
 
         let edition = hooks.clone();
-        let databases = Arc::new(
-            Databases::new(
+        Ok(Self {
+            databases: Databases::new(
                 pools,
                 cache.clone(),
                 &config.platform_namespace,
@@ -291,19 +289,6 @@ impl State {
             .with_project_hooks(hooks.project_hooks(&config))
             .with_project_handle(Box::new(move |project, db| edition.project_handle(project, db)))
             .with_tenant_hooks(hooks.tenant_hooks(&config)),
-        );
-        // The `encrypt` filter reads project keys from this state's platform database.
-        let platform = Arc::downgrade(&databases);
-        crate::database::project_keys::read_from(
-            &config.platform_namespace,
-            Arc::new(move || match platform.upgrade() {
-                Some(databases) => databases.platform(Databases::unchecked()),
-                None => Err(crate::Error::internal("The platform database is closed.")),
-            }),
-        );
-
-        Ok(Self {
-            databases,
             projects: ProjectStore::new(&config.region),
             cache,
             publisher,
