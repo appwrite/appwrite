@@ -36,6 +36,19 @@ fn image(format: OutputFormat) -> Vec<u8> {
 
 /// File `id` of bucket `public` (`bucket_1`): `data` at a path ending in `name`, of type `mime`.
 async fn put(db: &Database, dir: &std::path::Path, id: &str, name: &str, mime: &str, data: &[u8]) {
+    put_with(db, dir, id, name, mime, data, &[]).await;
+}
+
+/// [`put`], with `extra` fields.
+async fn put_with(
+    db: &Database,
+    dir: &std::path::Path,
+    id: &str,
+    name: &str,
+    mime: &str,
+    data: &[u8],
+    extra: &[(&str, Value)],
+) {
     let path = dir.join(format!("{id}-{name}"));
     std::fs::write(&path, data).unwrap();
     let fields = [
@@ -51,6 +64,7 @@ async fn put(db: &Database, dir: &std::path::Path, id: &str, name: &str, mime: &
         ("chunksUploaded", Value::Int(1)),
         ("algorithm", Value::from("none")),
     ];
+    let fields: Vec<(&str, Value)> = fields.into_iter().chain(extra.iter().cloned()).collect();
     db.create_document("bucket_1", document(id, &[], &fields)).await.unwrap();
 }
 
@@ -79,6 +93,10 @@ async fn serving(test: &str) -> (Platform, Database) {
     put(&db, &dir, "gif", "photo.gif", "image/gif", &image(OutputFormat::Gif)).await;
     put(&db, &dir, "text", "notes.txt", "text/plain", b"not an image").await;
     put(&db, &dir, "broken", "broken.png", "image/png", &image(OutputFormat::Png)[..60]).await;
+    // Its key wrapped by the project's key, which only PHP unwraps yet.
+    let metadata = r#"{"encryption":{"key":"a2V5","method":"aes-256-gcm","projectKey":"1:1"}}"#;
+    let extra = [("metadata", Value::from(metadata)), ("openSSLCipher", Value::from("aes-256-gcm-segmented"))];
+    put_with(&db, &dir, "projectkey", "photo.png", "image/png", &image(OutputFormat::Png), &extra).await;
     let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
     (platform, db)
 }
@@ -197,6 +215,7 @@ async fn the_rest_is_refused_to_php() {
         ("png", "output=avif", "previewCodec"),
         ("png", "output=heic", "previewCodec"),
         ("text", "width=10", "previewLogo"),
+        ("projectkey", "width=10", "projectKey"),
     ] {
         let answer = preview(&platform, file, query, &[ADA]).await;
         assert_eq!(answer.kind(), "general_not_implemented", "{file}?{query}");
