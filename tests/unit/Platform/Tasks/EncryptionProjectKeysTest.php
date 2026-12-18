@@ -99,7 +99,11 @@ final class EncryptionProjectKeysTest extends TestCase
         $schema = Config::getParam('collections', [])['console']['projectKeys'];
         $this->dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
 
-        $this->project = $this->raw($this->dbForPlatform, 'projects', ['$id' => 'project', 'region' => 'default', 'encryptionKeyVersion' => 0, 'smtp' => null]);
+        // After `bin/encryption --only=keys`, which runs before values move: the console and the project have key version 1
+        $this->project = $this->raw($this->dbForPlatform, 'projects', ['$id' => 'project', 'region' => 'default', 'encryptionKeyVersion' => 1, 'smtp' => null]);
+        $projectKeys = new Keys($this->dbForPlatform, new Env());
+        $projectKeys->create(new Document(['$id' => 'console', '$sequence' => 'console']), 1);
+        $projectKeys->create($this->project, 1);
 
         $this->dbForProject = $this->factory->project(new Document([
             '$id' => 'project',
@@ -143,11 +147,9 @@ final class EncryptionProjectKeysTest extends TestCase
 
         $this->assertSame(3, $found);
         $this->assertSame($before, $this->stored());
-        $this->assertTrue($this->keyRow()->isEmpty());
-        $this->assertSame(0, $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('encryptionKeyVersion'));
     }
 
-    public function testLegacyValuesMoveOntoAKeyCreatedForTheProject(): void
+    public function testLegacyValuesMoveOntoTheProjectsKey(): void
     {
         $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
         $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'hook', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => $this->legacy('pass')]);
@@ -155,12 +157,49 @@ final class EncryptionProjectKeysTest extends TestCase
         $moved = $this->move(commit: true);
 
         $this->assertSame(2, $moved);
-        $this->assertFalse($this->keyRow()->isEmpty());
-        $this->assertSame(1, $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('encryptionKeyVersion'));
         $this->assertSame($this->project->getSequence() . ':1', $this->envelope($this->dbForProject, 'variables', 'first', 'value')['key'] ?? null);
         $this->assertSame($this->project->getSequence() . ':1', $this->envelope($this->dbForPlatform, 'webhooks', 'hook', 'httpPass')['key'] ?? null);
         $this->assertSame('one', $this->dbForProject->getDocument('variables', 'first')->getAttribute('value'));
         $this->assertSame('pass', $this->dbForPlatform->getDocument('webhooks', 'hook')->getAttribute('httpPass'));
+    }
+
+    public function testAProjectWithoutAKeyIsNotMovedAndFailsTheRun(): void
+    {
+        $this->dbForPlatform->deleteDocument('projectKeys', $this->project->getSequence() . '-1');
+        $this->dbForPlatform->updateDocument('projects', 'project', new Document(['encryptionKeyVersion' => 0]));
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
+        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'hook', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => $this->legacy('pass')]);
+        $before = $this->stored();
+
+        foreach ([false, true] as $commit) {
+            try {
+                $this->move(commit: $commit);
+                $this->fail('A project without a key must fail the run');
+            } catch (\RuntimeException $error) {
+                $this->assertStringContainsString('--only=keys', $error->getMessage());
+                $this->assertStringContainsString('project', $error->getMessage());
+            }
+        }
+
+        $this->assertSame($before, $this->stored());
+        $this->assertTrue($this->keyRow()->isEmpty());
+        $this->assertSame(0, $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('encryptionKeyVersion'));
+    }
+
+    public function testTheConsoleWithoutItsKeyIsNotMovedAndFailsTheRun(): void
+    {
+        $this->dbForPlatform->deleteDocument('projectKeys', 'console-1');
+        $this->raw($this->dbForPlatform, 'users', ['$id' => 'admin', 'password' => $legacy = $this->legacy('hash')]);
+
+        try {
+            $this->move(commit: true);
+            $this->fail('The console without its key must fail the run');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('console', $error->getMessage());
+        }
+
+        $this->assertSame($legacy, $this->envelopeRaw($this->dbForPlatform, 'users', 'admin', 'password'));
+        $this->assertTrue($this->dbForPlatform->getDocument('projectKeys', 'console-1')->isEmpty());
     }
 
     public function testAMovedValueIsEncryptedOnce(): void
@@ -261,23 +300,6 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertArrayHasKey('key', $this->envelope($this->dbForProject, 'tokens', 'lasting', 'secret'));
     }
 
-    public function testAKeyLeftByAnInterruptedRunIsUsedRatherThanReplaced(): void
-    {
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
-        // A run that stopped after creating the key row and before recording the project's key version
-        $this->move(commit: true);
-        $wrapped = $this->keyRow()->getAttribute('wrappedKey');
-        $this->dbForPlatform->updateDocument('projects', 'project', new Document(['encryptionKeyVersion' => 0]));
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'second', 'value' => $this->legacy('two')]);
-
-        $moved = $this->move(commit: true);
-
-        $this->assertSame(1, $moved);
-        $this->assertSame($wrapped, $this->keyRow()->getAttribute('wrappedKey'));
-        $this->assertSame(1, $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('encryptionKeyVersion'));
-        $this->assertSame('two', $this->dbForProject->getDocument('variables', 'second')->getAttribute('value'));
-    }
-
     public function testFileKeysMoveOntoTheProjectKeyAndStillOpenTheFile(): void
     {
         $cipher = Cipher::generate();
@@ -331,7 +353,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $found = $this->move(commit: false);
         $moved = $this->move(commit: true);
 
-        // Giving the project its key rewrites its row, so the row must be moved, and counted, before that
+        // The project's own row holds encrypted values like any other platform row
         $this->assertSame(1, $found);
         $this->assertSame(1, $moved);
         $this->assertSame($this->project->getSequence() . ':1', \json_decode((string) $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'), true)['key'] ?? null);

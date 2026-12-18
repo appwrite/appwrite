@@ -101,14 +101,13 @@ final class EncryptionTest extends TestCase
 
     public function testANewKeyIsWrappedByTheProjectKeyAndRoundTrips(): void
     {
-        $project = $this->project('7');
+        $project = $this->keyedProject('7');
         $bucket = $this->bucket('3');
 
         $envelope = Encryption::create($this->projectKeys, $project, $bucket, 'photo');
 
         $this->assertSame(['key', 'projectKey'], \array_keys($envelope));
         $this->assertSame('7:1', $envelope['projectKey']);
-        $this->assertFalse($this->row('7-1')->isEmpty(), 'The first write created the project key');
         $this->assertDoesNotUnwrap($envelope, $project, $this->bucket('4'), 'photo');
 
         $file = $this->store($this->file('photo', $envelope), Encryption::cipher($envelope, $this->projectKeys, $project, $bucket, 'photo'), 'pixels');
@@ -116,9 +115,23 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->read($file, $bucket, $project));
     }
 
-    public function testRewrapMovesTheSameFileKeyToTheProjectKey(): void
+    public function testANewKeyOfAProjectWithoutAKeyIsRefused(): void
     {
         $project = $this->project('7');
+
+        try {
+            Encryption::create($this->projectKeys, $project, $this->bucket('3'), 'photo');
+            $this->fail('A file key was made for a project without a key');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
+            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
+        }
+        $this->assertTrue($this->row('7-1')->isEmpty(), 'A write creates no project key');
+    }
+
+    public function testRewrapMovesTheSameFileKeyToTheProjectKey(): void
+    {
+        $project = $this->keyedProject('7');
         $bucket = $this->bucket('3');
         $cipher = Cipher::generate();
         $file = $this->store($this->file('photo', ['key' => \base64_encode($cipher->wrap('first-key')), 'version' => '1']), $cipher, 'pixels');
@@ -137,7 +150,7 @@ final class EncryptionTest extends TestCase
 
     public function testRewrapLeavesAProjectKeyEnvelopeAndTheConsoleAsTheyAre(): void
     {
-        $project = $this->project('7');
+        $project = $this->keyedProject('7');
         $envelope = Encryption::create($this->projectKeys, $project, $this->bucket('3'), 'photo');
 
         $this->assertSame($envelope, Encryption::rewrap($envelope, $this->projectKeys, $project, $this->bucket('3'), 'photo'));
@@ -274,6 +287,21 @@ final class EncryptionTest extends TestCase
         ])));
 
         return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence, 'encryptionKeyVersion' => 0]);
+    }
+
+    /**
+     * A project as creation makes it: key version 1, recorded on its row.
+     */
+    private function keyedProject(string $sequence): Document
+    {
+        $project = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document([
+            '$id' => 'project' . $sequence,
+            '$sequence' => $sequence,
+            'encryptionKeyVersion' => 1,
+        ])));
+        $this->projectKeys->create($project, 1);
+
+        return $project;
     }
 
     private function bucket(string $sequence): Document

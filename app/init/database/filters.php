@@ -325,14 +325,14 @@ Database::addFilter(
         $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
         $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
         $dbForPlatform = $factory->platform();
-        // A platform write may hold the platform's only pooled connection in a transaction: read its keys through it
-        $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
+        // A platform row reads its keys on the caller's handle, as decode does: a write may hold the pool's only connection
+        $dbForPlatform = !$database->hasSharedTables() && $database->getNamespace() === $dbForPlatform->getNamespace() && $database->getHostname() === $dbForPlatform->getHostname() ? $database : $dbForPlatform;
         $collection = $collection !== '' ? $collection : $document->getCollection();
 
         $project = $factory->getProject($database, $collection, $document);
         $projectKeys = new Keys($dbForPlatform, new Env());
 
-        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $collection, $attribute, $projectKeys->current($project, $collection, $document, $database));
+        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $collection, $attribute, $projectKeys->current($project, $database));
     },
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         if (is_null($value)) {
@@ -350,11 +350,11 @@ Database::addFilter(
         if (\is_array($value) && \array_key_exists('key', $value)) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
             $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
-            $dbForPlatform = $factory->platform();
-            $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
-            $project = $factory->getProject($database, $collection !== '' ? $collection : $document->getCollection(), $document);
+            $collection = $collection !== '' ? $collection : $document->getCollection();
+            $project = $factory->getProject($database, $collection, $document);
+            $platform = $factory->platform(); // A platform row reads its key on the caller's handle, which may hold the pool's only connection
 
-            return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $project, $collection !== '' ? $collection : $document->getCollection(), $attribute);
+            return (new Cipher(new Keys(!$database->hasSharedTables() && $database->getNamespace() === $platform->getNamespace() && $database->getHostname() === $platform->getHostname() ? $database : $platform, new Env())))->decrypt($value, $project, $collection, $attribute);
         }
 
         $key = EncryptionKey::get((string) $value['version']);

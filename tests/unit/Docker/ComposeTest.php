@@ -84,7 +84,8 @@ final class ComposeTest extends TestCase
 
     /**
      * Compose forwards only listed variables, so a service holding the master key also needs the
-     * next version and the setting that picks one, or a master key rotation cannot re-wrap.
+     * setting that picks the wrapping version. A new master key version is added to the containers
+     * when it is rotated in.
      */
     public function testEveryServiceWithTheMasterKeyCanRotateIt(): void
     {
@@ -100,7 +101,7 @@ final class ComposeTest extends TestCase
                 continue;
             }
 
-            foreach (['_APP_OPENSSL_KEY_V4', '_APP_OPENSSL_KEY_WRAP_CURRENT'] as $variable) {
+            foreach (['_APP_OPENSSL_KEY_WRAP_CURRENT'] as $variable) {
                 if (!\in_array($variable, $environment, true)) {
                     $missing[] = $name . ': ' . $variable;
                 }

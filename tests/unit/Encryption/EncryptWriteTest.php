@@ -111,8 +111,8 @@ final class EncryptWriteTest extends TestCase
 
     public function testANewProjectIsStoredWithKeyVersionOne(): void
     {
-        $project = $this->skip(fn () => $this->projectKeys->createProject(new Document(['$id' => 'alpha', 'name' => 'Alpha'])));
-        $sequence = $project->getSequence();
+        $sequence = $this->newProject('alpha');
+        $project = $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'));
 
         $this->assertSame(1, $project->getAttribute('encryptionKeyVersion'));
         $this->assertFalse($this->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $sequence . '-1'))->isEmpty());
@@ -166,56 +166,47 @@ final class EncryptWriteTest extends TestCase
         $this->read($beta, 'secrets', 'one', 'secret');
     }
 
-    public function testAProjectWithoutAKeyGetsVersionOneOnItsFirstWrite(): void
+    public function testAValueOfAProjectWithoutAKeyIsNeverWritten(): void
     {
         $sequence = $this->keylessProject('alpha');
-        $database = $this->projectDatabase($sequence);
 
-        $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
-
-        $this->assertFalse($this->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $sequence . '-1'))->isEmpty());
+        // Writes only read the version: the backfill (bin/encryption --only=keys) gives a project its key
+        $this->assertWriteRefused($this->projectDatabase($sequence), 'has no encryption key version');
+        $this->assertTrue($this->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $sequence . '-1'))->isEmpty());
         $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
-        $this->assertSame(1, $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'))->getAttribute('encryptionKeyVersion'));
-        $this->assertSame($sequence . ':1', $this->stored($database, 'secrets', 'one', 'secret')['key']);
-        $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
+        $this->assertSame(0, $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'))->getAttribute('encryptionKeyVersion'));
     }
 
-    public function testAKeyAConcurrentFirstWriteCreatedIsUsed(): void
+    public function testAProjectRowWithoutAKeyIsNeverWritten(): void
     {
-        $sequence = $this->keylessProject('alpha');
-        $database = $this->projectDatabase($sequence);
-        // Another write created version 1 first, and has not yet recorded it on the project
-        $this->projectKeys->create(new Document(['$sequence' => $sequence]), 1);
+        $this->keylessProject('alpha');
 
-        $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
-
-        $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
-    }
-
-    public function testAProjectRowWithoutAKeyRecordsItInTheSameWrite(): void
-    {
-        $sequence = $this->keylessProject('alpha');
-
-        $this->skip(fn () => $this->dbForPlatform->updateDocument('projects', 'alpha', new Document(['smtp' => ['enabled' => true]])));
+        try {
+            $this->skip(fn () => $this->dbForPlatform->updateDocument('projects', 'alpha', new Document(['smtp' => ['enabled' => true]])));
+            $this->fail('A project row was written without a project key.');
+        } catch (\Throwable $error) {
+            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
+        }
 
         $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
         $project = $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'));
-        $this->assertSame(1, $project->getAttribute('encryptionKeyVersion'));
-        $this->assertSame(['enabled' => true], $project->getAttribute('smtp'));
-        $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'projects', 'alpha', 'smtp')['key']);
+        $this->assertSame(0, $project->getAttribute('encryptionKeyVersion'));
+        $this->assertSame([], $project->getAttribute('smtp'));
     }
 
-    public function testABulkUpdateOfAProjectRowWithoutAKeyRecordsIt(): void
+    public function testABulkUpdateOfAProjectRowWithoutAKeyIsNeverWritten(): void
     {
-        $sequence = $this->keylessProject('alpha');
+        $this->keylessProject('alpha');
 
-        $this->skip(fn () => $this->dbForPlatform->updateDocuments('projects', new Document(['smtp' => ['enabled' => true]]), [Query::equal('$id', ['alpha'])]));
+        try {
+            $this->skip(fn () => $this->dbForPlatform->updateDocuments('projects', new Document(['smtp' => ['enabled' => true]]), [Query::equal('$id', ['alpha'])]));
+            $this->fail('A project row was written without a project key.');
+        } catch (\Throwable $error) {
+            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
+        }
 
         $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
-        $project = $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'));
-        $this->assertSame(1, $project->getAttribute('encryptionKeyVersion'));
-        $this->assertSame(['enabled' => true], $project->getAttribute('smtp'));
-        $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'projects', 'alpha', 'smtp')['key']);
+        $this->assertSame([], $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'))->getAttribute('smtp'));
     }
 
     public function testABulkUpdateWritesEveryRowWithItsProjectKey(): void
@@ -277,26 +268,19 @@ final class EncryptWriteTest extends TestCase
         $this->assertSame('secret', $this->read($this->dbForPlatform, 'webhooks', 'hook', 'httpPass'));
     }
 
-    public function testAProjectWhoseKeyCannotBeWrappedIsNotKept(): void
-    {
-        \putenv('_APP_OPENSSL_KEY_V3');
-
-        try {
-            $this->newProject('alpha');
-            $this->fail('A project was created without a key.');
-        } catch (\RuntimeException $error) {
-            $this->assertStringContainsString('_APP_OPENSSL_KEY_V3', $error->getMessage());
-        }
-
-        $this->assertTrue($this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'))->isEmpty());
-    }
-
     public function testConsoleValuesUseTheConsoleKey(): void
     {
+        $this->projectKeys->create(new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]), 1);
+
         $this->skip(fn () => $this->dbForPlatform->createDocument('users', new Document(['$id' => 'admin', 'password' => 'hash'])));
 
         $this->assertSame('console:1', $this->stored($this->dbForPlatform, 'users', 'admin', 'password')['key']);
         $this->assertSame('hash', $this->read($this->dbForPlatform, 'users', 'admin', 'password'));
+    }
+
+    public function testAConsoleValueWithoutTheConsoleKeyIsNeverWritten(): void
+    {
+        $this->assertWriteRefused($this->dbForPlatform, 'has no encryption key version', 'users', 'password');
     }
 
     public function testAValueWithoutAnOwningProjectIsNeverWritten(): void
@@ -324,21 +308,30 @@ final class EncryptWriteTest extends TestCase
         return $database;
     }
 
-    private function assertWriteRefused(Database $database): void
+    private function assertWriteRefused(Database $database, string $reason = '', string $collection = 'secrets', string $attribute = 'secret'): void
     {
         try {
-            $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
+            $this->skip(fn () => $database->createDocument($collection, new Document(['$id' => 'one', $attribute => 'plain text'])));
             $this->fail('A value was written without a project key.');
         } catch (\Throwable $error) {
             $this->assertStringNotContainsString('plain text', $error->getMessage());
+            $this->assertStringContainsString($reason, $error->getMessage());
         }
 
-        $this->assertSame(0, $this->skip(fn () => $database->count('secrets')));
+        $this->assertSame(0, $this->skip(fn () => $database->count($collection)));
     }
 
+    /**
+     * A project as the create endpoints make it: the row at version 1 and its first key, in one transaction.
+     */
     private function newProject(string $id): string
     {
-        return $this->skip(fn () => $this->projectKeys->createProject(new Document(['$id' => $id, 'name' => $id])))->getSequence();
+        return $this->skip(fn () => $this->dbForPlatform->withTransaction(function () use ($id): string {
+            $project = $this->dbForPlatform->createDocument('projects', new Document(['$id' => $id, 'name' => $id, 'encryptionKeyVersion' => 1]));
+            $this->projectKeys->create($project, 1);
+
+            return $project->getSequence();
+        }));
     }
 
     /**

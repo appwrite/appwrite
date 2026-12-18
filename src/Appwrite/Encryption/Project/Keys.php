@@ -6,8 +6,6 @@ use Appwrite\Database\Factory;
 use Appwrite\Encryption\Wrapper\Adapter as Wrapper;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
-use Utopia\Database\Exception\Duplicate;
-use Utopia\Database\Exception\Limit;
 use Utopia\Database\Query;
 
 /**
@@ -169,39 +167,33 @@ final class Keys
 
     /**
      * The key version a value written for a project encrypts with: the owning
-     * project's `encryptionKeyVersion`. A project that has none yet (0, made
-     * before project keys) gets version 1 on its first encrypted write. The
-     * console has no projects row and always writes with version 1.
+     * project's `encryptionKeyVersion`, or 1 for the console, which has no
+     * projects row. Only reads: a project gets its key when it is created, or
+     * from `bin/encryption --only=keys` if it was made before project keys.
      *
      * @param string $project the internal id of the project that owns the row, from Factory::getProject()
-     * @param string $collection the collection the row is written to
-     * @param Document $document the row being written, which is the project itself for its own attributes
+     * @param Database|null $database the handle the row is written through; a project's carries its version
      *
-     * @throws \RuntimeException When the project does not exist or its key cannot be created
+     * @throws \RuntimeException When the project does not exist or has no key, refusing to encrypt
      */
-    public function current(string $project, string $collection, Document $document, ?Database $database = null): int
+    public function current(string $project, ?Database $database = null): int
     {
+        if ($project === Factory::CONSOLE_PROJECT) {
+            $console = new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]);
+            if ($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($console, 1)))->isEmpty()) {
+                throw new \RuntimeException('Project console has no encryption key version, refusing to encrypt.');
+            }
+
+            return 1;
+        }
+
         // A project's database carries the version its project had when the request read it, so its values need no lookup
         $metadata = $database?->getMetadata() ?? [];
         if (($metadata['projectSequence'] ?? null) === $project && ($metadata['encryptionKeyVersion'] ?? 0) > 0) {
             return (int) $metadata['encryptionKeyVersion'];
         }
 
-        if ($project === Factory::CONSOLE_PROJECT) {
-            $console = new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]);
-            $exists = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($console, 1)));
-
-            if ($exists->isEmpty()) {
-                $this->createOnce($console, 1);
-            }
-
-            return 1;
-        }
-
-        // The project's own row is being written: it carries the version, and this write stores it
-        $writing = $collection === 'projects' && $document->getSequence() === $project;
-
-        $row = $writing ? $document : $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->findOne('projects', [
+        $row = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->findOne('projects', [
             Query::equal('$sequence', [$project]),
             // Only the version: the rest of the row would run its own filters for nothing
             Query::select(['encryptionKeyVersion']),
@@ -213,69 +205,11 @@ final class Keys
 
         $version = (int) $row->getAttribute('encryptionKeyVersion', 0);
 
-        if ($version > 0) {
-            return $version;
+        if ($version < 1) {
+            throw new \RuntimeException('Project ' . $project . ' has no encryption key version, refusing to encrypt.');
         }
 
-        $this->createOnce($row, 1);
-
-        if ($writing) {
-            $document->setAttribute('encryptionKeyVersion', 1);
-            // A bulk update writes only the shared update and the encrypted fields: record the version on its own too,
-            // from 0 to 1 and no further. It runs no filters, so it cannot re-enter this one
-            try {
-                $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->increaseDocumentAttribute('projects', $document->getId(), 'encryptionKeyVersion', 1, 1));
-            } catch (Limit) {
-                // Already 1: a concurrent write recorded it
-            }
-        } else {
-            $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', $row->getId(), new Document([
-                'encryptionKeyVersion' => 1,
-            ])));
-        }
-
-        return 1;
-    }
-
-    /**
-     * Store a new project row with its first key, version 1.
-     *
-     * The row's encrypted attributes are bound to its internal id, which it
-     * only has once inserted, so the key is created after the insert. The
-     * encrypted attributes a new project starts with are empty defaults,
-     * which the `encrypt` filter stores as they are.
-     *
-     * A project whose key cannot be stored is not kept, so the id stays free to retry.
-     *
-     * @throws Duplicate When the project id is taken
-     * @throws \RuntimeException When the master key is unavailable
-     */
-    public function createProject(Document $project): Document
-    {
-        $this->wrapper->verify();
-
-        $created = $this->dbForPlatform->createDocument('projects', $project);
-        try {
-            $this->create($created, 1);
-        } catch (\Throwable $error) {
-            $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->deleteDocument('projects', $created->getId()));
-            throw $error;
-        }
-
-        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', $created->getId(), new Document([
-            'encryptionKeyVersion' => 1,
-        ])));
-    }
-
-    /**
-     * Create a version unless a concurrent write already did; a version is never replaced.
-     */
-    private function createOnce(Document $project, int $version): void
-    {
-        try {
-            $this->create($project, $version);
-        } catch (Duplicate) {
-        }
+        return $version;
     }
 
     private function id(Document $project, int $version): string
