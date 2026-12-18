@@ -7,7 +7,7 @@ options:
 packages:
   Appwrite:
     url: https://github.com/appwrite/sdk-for-apple
-    from: "18.3.0"
+    from: "22.0.0"
 
 targets:
   ConnectQA:

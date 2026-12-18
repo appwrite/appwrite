@@ -86,7 +86,7 @@ export function getInstallInstructions(
         options: [
           {
             label: '1. Add to pubspec.yaml',
-            code: 'dependencies:\n  appwrite: ^25.4.0',
+            code: 'dependencies:\n  appwrite: ^29.0.0',
             language: 'plaintext',
           },
           {
@@ -107,7 +107,7 @@ export function getInstallInstructions(
           },
           {
             label: 'Package.swift',
-            code: '.package(\n  url: "https://github.com/appwrite/sdk-for-apple",\n  from: "18.3.0"\n)',
+            code: '.package(\n  url: "https://github.com/appwrite/sdk-for-apple",\n  from: "22.0.0"\n)',
             language: 'swift',
           },
         ],
@@ -118,7 +118,7 @@ export function getInstallInstructions(
         options: [
           {
             label: '1. Add to build.gradle.kts (module)',
-            code: 'implementation("io.appwrite:sdk-for-android:26.0.0")',
+            code: 'implementation("io.appwrite:sdk-for-android:32.0.0")',
             language: 'kotlin',
           },
           {
@@ -222,12 +222,12 @@ export function getInstallInstructions(
         options: [
           {
             label: 'Gradle (build.gradle.kts)',
-            code: 'implementation("io.appwrite:sdk-for-kotlin:19.1.0")\nimplementation("com.google.code.gson:gson:2.14.0")',
+            code: 'implementation("io.appwrite:sdk-for-kotlin:25.0.0")\nimplementation("com.google.code.gson:gson:2.15.0")',
             language: 'kotlin',
           },
           {
             label: 'Maven (pom.xml)',
-            code: '<dependency>\n  <groupId>io.appwrite</groupId>\n  <artifactId>sdk-for-kotlin</artifactId>\n  <version>19.1.0</version>\n</dependency>\n<dependency>\n  <groupId>com.google.code.gson</groupId>\n  <artifactId>gson</artifactId>\n  <version>2.14.0</version>\n</dependency>',
+            code: '<dependency>\n  <groupId>io.appwrite</groupId>\n  <artifactId>sdk-for-kotlin</artifactId>\n  <version>25.0.0</version>\n</dependency>\n<dependency>\n  <groupId>com.google.code.gson</groupId>\n  <artifactId>gson</artifactId>\n  <version>2.15.0</version>\n</dependency>',
             language: 'markup',
           },
         ],
@@ -250,7 +250,7 @@ export function getInstallInstructions(
         options: [
           {
             label: 'Package.swift',
-            code: '.package(\n  url: "https://github.com/appwrite/sdk-for-swift",\n  from: "20.0.0"\n)',
+            code: '.package(\n  url: "https://github.com/appwrite/sdk-for-swift",\n  from: "24.0.0"\n)',
             language: 'swift',
           },
         ],
@@ -261,7 +261,7 @@ export function getInstallInstructions(
         options: [
           {
             label: 'Add to build.gradle.kts',
-            code: 'implementation("io.appwrite:sdk-for-kotlin:19.1.0")\nimplementation("com.google.code.gson:gson:2.14.0")',
+            code: 'implementation("io.appwrite:sdk-for-kotlin:25.0.0")\nimplementation("com.google.code.gson:gson:2.15.0")',
             language: 'kotlin',
           },
         ],
