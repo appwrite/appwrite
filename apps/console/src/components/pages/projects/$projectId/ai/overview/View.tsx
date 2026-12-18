@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { getApiEndpoint } from '@/lib/appwrite/endpoint'
@@ -95,19 +95,27 @@ function Overview({ projectId }: { projectId: string }) {
     canSeeGuardrails,
     canCreateGenerations,
     tabs,
+    isLoading: isAccessLoading,
   } = useAIAccess(projectId)
   const canSeeDataPolicy = tabs.includes('data-policy')
+  // Until the member's scopes load, every card counts as allowed, and the
+  // first render has the profile without its debug override: wait for both,
+  // so a member never asks for what they can't read.
+  const [profileSynced, setProfileSynced] = useState(false)
+  useEffect(() => setProfileSynced(true), [])
+  const readable = (allowed: boolean) =>
+    allowed && !isAccessLoading && profileSynced ? projectId : null
   const showUsage = features.usageStats && canSeeUsageNav(access, features)
   const projectConnect = useProjectConnectDialog()
 
   const generations = useAIGenerations(
-    canSeeGenerations ? projectId : null,
+    readable(canSeeGenerations),
     0,
     OVERVIEW_GENERATIONS_LIMIT,
   )
-  const providers = useAIProviders(canSeeProviders ? projectId : null)
-  const guardrails = useAIGuardrails(canSeeGuardrails ? projectId : null)
-  const dataPolicy = useAIDataPolicy(canSeeDataPolicy ? projectId : null)
+  const providers = useAIProviders(readable(canSeeProviders))
+  const guardrails = useAIGuardrails(readable(canSeeGuardrails))
+  const dataPolicy = useAIDataPolicy(readable(canSeeDataPolicy))
 
   const dateRange = useMemo(() => getStableUsageChartDateRange(), [])
   const requestsQuery = useProjectAIUsageChart(
