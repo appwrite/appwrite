@@ -4,6 +4,7 @@ namespace Appwrite\Integrity;
 
 use Ahc\Jwt\JWT;
 use Appwrite\Auth\SigningKey;
+use Utopia\Database\Document;
 
 /**
  * Proof that a client passed its platform's integrity check.
@@ -39,9 +40,13 @@ final class Token
 
     /**
      * The provider that vouched for the client, when the signature and expiry
-     * are valid and the token was issued for this project; otherwise null.
+     * are valid, the token was issued for this project, and the platform it
+     * names still uses that provider; otherwise null. So a token only stands
+     * for a check the project still asks for: removing a platform or changing
+     * its provider stops the tokens it issued. Debug tokens come from a secret
+     * the project created, not from a platform, so they skip the platform check.
      */
-    public static function verify(string $token, string $projectId): ?Provider
+    public static function verify(string $token, Document $project): ?Provider
     {
         if ($token === '') {
             return null;
@@ -54,10 +59,21 @@ final class Token
             return null;
         }
 
-        if (($claims['type'] ?? '') !== self::TYPE || ($claims['projectId'] ?? '') !== $projectId) {
+        if (($claims['type'] ?? '') !== self::TYPE || ($claims['projectId'] ?? '') !== $project->getId()) {
             return null;
         }
 
-        return Provider::tryFrom($claims['provider'] ?? '');
+        $provider = Provider::tryFrom($claims['provider'] ?? '');
+        if ($provider === null || $provider === Provider::Debug) {
+            return $provider;
+        }
+
+        foreach ($project->getAttribute('platforms', []) as $platform) {
+            if ($platform->getId() === ($claims['platformId'] ?? '')) {
+                return (($platform->getAttribute('integrity') ?? [])['provider'] ?? null) === $provider->value ? $provider : null;
+            }
+        }
+
+        return null;
     }
 }
