@@ -11,11 +11,6 @@ use zeroize::Zeroizing;
 
 use crate::crypto;
 
-/// `Appwrite\Encryption\Withheld`: a value naming a project key that did not decrypt, held as
-/// stored ([`utopia_database::value::Opaque`] of this class holding the stored string). Each use of
-/// it fails on its own, output drops it, and writing it back stores the same bytes.
-pub const WITHHELD: &str = "Appwrite\\Encryption\\Withheld";
-
 /// Opens the platform database (`dbForPlatform`), which holds the `projectKeys` rows.
 pub type OpenPlatform = Arc<dyn Fn() -> crate::Result<Database> + Send + Sync>;
 

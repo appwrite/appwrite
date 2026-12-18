@@ -195,10 +195,6 @@ impl Query {
     /// Caches `results` for `entry` while its version is still `version`
     /// (`set()`).
     pub async fn set(&self, entry: &Entry, results: &[Document], version: &str) -> Result<bool> {
-        // No cache format keeps an opaque object's class, so results holding one are read again.
-        if results.iter().any(|d| d.iter().any(|(_, v)| crate::value::contains_opaque(v))) {
-            return Ok(false);
-        }
         let documents: php_std::Array = results
             .iter()
             .enumerate()

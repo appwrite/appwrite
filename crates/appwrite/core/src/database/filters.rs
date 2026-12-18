@@ -221,10 +221,6 @@ struct Encrypt(String);
 #[async_trait]
 impl Filter for Encrypt {
     async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
-        // A value that did not decrypt is written back as it was stored.
-        if let Some(withheld) = utopia_database::value::as_opaque(&value, super::project_keys::WITHHELD) {
-            return Ok(withheld.value.clone());
-        }
         let refuse = |message: String| utopia_database::Error::new(utopia_database::Kind::Runtime, message);
         let plain = value.to_php_string().map_err(|error| refuse(error.to_string()))?;
         crypto::encrypt_env(plain.as_bytes()).map(|stored| Value::from(stored.as_str())).map_err(refuse)
@@ -235,18 +231,12 @@ impl Filter for Encrypt {
             return Ok(Value::Null);
         }
         let fields = crypto::fields(&to_text(&value));
-        // A value naming a project key opens only with that key, never the server key; one that
-        // does not open is withheld as stored, failing only its own uses.
+        // A value naming a project key decrypts with that key alone, or fails.
         if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
-            return Ok(match super::project_keys::decrypt(fields, database, document, attribute).await {
-                Ok(plain) => Value::Str(plain.into()),
-                Err(reason) => {
-                    let key = fields.get("key").and_then(serde_json::Value::as_str).unwrap_or_default();
-                    let at = format!("{}.{attribute}", document.collection());
-                    utopia_span::Span::add("encryption.withheld", format!("{at} {key}: {reason}"));
-                    utopia_database::value::Opaque::wrap(super::project_keys::WITHHELD, value)
-                }
-            });
+            return super::project_keys::decrypt(fields, database, document, attribute)
+                .await
+                .map(|plain| Value::Str(plain.into()))
+                .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message));
         }
         // `OpenSSL::decrypt` returns `false` when the value does not decrypt.
         Ok(match fields.and_then(|fields| crypto::decrypt_fields(fields, crypto::env_key)) {

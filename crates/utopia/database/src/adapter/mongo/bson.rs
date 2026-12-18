@@ -70,9 +70,9 @@ pub(crate) fn value(v: &Value) -> Result<Bson> {
             }
         },
         // A Document is an ArrayObject: its storage is what the extension
-        // encodes. Queries, operators and opaque objects have no public properties.
+        // encodes. Queries and operators have no public properties.
         Value::Ext(Ext::Document(d)) => Bson::Document(document(d.as_array())?),
-        Value::Ext(Ext::Query(_) | Ext::Operator(_) | Ext::Opaque(_)) => Bson::Document(BsonDocument::new()),
+        Value::Ext(Ext::Query(_) | Ext::Operator(_)) => Bson::Document(BsonDocument::new()),
     })
 }
 

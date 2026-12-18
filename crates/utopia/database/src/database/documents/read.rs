@@ -623,10 +623,7 @@ impl Database {
             document = populated.into_iter().next().unwrap_or_default();
         }
 
-        // No cache format keeps an opaque object's class, so a document holding one is read again.
-        let holds_opaque = document.iter().any(|(_, value)| crate::value::contains_opaque(value));
         let saved = match &fill_epoch {
-            _ if holds_opaque => Ok(()),
             Some(epoch) if relationships.is_empty() && decodes_fully => {
                 self.save_cached_document(&document_key, &field, epoch, document.plain_copy(), &version).await
             }

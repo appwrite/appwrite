@@ -249,10 +249,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
                 }
                 let documents = read().await.map_err(|e| tagged(context, api, Stage::Page, fail(e)))?;
                 let counts = counts(&documents);
-                // No cache format keeps an opaque object (a withheld value), so such a page is read again.
-                let opaque =
-                    documents.iter().any(|d| d.iter().any(|(_, v)| utopia_database::value::contains_opaque(v)));
-                if saves && !documents.is_empty() && !opaque {
+                if saves && !documents.is_empty() {
                     let fields = vec![
                         (field(list_cache::DOCUMENTS), list_cache::documents_value(&documents)),
                         (field(list_cache::OPERATIONS), list_cache::operations_value(&counts)),

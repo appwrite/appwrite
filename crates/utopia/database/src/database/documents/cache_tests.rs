@@ -431,19 +431,6 @@ fn encoded_cache_values_match_php() {
     assert_eq!(super::encode_cache_value(&nested), None);
 }
 
-#[test]
-fn values_holding_an_opaque_object_are_not_cached() {
-    let opaque = crate::value::Opaque::wrap("App\\Withheld", Value::from("stored"));
-    let mut rule = document("rule-a", Some("wafRules"));
-    rule.put("secret", opaque.clone());
-    let held = Value::Ext(Ext::Document(Box::new(rule.clone())));
-    assert_eq!(super::encode_cache_value(&held), None, "a document holding one");
-    assert_eq!(super::encode_cache_value(&Value::Array([held].into_iter().collect())), None, "documents");
-    assert_eq!(super::encode_cache_value(&opaque), None, "the object itself");
-    rule.put("secret", Value::from("plain"));
-    assert!(super::encode_cache_value(&Value::Ext(Ext::Document(Box::new(rule)))).is_some());
-}
-
 // ---- Databases ---------------------------------------------------------
 
 #[test]

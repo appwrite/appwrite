@@ -1,9 +1,7 @@
 //! The `encrypt` filter reads the values PHP encrypted with a project key
 //! (`tests/resources/encryption/project-key-vectors.json`): each key row is read from the
 //! platform database and unwrapped with `_APP_OPENSSL_KEY_V3`, and each value opens only in
-//! the project, collection and attribute it was encrypted for. Anywhere else it is withheld as
-//! stored (`Appwrite\Encryption\Withheld`): the document still reads, writing it back keeps
-//! the stored bytes, and output drops it.
+//! the project, collection and attribute it was encrypted for.
 //!
 //! On its own in this file: the keys are read from the environment once per process, and the
 //! platform database project keys are read from is the process's.
@@ -18,9 +16,7 @@ use utopia_database::adapter::Adapter;
 use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::filter::Callback;
-use utopia_database::value::Opaque;
 use utopia_database::{Attribute, Collection, Database, Document, Value};
-use utopia_span::Span;
 
 const FIXTURE: &str = include_str!("../../../../tests/resources/encryption/project-key-vectors.json");
 
@@ -91,32 +87,6 @@ async fn read(database: &Database, collection: &str, id: &str, attribute: &str) 
         .await
         .map(|document| document.get(attribute).cloned().unwrap_or(Value::Null))
         .map_err(|e| e.to_string())
-}
-
-/// What a value that does not decrypt reads as: withheld, holding the value as `stored`.
-fn withheld(stored: &str) -> Value {
-    Opaque::wrap(project_keys::WITHHELD, Value::from(stored))
-}
-
-/// `read`, and what its span recorded as withheld.
-async fn read_withheld<F: std::future::Future<Output = Result<Value, String>>>(
-    read: F,
-) -> (Result<Value, String>, String) {
-    let span = Span::init("test", None);
-    let read = read.await;
-    let recorded = span.get("encryption.withheld").as_str().unwrap_or_default().to_owned();
-    (read, recorded)
-}
-
-/// `attribute` of `id` as stored, read through a handle whose `encrypt` passes values through.
-async fn stored(database: &Database, collection: &str, id: &str, attribute: &str) -> Value {
-    let stored = Arc::new(Callback::new("encrypt", Ok, Ok));
-    let reader = Database::with_filters(database.adapter().clone(), cache(), vec![stored]).unwrap();
-    reader.set_database(&database.database());
-    reader.set_namespace(&database.namespace());
-    reader.set_shared_tables(database.shared_tables());
-    reader.set_tenant(database.tenant());
-    read(&reader, collection, id, attribute).await.unwrap()
 }
 
 fn text(json: &Json, key: &str) -> String {
@@ -272,7 +242,6 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
         std::env::set_var(text(legacy, "variable"), text(legacy, "key"));
     }
     filters::register(filters::FILTERS_PHP);
-    Span::set_storage(Some(Arc::new(utopia_span::Memory::new())));
     let databases = databases(&fixture).await;
     let reader = databases.platform.clone();
     project_keys::read_from(PLATFORM, Arc::new(move || Ok(reader.clone())));
@@ -284,7 +253,7 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
         assert_eq!(read, Ok(Value::from(text(vector, "plaintext").as_str())), "{}", text(vector, "name"));
     }
 
-    // Anywhere else, or changed, they are withheld as stored, each for its reason.
+    // Anywhere else, or changed, they fail, each for its reason.
     let reasons = [
         ("stored in another project", "names project key 42:1, but is stored in project 43."),
         ("stored in another collection", "does not decrypt with project key 42:1."),
@@ -299,38 +268,23 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     for (at, reject) in fixture["rejects"].as_array().unwrap().iter().enumerate() {
         let name = text(reject, "name");
         let reason = reasons.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("no reason for '{name}'")).1;
-        let value = text(reject, "value");
-        let (read, recorded) = read_withheld(databases.store_and_read_case(reject, &format!("r{at}"), &value)).await;
-        assert_eq!(read, Ok(withheld(&value)), "'{name}'");
-        let at = format!("{}.{} ", text(reject, "collection"), text(reject, "attribute"));
-        assert!(
-            recorded.starts_with(&at) && recorded.ends_with(reason),
-            "'{name}': '{recorded}' does not say '{reason}'"
-        );
-    }
-
-    // A truncated value naming a key is withheld, never read as plain text.
-    for (at, truncated) in [r#"{"data":"x","key":"42:1"}"#, r#"{"key":"42:1","iv":"00"}"#].iter().enumerate() {
-        let (read, recorded) =
-            read_withheld(databases.store_and_read_case(&vectors[0], &format!("t{at}"), truncated)).await;
-        assert_eq!(read, Ok(withheld(truncated)), "{truncated}");
-        assert!(recorded.contains("42:1: Encrypted value of"), "{recorded}");
+        match databases.store_and_read_case(reject, &format!("r{at}"), &text(reject, "value")).await {
+            Ok(value) => panic!("'{name}' read {value:?}"),
+            Err(message) => assert!(message.contains(reason), "'{name}': '{message}' does not say '{reason}'"),
+        }
     }
 
     // A key row holding another version's wrapped key does not unwrap.
     let copied = text(&vectors[0], "value").replace("\"42:1\"", "\"42:3\"");
-    let (read, recorded) = read_withheld(databases.store_and_read_case(&vectors[0], "copied", &copied)).await;
-    assert_eq!(read, Ok(withheld(&copied)));
-    assert!(recorded.ends_with("Wrapped key does not open with master key version 3."), "{recorded}");
+    let read = databases.store_and_read_case(&vectors[0], "copied", &copied).await;
+    let reason = "Wrapped key does not open with master key version 3.";
+    assert!(read.as_ref().is_err_and(|message| message.contains(reason)), "{read:?}");
 
     // A key row for another algorithm is refused, as `Keys::get()` refuses it.
     let foreign = text(&vectors[0], "value").replace("\"42:1\"", "\"42:4\"");
-    let (read, recorded) = read_withheld(databases.store_and_read_case(&vectors[0], "foreign", &foreign)).await;
-    assert_eq!(read, Ok(withheld(&foreign)));
-    assert!(
-        recorded.ends_with("Project key 42-4 is for aes-128-gcm, which this server does not support."),
-        "{recorded}"
-    );
+    let read = databases.store_and_read_case(&vectors[0], "foreign", &foreign).await;
+    let reason = "Project key 42-4 is for aes-128-gcm, which this server does not support.";
+    assert!(read.as_ref().is_err_and(|message| message.contains(reason)), "{read:?}");
 
     // Plain text that is not UTF-8 reads byte for byte, and base64 without its padding is read
     // as `openssl_decrypt()` reads it.
@@ -355,57 +309,13 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     // Copied to another tenant, it does not.
     let other = crate::shared(&collection, &attribute, "43").await;
     insert(&other, &collection, "shared", &[(&attribute, &text(vector, "value"))]).await;
-    let (opened, recorded) = read_withheld(crate::read(&other, &collection, "shared", &attribute)).await;
-    assert_eq!(opened, Ok(withheld(&text(vector, "value"))));
-    assert!(recorded.ends_with("names project key 42:1, but is stored in project 43."), "{recorded}");
+    let opened = crate::read(&other, &collection, "shared", &attribute).await;
+    assert!(
+        opened.as_ref().is_err_and(|m| m.contains("names project key 42:1, but is stored in project 43.")),
+        "{opened:?}"
+    );
 
     // A value encrypted with the server key reads as before.
     let read = databases.store_and_read("42", "variables", "value", "legacy", &text(legacy, "value")).await;
     assert_eq!(read, Ok(Value::from(text(legacy, "plaintext").as_str())));
-
-    // Writing a row back, sparse or whole, keeps a withheld value's stored bytes.
-    let (place, case) = (&databases.projects["42"], &vectors[0]);
-    let (collection, attribute) = (text(case, "collection"), text(case, "attribute"));
-    let sparse = Document::new([("notes".into(), Value::from("changed"))].into_iter().collect()).unwrap();
-    place.authorization().skip(place.update_document(&collection, "copied", sparse)).await.unwrap();
-    assert_eq!(stored(place, &collection, "copied", &attribute).await, Value::from(copied.as_str()), "sparse");
-    let whole = place.authorization().skip(place.get_document(&collection, "copied", vec![], false)).await.unwrap();
-    assert_eq!(whole.get(&attribute), Some(&withheld(&copied)));
-    place.authorization().skip(place.update_document(&collection, "copied", whole)).await.unwrap();
-    assert_eq!(stored(place, &collection, "copied", &attribute).await, Value::from(copied.as_str()), "whole");
-
-    // A project still loads with a key secret and a webhook password that do not decrypt: only
-    // those values are withheld, and the document is read again rather than cached with them.
-    let platform = &databases.platform;
-    let mut subqueries =
-        vec![Attribute::string("name", 128), Attribute::string("keys", 16384), Attribute::string("webhooks", 16384)];
-    for (attribute, filter) in [(1, "subQueryKeys"), (2, "subQueryWebhooks")] {
-        subqueries[attribute].filters.push(filter.to_owned());
-    }
-    let definition = Collection::create("projects", "projects", subqueries, vec![], None, false, Default::default());
-    platform.create_collection(definition.unwrap()).await.unwrap();
-    insert(platform, "projects", "p42", &[("$sequence", "42"), ("name", "Forty-two")]).await;
-    let secret =
-        vectors.iter().find(|v| text(v, "collection") == "keys" && text(v, "projectInternalId") == "42").unwrap();
-    let owned = [("resourceType", "projects"), ("resourceInternalId", "42")];
-    insert(platform, "keys", "k-good", &[&[("secret", text(secret, "value").as_str())][..], &owned].concat()).await;
-    insert(platform, "keys", "k-bad", &[&[("secret", copied.as_str())][..], &owned].concat()).await;
-    insert(platform, "webhooks", "w-bad", &[("httpPass", foreign.as_str()), ("projectInternalId", "42")]).await;
-    for pass in ["first read", "second read"] {
-        let project = platform.authorization().skip(platform.get_document("projects", "p42", vec![], false)).await;
-        let project = project.unwrap_or_else(|e| panic!("{pass}: {e}"));
-        assert_eq!(project.get("name"), Some(&Value::from("Forty-two")), "{pass}");
-        let nested = |list: &str, id: &str, attribute: &str| {
-            let Some(Value::Array(items)) = project.get(list) else { panic!("{pass}: no {list}") };
-            items
-                .iter()
-                .filter_map(|(_, item)| utopia_database::value::as_document(item))
-                .find(|item| item.id() == id)
-                .and_then(|item| item.get(attribute).cloned())
-                .unwrap_or_else(|| panic!("{pass}: no {list} {id}"))
-        };
-        assert_eq!(nested("keys", "k-good", "secret"), Value::from(text(secret, "plaintext").as_str()), "{pass}");
-        assert_eq!(nested("keys", "k-bad", "secret"), withheld(&copied), "{pass}");
-        assert_eq!(nested("webhooks", "w-bad", "httpPass"), withheld(&foreign), "{pass}");
-    }
 }
