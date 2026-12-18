@@ -23,6 +23,7 @@ import {
   useProject,
 } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { environmentCodeMarkers } from '@/lib/active-environment'
 import { useT } from '@/lib/i18n/translate'
 
 const TERRAFORM_PROVIDER_REPO =
@@ -436,6 +437,11 @@ export function TerraformConnectSection({
           <ConnectCodeExample
             code={selectedFile.code}
             language={selectedFile.language}
+            highlight={
+              environmentId
+                ? environmentCodeMarkers(environmentId)
+                : undefined
+            }
             tabs={codeFileTabs}
             activeTabId={String(selectedFileIndex)}
             onTabChange={(id) => setSelectedFileIndex(Number(id))}
