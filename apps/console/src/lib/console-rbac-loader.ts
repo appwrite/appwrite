@@ -31,6 +31,7 @@ import {
   canSeeActivityNav,
   canAccessAITab,
   getFirstAllowedAIPath,
+  AI_TABS,
   type AITab,
 } from '@/lib/console-access-checks'
 import {
@@ -337,4 +338,15 @@ export async function getAITabRedirect(
   const features = getActiveProfileFeatures()
   if (canAccessAITab(access, features, tab)) return null
   return getFirstAllowedAIPath(access, features)
+}
+
+/** The AI tabs the member can open, in tab order. */
+export async function getOpenAITabs(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<AITab[]> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return [...AI_TABS]
+  const features = getActiveProfileFeatures()
+  return AI_TABS.filter((tab) => canAccessAITab(access, features, tab))
 }
