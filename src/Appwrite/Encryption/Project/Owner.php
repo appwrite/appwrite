@@ -78,27 +78,27 @@ final class Owner
 
     /**
      * One `owner` declaration: `project`, a fixed internal id; `attribute`, the row's attribute
-     * holding it; or `by` an attribute whose value picks one of `cases`. Anything else names
-     * no project.
+     * holding it; or `by` an attribute whose value picks one of `cases`. When that names no
+     * project, its `default` declaration is used if it has one.
      *
      * @param array<string, mixed> $owner
      */
     private static function getDeclaredProject(array $owner, Document $document): string
     {
         if (isset($owner['project'])) {
-            return (string) $owner['project'];
+            $project = (string) $owner['project'];
+        } elseif (isset($owner['attribute'])) {
+            $project = (string) ($document->getAttribute($owner['attribute']) ?? '');
+        } elseif (isset($owner['by'])) {
+            $project = self::getDeclaredProject($owner['cases'][(string) $document->getAttribute($owner['by'], '')] ?? [], $document);
+        } else {
+            $project = '';
         }
 
-        if (isset($owner['attribute'])) {
-            return (string) ($document->getAttribute($owner['attribute']) ?? '');
+        if ($project === '' && isset($owner['default'])) {
+            return self::getDeclaredProject($owner['default'], $document);
         }
 
-        if (isset($owner['by'])) {
-            $case = $owner['cases'][(string) $document->getAttribute($owner['by'], '')] ?? [];
-
-            return self::getDeclaredProject($case, $document);
-        }
-
-        return '';
+        return $project;
     }
 }

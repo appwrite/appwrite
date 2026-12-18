@@ -97,7 +97,17 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('schedules'),
         'name' => 'schedules',
-        'owner' => ['attribute' => 'projectInternalId'],
+        'owner' => [
+            'by' => 'resourceType',
+            'cases' => [
+                SCHEDULE_RESOURCE_TYPE_FUNCTION => ['attribute' => 'projectInternalId'],
+                SCHEDULE_RESOURCE_TYPE_EXECUTION => ['attribute' => 'projectInternalId'],
+                SCHEDULE_RESOURCE_TYPE_MESSAGE => ['attribute' => 'projectInternalId'],
+                // An organization's monitor may have no project; its schedules are the console's
+                SCHEDULE_RESOURCE_TYPE_MONITOR => ['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]],
+                SCHEDULE_RESOURCE_TYPE_ESCALATION => ['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]],
+            ],
+        ],
         'attributes' => [
             Attribute::string(key: 'resourceType', size: 100),
             Attribute::string(key: 'resourceInternalId'),
