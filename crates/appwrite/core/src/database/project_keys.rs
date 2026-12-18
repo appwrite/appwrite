@@ -169,7 +169,7 @@ pub async fn encrypt(
     let (version, key) = on_request_connection(&platform, database, async {
         let version = match recorded {
             Some(version) => version,
-            None => current(&platform, &project, collection, document).await?,
+            None => current(&platform, &project).await?,
         };
         Ok::<_, String>((version, key(&platform, &project, version).await?))
     })
@@ -179,31 +179,34 @@ pub async fn encrypt(
 }
 
 /// `Project\Keys::current()`: the key version a value of `project` encrypts with, its
-/// `encryptionKeyVersion`, read from `document` when that is the project's own row being written.
-/// Only reads: a project's keys are created with the project, or by `bin/encryption --only=keys`
-/// for one made before project keys. The console, which has no `projects` row, writes with version 1.
-async fn current(platform: &Database, project: &str, collection: &str, document: &Document) -> Result<u64, String> {
+/// `encryptionKeyVersion`. Only reads: a project's keys are created with the project, or by
+/// `bin/encryption --only=keys` for one made before project keys. The console, which has no
+/// `projects` row, writes with version 1 once its key exists.
+async fn current(platform: &Database, project: &str) -> Result<u64, String> {
     if project == super::CONSOLE_PROJECT {
+        let id = format!("{}-1", super::CONSOLE_PROJECT);
+        let row = platform
+            .authorization()
+            .skip(platform.get_document("projectKeys", &id, vec![], false))
+            .await
+            .map_err(|e| format!("Project key {id} is not readable: {e}"))?;
+        if row.is_empty() {
+            return Err(format!("Project {project} has no encryption key version, refusing to encrypt."));
+        }
         return Ok(1);
     }
 
-    // The project's own row is being written: it carries the version.
-    let writing = collection == "projects" && document.sequence().map(to_text).as_deref() == Some(project);
-    let row = if writing {
-        document.clone()
-    } else {
-        platform
-            .authorization()
-            .skip(platform.find_one(
-                "projects",
-                vec![
-                    Query::equal("$sequence", [project]),
-                    utopia_database::Query::from(utopia_query::Query::select(["encryptionKeyVersion"])),
-                ],
-            ))
-            .await
-            .map_err(|e| format!("Project {project} is not readable: {e}"))?
-    };
+    let row = platform
+        .authorization()
+        .skip(platform.find_one(
+            "projects",
+            vec![
+                Query::equal("$sequence", [project]),
+                utopia_database::Query::from(utopia_query::Query::select(["encryptionKeyVersion"])),
+            ],
+        ))
+        .await
+        .map_err(|e| format!("Project {project} is not readable: {e}"))?;
     if row.is_empty() {
         return Err(format!("Project {project} not found, refusing to encrypt."));
     }

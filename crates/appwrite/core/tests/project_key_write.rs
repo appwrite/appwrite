@@ -150,7 +150,12 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     collection(&platform, "users", vec![encrypted("password")]).await;
     let reader = platform.clone();
     project_keys::read_from(PLATFORM, Arc::new(move || Ok(reader.clone())));
-    // The console's key, made on install.
+    // The console writes nothing encrypted until its key, made on install, exists.
+    let refused = write(&platform, "users", "admin", "password", "hash").await;
+    assert!(
+        refused.as_ref().is_err_and(|e| e.contains("Project console has no encryption key version")),
+        "{refused:?}"
+    );
     project_keys::create(&platform, "console", "console", 1).await.unwrap();
 
     // A project made before project keys: version 0.
@@ -258,7 +263,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(created.get("smtp"), Some(&Value::Array(Default::default())));
 
     // A project made before project keys cannot write an encrypted value of its own row either,
-    // until the backfill: then the row carries the version it writes with.
+    // until the backfill: the version is read from its stored row, never from the one written.
     let delta =
         insert(&platform, "projects", doc(&[("$id", Value::from("delta")), ("encryptionKeyVersion", Value::Int(0))]))
             .await;
