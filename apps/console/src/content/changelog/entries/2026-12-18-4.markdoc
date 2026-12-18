@@ -1,0 +1,29 @@
+---
+layout: changelog
+title: "Node.js 26.15.1 security update for Functions and Sites"
+date: 2026-12-18
+tags: security, functions, sites
+---
+
+On December 17, Node.js released [Node.js 26.15.1](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability), which fixes CVE-2026-143945, a critical memory corruption bug in `JSON.parse()`. Every Node.js 26 release before 26.15.1 is affected. Node.js 22 and 24 are not.
+
+**Appwrite Cloud** is already patched, and we don't consider any Cloud customers affected. You don't need to do anything. On December 18, we rebuilt the Node.js 26 runtime for Functions and Sites on 26.15.1 and replaced every running runtime container, so existing functions and sites run on the patched version without a redeploy.
+
+We also moved the Node.js 22 and 24 runtimes to 22.24.0 and 24.24.0, which include the [December 9 Node.js security releases](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases).
+
+**Self-hosted Appwrite** keeps using the runtime images it has already pulled. In your `appwrite` directory, pull the new image and restart the executor:
+
+```bash
+docker pull openruntimes/node:v5-26
+docker compose restart openruntimes-executor
+```
+
+If your functions or sites use Node.js 22 or 24, pull `openruntimes/node:v5-22` and `openruntimes/node:v5-24` before you restart. When the executor starts, it removes the runtime containers it started before, so new executions run on the patched images.
+
+{% arrow_link href="/blog/post/nodejs-json-parse-vulnerability-patched" %}
+Read how the vulnerability affected Functions and Sites
+{% /arrow_link %}
+
+{% arrow_link href="https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability" %}
+Read the Node.js security advisory
+{% /arrow_link %}
