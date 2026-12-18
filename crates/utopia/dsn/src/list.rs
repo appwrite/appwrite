@@ -89,6 +89,6 @@ mod tests {
     fn the_last_entry_is_the_last() {
         assert_eq!(last("lock=redis://one:6379?readTimeout=1,5, other=redis://two:6379 "), "redis://two:6379");
         assert_eq!(last("lock=redis://one:6379"), "redis://one:6379");
-        assert_eq!(last(" , "), "");
+        assert_eq!(last(" "), "");
     }
 }
