@@ -41,13 +41,11 @@ class Base extends Action
     }
 
     /**
-     * The platform's provider. A web platform without one uses Appwrite's
-     * proof-of-work challenge.
+     * The platform's provider, or null when none is set up. No platform gets
+     * one by default, so adding a platform never adds a way to get a token.
      */
     protected function getProvider(Document $platform): ?Provider
     {
-        $provider = ($platform->getAttribute('integrity') ?? [])['provider'] ?? null;
-
-        return $provider === null ? Provider::ProofOfWork : Provider::tryFrom($provider);
+        return Provider::tryFrom(($platform->getAttribute('integrity') ?? [])['provider'] ?? '');
     }
 }

@@ -42,8 +42,8 @@ class PlatformWeb extends PlatformBase
             ])
             ->addRule('integrity', [
                 'type' => self::TYPE_STRING,
-                'description' => 'Provider that verifies requests from this web app: proof-of-work, turnstile or recaptcha.',
-                'default' => Provider::ProofOfWork->value,
+                'description' => 'Provider that verifies requests from this web app: proof-of-work, turnstile or recaptcha. Empty when none is set up.',
+                'default' => '',
                 'example' => Provider::ProofOfWork->value,
             ])
             // Backwards compatibility
@@ -80,7 +80,7 @@ class PlatformWeb extends PlatformBase
     public function filter(Document $document): Document
     {
         // Only the provider is shown; its secret stays on the server
-        $document->setAttribute('integrity', ($document->getAttribute('integrity') ?? [])['provider'] ?? Provider::ProofOfWork->value);
+        $document->setAttribute('integrity', ($document->getAttribute('integrity') ?? [])['provider'] ?? '');
 
         return $document;
     }
