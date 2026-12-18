@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files\Push;
 
 use Ahc\Jwt\JWTException;
 use Appwrite\Auth\SigningKey;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\Storage\Encryption;
 use Appwrite\Utopia\Database\Documents\User;
@@ -53,6 +54,8 @@ class Get extends Action
             ->inject('deviceForFiles')
             ->inject('authorization')
             ->inject('user')
+            ->inject('console')
+            ->inject('projectKeys')
             ->callback($this->action(...));
     }
 
@@ -68,7 +71,9 @@ class Get extends Action
         string $mode,
         Device $deviceForFiles,
         Authorization $authorization,
-        User $user
+        User $user,
+        Document $console,
+        Keys $projectKeys
     ) {
         try {
             $decoded = SigningKey::decode($jwt);
@@ -156,7 +161,7 @@ class Get extends Action
             ->addHeader('Cache-Control', 'private, max-age=3888000') // 45 days
             ->addHeader('X-Peak', \memory_get_peak_usage());
 
-        $encryption = new Encryption($file);
+        $encryption = new Encryption($file, $bucket, $isInternal ? $console : $project, $projectKeys);
         // Segmented files are read by range and streamed, never held whole.
         if ($encryption->isSegmented()) {
             if (!empty($rangeHeader)) {
