@@ -15,6 +15,9 @@ use std::path::{Path, PathBuf};
 use appwrite_core::platform::{Limit, Route};
 use appwrite_server::MODULES;
 
+/// Modules whose PHP actions are deleted: nothing is left to compare their routes with.
+const RETIRED: &[&str] = &["users"];
+
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
 const DIFFERENCES: &[(&str, &str, &str)] = &[
     // The preview loads and writes its own response cache, which reads the storage device tier
@@ -393,7 +396,9 @@ fn every_rust_route_keeps_its_php_labels() {
     actions(&root().join("src/Appwrite/Platform/Modules"), &mut php);
     let mut found = BTreeSet::new();
     let mut report = Vec::new();
-    for route in MODULES.iter().flat_map(|(module, _)| module.rust_routes()) {
+    // A retired module's Rust routes are the only source of its labels.
+    let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
+    for route in modules.flat_map(|(module, _)| module.rust_routes()) {
         let method = route.method().as_str();
         let matches: Vec<&Action> =
             php.iter().filter(|action| action.method == method && action.path == route.path()).collect();
