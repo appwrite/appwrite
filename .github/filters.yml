@@ -114,6 +114,7 @@ Events:
   - 'app/config/locale/**'
   - 'src/Appwrite/GraphQL/**'
   - 'tests/e2e/Services/GraphQL/**'
+  - 'tests/e2e/Support/Databases/**'
 
 Platform:
   - 'src/Appwrite/Usage/**'

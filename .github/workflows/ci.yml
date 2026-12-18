@@ -1553,7 +1553,7 @@ jobs:
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
+            appwrite vendor/bin/phpunit --group graphqlUsers /usr/src/code/tests/e2e/Services/GraphQL/GraphQLCustomServerTest.php
 
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
