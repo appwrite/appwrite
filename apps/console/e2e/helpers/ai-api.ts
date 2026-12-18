@@ -147,6 +147,7 @@ const TEXT_PARAMETERS = [
 const model = ($id: string, extra: Json = {}): MockModel => ({
   $id,
   providerId: 'appwrite',
+  types: ['text'],
   contextTokens: 400_000,
   maxOutputTokens: 128_000,
   supportedParameters: TEXT_PARAMETERS,
@@ -155,6 +156,18 @@ const model = ($id: string, extra: Json = {}): MockModel => ({
   region: 'us',
   ...extra,
 })
+
+/** A model of one media type: it has no limits or parameters, which are text's. */
+const mediaModel = (
+  $id: string,
+  type: 'image' | 'speech' | 'video',
+): MockModel =>
+  model($id, {
+    types: [type],
+    contextTokens: null,
+    maxOutputTokens: null,
+    supportedParameters: [],
+  })
 
 const ownModel = (providerId: string, $id: string, extra: Json = {}) =>
   model($id, {
@@ -480,6 +493,9 @@ export function sampleModels(): Record<string, MockModel[]> {
         retention: false,
         region: 'eu',
       }),
+      mediaModel('gpt-image-2', 'image'),
+      mediaModel('gpt-4o-mini-tts', 'speech'),
+      mediaModel('sora-2', 'video'),
     ],
     openai: [
       ownModel('openai', 'gpt-6.1-terra', { training: false }),
