@@ -408,6 +408,20 @@ mod join_condition_columns {
         assert!(v.check(&[note(), Query::max("note.body", "")]), "{}", v.description());
     }
 
+    /// cloud#9211: the hidden row ids a read of an encrypted attribute reads are named
+    /// `__id` and `__id_<alias>`, so no aggregate may take those names.
+    #[test]
+    fn aggregate_alias_cannot_take_a_hidden_row_id_name() {
+        let v = documents(false);
+        for alias in ["__id", "__id_note", "__id_x"] {
+            assert!(!v.check(&[Query::count("*", alias)]), "{alias} was taken");
+            assert_eq!(v.description(), format!("Invalid query: Aggregate alias \"{alias}\" is reserved"));
+        }
+        for alias in ["__identity", "_id", "id"] {
+            assert!(v.check(&[Query::count("*", alias)]), "{alias}: {}", v.description());
+        }
+    }
+
     #[test]
     fn aggregate_alias_names_one_column_of_the_result() {
         let grouped = |alias: &str, attribute: &str| {
