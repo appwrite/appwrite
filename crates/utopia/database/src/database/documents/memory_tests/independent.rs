@@ -25,11 +25,18 @@ struct Reads {
 
 #[async_trait::async_trait]
 impl Filter for Reads {
-    async fn encode(&self, _: Value, _: &Document, _: &Database) -> Result<Value> {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _attribute: &str, _collection: &str) -> Result<Value> {
         Ok(Value::Null)
     }
 
-    async fn decode(&self, _: Value, document: &Document, _: &Database, attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        _: Value,
+        document: &Document,
+        _: &Database,
+        attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.most.fetch_max(now, Ordering::SeqCst);
         for _ in 0..3 {
@@ -206,11 +213,18 @@ struct HeldBack {
 
 #[async_trait::async_trait]
 impl Filter for HeldBack {
-    async fn encode(&self, _: Value, _: &Document, _: &Database) -> Result<Value> {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _attribute: &str, _collection: &str) -> Result<Value> {
         Ok(Value::Null)
     }
 
-    async fn decode(&self, _: Value, document: &Document, _: &Database, attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        _: Value,
+        document: &Document,
+        _: &Database,
+        attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         if attribute == self.last {
             self.started.notify_one();
         }
