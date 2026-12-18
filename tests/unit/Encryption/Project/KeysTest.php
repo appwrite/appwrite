@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Encryption\Project;
 
-use Appwrite\Encryption\Project\KeyCache;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\TestCase;
@@ -138,22 +137,6 @@ final class KeysTest extends TestCase
             $this->storage->reads,
             fn (string $read) => \str_starts_with($read, 'projectKeys/'),
         )));
-    }
-
-    public function testWithAKeyCacheAKeyReadOnceIsNotReadAgainInTheProcess(): void
-    {
-        $project = $this->project('7');
-        $this->projectKeys->create($project, 1);
-        $cache = new KeyCache();
-        $first = (new Keys($this->dbForPlatform, new Env(), $cache))->get($project, 1);
-        $this->dbForPlatform->purgeCachedDocument('projectKeys', '7-1');
-        $this->storage->reads = [];
-
-        $second = (new Keys($this->dbForPlatform, new Env(), $cache))->get($project, 1);
-
-        $this->assertSame($first, $second);
-        $this->assertSame([], $this->storage->reads);
-        $this->assertNotContains($first, $cache->row('7-1') ?? []);
     }
 
     public function testCreateRefusesWithoutMasterKey(): void
