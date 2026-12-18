@@ -1279,9 +1279,14 @@ async fn encrypted_json_values_are_written_back_exactly() {
         let attribute = attribute.filters(["json", "encrypt"]);
         db.create_attribute("projects", attribute).await.unwrap();
     }
-    db.create_document("projects", document("defaults", &[], &[("name", Value::from("old"))])).await.unwrap();
-    // A value is bound to the row's internal id, which a new row only has once inserted.
-    db.create_document("projects", document("bytes", &[], &[("name", Value::from("old"))])).await.unwrap();
+    // Each with its key, made with it. A value is bound to the row's internal id, which a new row
+    // only has once inserted.
+    let fields = [("name", Value::from("old")), ("encryptionKeyVersion", Value::Int(1))];
+    for id in ["defaults", "bytes"] {
+        let created = db.create_document("projects", document(id, &[], &fields)).await.unwrap();
+        let sequence = created.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+        appwrite_core::database::project_keys::create(db, &sequence, id, 1).await.unwrap();
+    }
     let mut bytes = Document::default();
     bytes.put("smtp", Value::Str(b"caf\xe9"[..].into()));
     db.update_document("projects", "bytes", bytes).await.unwrap();

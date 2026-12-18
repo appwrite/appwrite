@@ -144,7 +144,7 @@ fn seal(
 pub async fn encrypt(
     plain: &[u8],
     database: &Database,
-    document: &mut Document,
+    document: &Document,
     attribute: &str,
     collection: &str,
 ) -> Result<String, String> {
@@ -179,20 +179,11 @@ pub async fn encrypt(
 }
 
 /// `Project\Keys::current()`: the key version a value of `project` encrypts with, its
-/// `encryptionKeyVersion`. A project that has none yet gets version 1, created here and recorded
-/// on its row, or on `document` when that is the row being written; the console, which has no
-/// `projects` row, always writes with version 1.
-async fn current(platform: &Database, project: &str, collection: &str, document: &mut Document) -> Result<u64, String> {
+/// `encryptionKeyVersion`, read from `document` when that is the project's own row being written.
+/// Only reads: a project's keys are created with the project, or by `bin/encryption --only=keys`
+/// for one made before project keys. The console, which has no `projects` row, writes with version 1.
+async fn current(platform: &Database, project: &str, collection: &str, document: &Document) -> Result<u64, String> {
     if project == super::CONSOLE_PROJECT {
-        let id = format!("{}-1", super::CONSOLE_PROJECT);
-        let row = platform
-            .authorization()
-            .skip(platform.get_document("projectKeys", &id, vec![], false))
-            .await
-            .map_err(|e| format!("Project key {id} is not readable: {e}"))?;
-        if row.is_empty() {
-            create_once(platform, super::CONSOLE_PROJECT, super::CONSOLE_PROJECT, 1).await?;
-        }
         return Ok(1);
     }
 
@@ -216,30 +207,15 @@ async fn current(platform: &Database, project: &str, collection: &str, document:
     if row.is_empty() {
         return Err(format!("Project {project} not found, refusing to encrypt."));
     }
-    let version = row.get("encryptionKeyVersion").map(to_text).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-    if version > 0 {
-        return Ok(version);
+    match row.get("encryptionKeyVersion").map(to_text).and_then(|v| v.parse::<u64>().ok()) {
+        Some(version) if version > 0 => Ok(version),
+        _ => Err(format!("Project {project} has no encryption key version, refusing to encrypt.")),
     }
-
-    create_once(platform, project, row.id(), 1).await?;
-    if writing {
-        // Written with the row, as `$document->setAttribute()` in `Keys::current()`.
-        document.put("encryptionKeyVersion", utopia_database::Value::Int(1));
-    } else {
-        let mut update = Document::default();
-        update.put("encryptionKeyVersion", utopia_database::Value::Int(1));
-        platform
-            .authorization()
-            .skip(platform.update_document("projects", row.id(), update))
-            .await
-            .map_err(|e| format!("Project {project} key version is not writable: {e}"))?;
-    }
-    Ok(1)
 }
 
-/// `Project\Keys::create()`, unless a concurrent write already created the version: a version is
-/// never replaced.
-async fn create_once(platform: &Database, project: &str, project_id: &str, version: u64) -> Result<(), String> {
+/// `Project\Keys::create()`, unless the version exists already: a version is never replaced.
+/// What project creation and `bin/encryption --only=keys` run; never run by a write.
+pub async fn create(platform: &Database, project: &str, project_id: &str, version: u64) -> Result<(), String> {
     let key = Zeroizing::new(
         <[u8; 32]>::try_from(utopia_auth::random_bytes(32).as_slice()).map_err(|_| "Key is not 32 bytes.")?,
     );

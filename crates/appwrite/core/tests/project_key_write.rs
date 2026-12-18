@@ -86,6 +86,15 @@ async fn write(database: &Database, collection: &str, id: &str, attribute: &str,
         .map_err(|e| e.to_string())
 }
 
+/// What `bin/encryption --only=keys` does for a project made before project keys: creates its key
+/// version 1 and records it on its row.
+async fn backfill(platform: &Database, id: &str, sequence: &str) {
+    project_keys::create(platform, sequence, id, 1).await.unwrap();
+    let mut version = Document::default();
+    version.put("encryptionKeyVersion", Value::Int(1));
+    platform.authorization().skip(platform.update_document("projects", id, version)).await.unwrap();
+}
+
 fn key_of(stored: &str) -> String {
     serde_json::from_str::<Json>(stored)
         .ok()
@@ -141,6 +150,8 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     collection(&platform, "users", vec![encrypted("password")]).await;
     let reader = platform.clone();
     project_keys::read_from(PLATFORM, Arc::new(move || Ok(reader.clone())));
+    // The console's key, made on install.
+    project_keys::create(&platform, "console", "console", 1).await.unwrap();
 
     // A project made before project keys: version 0.
     let project = insert(
@@ -153,47 +164,43 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let alpha = database(&format!("_{sequence}")).await;
     collection(&alpha, "secrets", vec![encrypted("secret")]).await;
 
-    // Its first encrypted write creates key version 1 and records it.
-    write(&alpha, "secrets", "one", "secret", "plain text").await.unwrap();
-    assert_eq!(key_of(&stored(&alpha, "secrets", "one", "secret").await), format!("{sequence}:1"));
-    assert_eq!(read(&alpha, "secrets", "one", "secret").await, Ok(Value::from("plain text")));
+    // Writing never creates a key: until the backfill gives it one, its encrypted writes are
+    // refused, and nothing is stored or recorded.
+    let refused = write(&alpha, "secrets", "one", "secret", "plain text").await;
+    assert!(
+        refused.as_ref().is_err_and(|e| e.contains(&format!("Project {sequence} has no encryption key version"))),
+        "{refused:?}"
+    );
     let key_row = platform
         .authorization()
         .skip(platform.get_document("projectKeys", &format!("{sequence}-1"), vec![], false))
         .await
         .unwrap();
-    assert!(!key_row.is_empty());
+    assert!(key_row.is_empty(), "a write creates no key");
     platform.purge_cached_document("projects", "alpha").await.unwrap();
     let recorded =
         platform.authorization().skip(platform.get_document("projects", "alpha", vec![], false)).await.unwrap();
-    assert_eq!(recorded.get("encryptionKeyVersion").map(to_text).as_deref(), Some("1"));
+    assert_eq!(recorded.get("encryptionKeyVersion").map(to_text).as_deref(), Some("0"));
+    assert_eq!(read(&alpha, "secrets", "one", "secret").await, Ok(Value::Null), "nothing is stored");
 
-    // The next write uses the recorded version, and the stored JSON is PHP's format.
+    // Backfilled, it writes with key version 1.
+    backfill(&platform, "alpha", &sequence).await;
+    write(&alpha, "secrets", "one", "secret", "plain text").await.unwrap();
+    assert_eq!(key_of(&stored(&alpha, "secrets", "one", "secret").await), format!("{sequence}:1"));
+    assert_eq!(read(&alpha, "secrets", "one", "secret").await, Ok(Value::from("plain text")));
+
+    // The stored JSON is PHP's format.
     write(&alpha, "secrets", "two", "secret", "second").await.unwrap();
     let value: Json = serde_json::from_str(&stored(&alpha, "secrets", "two", "secret").await).unwrap();
     let fields: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(fields, ["data", "iv", "tag", "key"]);
-
-    // A first write whose transaction rolled back leaves no key row and no recorded version; nothing
-    // of it is kept in memory, so the retry stores its key again and its value reads back.
-    platform.authorization().skip(platform.delete_document("projectKeys", &format!("{sequence}-1"))).await.unwrap();
-    let mut reset = Document::default();
-    reset.put("encryptionKeyVersion", Value::Int(0));
-    platform.authorization().skip(platform.update_document("projects", "alpha", reset)).await.unwrap();
-    write(&alpha, "secrets", "retried", "secret", "retried").await.unwrap();
-    let key_row = platform
-        .authorization()
-        .skip(platform.get_document("projectKeys", &format!("{sequence}-1"), vec![], false))
-        .await
-        .unwrap();
-    assert!(!key_row.is_empty(), "the retry stores the key it encrypts with");
-    assert_eq!(read(&alpha, "secrets", "retried", "secret").await, Ok(Value::from("retried")));
 
     // A value copied to another project does not read there.
     let beta_project =
         insert(&platform, "projects", doc(&[("$id", Value::from("beta")), ("encryptionKeyVersion", Value::Int(0))]))
             .await;
     let beta_sequence = beta_project.sequence().map(to_text).unwrap();
+    backfill(&platform, "beta", &beta_sequence).await;
     let beta = database(&format!("_{beta_sequence}")).await;
     collection(&beta, "secrets", vec![encrypted("secret")]).await;
     let copied = stored(&alpha, "secrets", "one", "secret").await;
@@ -250,13 +257,19 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(stored_value(&platform, "projects", "gamma", "smtp").await, Value::Array(Default::default()));
     assert_eq!(created.get("smtp"), Some(&Value::Array(Default::default())));
 
-    // A project made before project keys that writes an encrypted value of its own row records
-    // version 1 with that write, as `Keys::current()` sets it on the document being written.
+    // A project made before project keys cannot write an encrypted value of its own row either,
+    // until the backfill: then the row carries the version it writes with.
     let delta =
         insert(&platform, "projects", doc(&[("$id", Value::from("delta")), ("encryptionKeyVersion", Value::Int(0))]))
             .await;
     let delta_sequence = delta.sequence().map(to_text).unwrap();
     let smtp = Value::Array([("host".into(), Value::from("mail.test"))].into_iter().collect());
+    let own = platform
+        .authorization()
+        .skip(platform.update_document("projects", "delta", doc(&[("smtp", smtp.clone())])))
+        .await;
+    assert!(own.is_err());
+    backfill(&platform, "delta", &delta_sequence).await;
     platform
         .authorization()
         .skip(platform.update_document("projects", "delta", doc(&[("smtp", smtp.clone())])))
@@ -265,7 +278,6 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     platform.purge_cached_document("projects", "delta").await.unwrap();
     let recorded =
         platform.authorization().skip(platform.get_document("projects", "delta", vec![], false)).await.unwrap();
-    assert_eq!(recorded.get("encryptionKeyVersion").map(to_text).as_deref(), Some("1"));
     assert_eq!(recorded.get("smtp"), Some(&smtp));
     // Read past `encrypt` only: `json` decodes the stored envelope to its fields.
     let Value::Array(sealed) = stored_value(&platform, "projects", "delta", "smtp").await else {
@@ -281,7 +293,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let zeta_sequence = zeta.sequence().map(to_text).unwrap();
     let zeta = database(&format!("_{zeta_sequence}")).await;
     collection(&zeta, "secrets", vec![encrypted("secret")]).await;
-    write(&zeta, "secrets", "first", "secret", "first").await.unwrap();
+    backfill(&platform, "zeta", &zeta_sequence).await;
     zeta.set_metadata(project_keys::SEQUENCE, Value::from(zeta_sequence.as_str()));
     zeta.set_metadata(project_keys::VERSION, Value::Int(1));
     platform.authorization().skip(platform.delete_document("projects", "zeta")).await.unwrap();
