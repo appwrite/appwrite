@@ -292,6 +292,39 @@ final class KeysTest extends TestCase
         $this->assertSame(1, $this->keyRows());
     }
 
+    public function testBackfillDryRunWritesNothing(): void
+    {
+        $project = $this->addProject('old', 0);
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $this->assertTrue($this->projectKeys->backfill($project, commit: false));
+        $this->assertTrue($this->projectKeys->backfill($console, commit: false));
+        $this->assertFalse($this->projectKeys->backfill(new Document(['$id' => 'gone', '$sequence' => '9']), commit: false));
+
+        $this->assertSame(0, $this->keyRows());
+        $this->assertSame(0, $this->version('old'));
+    }
+
+    public function testBackfillDryRunRefusesAKeyThatDoesNotOpen(): void
+    {
+        $project = $this->addProject('old', 0);
+        $this->projectKeys->create($project, 1);
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+        $this->projectKeys->create($console, 1);
+        \putenv(self::VARIABLE . '=' . \base64_encode(\random_bytes(32)));
+
+        foreach ([$project, $console] as $document) {
+            try {
+                $this->projectKeys->backfill($document, commit: false);
+                $this->fail('A dry run must refuse a key that does not open, as the commit does');
+            } catch (\UnexpectedValueException $error) {
+                $this->assertSame('Key version 1 of project ' . $document->getId() . ' exists and does not open.', $error->getMessage());
+            }
+        }
+
+        $this->assertSame(0, $this->version('old'));
+    }
+
     /**
      * The `projects` collection, with only the attribute the backfill writes.
      */
