@@ -4,6 +4,7 @@ namespace Tests\E2E\Services\Organization;
 
 use Appwrite\Extend\Exception;
 use Tests\E2E\Client;
+use Tests\E2E\Services\Projects\ProjectDatabase;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
@@ -11,6 +12,8 @@ use Utopia\System\System;
 
 trait ProjectsBase
 {
+    use ProjectDatabase;
+
     private static array $cachedOrganization = [];
     private static array $cachedProjectData = [];
 
@@ -116,6 +119,22 @@ trait ProjectsBase
         $this->assertEquals('Organization Project Test', $response['body']['name']);
         $this->assertEquals($teamId, $response['body']['teamId']);
         $this->assertEquals(PROJECT_STATUS_ACTIVE, $response['body']['status']);
+
+        // POST /v1/organization/projects writes the project with key version 1 and that key
+        $projectId = $response['body']['$id'];
+        [$version, $keys] = $this->withFactory(function ($factory) use ($projectId): array {
+            $platform = $factory->platform();
+            $stored = $platform->getDocument('projects', $projectId);
+
+            return [
+                $stored->getAttribute('encryptionKeyVersion'),
+                $platform->find('projectKeys', [Query::equal('projectInternalId', [$stored->getSequence()])]),
+            ];
+        });
+        $this->assertSame(1, $version);
+        $this->assertCount(1, $keys);
+        $this->assertSame(1, $keys[0]->getAttribute('version'));
+        $this->assertSame($projectId, $keys[0]->getAttribute('projectId'));
 
         /**
          * Test for FAILURE - missing organization header

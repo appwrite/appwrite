@@ -229,20 +229,10 @@ final class KeysTest extends TestCase
     }
 
     /**
-     * Project creation: the project, with key version 1, and its first key are written in one
-     * platform transaction.
-     */
-    public function testAProjectIsCreatedWithKeyVersionOneAndItsKey(): void
-    {
-        $project = $this->createProject('created');
-
-        $stored = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', 'created'));
-        $this->assertSame(1, $stored->getAttribute('encryptionKeyVersion'));
-        $this->assertSame(32, \strlen($this->projectKeys->get($project, 1)));
-    }
-
-    /**
-     * A key that cannot be created rolls the project back: no project exists without its key.
+     * A key that cannot be created rolls back the transaction it is created in, so the project create
+     * endpoints leave no project without its key. E2E cannot make key creation fail without a test-only
+     * switch in production, so this drives the endpoints' transaction on the real Keys with the master
+     * key unset; E2E (ProjectKeysTest, Organization ProjectsBase) covers the endpoints themselves.
      */
     public function testAProjectWhoseKeyCannotBeCreatedIsNotCreated(): void
     {
@@ -261,7 +251,7 @@ final class KeysTest extends TestCase
     }
 
     /**
-     * The project create endpoints' write: the project and its first key in one transaction.
+     * The transaction shape of the project create endpoints: the project, then its first key.
      */
     private function createProject(string $id): Document
     {
