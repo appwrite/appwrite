@@ -80,6 +80,8 @@ function installCommands(os: UserOs): { id: string; label: string; code: string 
 export interface CLISectionProps {
   endpoint: string
   projectId: string
+  /** The environment the Console is in, if any; the client command selects it too. */
+  environmentId?: string | null
   onViewApiKeys: () => void
   /** Close the Connect dialog before opening the in-console terminal. */
   onClose?: () => void
@@ -88,6 +90,7 @@ export interface CLISectionProps {
 export function CLISection({
   endpoint,
   projectId,
+  environmentId,
   onViewApiKeys,
   onClose,
 }: CLISectionProps) {
