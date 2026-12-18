@@ -1,0 +1,54 @@
+//! Shared SDK parameters for the four PHP-served database APIs.
+
+use appwrite_core::platform::params::Parameter;
+use serde_json::{Value, json};
+
+pub(super) enum Field {
+    ProjectCustomId,
+    UpdateName { optional: bool },
+    Enabled,
+    UpdateEnabled,
+    Description,
+    UpdateDescription,
+}
+
+impl Parameter for Field {
+    fn metadata(&self) -> Value {
+        match self {
+            Self::ProjectCustomId => json!({"validator":"CustomId","default":"","injections":["dbForProject"]}),
+            Self::UpdateName { optional } => json!({"validator":"Text","max":128,"default":null,"optional":optional}),
+            Self::Enabled => json!({"validator":"Boolean","default":true,"optional":true,"loose":false}),
+            Self::UpdateEnabled => {
+                json!({"validator":"Boolean","default":null,"optional":true,"nullable":true,"loose":false})
+            }
+            Self::Description => json!({"validator":"Text","min":0,"max":1024,"default":"","optional":true}),
+            Self::UpdateDescription => {
+                json!({"validator":"Text","min":0,"max":1024,"default":null,"optional":true,"nullable":true})
+            }
+        }
+    }
+}
+
+macro_rules! create_database_params {
+    ($id:expr) => {
+        appwrite_core::params! { spec Params {
+            appwrite_core::param!("databaseId", $id, "Unique Id. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+            appwrite_core::param!("name", appwrite_core::platform::params::RequiredText(128), "Database name. Max length: 128 chars."),
+            appwrite_core::param!("enabled", $crate::http::database_fields::Field::Enabled, "Is the database enabled? When set to 'disabled', users cannot access the database but Server SDKs with an API key can still read and write to the database. No data is lost when this is toggled."),
+            appwrite_core::param!("description", $crate::http::database_fields::Field::Description, "Optional description for the database."),
+        } }
+    };
+}
+
+macro_rules! update_database_params {
+    ($id:expr, name_optional: $optional:literal) => {
+        appwrite_core::params! { spec Params {
+            appwrite_core::param!("databaseId", $id, "Database ID."),
+            appwrite_core::param!("name", $crate::http::database_fields::Field::UpdateName { optional: $optional }, "Database name. Max length: 128 chars."),
+            appwrite_core::param!("enabled", $crate::http::database_fields::Field::UpdateEnabled, "Is database enabled? When set to 'disabled', users cannot access the database but Server SDKs with an API key can still read and write to the database. No data is lost when this is toggled. By default, the current setting is kept."),
+            appwrite_core::param!("description", $crate::http::database_fields::Field::UpdateDescription, "Optional description for the database."),
+        } }
+    };
+}
+
+pub(super) use {create_database_params, update_database_params};
