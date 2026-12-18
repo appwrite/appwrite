@@ -77,10 +77,19 @@ variable "appwrite_api_key" {
   sensitive   = true
 }
 
-provider "appwrite" {
+${
+  environmentId
+    ? `provider "appwrite" {
+  endpoint       = "${ep}"
+  project_id     = "${pid}"
+  environment_id = "${environmentId}"
+  api_key        = var.appwrite_api_key
+}`
+    : `provider "appwrite" {
   endpoint   = "${ep}"
   project_id = "${pid}"
   api_key    = var.appwrite_api_key
+}`
 }`
 
   const providersTf = `variable "appwrite_api_key" {
