@@ -112,7 +112,7 @@ export function View() {
       setCreateOpen(true)
     }
     navigate({
-      to: '/projects/$projectId/ai',
+      to: '/projects/$projectId/ai/generations',
       params: { projectId },
       search: (prev: Record<string, unknown>) => {
         const next = { ...prev }
@@ -147,7 +147,7 @@ export function View() {
     (generationId: string | null) => {
       setOpenGenerationId(generationId)
       navigate({
-        to: '/projects/$projectId/ai',
+        to: '/projects/$projectId/ai/generations',
         params: { projectId },
         search: (prev: Record<string, unknown>) => {
           const next = { ...prev }

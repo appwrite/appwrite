@@ -6,12 +6,16 @@
  */
 
 import type { CodeBlockLanguage } from '@/components/global/shared/CodeBlock'
+import {
+  getAITextGenerationSamples,
+  type AISDKSample,
+} from '@/lib/ai/sdk-snippets'
+import { AI_CONNECT_API_KEY_PLACEHOLDER } from '@/lib/ai/snippet-placeholders'
 
-/** Stands for the API key in every snippet. A key is shown once, so it is never filled in. */
-export const AI_CONNECT_API_KEY_PLACEHOLDER = '<API_KEY>'
-
-/** The model the snippets name until the project's models load. */
-export const AI_CONNECT_DEFAULT_MODEL = 'appwrite/gpt-5.2'
+export {
+  AI_CONNECT_API_KEY_PLACEHOLDER,
+  AI_CONNECT_DEFAULT_MODEL,
+} from '@/lib/ai/snippet-placeholders'
 
 /** Scopes of the key the "Create AI API key" button offers. */
 export const AI_CONNECT_API_KEY_SCOPES = [
@@ -48,6 +52,27 @@ export type AIConnectEntry = {
   openaiCompatible: boolean
   docsUrl?: string
   files: (ctx: AIConnectContext) => AIConnectFile[]
+  /**
+   * The samples of each server SDK, for an entry that is picked per
+   * language. Its `files` are those of the first language.
+   */
+  sdks?: (ctx: AIConnectContext) => AISDKSample[]
+}
+
+/** The files of one server SDK: streaming first, as most apps show the answer while it is written. */
+export function getAISDKFiles(sample: AISDKSample): AIConnectFile[] {
+  return [
+    {
+      label: 'Streaming',
+      language: sample.streaming.language,
+      code: sample.streaming.code,
+    },
+    {
+      label: 'Non-streaming',
+      language: sample.nonStreaming.language,
+      code: sample.nonStreaming.code,
+    },
+  ]
 }
 
 /** Base URL an OpenAI-compatible SDK or tool is given for a project. */
@@ -66,50 +91,8 @@ const SDK_ENTRIES: AIConnectEntry[] = [
     name: 'Appwrite SDK',
     category: 'sdk',
     openaiCompatible: false,
-    files: ({ endpoint, projectId, model }) => [
-      {
-        label: 'Node.js',
-        language: 'javascript',
-        code: `import { Client, Ai } from 'node-appwrite';
-
-const client = new Client()
-  .setEndpoint('${endpoint}')
-  .setProject('${projectId}')
-  .setKey('${KEY}');
-
-const ai = new Ai(client);
-
-const generation = await ai.createTextGeneration({
-  model: '${model}',
-  messages: [{ role: 'user', content: 'Hello!' }],
-});
-
-console.log(generation.content);`,
-      },
-      {
-        label: 'Streaming',
-        language: 'javascript',
-        code: `import { Client, Ai } from 'node-appwrite';
-
-const client = new Client()
-  .setEndpoint('${endpoint}')
-  .setProject('${projectId}')
-  .setKey('${KEY}');
-
-const ai = new Ai(client);
-
-const stream = ai.createTextGenerationStream({
-  model: '${model}',
-  messages: [{ role: 'user', content: 'Hello!' }],
-});
-
-for await (const event of stream) {
-  if (event.name === 'delta') {
-    process.stdout.write(event.data.content);
-  }
-}`,
-      },
-    ],
+    sdks: getAITextGenerationSamples,
+    files: (ctx) => getAISDKFiles(getAITextGenerationSamples(ctx)[0]),
   },
   {
     id: 'openai',

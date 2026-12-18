@@ -284,8 +284,13 @@ describe('AI connect snippets', () => {
   })
 
   test('the Appwrite SDK samples call the AI service, and one streams', () => {
+    expect(
+      getAIConnectEntry('appwrite')
+        ?.files(ctx)
+        .map((file) => file.label),
+    ).toEqual(['Streaming', 'Non-streaming'])
     for (const [label, method] of [
-      ['Node.js', 'await ai.createTextGeneration({'],
+      ['Non-streaming', 'await ai.createTextGeneration({'],
       ['Streaming', 'ai.createTextGenerationStream({'],
     ]) {
       const { code } = fileOf('appwrite', label)

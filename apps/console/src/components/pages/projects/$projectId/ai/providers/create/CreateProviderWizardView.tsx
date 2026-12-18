@@ -170,7 +170,7 @@ export function CreateProviderWizardView() {
     const leave = () => {
       if (destination === 'generation') {
         void navigate({
-          to: '/projects/$projectId/ai',
+          to: '/projects/$projectId/ai/generations',
           params: { projectId: pid },
           search: getCreateGenerationSearch({ provider: created.$id }),
         })

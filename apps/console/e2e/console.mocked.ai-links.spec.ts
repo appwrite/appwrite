@@ -60,7 +60,7 @@ async function expectGenerations(
   filters: ReturnType<typeof listFilters>,
   ids: string[],
 ) {
-  await expect(page).toHaveURL(new RegExp(`${AI}\\?query=`))
+  await expect(page).toHaveURL(new RegExp(`${AI}/generations\\?query=`))
   await expect(rows(page)).toHaveCount(ids.length)
   for (const id of ids) {
     await expect(rows(page).filter({ hasText: id })).toBeVisible()
@@ -235,7 +235,7 @@ test.describe('links to the generations of', () => {
     const link = viewGenerations(page)
     await expect(link).toBeVisible({ timeout: 30_000 })
     await link.click()
-    await expect(page).toHaveURL(new RegExp(`${AI}\\?query=`))
+    await expect(page).toHaveURL(new RegExp(`${AI}/generations\\?query=`))
     await expect.poll(() => listFilters(state)).toHaveLength(1)
     const [period] = listFilters(state)
     expect(period).toMatchObject({ method: 'between', attribute: '$createdAt' })

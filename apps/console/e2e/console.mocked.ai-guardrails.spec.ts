@@ -501,7 +501,9 @@ test.describe('ai guardrails of generations', () => {
     await expect(page).toHaveURL(/\/ai\/guardrails\?guardrailId=customer-data/)
     await expect(drawer(page).getByLabel('Name')).toHaveValue('Customer data')
 
-    await page.goto(`${BASE}/ai`, { waitUntil: 'domcontentloaded' })
+    await page.goto(`${BASE}/ai/generations`, {
+      waitUntil: 'domcontentloaded',
+    })
     await page
       .getByRole('button', { name: 'Filters' })
       .click({ timeout: 30_000 })

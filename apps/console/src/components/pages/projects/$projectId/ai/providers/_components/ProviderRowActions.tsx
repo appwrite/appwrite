@@ -107,7 +107,7 @@ export function ProviderRowActions({
           disabled={!provider.enabled || !canCreateGenerations}
         >
           <Link
-            to="/projects/$projectId/ai"
+            to="/projects/$projectId/ai/generations"
             params={{ projectId }}
             search={getCreateGenerationSearch({ provider: provider.$id })}
             className={menuItemRowClassName}

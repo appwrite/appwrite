@@ -497,7 +497,7 @@ export function getInstallInstructions(
         options: [
           {
             label: 'Add to pubspec.yaml',
-            code: 'dependencies:\n  appwrite: ^25.4.0',
+            code: 'dependencies:\n  dart_appwrite: ^32.0.0',
             language: 'plaintext',
           },
           { label: 'Install', code: 'dart pub get', language: 'bash' },
