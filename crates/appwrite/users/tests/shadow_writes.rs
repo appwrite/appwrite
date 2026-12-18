@@ -251,6 +251,7 @@ async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
             "projects",
             vec![
                 Attribute::string("name", 128),
+                Attribute::integer("encryptionKeyVersion"),
                 Attribute::string("database", 256),
                 Attribute::string("region", 128),
                 Attribute::string("teamInternalId", 64),
@@ -261,6 +262,7 @@ async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
         ))
         .await
         .unwrap();
+    project_keys(&platform).await;
     platform
         .create_collection(collection(
             "keys",
@@ -1649,6 +1651,10 @@ async fn an_update_writes_the_encrypted_password_back_exactly() {
     // SAFETY: set once, before this test reads the environment; no other test encrypts.
     ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", FIXTURE_KEY) });
     let rig = Rig::new("encrypted-password").await;
+    // The shadowed state started last, so key reads went through its guard, which refuses the
+    // first write's key row: one state per process reads them in production.
+    let platform = rig.platform_db.clone();
+    appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(platform.clone())));
     let db = &rig.project_db;
     let encrypted = utopia_database::attribute::Update {
         filters: Some(vec!["encrypt".into()]),
@@ -1676,4 +1682,32 @@ async fn an_update_writes_the_encrypted_password_back_exactly() {
     assert_eq!(stored.get("accessedAt"), Some(&Value::from("2026-12-02T00:00:00.000+00:00")));
     assert_eq!(stored.get("password"), Some(&password));
     rig.done();
+}
+
+/// What the `encrypt` filter writes with: the `projectKeys` collection, the master key its rows
+/// are wrapped with, and the platform database they are read from until the state starts and
+/// names its own.
+async fn project_keys(platform: &Database) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before anything reads the environment. 32 bytes in base64, as `Wrapper\Env` needs.
+    ONCE.call_once(|| unsafe {
+        std::env::set_var("_APP_OPENSSL_KEY_V3", "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+    });
+    let mut attributes: Vec<Attribute> = [
+        "projectInternalId",
+        "projectId",
+        "wrappedKey",
+        "wrapper",
+        "wrapperVersion",
+        "algorithm",
+        "status",
+        "retiredAt",
+    ]
+    .into_iter()
+    .map(|key| Attribute::string(key, 1024))
+    .collect();
+    attributes.push(Attribute::integer("version"));
+    platform.create_collection(collection("projectKeys", attributes, vec![])).await.unwrap();
+    let reader = platform.clone();
+    appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }
