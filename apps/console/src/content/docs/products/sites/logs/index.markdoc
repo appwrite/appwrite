@@ -35,7 +35,7 @@ Lines are listed newest first, and the tab opens on the last hour. Runtime logs 
 - **Line details:** select a line to see its fields, its stream, region, and deployment, and the raw line.
 - **Download:** save the lines you're viewing as a `.log` file.
 
-A deployment's page also shows its logs with a **Build** and **Runtime** switch, so you can read a deployment's build output and runtime output side by side.
+A deployment's page also shows its logs with a **Build** and **Runtime** switch, so you can switch between a deployment's build output and its runtime output.
 
 To see your site's logs next to your functions and databases, open your project's [Logs page](/docs/products/functions/logs#project) under **Observe** in the project sidebar. To read them from your own code, call `list` on the Logs service with `resourceType` set to `sites`, your site ID, and a `deploymentId` query. See [read logs with the API](/docs/products/functions/logs#api).
 
@@ -58,12 +58,15 @@ The tab shows a table of your recent requests, with the following information:
 
 | Column | Description |
 | --- | --- |
-| Log ID | Unique identifier for each log |
-| Status code | The HTTP status of the request |
-| Created | Timestamp of when the log was created |
-| Method | The HTTP method used to create the request |
+| Execution ID | Unique identifier for each request log |
+| Deployment ID | The deployment that served the request |
+| Status | Whether the request completed or failed |
+| Trigger | What started the request |
+| Status code | The HTTP status of the response |
+| Method | The HTTP method of the request |
 | Path | The URL path the request was made to |
 | Duration | The time taken for the request |
+| Created | Timestamp of when the request was made |
 
 ## Request log details {% #request-log-details %}
 

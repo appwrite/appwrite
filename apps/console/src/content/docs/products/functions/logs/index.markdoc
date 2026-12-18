@@ -38,7 +38,7 @@ Use execution logs to see what happened in one request. Use runtime logs to foll
 ![A function's Logs tab with the deployment picker, filters, a log volume chart, and log lines with level badges](/images/docs/functions/logs/function-logs.avif)
 {% /only_light %}
 
-Lines are listed newest first, with their time, level, and message. The tab opens on the last hour. Select **Load older** at the bottom of the list to read further back.
+Lines are listed newest first, with their time, level, and message. The tab opens on the last hour. If that hour is empty but earlier lines exist, select **Show the last 24 hours**. Select **Load older** at the bottom of the list to read further back.
 
 Runtime logs are kept per deployment. To read every function, site, and database in the project in one list, use the [project Logs page](#project).
 
@@ -112,7 +112,7 @@ return function ($context) {
 The toolbar above the lines narrows what you see:
 
 - **Time range:** the last 15 minutes, 1 hour, 6 hours, or 24 hours. Pick dates on the calendar to read further back, up to your plan's [retention](#retention).
-- **Filters:** show only some **levels** (debug, info, warn, error), with a count for each, or only one **stream** (stdout or stderr).
+- **Filters:** show only some levels (**Error**, **Warning**, **Info**, **Debug**), with a count of loaded lines for each, or only one stream (**stdout** or **stderr**).
 - **Search:** show only lines that contain your text.
 - **Line menu:** right-click a line to show only lines with its level or stream, to hide them, or to copy the line, its message, or its JSON.
 
@@ -133,17 +133,19 @@ The API applies the time range and stream filter. Search and the level filter ap
 
 Above the lines, a chart counts the lines written in each interval of the time range, with stdout and stderr stacked. A spike of stderr lines is usually the first sign of a problem.
 
-Drag across the chart to zoom the list to that window. Reset the zoom from the chart to go back to the full range. The chart's counts can trail the newest lines by a few minutes.
+On a function's **Logs** tab, the chart counts the selected deployment. Drag across the chart to zoom the list to that window, and select **Reset zoom** to go back to the full range.
+
+The chart updates when you change the filters or select refresh, and every 30 seconds while **Live** is on. Its counts can trail the newest lines by a few minutes.
 
 # Live tail {% #live %}
 
-Turn on **Live** to follow new lines as they arrive. The viewer checks for new lines every 5 seconds and keeps up to 1,000 new lines. It pauses while the browser tab is hidden. Live tail follows the clock, so turning it on clears a window you zoomed into on the chart.
+Turn on **Live** to follow new lines as they arrive. The viewer checks for new lines every 5 seconds and keeps up to 1,000 new lines. It pauses while the browser tab is hidden. Live tail follows the clock, so turning it on clears a window you zoomed into on the chart. Dragging across the chart or picking dates on the calendar turns **Live** off.
 
 # Line details {% #details %}
 
 Select a line to open its details:
 
-- **Message:** the line's message, with its level.
+- **Message:** the line's message. Its level and time appear above it.
 - **Fields:** every field of a JSON or logfmt line, including nested fields such as `err.stack`.
 - **Details:** level, stream, region, deployment, log ID, and timestamp.
 - **Raw:** the line as it was written, with JSON pretty-printed.
@@ -186,7 +188,7 @@ To list a function's logs, pass:
 - The function ID as `resourceId`.
 - A `deploymentId` query for the deployment you want to read.
 
-This example lists the stderr lines a deployment wrote since a given time, newest first:
+This example lists the stderr lines a deployment wrote since a given time, newest first. Set the time to one within your plan's [retention](#retention):
 
 {% multicode %}
 ```server-nodejs
@@ -205,7 +207,7 @@ const result = await logs.list({
     queries: [
         Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query.equal('stream', ['stderr']),
-        Query.greaterThanEqual('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query.greaterThanEqual('timestamp', '2026-12-18T09:00:00.000Z'),
         Query.orderDesc('timestamp'),
         Query.limit(100),
     ],
@@ -231,7 +233,7 @@ const result = await logs.list({
     queries: [
         Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query.equal('stream', ['stderr']),
-        Query.greaterThanEqual('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query.greaterThanEqual('timestamp', '2026-12-18T09:00:00.000Z'),
         Query.orderDesc('timestamp'),
         Query.limit(100),
     ],
@@ -255,7 +257,7 @@ result = logs.list(
     queries=[
         Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query.equal('stream', ['stderr']),
-        Query.greater_than_equal('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query.greater_than_equal('timestamp', '2026-12-18T09:00:00.000Z'),
         Query.order_desc('timestamp'),
         Query.limit(100),
     ],
@@ -281,7 +283,7 @@ $result = $logs->list(
     queries: [
         Query::equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query::equal('stream', ['stderr']),
-        Query::greaterThanEqual('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query::greaterThanEqual('timestamp', '2026-12-18T09:00:00.000Z'),
         Query::orderDesc('timestamp'),
         Query::limit(100),
     ],
@@ -305,7 +307,7 @@ result = logs.list(
     queries: [
         Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query.equal('stream', ['stderr']),
-        Query.greater_than_equal('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query.greater_than_equal('timestamp', '2026-12-18T09:00:00.000Z'),
         Query.order_desc('timestamp'),
         Query.limit(100),
     ]
@@ -328,7 +330,7 @@ var result = await logs.List(
     queries: new List<string> {
         Query.Equal("deploymentId", new List<string> { "<DEPLOYMENT_ID>" }),
         Query.Equal("stream", new List<string> { "stderr" }),
-        Query.GreaterThanEqual("timestamp", "2026-12-10T09:00:00.000Z"),
+        Query.GreaterThanEqual("timestamp", "2026-12-18T09:00:00.000Z"),
         Query.OrderDesc("timestamp"),
         Query.Limit(100),
     }
@@ -350,7 +352,7 @@ final result = await logs.list(
     queries: [
         Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query.equal('stream', ['stderr']),
-        Query.greaterThanEqual('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query.greaterThanEqual('timestamp', '2026-12-18T09:00:00.000Z'),
         Query.orderDesc('timestamp'),
         Query.limit(100),
     ],
@@ -374,7 +376,7 @@ val result = logs.list(
     queries = listOf(
         Query.equal("deploymentId", listOf("<DEPLOYMENT_ID>")),
         Query.equal("stream", listOf("stderr")),
-        Query.greaterThanEqual("timestamp", "2026-12-10T09:00:00.000Z"),
+        Query.greaterThanEqual("timestamp", "2026-12-18T09:00:00.000Z"),
         Query.orderDesc("timestamp"),
         Query.limit(100),
     ),
@@ -396,7 +398,7 @@ let result = try await logs.list(
     queries: [
         Query.equal("deploymentId", value: ["<DEPLOYMENT_ID>"]),
         Query.equal("stream", value: ["stderr"]),
-        Query.greaterThanEqual("timestamp", value: "2026-12-10T09:00:00.000Z"),
+        Query.greaterThanEqual("timestamp", value: "2026-12-18T09:00:00.000Z"),
         Query.orderDesc("timestamp"),
         Query.limit(100),
     ]
@@ -427,7 +429,7 @@ func main() {
         logs.WithListQueries([]string{
             query.Equal("deploymentId", []string{"<DEPLOYMENT_ID>"}),
             query.Equal("stream", []string{"stderr"}),
-            query.GreaterThanEqual("timestamp", "2026-12-10T09:00:00.000Z"),
+            query.GreaterThanEqual("timestamp", "2026-12-18T09:00:00.000Z"),
             query.OrderDesc("timestamp"),
             query.Limit(100),
         }),
@@ -461,7 +463,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(vec![
             Query::equal("deploymentId", "<DEPLOYMENT_ID>").to_string(),
             Query::equal("stream", "stderr").to_string(),
-            Query::greater_than_equal("timestamp", "2026-12-10T09:00:00.000Z").to_string(),
+            Query::greater_than_equal("timestamp", "2026-12-18T09:00:00.000Z").to_string(),
             Query::order_desc("timestamp").to_string(),
             Query::limit(100).to_string(),
         ]),
@@ -479,7 +481,7 @@ curl -G https://<REGION>.cloud.appwrite.io/v1/logs \
   --data-urlencode "resourceId=<FUNCTION_ID>" \
   --data-urlencode 'queries[]={"method":"equal","attribute":"deploymentId","values":["<DEPLOYMENT_ID>"]}' \
   --data-urlencode 'queries[]={"method":"equal","attribute":"stream","values":["stderr"]}' \
-  --data-urlencode 'queries[]={"method":"greaterThanEqual","attribute":"timestamp","values":["2026-12-10T09:00:00.000Z"]}' \
+  --data-urlencode 'queries[]={"method":"greaterThanEqual","attribute":"timestamp","values":["2026-12-18T09:00:00.000Z"]}' \
   --data-urlencode 'queries[]={"method":"orderDesc","attribute":"timestamp"}' \
   --data-urlencode 'queries[]={"method":"limit","values":[100]}'
 ```
