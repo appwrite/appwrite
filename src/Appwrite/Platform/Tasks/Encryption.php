@@ -11,7 +11,6 @@ use Utopia\Config\Config;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
-use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Platform\Action;
@@ -159,9 +158,10 @@ class Encryption extends Action
 
     /**
      * Backfill for projects created before project creation made their data key: key version 1 for the
-     * console and every project with encryptionKeyVersion 0, then the version. The key is written before
-     * the version and a key that exists and opens is kept, so an interrupted run is finished by the next
-     * one. A key that exists and does not open fails its project and the run; it is never replaced here.
+     * console and every project with encryptionKeyVersion 0, then the version, through Keys::backfill().
+     * The key is written before the version and a key that exists and opens is kept, so an interrupted run
+     * is finished by the next one. A key that exists and does not open fails its project and the run; it is
+     * never replaced here.
      */
     private function keys(Database $dbForPlatform, Keys $projectKeys, string $after, bool $commit, int $batch): void
     {
@@ -175,10 +175,16 @@ class Encryption extends Action
             $console = new Document(['$id' => 'console', '$sequence' => 'console']);
             if ($this->hasKey($projectKeys, $console)) {
                 $done++;
-            } elseif (!$commit || $this->createKey($projectKeys, $console)) {
-                $created++;
             } else {
-                $failed[] = 'console';
+                try {
+                    if ($commit) {
+                        $projectKeys->backfill($console);
+                    }
+                    $created++;
+                } catch (\UnexpectedValueException $error) {
+                    Console::error($error->getMessage());
+                    $failed[] = 'console';
+                }
             }
             Console::log('Project console done');
         }
@@ -202,27 +208,13 @@ class Encryption extends Action
             }
 
             if ($commit) {
-                // The project row stays locked until its key and version are written, so a delete waits or wins.
-                // $projectKeys is on this same $dbForPlatform, so the key joins the transaction.
-                $result = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $projectKeys, $project): string {
-                    $locked = $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
-                    if ($locked->isEmpty()) {
-                        return 'deleted';
+                try {
+                    if (!$projectKeys->backfill($project)) {
+                        Console::log('Project ' . $project->getId() . ' deleted, skipped');
+                        continue;
                     }
-                    if (!$this->createKey($projectKeys, $locked)) {
-                        return 'failed';
-                    }
-                    $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('projects', $locked->getId(), new Document([
-                        'encryptionKeyVersion' => 1,
-                    ])));
-
-                    return 'created';
-                });
-                if ($result === 'deleted') {
-                    Console::log('Project ' . $project->getId() . ' deleted, skipped');
-                    continue;
-                }
-                if ($result === 'failed') {
+                } catch (\UnexpectedValueException $error) {
+                    Console::error($error->getMessage());
                     $failed[] = $project->getId();
                     continue;
                 }
@@ -247,23 +239,6 @@ class Encryption extends Action
             $projectKeys->get($project, 1);
             return true;
         } catch (\RuntimeException) {
-            return false;
-        }
-    }
-
-    /**
-     * Create key version 1, or keep the one a previous run created if it opens. False if it does not open.
-     */
-    private function createKey(Keys $projectKeys, Document $project): bool
-    {
-        try {
-            $projectKeys->create($project, 1);
-            return true;
-        } catch (Duplicate) {
-            if ($this->hasKey($projectKeys, $project)) {
-                return true;
-            }
-            Console::error('Project ' . $project->getId() . ': key version 1 exists and does not open');
             return false;
         }
     }
