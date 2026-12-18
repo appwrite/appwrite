@@ -1,14 +1,17 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
-import { CodeBlock } from '@/components/global/shared/CodeBlock'
+import { ConnectCodeExample } from '@/components/global/shared/ConnectCodeExample'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { AIProviderIcon } from '@/components/global/shared/AIProviderIcon'
 import { Badge } from '@/components/ui/badge'
 import { modelFilter } from '@/lib/ai/generation-links'
 import { getAIDataPolicyViolation, joinModel } from '@/lib/ai/providers'
+import { getAITextGenerationSnippets } from '@/lib/ai/sdk-snippets'
+import { getApiEndpoint } from '@/lib/appwrite/endpoint'
 import { useT } from '@/lib/i18n/translate'
+import { useProject } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { ViewGenerationsButton } from '../../../../shared/ViewGenerations'
 import { CreateGenerationButton } from '../../../_components/CreateGenerationButton'
@@ -57,11 +60,6 @@ function DetailField({
   )
 }
 
-/** A string as a single-quoted JavaScript literal. */
-function quote(value: string): string {
-  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
-}
-
 interface ModelDrawerProps {
   projectId: string
   provider: Models.AiProvider
@@ -86,6 +84,13 @@ export function ModelDrawer({
   canCreateGenerations,
 }: ModelDrawerProps) {
   const t = useT()
+  const { project } = useProject(projectId)
+  const endpoint = useMemo(
+    () => getApiEndpoint(project?.region),
+    [project?.region],
+  )
+  // The language stays picked from one model to the next.
+  const [snippetId, setSnippetId] = useState('node')
 
   // The last model stays in the drawer while it slides out.
   const [shown, setShown] = useState(model)
@@ -96,12 +101,11 @@ export function ModelDrawer({
     !!shown &&
     !isPolicyLoading &&
     getAIDataPolicyViolation(policy, shown) !== null
-  const snippet = [
-    'const generation = await ai.createTextGeneration({',
-    `  model: ${quote(fullName)},`,
-    "  messages: [{ role: 'user', content: 'Hello!' }],",
-    '})',
-  ].join('\n')
+  const snippets = useMemo(
+    () => getAITextGenerationSnippets({ endpoint, projectId, model: fullName }),
+    [endpoint, projectId, fullName],
+  )
+  const snippet = snippets.find((item) => item.id === snippetId) ?? snippets[0]
 
   const formatTokens = (tokens?: number | null) =>
     tokens == null
@@ -192,11 +196,18 @@ export function ModelDrawer({
                 </DetailSection>
 
                 <DetailSection title={t('Example')} bodyClassName="p-0">
-                  <CodeBlock
-                    code={snippet}
-                    language="node"
-                    variant="headless"
-                    copyInside
+                  <ConnectCodeExample
+                    code={snippet.code}
+                    language={snippet.language}
+                    tabs={snippets.map((item) => ({
+                      id: item.id,
+                      label: item.label,
+                    }))}
+                    activeTabId={snippet.id}
+                    onTabChange={setSnippetId}
+                    selectorVariant="dropdown"
+                    selectorAriaLabel={t('Code language')}
+                    headless
                   />
                 </DetailSection>
               </div>
