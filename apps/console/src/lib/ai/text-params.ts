@@ -27,10 +27,13 @@ import {
   type AIParamError,
 } from '@/lib/ai/param-validation'
 
-/** Every param but the ones the form has fields of their own for. */
+/**
+ * Every param but the ones the form has fields of their own for. The tools
+ * have a form of their own, under "Advanced" with the other params of tools.
+ */
 export type AITextParamKey = Exclude<
   keyof AIMethodParams<'createTextGeneration'>,
-  'model' | 'messages' | 'async'
+  'model' | 'messages' | 'async' | 'toolName'
 >
 
 export type AITextParamGroup =
@@ -247,30 +250,13 @@ export const AI_TEXT_PARAM_FIELDS: AITextParamField[] = [
     samples: AI_SCHEMA_SAMPLES,
   },
   {
-    key: 'tools',
-    group: 'tools',
-    label: 'Tools',
-    hint: 'Tools the model may ask to call. Appwrite never runs them.',
-    kind: 'json',
-    shape: 'array',
-    placeholder:
-      '[{"name":"getWeather","description":"Current weather in a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]',
-  },
-  {
     key: 'toolChoice',
     group: 'tools',
     label: 'Tool choice',
+    hint: 'Whether the model calls a tool: it decides, never, or always.',
     kind: 'enum',
     options: AI_TEXT_TOOL_CHOICES,
     default: AITextToolChoice.Auto,
-  },
-  {
-    key: 'toolName',
-    group: 'tools',
-    label: 'Tool name',
-    hint: 'The one tool the model must call. Needs tool choice set to required.',
-    kind: 'text',
-    maxLength: AI_PARAM_LIMITS.toolName.maxLength,
   },
   {
     key: 'parallelToolCalls',

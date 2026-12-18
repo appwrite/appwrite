@@ -181,6 +181,7 @@ export function AdvancedParams({
   onChange,
   errors,
   supportedParameters,
+  tools,
   disabled,
 }: {
   type: AIGenerationType
@@ -191,6 +192,8 @@ export function AdvancedParams({
   errors: CreateGenerationErrors
   /** Params the text model is known to accept. Left out while unknown. */
   supportedParameters?: string[]
+  /** The form of the tools, first among the params of tools. */
+  tools?: ReactNode
   disabled: boolean
 }) {
   const t = useT()
@@ -242,6 +245,7 @@ export function AdvancedParams({
                 {t(group.label)}
               </p>
               <div className="grid gap-4 sm:grid-cols-2">
+                {group.id === 'tools' ? tools : null}
                 {AI_TEXT_PARAM_FIELDS.filter(
                   (field) => field.group === group.id,
                 ).map(renderField)}
