@@ -3323,6 +3323,7 @@ dependencies = [
  "utopia-system",
  "utopia-telemetry",
  "utopia-validators",
+ "zeroize",
 ]
 
 [[package]]
