@@ -77,6 +77,9 @@ pub struct Aggregation {
     sources: Vec<(String, String)>,
     /// The keys of the attributes every document carries.
     internal: Vec<String>,
+    /// The id of the collection each join alias reads, `""` for the
+    /// collection read.
+    collections: Vec<(String, String)>,
 }
 
 fn lookup<'m, T>(map: &'m [(String, T)], key: &str) -> Option<&'m T> {
@@ -105,12 +108,14 @@ impl Aggregation {
 
         let mut schema: Vec<(String, Attribute)> = Vec::new();
         let mut origins: Vec<(String, String)> = Vec::new();
+        let mut collections = vec![(String::new(), collection.id().to_owned())];
         for attribute in internal.iter().cloned().chain(attributes(collection)) {
             let key = attribute.key.clone();
             assign(&mut schema, &key, attribute);
             assign(&mut origins, &key, String::new());
         }
         for (alias, definition) in joined {
+            assign(&mut collections, alias, definition.id().to_owned());
             for attribute in internal.iter().cloned().chain(attributes(definition)) {
                 let key = format!("{alias}.{}", attribute.key);
                 assign(&mut schema, &key, attribute);
@@ -126,6 +131,7 @@ impl Aggregation {
             attributes: Vec::new(),
             sources: Vec::new(),
             internal: internal.iter().map(|a| a.key.clone()).collect(),
+            collections,
         };
 
         for query in queries {
@@ -226,8 +232,12 @@ impl Aggregation {
             keys.push((name, key));
         }
 
+        // Decoded as a read of the collection the groups come from: a filter such as `encrypt`
+        // binds a value to that collection
+        let id = lookup(&self.collections, alias).map_or(alias, String::as_str);
+        stored.put(document::COLLECTION, Value::Str(Str::from(id)));
         let mut definition = Document::empty();
-        definition.put(document::ID, Value::Str(Str::from(alias)));
+        definition.put(document::ID, Value::Str(Str::from(id)));
         definition.put("attributes", Value::Array(Array::from_list(definitions)));
         let collection = Collection::from_document(&definition)?;
         let selections: Vec<String> = keys.iter().map(|(_, key)| key.clone()).collect();
