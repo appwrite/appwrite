@@ -7,7 +7,6 @@ namespace Tests\E2E\Services\Databases;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Encryption\Project\Cipher;
 use Appwrite\Encryption\Project\Keys;
-use Appwrite\Encryption\Slot;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\OpenSSL\OpenSSL;
 use PDO;
@@ -689,7 +688,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
         // PHP writes with the project's key; the Rust API still writes with the server key
         if (array_key_exists('key', $box)) {
             [$project, $collection] = explode('_', substr($table, 1), 2);
-            return (new Cipher(new Keys($this->platform(), new Env())))->decrypt($box, new Slot($project, $collection, 'secret'));
+            return (new Cipher(new Keys($this->platform(), new Env())))->decrypt($box, $project, $collection, 'secret');
         }
         $this->assertSame(OpenSSL::CIPHER_AES_128_GCM, $box['method']);
         $plain = OpenSSL::decrypt($box['data'], $box['method'], EncryptionKey::get((string) $box['version']), 0, hex2bin($box['iv']), hex2bin($box['tag']));

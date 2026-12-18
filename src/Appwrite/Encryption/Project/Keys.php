@@ -2,7 +2,7 @@
 
 namespace Appwrite\Encryption\Project;
 
-use Appwrite\Encryption\Slot;
+use Appwrite\Database\Factory;
 use Appwrite\Encryption\Wrapper\Adapter as Wrapper;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -167,19 +167,21 @@ final class Keys
     }
 
     /**
-     * The key version a value written to the slot encrypts with: the owning
+     * The key version a value written for a project encrypts with: the owning
      * project's `encryptionKeyVersion`. A project that has none yet (0, made
      * before project keys) gets version 1 on its first encrypted write. The
      * console has no projects row and always writes with version 1.
      *
+     * @param string $project the internal id of the project that owns the row, from Factory::getProject()
+     * @param string $collection the collection the row is written to
      * @param Document $document the row being written, which is the project itself for its own attributes
      *
      * @throws \RuntimeException When the project does not exist or its key cannot be created
      */
-    public function current(Slot $slot, Document $document): int
+    public function current(string $project, string $collection, Document $document): int
     {
-        if ($slot->projectInternalId === Slot::CONSOLE) {
-            $console = new Document(['$id' => Slot::CONSOLE, '$sequence' => Slot::CONSOLE]);
+        if ($project === Factory::CONSOLE_PROJECT) {
+            $console = new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]);
             $exists = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($console, 1)));
 
             if ($exists->isEmpty()) {
@@ -190,30 +192,30 @@ final class Keys
         }
 
         // The project's own row is being written: it carries the version, and this write stores it
-        $writing = $slot->collection === 'projects' && $document->getSequence() === $slot->projectInternalId;
+        $writing = $collection === 'projects' && $document->getSequence() === $project;
 
-        $project = $writing ? $document : $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->findOne('projects', [
-            Query::equal('$sequence', [$slot->projectInternalId]),
+        $row = $writing ? $document : $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->findOne('projects', [
+            Query::equal('$sequence', [$project]),
             // Only the version: the rest of the row would run its own filters for nothing
             Query::select(['encryptionKeyVersion']),
         ]));
 
-        if ($project->isEmpty()) {
-            throw new \RuntimeException('Project ' . $slot->projectInternalId . ' not found, refusing to encrypt.');
+        if ($row->isEmpty()) {
+            throw new \RuntimeException('Project ' . $project . ' not found, refusing to encrypt.');
         }
 
-        $version = (int) $project->getAttribute('encryptionKeyVersion', 0);
+        $version = (int) $row->getAttribute('encryptionKeyVersion', 0);
 
         if ($version > 0) {
             return $version;
         }
 
-        $this->createOnce($project, 1);
+        $this->createOnce($row, 1);
 
         if ($writing) {
             $document->setAttribute('encryptionKeyVersion', 1);
         } else {
-            $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+            $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', $row->getId(), new Document([
                 'encryptionKeyVersion' => 1,
             ])));
         }

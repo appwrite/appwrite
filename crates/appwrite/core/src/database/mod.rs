@@ -30,7 +30,8 @@ use utopia_database::database::Hook;
 use utopia_database::event::Event;
 use utopia_database::hook::relationships::Relationships;
 use utopia_database::hook::{Permissions, Tenancy};
-use utopia_database::{Adapter, Authorization, Database, Value};
+use utopia_database::value::to_text;
+use utopia_database::{Adapter, Authorization, Database, Document, Value};
 
 use crate::shadow::{Shadow, WriteGuard};
 use crate::{Error, ErrorType, Result};
@@ -42,6 +43,9 @@ pub const SCHEMA: &str = "appwrite";
 
 /// `APP_DATABASE_QUERY_MAX_VALUES`.
 pub const QUERY_MAX_VALUES: i64 = 500;
+
+/// `Factory::CONSOLE_PROJECT`: the console project's internal id.
+const CONSOLE_PROJECT: &str = "console";
 
 /// `APP_LIMIT_COUNT`.
 pub const LIMIT_COUNT: i64 = 5000;
@@ -523,6 +527,42 @@ impl Databases {
 fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
     let cap = i64::try_from(cap.as_millis()).unwrap_or(i64::MAX).max(1);
     if configured > 0 { configured.min(cap) } else { 0 }
+}
+
+/// `Factory::getProject()`: the internal id of the project owning a row of `collection` read through
+/// `database`, told only by where the row lives; empty where PHP throws because it cannot be told.
+/// `platform_namespace` is the platform database's, which PHP's `Factory` holds.
+pub(crate) fn get_project(
+    database: &Database,
+    platform_namespace: &str,
+    collection: &str,
+    document: &Document,
+) -> String {
+    if database.shared_tables() {
+        let tenant = if database.tenant_per_document() { document.tenant() } else { Some(database.tenant()) };
+        return tenant.map(|tenant| to_text(&tenant)).unwrap_or_default();
+    }
+    let namespace = database.namespace();
+    if namespace == platform_namespace {
+        return get_platform_project(collection, document);
+    }
+    // A project with tables of its own is in namespace `_<project internal id>`.
+    namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default()
+}
+
+/// `Factory::getPlatformProject()`: the project a row of a platform collection belongs to.
+fn get_platform_project(collection: &str, document: &Document) -> String {
+    let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
+    match collection {
+        // The console's own users, and what signs them in.
+        "users" | "tokens" | "authenticators" | "challenges" | "sessions" | "devices" | "identities"
+        | "memberships" | "providers" => CONSOLE_PROJECT.to_owned(),
+        "projects" => document.sequence().map(to_text).unwrap_or_default(),
+        "schedules" | "webhooks" | "installations" => text("projectInternalId"),
+        // Keys and transfers name the resource they act on; a project's are the only ones stored here.
+        "keys" | "transfers" if text("resourceType") == "projects" => text("resourceInternalId"),
+        _ => String::new(),
+    }
 }
 
 #[cfg(test)]

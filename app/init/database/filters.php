@@ -1,9 +1,9 @@
 <?php
 
+// Rust signs each filter by the lines of its closures (crates/appwrite/core/src/database/filters.rs): keep them in place
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Encryption\Project\Cipher;
 use Appwrite\Encryption\Project\Keys;
-use Appwrite\Encryption\Slot;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Network\Platform;
 use Appwrite\OpenSSL\OpenSSL;
@@ -314,7 +314,7 @@ Database::addFilter(
 
 Database::addFilter(
     'encrypt',
-    // Encrypts with the key of the project that owns the slot. A value whose project cannot be found is never written, and never with the server key
+    // Encrypts with the key of the project that owns the row. A value whose project cannot be found is never written, and never with the server key
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         // An empty value holds nothing to protect, as null does, and is stored as it is. Empty JSON defaults such as a new
         // project's smtp are written before the row has the internal id its key is bound to
@@ -323,16 +323,16 @@ Database::addFilter(
         }
 
         $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
-        $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+        $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
+        $dbForPlatform = $factory->platform();
         // A platform write may hold the platform's only pooled connection in a transaction: read its keys through it
         $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
         $collection = $collection !== '' ? $collection : $document->getCollection();
 
-        $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection, $attribute, $document);
-        $wrapper = new Env();
-        $projectKeys = new Keys($dbForPlatform, $wrapper);
+        $project = $factory->getProject($database, $collection, $document);
+        $projectKeys = new Keys($dbForPlatform, new Env());
 
-        return (new Cipher($projectKeys))->encrypt((string) $value, $slot, $projectKeys->current($slot, $document));
+        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $collection, $attribute, $projectKeys->current($project, $collection, $document));
     },
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         if (is_null($value)) {
@@ -346,15 +346,15 @@ Database::addFilter(
 
         $value = json_decode($value, true);
 
-        // A value naming a project key opens only with that key, never with the server key
+        // A value naming a project key opens only with that key, never with the server key. Its keys are read as encode reads them
         if (\is_array($value) && \array_key_exists('key', $value)) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
-            $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
-            // As in encode: a platform read may run in a transaction holding the platform's only pooled connection
+            $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
+            $dbForPlatform = $factory->platform();
             $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
-            $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection !== '' ? $collection : $document->getCollection(), $attribute, $document);
+            $project = $factory->getProject($database, $collection !== '' ? $collection : $document->getCollection(), $document);
 
-            return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $slot);
+            return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $project, $collection !== '' ? $collection : $document->getCollection(), $attribute);
         }
 
         $key = EncryptionKey::get((string) $value['version']);

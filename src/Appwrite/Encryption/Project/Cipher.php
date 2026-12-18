@@ -2,19 +2,18 @@
 
 namespace Appwrite\Encryption\Project;
 
-use Appwrite\Encryption\Slot;
 use Utopia\Database\Document;
 
 /**
- * Encrypts a stored value with its project's key, bound to the slot that holds it.
+ * Encrypts a stored value with the key of the project that owns it.
  *
  * The stored JSON is `{data, iv, tag, key}`, the key named as
  * `{projectInternalId}:{keyVersion}`. A `key` means AES-256-GCM with that project
- * key, so the value carries no `method` or `version`. The
- * authenticated data is built from the slot, where the row lives, not from the
- * value, so a value copied to another project, collection or attribute does not
- * decrypt. A value that does not decrypt is an error: it is never retried with
- * another key.
+ * key, so the value carries no `method` or `version`. The authenticated data is
+ * the project, collection and attribute where the value is stored, not taken from
+ * the value, so a value copied to another project, collection or attribute does
+ * not decrypt. A value that does not decrypt is an error: it is never retried
+ * with another key.
  */
 final class Cipher
 {
@@ -37,20 +36,24 @@ final class Cipher
     }
 
     /**
-     * The JSON stored for a plaintext encrypted with the slot's project key of the given version.
+     * The JSON stored for a plaintext encrypted with the project's key of the given version.
+     *
+     * @param string $project internal id of the project that owns the value, from {@see \Appwrite\Database\Factory::getProject()}
      *
      * @throws \RuntimeException When the project key is missing or does not unwrap, or encryption fails
      */
-    public function encrypt(#[\SensitiveParameter] string $plaintext, Slot $slot, int $keyVersion): string
+    public function encrypt(#[\SensitiveParameter] string $plaintext, string $project, string $collection, string $attribute, int $keyVersion): string
     {
+        self::assertStoredAt($project, $collection, $attribute);
+
         if ($keyVersion < 1) {
             throw new \RuntimeException('Project key version must be 1 or more.');
         }
 
-        $key = $this->key($slot, $keyVersion);
+        $key = $this->key($project, $keyVersion);
         $iv = \random_bytes(self::IV_LENGTH);
         $tag = '';
-        $data = \openssl_encrypt($plaintext, self::METHOD, $key, 0, $iv, $tag, self::aad($slot), self::TAG_LENGTH);
+        $data = \openssl_encrypt($plaintext, self::METHOD, $key, 0, $iv, $tag, self::aad($project, $collection, $attribute), self::TAG_LENGTH);
 
         if ($data === false) {
             throw new \RuntimeException('Failed to encrypt value.');
@@ -60,7 +63,7 @@ final class Cipher
             'data' => $data,
             'iv' => \bin2hex($iv),
             'tag' => \bin2hex($tag),
-            'key' => $slot->projectInternalId . ':' . $keyVersion,
+            'key' => $project . ':' . $keyVersion,
         ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     }
 
@@ -68,12 +71,15 @@ final class Cipher
      * The plaintext of a decoded stored value that names a project key.
      *
      * @param array<string, mixed> $value
+     * @param string $project internal id of the project that owns the value, from {@see \Appwrite\Database\Factory::getProject()}
      *
      * @throws \RuntimeException When the value is malformed or carries other fields, names another project's key, its key is missing, or it does not decrypt
      */
-    public function decrypt(array $value, Slot $slot): string
+    public function decrypt(array $value, string $project, string $collection, string $attribute): string
     {
-        $name = $slot->collection . '.' . $slot->attribute;
+        self::assertStoredAt($project, $collection, $attribute);
+
+        $name = $collection . '.' . $attribute;
         $keyId = $value['key'] ?? null;
         $separator = \is_string($keyId) ? \strrpos($keyId, ':') : false;
 
@@ -88,8 +94,8 @@ final class Cipher
             throw new \RuntimeException("Encrypted value of {$name} does not name a project key version.");
         }
 
-        if ($projectInternalId !== $slot->projectInternalId) {
-            throw new \RuntimeException("Encrypted value of {$name} names project key {$keyId}, but is stored in project {$slot->projectInternalId}.");
+        if ($projectInternalId !== $project) {
+            throw new \RuntimeException("Encrypted value of {$name} names project key {$keyId}, but is stored in project {$project}.");
         }
 
         $unexpected = \array_diff(\array_keys($value), self::FIELDS);
@@ -106,8 +112,8 @@ final class Cipher
             throw new \RuntimeException("Encrypted value of {$name} is malformed.");
         }
 
-        $key = $this->key($slot, (int) $keyVersion);
-        $plaintext = \openssl_decrypt($data, self::METHOD, $key, 0, $iv, $tag, self::aad($slot));
+        $key = $this->key($project, (int) $keyVersion);
+        $plaintext = \openssl_decrypt($data, self::METHOD, $key, 0, $iv, $tag, self::aad($project, $collection, $attribute));
 
         if ($plaintext === false) {
             throw new \RuntimeException("Encrypted value of {$name} does not decrypt with project key {$keyId}.");
@@ -116,15 +122,22 @@ final class Cipher
         return $plaintext;
     }
 
-    /**
-     * The slot's project key of a version, unwrapped for this call only.
-     */
-    private function key(Slot $slot, int $version): string
+    private static function assertStoredAt(string $project, string $collection, string $attribute): void
     {
-        $key = $this->projectKeys->get(new Document(['$sequence' => $slot->projectInternalId]), $version);
+        if ($project === '' || $collection === '' || $attribute === '') {
+            throw new \RuntimeException('An encrypted value needs its project, collection and attribute.');
+        }
+    }
+
+    /**
+     * The project's key of a version, unwrapped for this call only.
+     */
+    private function key(string $project, int $version): string
+    {
+        $key = $this->projectKeys->get(new Document(['$sequence' => $project]), $version);
 
         if (\strlen($key) !== self::KEY_LENGTH) {
-            throw new \RuntimeException('Project key ' . $slot->projectInternalId . '-' . $version . ' is not ' . self::KEY_LENGTH . ' bytes.');
+            throw new \RuntimeException('Project key ' . $project . '-' . $version . ' is not ' . self::KEY_LENGTH . ' bytes.');
         }
 
         return $key;
@@ -133,9 +146,9 @@ final class Cipher
     /**
      * Authenticated data: the project, collection and attribute where the value is stored.
      */
-    private static function aad(Slot $slot): string
+    private static function aad(string $project, string $collection, string $attribute): string
     {
-        return self::AAD_PREFIX . '|' . $slot->projectInternalId . '|' . $slot->collection . '|' . $slot->attribute;
+        return self::AAD_PREFIX . '|' . $project . '|' . $collection . '|' . $attribute;
     }
 
     /**
