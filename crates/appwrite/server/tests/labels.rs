@@ -13,10 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use appwrite_core::platform::{Limit, Route};
-use appwrite_server::MODULES;
-
-/// Modules whose PHP actions are deleted: nothing is left to compare their routes with.
-const RETIRED: &[&str] = &["users"];
+use appwrite_server::{MODULES, RETIRED};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
 const DIFFERENCES: &[(&str, &str, &str)] = &[

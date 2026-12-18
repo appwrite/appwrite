@@ -2367,6 +2367,15 @@ return [
                 'filter' => ''
             ],
             [
+                'name' => '_APP_RUST_MODULES',
+                'description' => 'Which modules the Rust API serves: `all` (the default) or `retired`, the modules with no PHP code left. With `retired`, Rust declines every other module and its fallback sends those requests to PHP.',
+                'introduction' => '',
+                'default' => 'all',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
                 'name' => '_APP_RUST_GRAPHQL_ENDPOINT',
                 'description' => 'Internal URL of the Rust API that executes GraphQL Users fields. Users has no PHP module, so leaving it empty removes the Users fields.',
                 'introduction' => '',
