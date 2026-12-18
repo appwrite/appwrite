@@ -38,6 +38,8 @@ export interface MCPSectionProps {
   projectId: string
   /** Current project name, embedded in try-it prompts so the agent targets the right project */
   projectName: string
+  /** The environment the Console is in, if any, named in the try-it prompts beside the project */
+  environmentId?: string | null
   /** When true, render without the outer card (e.g. inside a modal tab) */
   compact?: boolean
   /** Render both steps, or only install / try-it. */
@@ -189,6 +191,7 @@ function getSelfHostedMcpTools(
 export function MCPSection({
   projectId,
   projectName,
+  environmentId,
   compact = false,
   parts = 'all',
 }: MCPSectionProps) {
