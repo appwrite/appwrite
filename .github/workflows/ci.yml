@@ -1484,6 +1484,7 @@ jobs:
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
           writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
           writes+='|ReadsRustCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Legacy|TablesDB)CustomServerTest::testUpdateDocument$'
+          writes+='|ReadsRustCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
