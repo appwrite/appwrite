@@ -1,7 +1,7 @@
 ---
 layout: changelog
 title: "Run Kotlin functions on Appwrite Cloud"
-date: 2026-12-17
+date: 2026-12-18
 cover: /images/blog/announcing-kotlin-runtime/cover.avif
 tags: functions, cli
 ---

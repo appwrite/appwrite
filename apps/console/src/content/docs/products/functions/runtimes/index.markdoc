@@ -163,9 +163,14 @@ Flutter and Static are for Sites. Every other runtime works for Functions and Si
 * `kotlin-1.6 (deprecated)`
 `kotlin-1.8`
 `kotlin-1.9`
-`kotlin-2.0`
+* x86
+---
+* {% icon icon="kotlin" size="l" /%}
+* [Kotlin](https://hub.docker.com/r/openruntimes/kotlin/tags)
+* `kotlin-2.0`
 `kotlin-2.3`
-* x86 / arm64 / armv7 / armv8
+`kotlin-2.5`
+* x86 / arm64
 ---
 * {% icon icon="flutter" size="l" /%}
 * [Flutter](https://hub.docker.com/r/openruntimes/flutter/tags)
@@ -288,11 +293,7 @@ Flutter and Static are for Sites. Every other runtime works for Functions and Si
 * {% icon icon="kotlin" size="l" /%}
 * [Kotlin](https://hub.docker.com/r/openruntimes/kotlin/tags)
 * `kotlin-2.3`
-* x86 / arm64 / armv7 / armv8
----
-* {% icon icon="kotlin" size="l" /%}
-* [Kotlin](https://hub.docker.com/r/openruntimes/kotlin/tags)
-* `kotlin-2.5`
+`kotlin-2.5`
 * x86 / arm64
 ---
 {% /table %}

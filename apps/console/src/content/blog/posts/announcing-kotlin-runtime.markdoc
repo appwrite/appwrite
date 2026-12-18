@@ -2,7 +2,7 @@
 layout: post
 title: "Announcing Kotlin runtimes for Appwrite Functions on Cloud"
 description: Appwrite Cloud now runs Kotlin functions. Write serverless functions in Kotlin 2.3 or 2.5, add Gradle dependencies, and call Appwrite with the Kotlin SDK.
-date: 2026-12-17
+date: 2026-12-18
 cover: /images/blog/announcing-kotlin-runtime/cover.avif
 timeToRead: 5
 author: jayesh-somani
@@ -11,7 +11,7 @@ featured: false
 callToAction: true
 faqs:
   - question: "Which Kotlin versions can I use with Appwrite Functions on Cloud?"
-    answer: "Appwrite Cloud offers Kotlin 2.3 as the `kotlin-2.3` runtime and Kotlin 2.5 as the `kotlin-2.5` runtime. Self-hosted Appwrite also offers Kotlin 1.8, 1.9, and 2.0, and the deprecated 1.6 runtime. The full list is on the [runtimes page](/docs/products/functions/runtimes)."
+    answer: "Appwrite Cloud offers Kotlin 2.3 as the `kotlin-2.3` runtime and Kotlin 2.5 as the `kotlin-2.5` runtime. Self-hosted Appwrite offers Kotlin 1.8, 1.9, 2.0, and 2.3, and the deprecated 1.6 runtime. The full list is on the [runtimes page](/docs/products/functions/runtimes)."
   - question: "How do I create a Kotlin function on Appwrite Cloud?"
     answer: "Run `appwrite init functions` with the [Appwrite CLI](/docs/tooling/command-line/functions) and pick Kotlin as the runtime. The CLI scaffolds a starter project with `src/Main.kt` as the entrypoint and a `deps.gradle` file for dependencies. Deploy it with `appwrite push functions`, or commit it to a repository and [deploy from Git](/docs/products/functions/deploy-from-git)."
   - question: "How do I add dependencies to a Kotlin function?"
@@ -28,7 +28,7 @@ faqs:
 
 We're excited to announce **Kotlin runtimes for [Appwrite Functions](/docs/products/functions) on Cloud**. You can now write serverless functions in **Kotlin 2.3** or **Kotlin 2.5**, add libraries from Maven Central with Gradle, and call Appwrite with the Kotlin SDK, so the code behind your Android app or Ktor service stays in the language your team already writes.
 
-Both runtimes work with every function specification, and we have tested them internally before opening them up to everyone. They are available on Cloud today: pick `kotlin-2.3` or `kotlin-2.5` as the runtime when you create a function.
+Both runtimes are available on Cloud today: pick `kotlin-2.3` or `kotlin-2.5` as the runtime when you create a function.
 
 # What ships with Kotlin on Appwrite Cloud
 
@@ -37,14 +37,13 @@ Both runtimes work with every function specification, and we have tested them in
 - **Coroutines in the entrypoint.** `main` can be a `suspend` function, so you call the Appwrite SDK and other suspending APIs directly, without callbacks or `runBlocking`.
 - **The same function contract as every other runtime.** Read the request from `context.req`, respond with `context.res`, and write execution logs with `context.log` and `context.error`.
 - **The Appwrite Kotlin SDK inside your function.** Each execution receives an [ephemeral API key](/docs/products/functions/develop#ephemeral-api-key), so a function can work with TablesDB, Storage, or Users without you storing a key.
-- **Every function specification.** Kotlin functions run on every CPU and memory [specification](/docs/advanced/billing/compute#specifications) Appwrite Cloud offers, including the smallest, 0.5 vCPU and 512 MB.
 - **Every deployment path.** Scaffold and deploy with the [Appwrite CLI](/docs/tooling/command-line/functions), connect a repository to [deploy from Git](/docs/products/functions/deploy-from-git), or [upload code manually](/docs/products/functions/deploy-manually).
 
 # Choosing between Kotlin 2.3 and Kotlin 2.5
 
-JetBrains released [Kotlin 2.3.0](https://kotlinlang.org/docs/whatsnew23.html) in December 2025 and [Kotlin 2.5.0](https://kotlinlang.org/docs/whatsnew25.html) in December 2026. On Appwrite, both runtimes run your function on the same JDK, Java 25, so the runtime itself doesn't decide between them.
+JetBrains released [Kotlin 2.3.0](https://kotlinlang.org/docs/whatsnew23.html) in December 2025 and [Kotlin 2.5.0](https://kotlinlang.org/docs/whatsnew25.html) in December 2026. On Appwrite, both run your function on Java 25.
 
-The language and its support window do. Starting with Kotlin 2.4, JetBrains gives each release line of the JVM standard library 18 months of security support, and its [release page](https://kotlinlang.org/docs/releases.html) lists the 2.5 line as supported until June 2, 2028. Kotlin 2.3 predates that policy. Start new functions on `kotlin-2.5`, and pick `kotlin-2.3` when your Android app or shared modules are still on Kotlin 2.3 and you want functions compiled with the same language version. Moving a function between the two later means changing its runtime and redeploying.
+Starting with Kotlin 2.4, JetBrains gives each release line of the JVM standard library 18 months of security support, and its [release page](https://kotlinlang.org/docs/releases.html) lists the 2.5 line as supported until June 2, 2028. Kotlin 2.3 predates that policy. Start new functions on `kotlin-2.5`, and pick `kotlin-2.3` when your Android app or shared modules are still on Kotlin 2.3 and you want functions compiled with the same language version. Moving a function between the two later means changing its runtime and redeploying.
 
 # A Kotlin function on Appwrite, end to end
 
@@ -125,13 +124,13 @@ The fastest way to start is the CLI. It scaffolds the official Kotlin starter, w
 appwrite init functions
 ```
 
-Pick Kotlin 2.3 or Kotlin 2.5 when the CLI asks which runtime to use. It creates the function folder with `src/Main.kt` as the entrypoint and a `deps.gradle` file for dependencies, and it leaves the build commands empty because Gradle resolves dependencies during the build. Replace the starter code with your own, then deploy:
+When the CLI asks which runtime to use, pick `Kotlin (kotlin-2.3)` or `Kotlin (kotlin-2.5)`. It creates the function folder with `src/Main.kt` as the entrypoint and a `deps.gradle` file for dependencies, and it leaves the build commands empty because Gradle resolves dependencies during the build. Replace the starter code with your own, then deploy:
 
 ```bash
 appwrite push functions
 ```
 
-If you would rather deploy from Git, create the function in the Appwrite Console under **Functions**, connect your repository, and set the runtime to Kotlin 2.3 or Kotlin 2.5 with `src/Main.kt` as the entrypoint. Every push to the production branch then builds a new deployment. Once a build finishes, open the function's **Executions** tab and click **Execute now** to test it.
+If you would rather deploy from Git, create the function in the Appwrite Console under **Functions**, connect your repository, and set the runtime to Kotlin 2.3 or Kotlin 2.5 with `src/Main.kt` as the entrypoint. Every push to the production branch then builds a new deployment. Once a build finishes, open the function's **Executions** tab and click **Create execution** to test it.
 
 # When to reach for Kotlin on Appwrite Functions
 
