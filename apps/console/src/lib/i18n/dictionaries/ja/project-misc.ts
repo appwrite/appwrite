@@ -1613,6 +1613,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Compute over time': '経時的なコンピュート',
   'Copy API endpoint': 'API エンドポイントをコピー',
   'Copy project ID': 'プロジェクト ID をコピー',
+  'Copy environment ID': '環境 ID をコピー',
   "Couldn't load bandwidth": '帯域幅を読み込めませんでした',
   "Couldn't load compute": 'コンピュートを読み込めませんでした',
   "Couldn't load executions": '実行を読み込めませんでした',
