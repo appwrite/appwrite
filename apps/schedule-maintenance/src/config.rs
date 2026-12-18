@@ -72,9 +72,10 @@ impl Config {
     }
 
     /// DSN of the Redis the claim lives in, the one the PHP schedulers' `lock` pool connects to:
-    /// `_APP_CONNECTIONS_LOCKS`, otherwise the `_APP_REDIS_*` server.
+    /// the last entry of `_APP_CONNECTIONS_LOCKS` whatever its name (PHP registers every entry as
+    /// `lock`, so each replaces the one before), otherwise the `_APP_REDIS_*` server.
     pub fn lock_dsn(&self) -> String {
-        match self.lock.dsn.as_ref().map_or("", |list| utopia_dsn::list::named(list.expose(), "lock")) {
+        match self.lock.dsn.as_ref().map_or("", |list| utopia_dsn::list::last(list.expose())) {
             "" => self.redis.dsn(),
             dsn => dsn.to_owned(),
         }
@@ -196,6 +197,8 @@ mod tests {
         assert_eq!(config.lock_dsn(), "redis://locks:6379");
         assert_eq!(config.region(), "fra");
         assert_eq!(load([("_APP_CONNECTIONS_LOCKS", "redis://locks:6379")]).lock_dsn(), "redis://locks:6379");
+        let several = load([("_APP_CONNECTIONS_LOCKS", "lock=redis://first:6379,other=redis://last:6379")]);
+        assert_eq!(several.lock_dsn(), "redis://last:6379");
     }
 
     #[test]
