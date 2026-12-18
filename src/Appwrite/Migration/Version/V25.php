@@ -598,6 +598,7 @@ class V25 extends Migration
                     break;
 
                 case 'transfers':
+                case 'integrityDebugTokens':
                     if ($collectionType === 'console') {
                         $this->createCollection($id);
                     }
