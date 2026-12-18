@@ -9,6 +9,7 @@ mod bulk;
 mod bulk_more;
 mod counter_range;
 mod delete_race;
+mod encrypted;
 mod engine;
 mod fills;
 mod ids;
