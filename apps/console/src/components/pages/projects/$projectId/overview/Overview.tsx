@@ -63,6 +63,7 @@ import {
 } from '@/lib/usage/storage-usage'
 import { isUsageBreakdownResourceLookupPending } from '@/lib/usage/usage-resource-filters'
 import { formatApiEndpointDisplay, getApiEndpoint } from '@/lib/appwrite/sdk'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -153,6 +154,7 @@ export function View({ projectId }: ViewProps) {
     useState<ProjectPlatform | null>(null)
   const { features, isCloud } = useConsoleProfile()
   const { project } = useProject(projectId)
+  const environmentId = useActiveEnvironmentId(projectId)
   const { plan: organizationPlan } = useOrganizationPlan(project?.teamId)
   const usageLogRetentionHours = useMemo(
     () => getUsageLogRetentionHoursFromPlan(organizationPlan),
@@ -998,6 +1000,32 @@ export function View({ projectId }: ViewProps) {
                     <p>{t('Copy project ID')}</p>
                   </TooltipContent>
                 </Tooltip>
+
+                {/* Environment ID, purple like an environment's lines in code */}
+                {environmentId ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        onClick={() =>
+                          copyToClipboard(environmentId, 'environmentId')
+                        }
+                        className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-purple-500/40 bg-purple-500/15 px-2.5 py-1.5 font-mono text-[12px] text-purple-700 transition-colors hover:bg-purple-500/25 dark:text-purple-300"
+                      >
+                        <span className="truncate max-w-[120px] sm:max-w-[180px]">
+                          {environmentId}
+                        </span>
+                        {copiedField === 'environmentId' ? (
+                          <Check className="h-3 w-3 shrink-0 text-emerald-500" />
+                        ) : (
+                          <Copy className="h-3 w-3 shrink-0" />
+                        )}
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">
+                      <p>{t('Copy environment ID')}</p>
+                    </TooltipContent>
+                  </Tooltip>
+                ) : null}
 
                 {/* Endpoint Label (copies endpoint) */}
                 <Tooltip>
