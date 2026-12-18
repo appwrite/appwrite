@@ -135,3 +135,53 @@ async fn a_bound_attribute_is_not_aggregated_but_counted() {
     let rows = reader.aggregate("customers", vec![Query::count("secret", "total")]).await.unwrap();
     assert_eq!(text(&rows[0], "total"), "2");
 }
+
+/// The decoded rows of a `find()`, each as its keys and their text, in the order read.
+async fn found(reader: &Database, queries: Vec<Query>) -> Vec<Vec<(String, String)>> {
+    let documents = reader.find("customers", queries, utopia_database::PermissionType::Read).await.unwrap();
+    documents
+        .iter()
+        .map(|document| {
+            let row = document.array_copy();
+            keys(&row).into_iter().map(|key| (key.clone(), text(&row, &key))).collect()
+        })
+        .collect()
+}
+
+fn pairs(rows: &[&[(&str, &str)]]) -> Vec<Vec<(String, String)>> {
+    rows.iter().map(|row| row.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()).collect()
+}
+
+#[utopia_async::test]
+async fn distinct_values_of_a_bound_attribute_decode_in_their_row() {
+    let (reader, _writer) = databases().await;
+
+    let queries = vec![Query::select(["name", "secret"]), Query::distinct(), Query::order_asc("name", None)];
+    assert_eq!(
+        found(&reader, queries).await,
+        pairs(&[&[("name", "ann"), ("secret", "red")], &[("name", "bob"), ("secret", "blue")]])
+    );
+
+    let queries = vec![Query::select(["$id", "secret"]), Query::distinct(), Query::order_asc("$id", None)];
+    let mut rows = found(&reader, queries).await;
+    rows.iter_mut().for_each(|row| row.sort());
+    assert_eq!(rows, pairs(&[&[("$id", "c1"), ("secret", "red")], &[("$id", "c2"), ("secret", "blue")]]));
+
+    let queries = vec![note(), Query::select(["name", "note.secret"]), Query::distinct()];
+    let mut rows = found(&reader, queries).await;
+    rows.sort();
+    assert_eq!(rows, pairs(&[&[("name", "ann"), ("note.secret", "one")], &[("name", "bob"), ("note.secret", "two")]]));
+}
+
+#[utopia_async::test]
+async fn a_bound_attribute_selected_through_an_inner_join_decodes_in_its_row() {
+    let (reader, _writer) = databases().await;
+    let queries = vec![note(), Query::select(["name", "note.secret"]), Query::order_asc("name", None)];
+    let rows = found(&reader, queries).await;
+    let secrets: Vec<String> = rows
+        .iter()
+        .map(|row| row.iter().find(|(k, _)| k == "note.secret").map(|(_, v)| v.clone()).unwrap_or_default())
+        .collect();
+    assert_eq!(secrets, ["one", "two"]);
+    assert!(rows.iter().all(|row| row.iter().all(|(k, _)| k != "note.$id")), "{rows:?}");
+}
