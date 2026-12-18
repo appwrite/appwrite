@@ -220,6 +220,7 @@ Proxy:
   - 'src/Appwrite/Platform/Workers/Certificates.php'
   - 'src/Appwrite/Certificates/**'
   - 'tests/e2e/Services/Proxy/**'
+  - 'tests/e2e/Support/Proxy/**'
 
 Teams:
   - 'src/Appwrite/Platform/Modules/Teams/**'

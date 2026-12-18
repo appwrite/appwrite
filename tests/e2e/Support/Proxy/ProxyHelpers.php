@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\E2E\Services\Proxy;
+namespace Tests\E2E\Support\Proxy;
 
 use Appwrite\ID;
 use Appwrite\Tests\Async;
