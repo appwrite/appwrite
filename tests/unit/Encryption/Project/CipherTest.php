@@ -63,6 +63,8 @@ final class CipherTest extends TestCase
 
     protected function setUp(): void
     {
+        // Migrations (V23 and others) replace the subquery filters for the process: read with the app's own
+        require __DIR__ . '/../../../../app/init/database/filters.php';
         $fixture = self::fixture();
 
         foreach (self::VARIABLES as $name) {
