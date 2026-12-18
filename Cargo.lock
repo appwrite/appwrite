@@ -269,6 +269,7 @@ dependencies = [
  "utopia-http",
  "utopia-locale",
  "utopia-lock",
+ "utopia-mongo",
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
