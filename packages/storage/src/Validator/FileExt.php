@@ -34,7 +34,7 @@ class FileExt extends Validator
         // normalized in isValid(), so entries saved as "PNG" or ".png"
         // (e.g. via the API/SDKs) still match "photo.png" uploads.
         $this->allowed = \array_map(
-            static fn ($ext) => \strtolower(\ltrim(\trim((string) $ext), '.')),
+            static fn (string $ext): string => \strtolower(\ltrim(\trim($ext), '.')),
             $allowed
         );
     }

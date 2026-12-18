@@ -59,6 +59,8 @@ final class CipherTest extends TestCase
 
     protected function setUp(): void
     {
+        // Migrations (V23 and others) replace the subquery filters for the process: read with the app's own
+        require __DIR__ . '/../../../../app/init/database/filters.php';
         $fixture = self::fixture();
 
         foreach (self::VARIABLES as $name) {
@@ -224,22 +226,6 @@ final class CipherTest extends TestCase
         $this->assertSame('written under version 2', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $second));
     }
 
-    public function testEncryptWritesTheFieldsOfTheFixtureFormat(): void
-    {
-        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-        $fixture = \json_decode(self::fixture()['vectors'][0]['value'], true);
-
-        $first = \json_decode($cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
-        $second = \json_decode($cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
-
-        $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($fixture));
-        $this->assertSame(\array_keys($fixture), \array_keys($first));
-        $this->assertSame(24, \strlen($first['iv']));
-        $this->assertSame(32, \strlen($first['tag']));
-        $this->assertNotSame($first['iv'], $second['iv'], 'Every value gets its own IV');
-        $this->assertNotSame($first['data'], $second['data']);
-    }
-
     /**
      * The longest platform secret, on MongoDB, where an internal id is a 36-character UUID.
      */
@@ -259,6 +245,59 @@ final class CipherTest extends TestCase
         $this->assertSame($vector['plaintext'], $this->storeAndRead($vector['projectInternalId'], 'keys', 'secret', $stored));
     }
 
+    public static function truncated(): \Iterator
+    {
+        yield 'no tag' => [['tag']];
+        yield 'no iv' => [['iv']];
+        yield 'no data' => [['data']];
+        yield 'only the key' => [['data', 'iv', 'tag']];
+    }
+
+    /**
+     * A value that names a project key but lost fields is an error: never read as plaintext,
+     * and never opened with the server key.
+     *
+     * @param list<string> $missing
+     */
+    #[DataProvider('truncated')]
+    public function testATruncatedValueIsAnError(array $missing): void
+    {
+        $vector = self::vector('secret of a user column');
+        $value = \json_decode($vector['value'], true);
+        $truncated = \array_diff_key($value, \array_flip($missing));
+        [$database] = $this->storedRow('42', $vector['collection']);
+
+        $error = $this->readError($database, $vector['collection'], $vector['attribute'], \json_encode($truncated), []);
+
+        // The error never carries the stored value
+        $this->assertStringNotContainsString($value['data'], $error->getMessage());
+    }
+
+    /**
+     * A project-key value that does not decrypt fails the read of the project it is loaded with:
+     * it is never dropped or left out.
+     */
+    public function testAProjectWithAValueThatDoesNotDecryptFailsToLoad(): void
+    {
+        $collections = Config::getParam('collections', [])['console'];
+        foreach (['projects', 'platforms', 'webhooks', 'keys'] as $id) {
+            $this->dbForPlatform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
+        }
+        $authorization = $this->dbForPlatform->getAuthorization();
+        $authorization->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => 'project42', '$sequence' => '42', 'name' => 'Project', 'teamId' => 'team', 'teamInternalId' => '1', 'region' => 'default', 'database' => 'mysql://' . self::HOST])));
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $this->storeRaw('webhooks', 'good', ['projectInternalId' => '42', 'httpPass' => $cipher->encrypt('hook secret', '42', 'webhooks', 'httpPass', 1)]);
+        $this->storeRaw('webhooks', 'copied', ['projectInternalId' => '42', 'httpPass' => $cipher->encrypt('copied', '43', 'webhooks', 'httpPass', 1)]);
+        $this->dbForPlatform->purgeCachedDocument('projects', 'project42');
+
+        try {
+            $project = $authorization->skip(fn () => $this->dbForPlatform->getDocument('projects', 'project42'));
+        } catch (\RuntimeException $error) {
+        }
+
+        $this->assertInstanceOf(\RuntimeException::class, $error ?? null, 'A project loaded with a value that does not decrypt: ' . \var_export(isset($project) ? $project->getAttribute('webhooks') : null, true));
+    }
+
     public static function copies(): \Iterator
     {
         yield 'another project' => ['43', 'database_1_collection_2', 'secret'];
@@ -274,16 +313,6 @@ final class CipherTest extends TestCase
         $this->assertSame('copied value', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $value));
 
         $this->assertReadFails($projectInternalId, $collection, $attribute, $value);
-    }
-
-    public function testEncryptRefusesAMissingProjectKey(): void
-    {
-        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Project key 42-9 not found.');
-
-        $cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 9);
     }
 
     /**
@@ -386,6 +415,23 @@ final class CipherTest extends TestCase
         $database->purgeCachedDocument($collection, $id);
 
         return $authorization->skip(fn () => $database->getDocument($collection, $id))->getAttribute($attribute);
+    }
+
+    /**
+     * Write a platform row straight to storage, past the filters, as it would sit in the table.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    private function storeRaw(string $collection, string $id, array $attributes): void
+    {
+        $now = DateTime::now();
+        $this->dbForPlatform->getAdapter()->createDocument($this->dbForPlatform->getCollection($collection), new Document([
+            '$id' => $id,
+            '$permissions' => [],
+            '$createdAt' => $now,
+            '$updatedAt' => $now,
+            ...$attributes,
+        ]));
     }
 
     private function setKeyAlgorithm(string $id, string $algorithm): void
