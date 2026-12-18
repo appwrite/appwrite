@@ -11,6 +11,9 @@ import {
   type AIState,
 } from './helpers/ai-api'
 
+/** The sidebar's AI item, which also reads "New" for a while after launch. */
+const AI_NAV_NAME = /^AI( New)?$/
+
 /**
  * The AI product's Generations tab: the list of generations with its filters,
  * the details drawer, deleting, the create generation drawer of every type,
@@ -22,6 +25,7 @@ import {
  */
 
 const AI = `/projects/${PROJECT.$id}/ai`
+const GENERATIONS = `${AI}/generations`
 
 async function open(
   page: Page,
@@ -77,7 +81,7 @@ test.describe('ai generations', () => {
   test('lists generations of every type with status, mode and usage', async ({
     page,
   }) => {
-    const state = await open(page, AI)
+    const state = await open(page, GENERATIONS)
 
     const streamed = row(page, 'gen-text-streamed')
     await expect(streamed).toBeVisible({ timeout: 30_000 })
@@ -124,7 +128,7 @@ test.describe('ai generations', () => {
   })
 
   test('filters by status through the Filters popover', async ({ page }) => {
-    const state = await open(page, AI)
+    const state = await open(page, GENERATIONS)
     await expect(row(page, 'gen-text-async')).toBeVisible({ timeout: 30_000 })
 
     await page.getByRole('button', { name: 'Filters' }).click()
@@ -159,7 +163,7 @@ test.describe('ai generations', () => {
   test('opens the details of a generation from its row and from its link', async ({
     page,
   }) => {
-    const state = await open(page, AI)
+    const state = await open(page, GENERATIONS)
     await expect(row(page, 'gen-text-async')).toBeVisible({ timeout: 30_000 })
 
     // An async text generation keeps its answer.
@@ -184,7 +188,7 @@ test.describe('ai generations', () => {
     )
 
     // A failed one names the error and says what it means.
-    await page.goto(`${AI}?generationId=gen-text-failed`, {
+    await page.goto(`${GENERATIONS}?generationId=gen-text-failed`, {
       waitUntil: 'domcontentloaded',
     })
     await expect(drawer).toBeVisible({ timeout: 30_000 })
@@ -194,7 +198,7 @@ test.describe('ai generations', () => {
     )
 
     // An image one points at the file it saved.
-    await page.goto(`${AI}?generationId=gen-image`, {
+    await page.goto(`${GENERATIONS}?generationId=gen-image`, {
       waitUntil: 'domcontentloaded',
     })
     await expect(drawer).toBeVisible({ timeout: 30_000 })
@@ -211,7 +215,7 @@ test.describe('ai generations', () => {
   test('deletes a generation from its details and from its row menu', async ({
     page,
   }) => {
-    const state = await open(page, AI)
+    const state = await open(page, GENERATIONS)
     await expect(row(page, 'gen-speech')).toBeVisible({ timeout: 30_000 })
 
     // From the details drawer.
@@ -247,7 +251,7 @@ test.describe('ai generations', () => {
   })
 
   test('deletes the selected generations in bulk', async ({ page }) => {
-    const state = await open(page, AI)
+    const state = await open(page, GENERATIONS)
     await expect(row(page, 'gen-text-failed')).toBeVisible({ timeout: 30_000 })
 
     await row(page, 'gen-text-failed')
@@ -282,7 +286,7 @@ test.describe('ai generations', () => {
 
 test.describe('ai create generation', () => {
   test('streams a text generation and lists it', async ({ page }) => {
-    const state = await open(page, AI)
+    const state = await open(page, GENERATIONS)
     const drawer = await openCreateDrawer(page)
 
     // The first model the providers list is filled in.
@@ -325,7 +329,7 @@ test.describe('ai create generation', () => {
   })
 
   test('stops a stream before the model writes anything', async ({ page }) => {
-    const state = await open(page, AI, createAIState({ streamEnd: 'pending' }))
+    const state = await open(page, GENERATIONS, createAIState({ streamEnd: 'pending' }))
     const drawer = await openCreateDrawer(page)
     await expect(drawer.getByLabel('Model')).toHaveValue('appwrite/gpt-5.2')
     await drawer.getByLabel('Message', { exact: true }).fill('Say hello.')
@@ -347,7 +351,7 @@ test.describe('ai create generation', () => {
   })
 
   test('shows the error a stream ends with', async ({ page }) => {
-    await open(page, AI, createAIState({ streamEnd: 'error' }))
+    await open(page, GENERATIONS, createAIState({ streamEnd: 'error' }))
     const drawer = await openCreateDrawer(page)
     await expect(drawer.getByLabel('Model')).toHaveValue('appwrite/gpt-5.2')
     await drawer.getByLabel('Message', { exact: true }).fill('Say hello.')
@@ -357,10 +361,50 @@ test.describe('ai create generation', () => {
     await expect(drawer.getByRole('button', { name: 'Stop' })).toHaveCount(0)
   })
 
+  test('sends the tools of the form, with the one the model must call', async ({
+    page,
+  }) => {
+    const state = await open(page, GENERATIONS)
+    const drawer = await openCreateDrawer(page)
+    await drawer
+      .getByLabel('Message', { exact: true })
+      .fill('What is the weather in Prague?')
+
+    await drawer.getByRole('button', { name: 'Advanced' }).click()
+    await drawer.getByRole('button', { name: 'Add tool', exact: true }).click()
+    await drawer.getByPlaceholder('getWeather').fill('getWeather')
+    await drawer
+      .getByPlaceholder('What the tool does')
+      .fill('Current weather in a city.')
+    await drawer.getByRole('button', { name: 'City', exact: true }).click()
+    await drawer.getByRole('switch', { name: 'Required' }).click()
+
+    await drawer.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect
+      .poll(() => sent(state, 'POST', '/ai/generations/text/stream').length)
+      .toBe(1)
+    const [request] = sent(state, 'POST', '/ai/generations/text/stream')
+    expect(request.body).toMatchObject({
+      tools: [
+        {
+          name: 'getWeather',
+          description: 'Current weather in a city.',
+          parameters: {
+            type: 'object',
+            properties: { city: { type: 'string' } },
+            required: ['city'],
+          },
+        },
+      ],
+      toolChoice: 'required',
+      toolName: 'getWeather',
+    })
+  })
+
   test('sends only the advanced params that were filled in', async ({
     page,
   }) => {
-    const state = await open(page, AI)
+    const state = await open(page, GENERATIONS)
     const drawer = await openCreateDrawer(page)
     await expect(drawer.getByLabel('Model')).toHaveValue('appwrite/gpt-5.2')
 
@@ -408,7 +452,7 @@ test.describe('ai create generation', () => {
       ...state.buckets,
       { ...state.buckets[0], $id: 'uploads', name: 'Uploads' },
     ]
-    await open(page, AI, state)
+    await open(page, GENERATIONS, state)
     const drawer = await openCreateDrawer(page)
 
     await drawer.getByRole('tab', { name: 'Image' }).click()
@@ -439,7 +483,7 @@ test.describe('ai create generation', () => {
   test('creates a video, which always runs in the background', async ({
     page,
   }) => {
-    const state = await open(page, AI)
+    const state = await open(page, GENERATIONS)
     const drawer = await openCreateDrawer(page)
 
     // Text and image offer the switch; a video has none.
@@ -485,7 +529,7 @@ test.describe('ai create generation', () => {
   }) => {
     const state = await open(
       page,
-      `${AI}?create=text&model=anthropic/claude-sonnet-5-5`,
+      `${GENERATIONS}?create=text&model=anthropic/claude-sonnet-5-5`,
     )
 
     const drawer = createDrawer(page)
@@ -499,20 +543,20 @@ test.describe('ai create generation', () => {
     )
     await expect(page).toHaveURL(
       (url) =>
-        url.pathname === AI &&
+        url.pathname === GENERATIONS &&
         !url.searchParams.has('create') &&
         !url.searchParams.has('model'),
     )
 
     // A provider instead of a model: its first model is filled in.
-    await page.goto(`${AI}?create=text&provider=openai`, {
+    await page.goto(`${GENERATIONS}?create=text&provider=openai`, {
       waitUntil: 'domcontentloaded',
     })
     await expect(drawer).toBeVisible({ timeout: 30_000 })
     await expect(drawer.getByLabel('Model')).toHaveValue('openai/gpt-6.1-terra')
     await expect(page).toHaveURL(
       (url) =>
-        url.pathname === AI &&
+        url.pathname === GENERATIONS &&
         !url.searchParams.has('create') &&
         !url.searchParams.has('provider'),
     )
@@ -551,7 +595,7 @@ test.describe('ai availability', () => {
     page,
   }) => {
     const state = createAIState({ planFails: true })
-    await open(page, AI, state)
+    await open(page, GENERATIONS, state)
 
     await expect(page.getByText('Failed to load your plan')).toBeVisible({
       timeout: 30_000,
@@ -568,7 +612,7 @@ test.describe('ai availability', () => {
     await expect(page.getByText('Failed to load your plan')).toHaveCount(0)
   })
 
-  test('a member with only the providers scope opens Providers and sees only the tabs they can use', async ({
+  test('a member with only the providers scope sees only the tabs and cards they can use', async ({
     page,
   }) => {
     const state = createAIState()
@@ -579,26 +623,32 @@ test.describe('ai availability', () => {
     state.scopes.push('ai.providers.read')
     await open(page, AI, state)
 
-    await expect(page).toHaveURL((url) => url.pathname === `${AI}/providers`, {
-      timeout: 30_000,
-    })
+    // The overview shows only what they can read.
     const tabs = page.getByRole('main').getByRole('tablist').first()
-    await expect(tabs.getByRole('tab')).toHaveText(['Providers', 'Router'])
+    await expect(tabs.getByRole('tab')).toHaveText(
+      ['Overview', 'Providers', 'Router'],
+      { timeout: 30_000 },
+    )
     await expect(page.getByText('OpenAI production')).toBeVisible()
+    await expect(page.getByText('Recent generations')).toHaveCount(0)
+    await expect(
+      page.getByRole('heading', { name: 'Guardrails', exact: true }),
+    ).toHaveCount(0)
 
     // The sidebar item leads to the same tab.
     const nav = page.getByRole('navigation', { name: 'Main navigation' })
-    await expect(
-      nav.getByRole('link', { name: 'AI', exact: true }),
-    ).toBeVisible()
+    await expect(nav.getByRole('link', { name: AI_NAV_NAME })).toBeVisible()
 
-    // A link to a tab they can't open lands on the first one they can.
-    for (const path of [`${AI}/guardrails`, `${AI}/data-policy`]) {
+    // A link to a tab they can't open lands on the overview.
+    for (const path of [
+      GENERATIONS,
+      `${AI}/guardrails`,
+      `${AI}/data-policy`,
+    ]) {
       await page.goto(path, { waitUntil: 'domcontentloaded' })
-      await expect(page).toHaveURL(
-        (url) => url.pathname === `${AI}/providers`,
-        { timeout: 30_000 },
-      )
+      await expect(page).toHaveURL((url) => url.pathname === AI, {
+        timeout: 30_000,
+      })
     }
 
     expect(sent(state, 'GET', '/ai/generations')).toEqual([])
@@ -615,9 +665,7 @@ test.describe('ai availability', () => {
       nav.getByRole('link', { name: 'Storage', exact: true }),
     ).toBeVisible({ timeout: 30_000 })
     await expect(page).toHaveURL((url) => !url.pathname.includes('/ai'))
-    await expect(
-      nav.getByRole('link', { name: 'AI', exact: true }),
-    ).toHaveCount(0)
+    await expect(nav.getByRole('link', { name: AI_NAV_NAME })).toHaveCount(0)
 
     // The flag guards the pages under it too.
     await page.goto(`${AI}/providers/openai`, { waitUntil: 'domcontentloaded' })
@@ -638,30 +686,31 @@ test.describe('ai availability', () => {
     const nav = page.getByRole('navigation', { name: 'Main navigation' })
     const group = (label: string) =>
       nav.locator('div').filter({ has: page.getByText(label, { exact: true }) })
-    const item = group('Build').getByRole('link', { name: 'AI', exact: true })
+    const item = group('Build').getByRole('link', { name: AI_NAV_NAME })
     await expect(item).toBeVisible({ timeout: 30_000 })
-    await expect(
-      nav.getByRole('link', { name: 'AI', exact: true }),
-    ).toHaveCount(1)
+    await expect(nav.getByRole('link', { name: AI_NAV_NAME })).toHaveCount(1)
 
     const tabs = page.getByRole('main').getByRole('tablist').first()
     await expect(tabs.getByRole('tab')).toHaveText([
+      'Overview',
       'Generations',
       'Providers',
       'Guardrails',
       'Router',
       'Data policy',
     ])
-    await expect(
-      tabs.getByRole('tab', { name: 'Generations' }),
-    ).toHaveAttribute('aria-selected', 'true')
+    await expect(tabs.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
 
     for (const [name, path] of [
+      ['Generations', GENERATIONS],
       ['Providers', `${AI}/providers`],
       ['Guardrails', `${AI}/guardrails`],
       ['Router', `${AI}/router`],
       ['Data policy', `${AI}/data-policy`],
-      ['Generations', AI],
+      ['Overview', AI],
     ]) {
       await tabs.getByRole('tab', { name }).click()
       await expect(page).toHaveURL((url) => url.pathname === path)
@@ -680,7 +729,7 @@ test.describe('ai availability', () => {
   }) => {
     const state = createAIState()
     state.generations = []
-    await open(page, AI, state)
+    await open(page, GENERATIONS, state)
 
     const heading = page.getByRole('heading', { name: 'Generate with AI' })
     await expect(heading).toBeVisible({ timeout: 30_000 })
@@ -698,15 +747,31 @@ test.describe('ai availability', () => {
     await expect(
       dialog.getByRole('tab', { name: 'AI', exact: true }),
     ).toHaveAttribute('aria-selected', 'true')
-    await expect(dialog.getByRole('tab', { name: 'SDKs' })).toHaveAttribute(
-      'aria-selected',
-      'true',
+    // The Appwrite SDK opens on Node.js, its streaming sample first.
+    await expect(dialog.getByLabel('SDK / Tool', { exact: true })).toHaveText(
+      'Appwrite SDK',
     )
+    await expect(dialog.getByLabel('Language', { exact: true })).toHaveText(
+      'Node.js',
+    )
+    await expect(dialog.getByText('npm install node-appwrite')).toBeVisible()
+    await expect(
+      dialog.getByRole('tab', { name: 'Streaming', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog).toContainText('ai.createTextGenerationStream({')
+
+    // Each language has its install step and both samples.
+    await dialog.getByLabel('Language', { exact: true }).click()
+    await page.getByRole('option', { name: /Python$/ }).click()
+    await expect(dialog.getByText('pip install appwrite')).toBeVisible()
+    await expect(dialog).toContainText('ai.create_text_generation_stream(')
+    await dialog.getByRole('tab', { name: 'Non-streaming' }).click()
+    await expect(dialog).toContainText('ai.create_text_generation(')
 
     // A tool is set up with the project's OpenAI-compatible base URL.
-    await dialog.getByRole('tab', { name: 'Tools' }).click()
-    await dialog.getByLabel('Tool', { exact: true }).click()
+    await dialog.getByLabel('SDK / Tool', { exact: true }).click()
     await page.getByRole('option', { name: 'Zed' }).click()
+    await expect(dialog.getByLabel('Language', { exact: true })).toHaveCount(0)
     const baseUrl = new RegExp(
       `"api_url": "[^"]+/v1/ai/projects/${PROJECT.$id}/openai"`,
     )

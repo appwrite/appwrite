@@ -6,7 +6,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react'
-import { useLocation, useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, CodeXml, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -95,7 +95,11 @@ export function ProjectActivationBar({
   suppressed?: boolean
 }) {
   const t = useT()
-  const location = useLocation()
+  // The page on screen, not the one loading: hiding for a wizard before it
+  // shows moved the whole page up for a moment.
+  const pathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+  })
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { account } = useAuth()
@@ -148,7 +152,7 @@ export function ProjectActivationBar({
     !isScreenshotModeActive &&
     !!cachedProject &&
     cachedProject.status !== 'paused' &&
-    !isFullscreenWizardPath(location.pathname) &&
+    !isFullscreenWizardPath(pathname) &&
     !scopesLoading &&
     canShowGetStartedSection(access, features)
 
