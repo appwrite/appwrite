@@ -1,5 +1,6 @@
 <?php
 
+use Appwrite\Encryption\Project\Owner;
 use Utopia\Config\Config;
 use Utopia\Database\Attribute;
 use Utopia\Database\Database;
@@ -15,6 +16,7 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('projects'),
         'name' => 'Projects',
+        'owner' => ['attribute' => '$sequence'],
         'attributes' => [
             Attribute::string(key: 'teamInternalId', required: true),
             Attribute::string(key: 'teamId'),
@@ -49,6 +51,8 @@ $platformCollections = [
             Attribute::string(key: 'prefs', size: 65535, default: new \stdClass(), filters: [Filter::Json]),
             Attribute::string(key: 'onboarding', size: 65536, default: [], filters: [Filter::Json]),
             Attribute::string(key: 'status', size: 100),
+            // Version of the project key new values encrypt with, in projectKeys; 0 while the project has none
+            Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
         ],
         'indexes' => [
             Index::fulltext(key: '_key_search', attributes: ['search']),
@@ -63,10 +67,47 @@ $platformCollections = [
         ],
     ],
 
+    'projectKeys' => [
+        '$collection' => Id::custom(Database::METADATA),
+        '$id' => Id::custom('projectKeys'),
+        'name' => 'Project Keys',
+        'attributes' => [
+            Attribute::string(key: 'projectInternalId', required: true),
+            Attribute::string(key: 'projectId'),
+            Attribute::integer(key: 'version', required: true, signed: false),
+            // Base64 of the key sealed by the wrapper, never the key itself
+            Attribute::string(key: 'wrappedKey', size: 1024, required: true),
+            // Wrapper that sealed the key, such as 'env'
+            Attribute::string(key: 'wrapper', size: 32, required: true),
+            // Master key version the wrapper sealed it with
+            Attribute::string(key: 'wrapperVersion', size: 64, required: true),
+            // Cipher the key encrypts data with
+            Attribute::string(key: 'algorithm', size: 32, required: true),
+            // 'active' (encrypts and decrypts) or 'decrypt-only'
+            Attribute::string(key: 'status', size: 16, required: true),
+            // When the version became decrypt-only
+            Attribute::datetime(key: 'retiredAt'),
+        ],
+        'indexes' => [
+            Index::unique(key: '_key_project_version', attributes: ['projectInternalId', 'version']),
+        ],
+    ],
+
     'schedules' => [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('schedules'),
         'name' => 'schedules',
+        'owner' => [
+            'by' => 'resourceType',
+            'cases' => [
+                SCHEDULE_RESOURCE_TYPE_FUNCTION => ['attribute' => 'projectInternalId'],
+                SCHEDULE_RESOURCE_TYPE_EXECUTION => ['attribute' => 'projectInternalId'],
+                SCHEDULE_RESOURCE_TYPE_MESSAGE => ['attribute' => 'projectInternalId'],
+                // An organization's monitor may have no project; its schedules are the console's
+                SCHEDULE_RESOURCE_TYPE_MONITOR => ['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]],
+                SCHEDULE_RESOURCE_TYPE_ESCALATION => ['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]],
+            ],
+        ],
         'attributes' => [
             Attribute::string(key: 'resourceType', size: 100),
             Attribute::string(key: 'resourceInternalId'),
@@ -118,6 +159,15 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('keys'),
         'name' => 'keys',
+        'owner' => [
+            // A project's key belongs to it; organization and account keys to the console
+            'by' => 'resourceType',
+            'cases' => [
+                RESOURCE_TYPE_PROJECTS => ['attribute' => 'resourceInternalId'],
+                RESOURCE_TYPE_TEAMS => ['project' => Owner::CONSOLE_PROJECT],
+                RESOURCE_TYPE_USERS => ['project' => Owner::CONSOLE_PROJECT],
+            ],
+        ],
         'attributes' => [
             Attribute::string(key: 'resourceType'),
             Attribute::string(key: 'resourceId'),
@@ -141,6 +191,13 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('transfers'),
         'name' => 'transfers',
+        'owner' => [
+            // Only a project's transfers are stored here
+            'by' => 'resourceType',
+            'cases' => [
+                RESOURCE_TYPE_PROJECTS => ['attribute' => 'resourceInternalId'],
+            ],
+        ],
         'attributes' => [
             // What is being transferred
             Attribute::string(key: 'resourceType', required: true),
@@ -169,6 +226,7 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('webhooks'),
         'name' => 'webhooks',
+        'owner' => ['attribute' => 'projectInternalId'],
         'attributes' => [
             Attribute::string(key: 'projectInternalId', required: true),
             Attribute::string(key: 'projectId'),
@@ -463,6 +521,7 @@ $platformCollections = [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('installations'),
         'name' => 'installations',
+        'owner' => ['attribute' => 'projectInternalId'],
         'attributes' => [
             Attribute::string(key: 'projectId', required: true),
             Attribute::string(key: 'projectInternalId', required: true),
