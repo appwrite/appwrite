@@ -19,9 +19,9 @@ class Text extends Column
         bool    $array = false,
         int     $size = Database::LENGTH_KEY,
         string  $format = '',
-        array   $filters = [],
         string  $createdAt = '',
-        string  $updatedAt = ''
+        string  $updatedAt = '',
+        array   $filters = [],
     ) {
         parent::__construct(
             $key,

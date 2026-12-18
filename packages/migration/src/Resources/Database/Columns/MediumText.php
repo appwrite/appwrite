@@ -19,9 +19,9 @@ class MediumText extends Column
         bool    $array = false,
         int     $size = Column::SIZES[Column::TYPE_MEDIUMTEXT],
         string  $format = '',
-        array   $filters = [],
         string  $createdAt = '',
-        string  $updatedAt = ''
+        string  $updatedAt = '',
+        array   $filters = [],
     ) {
         parent::__construct(
             $key,

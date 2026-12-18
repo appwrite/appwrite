@@ -19,9 +19,9 @@ class LongText extends Column
         bool    $array = false,
         int     $size = Column::SIZES[Column::TYPE_LONGTEXT],
         string  $format = '',
-        array   $filters = [],
         string  $createdAt = '',
-        string  $updatedAt = ''
+        string  $updatedAt = '',
+        array   $filters = [],
     ) {
         parent::__construct(
             $key,

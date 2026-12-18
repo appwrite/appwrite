@@ -19,9 +19,9 @@ class Varchar extends Column
         bool    $array = false,
         int     $size = Column::DEFAULT_VARCHAR_SIZE,
         string  $format = '',
-        array   $filters = [],
         string  $createdAt = '',
-        string  $updatedAt = ''
+        string  $updatedAt = '',
+        array   $filters = [],
     ) {
         parent::__construct(
             $key,
