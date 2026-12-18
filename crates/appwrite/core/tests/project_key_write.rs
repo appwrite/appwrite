@@ -185,12 +185,11 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     insert(&beta, "secrets", doc(&[("$id", Value::from("one")), ("secret", Value::from(copied.as_str()))])).await;
     assert!(read(&beta, "secrets", "one", "secret").await.is_err());
 
-    // A project this process has written for writes again without reading the platform: inside a
-    // write's transaction, that read would wait for a second connection of a pool the write holds.
+    // Nothing about project keys is kept in process memory (rfc#49): each write reads its project's
+    // version and key row from the platform again, so a platform without them refuses it.
     let unreadable = database(PLATFORM).await;
     project_keys::read_from(PLATFORM, Arc::new(move || Ok(unreadable.clone())));
-    write(&alpha, "secrets", "three", "secret", "third").await.unwrap();
-    assert_eq!(read(&alpha, "secrets", "three", "secret").await, Ok(Value::from("third")));
+    assert!(write(&alpha, "secrets", "three", "secret", "third").await.is_err());
     let reader = platform.clone();
     project_keys::read_from(PLATFORM, Arc::new(move || Ok(reader.clone())));
 
