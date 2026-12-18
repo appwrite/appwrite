@@ -488,10 +488,12 @@ function CopyableUrl({
 function DiscoveryEndpoints({
   projectId,
   region,
+  environmentId,
   deviceFlowEnabled,
 }: {
   projectId: string
   region?: string
+  environmentId: string | null
   deviceFlowEnabled: boolean
 }) {
   const t = useT()
@@ -521,7 +523,7 @@ function DiscoveryEndpoints({
           </p>
           <CopyableUrl
             label={t('OAuth authorization server metadata URL')}
-            value={getOAuth2ServerMetadataUrl(projectId, region)}
+            value={getOAuth2ServerMetadataUrl(projectId, region, environmentId)}
           />
           {OAUTH2_SERVER_COMMON_ENDPOINTS.map((endpoint) => (
             <CopyableUrl
@@ -538,6 +540,7 @@ function DiscoveryEndpoints({
                 projectId,
                 endpoint.path,
                 region,
+                environmentId,
               )}
             />
           ))}
@@ -988,6 +991,7 @@ export function View({ projectId }: OAuth2ServerViewProps) {
             <DiscoveryEndpoints
               projectId={projectId}
               region={project?.region}
+              environmentId={environmentId}
               deviceFlowEnabled={deviceFlowEnabled}
             />
           </SettingsSection>
