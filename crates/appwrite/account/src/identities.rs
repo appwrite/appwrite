@@ -340,7 +340,7 @@ pub(crate) async fn write_identity(
     let mut identity = Document::default();
     identity.put("$id", Value::from(appwrite_core::database::unique_id().as_str()));
     identity.put("$permissions", appwrite_core::database::users::user_permissions(&user.id));
-    identity.put("userInternalId", documents::internal_id(user.sequence));
+    identity.put("userInternalId", documents::internal_id(&user.sequence));
     identity.put("userId", Value::from(user.id.as_str()));
     identity.put("provider", Value::from(provider));
     identity.put("providerUid", Value::from(provider_uid));

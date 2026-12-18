@@ -33,7 +33,7 @@ pub(super) async fn track_access(context: &mut Context) {
         return;
     }
     let user_id = user.id.clone();
-    let user_seq = user.sequence;
+    let user_seq = user.sequence.clone();
     let in_project = !context.project.is_console() && context.mode != Mode::Admin;
     let team_ids: Vec<String> = if in_project {
         user.memberships.iter().filter(|m| m.confirm == Some(true)).map(|m| m.team_id.clone()).collect()

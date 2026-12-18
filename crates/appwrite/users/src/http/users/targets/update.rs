@@ -61,7 +61,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             return Err(Error::new(ErrorType::ProviderIncorrectType));
         }
         target.put("providerId", DbValue::from(p.id.as_str()));
-        target.put("providerInternalId", documents::internal_id(p.sequence));
+        target.put("providerInternalId", documents::internal_id(&p.sequence));
     }
     if truthy(&name) {
         target.put("name", DbValue::from(name.as_str()));

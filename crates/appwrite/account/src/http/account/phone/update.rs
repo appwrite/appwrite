@@ -52,7 +52,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     context.validate_password(&password, Some(&user)).await?;
 
     let db = context.db()?;
-    if db.authorization().skip(target_by_identifier(&db, &phone, Some(user.sequence))).await?.is_some() {
+    if db.authorization().skip(target_by_identifier(&db, &phone, Some(&user.sequence))).await?.is_some() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
     let mut updates = Document::default();

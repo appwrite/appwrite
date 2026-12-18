@@ -259,7 +259,7 @@ pub async fn create_user(context: &mut ActionContext<'_>, input: NewUser) -> Res
 
 /// `Deletes\Targets::delete`: the user's targets, each with its subscribers
 /// (decrementing their topics' totals).
-pub async fn delete_user_targets(db: &Database, user_sequence: i64) -> Result<()> {
+pub async fn delete_user_targets(db: &Database, user_sequence: &str) -> Result<()> {
     db.delete_documents(
         "targets",
         vec![Query::equal("userInternalId", [user_sequence.to_string()]), Query::order_asc("", None)],
@@ -342,7 +342,7 @@ impl Callback<Document> for DecreaseTopic<'_> {
 }
 
 /// `Deletes\Identities::delete`: the user's identities.
-pub async fn delete_user_identities(db: &Database, user_sequence: i64) -> Result<()> {
+pub async fn delete_user_identities(db: &Database, user_sequence: &str) -> Result<()> {
     db.delete_documents(
         "identities",
         vec![Query::equal("userInternalId", [user_sequence.to_string()]), Query::order_asc("", None)],
