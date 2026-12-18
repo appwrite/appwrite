@@ -1355,7 +1355,6 @@ class Deletes extends Action
             throw new \Exception('Missing project sequence');
         }
 
-        $executionStore?->deleteProject($projectId);
         try {
             $logs?->delete($projectId);
         } catch (\Throwable $th) {
@@ -1603,7 +1602,7 @@ class Deletes extends Action
             $dbForProject->setValidation(true);
         }
 
-        // Delete the project's data keys, every version, last: if the data cleanup above throws, the keys stay with the data.
+        // Delete the project's data keys, every version, after the data: if the cleanup above throws, the keys stay with the data.
         try {
             $this->deleteByGroup('projectKeys', [
                 Query::equal('projectInternalId', [$projectInternalId]),
@@ -1612,6 +1611,10 @@ class Deletes extends Action
         } catch (Throwable $th) {
             Console::error('Failed to delete project keys: ' . $th->getMessage());
         }
+
+        // Last, so an unreachable execution store fails the job without leaving the
+        // project's rules, keys and databases behind; a retry deletes the rows.
+        $executionStore?->deleteProject($projectId);
     }
 
     private function deleteTeam(callable $getProjectDB, Document $document, Document $project): void

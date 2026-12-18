@@ -49,6 +49,8 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
         true,
         vec![
             support::column(Attribute::string("text", 128), "string"),
+            support::column(Attribute::float("ratio"), "double"),
+            support::column(Attribute::double("weights").array(true), "double"),
             support::column(Attribute::string("secret", 2048).filters(["encrypt"]), "string"),
         ],
     )
@@ -113,7 +115,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
         (
             "PATCH",
             "/v1/databases/legacy/collections/vaults/documents/v",
-            json!({"data":{"text":"new"},"permissions":[]}),
+            json!({"data":{"text":"new","ratio":42,"weights":[-2,0.5]},"permissions":[]}),
         ),
     ] {
         if expected > 0 && method == "PATCH" {
@@ -148,6 +150,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             }
             if path.ends_with("/v") {
                 let body = String::from_utf8_lossy(&answer);
+                assert!(body.contains(r#""ratio":42,"#) || body.contains(r#""ratio":42}"#));
                 assert!(body.contains(r#""secret":"sealed""#) && body.contains(r#""$permissions":[]"#));
             }
         } else {
@@ -203,6 +206,30 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             let db = &seeded.db;
             let table = format!("{}_{vaults}", db.namespace());
             let sql = db.adapter().raw_query().unwrap();
+            for (id, number, verdict) in
+                [("exact", 42, Verdict::Match), ("rounded", 9_007_199_254_740_993, Verdict::Mismatch)]
+            {
+                let numbers = utopia_database::value::list([Value::Int(number), Value::Float(0.5)]);
+                let item = support::document(id, &[], &[("ratio", Value::Int(number)), ("weights", numbers)]);
+                let mut collect = |_: (Document, Option<Document>)| Ok(());
+                let (result, snapshot) = capture(db.create_documents(&vaults, vec![item], 1, Some(&mut collect))).await;
+                result.unwrap();
+                assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
+            }
+            // The integer response must agree exactly with the writer. Rounding
+            // an integer to a double or accepting a nearby fraction would hide loss.
+            for (input, stored) in [(42_i64, "42.000000000001"), (9_007_199_254_740_993, "9007199254740992")] {
+                let mut patch = Document::default();
+                patch.put("ratio", Value::Int(input));
+                let (response, snapshot) = capture_update(db.update_document(&vaults, "v", patch)).await;
+                assert_eq!(response.unwrap().get("ratio"), Some(&Value::Int(input)));
+                let change = format!("UPDATE {table} SET ratio = {stored} WHERE _uid = 'v'");
+                sql.raw_mutation(&change, Default::default()).await.unwrap();
+                let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+                assert_eq!(verdict, Verdict::Mismatch);
+                assert_eq!(detail.unwrap().fields(), &[("attribute", "ratio".into())]);
+            }
+
             let mut patch = Document::default();
             patch.put("text", Value::from("edited"));
             let (result, snapshot) = capture_update(async {

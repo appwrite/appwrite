@@ -1430,7 +1430,8 @@
             "type"
         ],
         "console.listOAuth2Providers": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.listOrganizationScopes": [
             "total",
@@ -2348,10 +2349,7 @@
             "total"
         ],
         "functions.listTemplates": [
-            "runtimes",
-            "useCases",
-            "limit",
-            "offset",
+            "queries",
             "total"
         ],
         "functions.listVariables": [
@@ -4200,10 +4198,7 @@
             "total"
         ],
         "sites.listTemplates": [
-            "frameworks",
-            "useCases",
-            "limit",
-            "offset",
+            "queries",
             "total"
         ],
         "sites.listVariables": [

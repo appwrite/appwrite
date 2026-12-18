@@ -10,7 +10,7 @@ use crate::platform::context::Mode;
 
 impl Job {
     pub(super) async fn audit(&self) {
-        let Some(audit) = self.route.audit else { return };
+        let Some(audit) = self.route.audit() else { return };
         if self.state.config.edition == "self-hosted" {
             return;
         }
@@ -195,6 +195,8 @@ mod tests {
             team_id: String::new(),
             expired: false,
             disabled_metrics: Vec::new(),
+            function_id: String::new(),
+            site_id: String::new(),
             stored: stored.then(|| Key {
                 id: "key1".to_owned(),
                 sequence: 7,

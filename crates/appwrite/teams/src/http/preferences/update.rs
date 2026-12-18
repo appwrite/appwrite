@@ -1,5 +1,5 @@
+use appwrite_core::platform::Route;
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Php, Route};
 use appwrite_core::{ok, param, params};
 
 use crate::WRITE;
@@ -10,7 +10,7 @@ params! { spec Params {
     param!("prefs", Assoc, "Prefs key-value JSON object."),
 } }
 
-pub const ROUTE: Route<Php> = route!(
+pub const ROUTE: Route = route!(
     PUT "/v1/teams/:teamId/prefs",
     name: "updateTeamPreferences",
     sdk: "updatePrefs",
@@ -21,5 +21,5 @@ pub const ROUTE: Route<Php> = route!(
     auth: &["Admin", "Session", "JWT"],
     params: Params,
     responses: &[ok!("preferences")],
-    action: php
+    serve: Php
 );

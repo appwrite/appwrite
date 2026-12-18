@@ -234,6 +234,7 @@ dependencies = [
  "http",
  "http-body-util",
  "indexmap",
+ "serde",
  "serde_json",
  "tower",
  "tracing",
@@ -277,6 +278,7 @@ name = "appwrite-health"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "serde",
  "serde_json",
  "utopia-http",
 ]
@@ -1139,7 +1141,6 @@ dependencies = [
  "sha2 0.10.9",
  "time",
  "tokio-postgres",
- "utopia-abuse",
  "utopia-async",
  "utopia-cache",
  "utopia-circuit-breaker",
@@ -5709,7 +5710,6 @@ dependencies = [
  "mimalloc",
  "psm",
  "stacker",
- "utopia-abuse",
  "utopia-auth",
  "utopia-balancer",
  "utopia-compression",

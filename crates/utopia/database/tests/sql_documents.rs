@@ -2302,6 +2302,44 @@ mod mariadb_geometry_write {
     }
 
     #[utopia_async::test]
+    async fn create_readback_compares_coordinates_across_geometry_encodings() {
+        use utopia_database::database::readback::{Verdict, capture};
+        use utopia_database::{Authorization, Database};
+
+        let Some(fx) = fx(Engine::MariaDb, "bdocs_geometry_readback", false).await else { return };
+        fx.adapter.delete(&fx.db).await.unwrap();
+        let cache = utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None));
+        let db = Database::new(Arc::new(fx.adapter), Arc::new(cache));
+        db.set_authorization(Arc::new(Authorization::new(false)));
+        db.set_database(&fx.db).set_namespace("ns");
+        db.create(None).await.unwrap();
+        db.create_collection(collection(
+            "places",
+            vec![Attribute::point("pin"), Attribute::line_string("path"), Attribute::polygon("boundary")],
+        ))
+        .await
+        .unwrap();
+        for (id, verdict) in [("same", Verdict::Match), ("moved", Verdict::Mismatch)] {
+            let item = document(
+                id,
+                vec![
+                    ("pin", point(Value::Int(12), Value::Int(-7))),
+                    ("path", ints(&[(0, 0), (1, 2)])),
+                    ("boundary", list(vec![ints(&[(0, 0), (1, 0), (1, 1), (0, 0)])])),
+                ],
+            );
+            let mut collect = |_: (Document, Option<Document>)| Ok(());
+            let (result, snapshot) = capture(db.create_documents("places", vec![item], 1, Some(&mut collect))).await;
+            result.unwrap();
+            if id == "moved" {
+                let edit = "UPDATE bdocs_geometry_readback.ns_places SET pin = ST_GeomFromText('POINT(12 -6)') WHERE _uid = 'moved'";
+                assert_eq!(db.adapter().raw_query().unwrap().raw_mutation(edit, Default::default()).await.unwrap(), 1);
+            }
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
+        }
+    }
+
+    #[utopia_async::test]
     async fn a_geometry_array_is_written_as_well_known_text() {
         let cases = vec![
             ("location", point(Value::Float(1.5), Value::Int(-2)), "POINT(1.5 -2)"),

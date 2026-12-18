@@ -305,6 +305,26 @@ export function useUpdateSandboxStatus(projectId: string | null | undefined) {
   })
 }
 
+/** Fork a ready or stopped sandbox into a new one that starts from its files. */
+export function useForkSandbox(projectId: string | null | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (params: { sandboxId: string; forkId: string }) =>
+      sdk.forProject(projectId!).sandboxes.createFork(params),
+    onSuccess: async (fork) => {
+      queryClient.setQueryData(
+        ['sandbox', 'project', projectId, fork.$id],
+        fork,
+      )
+      await queryClient.refetchQueries({
+        queryKey: ['sandboxes', 'project', projectId],
+        type: 'all',
+      })
+    },
+  })
+}
+
 export function useDeleteSandbox(projectId: string | null | undefined) {
   const queryClient = useQueryClient()
 

@@ -308,7 +308,7 @@ final class ClickHouseTest extends TestCase
         ]);
 
         $body = (string) $client->requests[0]->getBody();
-        $this->assertSame(5, \substr_count($body, 'positionCaseSensitive(message, '));
+        $this->assertSame(5, \substr_count($body, 'position(message, '));
         $this->assertSame(1, \substr_count($body, ':String}) = 0'));
         $this->assertStringContainsString(' OR ', $body);
         $this->assertStringContainsString(' AND ', $body);

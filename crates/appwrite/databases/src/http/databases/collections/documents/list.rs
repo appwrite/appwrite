@@ -631,10 +631,10 @@ fn timing_out(context: &Context, reason: &'static str) -> Error {
     tracing::info!(
         reason,
         project = context.project.id.as_str(),
-        route = context.route.path,
+        route = context.route.path(),
         "list answered as timed out: its collection's lists time out"
     );
-    appwrite_core::unported::count(&context.state, TimingOut, context.route.path);
+    appwrite_core::unported::count(&context.state, TimingOut, context.route.path());
     Error::new(ErrorType::DatabaseTimeout)
 }
 
