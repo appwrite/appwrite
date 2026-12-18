@@ -2,13 +2,13 @@
  * Code for signing an app's users in through a project team's identity
  * providers, per platform, and the same setup phrased for an AI coding agent.
  *
- * No SDK has methods for single sign-on yet, so every platform calls the two
- * Cloud endpoints directly and only uses its SDK for the last step:
+ * Every SDK platform uses its Account service, as the docs do for OAuth2; the
+ * HTTP platform shows the requests underneath:
  *
  *   GET  /v1/account/sessions/sso/providers?email=   listSSOProviders (public, X-Appwrite-Project)
  *   GET  /v1/account/tokens/sso?project=&providerId=&success=&failure=&state=
- *                                                    createSSOToken (browser navigation)
- *   POST /v1/account/sessions/token                  createSession (every SDK has it)
+ *                                                    createSSOToken (the URL to open)
+ *   POST /v1/account/sessions/token                  createSession
  *
  * The token flow is used everywhere, as the OAuth2 sign-in prompts do: the
  * success URL gets `tokenId`, `secret` and `state`, and the app trades them for
@@ -136,15 +136,26 @@ export type SSOSignInGuide = {
 export type SSOSignInInput = {
   endpoint: string
   projectId: string
+  /** The environment the Console is in, if any; every request selects it too. */
+  environmentId?: string | null
   /** An email on one of the team's verified domains, for the HTTP example. */
   exampleEmail: string
   /** A real identity provider, for the HTTP example. */
   exampleProvider?: { $id: string; name: string }
 }
 
-/** The scheme every native app of the project may return to. */
-export function ssoCallbackScheme(projectId: string): string {
-  return `appwrite-callback-${projectId}`
+/**
+ * The scheme every native app of the project may return to. An environment's
+ * apps return to `appwrite-callback-<project>.<environment>`: a URL scheme
+ * cannot hold a `/`, and may hold a `.`.
+ */
+export function ssoCallbackScheme(
+  projectId: string,
+  environmentId?: string | null,
+): string {
+  return environmentId
+    ? `appwrite-callback-${projectId}.${environmentId}`
+    : `appwrite-callback-${projectId}`
 }
 
 const FIND_TITLE = 'Find the identity providers for an email'
