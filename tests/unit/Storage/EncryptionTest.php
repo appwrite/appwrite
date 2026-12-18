@@ -126,6 +126,16 @@ final class EncryptionTest extends TestCase
         $this->assertDoesNotUnwrap(['projectKey' => '8:1'] + $envelope, $other, $this->bucket('3'), 'photo');
     }
 
+    public function testAnEnvelopeWithOtherFieldsDoesNotUnwrap(): void
+    {
+        $project = $this->project('7');
+        $bucket = $this->bucket('3');
+        [$envelope] = $this->wrap($project, $bucket, 'photo');
+
+        $this->assertDoesNotUnwrap($envelope + ['method' => 'aes-256-gcm'], $project, $bucket, 'photo');
+        $this->assertDoesNotUnwrap($envelope + ['version' => '1'], $project, $bucket, 'photo');
+    }
+
     public function testRangesAndStreamsReadNewFilesSegmentBySegment(): void
     {
         $project = $this->project('7');
@@ -176,7 +186,7 @@ final class EncryptionTest extends TestCase
         $wrapped = \openssl_encrypt($key, 'aes-256-gcm', $this->projectKeys->get($project, 1), OPENSSL_RAW_DATA, $iv, $tag, $aad, 16);
 
         return [
-            ['key' => \base64_encode($iv . $wrapped . $tag), 'method' => 'aes-256-gcm', 'projectKey' => $project->getSequence() . ':1'],
+            ['key' => \base64_encode($iv . $wrapped . $tag), 'projectKey' => $project->getSequence() . ':1'],
             new Cipher($key),
         ];
     }
