@@ -57,6 +57,7 @@ Functions:
   - 'src/Appwrite/Certificates/**'
   - 'packages/detector/**'
   - 'tests/e2e/Services/Functions/**'
+  - 'tests/e2e/Support/Functions/**'
 
 Schedules:
   - 'src/Appwrite/Schedule/Source/{Database,Executions,Functions}.php'

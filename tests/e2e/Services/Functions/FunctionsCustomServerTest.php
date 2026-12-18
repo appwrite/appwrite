@@ -5277,7 +5277,7 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testImmediateJobAndWaitingSnapshot(): void
     {
-        $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
+        $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/../../Support/Functions/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
         $project = new Document($fixture['project'] + ['$permissions' => ['read("any")']]);
         $function = new Document($fixture['function']);
         $deployment = new Document($fixture['deployment']);
