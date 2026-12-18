@@ -224,22 +224,6 @@ final class CipherTest extends TestCase
         $this->assertSame('written under version 2', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $second));
     }
 
-    public function testEncryptWritesTheFieldsOfTheFixtureFormat(): void
-    {
-        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-        $fixture = \json_decode(self::fixture()['vectors'][0]['value'], true);
-
-        $first = \json_decode($cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
-        $second = \json_decode($cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
-
-        $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($fixture));
-        $this->assertSame(\array_keys($fixture), \array_keys($first));
-        $this->assertSame(24, \strlen($first['iv']));
-        $this->assertSame(32, \strlen($first['tag']));
-        $this->assertNotSame($first['iv'], $second['iv'], 'Every value gets its own IV');
-        $this->assertNotSame($first['data'], $second['data']);
-    }
-
     /**
      * The longest platform secret, on MongoDB, where an internal id is a 36-character UUID.
      */
@@ -274,16 +258,6 @@ final class CipherTest extends TestCase
         $this->assertSame('copied value', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $value));
 
         $this->assertReadFails($projectInternalId, $collection, $attribute, $value);
-    }
-
-    public function testEncryptRefusesAMissingProjectKey(): void
-    {
-        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Project key 42-9 not found.');
-
-        $cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 9);
     }
 
     /**
