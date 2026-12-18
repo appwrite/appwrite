@@ -211,6 +211,118 @@ final class KeysTest extends TestCase
         $this->projectKeys->get($this->project('7'), 1);
     }
 
+    public function testBackfillCreatesKeyVersionOneAndSetsTheVersion(): void
+    {
+        $project = $this->addProject('old', 0);
+
+        $this->assertTrue($this->projectKeys->backfill($project));
+
+        $this->assertSame(32, \strlen($this->projectKeys->get($project, 1)));
+        $this->assertSame(1, $this->version('old'));
+    }
+
+    public function testBackfillKeepsAKeyThatOpensAndFinishesAnInterruptedRun(): void
+    {
+        // A run stopped after the key and before the version
+        $project = $this->addProject('old', 0);
+        $this->projectKeys->create($project, 1);
+        $key = $this->projectKeys->get($project, 1);
+
+        $this->assertTrue($this->projectKeys->backfill($project));
+        $this->assertTrue($this->projectKeys->backfill($project));
+
+        $this->assertSame(1, $this->version('old'));
+        $this->assertSame($key, $this->projectKeys->get($project, 1));
+        $this->assertSame(1, $this->keyRows());
+    }
+
+    public function testBackfillSkipsAProjectThatIsGone(): void
+    {
+        $this->projects();
+
+        $this->assertFalse($this->projectKeys->backfill(new Document(['$id' => 'gone', '$sequence' => '9'])));
+
+        $this->assertSame(0, $this->keyRows());
+    }
+
+    public function testBackfillWritesTheKeyAndTheVersionTogether(): void
+    {
+        // Without the attribute the version write fails, and the key must roll back with it
+        $this->projects(withVersion: false);
+        $project = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => 'old'])));
+
+        try {
+            $this->projectKeys->backfill($project);
+            $this->fail('The version write must fail the backfill');
+        } catch (\Throwable $error) {
+            $this->assertNotInstanceOf(\UnexpectedValueException::class, $error);
+        }
+
+        $this->assertSame(0, $this->keyRows());
+    }
+
+    public function testBackfillRefusesAKeyThatDoesNotOpenAndKeepsIt(): void
+    {
+        $project = $this->addProject('old', 0);
+        $this->projectKeys->create($project, 1);
+        $wrapped = $this->row($project->getSequence() . '-1')->getAttribute('wrappedKey');
+        $master = \getenv(self::VARIABLE);
+        \putenv(self::VARIABLE . '=' . \base64_encode(\random_bytes(32)));
+
+        try {
+            $this->projectKeys->backfill($project);
+            $this->fail('A key that does not open must fail the backfill');
+        } catch (\UnexpectedValueException $error) {
+            $this->assertSame('Key version 1 of project old exists and does not open.', $error->getMessage());
+        }
+
+        \putenv(self::VARIABLE . '=' . $master);
+        $this->assertSame(0, $this->version('old'));
+        $this->assertSame($wrapped, $this->row($project->getSequence() . '-1')->getAttribute('wrappedKey'));
+    }
+
+    public function testBackfillGivesTheConsoleItsKey(): void
+    {
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $this->assertTrue($this->projectKeys->backfill($console));
+        $this->assertTrue($this->projectKeys->backfill($console));
+
+        $this->assertSame(32, \strlen($this->projectKeys->get($console, 1)));
+        $this->assertSame(1, $this->keyRows());
+    }
+
+    /**
+     * The `projects` collection, with only the attribute the backfill writes.
+     */
+    private function projects(bool $withVersion = true): void
+    {
+        $attributes = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projects']['attributes'];
+        $this->dbForPlatform->createCollection(Collection::create(
+            id: 'projects',
+            attributes: $withVersion ? \array_values(\array_filter($attributes, fn ($attribute) => $attribute->key === 'encryptionKeyVersion')) : [],
+        ));
+    }
+
+    private function addProject(string $id, int $version): Document
+    {
+        $this->projects();
+
+        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => $id, 'encryptionKeyVersion' => $version])));
+    }
+
+    private function version(string $id): int
+    {
+        $this->dbForPlatform->purgeCachedDocument('projects', $id);
+
+        return (int) $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', $id))->getAttribute('encryptionKeyVersion');
+    }
+
+    private function keyRows(): int
+    {
+        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->count('projectKeys'));
+    }
+
     private function project(string $sequence): Document
     {
         return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence]);
