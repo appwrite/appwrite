@@ -33,7 +33,10 @@ import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { MCPSection } from '@/components/pages/projects/$projectId/shared/MCPSection'
 import { CLISection } from '@/components/pages/projects/$projectId/shared/CLISection'
 import { S3ConnectSection } from '@/components/pages/projects/$projectId/shared/S3ConnectSection'
-import { AIConnectSection } from '@/components/pages/projects/$projectId/shared/AIConnectSection'
+import {
+  AIConnectSection,
+  type AIConnectPrefill,
+} from '@/components/pages/projects/$projectId/shared/AIConnectSection'
 import { useProjectSupportsAI } from '@/components/pages/projects/$projectId/shared/AIPlanGate'
 import { TerraformConnectSection } from '@/components/pages/projects/$projectId/shared/TerraformConnectSection'
 import {
@@ -104,6 +107,8 @@ interface ConnectProjectProps {
   initialSdk?: string
   /** Which top-level Connect tab to show when the dialog opens */
   initialConnectTab?: ConnectProjectTab
+  /** What the AI tab opens on, such as the model of the drawer it was opened from */
+  aiPrefill?: AIConnectPrefill | null
 }
 
 export function ConnectProject({
@@ -112,6 +117,7 @@ export function ConnectProject({
   projectId,
   initialSdk = 'web',
   initialConnectTab = DEFAULT_CONNECT_PROJECT_TAB,
+  aiPrefill,
 }: ConnectProjectProps) {
   const t = useT()
   const navigate = useNavigate()
@@ -720,6 +726,7 @@ export function ConnectProject({
                 <AIConnectSection
                   projectId={projectId ?? ''}
                   onViewApiKeys={handleViewApiKeys}
+                  prefill={aiPrefill}
                 />
               </TabsContent>
             ) : null}

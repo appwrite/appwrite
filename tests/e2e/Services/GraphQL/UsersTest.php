@@ -610,6 +610,31 @@ final class UsersTest extends Scope
         $this->assertEmpty(\json_decode($user['body']['data']['usersUpdatePrefs']['data'], true));
     }
 
+    public function testUpdateUserPrefsKeepsNestedEmptyObject()
+    {
+        // Only the Rust path sends the object on as JSON, so the empty one inside stays {}.
+        if (empty(\getenv('_APP_RUST_GRAPHQL_ENDPOINT'))) {
+            $this->markTestSkipped('Needs _APP_RUST_GRAPHQL_ENDPOINT.');
+        }
+
+        $projectId = $this->getProject()['$id'];
+        $graphQLPayload = [
+            'query' => $this->getQuery(self::UPDATE_USER_PREFS),
+            'variables' => [
+                'userId' => $this->getUser()['$id'],
+                'prefs' => ['nested' => new \stdClass()],
+            ],
+        ];
+
+        $user = $this->client->call(Client::METHOD_POST, '/graphql', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), $graphQLPayload);
+
+        $this->assertArrayNotHasKey('errors', $user['body']);
+        $this->assertEquals('{"nested":{}}', $user['body']['data']['usersUpdatePrefs']['data']);
+    }
+
     public function testUpdateUserTarget()
     {
         $target = $this->setupUserTarget();

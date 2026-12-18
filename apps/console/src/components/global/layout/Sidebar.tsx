@@ -110,6 +110,9 @@ const INIT_5_LAUNCHES = {
   reviews: '2026-12-04',
 } as const
 
+/** First Console release with the AI service. */
+const AI_LAUNCHED_ON = '2026-12-18'
+
 const isNewItem = (item: NavItem, now: Date) => {
   if (!item.launchedOn) return false
   const [year, month, day] = item.launchedOn.split('-').map(Number)
@@ -254,6 +257,7 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           label: sidebarCopy.items.ai,
           icon: AI_PRODUCT_ICON,
           path: `/projects/${projectId}/ai`,
+          launchedOn: AI_LAUNCHED_ON,
         },
       ],
     },
