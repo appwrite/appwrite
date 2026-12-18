@@ -18,6 +18,7 @@ use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Group;
@@ -196,6 +197,19 @@ final class EncryptWriteTest extends TestCase
         $sequence = $this->keylessProject('alpha');
 
         $this->skip(fn () => $this->dbForPlatform->updateDocument('projects', 'alpha', new Document(['smtp' => ['enabled' => true]])));
+
+        $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
+        $project = $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'));
+        $this->assertSame(1, $project->getAttribute('encryptionKeyVersion'));
+        $this->assertSame(['enabled' => true], $project->getAttribute('smtp'));
+        $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'projects', 'alpha', 'smtp')['key']);
+    }
+
+    public function testABulkUpdateOfAProjectRowWithoutAKeyRecordsIt(): void
+    {
+        $sequence = $this->keylessProject('alpha');
+
+        $this->skip(fn () => $this->dbForPlatform->updateDocuments('projects', new Document(['smtp' => ['enabled' => true]]), [Query::equal('$id', ['alpha'])]));
 
         $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
         $project = $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'));
