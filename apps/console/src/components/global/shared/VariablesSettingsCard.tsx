@@ -5,10 +5,11 @@
  * - `variant="wizard"`: create flows; updates `onChange` only (never calls API).
  */
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Link } from '@tanstack/react-router'
 import { cn } from '@/lib/utils'
 import {
+  ChevronRight,
   Loader2,
   Plus,
   Code,
@@ -316,6 +317,99 @@ function CopyableText({
   )
 }
 
+/**
+ * The project variables a function or site receives, as a group at the end of
+ * its variables table. A key the scope sets itself is overridden: the runtime
+ * uses the scope's value, so the project value is replaced by a label.
+ */
+function InheritedVariables({
+  variables,
+  ownKeys,
+  onOverride,
+}: {
+  variables: VariableRecord[]
+  ownKeys: Set<string>
+  onOverride: (variable: VariableRecord) => void
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(true)
+
+  return (
+    <TableBody>
+      <TableRow className="hover:bg-transparent">
+        <TableCell colSpan={3} className="px-4 pt-6 pb-2">
+          <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            aria-expanded={open}
+            className="flex items-center gap-1.5 rounded-sm text-[12px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronRight
+              className={cn(
+                'h-3.5 w-3.5 transition-transform',
+                open && 'rotate-90',
+              )}
+            />
+            {t('Inherited from project')}
+            <span className="font-normal normal-case tracking-normal">
+              ({variables.length})
+            </span>
+          </button>
+        </TableCell>
+      </TableRow>
+      {open
+        ? variables.map((variable) => {
+            const overridden = ownKeys.has(variable.key)
+            return (
+              <TableRow key={variable.$id} className="group/inherited">
+                <TableCell className="max-w-0 overflow-hidden px-4 py-3">
+                  <span
+                    className={cn(
+                      'block truncate text-[13px] font-mono',
+                      overridden
+                        ? 'text-muted-foreground/60'
+                        : 'text-muted-foreground',
+                    )}
+                    title={variable.key}
+                  >
+                    {variable.key}
+                  </span>
+                </TableCell>
+                <TableCell className="max-w-0 overflow-hidden px-4 py-3">
+                  {overridden ? (
+                    <span className="text-[13px] text-muted-foreground/60">
+                      {t('Overridden')}
+                    </span>
+                  ) : variable.secret ? (
+                    <Badge variant="secondary" className="text-[12px]">
+                      {t('Secret')}
+                    </Badge>
+                  ) : (
+                    <CopyableText
+                      value={variable.value || ''}
+                      hideValue={true}
+                    />
+                  )}
+                </TableCell>
+                <TableCell className="px-4 py-3 text-right">
+                  {!overridden ? (
+                    <button
+                      type="button"
+                      onClick={() => onOverride(variable)}
+                      className="text-[12px] text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/inherited:opacity-100 focus-visible:opacity-100 outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                    >
+                      {t('Override')}
+                    </button>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            )
+          })
+        : null}
+    </TableBody>
+  )
+}
+
 function RevealableValueInput({
   id,
   value,
@@ -423,6 +517,12 @@ export type VariablesSettingsCardSettingsProps = VariablesCardSharedProps & {
    * Omit on the project variables page itself.
    */
   projectVariablesProjectId?: string | null
+  /**
+   * Project variables this function or site also receives at runtime. Listed
+   * read-only below its own variables; one whose key it sets is marked
+   * overridden. Needs `projectVariablesProjectId` for the project link.
+   */
+  inheritedVariables?: VariableRecord[]
 }
 
 export type VariablesSettingsCardWizardProps = VariablesCardSharedProps & {
@@ -480,6 +580,14 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   const projectVariablesProjectId = isWizard
     ? undefined
     : props.projectVariablesProjectId
+  const inheritedVariables = isWizard ? undefined : props.inheritedVariables
+  // Keys this scope sets itself, across every loaded page, so a project
+  // variable is marked overridden even when its override is on another page.
+  const ownKeys = useMemo(
+    () => new Set(loadedVariables.map((v) => v.key)),
+    [loadedVariables],
+  )
+  const hasInherited = !!inheritedVariables?.length
 
   const actionsDisabled = isWizard ? wizardDisabled : isLoading
   const dialogContentClass = (extra?: string) =>
@@ -523,6 +631,16 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
     setCreatePairs([...createPairs, { key: '', value: '' }])
     requestAnimationFrame(() => {
       requestAnimationFrame(() => focusCreateKeyInput(newIndex))
+    })
+  }
+
+  // Prefill the create dialog with the project key so the new variable
+  // replaces the inherited value in this scope.
+  const handleOverride = (variable: VariableRecord) => {
+    openDialogAfterOverlayCloses(() => {
+      setCreatePairs([{ key: variable.key, value: '' }])
+      setCreateSecret(variable.secret ?? false)
+      setShowCreateModal(true)
     })
   }
 
@@ -1147,7 +1265,7 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                 <div className="flex items-center justify-center py-8">
                   <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                 </div>
-              ) : isEmpty ? (
+              ) : isEmpty && !hasInherited ? (
                 <EmptyState
                   icon={Key}
                   title={emptyTitle}
@@ -1299,9 +1417,12 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                           const record = variable as VariableRecord
                           const editable = isVariableEditable(record)
                           const badge = getVariableBadge?.(record)
+                          // The project group below already marks the key as
+                          // overridden; a warning here would say it twice.
                           const showProjectKeyWarning =
-                            projectVariableKeysForWarning?.has(record.key) ??
-                            false
+                            !hasInherited &&
+                            (projectVariableKeysForWarning?.has(record.key) ??
+                              false)
                           return (
                             <VariableRowContextMenu
                               key={record.$id}
@@ -1440,9 +1561,18 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                           )
                         })}
                       </TableBody>
+                      {hasInherited && projectVariablesProjectId ? (
+                        <InheritedVariables
+                          variables={inheritedVariables!}
+                          ownKeys={ownKeys}
+                          onOverride={handleOverride}
+                        />
+                      ) : null}
                     </Table>
 
-                  {!isWizard && hasPagination && (
+                  {/* One page needs no pager; it would sit between the
+                      function's rows and the project's. */}
+                  {!isWizard && hasPagination && (total > limit || page > 0) && (
                     <div className="mt-4">
                       <Pagination
                         currentPage={currentPage}
@@ -1470,7 +1600,14 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
           overlayClassName={dialogOverlayClass}
           onOpenAutoFocus={(e) => {
             e.preventDefault()
-            focusCreateKeyInput(0)
+            // An override arrives with its key filled in; the value is next.
+            if (createPairs[0]?.key) {
+              requestAnimationFrame(() =>
+                document.getElementById('value-0')?.focus(),
+              )
+            } else {
+              focusCreateKeyInput(0)
+            }
           }}
         >
           <DialogHeader className="px-6 pt-6 text-start">
