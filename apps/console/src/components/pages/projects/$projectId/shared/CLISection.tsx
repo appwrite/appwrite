@@ -132,7 +132,14 @@ export function CLISection({
   const loginCommand = isSelfHosted
     ? `appwrite login --endpoint="${endpoint}"`
     : 'appwrite login'
-  const clientCommand = `appwrite client --endpoint="${endpoint}" --project-id="${projectId}" --key="YOUR_API_KEY"`
+  // One flag per line, so a reader sees each value and an environment's line stands out
+  const clientCommand = [
+    'appwrite client',
+    `--endpoint="${endpoint}"`,
+    `--project-id="${projectId}"`,
+    ...(environmentId ? [`--environment-id="${environmentId}"`] : []),
+    '--key="YOUR_API_KEY"',
+  ].join(' \\\n  ')
 
   const handleOsChange = (os: UserOs) => {
     setCliInstallOs(os)
