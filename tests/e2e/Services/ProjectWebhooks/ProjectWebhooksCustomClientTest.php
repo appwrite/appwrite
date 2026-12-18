@@ -12,9 +12,9 @@ use Tests\E2E\Scopes\SideClient;
 use Utopia\Database\Id;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 
-final class WebhooksCustomClientTest extends Scope
+final class ProjectWebhooksCustomClientTest extends Scope
 {
-    use WebhooksBase;
+    use ProjectWebhooksBase;
     use ProjectCustom;
     use SideClient;
 

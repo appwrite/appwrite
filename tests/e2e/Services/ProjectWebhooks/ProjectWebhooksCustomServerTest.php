@@ -17,10 +17,10 @@ use Utopia\Database\Permission;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 
-final class WebhooksCustomServerTest extends Scope
+final class ProjectWebhooksCustomServerTest extends Scope
 {
     use Async;
-    use WebhooksBase;
+    use ProjectWebhooksBase;
     use ProjectCustom;
     use SideServer;
 

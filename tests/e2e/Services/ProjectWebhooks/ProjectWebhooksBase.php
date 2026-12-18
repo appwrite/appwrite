@@ -11,7 +11,7 @@ use Utopia\Database\Permission;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 
-trait WebhooksBase
+trait ProjectWebhooksBase
 {
     use Async;
 
