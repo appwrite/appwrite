@@ -5,6 +5,7 @@ import {
   projectFunctionQueryOptions,
   functionVariablesQueryOptions,
   projectVariablesQueryOptions,
+  projectVariablesInfiniteQueryOptions,
 } from '@/lib/react-query/hooks'
 import { canAccessFunctionSecuritySettings } from '@/lib/console-rbac-loader'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -45,6 +46,12 @@ export const Route = createFileRoute(
         functionVariablesQueryOptions(projectId, functionId),
       ),
       queryClient.ensureQueryData(projectVariablesQueryOptions(projectId)),
+      // The inherited tags hide on their own when this fails.
+      queryClient
+        .ensureInfiniteQueryData(
+          projectVariablesInfiniteQueryOptions(projectId),
+        )
+        .catch(() => undefined),
     ])
     const fn = queryClient.getQueryData<{ name?: string }>(
       projectFunctionQueryOptions(projectId, functionId).queryKey,
