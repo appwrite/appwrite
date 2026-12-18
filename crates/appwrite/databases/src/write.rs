@@ -43,7 +43,7 @@ pub(crate) const DELETE_LIMITS: &[Limit] =
 
 /// The permissions a write may set (`[Read, Update, Delete, Write]`); `Write` stands for the
 /// other two.
-const ALLOWED: [PermissionType; 4] =
+pub(crate) const ALLOWED: [PermissionType; 4] =
     [PermissionType::Read, PermissionType::Update, PermissionType::Delete, PermissionType::Write];
 
 /// What `Permission::aggregate()` expands `write` into, and keeps.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Specs;
 
+use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
@@ -14,13 +15,19 @@ use Appwrite\SDK\Specification\SpecPlatform;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
+use Utopia\Cache\Adapter\None;
+use Utopia\Cache\Cache;
 use Utopia\Config\Config;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
+use Utopia\Database\Adapter\MySQL;
+use Utopia\Database\Database;
+use Utopia\Database\Validator\Permissions;
 use Utopia\Http\Http;
 use Utopia\Http\Router;
 use Utopia\Platform\Service;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Nullable;
 
 final class SpecParityTest extends TestCase
 {
@@ -85,6 +92,86 @@ final class SpecParityTest extends TestCase
         }
     }
 
+    #[RunInSeparateProcess]
+    public function testDatabaseContractsDoNotLoadPhpActions(): void
+    {
+        $names = \array_column($this->loadRustDeclarations()['databases'], 'name');
+        foreach (['Databases' => '', 'TablesDB' => 'Tables', 'DocumentsDB' => 'DocumentsDB', 'VectorsDB' => 'VectorsDB'] as $api => $database) {
+            $contracts = [
+                'Create' => "create{$database}Database",
+                'Update' => "update{$database}Database",
+                'Delete' => "delete{$database}Database",
+            ];
+            if ($api === 'Databases' || $api === 'TablesDB') {
+                $folder = $api === 'Databases' ? 'Collections\\Attributes' : 'Tables\\Columns';
+                $suffix = $api === 'Databases' ? 'Attribute' : 'Column';
+                foreach (['Email' => 'Email', 'IP' => 'Ip', 'URL' => 'Url', 'Datetime' => 'Datetime', 'Enum' => 'Enum'] as $class => $type) {
+                    $contracts["$folder\\$class\\Create"] = "create$type$suffix";
+                    $contracts["$folder\\$class\\Update"] = "update$type$suffix";
+                }
+            }
+            if ($api === 'Databases') {
+                $contracts['Collections\\Attributes\\Delete'] = 'deleteAttribute';
+                $contracts['Collections\\Attributes\\Boolean\\Create'] = 'createBooleanAttribute';
+                $contracts['Collections\\Attributes\\Boolean\\Update'] = 'updateBooleanAttribute';
+            }
+            if ($api === 'TablesDB') {
+                $contracts['Tables\\Columns\\Delete'] = 'deleteColumn';
+                $contracts['Tables\\Columns\\Boolean\\Create'] = 'createBooleanColumn';
+                $contracts['Tables\\Columns\\Boolean\\Update'] = 'updateBooleanColumn';
+                $contracts['Tables\\Delete'] = 'deleteTable';
+                $contracts['Tables\\Update'] = 'updateTable';
+                $contracts['Tables\\Create'] = 'createTable';
+                $contracts['Tables\\Indexes\\Create'] = 'createColumnIndex';
+                $contracts['Tables\\Indexes\\Delete'] = 'deleteColumnIndex';
+            } else {
+                $contracts['Collections\\Delete'] = "delete{$database}Collection";
+                $contracts['Collections\\Update'] = "update{$database}Collection";
+                $contracts['Collections\\Create'] = "create{$database}Collection";
+                $contracts['Collections\\Indexes\\Create'] = "create{$database}Index";
+                $contracts['Collections\\Indexes\\Delete'] = "delete{$database}Index";
+            }
+            if (\in_array($api, ['DocumentsDB', 'VectorsDB'], true)) {
+                $contracts['Transactions\\Create'] = "create{$database}Transaction";
+                $contracts['Transactions\\Delete'] = "delete{$database}Transaction";
+                $contracts['Transactions\\Operations\\Create'] = "create{$database}Operations";
+                $contracts['Get'] = "get{$database}Database";
+                $contracts['XList'] = "list{$database}Databases";
+                $contracts['Collections\\Get'] = "get{$database}Collection";
+                $contracts['Collections\\XList'] = "list{$database}Collections";
+                $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
+                $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
+                $contracts['Collections\\Documents\\Create'] = "create{$database}Document";
+                $contracts['Collections\\Documents\\Delete'] = "delete{$database}Document";
+                $contracts['Collections\\Documents\\Update'] = "update{$database}Document";
+                $contracts['Collections\\Documents\\Upsert'] = "upsert{$database}Document";
+                $contracts['Collections\\Documents\\Bulk\\Delete'] = "delete{$database}Documents";
+                $contracts['Collections\\Documents\\Bulk\\Update'] = "update{$database}Documents";
+                $contracts['Collections\\Documents\\Bulk\\Upsert'] = "upsert{$database}Documents";
+            }
+            if ($api === 'DocumentsDB') {
+                $contracts['Collections\\Documents\\Attribute\\Increment'] = 'incrementDocumentsDBDocumentAttribute';
+                $contracts['Collections\\Documents\\Attribute\\Decrement'] = 'decrementDocumentsDBDocumentAttribute';
+            }
+            foreach ($contracts as $class => $name) {
+                $this->assertContains($name, $names);
+                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\$class", false), $name);
+            }
+
+            $prefix = $api === 'TablesDB' ? '' : $api;
+            foreach (['Get' => "get{$prefix}Transaction", 'XList' => "list{$prefix}Transactions", 'Update' => "update{$prefix}Transaction"] as $class => $name) {
+                $this->assertContains($name, $names);
+                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\Transactions\\$class", false), $name);
+            }
+        }
+
+        $this->assertContains('createTextEmbeddings', $names);
+        $this->assertFalse(\class_exists(\Appwrite\Platform\Modules\Databases\Http\Embeddings\Text\Create::class, false));
+        $actions = \array_intersect_key((new DatabasesService())->getActions(), \array_flip($names));
+        $this->assertCount(\count($names), $actions);
+        $this->assertSdkMetadata($actions);
+    }
+
     public static function completeServices(): \Generator
     {
         yield 'Teams' => ['Teams', TeamsService::class];
@@ -103,7 +190,6 @@ final class SpecParityTest extends TestCase
         $this->assertSame([], $loaded);
 
         // Only resolve the reference actions after checking that the exporter did not load them.
-        $registered = Http::getRoutes();
         $actions = (new $service())->getActions();
         $names = \array_column($routes[\strtolower($module)], 'name');
         if ($module === 'Messaging') {
@@ -113,22 +199,89 @@ final class SpecParityTest extends TestCase
             $this->assertEqualsCanonicalizing(\array_keys($actions), $names);
         }
 
+        $this->assertSdkMetadata($actions);
+    }
+
+    /** @param array<string, \Utopia\Platform\Action> $actions */
+    private function assertSdkMetadata(array $actions): void
+    {
+        $registered = Http::getRoutes();
         foreach ($actions as $name => $action) {
             [$path] = Router::preparePath($action->getHttpPath());
             $route = $registered[$action->getHttpMethods()[0]][$path];
 
             // OpenAPI removes response content for 204 and omits Boolean coercion rules.
             $this->assertSame(
-                $this->contentTypes($action->getLabels()['sdk']),
-                $this->contentTypes($route->getLabel('sdk', [])),
+                $this->methodMetadata($action->getLabels()['sdk']),
+                $this->methodMetadata($route->getLabel('sdk', [])),
                 $name,
             );
             foreach ($action->getParams() as $key => $param) {
                 $expected = $param['validator'];
+                if ($name === 'createTextEmbeddings' && $key === 'model') {
+                    $actual = $route->getParams()[$key]['validator'];
+                    foreach (['nomic-embed-text', 'all-minilm', 'unknown'] as $model) {
+                        $this->assertSame($expected->isValid($model), $actual->isValid($model), "$name.$key.$model");
+                    }
+                }
+                if ($name === 'createTextEmbeddings' && $key === 'texts') {
+                    $actual = $route->getParams()[$key]['validator'];
+                    $this->assertIsCallable($actual);
+                    foreach ([1, 2] as $limit) {
+                        $plan = ['databasesMaxEmbeddingTexts' => $limit];
+                        $reference = $expected($plan);
+                        $validator = $actual($plan);
+                        foreach ([['first'], ['first', 'second'], ['   ']] as $texts) {
+                            $this->assertSame($reference->isValid($texts), $validator->isValid($texts), "$name.$key.$limit");
+                        }
+                    }
+                }
+                // Rendered schemas cannot prove that the plan controls the batch size.
+                if ($key === 'documents' && \in_array($name, ['upsertDocumentsDBDocuments', 'upsertVectorsDBDocuments', 'createDocumentsDBDocument', 'createVectorsDBDocument'], true)) {
+                    $actual = $route->getParams()[$key]['validator'];
+                    $this->assertIsCallable($actual);
+                    $documents = [['name' => 'first'], ['name' => 'second']];
+                    foreach ([1, 2] as $limit) {
+                        $plan = ['databasesBatchSize' => $limit];
+                        $reference = $expected($plan);
+                        $validator = $actual($plan);
+                        $this->assertSame($limit === 2, $reference->isValid($documents), $name);
+                        $this->assertSame($reference->isValid($documents), $validator->isValid($documents), $name);
+                        $this->assertFalse($validator->isValid(['invalid']), $name);
+                    }
+                }
+                $actual = $route->getParams()[$key]['validator'] ?? null;
+                if ($key === 'default' && \in_array($name, ['createDatetimeAttribute', 'updateDatetimeAttribute', 'createDatetimeColumn', 'updateDatetimeColumn'], true)) {
+                    // Resolve the same adapter limits that the specs task injects at render time.
+                    $db = new Database(new MySQL(new \stdClass()), new Cache(new None()));
+                    $this->assertIsCallable($actual);
+                    $expected = $expected($db);
+                    $actual = $actual($db);
+                    foreach ([null, '0999-12-31T23:59:59Z', '2020-10-15T06:38:00.000+00:00', 'invalid'] as $value) {
+                        $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key");
+                    }
+                }
+                if ($expected instanceof Nullable) {
+                    $this->assertInstanceOf(Nullable::class, $actual, "$name.$key");
+                    // A nullable default can still be mandatory when updating an attribute or column.
+                    $this->assertSame($param['optional'], $route->getParams()[$key]['optional'], "$name.$key.optional");
+                    $expected = $expected->getValidator();
+                    $actual = $actual->getValidator();
+                }
+                if ($expected instanceof Permissions) {
+                    $this->assertInstanceOf(Permissions::class, $actual);
+                    foreach (['create', 'read', 'update', 'delete', 'write'] as $permission) {
+                        $value = [$permission . '("any")'];
+                        $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key.$permission");
+                    }
+                    foreach ([APP_LIMIT_ARRAY_PARAMS_SIZE, APP_LIMIT_ARRAY_PARAMS_SIZE + 1] as $count) {
+                        $value = \array_fill(0, $count, 'read("any")');
+                        $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key.$count");
+                    }
+                }
                 if (!$expected instanceof Boolean) {
                     continue;
                 }
-                $actual = $route->getParams()[$key]['validator'];
                 $this->assertInstanceOf(Boolean::class, $actual);
                 foreach ([true, false, 'true', 'false', 0, 1] as $value) {
                     $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key");
@@ -138,14 +291,23 @@ final class SpecParityTest extends TestCase
     }
 
     /** @param Method|list<Method> $sdk */
-    private function contentTypes(Method|array $sdk): array
+    private function methodMetadata(Method|array $sdk): array
     {
-        $types = [];
+        $methods = [];
         foreach (\is_array($sdk) ? $sdk : [$sdk] as $method) {
-            $types[$method->getMethodName()] = $method->getContentType();
+            $metadata = ['contentType' => $method->getContentType()];
+            // A shared route can expose different required inputs and auth for each SDK method.
+            if ($method->getParameters() !== []) {
+                $metadata['summary'] = $method->getSummary();
+                $metadata['auth'] = $method->getAuth();
+                foreach ($method->getParameters() as $parameter) {
+                    $metadata['parameters'][] = [$parameter->getName(), $parameter->getOptional()];
+                }
+            }
+            $methods[$method->getMethodName()] = $metadata;
         }
 
-        return $types;
+        return $methods;
     }
 
     /** @return array<string, list<array<string, mixed>>> */

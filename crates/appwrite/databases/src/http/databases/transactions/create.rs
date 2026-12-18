@@ -18,9 +18,9 @@ use crate::{Api, DOCUMENTS_WRITE, LABELS};
 
 /// `APP_DATABASE_TXN_TTL_MIN`, `APP_DATABASE_TXN_TTL_MAX` and `APP_DATABASE_TXN_TTL_DEFAULT`, in
 /// seconds.
-const TTL_MIN: i64 = 60;
-const TTL_MAX: i64 = 3600;
-const TTL_DEFAULT: i64 = 300;
+pub(crate) const TTL_MIN: i64 = 60;
+pub(crate) const TTL_MAX: i64 = 3600;
+pub(crate) const TTL_DEFAULT: i64 = 300;
 
 pub const ROUTE: Route = appwrite_core::route!(
     Method::POST, "/v1/databases/transactions",
