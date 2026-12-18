@@ -13,7 +13,6 @@ use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
-use Utopia\Config\Config;
 use Utopia\Database\Adapter;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -89,7 +88,8 @@ final class CipherTest extends TestCase
         $this->dbForPlatform = $this->factory->platform();
         $this->dbForPlatform->create();
 
-        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
         $this->dbForPlatform->createCollection(Collection::create(
             id: 'projectKeys',
             attributes: $schema['attributes'],
@@ -235,7 +235,8 @@ final class CipherTest extends TestCase
         $this->assertSame(36, \strlen($vector['projectInternalId']));
         $this->assertSame(\strlen('standard_') + 256, \strlen($vector['plaintext']));
 
-        $columns = Config::getParam('collections', [])['console']['keys']['attributes'];
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $columns = (include __DIR__ . '/../../../../app/config/collections.php')['console']['keys']['attributes'];
         $size = \array_values(\array_filter($columns, fn ($attribute) => $attribute->key === 'secret'))[0]->size;
 
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
@@ -279,7 +280,8 @@ final class CipherTest extends TestCase
      */
     public function testAProjectWithAValueThatDoesNotDecryptFailsToLoad(): void
     {
-        $collections = Config::getParam('collections', [])['console'];
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $collections = (include __DIR__ . '/../../../../app/config/collections.php')['console'];
         foreach (['projects', 'platforms', 'webhooks', 'keys'] as $id) {
             $this->dbForPlatform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
         }
