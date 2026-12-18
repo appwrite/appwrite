@@ -1437,6 +1437,38 @@ return [
         'description' => 'This platform ID is already in use. Platform IDs must be unique across projects on the same Appwrite instance. Try a different ID.',
         'code' => 409,
     ],
+
+    /** Integrity */
+    Exception::INTEGRITY_TOKEN_INVALID => [
+        'name' => Exception::INTEGRITY_TOKEN_INVALID,
+        'description' => 'This project requires an integrity token, and the request has none or it is invalid or expired. Create one with the Integrity service and send it in the X-Appwrite-Integrity header.',
+        'code' => 401,
+    ],
+    Exception::INTEGRITY_VERIFICATION_FAILED => [
+        'name' => Exception::INTEGRITY_VERIFICATION_FAILED,
+        'description' => 'The integrity provider did not verify the token. Make sure the request comes from your released app and the platform\'s integrity settings are correct.',
+        'code' => 401,
+    ],
+    Exception::INTEGRITY_PLATFORM_UNSUPPORTED => [
+        'name' => Exception::INTEGRITY_PLATFORM_UNSUPPORTED,
+        'description' => 'No integrity provider is set up for the platform this request comes from. Set one up in the platform\'s integrity settings.',
+        'code' => 400,
+    ],
+    Exception::INTEGRITY_PROVIDER_UNAVAILABLE => [
+        'name' => Exception::INTEGRITY_PROVIDER_UNAVAILABLE,
+        'description' => 'The integrity provider could not be reached, so the token could not be verified. Please try again later.',
+        'code' => 503,
+    ],
+    Exception::INTEGRITY_DEBUG_TOKEN_NOT_FOUND => [
+        'name' => Exception::INTEGRITY_DEBUG_TOKEN_NOT_FOUND,
+        'description' => 'Integrity debug token with the requested ID could not be found.',
+        'code' => 404,
+    ],
+    Exception::INTEGRITY_DEBUG_TOKEN_ALREADY_EXISTS => [
+        'name' => Exception::INTEGRITY_DEBUG_TOKEN_ALREADY_EXISTS,
+        'description' => 'Integrity debug token with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.',
+        'code' => 409,
+    ],
     Exception::VARIABLE_NOT_FOUND => [
         'name' => Exception::VARIABLE_NOT_FOUND,
         'description' => 'Variable with the requested ID could not be found.',

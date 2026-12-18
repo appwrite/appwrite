@@ -267,6 +267,20 @@ return [
         'icon' => '',
         'platforms' => ['server', 'console'],
     ],
+    'integrity' => [
+        'key' => 'integrity',
+        'name' => 'Integrity',
+        'subtitle' => 'The Integrity service allows you to prove requests come from your genuine app.',
+        'description' => '',
+        'controller' => '', // Uses modules
+        'sdk' => true,
+        'docs' => true,
+        'docsUrl' => '',
+        'tests' => false,
+        'optional' => false,
+        'icon' => '',
+        'platforms' => ['client'],
+    ],
     'presences' => [
         'key' => 'presences',
         'name' => 'Presences',

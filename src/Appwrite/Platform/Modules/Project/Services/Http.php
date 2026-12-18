@@ -6,6 +6,9 @@ use Appwrite\Platform\Modules\Project\Http\Init;
 use Appwrite\Platform\Modules\Project\Http\Project\AuthMethods\Update as UpdateAuthMethod;
 use Appwrite\Platform\Modules\Project\Http\Project\Delete as DeleteProject;
 use Appwrite\Platform\Modules\Project\Http\Project\Get as GetProject;
+use Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens\Create as CreateIntegrityDebugToken;
+use Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens\Delete as DeleteIntegrityDebugToken;
+use Appwrite\Platform\Modules\Project\Http\Project\Integrity\DebugTokens\XList as ListIntegrityDebugTokens;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Create as CreateKey;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Delete as DeleteKey;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Ephemeral\Create as CreateEphemeralKey;
@@ -90,6 +93,7 @@ use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Zoho\Update as UpdateO
 use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Zoom\Update as UpdateOAuth2Zoom;
 use Appwrite\Platform\Modules\Project\Http\Project\Passwords\Delete as DeletePasswords;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Android\Create as CreateAndroidPlatform;
+use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Android\Integrity\Update as UpdateAndroidPlatformIntegrity;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Android\Update as UpdateAndroidPlatform;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Apple\Create as CreateApplePlatform;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Apple\Update as UpdateApplePlatform;
@@ -98,6 +102,7 @@ use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Get as GetPlatform;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Linux\Create as CreateLinuxPlatform;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Linux\Update as UpdateLinuxPlatform;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Web\Create as CreateWebPlatform;
+use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Web\Integrity\Update as UpdateWebPlatformIntegrity;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Web\Update as UpdateWebPlatform;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Windows\Create as CreateWindowsPlatform;
 use Appwrite\Platform\Modules\Project\Http\Project\Platforms\Windows\Update as UpdateWindowsPlatform;
@@ -109,6 +114,7 @@ use Appwrite\Platform\Modules\Project\Http\Project\Policies\DenyDisposableEmail\
 use Appwrite\Platform\Modules\Project\Http\Project\Policies\DenyFreeEmail\Update as UpdateDenyFreeEmailPolicy;
 use Appwrite\Platform\Modules\Project\Http\Project\Policies\DenyRealtimeGuests\Update as UpdateDenyRealtimeGuestsPolicy;
 use Appwrite\Platform\Modules\Project\Http\Project\Policies\Get as GetPolicy;
+use Appwrite\Platform\Modules\Project\Http\Project\Policies\Integrity\Update as UpdateIntegrityPolicy;
 use Appwrite\Platform\Modules\Project\Http\Project\Policies\MembershipPrivacy\Update as UpdateMembershipPrivacyPolicy;
 use Appwrite\Platform\Modules\Project\Http\Project\Policies\MFAFactors\Update as UpdateMFAFactorsPolicy;
 use Appwrite\Platform\Modules\Project\Http\Project\Policies\Passkey\Update as UpdatePasskeyPolicy;
@@ -206,8 +212,10 @@ class Http extends Service
         $this->addAction('createProjectWindowsPlatform', CreateWindowsPlatform::class);
         $this->addAction('createProjectLinuxPlatform', CreateLinuxPlatform::class);
         $this->addAction('updateProjectWebPlatform', UpdateWebPlatform::class);
+        $this->addAction('updateProjectWebPlatformIntegrity', UpdateWebPlatformIntegrity::class);
         $this->addAction('updateProjectApplePlatform', UpdateApplePlatform::class);
         $this->addAction('updateProjectAndroidPlatform', UpdateAndroidPlatform::class);
+        $this->addAction('updateProjectAndroidPlatformIntegrity', UpdateAndroidPlatformIntegrity::class);
         $this->addAction('updateProjectWindowsPlatform', UpdateWindowsPlatform::class);
         $this->addAction('updateProjectLinuxPlatform', UpdateLinuxPlatform::class);
         $this->addAction('deleteProjectPlatform', DeletePlatform::class);
@@ -242,6 +250,12 @@ class Http extends Service
         $this->addAction('updateProjectDenyCorporateEmailPolicy', UpdateDenyCorporateEmailPolicy::class);
         $this->addAction('updateProjectDenyRealtimeGuestsPolicy', UpdateDenyRealtimeGuestsPolicy::class);
         $this->addAction('updateProjectAccountDevicesPolicy', UpdateAccountDevicesPolicy::class);
+        $this->addAction('updateProjectIntegrityPolicy', UpdateIntegrityPolicy::class);
+
+        // Integrity
+        $this->addAction(CreateIntegrityDebugToken::getName(), CreateIntegrityDebugToken::class);
+        $this->addAction(ListIntegrityDebugTokens::getName(), ListIntegrityDebugTokens::class);
+        $this->addAction(DeleteIntegrityDebugToken::getName(), DeleteIntegrityDebugToken::class);
 
         // Profiles
         $this->addAction(CreateProfile::getName(), new CreateProfile());

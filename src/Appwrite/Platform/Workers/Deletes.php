@@ -1416,6 +1416,16 @@ class Deletes extends Action
             Console::error('Failed to delete transfers: ' . $th->getMessage());
         }
 
+        // Delete integrity debug tokens
+        try {
+            $this->deleteByGroup('integrityDebugTokens', [
+                Query::equal('projectInternalId', [$projectInternalId]),
+                Query::orderAsc()
+            ], $dbForPlatform);
+        } catch (Throwable $th) {
+            Console::error('Failed to delete integrity debug tokens: ' . $th->getMessage());
+        }
+
         // Delete Webhooks
         try {
             $this->deleteByGroup('webhooks', [

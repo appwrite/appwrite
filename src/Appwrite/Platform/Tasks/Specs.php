@@ -183,6 +183,12 @@ class Specs extends Action
                     'description' => 'The user session to authenticate with',
                     'in' => 'header',
                 ],
+                'Integrity' => [
+                    'type' => 'apiKey',
+                    'name' => 'X-Appwrite-Integrity',
+                    'description' => 'The integrity token that proves the request comes from the project\'s app',
+                    'in' => 'header',
+                ],
                 'Cookie' => [
                     'type' => 'apiKey',
                     'name' => 'Cookie',
@@ -260,6 +266,12 @@ class Specs extends Action
                     'type' => 'apiKey',
                     'name' => 'X-Appwrite-Session',
                     'description' => 'The user session to authenticate with',
+                    'in' => 'header',
+                ],
+                'Integrity' => [
+                    'type' => 'apiKey',
+                    'name' => 'X-Appwrite-Integrity',
+                    'description' => 'The integrity token that proves the request comes from the project\'s app',
                     'in' => 'header',
                 ],
                 'ForwardedUserAgent' => [

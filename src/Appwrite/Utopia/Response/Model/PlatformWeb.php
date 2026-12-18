@@ -2,8 +2,10 @@
 
 namespace Appwrite\Utopia\Response\Model;
 
+use Appwrite\Integrity\Provider;
 use Appwrite\Network\Platform;
 use Appwrite\Utopia\Response;
+use Utopia\Database\Document;
 
 class PlatformWeb extends PlatformBase
 {
@@ -38,6 +40,12 @@ class PlatformWeb extends PlatformBase
                 'default' => '',
                 'example' => 'app.example.com',
             ])
+            ->addRule('integrity', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Provider that verifies requests from this web app: proof-of-work, turnstile or recaptcha. Empty when none is set up.',
+                'default' => '',
+                'example' => Provider::ProofOfWork->value,
+            ])
             // Backwards compatibility
             ->addRule('key', [
                 'hidden' => true,
@@ -67,5 +75,13 @@ class PlatformWeb extends PlatformBase
     public function getType(): string
     {
         return Response::MODEL_PLATFORM_WEB;
+    }
+
+    public function filter(Document $document): Document
+    {
+        // Only the provider is shown; its secret stays on the server
+        $document->setAttribute('integrity', ($document->getAttribute('integrity') ?? [])['provider'] ?? '');
+
+        return $document;
     }
 }

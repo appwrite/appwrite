@@ -130,6 +130,10 @@ class Response extends SwooleResponse
     public const MODEL_QR_TOKEN = 'qrToken';
     public const MODEL_QR_TOKEN_APPROVAL = 'qrTokenApproval';
     public const MODEL_JWT = 'jwt';
+    public const MODEL_INTEGRITY_TOKEN = 'integrityToken';
+    public const MODEL_INTEGRITY_CHALLENGE = 'integrityChallenge';
+    public const MODEL_INTEGRITY_DEBUG_TOKEN = 'integrityDebugToken';
+    public const MODEL_INTEGRITY_DEBUG_TOKEN_LIST = 'integrityDebugTokenList';
     public const MODEL_PREFERENCES = 'preferences';
 
     // MFA
@@ -315,6 +319,7 @@ class Response extends SwooleResponse
     public const MODEL_POLICY_DENY_REALTIME_GUESTS = 'policyDenyRealtimeGuests';
     public const MODEL_POLICY_PASSKEY = 'policyPasskey';
     public const MODEL_POLICY_ACCOUNT_DEVICES = 'policyAccountDevices';
+    public const MODEL_POLICY_INTEGRITY = 'policyIntegrity';
     public const MODEL_AUTH_PROVIDER = 'authProvider';
     public const MODEL_AUTH_PROVIDER_LIST = 'authProviderList';
     public const MODEL_PLATFORM_APPLE = 'platformApple';

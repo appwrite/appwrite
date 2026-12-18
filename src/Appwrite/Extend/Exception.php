@@ -395,6 +395,14 @@ class Exception extends \Exception
     public const string PLATFORM_METHOD_UNSUPPORTED = 'platform_method_unsupported';
     public const string PLATFORM_ALREADY_EXISTS = 'platform_already_exists';
 
+    /** Integrity */
+    public const string INTEGRITY_TOKEN_INVALID = 'integrity_token_invalid';
+    public const string INTEGRITY_VERIFICATION_FAILED = 'integrity_verification_failed';
+    public const string INTEGRITY_PLATFORM_UNSUPPORTED = 'integrity_platform_unsupported';
+    public const string INTEGRITY_PROVIDER_UNAVAILABLE = 'integrity_provider_unavailable';
+    public const string INTEGRITY_DEBUG_TOKEN_NOT_FOUND = 'integrity_debug_token_not_found';
+    public const string INTEGRITY_DEBUG_TOKEN_ALREADY_EXISTS = 'integrity_debug_token_already_exists';
+
     /** Video */
     public const string VIDEO_NOT_FOUND = 'video_not_found';
     public const string VIDEO_ALREADY_EXISTS = 'video_already_exists';

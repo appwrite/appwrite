@@ -107,6 +107,8 @@ $platformCollections = [
             Attribute::string(key: 'hostname', size: 256),
             // For Android platforms
             Attribute::string(key: 'fingerprints', size: 128, array: true),
+            // Integrity provider and its credentials, by platform type
+            Attribute::string(key: 'integrity', size: 16384, default: [], filters: [Filter::Json, 'encrypt']),
         ],
         'indexes' => [
             Index::key(key: '_key_project', attributes: ['projectInternalId'], lengths: [Database::LENGTH_KEY], orders: [OrderDirection::Asc]),
@@ -162,6 +164,23 @@ $platformCollections = [
             Index::key(key: '_key_resource', attributes: ['resourceType', 'resourceInternalId']),
             Index::key(key: '_key_sender', attributes: ['senderType', 'senderInternalId']),
             Index::key(key: '_key_expire', attributes: ['expire']),
+        ],
+    ],
+
+    'integrityDebugTokens' => [
+        '$collection' => Id::custom(Database::METADATA),
+        '$id' => Id::custom('integrityDebugTokens'),
+        'name' => 'integrityDebugTokens',
+        'attributes' => [
+            Attribute::string(key: 'projectInternalId', required: true),
+            Attribute::string(key: 'projectId'),
+            Attribute::string(key: 'name', size: 128, required: true),
+            // SHA-256 of the secret, which is shown once when the token is created
+            Attribute::string(key: 'hash', size: 64, required: true),
+        ],
+        'indexes' => [
+            Index::key(key: '_key_project', attributes: ['projectInternalId'], lengths: [Database::LENGTH_KEY], orders: [OrderDirection::Asc]),
+            Index::key(key: '_key_hash', attributes: ['hash']),
         ],
     ],
 
