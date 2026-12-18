@@ -570,14 +570,20 @@
         "graphql.query": [
             "query"
         ],
-        "integrity.createPlayIntegrityToken": [
-            "token"
+        "integrity.createDebugToken": [
+            "secret"
         ],
+        "integrity.createPlayIntegrityToken": [],
         "integrity.createProofOfWorkToken": [],
         "integrity.createRecaptchaToken": [
-            "token"
+            "token",
+            "action"
         ],
         "integrity.createTurnstileToken": [
+            "token"
+        ],
+        "integrity.updatePlayIntegrityToken": [
+            "challengeId",
             "token"
         ],
         "integrity.updateProofOfWorkToken": [
@@ -3268,6 +3274,10 @@
             "expire",
             "description"
         ],
+        "project.createIntegrityDebugToken": [
+            "debugTokenId",
+            "name"
+        ],
         "project.createLinuxPlatform": [
             "platformId",
             "name",
@@ -3309,6 +3319,9 @@
         "project.delete": [],
         "project.deleteKey": [
             "keyId"
+        ],
+        "project.deleteIntegrityDebugToken": [
+            "debugTokenId"
         ],
         "project.deleteMockPhone": [
             "number"
@@ -3359,6 +3372,10 @@
             "queries",
             "total"
         ],
+        "project.listIntegrityDebugTokens": [
+            "queries",
+            "total"
+        ],
         "project.listMockPhones": [
             "queries",
             "total"
@@ -3391,7 +3408,10 @@
         ],
         "project.updateAndroidPlatformIntegrity": [
             "platformId",
-            "serviceAccountJSON"
+            "serviceAccountJSON",
+            "cloudProjectNumber",
+            "deviceIntegrity",
+            "allowUnrecognizedVersion"
         ],
         "project.updateApplePlatform": [
             "platformId",
@@ -3428,7 +3448,8 @@
             "replyToName"
         ],
         "project.updateIntegrityPolicy": [
-            "mode"
+            "mode",
+            "duration"
         ],
         "project.updateKey": [
             "keyId",
@@ -7827,6 +7848,10 @@
             "scopes",
             "duration"
         ],
+        "project.createIntegrityDebugToken": [
+            "debugTokenId",
+            "name"
+        ],
         "project.createLinuxPlatform": [
             "platformId",
             "name",
@@ -7868,6 +7893,9 @@
         "project.delete": [],
         "project.deleteKey": [
             "keyId"
+        ],
+        "project.deleteIntegrityDebugToken": [
+            "debugTokenId"
         ],
         "project.deleteMockPhone": [
             "number"
@@ -7918,6 +7946,10 @@
             "queries",
             "total"
         ],
+        "project.listIntegrityDebugTokens": [
+            "queries",
+            "total"
+        ],
         "project.listMockPhones": [
             "queries",
             "total"
@@ -7950,7 +7982,10 @@
         ],
         "project.updateAndroidPlatformIntegrity": [
             "platformId",
-            "serviceAccountJSON"
+            "serviceAccountJSON",
+            "cloudProjectNumber",
+            "deviceIntegrity",
+            "allowUnrecognizedVersion"
         ],
         "project.updateApplePlatform": [
             "platformId",
@@ -7987,7 +8022,8 @@
             "replyToName"
         ],
         "project.updateIntegrityPolicy": [
-            "mode"
+            "mode",
+            "duration"
         ],
         "project.updateKey": [
             "keyId",
