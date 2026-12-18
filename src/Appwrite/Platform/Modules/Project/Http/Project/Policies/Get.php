@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Project\Http\Project\Policies;
 
 use Appwrite\Auth\Passkey\Ceremony;
 use Appwrite\Integrity\Mode;
+use Appwrite\Integrity\Token;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -274,6 +275,7 @@ class Get extends Action
                 new Document([
                     '$id' => 'integrity',
                     'mode' => $auths['integrity'] ?? Mode::Disabled->value,
+                    'duration' => $auths['integrityDuration'] ?? Token::DURATION,
                 ]),
                 Response::MODEL_POLICY_INTEGRITY,
             ],

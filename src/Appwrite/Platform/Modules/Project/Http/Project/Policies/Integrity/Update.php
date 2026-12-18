@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Project\Http\Project\Policies\Integrity;
 
 use Appwrite\Event\Event;
 use Appwrite\Integrity\Mode;
+use Appwrite\Integrity\Token;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -14,6 +15,8 @@ use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Validator\Nullable;
+use Utopia\Validator\Range;
 use Utopia\Validator\WhiteList;
 
 class Update extends Action
@@ -41,7 +44,7 @@ class Update extends Action
                 group: 'policies',
                 name: 'updateIntegrityPolicy',
                 description: <<<EOT
-                Update the integrity policy, which decides whether client requests must prove they come from your genuine app. Each platform's integrity provider issues the proof, which the client exchanges for an integrity token. In monitor mode requests without a valid token are counted but let through, so you can see what enforcing would block. In enforced mode they are rejected. Requests with an API key are never checked.
+                Update the integrity policy, which decides whether client requests must prove they come from your genuine app. Each platform's integrity provider issues the proof, which the client exchanges for an integrity token. In monitor mode requests without a valid token are counted but let through, so you can see what enforcing would block. In enforced mode they are rejected. Requests with an API key are never checked. The duration sets how long each integrity token lasts before the client creates a new one.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -52,6 +55,7 @@ class Update extends Action
                 ],
             ))
             ->param('mode', null, new WhiteList(\array_column(Mode::cases(), 'value'), true), 'Integrity mode. Can be one of: disabled, monitor, enforced.', enum: new Enum(name: 'IntegrityMode'))
+            ->param('duration', null, new Nullable(new Range(Token::MIN_DURATION, Token::MAX_DURATION)), 'Integrity token lifetime in seconds, from ' . Token::MIN_DURATION . ' (30 minutes) to ' . Token::MAX_DURATION . ' (7 days). Leave it out to keep the current lifetime, ' . Token::DURATION . ' seconds by default.', true)
             ->inject('response')
             ->inject('dbForPlatform')
             ->inject('project')
@@ -62,6 +66,7 @@ class Update extends Action
 
     public function action(
         string $mode,
+        ?int $duration,
         Response $response,
         Database $dbForPlatform,
         Document $project,
@@ -70,6 +75,9 @@ class Update extends Action
     ): void {
         $auths = $project->getAttribute('auths', []);
         $auths['integrity'] = $mode;
+        if ($duration !== null) {
+            $auths['integrityDuration'] = $duration;
+        }
 
         $updates = new Document([
             'auths' => $auths,

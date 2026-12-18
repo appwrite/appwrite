@@ -3,6 +3,7 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Integrity\Mode;
+use Appwrite\Integrity\Token;
 use Appwrite\Utopia\Response;
 
 class PolicyIntegrity extends PolicyBase
@@ -22,6 +23,13 @@ class PolicyIntegrity extends PolicyBase
             'example' => Mode::Monitor->value,
             'enum' => \array_column(Mode::cases(), 'value'),
             'enumSDKName' => 'IntegrityMode',
+        ]);
+
+        $this->addRule('duration', [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Integrity token lifetime in seconds.',
+            'default' => Token::DURATION,
+            'example' => Token::DURATION,
         ]);
     }
 
