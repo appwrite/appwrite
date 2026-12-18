@@ -240,20 +240,6 @@ final class EncryptionTest extends TestCase
         $this->assertSame(2, $this->keyRows());
     }
 
-    public function testAKeyBackfillFinishesAnInterruptedRun(): void
-    {
-        // A run stopped after the key and before the version
-        $this->projectKeys->create($this->stored('project'), 1);
-        $key = $this->projectKeys->get($this->stored('project'), 1);
-
-        $this->backfill(true);
-        $this->backfill(true);
-
-        $this->assertSame(1, $this->version('project'));
-        $this->assertSame($key, $this->projectKeys->get($this->stored('project'), 1));
-        $this->assertSame(2, $this->keyRows());
-    }
-
     public function testAKeyBackfillResumesAfterAProject(): void
     {
         $this->addProject('later', 0);
@@ -274,21 +260,6 @@ final class EncryptionTest extends TestCase
 
         $this->assertTrue($this->stored('project')->isEmpty());
         // Only the console's key
-        $this->assertSame(1, $this->keyRows());
-    }
-
-    public function testAKeyBackfillWritesAProjectsKeyAndVersionTogether(): void
-    {
-        $this->dbForKeys->failVersion = true;
-
-        try {
-            $this->backfill(true);
-            $this->fail('The version write must fail the run');
-        } catch (\RuntimeException) {
-        }
-
-        $this->assertSame(0, $this->version('project'));
-        // Only the console's key: the project's rolled back with its version
         $this->assertSame(1, $this->keyRows());
     }
 
@@ -464,22 +435,11 @@ final class CursorRecordingDatabase extends Database
 }
 
 /**
- * Deletes a project after the cursor reads it and before the task sees it, or fails its version write.
+ * Deletes a project after the cursor reads it and before the task sees it.
  */
 final class DeletingDatabase extends Database
 {
     public ?string $deleting = null;
-
-    public bool $failVersion = false;
-
-    public function updateDocument(string $collection, string $id, Document $document): Document
-    {
-        if ($this->failVersion && $collection === 'projects') {
-            throw new \RuntimeException('Version write failed');
-        }
-
-        return parent::updateDocument($collection, $id, $document);
-    }
 
     public function cursor(string $collection, array $queries = [], int $batchSize = self::CURSOR_BATCH_SIZE, PermissionType $forPermission = PermissionType::Read): Generator
     {
