@@ -40,6 +40,8 @@ type ModelFieldProps = {
   noModels?: boolean
   /** Links the hint shown with `noModels` to adding a provider, when set. */
   addProviderProjectId?: string | null
+  /** No model of the type to suggest because a provider's list failed. */
+  modelsFailed?: boolean
   /** Why the API is likely to refuse the model. Never blocks the request. */
   warning?: string | null
   disabled?: boolean
@@ -56,6 +58,7 @@ export function ModelField({
   suggestions,
   noModels = false,
   addProviderProjectId,
+  modelsFailed = false,
   warning,
   disabled = false,
 }: ModelFieldProps) {
@@ -102,6 +105,11 @@ export function ModelField({
               </Link>
             </>
           ) : null}
+        </p>
+      ) : null}
+      {modelsFailed ? (
+        <p className="text-[12px] text-muted-foreground">
+          {t('The models could not be listed. You can still type one.')}
         </p>
       ) : null}
     </div>

@@ -164,6 +164,8 @@ export const jaAIDictionary: Record<string, string> = {
     'ご利用のプランでは AI サービスを利用できません。',
 
   // AI: create generation, model
+  'The models could not be listed. You can still type one.':
+    'モデルを一覧表示できませんでした。モデル名は入力できます。',
   'No provider of this project lists a text model.':
     'このプロジェクトのプロバイダーにはテキストモデルがありません。',
   'No provider of this project lists an image model.':

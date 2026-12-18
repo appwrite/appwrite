@@ -445,7 +445,12 @@ function CreateGenerationForm({
               value={model}
               onChange={updateModel}
               suggestions={models.suggestions}
-              noModels={models.providersReady && models.defaultModel === null}
+              noModels={
+                models.providersReady &&
+                models.defaultModel === null &&
+                !models.modelsFailed
+              }
+              modelsFailed={models.defaultModel === null && models.modelsFailed}
               addProviderProjectId={canWriteProviders ? projectId : null}
               warning={warning ? formatParamError(warning, t) : null}
               disabled={isRunning}

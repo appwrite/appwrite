@@ -163,6 +163,8 @@ export const heAIDictionary: Record<string, string> = {
     'שירות ה-AI אינו זמין בתוכנית שלכם.',
 
   // AI: create generation, model
+  'The models could not be listed. You can still type one.':
+    'לא ניתן היה להציג את המודלים. עדיין אפשר להקליד מודל.',
   'No provider of this project lists a text model.':
     'אף ספק בפרויקט הזה לא מציג מודל טקסט.',
   'No provider of this project lists an image model.':

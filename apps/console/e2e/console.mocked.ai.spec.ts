@@ -565,6 +565,27 @@ test.describe('ai create generation', () => {
     expect(unansweredProductCalls(state)).toEqual([])
   })
 
+  test('says when the models could not be listed, rather than that there are none', async ({
+    page,
+  }) => {
+    const state = createAIState()
+    for (const provider of state.providers) {
+      state.brokenProviders.add(provider.$id)
+    }
+    await open(page, GENERATIONS, state)
+    const drawer = await openCreateDrawer(page)
+
+    await expect(
+      drawer.getByText(
+        'The models could not be listed. You can still type one.',
+      ),
+    ).toBeVisible()
+    await expect(
+      drawer.getByText('No provider of this project lists a text model.'),
+    ).toHaveCount(0)
+    await expect(drawer.getByLabel('Model')).toHaveValue('')
+  })
+
   test('opens prefilled from a provider link and cleans the URL', async ({
     page,
   }) => {

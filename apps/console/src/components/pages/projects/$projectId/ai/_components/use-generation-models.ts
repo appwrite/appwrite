@@ -32,7 +32,11 @@ import {
 /** How many models of each provider are suggested. The field takes any other. */
 const SUGGESTIONS_PER_PROVIDER = 100
 
-type ProviderModels = { models: Models.AiModel[]; isPending: boolean }
+type ProviderModels = {
+  models: Models.AiModel[]
+  isPending: boolean
+  isError: boolean
+}
 
 const NO_PROVIDERS: Models.AiProvider[] = []
 
@@ -44,6 +48,7 @@ function combineProviderModels(
     // A provider whose list fails contributes nothing.
     models: result.data?.models ?? [],
     isPending: result.isPending,
+    isError: result.isError,
   }))
 }
 
@@ -61,6 +66,8 @@ export type GenerationModels = {
    * the lists load, null when there is none to suggest.
    */
   defaultModel: string | null | undefined
+  /** A provider's models of the type could not be listed. */
+  modelsFailed: boolean
 }
 
 /**
@@ -174,6 +181,7 @@ export function useGenerationModels(
     policy,
     suggestions,
     defaultModel,
+    modelsFailed: combined.type === type && lists.some((list) => list.isError),
   }
 }
 
