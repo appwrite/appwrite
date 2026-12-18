@@ -6,7 +6,7 @@ use Tests\E2E\Client;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 
-trait MonitorsBase
+trait AlertsBase
 {
     public function testCreateUsageMonitor(): void
     {

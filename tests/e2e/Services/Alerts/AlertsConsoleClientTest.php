@@ -9,9 +9,9 @@ use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
 
-final class MonitorsConsoleClientTest extends Scope
+final class AlertsConsoleClientTest extends Scope
 {
-    use MonitorsBase;
+    use AlertsBase;
     use ProjectCustom;
     use SideConsole;
 
