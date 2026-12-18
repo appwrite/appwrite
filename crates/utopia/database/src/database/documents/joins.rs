@@ -28,6 +28,12 @@ use crate::validator::queries::narrow::Narrow;
 use crate::validator::query::join::Join as JoinValidator;
 use crate::value::{Array, ArrayKey, Str, Value};
 
+/// The filter that binds a stored value to its document.
+const ENCRYPT: &str = "encrypt";
+
+/// The column a grouped read returns a hidden `$id` under ([`encrypted_row_ids`]).
+const ROW_ID: &str = crate::validator::query::aggregate::HIDDEN_ID;
+
 /// Collections by the id (or alias) a join names them with, in order.
 pub(crate) type Joined = Vec<(String, Collection)>;
 
@@ -586,15 +592,88 @@ pub(crate) fn joined_by_alias(joins: &[Query], joined_collections: &Joined) -> J
     out
 }
 
-/// The `alias.$id` of each outer join a select names attributes of without
-/// its `$id` or `alias.*` (`outerJoinIdSelections()`).
+/// The attributes the selects name, each once (`selectedAttributes()`).
+pub(crate) fn selected_attributes(selects: &[Query]) -> Vec<String> {
+    let mut selected: Vec<String> = Vec::new();
+    for select in selects {
+        for value in select.values().values() {
+            let QValue::Str(s) = value else { continue };
+            let s = String::from_utf8_lossy(s.as_bytes()).into_owned();
+            if !selected.contains(&s) {
+                selected.push(s);
+            }
+        }
+    }
+    selected
+}
+
+/// The column a grouped or distinct read returns one `$id` of each row's
+/// documents under, for each collection of the read whose groups or
+/// selections name an attribute with the `encrypt` filter: `__id` for the
+/// collection read, `__id_<alias>` for a join, by join alias, `""` for the
+/// collection read. An encrypted value is bound to the document it is stored
+/// in, so it decodes only with that document's `$id` (`encryptedRowIds()`).
+pub(crate) fn encrypted_row_ids(
+    collection: &Collection,
+    attributes: &[String],
+    joined: &Joined,
+) -> Vec<(String, String)> {
+    // Whether `collection` declares `key` encrypted, `None` when it does not declare it.
+    let encrypted = |collection: &Collection, key: &str| {
+        collection.attributes().ok().and_then(|attributes| {
+            attributes.iter().find(|a| a.key == key).map(|a| a.filters.iter().any(|f| f == ENCRYPT))
+        })
+    };
+
+    let mut ids: Vec<(String, String)> = Vec::new();
+    let mut add = |alias: &str| {
+        let column = if alias.is_empty() { ROW_ID.to_owned() } else { format!("{ROW_ID}_{alias}") };
+        match ids.iter_mut().find(|(a, _)| a == alias) {
+            Some(entry) => entry.1 = column,
+            None => ids.push((alias.to_owned(), column)),
+        }
+    };
+    for attribute in attributes {
+        if attribute.is_empty() {
+            continue;
+        }
+        if let Some((alias, key)) = attribute.split_once('.') {
+            if let Some(definition) = self::joined(joined, alias)
+                && encrypted(definition, key) == Some(true)
+            {
+                add(alias);
+            }
+            continue;
+        }
+        if let Some(main) = encrypted(collection, attribute) {
+            if main {
+                add("");
+            }
+            continue;
+        }
+        // A bare name no other collection of the read declares is the one join's that does
+        let owners: Vec<(&String, bool)> = joined
+            .iter()
+            .filter_map(|(alias, definition)| encrypted(definition, attribute).map(|e| (alias, e)))
+            .collect();
+        if let [(alias, true)] = owners.as_slice() {
+            add(alias);
+        }
+    }
+    ids
+}
+
+/// The `alias.$id` of each join whose attributes a select names without its
+/// `$id` or `alias.*`, when an outer join can leave a joined row unmatched,
+/// or when the select names an encrypted attribute of the join: the joined
+/// `$id` tells an unmatched row from a matched one, and is what an encrypted
+/// value decodes with (`outerJoinIdSelections()`).
 pub(crate) fn outer_join_id_selections(selects: &[Query], joins: &[Query], joined_collections: &Joined) -> Vec<String> {
     if selects.is_empty() || joined_collections.is_empty() {
         return Vec::new();
     }
-    if !joins.iter().any(|j| matches!(j.method(), Method::LeftJoin | Method::RightJoin | Method::FullOuterJoin)) {
-        return Vec::new();
-    }
+    let outer =
+        joins.iter().any(|j| matches!(j.method(), Method::LeftJoin | Method::RightJoin | Method::FullOuterJoin));
     let mut aliases: Vec<(String, Vec<String>)> = Vec::new();
     for select in selects {
         for value in select.values().values() {
@@ -615,7 +694,11 @@ pub(crate) fn outer_join_id_selections(selects: &[Query], joins: &[Query], joine
     aliases
         .into_iter()
         .filter(|(alias, attributes)| {
-            joined(joined_collections, alias).is_some() && !attributes.iter().any(|a| a == document::ID || a == "*")
+            let Some(definition) = joined(joined_collections, alias) else { return false };
+            if attributes.iter().any(|a| a == document::ID || a == "*") {
+                return false;
+            }
+            outer || !encrypted_row_ids(definition, attributes, &Vec::new()).is_empty()
         })
         .map(|(alias, _)| format!("{alias}.{}", document::ID))
         .collect()

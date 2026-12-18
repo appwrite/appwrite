@@ -80,6 +80,10 @@ pub struct Aggregation {
     /// The id of the collection each join alias reads, `""` for the
     /// collection read.
     collections: Vec<(String, String)>,
+    /// The column one `$id` of each group's rows is read under, by the join
+    /// alias it is read from, `""` for the collection read: an encrypted
+    /// group decodes with it, and it is left out of the row returned.
+    ids: Vec<(String, String)>,
 }
 
 fn lookup<'m, T>(map: &'m [(String, T)], key: &str) -> Option<&'m T> {
@@ -97,12 +101,14 @@ fn assign<T>(map: &mut Vec<(String, T)>, key: &str, value: T) {
 impl Aggregation {
     /// The aggregation of `queries` (each aggregate aliased) over
     /// `collection` and the collections its joins read, by alias
-    /// (`from()`); `database`'s filters decode the groups.
+    /// (`from()`); `database`'s filters decode the groups, each source's in
+    /// the row whose `$id` `ids` names the column of.
     pub fn from(
         database: &Database,
         collection: &Collection,
         joined: &[(String, Collection)],
         queries: &[Query],
+        ids: &[(String, String)],
     ) -> Self {
         let internal = database.internal_attributes();
 
@@ -132,6 +138,7 @@ impl Aggregation {
             sources: Vec::new(),
             internal: internal.iter().map(|a| a.key.clone()).collect(),
             collections,
+            ids: ids.to_vec(),
         };
 
         for query in queries {
@@ -166,13 +173,23 @@ impl Aggregation {
             }
         }
 
+        aggregation.aggregates.retain(|(alias, _)| !ids.iter().any(|(_, column)| column == alias));
+        aggregation.operands.retain(|(alias, _)| !ids.iter().any(|(_, column)| column == alias));
+
         aggregation
     }
 
     /// The row the adapter read, shaped (`decode()`).
     ///
     /// Fails as a group's decode filter does.
-    pub async fn decode(&self, row: Array) -> Result<Array> {
+    pub async fn decode(&self, mut row: Array) -> Result<Array> {
+        let mut ids: Vec<(String, Value)> = Vec::new();
+        for (alias, column) in &self.ids {
+            if let Some(id) = row.remove(&ArrayKey::normalize(Str::from(column.as_str()))) {
+                ids.push((alias.clone(), id));
+            }
+        }
+
         let columns: Vec<String> = row.keys().map(|k| key_text(&k)).collect();
         let names = self.names(&columns);
 
@@ -204,7 +221,8 @@ impl Aggregation {
         }
 
         for (alias, values) in filtered {
-            for (name, value) in self.filter(&alias, values).await? {
+            let id = lookup(&ids, &alias).cloned().unwrap_or(Value::Null);
+            for (name, value) in self.filter(&alias, values, id).await? {
                 shaped.set(ArrayKey::Str(Str::from(name.as_str())), value);
             }
         }
@@ -213,9 +231,10 @@ impl Aggregation {
     }
 
     /// Groups read from one collection passed through the filters their
-    /// attributes declare, as a read of that collection decodes them
-    /// (`filter()`).
-    async fn filter(&self, alias: &str, values: Vec<(String, Value)>) -> Result<Vec<(String, Value)>> {
+    /// attributes declare, as a read of that collection decodes them, in the
+    /// row they were read from when the read asked for its id
+    /// ([`Aggregation::row_ids`]) (`filter()`).
+    async fn filter(&self, alias: &str, values: Vec<(String, Value)>, row: Value) -> Result<Vec<(String, Value)>> {
         let prefix = if alias.is_empty() { String::new() } else { format!("{alias}.") };
 
         let mut keys: Vec<(String, String)> = Vec::with_capacity(values.len());
@@ -236,6 +255,16 @@ impl Aggregation {
         // binds a value to that collection
         let id = lookup(&self.collections, alias).map_or(alias, String::as_str);
         stored.put(document::COLLECTION, Value::Str(Str::from(id)));
+        // In the row the groups were read from: `encrypt` binds a value to its `$id`
+        if matches!(row, Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Str(_))
+            && let Ok(row) = row.to_php_string()
+        {
+            stored.put(document::ID, Value::Str(row));
+        }
+        // Of the tenant read: an aggregate over shared tables only reads the handle's tenant.
+        if self.database.shared_tables() {
+            stored.put(document::TENANT, self.database.tenant());
+        }
         let mut definition = Document::empty();
         definition.put(document::ID, Value::Str(Str::from(id)));
         definition.put("attributes", Value::Array(Array::from_list(definitions)));

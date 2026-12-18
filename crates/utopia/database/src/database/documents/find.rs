@@ -19,8 +19,8 @@ use utopia_query::{CursorDirection, Method, OrderDirection, Value as QValue};
 
 use super::super::{BoxFuture, BoxStream, Database, METADATA, internal_attributes, warning};
 use super::joins::{
-    Joined, assert_join_count, assert_max, batch_size, joined, joined_by_alias, outer_join_id_selections,
-    with_join_authorization,
+    Joined, assert_join_count, assert_max, batch_size, encrypted_row_ids, joined, joined_by_alias,
+    outer_join_id_selections, selected_attributes, with_join_authorization,
 };
 use crate::adapter::Find;
 use crate::aggregation::Aggregation;
@@ -65,6 +65,10 @@ pub(crate) struct Fetched {
     pub(crate) adapter_queries: Option<Vec<Query>>,
     /// The collection each join reads, by alias.
     pub(crate) joined_by_alias: Joined,
+    /// The column a grouped read returns one `$id` of each group's rows
+    /// under, by join alias, `""` for the collection read
+    /// ([`encrypted_row_ids`]).
+    pub(crate) row_ids: Vec<(String, String)>,
 }
 
 /// The adapter's collection, its queries and whether authorization is
@@ -286,6 +290,19 @@ impl Database {
         let outer_ids =
             if distinct { Vec::new() } else { outer_join_id_selections(&selects, &joins, &joined_collections) };
 
+        // An encrypted value decodes only with the $id of its document, which a group or a distinct row does not
+        // carry: the read adds one of each row's ids. A distinct read becomes a read grouped by its selections.
+        let selected = selected_attributes(&selects);
+        let row_ids = if is_aggregation {
+            let groups: Vec<String> = group_by.iter().map(|g| to_text(&crate::value::from_query(g))).collect();
+            encrypted_row_ids(collection, &groups, &by_alias)
+        } else if distinct {
+            encrypted_row_ids(collection, &selected, &by_alias)
+        } else {
+            Vec::new()
+        };
+        let grouped = distinct && !row_ids.is_empty();
+
         let mut queries = self.read_queries(
             collection,
             &selects,
@@ -297,6 +314,7 @@ impl Database {
             distinct,
             &by_alias,
             &outer_ids,
+            &row_ids,
         )?;
 
         let selections = self.validate_selections(collection, &selects, distinct)?;
@@ -446,7 +464,23 @@ impl Database {
         };
 
         if is_aggregation {
-            return Ok(Fetched { documents: results, adapter_queries, joined_by_alias: by_alias });
+            return Ok(Fetched { documents: results, adapter_queries, joined_by_alias: by_alias, row_ids });
+        }
+
+        if grouped {
+            let aggregation =
+                Aggregation::from(self, collection, &by_alias, &[Query::group_by(selected.clone())], &row_ids);
+            let mut nodes = Vec::with_capacity(results.len());
+            for row in results {
+                nodes.push(self.new_document(collection.id(), aggregation.decode(row.array_copy()).await?)?);
+            }
+            let results = self.decorate_documents(Event::DocumentFind, collection, nodes).await?;
+            self.trigger(Event::DocumentFind, || Domain::DocumentFound {
+                collection: collection.id().to_owned(),
+                documents: results.clone(),
+            })
+            .await?;
+            return Ok(Fetched { documents: results, adapter_queries, joined_by_alias: by_alias, row_ids });
         }
 
         let mut results = results;
@@ -514,7 +548,7 @@ impl Database {
         })
         .await?;
 
-        Ok(Fetched { documents: results, adapter_queries, joined_by_alias: by_alias })
+        Ok(Fetched { documents: results, adapter_queries, joined_by_alias: by_alias, row_ids })
     }
 
     /// The adapter reads the aggregates, `distinct` and joins the queries
@@ -553,8 +587,11 @@ impl Database {
         distinct: bool,
         joined_by_alias: &Joined,
         outer_join_ids: &[String],
+        row_ids: &[(String, String)],
     ) -> Result<Vec<Query>> {
-        let mut queries: Vec<Query> = selects.to_vec();
+        // A distinct read of an encrypted attribute is grouped by its selections instead.
+        let grouped = distinct && !row_ids.is_empty();
+        let mut queries: Vec<Query> = if grouped { Vec::new() } else { selects.to_vec() };
         if !outer_join_ids.is_empty() {
             queries.push(Query::select(outer_join_ids.to_vec()));
         }
@@ -566,7 +603,15 @@ impl Database {
         if !group_by.is_empty() {
             queries.push(Query::new(Method::GroupBy, "", utopia_query::list(group_by), ""));
         }
-        if distinct {
+        if grouped {
+            queries.push(Query::group_by(selected_attributes(selects)));
+        }
+        // Each the least `$id` of its group's rows.
+        for (alias, column) in row_ids {
+            let id = if alias.is_empty() { document::ID.to_owned() } else { format!("{alias}.{}", document::ID) };
+            queries.push(Query::min(id, column.as_str()));
+        }
+        if distinct && !grouped {
             queries.push(Query::distinct());
         }
         Ok(queries)
@@ -730,6 +775,7 @@ impl Database {
             parsed.group_by,
             parsed.distinct,
             &by_alias,
+            &[],
             &[],
         )?;
 
@@ -1000,7 +1046,7 @@ impl Database {
             .map(|q| q.alias().to_owned())
             .collect();
         let fetched = self.fetch_read(&definition, queries.clone(), PermissionType::Read, true).await?;
-        let aggregation = Aggregation::from(self, &definition, &fetched.joined_by_alias, &queries);
+        let aggregation = Aggregation::from(self, &definition, &fetched.joined_by_alias, &queries, &fetched.row_ids);
 
         let mut rows: Vec<Array> = Vec::with_capacity(fetched.documents.len());
         for row in fetched.documents {

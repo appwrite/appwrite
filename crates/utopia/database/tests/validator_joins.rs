@@ -381,6 +381,47 @@ mod join_condition_columns {
         assert_eq!(v.description(), "Invalid query: Cannot query encrypted attribute: secret");
     }
 
+    /// cloud#9211: an aggregate of an encrypted attribute is computed from ciphertext, so only
+    /// `count` reads one.
+    #[test]
+    fn encrypted_attribute_cannot_be_aggregated_but_counted() {
+        let v = documents(false);
+        for (aggregate, attribute) in [
+            (Query::min("secret", ""), "secret"),
+            (Query::max("secret", "top"), "secret"),
+            (Query::sum("secret", ""), "secret"),
+            (Query::avg("secret", ""), "secret"),
+            (Query::count_distinct("secret", ""), "secret"),
+            (Query::min("note.secret", ""), "note.secret"),
+            (Query::max("note.secret", ""), "note.secret"),
+        ] {
+            let mut queries = vec![note(), aggregate];
+            if attribute == "secret" {
+                queries.remove(0);
+            }
+            assert!(!v.check(&queries), "{attribute} was aggregated");
+            assert_eq!(v.description(), format!("Invalid query: Cannot aggregate encrypted attribute: {attribute}"));
+        }
+        for counted in [vec![Query::count("secret", "")], vec![note(), Query::count("note.secret", "")]] {
+            assert!(v.check(&counted), "{}", v.description());
+        }
+        assert!(v.check(&[note(), Query::max("note.body", "")]), "{}", v.description());
+    }
+
+    /// cloud#9211: the hidden row ids a read of an encrypted attribute reads are named
+    /// `__id` and `__id_<alias>`, so no aggregate may take those names.
+    #[test]
+    fn aggregate_alias_cannot_take_a_hidden_row_id_name() {
+        let v = documents(false);
+        for alias in ["__id", "__id_note", "__id_x"] {
+            assert!(!v.check(&[Query::count("*", alias)]), "{alias} was taken");
+            assert_eq!(v.description(), format!("Invalid query: Aggregate alias \"{alias}\" is reserved"));
+        }
+        for alias in ["__identity", "_id", "id"] {
+            assert!(v.check(&[Query::count("*", alias)]), "{alias}: {}", v.description());
+        }
+    }
+
     #[test]
     fn aggregate_alias_names_one_column_of_the_result() {
         let grouped = |alias: &str, attribute: &str| {

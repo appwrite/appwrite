@@ -22,6 +22,12 @@ use crate::validator::query::joined::collection::Collection;
 /// PHP: `Aggregate::MAX_ALIAS_LENGTH`.
 pub const MAX_ALIAS_LENGTH: usize = 63;
 
+/// The column a read of an encrypted attribute returns a hidden `$id` under,
+/// `__id_<alias>` for a join's: no aggregate may take it.
+///
+/// PHP: `Aggregate::HIDDEN_ID`.
+pub const HIDDEN_ID: &str = "__id";
+
 const NUMERIC_METHODS: [Method; 8] = [
     Method::Sum,
     Method::Avg,
@@ -32,6 +38,8 @@ const NUMERIC_METHODS: [Method; 8] = [
     Method::VarPop,
     Method::VarSamp,
 ];
+
+const ENCRYPT: &str = "encrypt";
 
 const BITWISE_METHODS: [Method; 3] = [Method::BitAnd, Method::BitOr, Method::BitXor];
 
@@ -80,6 +88,8 @@ pub struct Aggregate {
     schema: HashSet<String>,
     numeric: HashMap<String, ColumnType>,
     unordered: HashSet<String>,
+    /// The attributes whose values are stored encrypted.
+    encrypted: HashSet<String>,
     columns: HashMap<String, bool>,
     support_for_attributes: bool,
     state: Mutex<State>,
@@ -99,6 +109,7 @@ impl Aggregate {
         let mut schema = HashSet::new();
         let mut numeric = HashMap::new();
         let mut unordered = HashSet::new();
+        let mut encrypted = HashSet::new();
         for attribute in attributes {
             schema.insert(attribute.key.clone());
             if !attribute.array && attribute.is_numeric() {
@@ -106,6 +117,9 @@ impl Aggregate {
             }
             if !is_ordered(Some(attribute.kind), attribute.array) {
                 unordered.insert(attribute.key.clone());
+            }
+            if attribute.filters.iter().any(|f| f == ENCRYPT) {
+                encrypted.insert(attribute.key.clone());
             }
         }
         // The internal attributes stored as a JSON list, `$permissions`, are
@@ -120,6 +134,7 @@ impl Aggregate {
             schema,
             numeric,
             unordered,
+            encrypted,
             columns: Collection::columns(attributes),
             support_for_attributes,
             state: Mutex::new(State::default()),
@@ -189,6 +204,9 @@ impl Aggregate {
         if self.columns.get(attribute) == Some(&false) {
             return self.fail(format!("Cannot aggregate virtual relationship attribute: {attribute}"));
         }
+        if query.method() != Method::Count && self.is_encrypted(&state, attribute) {
+            return self.fail(format!("Cannot aggregate encrypted attribute: {attribute}"));
+        }
         if !self.is_valid_operand(&state, query) || !self.is_valid_extremum(&state, query) {
             return false;
         }
@@ -198,6 +216,9 @@ impl Aggregate {
         }
         if !is_alias_identifier(alias) {
             return self.fail("Invalid aggregate alias");
+        }
+        if alias == HIDDEN_ID || alias.starts_with(&format!("{HIDDEN_ID}_")) {
+            return self.fail(format!("Aggregate alias \"{alias}\" is reserved"));
         }
         if alias.len() > MAX_ALIAS_LENGTH {
             return self
@@ -212,6 +233,16 @@ impl Aggregate {
             ));
         }
         true
+    }
+
+    /// Whether `attribute`, of the collection or of a join, is stored encrypted: an aggregate
+    /// of it but `count` would be computed from ciphertext.
+    fn is_encrypted(&self, state: &State, attribute: &str) -> bool {
+        if self.schema.contains(attribute) {
+            return self.encrypted.contains(attribute);
+        }
+        let column = split_dot(attribute).map_or(attribute, |(_, c)| c);
+        state.joins.join_of(attribute).is_some_and(|join| join.encrypted.contains(column))
     }
 
     fn is_valid_operand(&self, state: &State, query: &utopia_query::Query) -> bool {
