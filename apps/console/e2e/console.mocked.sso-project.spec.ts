@@ -1066,7 +1066,7 @@ test.describe("setting up a team's single sign-on", () => {
     // A mobile app returns to the project's callback scheme
     await platforms.getByRole('tab', { name: 'Flutter' }).click()
     await expect(app).toContainText(
-      'flutter pub add appwrite && flutter pub add flutter_web_auth_2 http',
+      'flutter pub add appwrite && flutter pub add flutter_web_auth_2',
     )
     await expect(steps.getByRole('tab')).toHaveCount(5)
     await steps.getByRole('tab', { name: '4. Callback scheme' }).click()
