@@ -155,7 +155,7 @@ Documents:
   - 'src/Appwrite/Platform/Workers/Notifications.php'
   - 'src/Appwrite/Utopia/Messaging/**'
   - 'src/Appwrite/Utopia/Response/Model/Notification.php'
-  - 'app/config/alerts.json'
+  - 'app/config/alerts.{json,php}'
   - 'app/config/locale/templates/email-alert.tpl'
   - 'tests/e2e/Services/Alerts/**'
   - 'src/Appwrite/Platform/Modules/Migrations/**'
