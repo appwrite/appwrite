@@ -144,8 +144,9 @@ fn numeric_match(stored: &Value, expected: &Value) -> bool {
 }
 
 /// Tables made before float attributes became doubles keep single-precision columns, which
-/// round what they store. Accept only the value such a column returns for the request's number:
-/// the nearest single, widened by the binary protocol or printed shortest by the text one.
+/// round what they store. Accept only what such a column returns for the request's number:
+/// the nearest single, as MariaDB and MySQL print it (six significant digits), as PostgreSQL
+/// prints it (shortest form), or widened by a binary protocol.
 fn single_precision_match(stored: &Value, expected: &Value) -> bool {
     let expected = match expected {
         Value::Float(f) => *f,
@@ -154,7 +155,11 @@ fn single_precision_match(stored: &Value, expected: &Value) -> bool {
     };
     let Value::Float(stored) = stored else { return false };
     let single = expected as f32;
-    single.is_finite() && (*stored == f64::from(single) || single.to_string().parse() == Ok(*stored))
+    if !single.is_finite() {
+        return false;
+    }
+    let wide = f64::from(single);
+    *stored == wide || format!("{wide:.5e}").parse() == Ok(*stored) || single.to_string().parse() == Ok(*stored)
 }
 
 /// A float attribute's stored value against the request's.
@@ -358,26 +363,71 @@ impl Snapshot {
 mod tests {
     use super::*;
 
+    const SENT: f64 = 1234.567891234;
+
     /// A single-precision column returns the request's double rounded to a single.
     #[test]
     fn a_float_matches_what_a_single_precision_column_returns() {
-        let sent = 1234.567891234_f64;
-        let single = sent as f32;
-        let binary = Value::Float(f64::from(single));
-        let text = Value::Float(single.to_string().parse().unwrap());
-        assert_ne!(binary, Value::Float(sent));
-        // Test for FAILURE: the exact comparison reports the rounded value as a mismatch.
-        assert!(!numeric_match(&binary, &Value::Float(sent)));
-        assert!(!numeric_match(&text, &Value::Float(sent)));
-        // Test for SUCCESS: both forms a single-precision column can return match.
-        assert!(float_match(&binary, &Value::Float(sent)));
-        assert!(float_match(&text, &Value::Float(sent)));
+        let single = SENT as f32;
+        let sent = Value::Float(SENT);
+        // MariaDB and MySQL print six significant digits. PostgreSQL prints the shortest form.
+        for stored in [1234.57, 1234.5679, f64::from(single)] {
+            // Test for FAILURE: the exact comparison reports the rounded value as a mismatch.
+            assert!(!numeric_match(&Value::Float(stored), &sent), "{stored}");
+            // Test for SUCCESS: each form a single-precision column can return matches.
+            assert!(float_match(&Value::Float(stored), &sent), "{stored}");
+        }
         assert!(float_match(&Value::Float(16_777_216.0), &Value::Int(16_777_217)));
-        assert!(float_match(&Value::Float(sent), &Value::Float(sent)));
+        assert!(float_match(&Value::Float(1.67772e7), &Value::Int(16_777_217)));
+        assert!(float_match(&sent, &sent));
         // Test for FAILURE: any other stored value is still a mismatch.
-        assert!(!float_match(&Value::Float(1234.5), &Value::Float(sent)));
-        assert!(!float_match(&Value::Float(f64::from(single) + 0.001), &Value::Float(sent)));
+        for stored in [1234.5, 1234.56, 1234.58, 1234.568, f64::from(single) + 0.001] {
+            assert!(!float_match(&Value::Float(stored), &sent), "{stored}");
+        }
         assert!(!float_match(&Value::Float(f64::INFINITY), &Value::Float(1e300)));
-        assert!(!float_match(&Value::Str("1234.5679".into()), &Value::Float(sent)));
+        assert!(!float_match(&Value::Str("1234.57".into()), &sent));
+    }
+
+    /// What a real MariaDB FLOAT column returns, read as the adapter reads it.
+    /// Needs MariaDB on localhost:16306, as the other MariaDB tests do. Skips without it.
+    #[cfg(feature = "mariadb")]
+    #[utopia_async::test]
+    async fn a_mariadb_float_column_reads_back_as_a_match() {
+        use crate::adapter::sql::driver::Config;
+        use crate::adapter::sql::{Engine, Sql};
+
+        let config = Config::mysql("localhost", 16306).user("root").password("password");
+        let Ok(sql) = Sql::connect(Engine::MariaDb, config).await else {
+            eprintln!("skipping: no MariaDB on localhost:16306");
+            return;
+        };
+        // Values a client can send: many digits, tiny, huge, negative, integral and exact.
+        let sent = [SENT, 0.1, -98765.4321, 3.0e-7, 6.02214076e23, 16_777_217.0, 0.30000000000000004, 2.5, 0.0];
+        sql.select("CREATE DATABASE IF NOT EXISTS readback_float").await.unwrap();
+        sql.select("DROP TABLE IF EXISTS readback_float.t").await.unwrap();
+        sql.select("CREATE TABLE readback_float.t (id INT PRIMARY KEY, single_value FLOAT, double_value DOUBLE)")
+            .await
+            .unwrap();
+        for (id, value) in sent.iter().enumerate() {
+            sql.select(&format!("INSERT INTO readback_float.t VALUES ({id}, {value:e}, {value:e})")).await.unwrap();
+        }
+        let rows = sql.select("SELECT single_value, double_value FROM readback_float.t ORDER BY id").await.unwrap();
+        assert_eq!(rows.len(), sent.len());
+        let number = |value: &Value| match value {
+            Value::Float(f) => Value::Float(*f),
+            other => Value::Float(to_text(other).parse().unwrap()),
+        };
+        let mut rounded = 0;
+        for (row, value) in rows.iter().zip(sent) {
+            let cells: Vec<_> = row.iter().map(|(_, cell)| number(cell)).collect();
+            let sent = Value::Float(value);
+            // Test for SUCCESS: the double column is exact and the single one still matches.
+            assert!(numeric_match(&cells[1], &sent), "double {value}: {:?}", cells[1]);
+            assert!(float_match(&cells[0], &sent), "single {value}: {:?}", cells[0]);
+            rounded += usize::from(!numeric_match(&cells[0], &sent));
+        }
+        // Test for FAILURE: the exact comparison alone would have reported these rows.
+        assert!(rounded >= 5, "{rounded}");
+        sql.select("DROP DATABASE readback_float").await.unwrap();
     }
 }
