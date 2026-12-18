@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\E2E\Services\Storage;
+namespace Tests\E2E\Support\Storage;
 
 use Tests\E2E\Client;
 

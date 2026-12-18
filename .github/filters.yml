@@ -101,6 +101,7 @@ Events:
   - 'src/Appwrite/Platform/Modules/S3/**'
   - 'src/Appwrite/Platform/Modules/Tokens/**'
   - 'tests/e2e/Services/Storage/**'
+  - 'tests/e2e/Support/Storage/**'
   - 'src/Appwrite/Platform/Modules/GraphQL/**'
   - 'src/Appwrite/Platform/Modules/Avatars/**'
   - 'src/Appwrite/Platform/Modules/Locale/**'
