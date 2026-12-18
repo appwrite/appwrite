@@ -391,6 +391,7 @@ dependencies = [
  "mimalloc",
  "serde_json",
  "tracing",
+ "utopia-http",
 ]
 
 [[package]]

@@ -9,11 +9,7 @@ use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Platform\Appwrite;
-use Appwrite\Platform\Modules\Account\Services\Http as AccountService;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
-use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
-use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
-use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Deprecated;
@@ -27,13 +23,24 @@ use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Operation;
 use Appwrite\Utopia\Database\Validator\Queries\Collections;
+use Appwrite\Utopia\Database\Validator\Queries\ConsoleOAuth2Providers;
+use Appwrite\Utopia\Database\Validator\Queries\Continents;
+use Appwrite\Utopia\Database\Validator\Queries\Countries;
+use Appwrite\Utopia\Database\Validator\Queries\Currencies;
 use Appwrite\Utopia\Database\Validator\Queries\Databases;
+use Appwrite\Utopia\Database\Validator\Queries\FileTokens;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Indexes;
+use Appwrite\Utopia\Database\Validator\Queries\Languages;
+use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
+use Appwrite\Utopia\Database\Validator\Queries\Notifications;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
+use Appwrite\Utopia\Database\Validator\Queries\Phones;
 use Appwrite\Utopia\Database\Validator\Queries\Providers;
+use Appwrite\Utopia\Database\Validator\Queries\Rules;
+use Appwrite\Utopia\Database\Validator\Queries\Scopes;
 use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
@@ -55,6 +62,7 @@ use Utopia\System\System;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Domain;
 use Utopia\Validator\Integer;
 use Utopia\Validator\IP;
 use Utopia\Validator\JSON\FCM;
@@ -78,24 +86,26 @@ final class SpecPlatform extends Appwrite
     protected function initHttp(array $services): void
     {
         foreach ($services as $service) {
-            $module = match (true) {
-                $service instanceof AccountService => 'account',
-                $service instanceof DatabasesService => 'databases',
-                $service instanceof MessagingService => 'messaging',
-                $service instanceof TeamsService => 'teams',
-                $service instanceof UsersService => 'users',
-                default => null,
-            };
-            if ($module === null) {
+            // Match the module slot, independent of the SDK namespaces it publishes.
+            $prefix = 'Appwrite\\Platform\\Modules\\';
+            $suffix = '\\Services\\Http';
+            $class = $service::class;
+            $module = \strtolower(\substr($class, \strlen($prefix), -\strlen($suffix)));
+            if (!\str_starts_with($class, $prefix) || !\str_ends_with($class, $suffix)) {
                 parent::initHttp([$service]);
                 continue;
             }
 
             if (empty($this->routes[$module])) {
-                throw new \LogicException("Missing Rust $module declarations");
+                // A dropped export must never fall back to PHP for a migrated module.
+                if (\in_array($module, ['account', 'databases', 'messaging', 'teams', 'users'], true)) {
+                    throw new \LogicException("Missing Rust $module declarations");
+                }
+                parent::initHttp([$service]);
+                continue;
             }
 
-            // Preserve registration order for database actions still documented by PHP.
+            // Database actions not yet declared are still documented by PHP, in registration order.
             if (!$service instanceof DatabasesService) {
                 $service = new class () extends Service {
                 };
@@ -201,10 +211,14 @@ final class SpecPlatform extends Appwrite
                 'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
                 'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
                 'SubscriptionRoles' => new Roles($param['max']),
+                'Datetime' => new Datetime(requireDateInFuture: $param['future'] ?? false),
+                'Domain' => new Domain(),
                 'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
                 'Redirect' => static fn ($redirectValidator) => $redirectValidator,
                 'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
                 'Text' => new Text($param['max'], $param['min'] ?? 1),
+                'LocaleCodes' => static fn ($localeCodes) => new WhiteList($localeCodes),
+                'Notifications' => new Notifications(),
                 'Boolean' => new Boolean($param['loose'] ?? true),
                 'Collections' => new Collections(),
                 'Databases' => new Databases(),
@@ -220,6 +234,16 @@ final class SpecPlatform extends Appwrite
                 'Messages' => new Messages(),
                 'Passkeys' => new Passkeys(),
                 'Providers' => new Providers(),
+                'Rules' => new Rules(),
+                'FileTokens' => new FileTokens(),
+                'ConsoleOAuth2ProvidersQueries' => new ConsoleOAuth2Providers(),
+                'ContinentsQueries' => new Continents(),
+                'CountriesQueries' => new Countries(),
+                'CurrenciesQueries' => new Currencies(),
+                'LanguagesQueries' => new Languages(),
+                'LocaleCodesQueries' => new LocaleCodes(),
+                'PhonesQueries' => new Phones(),
+                'ScopesQueries' => new Scopes(),
                 'Subscribers' => new Subscribers(),
                 'Targets' => new Targets(),
                 'Identities' => new Identities(),
