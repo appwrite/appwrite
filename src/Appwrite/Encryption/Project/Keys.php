@@ -7,6 +7,7 @@ use Appwrite\Encryption\Wrapper\Adapter as Wrapper;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
+use Utopia\Database\Exception\Limit;
 use Utopia\Database\Query;
 
 /**
@@ -214,6 +215,13 @@ final class Keys
 
         if ($writing) {
             $document->setAttribute('encryptionKeyVersion', 1);
+            // A bulk update writes only the shared update and the encrypted fields: record the version on its own too,
+            // from 0 to 1 and no further. It runs no filters, so it cannot re-enter this one
+            try {
+                $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->increaseDocumentAttribute('projects', $document->getId(), 'encryptionKeyVersion', 1, 1));
+            } catch (Limit) {
+                // Already 1: a concurrent write recorded it
+            }
         } else {
             $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', $row->getId(), new Document([
                 'encryptionKeyVersion' => 1,
