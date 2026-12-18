@@ -59,8 +59,6 @@ class Encryption extends Action
     private string $to = self::TO_CURRENT_VERSION;
 
     /** Tells which project owns a platform row */
-    private Provisioner $databaseFactory;
-
     private Database $dbForPlatform;
 
     private int $pause = 0;
@@ -113,7 +111,6 @@ class Encryption extends Action
 
         $version = EncryptionKey::version();
         $this->to = $to;
-        $this->databaseFactory = $databaseFactory;
         $this->dbForPlatform = $dbForPlatform;
         $this->pause = (int) $pause;
         $this->sleep = $sleep ?? fn (int $milliseconds) => \usleep($milliseconds * 1000);
