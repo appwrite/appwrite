@@ -73,3 +73,22 @@ fn every_users_action_is_exported() {
         assert_eq!(spec, &handler.spec().expect("Users route must declare an SDK contract"));
     }
 }
+
+#[test]
+fn messaging_exports_every_action_and_only_serves_reads() {
+    use appwrite_core::platform::Module;
+    let exported = routes();
+    let entries = exported["messaging"].as_array().expect("Messaging SDK declarations");
+    let routes = appwrite_messaging::Messaging.routes();
+    assert_eq!(entries.len(), 54);
+    assert_eq!(routes.len(), entries.len());
+    assert_eq!(routes.iter().filter(|route| route.is_rust()).count(), 9);
+    for (route, entry) in routes.iter().zip(entries) {
+        assert_eq!(route.is_rust(), route.method().as_str() == "GET");
+        assert_eq!(entry["name"], route.name());
+        assert_eq!(entry["path"], route.path());
+        if matches!(route.name(), "createEmail" | "createSMS" | "createPush") {
+            assert_eq!(entry["requestExamples"]["draft"]["value"]["draft"], true);
+        }
+    }
+}

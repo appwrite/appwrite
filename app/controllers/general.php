@@ -43,6 +43,7 @@ use Appwrite\Utopia\Request\Filters\V25 as RequestV25;
 use Appwrite\Utopia\Request\Filters\V26 as RequestV26;
 use Appwrite\Utopia\Request\Filters\V27 as RequestV27;
 use Appwrite\Utopia\Request\Filters\V28 as RequestV28;
+use Appwrite\Utopia\Request\Filters\V29 as RequestV29;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Filters\V16 as ResponseV16;
 use Appwrite\Utopia\Response\Filters\V17 as ResponseV17;
@@ -451,7 +452,8 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
             'projectSequence' => $project->getSequence(),
-            'scopes' => Deployments::scopes($resource)
+            'scopes' => Deployments::scopes($resource),
+            ...Deployments::claims($resource),
         ]);
         $headers['x-appwrite-key'] = API_KEY_EPHEMERAL . '_' . $jwtKey;
         $headers['x-appwrite-trigger'] = 'http';
@@ -1111,6 +1113,9 @@ Http::init()
             }
             if (version_compare($requestFormat, '2.8.0', '<')) {
                 $request->addFilter(new RequestV28());
+            }
+            if (version_compare($requestFormat, '2.9.0', '<')) {
+                $request->addFilter(new RequestV29());
             }
         }
         if (!$requestFormat || version_compare($requestFormat, '2.8.0', '>=')) {

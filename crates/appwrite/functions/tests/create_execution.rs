@@ -307,6 +307,8 @@ async fn job_snapshot_and_caller() {
         assert_eq!(claims["purpose"], "key");
         assert_eq!(claims["projectSequence"], job["project"]["$sequence"]);
         assert_eq!(claims["scopes"], json!(["users.read"]));
+        assert_eq!(claims["functionId"], "fn1");
+        assert!(claims.get("siteId").is_none());
         let snapshot = &queue[1]["payload"];
         assert_eq!(snapshot["execution"], job["execution"]);
         assert_eq!(snapshot["project"], job["project"]);
