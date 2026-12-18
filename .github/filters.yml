@@ -185,6 +185,7 @@ Projects:
   - 'app/init/resources.php'
   - 'packages/schedule/**'
   - 'tests/e2e/Services/Projects/**'
+  - 'tests/e2e/Support/Projects/**'
 
 Realtime:
   - 'app/realtime.php'

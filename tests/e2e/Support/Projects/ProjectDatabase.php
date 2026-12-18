@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\E2E\Services\Projects;
+namespace Tests\E2E\Support\Projects;
 
 use Swoole\Coroutine;
 use Utopia\Database\Validator\Authorization;
