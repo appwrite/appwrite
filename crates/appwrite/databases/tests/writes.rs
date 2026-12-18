@@ -366,6 +366,9 @@ async fn excluded_writes_reach_php_before_effects() {
             cases.push((method, format!("{path}?transactionId=tx"), body.clone(), "transaction"));
             body["transactionId"] = json!("tx");
             // Single creates, updates and deletes named in the body are staged here, not handed off.
+            let mut empty = body.clone();
+            empty["transactionId"] = json!("");
+            cases.push((method, path.clone(), empty, "transaction"));
             if method == "PUT" || path.ends_with("crement") {
                 cases.push((method, path, body, "transaction"));
             } else {
