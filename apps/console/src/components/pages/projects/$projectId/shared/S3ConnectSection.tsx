@@ -210,9 +210,13 @@ export function S3ConnectSection({
               )}
             </p>
             <p className="text-[13px] text-muted-foreground leading-relaxed">
-              {t(
-                'Use your project ID as the access key and an API key with these Storage scopes as the secret:',
-              )}{' '}
+              {environmentId
+                ? t(
+                    'Use your project ID and environment ID, joined by a slash, as the access key and an API key with these Storage scopes as the secret:',
+                  )
+                : t(
+                    'Use your project ID as the access key and an API key with these Storage scopes as the secret:',
+                  )}{' '}
               <S3StorageScopeList />
               . {t('API keys are only shown once at creation.')}
             </p>
@@ -220,10 +224,7 @@ export function S3ConnectSection({
 
           <div className="space-y-3 rounded-xl border border-border bg-muted/30 px-4 py-3">
             <PostgresCopyableField label={t('Endpoint')} value={s3Endpoint} />
-            <PostgresCopyableField
-              label={t('Access key')}
-              value={projectId}
-            />
+            <PostgresCopyableField label={t('Access key')} value={accessKey} />
             <PostgresCopyableField
               label={t('Region')}
               value={s3Region ?? ''}
