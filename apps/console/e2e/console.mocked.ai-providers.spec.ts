@@ -527,6 +527,65 @@ test.describe('ai provider page', () => {
     )
   })
 
+  test('lists models of every type, filters them by type, and opens a media model', async ({
+    page,
+  }) => {
+    const state = await open(page, `${PROVIDERS}/appwrite`)
+    const text = row(page, 'appwrite/gpt-5.2')
+    const image = row(page, 'appwrite/gpt-image-2')
+    await expect(text).toBeVisible({ timeout: 30_000 })
+    await expect(text).toContainText('Text')
+    await expect(text).toContainText('parameters supported')
+    await expect(image).toContainText('Image')
+    await expect(image).not.toContainText('parameters supported')
+    await expect(row(page, 'appwrite/gpt-4o-mini-tts')).toContainText('Speech')
+    await expect(row(page, 'appwrite/sora-2')).toContainText('Video')
+
+    // The type is filtered with `contains`: a model can have more than one.
+    await page.getByRole('button', { name: 'Filters' }).click()
+    const filters = page.getByRole('tabpanel', { name: 'Filters' })
+    await filters.getByRole('combobox').first().click()
+    await page.getByRole('option', { name: 'Type', exact: true }).click()
+    await filters.getByRole('combobox', { name: /Select/ }).click()
+    await page.getByRole('option', { name: 'Image', exact: true }).click()
+    await filters.getByRole('button', { name: 'Add filter' }).click()
+    await expect(text).toHaveCount(0)
+    await expect(image).toBeVisible()
+    expect(
+      queriesOf(
+        sent(state, 'GET', '/ai/providers/appwrite/models').at(-1)!.url,
+      ),
+    ).toContainEqual({
+      method: 'contains',
+      attribute: 'types',
+      values: ['image'],
+    })
+    await page.keyboard.press('Escape')
+
+    // A media model has no parameters and no text sample.
+    await image.getByText('Image', { exact: true }).click()
+    const drawer = page.getByRole('dialog', { name: 'Model' })
+    await expect(drawer).toContainText('appwrite/gpt-image-2')
+    await expect(drawer).toContainText('Image')
+    await expect(
+      drawer.getByRole('heading', { name: 'Supported parameters' }),
+    ).toHaveCount(0)
+    await expect(drawer.getByRole('heading', { name: 'Example' })).toHaveCount(
+      0,
+    )
+
+    // Its generation starts on its type.
+    await drawer.getByRole('link', { name: 'Create generation' }).click()
+    const create = page.getByRole('dialog', { name: 'Create generation' })
+    await expect(create).toBeVisible({ timeout: 30_000 })
+    await expect(create.getByRole('tab', { name: 'Image' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await expect(create.getByLabel('Model')).toHaveValue('appwrite/gpt-image-2')
+    expect(unansweredProductCalls(state)).toEqual([])
+  })
+
   test('filters and sorts models, and keeps both in the URL', async ({
     page,
   }) => {

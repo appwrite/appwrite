@@ -9,7 +9,6 @@ import {
   AI_GENERATION_TYPE_ICONS,
   AI_GENERATION_TYPE_LABELS,
   AI_GENERATION_TYPES,
-  AI_MEDIA_MODEL_SUGGESTIONS,
   type AIGeneration,
   type AIGenerationType,
 } from '@/lib/ai/generations'
@@ -141,7 +140,7 @@ function CreateGenerationForm({
 }: Omit<CreateGenerationDrawerProps, 'open'>) {
   const t = useT()
   const queryClient = useQueryClient()
-  const { canSeeProviders } = useAIAccess(projectId)
+  const { canSeeProviders, canWriteProviders } = useAIAccess(projectId)
   // Models and their terms come from the providers: without access to them,
   // the model is typed with no suggestions and no warnings.
   const aiProjectId = canSeeProviders ? projectId : null
@@ -214,23 +213,29 @@ function CreateGenerationForm({
     }))
   }, [])
 
-  // The text model starts as the first one the providers list, once they
-  // have: only once, and never over a model that is already there.
-  const models = useGenerationModels(aiProjectId, initial?.providerId)
-  const { defaultTextModel } = models
-  const defaultTextModelSettled = useRef(false)
+  // The model of each type starts as the first one of that type the
+  // providers list, once they have: only once per type, and never over a
+  // model that is already there.
+  const models = useGenerationModels(
+    aiProjectId,
+    state.type,
+    initial?.providerId,
+  )
+  const { defaultModel } = models
+  const settledDefaults = useRef(new Set<AIGenerationType>())
   useEffect(() => {
-    if (!defaultTextModel || defaultTextModelSettled.current) return
-    defaultTextModelSettled.current = true
+    const type = state.type
+    if (!defaultModel || settledDefaults.current.has(type)) return
+    settledDefaults.current.add(type)
     setState((previous) =>
-      previous.models.text
+      previous.models[type]
         ? previous
         : {
             ...previous,
-            models: { ...previous.models, text: defaultTextModel },
+            models: { ...previous.models, [type]: defaultModel },
           },
     )
-  }, [defaultTextModel])
+  }, [defaultModel, state.type])
 
   // What is known about the model, once typing rests: while it changes, or
   // right after the type does, nothing is asked and nothing is warned about.
@@ -241,7 +246,6 @@ function CreateGenerationForm({
   const settled = splitModel(settledModel)
   const canLookUp =
     isSettled &&
-    state.type === 'text' &&
     settled.modelId !== '' &&
     models.providers.some(
       (provider) => provider.$id === settled.providerId && provider.enabled,
@@ -440,11 +444,9 @@ function CreateGenerationForm({
               type={state.type}
               value={model}
               onChange={updateModel}
-              suggestions={
-                state.type === 'text'
-                  ? models.textSuggestions
-                  : AI_MEDIA_MODEL_SUGGESTIONS[state.type]
-              }
+              suggestions={models.suggestions}
+              noModels={models.providersReady && models.defaultModel === null}
+              addProviderProjectId={canWriteProviders ? projectId : null}
               warning={warning ? formatParamError(warning, t) : null}
               disabled={isRunning}
             />

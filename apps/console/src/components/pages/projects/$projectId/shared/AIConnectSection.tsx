@@ -35,7 +35,7 @@ import {
   getAISDKFiles,
   getAIOpenAICompatibleBaseUrl,
 } from '@/lib/ai/connect-snippets'
-import { AI_PARAM_LIMITS } from '@/lib/ai/generations'
+import { AI_PARAM_LIMITS, modelTypeQuery } from '@/lib/ai/generations'
 import { analyticsAttrs, ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
 import { getApiEndpoint } from '@/lib/appwrite/sdk'
 import { canCreateKey, canSeeAIProviders } from '@/lib/console-access-checks'
@@ -51,6 +51,9 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 /** Models offered as suggestions. The input takes any model, so this is not a limit. */
 const MODEL_SUGGESTIONS_LIMIT = 100
+
+/** The samples make text: only text models are suggested. */
+const TEXT_MODELS = { filterQueries: [modelTypeQuery('text')] }
 
 const SELECTOR_LABEL_CLASS =
   'text-[12px] font-medium text-muted-foreground uppercase tracking-wider block mb-2'
@@ -149,6 +152,7 @@ export function AIConnectSection({
     MODEL_SUGGESTIONS_LIMIT,
     undefined,
     canSeeAIProviders(access, features),
+    TEXT_MODELS,
   )
   const modelSuggestions = useMemo(
     () => models.map((model) => joinModel(APPWRITE_PROVIDER_ID, model.$id)),

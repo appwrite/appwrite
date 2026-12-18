@@ -9,6 +9,9 @@ import {
   getGenerationFile,
   getGenerationStatusBadge,
   getGenerationUsage,
+  getModelGenerationType,
+  getModelTypes,
+  modelTypeQuery,
   type AIGeneration,
 } from '@/lib/ai/generations'
 
@@ -260,5 +263,33 @@ describe('getGenerationFile', () => {
       ),
     ).toBeNull()
     expect(getGenerationFile(speech({ bucketId: '' }))).toBeNull()
+  })
+})
+
+describe('model types', () => {
+  const listed = (types: string[]) =>
+    ({ types }) as unknown as Pick<Models.AiModel, 'types'>
+
+  test('keeps the known types, in the order of the tabs', () => {
+    expect(getModelTypes(listed(['speech', 'text', 'image']))).toEqual([
+      'text',
+      'image',
+      'speech',
+    ])
+    expect(getModelTypes(listed(['music']))).toEqual([])
+  })
+
+  test('starts a generation on text when the model makes it', () => {
+    expect(getModelGenerationType(listed(['image', 'text']))).toBe('text')
+    expect(getModelGenerationType(listed(['speech']))).toBe('speech')
+    expect(getModelGenerationType(listed([]))).toBe('text')
+  })
+
+  test('lists the models of one type with contains', () => {
+    expect(JSON.parse(modelTypeQuery('video'))).toEqual({
+      method: 'contains',
+      attribute: 'types',
+      values: ['video'],
+    })
   })
 })

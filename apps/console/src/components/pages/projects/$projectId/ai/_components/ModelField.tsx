@@ -1,4 +1,5 @@
 import { memo, useId } from 'react'
+import { Link } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { AI_PARAM_LIMITS, type AIGenerationType } from '@/lib/ai/generations'
@@ -21,12 +22,24 @@ const ModelSuggestions = memo(function ModelSuggestions({
   )
 })
 
+/** English source copy; translated at render. */
+const NO_MODELS_HINTS: Record<AIGenerationType, string> = {
+  text: 'No provider of this project lists a text model.',
+  image: 'No provider of this project lists an image model.',
+  speech: 'No provider of this project lists a speech model.',
+  video: 'No provider of this project lists a video model.',
+}
+
 type ModelFieldProps = {
   type: AIGenerationType
   value: string
   onChange: (value: string) => void
-  /** Models to offer, as `<providerId>/<model>`. Any other can be typed. */
+  /** Models of the type to offer, as `<providerId>/<model>`. Any other can be typed. */
   suggestions: string[]
+  /** The providers are listed and none of them has a model of the type. */
+  noModels?: boolean
+  /** Links the hint shown with `noModels` to adding a provider, when set. */
+  addProviderProjectId?: string | null
   /** Why the API is likely to refuse the model. Never blocks the request. */
   warning?: string | null
   disabled?: boolean
@@ -41,6 +54,8 @@ export function ModelField({
   value,
   onChange,
   suggestions,
+  noModels = false,
+  addProviderProjectId,
   warning,
   disabled = false,
 }: ModelFieldProps) {
@@ -72,11 +87,21 @@ export function ModelField({
           {warning}
         </p>
       ) : null}
-      {type !== 'text' ? (
+      {noModels ? (
         <p className="text-[12px] text-muted-foreground">
-          {t(
-            'The API lists text models only, so type the model by hand, as <providerId>/<model>.',
-          )}
+          {t(NO_MODELS_HINTS[type])}
+          {addProviderProjectId ? (
+            <>
+              {' '}
+              <Link
+                to="/projects/$projectId/ai/providers/create"
+                params={{ projectId: addProviderProjectId }}
+                className="link-neutral"
+              >
+                {t('Add provider')}
+              </Link>
+            </>
+          ) : null}
         </p>
       ) : null}
     </div>
