@@ -149,6 +149,8 @@ pub enum Group {
     Organization,
     /// `database`, a project service the console has none of.
     Database,
+    /// Database schema operations.
+    Schema,
     /// `functions`, a project service the console has none of.
     Functions,
     /// `sites`, a project service the console has none of.

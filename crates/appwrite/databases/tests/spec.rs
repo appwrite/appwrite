@@ -83,8 +83,12 @@ fn actions(directory: &Path, found: &mut Vec<(String, Action)>) {
             .split_once("function getName(): string")
             .and_then(|(_, rest)| quoted(rest, "return '").into_iter().next())
             .unwrap_or_default();
-        // `isCollectionsAPI()`: each TablesDB action overrides `getContext()`.
-        let namespace = if path.to_string_lossy().contains("/Http/TablesDB/") { "tablesDB" } else { "databases" };
+        let namespace = match http_path.split('/').nth(2) {
+            Some("tablesdb") => "tablesDB",
+            Some("documentsdb") => "documentsDB",
+            Some("vectorsdb") => "vectorsDB",
+            _ => "databases",
+        };
         let groups = source
             .split_once("->groups([")
             .map(|(_, rest)| rest.split_once("])").unwrap().0)
@@ -145,13 +149,27 @@ fn every_route_is_its_php_action() {
                 let spec = spec.as_ref().expect("transaction reads declare their SDK contract");
                 let model = if sdk == "getTransaction" {
                     assert_eq!(spec["params"][0]["validator"], "UID", "{at}");
-                    assert_eq!(spec["params"][0]["injections"][0], "dbForProject", "{at}");
+                    if matches!(action.namespace, "databases" | "tablesDB") {
+                        assert_eq!(spec["params"][0]["injections"][0], "dbForProject", "{at}");
+                    } else {
+                        assert!(spec["params"][0].get("injections").is_none(), "{at}");
+                    }
                     "transaction"
                 } else {
                     "transactionList"
                 };
                 assert_eq!(spec["responses"][0]["code"], 200, "{at}");
                 assert_eq!(spec["responses"][0]["model"], model, "{at}");
+                spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
+            "POST" | "PUT" | "DELETE" if matches!(sdk, "create" | "update" | "delete") => {
+                let spec = spec.as_ref().expect("PHP writes declare their SDK contract");
+                if route.method().as_str() == "DELETE" {
+                    assert_eq!(spec["contentType"], "", "{at}");
+                    assert_eq!(spec["responses"][0]["code"], 204, "{at}");
+                } else {
+                    assert_eq!(spec["params"][2]["loose"], false, "{at}");
+                }
                 spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
             "POST" if route.path().ends_with("/transactions") => vec!["ttl"],
@@ -198,8 +216,12 @@ fn every_route_is_its_php_action() {
 fn the_routes_left_on_php_are_known() {
     let mut php = Vec::new();
     actions(&root().join("src/Appwrite/Platform/Modules/Databases/Http"), &mut php);
-    let served: Vec<String> =
-        Databases.routes().iter().map(|r| format!("{} {}", r.method().as_str(), r.path())).collect();
+    let served: Vec<String> = Databases
+        .routes()
+        .iter()
+        .filter(|r| r.is_rust())
+        .map(|r| format!("{} {}", r.method().as_str(), r.path()))
+        .collect();
     let reads = php
         .iter()
         .filter(|(path, action)| {

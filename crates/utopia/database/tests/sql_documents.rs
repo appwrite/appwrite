@@ -2303,7 +2303,7 @@ mod mariadb_geometry_write {
 
     #[utopia_async::test]
     async fn create_readback_compares_coordinates_across_geometry_encodings() {
-        use utopia_database::database::readback::{Verdict, capture};
+        use utopia_database::database::readback::{Verdict, capture, capture_update};
         use utopia_database::{Authorization, Database};
 
         let Some(fx) = fx(Engine::MariaDb, "bdocs_geometry_readback", false).await else { return };
@@ -2331,11 +2331,29 @@ mod mariadb_geometry_write {
             let mut collect = |_: (Document, Option<Document>)| Ok(());
             let (result, snapshot) = capture(db.create_documents("places", vec![item], 1, Some(&mut collect))).await;
             result.unwrap();
-            if id == "moved" {
+            let move_point = async || {
                 let edit = "UPDATE bdocs_geometry_readback.ns_places SET pin = ST_GeomFromText('POINT(12 -6)') WHERE _uid = 'moved'";
                 assert_eq!(db.adapter().raw_query().unwrap().raw_mutation(edit, Default::default()).await.unwrap(), 1);
+            };
+            if id == "moved" {
+                move_point().await;
             }
             assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
+
+            // PATCH captures the decoded response. Change only the stored
+            // coordinate at the same version to distinguish loss from a race.
+            let mut patch = Document::default();
+            patch.put("pin", point(Value::Int(12), Value::Int(-5)));
+            let (response, snapshot) = capture_update(db.update_document("places", id, patch)).await;
+            response.unwrap();
+            if id == "moved" {
+                move_point().await;
+            }
+            let (actual, detail) = snapshot.unwrap().diagnose().await.unwrap();
+            assert_eq!(actual, verdict);
+            if id == "moved" {
+                assert_eq!(detail.unwrap().fields(), &[("attribute", "pin".into())]);
+            }
         }
     }
 
