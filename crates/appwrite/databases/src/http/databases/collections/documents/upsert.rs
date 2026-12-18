@@ -18,6 +18,7 @@ pub const ROUTE: Route = route!(
     event: Some("databases.[databaseId].collections.[collectionId].documents.[documentId].upsert"),
     audit: ("document.upsert", "database/{request.databaseId}/collection/{request.collectionId}/document/{response.$id}"),
     abuse: WRITE_LIMITS,
+    check_relationships: Api::Collections,
     usage: "database/{request.databaseId}/collection/{request.collectionId}/document/{response.$id}",
     action: action
 );

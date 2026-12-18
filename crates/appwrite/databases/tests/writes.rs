@@ -404,6 +404,14 @@ async fn excluded_writes_reach_php_before_effects() {
             ),
             ("POST", posts.to_owned(), json!({singular:"p3","data":{"author":{"name":"New"}}}), "relationshipWrite"),
             ("PATCH", format!("{posts}/p1"), json!({"data":{"author":"a2"}}), "relationshipWrite"),
+            // An upsert that names a relationship stays with PHP, on either path.
+            ("PUT", format!("{posts}/p1"), json!({"data":{"author":"a2"}}), "relationshipWrite"),
+            (
+                "PUT",
+                format!("{posts}/p9"),
+                json!({"data":{"title":"New","author":{"name":"New"}}}),
+                "relationshipWrite",
+            ),
             ("PATCH", format!("{posts}/p1"), json!({"data":{"author":null}}), "relationshipWrite"),
             ("PATCH", format!("{authors}/a1"), json!({"data":{"posts":[]}}), "relationshipWrite"),
             ("PATCH", format!("{authors}/a1"), json!({"data":{"posts":["p2"]}}), "relationshipWrite"),
