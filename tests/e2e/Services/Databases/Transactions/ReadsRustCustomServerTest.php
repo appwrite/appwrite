@@ -235,6 +235,58 @@ final class ReadsRustCustomServerTest extends Scope
         }
     }
 
+    public function testCreateItemsAcrossBothApis(): void
+    {
+        $key = $this->headers + $this->getHeaders();
+        $database = Id::unique();
+        $rows = $this->rows([['key' => 'position', 'type' => 'integer', 'required' => true]], $database);
+
+        foreach ([
+            ["/databases/$database/collections/books/documents", 'documentId', 'documents'],
+            [$rows, 'rowId', 'rows'],
+        ] as [$path, $idParam, $resource]) {
+            $duplicateType = $resource === 'documents' ? 'document_already_exists' : 'row_already_exists';
+            foreach ([$this->php, $this->rust] as $writer) {
+                $id = Id::unique();
+                $payload = [$idParam => $id, 'data' => ['position' => 1], 'permissions' => [Permission::read(Role::users())]];
+                $headers = $writer === $this->rust ? $key + ['x-appwrite-fallback' => '1'] : $key;
+                $created = $writer->call(Client::METHOD_POST, $path, $headers, $payload, followRedirects: false);
+                $this->assertSame(201, $created['headers']['status-code']);
+                $this->assertSame($id, $created['body']['$id']);
+                $this->assertSame($payload['permissions'], $created['body']['$permissions']);
+
+                $payload['data']['position'] = 2;
+                $duplicate = $writer->call(Client::METHOD_POST, $path, $headers, $payload, followRedirects: false);
+                $this->assertSame(409, $duplicate['headers']['status-code']);
+                $this->assertSame($duplicateType, $duplicate['body']['type']);
+                $stored = $this->php->call(Client::METHOD_GET, "$path/$id", $key);
+                $this->assertSame(200, $stored['headers']['status-code']);
+                $this->assertSame(1, $stored['body']['position']);
+                \ksort($created['body']);
+                \ksort($stored['body']);
+                $this->assertSame($created['body'], $stored['body']);
+            }
+
+            // Rust must decline the entire batch before PHP creates either record.
+            $batch = [['$id' => Id::unique(), 'position' => 3], ['$id' => Id::unique(), 'position' => 4]];
+            $payload = [$resource => $batch];
+            $refused = $this->rust->call(Client::METHOD_POST, $path, $key + ['x-appwrite-fallback' => '1'], $payload, followRedirects: false);
+            $this->assertSame(405, $refused['headers']['status-code']);
+            $this->assertSame('bulk', $refused['headers']['x-appwrite-unported-reason'] ?? null);
+            foreach ($batch as $item) {
+                $this->assertRowView($rows . '/' . $item['$id'], $key, [], null);
+            }
+
+            $bulk = $this->client->call(Client::METHOD_POST, $path, $key, $payload, followRedirects: false);
+            $this->assertSame(201, $bulk['headers']['status-code']);
+            $this->assertSame(2, $bulk['body']['total']);
+            $this->assertSame(\array_column($batch, '$id'), \array_column($bulk['body'][$resource], '$id'));
+            foreach ($batch as $item) {
+                $this->assertRowView($rows . '/' . $item['$id'], $key, [], ['position' => $item['position']]);
+            }
+        }
+    }
+
     public function testGetItemsAcrossBothApis(): void
     {
         $key = $this->headers + $this->getHeaders();

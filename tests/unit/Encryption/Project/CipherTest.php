@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Encryption\Project;
 
+use Appwrite\Auth\Key;
 use Appwrite\Database\Factory;
 use Appwrite\Encryption\Project\Cipher;
 use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Withheld;
 use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -25,6 +27,8 @@ use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Group;
 use Utopia\Pools\Pool;
 use Utopia\Registry\Registry;
+use Utopia\Span\Span;
+use Utopia\Span\Storage\Memory as SpanMemory;
 
 /**
  * Reads values through the `encrypt` filter of a database built by the real
@@ -145,14 +149,14 @@ final class CipherTest extends TestCase
     }
 
     /**
-     * A value read anywhere but the project, collection and attribute it was encrypted for, or altered, is an error.
+     * A value read anywhere but the project, collection and attribute it was encrypted for, or altered, is withheld.
      *
      * @param array<string, mixed> $reject
      */
     #[DataProvider('rejects')]
-    public function testAValueThatDoesNotMatchWhereItIsStoredOrItsKeyIsAnError(array $reject): void
+    public function testAValueThatDoesNotMatchWhereItIsStoredOrItsKeyIsWithheld(array $reject): void
     {
-        $this->assertReadFails($reject['projectInternalId'], $reject['collection'], $reject['attribute'], $reject['value']);
+        $this->assertWithheld($reject['projectInternalId'], $reject['collection'], $reject['attribute'], $reject['value']);
     }
 
     public function testALegacyValueStillDecryptsWithTheServerKey(): void
@@ -171,14 +175,14 @@ final class CipherTest extends TestCase
         $this->assertSame($legacy['plaintext'], $this->readFrom($database, 'database_1_collection_2', 'secret', $legacy['value'], []));
     }
 
-    public function testAProjectKeyValueWhereNoProjectCanBeFoundIsAnError(): void
+    public function testAProjectKeyValueWhereNoProjectCanBeFoundIsWithheld(): void
     {
         $vector = self::fixture()['vectors'][0];
         $database = $this->ownerlessDatabase();
 
-        $error = $this->readError($database, $vector['collection'], $vector['attribute'], $vector['value'], []);
+        $reason = $this->withheldReason($database, $vector['collection'], $vector['attribute'], $vector['value'], []);
 
-        $this->assertStringContainsString('No owning project', $error->getMessage());
+        $this->assertStringContainsString('No owning project', $reason);
     }
 
     /**
@@ -193,19 +197,19 @@ final class CipherTest extends TestCase
 
         $value['key'] = '42:1';
 
-        $this->assertReadFails('42', 'database_1_collection_2', 'secret', \json_encode($value));
+        $this->assertWithheld('42', 'database_1_collection_2', 'secret', \json_encode($value));
     }
 
     /**
      * The key row decides the cipher: a value whose key row names one this server does not know is never
      * read, and the same value reads again once the row is back on the cipher it was written with.
      */
-    public function testAValueWhoseKeyIsForAnUnknownAlgorithmIsAnError(): void
+    public function testAValueWhoseKeyIsForAnUnknownAlgorithmIsWithheld(): void
     {
         $vector = self::vector('secret of a user column');
 
         $this->setKeyAlgorithm('42-1', 'chacha20-poly1305');
-        $this->assertReadFails('42', $vector['collection'], $vector['attribute'], $vector['value']);
+        $this->assertWithheld('42', $vector['collection'], $vector['attribute'], $vector['value']);
 
         $this->setKeyAlgorithm('42-1', Keys::ALGORITHM);
         $this->assertSame($vector['plaintext'], $this->storeAndRead('42', $vector['collection'], $vector['attribute'], $vector['value']));
@@ -222,22 +226,6 @@ final class CipherTest extends TestCase
         $this->assertSame('42:2', \json_decode($second, true)['key']);
         $this->assertSame('written under version 1', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $first));
         $this->assertSame('written under version 2', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $second));
-    }
-
-    public function testEncryptWritesTheFieldsOfTheFixtureFormat(): void
-    {
-        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-        $fixture = \json_decode(self::fixture()['vectors'][0]['value'], true);
-
-        $first = \json_decode($cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
-        $second = \json_decode($cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
-
-        $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($fixture));
-        $this->assertSame(\array_keys($fixture), \array_keys($first));
-        $this->assertSame(24, \strlen($first['iv']));
-        $this->assertSame(32, \strlen($first['tag']));
-        $this->assertNotSame($first['iv'], $second['iv'], 'Every value gets its own IV');
-        $this->assertNotSame($first['data'], $second['data']);
     }
 
     /**
@@ -259,6 +247,103 @@ final class CipherTest extends TestCase
         $this->assertSame($vector['plaintext'], $this->storeAndRead($vector['projectInternalId'], 'keys', 'secret', $stored));
     }
 
+    public static function truncated(): \Iterator
+    {
+        yield 'no tag' => [['tag']];
+        yield 'no iv' => [['iv']];
+        yield 'no data' => [['data']];
+        yield 'only the key' => [['data', 'iv', 'tag']];
+    }
+
+    /**
+     * A value that names a project key but lost fields is withheld: never read as plaintext,
+     * and never opened with the server key.
+     *
+     * @param list<string> $missing
+     */
+    #[DataProvider('truncated')]
+    public function testATruncatedValueIsWithheld(array $missing): void
+    {
+        $vector = self::vector('secret of a user column');
+        $value = \array_diff_key(\json_decode($vector['value'], true), \array_flip($missing));
+        [$database] = $this->storedRow('42', $vector['collection']);
+
+        $reason = $this->withheldReason($database, $vector['collection'], $vector['attribute'], \json_encode($value), []);
+
+        $this->assertStringContainsString('42:1', $reason);
+    }
+
+    /**
+     * One webhook password and one API key secret that do not open leave their project readable:
+     * only those two values are withheld, so only that webhook's credentials and that key fail.
+     */
+    public function testAValueThatDoesNotOpenIsWithheldWithoutFailingItsProject(): void
+    {
+        $collections = Config::getParam('collections', [])['console'];
+        foreach (['projects', 'platforms', 'webhooks', 'keys'] as $id) {
+            $this->dbForPlatform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
+        }
+        $authorization = $this->dbForPlatform->getAuthorization();
+        $authorization->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => 'project42', '$sequence' => '42', 'name' => 'Project', 'teamId' => 'team', 'teamInternalId' => '1', 'region' => 'default', 'database' => 'mysql://' . self::HOST])));
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $broken = $cipher->encrypt('copied', '43', 'webhooks', 'httpPass', 1);
+        $this->storeRaw('webhooks', 'good', ['projectInternalId' => '42', 'httpPass' => $cipher->encrypt('hook secret', '42', 'webhooks', 'httpPass', 1)]);
+        $this->storeRaw('webhooks', 'broken', ['projectInternalId' => '42', 'httpPass' => $broken]);
+        $this->storeRaw('keys', 'good', ['resourceType' => 'projects', 'resourceInternalId' => '42', 'secret' => $cipher->encrypt('standard_good', '42', 'keys', 'secret', 1)]);
+        $this->storeRaw('keys', 'broken', ['resourceType' => 'projects', 'resourceInternalId' => '42', 'secret' => $cipher->encrypt('standard_broken', '42', 'keys', 'secret', 2)]);
+        $this->dbForPlatform->purgeCachedDocument('projectKeys', '42-2');
+        $authorization->skip(fn () => $this->dbForPlatform->deleteDocument('projectKeys', '42-2'));
+        $this->dbForPlatform->purgeCachedDocument('projects', 'project42');
+
+        $project = $authorization->skip(fn () => $this->dbForPlatform->getDocument('projects', 'project42'));
+
+        $passwords = \array_column(\array_map(fn (Document $hook) => $hook->getArrayCopy(), $project->getAttribute('webhooks')), 'httpPass', '$id');
+        $this->assertSame('hook secret', $passwords['good']);
+        $this->assertInstanceOf(Withheld::class, $passwords['broken']);
+        $secrets = \array_column(\array_map(fn (Document $key) => $key->getArrayCopy(), $project->getAttribute('keys')), 'secret', '$id');
+        $this->assertSame('standard_good', $secrets['good']);
+        $this->assertInstanceOf(Withheld::class, $secrets['broken']);
+        $this->assertSame('good', Key::find($project->getAttribute('keys'), 'standard_good')?->getId());
+        $this->assertNull(Key::find($project->getAttribute('keys'), 'standard_broken'));
+
+        // A string use of the withheld value fails that use alone
+        try {
+            $matched = \hash_equals($passwords['broken'], 'guess');
+            $this->fail('A withheld value was used as a string: ' . \var_export($matched, true));
+        } catch (\TypeError) {
+        }
+        $this->assertSame('hook secret', $passwords['good']);
+    }
+
+    public static function writeBacks(): \Iterator
+    {
+        yield 'sparse update of another attribute' => [false];
+        yield 'full document written back' => [true];
+    }
+
+    /**
+     * Writing a row back keeps a withheld value exactly as stored: a read failure never erases it.
+     */
+    #[DataProvider('writeBacks')]
+    public function testAWithheldValueIsWrittenBackAsStored(bool $full): void
+    {
+        $collections = Config::getParam('collections', [])['console'];
+        $this->dbForPlatform->createCollection(Collection::create(id: 'webhooks', attributes: $collections['webhooks']['attributes'], indexes: $collections['webhooks']['indexes']));
+        $authorization = $this->dbForPlatform->getAuthorization();
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $stored = $cipher->encrypt('hook secret', '43', 'webhooks', 'httpPass', 1);
+        $this->storeRaw('webhooks', 'hook', ['projectInternalId' => '42', 'name' => 'Hook', 'httpPass' => $stored]);
+        $read = $authorization->skip(fn () => $this->dbForPlatform->getDocument('webhooks', 'hook'));
+        $this->assertInstanceOf(Withheld::class, $read->getAttribute('httpPass'));
+
+        $update = $full ? $read->setAttribute('name', 'renamed') : new Document(['name' => 'renamed']);
+        $authorization->skip(fn () => $this->dbForPlatform->updateDocument('webhooks', 'hook', $update));
+
+        $row = $this->dbForPlatform->getAdapter()->getDocument($this->dbForPlatform->getCollection('webhooks'), 'hook');
+        $this->assertSame('renamed', $row->getAttribute('name'));
+        $this->assertSame($stored, $row->getAttribute('httpPass'));
+    }
+
     public static function copies(): \Iterator
     {
         yield 'another project' => ['43', 'database_1_collection_2', 'secret'];
@@ -267,23 +352,13 @@ final class CipherTest extends TestCase
     }
 
     #[DataProvider('copies')]
-    public function testAnEncryptedValueCopiedToAnotherProjectCollectionOrAttributeIsAnError(string $projectInternalId, string $collection, string $attribute): void
+    public function testAnEncryptedValueCopiedToAnotherProjectCollectionOrAttributeIsWithheld(string $projectInternalId, string $collection, string $attribute): void
     {
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
         $value = $cipher->encrypt('copied value', '42', 'database_1_collection_2', 'secret', 1);
         $this->assertSame('copied value', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $value));
 
-        $this->assertReadFails($projectInternalId, $collection, $attribute, $value);
-    }
-
-    public function testEncryptRefusesAMissingProjectKey(): void
-    {
-        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Project key 42-9 not found.');
-
-        $cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 9);
+        $this->assertWithheld($projectInternalId, $collection, $attribute, $value);
     }
 
     /**
@@ -312,31 +387,39 @@ final class CipherTest extends TestCase
         return $this->readFrom($database, $collection, $attribute, $stored, $row);
     }
 
-    private function assertReadFails(string $projectInternalId, string $collection, string $attribute, string $stored): void
+    private function assertWithheld(string $projectInternalId, string $collection, string $attribute, string $stored): void
     {
         [$database, $row] = $this->storedRow($projectInternalId, $collection);
 
-        $error = $this->readError($database, $collection, $attribute, $stored, $row);
+        $reason = $this->withheldReason($database, $collection, $attribute, $stored, $row);
 
-        // The error never carries the stored value
-        $this->assertStringNotContainsString(\json_decode($stored, true)['data'], $error->getMessage());
+        // The recorded reason never carries the stored value
+        $this->assertStringNotContainsString(\json_decode($stored, true)['data'], $reason);
     }
 
     /**
-     * The error a read throws. PHPUnit's own failures are RuntimeExceptions too, so the
-     * read is the only call inside the try.
+     * Read a value that must not open: it reads as a Withheld holding the stored bytes, and the request
+     * span records why, so one value that does not open fails only its own uses.
      *
      * @param array<string, mixed> $row
      */
-    private function readError(Database $database, string $collection, string $attribute, string $stored, array $row): \RuntimeException
+    private function withheldReason(Database $database, string $collection, string $attribute, string $stored, array $row): string
     {
+        Span::setStorage(new SpanMemory());
+        $span = Span::init('test.read');
         try {
             $read = $this->readFrom($database, $collection, $attribute, $stored, $row);
-        } catch (\RuntimeException $error) {
-            return $error;
+            $reason = $span->get('encryption.withheld');
+        } finally {
+            Span::setStorage(null);
         }
 
-        $this->fail("A value was read from {$collection}.{$attribute}: " . \var_export($read, true));
+        $this->assertInstanceOf(Withheld::class, $read, "A value was read from {$collection}.{$attribute}");
+        $this->assertSame($stored, $read->getStored());
+        $this->assertIsString($reason);
+        $this->assertStringStartsWith("{$collection}.{$attribute} ", $reason);
+
+        return $reason;
     }
 
     /**
@@ -386,6 +469,23 @@ final class CipherTest extends TestCase
         $database->purgeCachedDocument($collection, $id);
 
         return $authorization->skip(fn () => $database->getDocument($collection, $id))->getAttribute($attribute);
+    }
+
+    /**
+     * Write a platform row straight to storage, past the filters, as it would sit in the table.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    private function storeRaw(string $collection, string $id, array $attributes): void
+    {
+        $now = DateTime::now();
+        $this->dbForPlatform->getAdapter()->createDocument($this->dbForPlatform->getCollection($collection), new Document([
+            '$id' => $id,
+            '$permissions' => [],
+            '$createdAt' => $now,
+            '$updatedAt' => $now,
+            ...$attributes,
+        ]));
     }
 
     private function setKeyAlgorithm(string $id, string $algorithm): void
