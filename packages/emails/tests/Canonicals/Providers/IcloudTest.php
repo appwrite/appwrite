@@ -44,6 +44,7 @@ class IcloudTest extends TestCase
             ['user+', 'icloud.com', 'user', 'icloud.com'],
             // Dots are preserved for iCloud
             ['user.name', 'icloud.com', 'user.name', 'icloud.com'],
+            ['0', 'icloud.com', '0', 'icloud.com'],
             ['u.s.e.r.n.a.m.e', 'icloud.com', 'u.s.e.r.n.a.m.e', 'icloud.com'],
             ['user.', 'icloud.com', 'user.', 'icloud.com'],
             ['.user', 'icloud.com', '.user', 'icloud.com'],
