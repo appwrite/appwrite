@@ -513,6 +513,18 @@ test.describe('ai provider page', () => {
 
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
+
+    // Opened from the header, Connect starts on its own default model again.
+    await page
+      .getByRole('banner')
+      .getByRole('button', { name: /Connect/ })
+      .click()
+    await expect(
+      dialog.getByRole('tab', { name: 'AI', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog.getByLabel('Model', { exact: true })).not.toHaveValue(
+      'anthropic/claude-haiku-5-5',
+    )
   })
 
   test('filters and sorts models, and keeps both in the URL', async ({

@@ -50,7 +50,9 @@ export function ProjectConnectDialogProvider({
         DEFAULT_CONNECT_PROJECT_TAB_PREF
       setInitialConnectTab(nextTab)
       persistConnectTab(nextTab)
-      if (options?.aiModel) setAIPrefill({ model: options.aiModel })
+      // Only the open that asks for a model fills it in: the AI tab may mount
+      // again later, and should then start on its default.
+      setAIPrefill(options?.aiModel ? { model: options.aiModel } : null)
       setOpened(true)
       setOpen(true)
     },
