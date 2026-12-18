@@ -36,8 +36,9 @@ final class RustResolver
     /**
      * @param array<string, mixed> $args
      * @param list<string> $objects Arguments to send as JSON objects, so an empty one stays `{}`.
+     * @return \stdClass|null The decoded reply, or null when Rust answered 204.
      */
-    public function resolve(Request $request, string $method, string $path, array $args, array $objects = []): \stdClass
+    public function resolve(Request $request, string $method, string $path, array $args, array $objects = []): ?\stdClass
     {
         $segments = \explode('/', $path);
         foreach ($segments as $index => $segment) {
@@ -94,8 +95,9 @@ final class RustResolver
             $response = $this->client->sendRequest($outgoing);
             $status = $response->getStatusCode();
             $content = (string)$response->getBody();
+            // No content: the GraphQL reply is empty, as when a route in this process sends none.
             if ($status === 204 && $content === '') {
-                return new \stdClass();
+                return null;
             }
 
             $payload = \json_decode($content, flags: JSON_THROW_ON_ERROR);

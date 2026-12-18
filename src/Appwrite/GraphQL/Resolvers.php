@@ -105,6 +105,15 @@ class Resolvers
                         $lock->release();
                     }
 
+                    if ($payload === null) {
+                        $response
+                            ->setStatusCode(Response::STATUS_CODE_NOCONTENT)
+                            ->setSent(true);
+
+                        $resolve(null);
+                        return;
+                    }
+
                     $resolve(self::escapePayload($payload, 1, escapeObjects: true));
                     return;
                 }
