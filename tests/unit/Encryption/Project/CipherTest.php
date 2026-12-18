@@ -461,6 +461,7 @@ final class CipherTest extends TestCase
             $this->dbForPlatform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
         }
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $this->storeRaw('projects', 'project42', ['$sequence' => '42', 'encryptionKeyVersion' => 1]);
         $this->storeRaw('webhooks', 'hook', ['projectInternalId' => '42', 'projectId' => 'project42', 'name' => 'Hook', 'httpPass' => $cipher->encrypt('hook secret', '42', 'webhooks', 'httpPass', 1)]);
         // A cold key cache: the key row is read from the database
         $this->dbForPlatform->purgeCachedDocument('projectKeys', '42-1');
