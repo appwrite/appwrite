@@ -2,6 +2,7 @@
 
 namespace Appwrite\Utopia;
 
+use Appwrite\Encryption\Withheld;
 use Appwrite\Utopia\Database\Documents\User as DBUser;
 use Appwrite\Utopia\Fetch\BodyMultipart;
 use Appwrite\Utopia\Response\Filter;
@@ -616,6 +617,8 @@ class Response extends SwooleResponse
                 $data->setAttribute($attribute, $value->value);
             }
         }
+        // An Any model returns nested documents as they are, so strip those too; typed models output each nested document themselves
+        self::removeWithheld($data, $model->isAny());
 
         $data = $model->filter($data);
 
@@ -707,6 +710,30 @@ class Response extends SwooleResponse
         $this->payload = $output;
 
         return $this->payload;
+    }
+
+    /**
+     * Remove values that did not decrypt, so none is ever output; a model's default stands in for them.
+     */
+    private static function removeWithheld(Document $document, bool $nested): void
+    {
+        $withheld = [];
+        foreach ($document as $attribute => $value) {
+            if ($value instanceof Withheld) {
+                $withheld[] = $attribute;
+            } elseif ($nested && $value instanceof Document) {
+                self::removeWithheld($value, true);
+            } elseif ($nested && \is_array($value)) {
+                foreach ($value as $item) {
+                    if ($item instanceof Document) {
+                        self::removeWithheld($item, true);
+                    }
+                }
+            }
+        }
+        foreach ($withheld as $attribute) {
+            $document->removeAttribute($attribute);
+        }
     }
 
     /**

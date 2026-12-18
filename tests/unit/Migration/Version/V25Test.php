@@ -671,6 +671,43 @@ final class V25Test extends TestCase
         ));
     }
 
+    public function testCreatesProjectKeysForAConsoleFromPreviousRelease(): void
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+
+        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        $migration = new class ($database, $schema) extends V25 {
+            public function __construct(Database $database, array $schema)
+            {
+                $this->dbForProject = $database;
+                $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
+                $this->collections = ['console' => ['projectKeys' => $schema]];
+            }
+        };
+
+        \ob_start();
+        try {
+            $migration->execute();
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+
+        $projectKeys = $database->getCollection('projectKeys');
+        $this->assertSame(
+            \array_map(fn (Attribute $attribute): string => $attribute->key, $schema['attributes']),
+            \array_map(fn (Attribute $attribute): string => $attribute->key, $projectKeys->attributes())
+        );
+        $this->assertSame(['_key_project_version'], \array_map(fn (Index $index): string => $index->key, $projectKeys->indexes()));
+    }
+
     public function testReadsTheExpiryOfCertificatesIssuedBeforeTheRelease(): void
     {
         if (!\is_dir(APP_STORAGE_CERTIFICATES) || !\is_writable(APP_STORAGE_CERTIFICATES)) {
