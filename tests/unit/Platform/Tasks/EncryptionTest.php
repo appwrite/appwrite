@@ -38,7 +38,7 @@ final class EncryptionTest extends TestCase
 
     private Keys $projectKeys;
 
-    private Database $dbForKeys;
+    private DeletingDatabase $dbForKeys;
 
     protected function setUp(): void
     {
@@ -52,7 +52,7 @@ final class EncryptionTest extends TestCase
         $this->root = \sys_get_temp_dir() . '/encryption-test-' . \bin2hex(\random_bytes(4));
         $this->device = new Local($this->root);
 
-        $dbForKeys = (new Database(new Memory(), new Cache(new MemoryCache())))
+        $dbForKeys = (new DeletingDatabase(new Memory(), new Cache(new MemoryCache())))
             ->setDatabase('appwrite')
             ->setNamespace('keys')
             ->setAuthorization(new Authorization());
@@ -265,6 +265,38 @@ final class EncryptionTest extends TestCase
         $this->assertSame(1, $this->keyRows());
     }
 
+    public function testAKeyBackfillSkipsAProjectDeletedDuringTheRun(): void
+    {
+        // Deleted after the page was read, as an organization delete removes its keys before the project
+        $this->dbForKeys->deleting = 'project';
+
+        $this->backfill(true);
+
+        $this->assertTrue($this->stored('project')->isEmpty());
+        // Only the console's key
+        $this->assertSame(1, $this->keyRows());
+    }
+
+    public function testAKeyBackfillFailsAProjectWhoseKeyDoesNotOpen(): void
+    {
+        $this->projectKeys->create($this->stored('project'), 1);
+        $key = $this->projectKeys->get($this->stored('project'), 1);
+        $master = \getenv('_APP_OPENSSL_KEY_V3');
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+
+        try {
+            $this->backfill(true);
+            $this->fail('A key that does not open must fail the run');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('does not open for: project', $error->getMessage());
+        }
+
+        // Neither backfilled nor replaced
+        $this->assertSame(0, $this->version('project'));
+        \putenv('_APP_OPENSSL_KEY_V3=' . $master);
+        $this->assertSame($key, $this->projectKeys->get($this->stored('project'), 1));
+    }
+
     /**
      * Run `bin/encryption --only=keys` as the CLI does, with authorization off.
      */
@@ -413,5 +445,23 @@ final class CursorRecordingDatabase extends Database
         $this->cursors[] = $collection;
 
         yield from $this->rows[$collection] ?? [];
+    }
+}
+
+/**
+ * Deletes a project after the cursor reads it and before the task sees it.
+ */
+final class DeletingDatabase extends Database
+{
+    public ?string $deleting = null;
+
+    public function cursor(string $collection, array $queries = [], int $batchSize = self::CURSOR_BATCH_SIZE, PermissionType $forPermission = PermissionType::Read): Generator
+    {
+        foreach (parent::cursor($collection, $queries, $batchSize, $forPermission) as $document) {
+            if ($collection === 'projects' && $document->getId() === $this->deleting) {
+                $this->deleteDocument('projects', $document->getId());
+            }
+            yield $document;
+        }
     }
 }
