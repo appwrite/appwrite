@@ -21,9 +21,9 @@ use utopia_database::value::{Array, ArrayKey, Ext, KeyRef, to_text};
 use utopia_database::{Database, Document, PermissionType, Query, Value};
 use utopia_query::{Method, OrderDirection, Value as QValue};
 
-/// `isTransactionTypeMismatch()` of either document API: legacy and TablesDB, a missing type
-/// being legacy.
-const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
+use crate::api::ALLOWED_TYPES;
+
+pub(crate) mod model;
 
 /// The state the staged operations leave one document in (`replay()`, one entry of its state).
 #[derive(Debug, Clone)]
@@ -48,8 +48,7 @@ pub(crate) enum Staged {
 /// to the caller, so the read sees the stored document alone.
 pub(crate) async fn transaction(context: &Context, db: &Database, transaction_id: &str) -> Result<Option<Document>> {
     let trusted = crate::api::trusted(context);
-    let read = db.get_document("transactions", transaction_id, Vec::new(), false);
-    let transaction = if trusted { db.authorization().skip(read).await? } else { read.await? };
+    let transaction = crate::staging::transaction(context, db, transaction_id).await?;
     if (trusted && transaction.is_empty()) || (!transaction.is_empty() && mismatch(&transaction)) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[transaction_id]));
     }
@@ -58,7 +57,7 @@ pub(crate) async fn transaction(context: &Context, db: &Database, transaction_id
 }
 
 /// `isTransactionTypeMismatch()`: `getAttribute('type') ?: 'legacy'` outside the allowed types.
-fn mismatch(transaction: &Document) -> bool {
+pub(crate) fn mismatch(transaction: &Document) -> bool {
     match transaction.get("type") {
         Some(kind) if kind.truthy() => match kind {
             Value::Str(kind) => !ALLOWED_TYPES.iter().any(|t| kind.as_bytes() == t.as_bytes()),

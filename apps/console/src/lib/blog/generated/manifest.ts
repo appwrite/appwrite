@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-dotnet-runtime",
+    "href": "/blog/post/announcing-dotnet-runtime",
+    "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs .NET functions. Write serverless functions in C# on .NET 10 or .NET 11, add NuGet packages, and call Appwrite with the .NET SDK.",
+    "date": "2026-12-17",
+    "lastUpdated": "2026-12-17",
+    "timeToRead": 5,
+    "author": "jayesh-somani",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-dotnet-runtime/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-post-quantum-passkeys",
     "href": "/blog/post/announcing-post-quantum-passkeys",
     "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",
@@ -28,6 +42,22 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "announcements",
     "featured": false,
     "cover": "/images/blog/announcing-cursor-origin-support/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "appwrite-analytics-vs-plausible",
+    "href": "/blog/post/appwrite-analytics-vs-plausible",
+    "title": "Appwrite Analytics vs Plausible: features and pricing",
+    "description": "Appwrite Analytics vs Plausible: compare cookieless tracking, free plans, AI bot visibility, mobile apps, and pricing for sites and apps.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 9,
+    "author": "aditya-oberai",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite Analytics vs Plausible compared",
+    "cover": "/images/blog/appwrite-analytics-vs-plausible/cover.avif",
     "hasCover": true
   },
   {
@@ -3545,7 +3575,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "title": "Appwrite vs Supabase for AI app builders",
     "description": "Appwrite vs Supabase AI: compare Auth, databases, Storage, Functions, Realtime, Sites, MCP, and self-hosting for AI-generated apps.",
     "date": "2026-04-27",
-    "lastUpdated": "2026-11-29",
+    "lastUpdated": "2026-12-15",
     "timeToRead": 8,
     "author": "aditya-oberai",
     "category": "comparisons",
@@ -3557,10 +3587,10 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "slug": "best-backend-as-a-service-platforms",
     "href": "/blog/post/best-backend-as-a-service-platforms",
     "title": "Best backend as a service platforms (2026)",
-    "description": "A shortlist of serious BaaS platforms (Appwrite, Firebase, Supabase, AWS Amplify) and where to read a vendor-neutral comparison table.",
+    "description": "Compare the best Backend-as-a-Service (BaaS) platforms in 2026: Appwrite, Supabase, Firebase, Convex, and AWS Amplify across databases, PostgreSQL, pricing, AI workflows, and lock-in.",
     "date": "2026-04-27",
-    "lastUpdated": "2026-04-27",
-    "timeToRead": 6,
+    "lastUpdated": "2026-12-15",
+    "timeToRead": 7,
     "author": "aditya-oberai",
     "category": "products",
     "cover": "/images/blog/baas-backend-as-a-service/cover.avif",

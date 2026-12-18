@@ -407,7 +407,7 @@ fn project_collections() -> Vec<(&'static str, Vec<Attribute>, Vec<Index>)> {
     authenticators.push(filtered("data", "json"));
     let mut challenges = strings(&["userId", "userInternalId", "type", "token", "code"]);
     challenges.push(Attribute::datetime("expire"));
-    let mut memberships = strings(&["userId", "userInternalId", "teamId", "teamInternalId"]);
+    let mut memberships = strings(&["userId", "userInternalId", "teamId", "teamInternalId", "secret"]);
     memberships.push(Attribute::string("roles", 64).array(true));
     memberships.push(Attribute::boolean("confirm"));
     let mut targets = strings(&[
@@ -577,7 +577,7 @@ fn replay_body(body: &str, state: &Json, ids: &[&str]) -> String {
 /// The build both platforms run as (`_APP_VERSION`), unlike the server version they share.
 const BUILD: &str = "1.53.250";
 
-/// The shadow process's key ([`appwrite_core::shadow::key`] of `_APP_OPENSSL_KEY_V1`).
+/// The shadow process's key ([`appwrite_core::shadow::key`] of the signing key).
 const SHADOW_KEY: &str = "shadow-key";
 
 /// The headers of a replay: the mark, the content type and the key.
@@ -945,7 +945,8 @@ async fn a_dry_run_of_an_update_answers_as_the_live_write_and_writes_nothing() {
 const FIXTURE_KEY: &str = "preimage-fixture-key";
 
 fn decrypted(stored: &Json) -> Option<String> {
-    appwrite_core::crypto::decrypt(stored.as_str()?, |_| Some(FIXTURE_KEY.to_owned()))
+    let plain = appwrite_core::crypto::decrypt(stored.as_str()?, |_| Some(FIXTURE_KEY.to_owned()))?;
+    String::from_utf8(plain).ok()
 }
 
 /// The state PHP sends is the row as its MariaDB adapter returns it, which the library's
@@ -1002,17 +1003,63 @@ async fn a_replay_reads_a_row_as_php_s_mariadb_adapter_gives_it() {
     rig.assert_untouched(&untouched).await;
 
     // The other three routes of the first phase read the same row.
-    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new"]}"#, &state, &[]).await;
+    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new","beta"]}"#, &state, &[]).await;
     assert_eq!(labels["status"], 200, "{labels}");
     assert_eq!(labels["body"]["labels"], json!(["beta", "new"]));
     assert_eq!(labels["body"]["name"], row["name"]);
     let prefs = rig.replay("PATCH", "/v1/users/php1/prefs", r#"{"prefs":{"theme":"light"}}"#, &state, &[]).await;
     assert_eq!(prefs["status"], 200, "{prefs}");
     assert_eq!(prefs["body"], json!({ "theme": "light" }));
+    for input in [r#"{"prefs":{}}"#, r#"{"prefs":[]}"#] {
+        let empty = rig.replay("PATCH", "/v1/users/php1/prefs", input, &state, &[]).await;
+        assert_eq!(empty["status"], 200);
+        assert_eq!(empty["body"], json!({}));
+    }
+    let cleared = rig.replay("PATCH", "/v1/users/php1/name", r#"{"name":""}"#, &state, &[]).await;
+    assert_eq!(cleared["status"], 200);
+    assert_eq!(cleared["body"]["name"], "");
+    let invalid =
+        rig.replay("PATCH", "/v1/users/php1/verification", r#"{"emailVerification":"true"}"#, &state, &[]).await;
+    assert_eq!(invalid["status"], 400);
     let status = rig.replay("PATCH", "/v1/users/php1/status", r#"{"status":false}"#, &state, &[]).await;
     assert_eq!(status["status"], 200, "{status}");
     assert_eq!(status["body"]["status"], false);
     assert_eq!(status["body"]["labels"], json!(["vip", "beta"]));
+    rig.assert_untouched(&untouched).await;
+    rig.done();
+}
+
+/// A boolean PHP sends as text or a number is filtered as the boolean it is: an email change finds
+/// the user's unconfirmed memberships among the rows of the replay, and leaves the confirmed ones.
+#[utopia_async::test]
+async fn a_replay_filters_a_boolean_php_sends_as_text() {
+    let rig = Rig::new("boolean-text").await;
+    let db = &rig.project_db;
+    let grace = db.get_document("users", "u2", Vec::new(), false).await.unwrap();
+    let sequence = grace.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let mut state = json!({ "memberships": {} });
+    // As a driver that stringifies gives them, one that does not, and PHP's own cast.
+    let forms = [json!("0"), json!(0), json!(""), json!("1"), json!(1)];
+    for (index, form) in forms.into_iter().enumerate() {
+        let (confirm, id) = (index > 2, format!("m{index}"));
+        let id = id.as_str();
+        let fields = [
+            ("userId", Value::from("u2")),
+            ("userInternalId", Value::from(sequence.as_str())),
+            ("secret", Value::from("a-membership-hash")),
+            ("confirm", Value::Bool(confirm)),
+        ];
+        db.create_document("memberships", document(id, &fields)).await.unwrap();
+        let mut row = stored(db, "memberships", id).await;
+        row["confirm"] = form;
+        state["memberships"][id] = row;
+    }
+    let untouched = rig.stores().await;
+
+    let envelope = rig.replay("PATCH", "/v1/users/u2/email", r#"{"email":"moved@example.com"}"#, &state, &[]).await;
+    assert_eq!(envelope["status"], 200);
+    let written: Vec<String> = writes(&envelope).into_iter().filter(|write| write.contains("memberships/")).collect();
+    assert_eq!(written, ["update memberships/m0", "update memberships/m1", "update memberships/m2"]);
     rig.assert_untouched(&untouched).await;
     rig.done();
 }
@@ -1133,6 +1180,47 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
 async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it() {
     let rig = Rig::new("current").await;
     let untouched = rig.stores().await;
+    // These records belong to u2. A request through u1 must not mutate them.
+    for (method, path, body) in [
+        ("PATCH", "/v1/users/u1/targets/t-email", r#"{"name":"Other"}"#),
+        ("DELETE", "/v1/users/u1/targets/t-email", ""),
+        ("DELETE", "/v1/users/u1/sessions/s1", ""),
+        ("PATCH", "/v1/users/u1/passkeys/pk1", r#"{"name":"Other"}"#),
+        ("DELETE", "/v1/users/u1/passkeys/pk1", ""),
+    ] {
+        let denied = rig.dry_run(method, path, body).await;
+        assert_eq!(denied["status"], 404);
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
+    for (method, path, body) in [
+        ("POST", "/v1/users/u2/tokens", r#"{"length":3}"#),
+        ("POST", "/v1/users/u2/tokens", r#"{"expire":59}"#),
+        ("POST", "/v1/users/u2/jwts", r#"{"duration":3601}"#),
+        ("DELETE", "/v1/users/u2/mfa/authenticators/unknown", ""),
+    ] {
+        let denied = rig.dry_run(method, path, body).await;
+        assert_eq!(denied["status"], 400, "{path}");
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
+    // Invalid import options must fail during parameter validation, before user creation.
+    for (route, field, invalid) in [
+        ("/v1/users/sha", "passwordVersion", json!("unknown")),
+        ("/v1/users/scrypt", "passwordMemory", json!(17)),
+        ("/v1/users/scrypt", "passwordLength", json!(15)),
+    ] {
+        let case = CASES.iter().find(|case| case.route == route).unwrap();
+        let mut body = parsed(case.body);
+        body[field] = invalid;
+        let denied = rig.dry_run("POST", route, &body.to_string()).await;
+        assert_eq!(denied["status"], 400, "{field}");
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
     let name = r#"{"name":"Bob"}"#;
 
     let envelope = rig.dry_run("PATCH", "/v1/users/u1/name", name).await;
@@ -1517,7 +1605,7 @@ const NONE: [&str; 0] = [];
 
 cases! {
     create: "POST" "/v1/users" as "/v1/users",
-        r#"{"userId":"unique()","email":"new@example.com","phone":"+14155550111","password":"correct-horse-battery","name":"New"}"#,
+        r#"{"userId":"unique()","email":"new@example.com","phone":"+262692000000","password":"correct-horse-battery","name":"New"}"#,
         201, CREATED;
     create_argon2: "POST" "/v1/users/argon2" as "/v1/users/argon2",
         r#"{"userId":"imported","email":"new@example.com","password":"$argon2i$v=19$m=20,t=3,p=2$YXBwd3JpdGU$A/54i238ed09ZR4NwlACU5XnkjNBZU9QeOEuhjLiexI","name":"New"}"#,
@@ -1589,10 +1677,10 @@ fn every_write_route_is_dry_run_and_checked() {
     let writes: Vec<(String, &str)> = appwrite_users::Users
         .routes()
         .iter()
-        .filter(|route| route.method.as_str() != "GET")
+        .filter(|route| route.method().as_str() != "GET")
         .map(|route| {
-            assert!(route.labels.dry_run, "{} {} is not labelled for dry runs", route.method, route.path);
-            (route.method.to_string(), route.path)
+            assert!(route.labels().dry_run, "{} {} is not labelled for dry runs", route.method(), route.path());
+            (route.method().to_string(), route.path())
         })
         .collect();
     assert_eq!(writes.len(), 34);
@@ -1603,4 +1691,41 @@ fn every_write_route_is_dry_run_and_checked() {
         );
     }
     assert_eq!(CASES.len(), writes.len());
+}
+
+/// A user's encrypted password is written back byte for byte by an update of another attribute:
+/// a name change, and the `accessedAt` stamp of a signed-in request.
+#[utopia_async::test]
+async fn an_update_writes_the_encrypted_password_back_exactly() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: set once, before this test reads the environment; no other test encrypts.
+    ONCE.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", FIXTURE_KEY) });
+    let rig = Rig::new("encrypted-password").await;
+    let db = &rig.project_db;
+    let encrypted = utopia_database::attribute::Update {
+        filters: Some(vec!["encrypt".into()]),
+        size: Some(16384),
+        ..Default::default()
+    };
+    db.update_attribute("users", "password", encrypted).await.unwrap();
+    let password = Value::Str(b"hash\xff\xfe\x00"[..].into());
+    let mut updates = Document::default();
+    updates.put("password", password.clone());
+    let skipped = filters::names(filters::USERS_SUBQUERIES);
+    db.skip_filters(Some(skipped.as_slice()), db.update_document("users", "u1", updates)).await.unwrap();
+
+    let (status, answer) = send(&rig.live, "PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#, &[]).await;
+    let stored =
+        db.skip_filters(Some(skipped.as_slice()), db.get_document("users", "u1", Vec::new(), true)).await.unwrap();
+    assert_eq!(stored.get("name"), Some(&Value::from("Bob")), "{status} {answer}");
+    assert_eq!(stored.get("password"), Some(&password));
+
+    let mut updates = Document::default();
+    updates.put("accessedAt", Value::from("2026-12-02T00:00:00.000+00:00"));
+    db.skip_filters(Some(skipped.as_slice()), db.update_document("users", "u1", updates)).await.unwrap();
+    let stored =
+        db.skip_filters(Some(skipped.as_slice()), db.get_document("users", "u1", Vec::new(), true)).await.unwrap();
+    assert_eq!(stored.get("accessedAt"), Some(&Value::from("2026-12-02T00:00:00.000+00:00")));
+    assert_eq!(stored.get("password"), Some(&password));
+    rig.done();
 }

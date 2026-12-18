@@ -68,7 +68,7 @@ enum Contents {
     Streamed { first: Bytes, rest: Rest, length: i64 },
 }
 
-type Rest = utopia_async::sync::mpsc::Receiver<io::Result<Bytes>>;
+type Rest = utopia_async::sync::mpsc::Receiver<Result<Bytes>>;
 
 /// Serves the file's bytes for `kind`.
 pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
@@ -186,7 +186,7 @@ pub(crate) async fn whole(context: &Context, device: Arc<dyn Device>, file: &Doc
         Contents::Streamed { first, mut rest, .. } => {
             let mut out = first.to_vec();
             while let Some(chunk) = rest.recv().await {
-                out.extend_from_slice(&chunk.map_err(|error| Error::internal(error.to_string()))?);
+                out.extend_from_slice(&chunk?);
             }
             Ok(out.into())
         }
@@ -439,8 +439,7 @@ fn file_key(context: &Context, file: &Document) -> Result<Cipher> {
     };
     let version = text("version");
     let master = master(context, &version);
-    use base64::Engine;
-    let wrapped = base64::engine::general_purpose::STANDARD.decode(text("key")).ok();
+    let wrapped = php_std::encoding::base64_decode(text("key").as_bytes(), true);
     if let Some(wrapped) = wrapped
         && !master.is_empty()
         && let Ok(cipher) = Cipher::unwrap(&wrapped, master.as_bytes())
@@ -458,7 +457,7 @@ fn file_key(context: &Context, file: &Document) -> Result<Cipher> {
 /// the client takes them. With `captured`, a read that runs past the size or
 /// stops short of it fails, as PHP checks `$remaining`.
 struct Channel {
-    sender: utopia_async::sync::mpsc::Sender<io::Result<Bytes>>,
+    sender: utopia_async::sync::mpsc::Sender<Result<Bytes>>,
     remaining: i64,
     captured: bool,
 }
@@ -491,9 +490,9 @@ where
     utopia_async::spawn(async move {
         let (result, channel) = read(channel).await;
         let error = match result {
-            Ok(()) if channel.captured && channel.remaining != 0 => Some(io::Error::other("Incomplete file read.")),
+            Ok(()) if channel.captured && channel.remaining != 0 => Some(Error::internal("Incomplete file read.")),
             Ok(()) => None,
-            Err(error) => Some(io::Error::other(error.to_string())),
+            Err(error) => Some(storage_error(error)),
         };
         if let Some(error) = error {
             let _ = channel.sender.send(Err(error)).await;
@@ -501,7 +500,7 @@ where
     });
     match receiver.recv().await {
         None => Ok(Contents::Whole(Bytes::new())),
-        Some(Err(error)) => Err(Error::internal(error.to_string())),
+        Some(Err(error)) => Err(error),
         Some(Ok(first)) => Ok(Contents::Streamed { first, rest: receiver, length: size }),
     }
 }
@@ -518,7 +517,7 @@ async fn digest(mut response: Response, contents: Contents) -> Result<Response> 
             hasher.update(&first);
             let mut length = first.len();
             while let Some(chunk) = rest.recv().await {
-                let chunk = chunk.map_err(|error| Error::internal(error.to_string()))?;
+                let chunk = chunk?;
                 hasher.update(&chunk);
                 length += chunk.len();
             }
@@ -533,10 +532,15 @@ async fn digest(mut response: Response, contents: Contents) -> Result<Response> 
     Ok(response)
 }
 
-/// A device or cipher failure: PHP's `StorageException`, which no handler
-/// catches, is an unknown error.
+/// After exists() succeeds, PHP's general error handler preserves a 404
+/// from the object read while wrapping the exception as general_unknown.
 pub(crate) fn storage_error(error: utopia_storage::Error) -> Error {
-    Error::internal(error.to_string())
+    match error {
+        utopia_storage::Error::NotFound { message, code: 404 } => {
+            Error::with_code(ErrorType::GeneralUnknown, message, 404)
+        }
+        other => Error::internal(other.to_string()),
+    }
 }
 
 /// `getAttribute($key, $default)` of an integer attribute.

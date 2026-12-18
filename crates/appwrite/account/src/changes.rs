@@ -8,9 +8,9 @@ use utopia_database::{Database, Document, Query, Value};
 use utopia_validators::object::Validator;
 
 use appwrite_core::auth::proofs;
-use appwrite_core::database::documents::{self, Attributes, User};
+use appwrite_core::database::documents::{self, User};
 use appwrite_core::database::filters;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::validators::{PasswordDictionary, PasswordStrength, personal_data_ok};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -34,6 +34,44 @@ pub(crate) fn has_password(user: &User) -> bool {
     user.password_update.is_some()
 }
 
+/// `LockedUser::lockUser()`: locks the user's row in the transaction that changes their
+/// credentials, and checks again what the request was let in on. Hashing a password takes long
+/// enough for the account to be blocked, or its password to be reset, since. `verified` is the
+/// stored password `password` was checked against, empty when the user had none.
+///
+/// The inner error refuses the request (`USER_NOT_FOUND`, `USER_BLOCKED`,
+/// `USER_INVALID_CREDENTIALS`).
+pub(crate) async fn lock_user(
+    db: &Database,
+    id: &str,
+    password: &str,
+    verified: &str,
+) -> utopia_database::Result<Result<User>> {
+    let current = db.authorization().skip(db.get_document("users", id, Vec::new(), true)).await?;
+    if current.is_empty() {
+        return Ok(Err(Error::new(ErrorType::UserNotFound)));
+    }
+    let current = User::from(&current);
+    if current.status == Some(false) {
+        return Ok(Err(Error::new(ErrorType::UserBlocked)));
+    }
+    // A sign-in can store the same password under a newer hash, so a changed one is checked
+    // rather than refused.
+    let stored = current.password.as_deref().unwrap_or_default();
+    if stored != verified {
+        let matches = match stored.is_empty() {
+            true => Ok(false),
+            false => verifies(&current, password).await,
+        };
+        match matches {
+            Ok(true) => {}
+            Ok(false) => return Ok(Err(Error::new(ErrorType::UserInvalidCredentials))),
+            Err(e) => return Ok(Err(e)),
+        }
+    }
+    Ok(Ok(current))
+}
+
 /// The current password, checked only when the account has one (`USER_INVALID_CREDENTIALS`).
 pub(crate) async fn check_current(user: &User, password: &str) -> Result<()> {
     if has_password(user) && !verifies(user, password).await? {
@@ -46,20 +84,20 @@ pub(crate) async fn check_current(user: &User, password: &str) -> Result<()> {
 /// account that adds an address): strength, dictionary, personal data and pwned. Returns
 /// `passwordPwned`, `None` when the policy did not look.
 pub(crate) async fn first_password_policies(
-    context: &Context,
+    context: &ActionContext<'_>,
     user: &User,
     password: &str,
     email: Option<&str>,
     phone: Option<&str>,
 ) -> Result<Option<bool>> {
-    let project = &context.project;
+    let project = context.project();
     let value = Json::String(password.to_owned());
     let strength = PasswordStrength::from_policy(project.auth("passwordStrength"), false);
     if !strength.is_valid(&value) {
         return Err(invalid_password(&strength.description()));
     }
     let dictionary = PasswordDictionary {
-        dictionary: &context.state.dictionary,
+        dictionary: context.password_dictionary(),
         enabled: project.auth_bool("passwordDictionary", false),
         allow_empty: false,
         deny_list: project.auth_strings("passwordDictionaryDenyList"),
@@ -85,10 +123,10 @@ pub(crate) async fn first_password_policies(
 
 /// `passwordPwned` as the project's policy decides it: `None` when the policy is off, and
 /// `USER_PASSWORD_PWNED` when the policy refuses pwned passwords.
-pub(crate) async fn pwned(context: &Context, password: &str) -> Result<Option<bool>> {
-    let policy = context.project.auth("passwordPwned").cloned().unwrap_or(Json::Null);
+pub(crate) async fn pwned(context: &ActionContext<'_>, password: &str) -> Result<Option<bool>> {
+    let policy = context.project().auth("passwordPwned").cloned().unwrap_or(Json::Null);
     let pwned = match policy.get("enabled").map(php_std::value::truthy).unwrap_or(true) {
-        true => Some(context.state.pwned.is_pwned(password).await?),
+        true => Some(context.is_pwned(password).await?),
         false => None,
     };
     if pwned == Some(true) && policy.get("users").map(php_std::value::truthy).unwrap_or(false) {
@@ -103,14 +141,14 @@ fn invalid_password(description: &str) -> Error {
 
 /// The attributes of a first password: its hash, history, pwned flag and algorithm.
 pub(crate) async fn first_password(
-    context: &Context,
+    context: &ActionContext<'_>,
     updates: &mut Document,
     password: &str,
     pwned: Option<bool>,
 ) -> Result<()> {
     let hash = proofs::hash_password(password.to_owned()).await?;
     let proof = proofs::proof();
-    let history = context.project.auth_int("passwordHistory", 0);
+    let history = context.project().auth_int("passwordHistory", 0);
     updates.put("password", Value::from(hash.as_str()));
     updates.put("passwordHistory", documents::strings(&if history > 0 { vec![hash.clone()] } else { Vec::new() }));
     updates.put("passwordPwned", pwned.map(Value::Bool).unwrap_or(Value::Null));
@@ -123,16 +161,17 @@ pub(crate) async fn first_password(
 /// `channel` (`email` or `phone`) moves to `address` with `updates`, under the user row lock:
 /// the target of the address the locked row held follows it, the proofs bound to the old
 /// address are voided when it changed, and a first password voids the recovery tokens.
-/// `None` when the account is gone. A unique index refusing the address is the database's
+/// The inner error is [`lock_user`]'s. A unique index refusing the address is the database's
 /// `Duplicate`.
 pub(crate) async fn change_address(
     db: &Database,
     user: &User,
+    password: &str,
     channel: &'static str,
     address: &str,
     updates: Document,
     first_password: bool,
-) -> utopia_database::Result<Option<User>> {
+) -> utopia_database::Result<Result<User>> {
     let unchecked = db.authorization();
     let changed = Box::pin(db.with_transaction(|| {
         let db = db.clone();
@@ -140,12 +179,17 @@ pub(crate) async fn change_address(
         let id = user.id.clone();
         let updates = updates.clone();
         let address = address.to_owned();
+        let password = password.to_owned();
+        let verified = user.password.clone().unwrap_or_default();
         Box::pin(async move {
-            let current = unchecked.skip(db.get_document("users", &id, Vec::new(), true)).await?;
-            if current.is_empty() {
-                return Ok(None);
-            }
-            let locked = current.string(channel);
+            let current = match lock_user(&db, &id, &password, &verified).await? {
+                Ok(current) => current,
+                Err(refused) => return Ok(Err(refused)),
+            };
+            let locked = match channel {
+                "email" => current.email,
+                _ => current.phone,
+            };
             let mut updated = db.update_document("users", &id, updates).await?;
             let targets = filters::sub_query(&db, "subQueryTargets", &updated).await?;
             updated.put("targets", targets);
@@ -162,11 +206,11 @@ pub(crate) async fn change_address(
             if first_password {
                 unchecked.skip(delete_recovery_tokens(&db, user.sequence)).await?;
             }
-            Ok(Some(user))
+            Ok(Ok(user))
         })
     }))
     .await?;
-    if let Some(user) = &changed {
+    if let Ok(user) = &changed {
         db.purge_cached_document("users", &user.id).await?;
     }
     Ok(changed)

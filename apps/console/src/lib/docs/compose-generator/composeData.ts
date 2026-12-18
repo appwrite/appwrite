@@ -10,15 +10,12 @@ export const TOPOLOGY_SERVICES = {
     'appwrite-worker-stats-resources',
     'appwrite-worker-alerts',
     'appwrite-task-scheduler-alerts',
-    'appwrite-task-stats-resources',
     'appwrite-task-scheduler-maintenance',
     'appwrite-worker-maintenance',
-    'appwrite-worker-webhooks',
     'appwrite-worker-deletes',
     'appwrite-worker-databases',
     'appwrite-worker-builds',
     'appwrite-worker-jobs',
-    'appwrite-worker-screenshots',
     'appwrite-worker-videos',
     'appwrite-worker-certificates',
     'appwrite-worker-functions',
@@ -187,6 +184,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_NOTIFICATIONS_PUSH_APNS
       - _APP_NOTIFICATIONS_PUSH_APNS_KEY
@@ -410,6 +411,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_TRUSTED_HEADERS
       - _APP_TRUSTED_PROXIES
       - _APP_REDIS_HOST
@@ -480,6 +485,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -553,6 +562,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
       - _APP_CERTIFICATES_PROVIDER
@@ -716,6 +729,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -795,6 +812,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
       - _APP_CERTIFICATES_PROVIDER
@@ -974,6 +995,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
       - _APP_CERTIFICATES_PROVIDER
@@ -1153,6 +1178,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
       - _APP_CERTIFICATES_PROVIDER
@@ -1316,6 +1345,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -1342,50 +1375,37 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'appwrite-task-stats-resources',
     block: `  appwrite-task-stats-resources:
-    entrypoint: stats-resources
-    restart: unless-stopped
+    restart: on-failure
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-task-stats-resources
-    image: appwrite/appwrite:2.8.0
+    image: appwrite/appwrite:2.8.0-task-stats-resources
     networks:
       - appwrite
     depends_on:
       - \${_APP_DB_HOST:-postgresql}
       - redis
+      - clickhouse
     environment:
       - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
       - _APP_MEMORY_LIMIT
+      - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_USAGE_STATS
-      - _APP_USAGE_PASS
+      - _APP_USAGE_READINESS_CHECK
       - _APP_CONNECTIONS_DB_USAGE
-      - _APP_POOL_SIZE_USAGE
-      - _APP_CONNECTIONS_DB_EXECUTIONS
-      - _APP_POOL_SIZE_EXECUTIONS
-      - _APP_MAINTENANCE_RETENTION_USAGE_TTL
-      - _APP_STATS_USAGE_QUEUE_NAME
-      - _APP_STATS_RESOURCES_QUEUE_NAME
-      - _APP_MAINTENANCE_QUEUE_NAME
       - _APP_STATS_RESOURCES_INTERVAL
-      - _APP_LOGGING_FORMAT
-      # Combined mode runs functions/executions/messages timers + enqueue coroutines
-      # against shared console/cache pools; floor must cover concurrent ticks.
-      - _APP_WORKER_MAX_COROUTINES=8
-      - _APP_WORKER_PER_CORE
-      - _APP_OPENSSL_KEY_V1
-      - _APP_OPENSSL_KEY_V2
-      - _APP_OPENSSL_KEY_CURRENT
-      - _APP_OPENSSL_KEY_OLDEST
-      - _APP_OPTIONS_FORCE_HTTPS
-      - _APP_DOMAIN
-      - _APP_CONSOLE_DOMAIN
-      - _APP_CONSOLE_SCHEMA
-      - _APP_DOMAIN_FUNCTIONS
-      - _APP_DOMAIN_SITES
-      - _APP_MIGRATION_HOST
+      - _APP_STATS_RESOURCES_EXTRA_PROJECTS
+      - _APP_STATS_RESOURCES_QUEUE_NAME
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_STATS_RESOURCES
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1396,11 +1416,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES
-      - _APP_FUNCTIONS_SCHEDULE_SPREAD
-      - _APP_MAINTENANCE_INTERVAL
-      - _APP_MAINTENANCE_INACTIVE_INTERVAL
-      - _APP_ALERTS_INTERVAL`,
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_DATABASE_PLATFORM_NAMESPACE`,
   },
   {
     name: 'appwrite-task-scheduler-maintenance',
@@ -1442,6 +1459,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -1493,6 +1514,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1511,46 +1536,61 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'appwrite-worker-webhooks',
     block: `  appwrite-worker-webhooks:
-    entrypoint: worker-webhooks
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-worker-webhooks
-    image: appwrite/appwrite:2.8.0
+    image: appwrite/appwrite:2.8.0-worker-webhooks
     networks:
       - appwrite
     depends_on:
       - redis
       - \${_APP_DB_HOST:-postgresql}
     environment:
-      - _APP_DNS_EXTERNAL
       - _APP_ALLOWED_INTERNAL_ADDRESSES
       - _APP_ENV
+      - _APP_EDITION
+      - _APP_REGION
       - _APP_MEMORY_LIMIT
-      - _APP_WORKERS_NUM=1
       - _APP_WORKER_MAX_COROUTINES=8
-      - _APP_WORKER_PER_CORE
+      - _APP_USAGE_STATS
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EMAIL_SECURITY
+      - _APP_SYSTEM_SECURITY_EMAIL_ADDRESS
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
       - _APP_DB_PORT
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_DATABASE_PLATFORM_NAMESPACE
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_WEBHOOKS
+      - _APP_CONNECTIONS_QUEUE_NOTIFICATIONS
+      - _APP_CONNECTIONS_QUEUE_STATS_USAGE
+      - _APP_WEBHOOK_QUEUE_NAME
+      - _APP_NOTIFICATIONS_QUEUE_NAME
+      - _APP_STATS_USAGE_QUEUE_NAME
+      - _APP_CONNECTIONS_CACHE
       - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
+      - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_WEBHOOK_MAX_FAILED_ATTEMPTS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -1598,6 +1638,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1668,6 +1712,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1715,6 +1763,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
       - _APP_REDIS_HOST
@@ -1827,6 +1879,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_STORAGE_DEVICE
       - _APP_STORAGE_S3_ACCESS_KEY
       - _APP_STORAGE_S3_SECRET
@@ -1876,14 +1932,14 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'appwrite-worker-screenshots',
     block: `  appwrite-worker-screenshots:
-    entrypoint: worker-screenshots
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-worker-screenshots
-    image: appwrite/appwrite:2.8.0
+    image: appwrite/appwrite:2.8.0-worker-screenshots
     networks:
       - appwrite
       - browser
@@ -1898,28 +1954,43 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_SCREENSHOTS_ROUTER
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_ENV
+      - _APP_EDITION
+      - _APP_REGION
       - _APP_MEMORY_LIMIT
-      - _APP_WORKERS_NUM=1
       - _APP_WORKER_MAX_COROUTINES=4
-      - _APP_WORKER_PER_CORE
       - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
+      - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_SCREENSHOTS
+      - _APP_SCREENSHOTS_QUEUE_NAME
+      - _APP_CONNECTIONS_CACHE
+      - _APP_CONNECTIONS_PUBSUB
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
       - _APP_DB_PORT
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
+      - _APP_CONNECTIONS_DB_CONSOLE
+      - _APP_CONNECTIONS_DB_PROJECT
+      - _APP_DATABASE_PLATFORM_NAMESPACE
       - _APP_DATABASE_SHARED_TABLES
+      - _APP_DATABASE_MIGRATION_MAPPING
       - _APP_STORAGE_DEVICE
+      - _APP_CONNECTIONS_STORAGE
       - _APP_STORAGE_S3_ACCESS_KEY
       - _APP_STORAGE_S3_SECRET
       - _APP_STORAGE_S3_REGION
@@ -1978,6 +2049,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_DOMAIN
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REDIS_HOST
@@ -2049,6 +2124,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_DOMAIN
       - _APP_DOMAIN_TARGET_CNAME
       - _APP_DOMAIN_TARGET_AAAA
@@ -2135,6 +2214,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_DOMAIN
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REDIS_HOST
@@ -2237,6 +2320,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_NOTIFICATIONS_PUSH_APNS
       - _APP_NOTIFICATIONS_PUSH_APNS_KEY
@@ -2296,6 +2383,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -2367,6 +2458,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_DOMAIN
       - _APP_DOMAIN_TARGET_CNAME
       - _APP_DOMAIN_TARGET_AAAA
@@ -2427,6 +2522,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -2483,6 +2582,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -2523,6 +2626,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -2569,6 +2676,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -2614,6 +2725,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -3054,6 +3169,7 @@ export const ENV_TEMPLATE = `_APP_ENV=development
 _APP_EDITION=self-hosted
 _APP_LOCALE=en
 _APP_OPENSSL_KEY_V1=your-secret-key
+_APP_SIGNING_KEY_V1=de9cbee7e1a2c0a75d3b1a08406b3c142eab3883691b421f63a2145077c363f8
 _APP_NOTIFICATIONS_TRACKING_SECRET=your-secret-key
 _APP_NOTIFICATIONS_PUSH_APNS=mock://request-catcher-webhook:5000/mock-push
 _APP_NOTIFICATIONS_PUSH_APNS_KEY=

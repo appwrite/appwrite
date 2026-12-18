@@ -20,7 +20,7 @@ type DedicatedUsage = Models.UsageBillingPlan &
   Partial<
     Record<
       'dedicatedDbHaReplica' | 'dedicatedDbPitr',
-      Pick<Models.AdditionalResource, 'price' | 'name'>
+      Pick<Models.AdditionalResource, 'price' | 'name'> | null
     >
   >
 

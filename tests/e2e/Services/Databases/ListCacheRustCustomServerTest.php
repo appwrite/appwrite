@@ -39,8 +39,8 @@ final class ListCacheRustCustomServerTest extends Scope
     use DatabasesUrlHelpers;
     use SchemaPolling;
 
-    /** The field the Redis adapter versions a hash's writes with, not one of the list cache's. */
-    private const string REDIS_VERSION_FIELD = '__utopia_version__';
+    /** The fields the Redis adapter keeps in a hash (its version, and a purge's grace window), not the list cache's. */
+    private const array REDIS_FIELDS = ['__utopia_version__', '__utopia_tomb__'];
 
     private Client $rust;
     private \Redis $redis;
@@ -115,10 +115,12 @@ final class ListCacheRustCustomServerTest extends Scope
             'empty' => [Query::equal('title', ['nothing matches'])->toString()],
         ];
 
+        // The proxy may serve both list APIs through Rust. Keep the two cache readers independent.
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
         foreach ([$secured, $open] as $collectionId) {
             foreach ($callers as $caller => $headers) {
                 foreach ($lists as $list => $queries) {
-                    foreach ([[$this->client, $this->rust], [$this->rust, $this->client]] as [$writer, $reader]) {
+                    foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
                         $this->crossRead($databaseId, $collectionId, $headers, $queries, $writer, $reader, "{$collectionId} {$caller} {$list}");
                     }
                 }
@@ -126,16 +128,26 @@ final class ListCacheRustCustomServerTest extends Scope
         }
 
         // `total=false` reads the documents cached with a total: the same field.
-        $this->crossRead($databaseId, $secured, $key, [], $this->client, $this->rust, 'no total', '&total=false');
+        $this->crossRead($databaseId, $secured, $key, [], $php, $this->rust, 'no total', '&total=false');
         // TablesDB lists rows through the same cache.
-        $this->crossRead($databaseId, $secured, $key, [], $this->rust, $this->client, 'rows', '', true);
+        $this->crossRead($databaseId, $secured, $key, [], $this->rust, $php, 'rows', '', true);
+
+        $paths = [
+            'documents' => $this->getRecordUrl($databaseId, $secured),
+            'rows' => "/tablesdb/$databaseId/tables/$secured/rows",
+        ];
+        foreach ($paths as $field => $path) {
+            foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
+                $this->redis->del($this->keyOf($secured) ?? 'none');
+                $this->crossReadQuery($writer, $reader, $key, $path, $field, $secured);
+            }
+        }
 
         // A permission write purges the collection: its version changes, so what was cached
         // before is read by neither runtime.
-        // The rows read above left the same fields (same roles and queries) behind.
         $this->redis->del($this->keyOf($secured) ?? 'none');
         $target = $this->target($databaseId, $secured, [], '');
-        $this->assertSame('miss', $this->read($this->client, $target, $key)['headers']['x-appwrite-cache'] ?? null);
+        $this->assertSame('miss', $this->read($php, $target, $key)['headers']['x-appwrite-cache'] ?? null);
         $this->assertSame('hit', $this->read($this->rust, $target, $key)['headers']['x-appwrite-cache'] ?? null);
         $version = $this->version($secured);
         $update = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $secured, 'd1'), $key, [
@@ -146,7 +158,7 @@ final class ListCacheRustCustomServerTest extends Scope
         $this->assertNotSame($version, $this->version($secured));
         $this->assertSame([], $this->fields($secured));
         $this->assertSame('miss', $this->read($this->rust, $target, $key)['headers']['x-appwrite-cache'] ?? null);
-        $this->assertSame('hit', $this->read($this->client, $target, $key)['headers']['x-appwrite-cache'] ?? null);
+        $this->assertSame('hit', $this->read($php, $target, $key)['headers']['x-appwrite-cache'] ?? null);
     }
 
     /**
@@ -189,6 +201,38 @@ final class ListCacheRustCustomServerTest extends Scope
         $this->assertSame($fields, $this->fields($collectionId), $case);
     }
 
+    private function crossReadQuery(Client $writer, Client $reader, array $headers, string $path, string $field, string $collectionId): void
+    {
+        $params = ['queries' => [Query::limit(1)->toString()], 'ttl' => 86400];
+        $posted = $this->read($writer, "$path/query", $headers, $params);
+        $this->assertSame(200, $posted['headers']['status-code'], $path);
+        $this->assertSame('miss', $posted['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertNotEmpty($posted['body'][$field]);
+        $served = $this->read($reader, $path . '?' . \http_build_query($params), $headers);
+        $this->assertSame(200, $served['headers']['status-code'], $path);
+        $this->assertSame('hit', $served['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertSame($posted['body'], $served['body'], $path);
+
+        $params['queries'] = [Query::limit(2)->toString()];
+        $counted = $this->read($writer, $path . '?' . \http_build_query($params), $headers);
+        $this->assertSame(200, $counted['headers']['status-code'], $path);
+        $this->assertSame('miss', $counted['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertGreaterThan(0, $counted['body']['total']);
+        $fields = $this->fields($collectionId);
+        $uncounted = $this->read($reader, "$path/query", $headers, $params + ['total' => false]);
+        $this->assertSame(200, $uncounted['headers']['status-code'], $path);
+        $this->assertSame('hit', $uncounted['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertSame(0, $uncounted['body']['total']);
+        $this->assertSame($counted['body'][$field], $uncounted['body'][$field], $path);
+
+        // A reader that skips the count must leave the cached total intact.
+        $again = $this->read($reader, $path . '?' . \http_build_query($params), $headers);
+        $this->assertSame(200, $again['headers']['status-code'], $path);
+        $this->assertSame('hit', $again['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertSame($counted['body'], $again['body'], $path);
+        $this->assertSame($fields, $this->fields($collectionId), $path);
+    }
+
     private function target(string $databaseId, string $collectionId, array $queries, string $extra, bool $rows = false): string
     {
         $path = $rows
@@ -199,14 +243,14 @@ final class ListCacheRustCustomServerTest extends Scope
         return $path . '?ttl=600' . ($query === '' ? '' : '&' . $query) . $extra;
     }
 
-    private function read(Client $client, string $target, array $headers): array
+    private function read(Client $client, string $target, array $headers, ?array $body = null): array
     {
+        $headers['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
         if ($client === $this->rust) {
-            // The Rust API is reached by its own address, for the domain PHP is reached by.
-            $headers['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
+            $headers['x-appwrite-fallback'] = '1';
         }
 
-        return $client->call(Client::METHOD_GET, $target, $headers);
+        return $client->call($body === null ? Client::METHOD_GET : Client::METHOD_POST, $target, $headers, $body ?? [], followRedirects: false);
     }
 
     /** The collection's cache key: the hash of its cached lists. */
@@ -240,7 +284,7 @@ final class ListCacheRustCustomServerTest extends Scope
     {
         $key = $this->keyOf($collectionId);
         $fields = $key === null ? [] : ($this->redis->hGetAll($key) ?: []);
-        unset($fields[self::REDIS_VERSION_FIELD]);
+        $fields = \array_diff_key($fields, \array_flip(self::REDIS_FIELDS));
         \ksort($fields);
 
         // ['time' => <int>, 'data' => <value>] as `_APP_CACHE_CODEC` writes it: the value follows the `data` key.

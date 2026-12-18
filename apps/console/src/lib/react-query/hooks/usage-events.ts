@@ -32,6 +32,7 @@ import {
   fetchProjectGbHoursOverview,
   fetchProjectSiteGbHoursOverview,
   fetchProjectVideoGbHoursOverview,
+  fetchProjectSandboxGbHoursOverview,
   type ProjectGbHoursOverview,
 } from '@/lib/usage/gb-hours-events'
 import {
@@ -1218,6 +1219,52 @@ export function videoGbHoursOverviewQueryOptions(
   })
 }
 
+export function sandboxGbHoursOverviewQueryOptions(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  includeBreakdown = true,
+  filterQueries?: UsageFilterQueries,
+  logRetentionHours?: number,
+  dateRangePresetId?: string | null,
+) {
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return queryOptions({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-events',
+        'sandbox-gb-hours',
+        usageOverviewQueryScope(includeBreakdown),
+        'project',
+        projectId,
+        rangeKeyPart,
+        interval,
+      ],
+      filterQueries,
+    ),
+    queryFn: () =>
+      fetchProjectSandboxGbHoursOverview(
+        projectId!,
+        getBounds(),
+        interval,
+        mergeUsageFetchOptions(
+          { includeBreakdown },
+          filterQueries,
+          logRetentionHours,
+        ),
+      ),
+    enabled: !!projectId,
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
 export function storageOverviewQueryOptions(
   projectId: string | null | undefined,
   dateRange: DateRange | undefined,
@@ -1756,6 +1803,45 @@ export function useProjectVideoGbHoursOverview(
       queryClient,
       projectId,
       videoGbHoursOverviewQueryOptions(
+        projectId,
+        dateRange,
+        interval,
+        !includeBreakdown,
+        filterQueries,
+        logRetentionHours,
+      dateRangePresetId,
+      ).queryKey,
+    ),
+  })
+}
+
+/** Sandbox run time GB-hours (`sandboxes.mbSeconds`). */
+export function useProjectSandboxGbHoursOverview(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  includeBreakdown = true,
+) {
+  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+
+  const queryClient = useQueryClient()
+
+  return useQuery({
+    ...sandboxGbHoursOverviewQueryOptions(
+      projectId,
+      dateRange,
+      interval,
+      includeBreakdown,
+      filterQueries,
+      logRetentionHours,
+      dateRangePresetId,
+    ),
+    enabled: !!projectId && enabled && usageLogRetentionReady,
+    placeholderData: usageOverviewPlaceholderData<ProjectGbHoursOverview>(
+      queryClient,
+      projectId,
+      sandboxGbHoursOverviewQueryOptions(
         projectId,
         dateRange,
         interval,
@@ -5192,6 +5278,7 @@ export function refetchProjectComputeUsageQueries(
     'function-gb-hours',
     'site-gb-hours',
     'video-gb-hours',
+    'sandbox-gb-hours',
   ])
 
   return queryClient.refetchQueries({

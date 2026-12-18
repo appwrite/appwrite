@@ -95,21 +95,21 @@ fn every_route_is_its_php_action() {
     for route in Storage.routes() {
         let matches: Vec<&Action> = php
             .iter()
-            .filter(|(path, action)| path == route.path && action.method == route.method.as_str())
+            .filter(|(path, action)| path == route.path() && action.method == route.method().as_str())
             .map(|(_, a)| a)
             .collect();
-        let [action] = matches[..] else { panic!("{}: {} PHP actions", route.path, matches.len()) };
+        let [action] = matches[..] else { panic!("{}: {} PHP actions", route.path(), matches.len()) };
         let at = action.file.display();
-        assert_eq!(action.name, route.name, "{at}");
-        assert_eq!(action.sdk_name, route.sdk_method, "{at}");
-        assert_eq!(action.namespace, route.namespace, "{at}");
-        assert_eq!(action.scopes, route.scopes, "{at}");
-        let groups: Vec<String> = route.groups.iter().map(|g| format!("{g:?}").to_lowercase()).collect();
+        assert_eq!(action.name, route.name(), "{at}");
+        assert_eq!(action.sdk_name, route.sdk_method(), "{at}");
+        assert_eq!(action.namespace, route.namespace(), "{at}");
+        assert_eq!(action.scopes, route.scopes(), "{at}");
+        let groups: Vec<String> = route.groups().iter().map(|g| format!("{g:?}").to_lowercase()).collect();
         assert_eq!(action.groups, groups, "{at}");
         assert_eq!(action.resource_type.as_deref(), Some("RESOURCE_TYPE_BUCKETS"), "{at}");
-        assert_eq!(route.labels.resource_type, Some("buckets"), "{at}");
-        assert_eq!(action.usage_resource, route.labels.usage_resource, "{at}");
-        let params: &[&str] = match route.name {
+        assert_eq!(route.labels().resource_type, Some("buckets"), "{at}");
+        assert_eq!(action.usage_resource, route.labels().usage_resource, "{at}");
+        let params: &[&str] = match route.name() {
             "getBucket" => &["bucketId"],
             "listBuckets" => &["queries", "search", "total"],
             "getFile" => &["bucketId", "fileId"],
@@ -141,7 +141,8 @@ fn every_route_is_its_php_action() {
 /// sees what is left and a new PHP route is noticed.
 #[test]
 fn the_routes_left_on_php_are_known() {
-    let served: Vec<String> = Storage.routes().iter().map(|r| format!("{} {}", r.method.as_str(), r.path)).collect();
+    let served: Vec<String> =
+        Storage.routes().iter().map(|r| format!("{} {}", r.method().as_str(), r.path())).collect();
     let left: std::collections::BTreeSet<String> = php_actions()
         .into_iter()
         .map(|(path, action)| format!("{} {path}", action.method))

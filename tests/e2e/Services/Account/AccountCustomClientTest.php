@@ -1619,6 +1619,47 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals($response['body']['name'], $data['name']);
     }
 
+    public function testUpdateAccountEmailUnchanged(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $email = uniqid() . 'unchanged@localhost.test';
+        $password = 'password';
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        $response = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => ID::unique(),
+            'email' => $email,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers, [
+            'email' => $email,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $cookie = $session['cookies']['a_session_' . $projectId];
+
+        /**
+         * Test for SUCCESS
+         */
+        // The account's own address, in any case, is not taken
+        foreach ([$email, \strtoupper($email)] as $value) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/account/email', array_merge($headers, [
+                'cookie' => 'a_session_' . $projectId . '=' . $cookie,
+            ]), [
+                'email' => $value,
+                'password' => $password,
+            ]);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals($email, $response['body']['email']);
+        }
+    }
+
     #[Retry(count: 1)]
     public function testUpdateAccountEmailClearsRecovery(): void
     {
@@ -5144,6 +5185,10 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(401, $response['headers']['status-code']);
 
+        $this->assertJwtRefused([
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $session,
+        ], 'general_unauthorized_scope');
+
         // Test JWT with custom duration
         $response = $this->client->call(Client::METHOD_POST, '/account/sessions/email', array_merge([
             'origin' => 'http://localhost',
@@ -5194,6 +5239,20 @@ final class AccountCustomClientTest extends Scope
         ]));
 
         $this->assertEquals(401, $response['headers']['status-code']);
+        $this->assertJwtRefused(['x-appwrite-jwt' => $jwt], 'user_jwt_invalid');
+    }
+
+    /** @param array<string, string> $headers */
+    private function assertJwtRefused(array $headers, string $reason): void
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/account/jwts', $headers + [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ]);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame($reason, $response['body']['type']);
+        $this->assertNotContains('jwt', \array_keys($response['body']));
     }
 
     public function testCreateAnonymousAccount(): void
@@ -7275,6 +7334,52 @@ final class AccountCustomClientTest extends Scope
         ]), []);
 
         $this->assertEquals(400, $response['headers']['status-code']);
+    }
+
+    public function testUpdatePhoneUnchanged(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $email = uniqid() . 'phone-unchanged@localhost.test';
+        $phone = '+1' . rand(5000000000, 5999999999);
+        $password = 'password';
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        // A user created with a phone holds its sms target
+        $user = $this->client->call(Client::METHOD_POST, '/users', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'userId' => ID::unique(),
+            'email' => $email,
+            'phone' => $phone,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers, [
+            'email' => $email,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $cookie = $session['cookies']['a_session_' . $projectId];
+
+        /**
+         * Test for SUCCESS
+         */
+        // The account's own number is not taken
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/phone', array_merge($headers, [
+            'cookie' => 'a_session_' . $projectId . '=' . $cookie,
+        ]), [
+            'phone' => $phone,
+            'password' => $password,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($phone, $response['body']['phone']);
     }
 
     public function testCreateSession(): void
@@ -9531,6 +9636,8 @@ final class AccountCustomClientTest extends Scope
         $cookieAttempt = $this->client->call(Client::METHOD_GET, '/account', $sessionB['headers']);
         $this->assertEquals(401, $cookieAttempt['headers']['status-code']);
         $this->assertEquals('user_more_factors_required', $cookieAttempt['body']['type']);
+
+        $this->assertJwtRefused($sessionB['headers'], 'user_more_factors_required');
 
         $jwtAttempt = $this->client->call(Client::METHOD_GET, '/account', $jwtHeaders);
         $this->assertEquals(401, $jwtAttempt['headers']['status-code']);

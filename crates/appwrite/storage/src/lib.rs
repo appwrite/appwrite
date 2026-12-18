@@ -80,8 +80,10 @@ mod tests {
     #[test]
     fn routes_keep_their_order() {
         let routes = Storage.routes();
-        let routes: Vec<(&str, &str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name, route.sdk_method)).collect();
+        let routes: Vec<(&str, &str, &str, &str)> = routes
+            .iter()
+            .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
+            .collect();
         let expected = [
             ("GET", "/v1/storage/buckets/:bucketId", "getBucket", "getBucket"),
             ("GET", "/v1/storage/buckets", "listBuckets", "listBuckets"),
@@ -100,14 +102,14 @@ mod tests {
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Storage.routes() {
-            assert_eq!(route.groups, [Group::Api, Group::Storage], "{}", route.path);
-            assert_eq!(route.namespace, "storage", "{}", route.path);
-            assert_eq!(route.labels.resource_type, Some("buckets"), "{}", route.path);
-            assert!(route.event.is_none() && route.audit.is_none(), "{}", route.path);
-            assert!(route.aliases.is_empty(), "{}", route.path);
-            assert!(!route.labels.dry_run && !route.labels.cache, "{}", route.path);
+            assert_eq!(route.groups(), [Group::Api, Group::Storage], "{}", route.path());
+            assert_eq!(route.namespace(), "storage", "{}", route.path());
+            assert_eq!(route.labels().resource_type, Some("buckets"), "{}", route.path());
+            assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
+            assert!(route.aliases().is_empty(), "{}", route.path());
+            assert!(!route.labels().dry_run && !route.labels().cache, "{}", route.path());
             // Only the preview has an abuse limit; it keeps its response cache itself.
-            assert_eq!(route.labels.abuse.is_empty(), route.name != "getFilePreview", "{}", route.path);
+            assert_eq!(route.labels().abuse.is_empty(), route.name() != "getFilePreview", "{}", route.path());
         }
     }
 }

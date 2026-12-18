@@ -145,7 +145,7 @@ pub(in crate::platform) fn prepare(
     };
     // The route's params: its path params over the request's.
     let mut audit_request = serde_json::Map::new();
-    if context.route.audit.is_some() {
+    if context.route.audit().is_some() {
         audit_request = context.request.params().clone();
         for (name, value) in &context.path_params {
             audit_request.insert(name.clone(), value.clone());
@@ -166,12 +166,12 @@ pub(in crate::platform) fn prepare(
     // sent (`send()`) leaves it empty, so the shutdown writes nothing. Writing
     // it back would recreate an entry the deletes worker purged since the
     // hit read it, and serve the old bytes for good.
-    let cache = if context.route.labels.cache && action {
+    let cache = if context.route.labels().cache && action {
         let negotiated = context.negotiated_params();
         let key = cache_write::identifier(
             context.request.uri(),
             &cache_write::keyed(context.request.params(), &negotiated),
-            context.route.labels.cache_params,
+            context.route.labels().cache_params,
             context.request.header_or_empty("x-appwrite-project"),
         );
         // The route's params: its path params over the request's.
@@ -181,7 +181,7 @@ pub(in crate::platform) fn prepare(
         }
         let missed =
             context.response_headers.iter().any(|(name, value)| *name == "x-appwrite-cache" && value == "miss");
-        cache_write::Entry::of(key, &context.route.labels, &params, status.as_u16(), &content_type, &body)
+        cache_write::Entry::of(key, context.route.labels(), &params, status.as_u16(), &content_type, &body)
             .map(|entry| cache_write::Entry { missed, ..entry })
     } else {
         None
@@ -248,7 +248,7 @@ pub(in crate::platform) fn prepare(
 /// request's) and `response` (the response's payload). `None` when the route has no label or
 /// the edition does not read it.
 fn usage_resource_path(context: &Context, body: &Bytes) -> Option<String> {
-    let template = context.route.labels.usage_resource;
+    let template = context.route.labels().usage_resource;
     if template.is_empty() || !context.state.hooks.usage_resource_path() {
         return None;
     }
@@ -299,7 +299,7 @@ impl Job {
     pub(in crate::platform) async fn capture(mut self, run: &crate::shadow::DryRun, response_size: usize) {
         self.response_size = response_size;
         run.skipped("onboarding");
-        if !self.route.labels.abuse.is_empty() {
+        if !self.route.labels().abuse.is_empty() {
             run.skipped("abuse-reset");
         }
         if self.session_user.is_some() {
@@ -316,7 +316,7 @@ impl Job {
         let project_payload = self.project.message_payload();
         let trimmed = project_payload.clone();
 
-        abuse_reset::abuse_reset(&self.state, self.route.labels, self.abuse_trusted, &self.abuse_params).await;
+        abuse_reset::abuse_reset(&self.state, *self.route.labels(), self.abuse_trusted, &self.abuse_params).await;
         // The session limit only deletes rows and purges their cache, which
         // the work below neither reads nor orders against: it runs alongside.
         utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed));
@@ -326,7 +326,7 @@ impl Job {
             state: self.state.clone(),
             project: self.project.clone(),
             route: self.route.clone(),
-            event: self.event.clone().or_else(|| self.route.event.map(str::to_owned)).filter(|e| !e.is_empty()),
+            event: self.event.clone().or_else(|| self.route.event().map(str::to_owned)).filter(|e| !e.is_empty()),
             params: self.params.clone(),
             authorization: self.authorization.clone(),
         };
@@ -369,7 +369,7 @@ impl Job {
         }
 
         // An empty event is one the action reset (`$queueForEvents->reset()`).
-        if let Some(pattern) = self.event.as_deref().or(self.route.event).filter(|p| !p.is_empty()) {
+        if let Some(pattern) = self.event.as_deref().or(self.route.event()).filter(|p| !p.is_empty()) {
             let database_type = self.database.as_ref().map(|database| database.kind.as_str());
             match event::generate_database_events(pattern, &self.params, database_type) {
                 Ok(events) => self.trigger(&events, &project_payload, &trimmed).await,
@@ -381,15 +381,29 @@ impl Job {
         self.usage().await;
     }
 
+    fn publish_failure(&self, queue: &str, error: &str) {
+        if self.route.name() == "createExecution" {
+            let id = self.params.iter().find(|(k, _)| k == "executionId").map(|(_, v)| v.as_str());
+            tracing::error!(execution_id = id, queue, "execution shutdown publish failed");
+            let step = if queue == self.state.config.queue_usage { "usage" } else { "event" };
+            self.state
+                .telemetry
+                .counter("functions.execution.publish.failures", None, None)
+                .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+        } else {
+            tracing::warn!(error, queue, "queue publish failed");
+        }
+    }
+
     async fn publish<T: serde::Serialize>(&self, queue: &str, payload: &T) {
         if let Err(e) = self.state.publisher.publish(queue, payload).await {
-            tracing::warn!(error = %e, queue, "queue publish failed");
+            self.publish_failure(queue, &e);
         }
     }
 
     async fn publish_value(&self, queue: &str, payload: Value) {
         if let Err(e) = self.state.publisher.publish_value(queue, payload).await {
-            tracing::warn!(error = %e, queue, "queue publish failed");
+            self.publish_failure(queue, &e);
         }
     }
 }
