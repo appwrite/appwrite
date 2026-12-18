@@ -35,7 +35,8 @@ final class ScopeTest extends Scope
             'x-appwrite-key' => $apiKey,
         ], $gqlPayload);
 
-        $message = "app.{$projectId}@service.appwrite (role: applications) missing scopes ([\"databases.write\"])";
+        $hostname = \parse_url($this->endpoint, PHP_URL_HOST);
+        $message = "app.{$projectId}@service.{$hostname} (role: applications) missing scopes ([\"databases.write\"])";
         $this->assertArrayHasKey('errors', $database['body']);
         $this->assertEquals($message, $database['body']['errors'][0]['message']);
     }

@@ -14,6 +14,7 @@ use Appwrite\SDK\Specification\SpecPlatform;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\SDK\ParametersTest;
 use Utopia\Cache\Adapter\None;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
@@ -177,6 +178,23 @@ final class SpecParityTest extends TestCase
     {
         yield 'Teams' => ['Teams', TeamsService::class];
         yield 'Messaging' => ['Messaging', MessagingService::class];
+    }
+
+    /**
+     * A module with no PHP routes left keeps its released SDK param order: tests/unit/SDK/ParametersTest.php
+     * checks the PHP routes against app/config/sdks/parameters.lock.json, this the Rust declarations.
+     */
+    #[RunInSeparateProcess]
+    public function testRustOnlyModulesKeepTheLockedParameterOrder(): void
+    {
+        $this->loadRustDeclarations();
+        $rustOnly = static fn (array $methods) => \array_filter($methods, ParametersTest::rustOnly(...), ARRAY_FILTER_USE_KEY);
+
+        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods()));
+        $locked = \array_filter(\array_map($rustOnly, ParametersTest::locked()));
+
+        $this->assertNotEmpty($declared);
+        $this->assertSame($locked, $declared, 'Rust declarations do not match app/config/sdks/parameters.lock.json');
     }
 
     /** @param class-string<Service> $service */

@@ -1738,7 +1738,7 @@ jobs:
           docker compose logs --timestamps traefik | tail -n 200
 
   e2e-rust-dry-run:
-    name: Tests / E2E / Users and Account dry-run on Rust (${{ matrix.engine }})
+    name: Tests / E2E / Account dry-run on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
     runs-on: gcrunner=${{ github.run_id }}/runner=e2e
     timeout-minutes: 45
@@ -1750,7 +1750,11 @@ jobs:
       matrix:
         engine: [mariadb]
     env:
-      COMPOSE_PROFILES: ${{ matrix.engine }},rust-shadow
+      # Users has no PHP code to dry-run against: the live Rust API serves it (appwrite_server::RETIRED)
+      # and declines every other module to PHP, as in the PHP lanes.
+      COMPOSE_PROFILES: ${{ matrix.engine }},rust,rust-shadow
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       _APP_DB_ADAPTER: ${{ matrix.engine }}
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
@@ -1788,8 +1792,8 @@ jobs:
         run: |
           docker compose exec -T appwrite-rust-shadow /usr/local/bin/appwrite-rust health
           status="$(docker compose exec -T appwrite curl -s -o /dev/null -w '%{http_code}' -X POST \
-            -H 'Content-Type: application/json' -d '{}' http://appwrite-rust-shadow/v1/users)"
-          echo "POST /v1/users without the shadow header: ${status}"
+            -H 'Content-Type: application/json' -d '{}' http://appwrite-rust-shadow/v1/account)"
+          echo "POST /v1/account without the shadow header: ${status}"
           if [ "${status}" != "405" ]; then
             echo "::error::the shadow Rust API did not refuse a write that is not a dry run"
             exit 1
@@ -1798,26 +1802,26 @@ jobs:
       - name: Replay immediate async executions on the shadow API
         run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
 
-      - name: Run the Users and Account suites, each write dry-run on Rust first
+      - name: Run the Account suite, each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Users Account; do
+          for suite in Account; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
-              -e _APP_E2E_DRY_RUN_PATHS=/v1/users,/v1/account \
+              -e _APP_E2E_DRY_RUN_PATHS=/v1/account \
               -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
               --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-with-dry-runs.xml" \
               || echo "::warning::the ${suite} suite failed with the dry runs"
           done
 
-      - name: Run the Users and Account suites without the dry runs
+      - name: Run the Account suite without the dry runs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Users Account; do
+          for suite in Account; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
@@ -1833,7 +1837,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: users-account-dry-run-${{ matrix.engine }}
+          name: account-dry-run-${{ matrix.engine }}
           path: dry-run
           if-no-files-found: error
           retention-days: 7
@@ -1850,7 +1854,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         run: |
           status=0
-          for suite in Users Account; do
+          for suite in Account; do
             echo "${suite}:"
             python3 tests/e2e/dry-run/compare.py junit "dry-run/${suite}-with-dry-runs.xml" "dry-run/${suite}-without-dry-runs.xml" || status=1
           done
@@ -2252,7 +2256,8 @@ jobs:
         timeout-minutes: ${{ matrix.config.wait == 'clamav' && 15 || 5 }}
         env:
           _APP_OPTIONS_ABUSE: ${{ matrix.config.options_abuse }}
-          _APP_RUST_FALLBACK_RETIRED: account
+          # The shared JWT limit tests read Rust's own refusals. The other lanes decline Account to PHP.
+          _APP_RUST_FALLBACK_RETIRED: ${{ matrix.config.group == 'abuseEnabled' && 'account' || '' }}
           _APP_STORAGE_ANTIVIRUS: ${{ matrix.config.storage_antivirus }}
           # The s3 config points every storage device and the executor at the MinIO profile service.
           _APP_STORAGE_DEVICE: ${{ matrix.config.storage_device || 'local' }}

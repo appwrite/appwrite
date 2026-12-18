@@ -585,6 +585,9 @@ services:
       - --providers.docker.exposedByDefault=false
       - --providers.docker.constraints=Label(`traefik.constraint-label-stack`,`appwrite`)
       - --entrypoints.appwrite_web.address=:80
+      # The E2E suites name their client address in `X-Forwarded-For`, as a load balancer in
+      # front of Traefik would. Development only: an install trusts the proxies it lists.
+      - --entrypoints.appwrite_web.forwardedHeaders.insecure=true
       - --entrypoints.appwrite_websecure.address=:443
       # This dev override replaces the base command wholesale, so the MQTT entrypoints
       # must be repeated here or Traefik won't listen on :8883 (mqtts) and :8084 (wss)
@@ -757,6 +760,8 @@ services:
     volumes: !reset []
     environment:
       - _APP_RUST_SHADOW=enabled
+      # A dry run covers every module, whatever the live Rust API beside it serves.
+      - _APP_RUST_MODULES=all
 
 configs:
   redisinsight-connections.json:

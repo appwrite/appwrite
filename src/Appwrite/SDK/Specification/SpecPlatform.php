@@ -21,7 +21,7 @@ final class SpecPlatform extends Appwrite
      *
      * @var array<string, class-string<Platform\Module>>
      */
-    private const array RUST_ONLY = ['users' => TokensModule::class];
+    public const array RUST_ONLY = ['users' => TokensModule::class];
 
     /**
      * @param array<string, list<array<string, mixed>>> $routes
