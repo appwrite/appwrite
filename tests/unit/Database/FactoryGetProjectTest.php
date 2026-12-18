@@ -218,14 +218,17 @@ final class FactoryGetProjectTest extends TestCase
 
     /**
      * Encrypted attributes of one section of app/config/collections.php, as `collection.attribute`.
+     * Read from this repository's own config files, not the merged runtime config, which in
+     * an image that extends it also holds collections its own Factory owns.
      *
      * @return list<string>
      */
     private static function encryptedAttributes(string $section): array
     {
         $names = [];
+        $collections = include __DIR__ . '/../../../app/config/collections.php';
 
-        foreach (Config::getParam('collections', [])[$section] ?? [] as $id => $collection) {
+        foreach ($collections[$section] ?? [] as $id => $collection) {
             foreach ($collection['attributes'] ?? [] as $attribute) {
                 if (\in_array('encrypt', $attribute->filters, true)) {
                     $names[] = $id . '.' . $attribute->key;

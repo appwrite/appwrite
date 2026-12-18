@@ -33,10 +33,9 @@ pub fn row_id(project: &str, version: u64) -> String {
     format!("{project}-{version}")
 }
 
-/// The fields of `stored` when it names a project key: a `key` of the form `<project>:<version>`
-/// with any of `data`, `iv`, `tag`. Such a value is never plaintext: it decrypts or fails, so a
-/// truncated one is refused, not passed on. Any other shape, `{"key": …}` alone or a `key` that is
-/// no project-key name included, is not a project-key value.
+/// The fields of `stored` when it is a project-key value: a JSON object with a `key`, as PHP's
+/// `encrypt` filter tells them apart (legacy values carry `method` and `version`, never `key`).
+/// Such a value is never plaintext: it decrypts or fails, however incomplete.
 pub fn fields(stored: &str) -> Option<Map<String, Value>> {
     if !stored.trim_start().starts_with('{') {
         return None;
@@ -44,9 +43,7 @@ pub fn fields(stored: &str) -> Option<Map<String, Value>> {
     let Ok(Value::Object(fields)) = serde_json::from_str::<Value>(stored) else {
         return None;
     };
-    let sealed = fields.get("key").and_then(Value::as_str).and_then(name).is_some()
-        && ["data", "iv", "tag"].iter().any(|field| fields.contains_key(*field));
-    sealed.then_some(fields)
+    fields.contains_key("key").then_some(fields)
 }
 
 /// The project and version a project-key name `<project>:<version>` names.
@@ -265,14 +262,30 @@ mod tests {
     }
 
     #[test]
-    fn only_the_project_key_fields_mark_a_project_key_value() {
+    fn only_a_key_marks_a_project_key_value() {
         assert!(fields("plain-password").is_none());
         assert!(fields("").is_none());
-        assert!(fields(r#"{"key":"value"}"#).is_none());
+        assert!(fields(r#"{"data":"x","iv":"00","tag":"00"}"#).is_none());
         assert!(fields(r#"{"data":"x","method":"aes-128-gcm","iv":"00","tag":"00","version":"1"}"#).is_none());
         let extra = r#"{"data":"x","iv":"00","tag":"00","key":"42:1","version":"1"}"#;
         let fields = fields(extra).expect("carries the project-key fields");
         assert!(Sealed::parse(&fields, "42", "webhooks.httpPass").unwrap_err().contains("unexpected fields"));
+    }
+
+    #[test]
+    fn any_value_with_a_key_is_a_project_key_value() {
+        // As PHP's `encrypt` filter tells them apart: only project-key values carry `key`.
+        for (stored, reason) in [
+            (r#"{"data":"x","iv":"00","key":"42:1"}"#, "is malformed"),
+            (r#"{"key":"x","data":"y","iv":"00"}"#, "does not name a project key"),
+            (r#"{"key":"x"}"#, "does not name a project key"),
+            (r#"{"key":1,"data":"y"}"#, "does not name a project key"),
+            (r#"{"key":"42:01","data":"y"}"#, "does not name a project key version"),
+        ] {
+            let fields = fields(stored).unwrap_or_else(|| panic!("{stored} names a project key"));
+            let error = Sealed::parse(&fields, "42", "webhooks.httpPass").unwrap_err();
+            assert!(error.contains(reason), "{stored}: {error}");
+        }
     }
 
     #[test]
@@ -286,12 +299,5 @@ mod tests {
             let fields = fields(truncated).expect("names a project key");
             assert!(Sealed::parse(&fields, "42", "webhooks.httpPass").unwrap_err().contains("malformed"));
         }
-        // `key` alone, a `key` that names no project key, or the other fields without it, stays plaintext.
-        assert!(fields(r#"{"key":"x"}"#).is_none());
-        assert!(fields(r#"{"key":"x","data":"y"}"#).is_none());
-        assert!(fields(r#"{"key":"42:01","data":"y"}"#).is_none());
-        assert!(fields(r#"{"key":":1","data":"y"}"#).is_none());
-        assert!(fields(r#"{"key":1,"data":"y"}"#).is_none());
-        assert!(fields(r#"{"data":"x","iv":"00","tag":"00"}"#).is_none());
     }
 }

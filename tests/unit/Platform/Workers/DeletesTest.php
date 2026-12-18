@@ -629,7 +629,8 @@ final class DeletesTest extends TestCase
 
     private function projectKeys(): Keys
     {
-        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
         $this->database->createCollection(Collection::create(
             id: 'projectKeys',
             attributes: $schema['attributes'],
@@ -650,7 +651,8 @@ final class DeletesTest extends TestCase
             ->setNamespace('_' . $project->getSequence())
             ->setAuthorization($this->database->getAuthorization());
         $dbForProject->create();
-        $schema = Config::getParam('collections', [])['projects']['databases'];
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['projects']['databases'];
         $dbForProject->createCollection(Collection::create(
             id: 'databases',
             attributes: $schema['attributes'],

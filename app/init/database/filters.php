@@ -350,11 +350,10 @@ Database::addFilter(
         if (\is_array($value) && \array_key_exists('key', $value)) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
             $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
-            $dbForPlatform = $factory->platform();
-            $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
-            $project = $factory->getProject($database, $collection !== '' ? $collection : $document->getCollection(), $document);
-
-            return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $project, $collection !== '' ? $collection : $document->getCollection(), $attribute);
+            $collection = $collection !== '' ? $collection : $document->getCollection();
+            $project = $factory->getProject($database, $collection, $document);
+            $platform = $factory->platform(); // A platform row reads its key on the caller's handle, which may hold the pool's only connection
+            return (new Cipher(new Keys(!$database->hasSharedTables() && $database->getNamespace() === $platform->getNamespace() && $database->getHostname() === $platform->getHostname() ? $database : $platform, new Env())))->decrypt($value, $project, $collection, $attribute);
         }
 
         $key = EncryptionKey::get((string) $value['version']);

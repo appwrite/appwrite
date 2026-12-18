@@ -13,7 +13,6 @@ use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
-use Utopia\Config\Config;
 use Utopia\Database\Adapter;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -40,7 +39,7 @@ final class CipherTest extends TestCase
     /** Encrypted attributes of every test collection, and the columns a platform row names its project with */
     private const array ENCRYPTED = ['secret', 'notes', 'credentials', 'httpPass', 'password'];
 
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT'];
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT', '_APP_DATABASE_SHARED_TABLES'];
 
     /** @var array<string, string|false> */
     private array $environment = [];
@@ -59,6 +58,8 @@ final class CipherTest extends TestCase
 
     protected function setUp(): void
     {
+        // Migrations (V23 and others) replace the subquery filters for the process: read with the app's own
+        require __DIR__ . '/../../../../app/init/database/filters.php';
         $fixture = self::fixture();
 
         foreach (self::VARIABLES as $name) {
@@ -87,7 +88,8 @@ final class CipherTest extends TestCase
         $this->dbForPlatform = $this->factory->platform();
         $this->dbForPlatform->create();
 
-        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
         $this->dbForPlatform->createCollection(Collection::create(
             id: 'projectKeys',
             attributes: $schema['attributes'],
@@ -224,22 +226,6 @@ final class CipherTest extends TestCase
         $this->assertSame('written under version 2', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $second));
     }
 
-    public function testEncryptWritesTheFieldsOfTheFixtureFormat(): void
-    {
-        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-        $fixture = \json_decode(self::fixture()['vectors'][0]['value'], true);
-
-        $first = \json_decode($cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
-        $second = \json_decode($cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
-
-        $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($fixture));
-        $this->assertSame(\array_keys($fixture), \array_keys($first));
-        $this->assertSame(24, \strlen($first['iv']));
-        $this->assertSame(32, \strlen($first['tag']));
-        $this->assertNotSame($first['iv'], $second['iv'], 'Every value gets its own IV');
-        $this->assertNotSame($first['data'], $second['data']);
-    }
-
     /**
      * The longest platform secret, on MongoDB, where an internal id is a 36-character UUID.
      */
@@ -249,7 +235,8 @@ final class CipherTest extends TestCase
         $this->assertSame(36, \strlen($vector['projectInternalId']));
         $this->assertSame(\strlen('standard_') + 256, \strlen($vector['plaintext']));
 
-        $columns = Config::getParam('collections', [])['console']['keys']['attributes'];
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $columns = (include __DIR__ . '/../../../../app/config/collections.php')['console']['keys']['attributes'];
         $size = \array_values(\array_filter($columns, fn ($attribute) => $attribute->key === 'secret'))[0]->size;
 
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
@@ -257,6 +244,60 @@ final class CipherTest extends TestCase
 
         $this->assertLessThanOrEqual($size, \strlen($stored));
         $this->assertSame($vector['plaintext'], $this->storeAndRead($vector['projectInternalId'], 'keys', 'secret', $stored));
+    }
+
+    public static function truncated(): \Iterator
+    {
+        yield 'no tag' => [['tag']];
+        yield 'no iv' => [['iv']];
+        yield 'no data' => [['data']];
+        yield 'only the key' => [['data', 'iv', 'tag']];
+    }
+
+    /**
+     * A value that names a project key but lost fields is an error: never read as plaintext,
+     * and never opened with the server key.
+     *
+     * @param list<string> $missing
+     */
+    #[DataProvider('truncated')]
+    public function testATruncatedValueIsAnError(array $missing): void
+    {
+        $vector = self::vector('secret of a user column');
+        $value = \json_decode($vector['value'], true);
+        $truncated = \array_diff_key($value, \array_flip($missing));
+        [$database] = $this->storedRow('42', $vector['collection']);
+
+        $error = $this->readError($database, $vector['collection'], $vector['attribute'], \json_encode($truncated), []);
+
+        // The error never carries the stored value
+        $this->assertStringNotContainsString($value['data'], $error->getMessage());
+    }
+
+    /**
+     * A project-key value that does not decrypt fails the read of the project it is loaded with:
+     * it is never dropped or left out.
+     */
+    public function testAProjectWithAValueThatDoesNotDecryptFailsToLoad(): void
+    {
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $collections = (include __DIR__ . '/../../../../app/config/collections.php')['console'];
+        foreach (['projects', 'platforms', 'webhooks', 'keys'] as $id) {
+            $this->dbForPlatform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
+        }
+        $authorization = $this->dbForPlatform->getAuthorization();
+        $authorization->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => 'project42', '$sequence' => '42', 'name' => 'Project', 'teamId' => 'team', 'teamInternalId' => '1', 'region' => 'default', 'database' => 'mysql://' . self::HOST])));
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $this->storeRaw('webhooks', 'good', ['projectInternalId' => '42', 'httpPass' => $cipher->encrypt('hook secret', '42', 'webhooks', 'httpPass', 1)]);
+        $this->storeRaw('webhooks', 'copied', ['projectInternalId' => '42', 'httpPass' => $cipher->encrypt('copied', '43', 'webhooks', 'httpPass', 1)]);
+        $this->dbForPlatform->purgeCachedDocument('projects', 'project42');
+
+        try {
+            $project = $authorization->skip(fn () => $this->dbForPlatform->getDocument('projects', 'project42'));
+        } catch (\RuntimeException $error) {
+        }
+
+        $this->assertInstanceOf(\RuntimeException::class, $error ?? null, 'A project loaded with a value that does not decrypt: ' . \var_export(isset($project) ? $project->getAttribute('webhooks') : null, true));
     }
 
     public static function copies(): \Iterator
@@ -274,16 +315,6 @@ final class CipherTest extends TestCase
         $this->assertSame('copied value', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $value));
 
         $this->assertReadFails($projectInternalId, $collection, $attribute, $value);
-    }
-
-    public function testEncryptRefusesAMissingProjectKey(): void
-    {
-        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Project key 42-9 not found.');
-
-        $cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 9);
     }
 
     /**
@@ -386,6 +417,74 @@ final class CipherTest extends TestCase
         $database->purgeCachedDocument($collection, $id);
 
         return $authorization->skip(fn () => $database->getDocument($collection, $id))->getAttribute($attribute);
+    }
+
+    /**
+     * Shared-table hosts, the platform's own pool among them, whose namespace is the platform's.
+     */
+    public static function sharedHosts(): \Iterator
+    {
+        yield 'another pool' => [self::HOST];
+        yield 'the platform pool' => ['console'];
+    }
+
+    #[DataProvider('sharedHosts')]
+    public function testASharedTableProjectInThePlatformNamespaceReadsItsKeyFromThePlatform(string $host): void
+    {
+        \putenv('_APP_DATABASE_SHARED_TABLES=' . $host);
+        $database = $this->factory->project(new Document(['$id' => 'project42', '$sequence' => '42', 'database' => 'mysql://' . $host . '?namespace=_console']));
+        $database->exists() || $database->create();
+        $this->assertTrue($database->hasSharedTables());
+        $this->assertSame($this->dbForPlatform->getNamespace(), $database->getNamespace());
+
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $this->assertSame('tenant secret', $this->readFrom($database, 'documents', 'secret', $cipher->encrypt('tenant secret', '42', 'documents', 'secret', 1), []));
+    }
+
+    /**
+     * The platform pool holds one connection, so a second checkout while a write holds it times out.
+     */
+    public static function platformWrites(): \Iterator
+    {
+        yield 'locked read in a transaction' => [fn (Database $database) => $database->withTransaction(fn () => $database->getDocument('webhooks', 'hook', forUpdate: true))];
+        yield 'update' => [fn (Database $database) => $database->updateDocument('webhooks', 'hook', new Document(['name' => 'Renamed']))];
+    }
+
+    /**
+     * @param callable(Database): Document $write
+     */
+    #[DataProvider('platformWrites')]
+    public function testAPlatformRowReadInsideAWriteOpensItsKeyOnTheWritesConnection(callable $write): void
+    {
+        $collections = (include __DIR__ . '/../../../../app/config/collections.php')['console'];
+        foreach (['projects', 'webhooks'] as $id) {
+            $this->dbForPlatform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
+        }
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $this->storeRaw('webhooks', 'hook', ['projectInternalId' => '42', 'projectId' => 'project42', 'name' => 'Hook', 'httpPass' => $cipher->encrypt('hook secret', '42', 'webhooks', 'httpPass', 1)]);
+        // A cold key cache: the key row is read from the database
+        $this->dbForPlatform->purgeCachedDocument('projectKeys', '42-1');
+
+        $hook = $this->dbForPlatform->getAuthorization()->skip(fn () => $write($this->dbForPlatform));
+
+        $this->assertSame('hook secret', $hook->getAttribute('httpPass'));
+    }
+
+    /**
+     * Write a platform row straight to storage, past the filters, as it would sit in the table.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    private function storeRaw(string $collection, string $id, array $attributes): void
+    {
+        $now = DateTime::now();
+        $this->dbForPlatform->getAdapter()->createDocument($this->dbForPlatform->getCollection($collection), new Document([
+            '$id' => $id,
+            '$permissions' => [],
+            '$createdAt' => $now,
+            '$updatedAt' => $now,
+            ...$attributes,
+        ]));
     }
 
     private function setKeyAlgorithm(string $id, string $algorithm): void

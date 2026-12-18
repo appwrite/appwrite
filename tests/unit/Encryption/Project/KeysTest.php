@@ -349,4 +349,53 @@ final class KeysTest extends TestCase
 
         return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $id));
     }
+
+    /**
+     * A key that cannot be created rolls back the transaction it is created in, so the project create
+     * endpoints leave no project without its key. E2E cannot make key creation fail without a test-only
+     * switch in production, so this drives the endpoints' transaction on the real Keys with the master
+     * key unset; E2E (ProjectKeysTest, Organization ProjectsBase) covers the endpoints themselves.
+     */
+    public function testAProjectWhoseKeyCannotBeCreatedIsNotCreated(): void
+    {
+        \putenv(self::VARIABLE);
+
+        try {
+            $this->createProject('keyless');
+            $this->fail('A project was created without its key');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString(self::VARIABLE, $error->getMessage());
+        }
+
+        $this->dbForPlatform->purgeCachedDocument('projects', 'keyless');
+        $this->assertTrue($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', 'keyless'))->isEmpty());
+        $this->assertSame(0, $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->count('projectKeys')));
+    }
+
+    /**
+     * The transaction shape of the project create endpoints: the project, then its first key.
+     */
+    private function createProject(string $id): Document
+    {
+        $collections = (include __DIR__ . '/../../../../app/config/collections.php')['console'];
+        foreach (['projects', 'platforms', 'webhooks', 'keys'] as $collection) {
+            $this->dbForPlatform->createCollection(Collection::create(id: $collection, attributes: $collections[$collection]['attributes'], indexes: $collections[$collection]['indexes']));
+        }
+
+        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->withTransaction(function () use ($id) {
+            $project = $this->dbForPlatform->createDocument('projects', new Document([
+                '$id' => $id,
+                'name' => 'Project',
+                'teamId' => 'team',
+                'teamInternalId' => '1',
+                'region' => 'default',
+                'database' => 'database_db_main',
+                'oAuthProviders' => [],
+                'encryptionKeyVersion' => 1,
+            ]));
+            $this->projectKeys->create($project, 1);
+
+            return $project;
+        }));
+    }
 }

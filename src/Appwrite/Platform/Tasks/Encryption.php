@@ -78,7 +78,7 @@ class Encryption extends Action
             ->param('commit', false, new Boolean(true), 'Write the re-encrypted values. Without it, only count them.', true)
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
-            ->param('only', '', new WhiteList(['', 'documents', 'files', 'keys'], true), 'Re-encrypt only stored documents or only storage files, or only re-wrap project keys. Only runs that include project keys report the ones left on older master key versions.', true)
+            ->param('only', '', new WhiteList(['', 'documents', 'files', 'keys'], true), 'Re-encrypt only stored documents or only storage files. With `keys`, create key version 1 for the console and every project without one, then re-wrap project keys, and re-encrypt nothing. Only runs that include project keys report the ones left on older master key versions.', true)
             ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for values that have none yet.', true)
             ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch that wrote something, so one project never floods its database.', true)
             ->inject('dbForPlatform')
@@ -102,6 +102,13 @@ class Encryption extends Action
         $getDeviceForFiles ??= fn (Document $project): Device => getDevice(APP_STORAGE_UPLOADS . '/app-' . $project->getId());
         $commit = \strval($commit) === 'true' || $commit === true;
         $batch = (int) $batch;
+
+        if ($only === 'keys') {
+            $this->keys($dbForPlatform, $projectKeys, $after, $commit, $batch);
+            $this->rewrap($dbForPlatform, $projectKeys, $commit, $batch);
+            return 0;
+        }
+
         $version = EncryptionKey::version();
         $this->to = $to;
         $this->databaseFactory = $databaseFactory;
@@ -243,6 +250,117 @@ class Encryption extends Action
         Console::success(($commit ? 'Re-encrypted ' : 'Found ') . $total . ' documents with values under an older key version');
 
         return $total;
+    }
+
+    /**
+     * Backfill for projects created before project creation made their data key: key version 1 for the
+     * console and every project with encryptionKeyVersion 0, then the version. The key is written before
+     * the version and a key that exists and opens is kept, so an interrupted run is finished by the next
+     * one. A key that exists and does not open fails its project and the run; it is never replaced here.
+     */
+    private function keys(Database $dbForPlatform, Keys $projectKeys, string $after, bool $commit, int $batch): void
+    {
+        Console::info(($commit ? 'Creating' : 'Counting (dry run)') . ' key version 1 for the console and projects without one');
+
+        $created = 0;
+        $done = 0;
+        $failed = [];
+
+        if ($after === '') {
+            $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+            if ($this->hasKey($projectKeys, $console)) {
+                $done++;
+            } elseif (!$commit || $this->createKey($projectKeys, $console)) {
+                $created++;
+            } else {
+                $failed[] = 'console';
+            }
+            Console::log('Project console done');
+        }
+
+        $queries = [Query::orderAsc('$sequence')];
+
+        if ($after !== '') {
+            $last = $dbForPlatform->getDocument('projects', $after);
+            if ($last->isEmpty()) {
+                Console::error('Project ' . $after . ' not found.');
+                Console::exit(1);
+                return;
+            }
+            $queries[] = Query::cursorAfter($last);
+        }
+
+        foreach ($dbForPlatform->cursor('projects', $queries, batchSize: $batch) as $project) {
+            if ((int) $project->getAttribute('encryptionKeyVersion', 0) >= 1) {
+                $done++;
+                continue;
+            }
+
+            if ($commit) {
+                // The project row stays locked until its key and version are written, so a delete waits or wins.
+                // $projectKeys is on this same $dbForPlatform, so the key joins the transaction.
+                $result = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $projectKeys, $project): string {
+                    $locked = $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
+                    if ($locked->isEmpty()) {
+                        return 'deleted';
+                    }
+                    if (!$this->createKey($projectKeys, $locked)) {
+                        return 'failed';
+                    }
+                    $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('projects', $locked->getId(), new Document([
+                        'encryptionKeyVersion' => 1,
+                    ])));
+
+                    return 'created';
+                });
+                if ($result === 'deleted') {
+                    Console::log('Project ' . $project->getId() . ' deleted, skipped');
+                    continue;
+                }
+                if ($result === 'failed') {
+                    $failed[] = $project->getId();
+                    continue;
+                }
+            }
+            $created++;
+            Console::log('Project ' . $project->getId() . ' done');
+        }
+
+        Console::success(($commit ? 'Created' : 'Would create') . ' key version 1 for ' . $created . ' projects; ' . $done . ' already had it; ' . \count($failed) . ' failed');
+
+        if ($failed !== []) {
+            throw new \RuntimeException('Key version 1 exists and does not open for: ' . \implode(', ', $failed));
+        }
+    }
+
+    /**
+     * Whether key version 1 of the project exists and opens.
+     */
+    private function hasKey(Keys $projectKeys, Document $project): bool
+    {
+        try {
+            $projectKeys->get($project, 1);
+            return true;
+        } catch (\RuntimeException) {
+            return false;
+        }
+    }
+
+    /**
+     * Create key version 1, or keep the one a previous run created if it opens. False if it does not open.
+     */
+    private function createKey(Keys $projectKeys, Document $project): bool
+    {
+        try {
+            $projectKeys->create($project, 1);
+            return true;
+        } catch (Duplicate) {
+            if ($this->hasKey($projectKeys, $project)) {
+                return true;
+            }
+            Console::error('Project ' . $project->getId() . ': key version 1 exists and does not open');
+            return false;
+        }
     }
 
     /**
