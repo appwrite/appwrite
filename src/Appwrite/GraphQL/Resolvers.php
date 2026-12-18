@@ -11,6 +11,9 @@ use Utopia\Http\Exception;
 use Utopia\Http\Http;
 use Utopia\Http\Route;
 use Utopia\System\System;
+use Utopia\Validator\Assoc;
+use Utopia\Validator\JSON\ObjectValidator;
+use Utopia\Validator\Nullable;
 
 class Resolvers
 {
@@ -48,6 +51,28 @@ class Resolvers
     }
 
     /**
+     * The names of a route's parameters that hold a JSON object, which Rust expects as `{}` and
+     * not `[]` when they are empty.
+     *
+     * @return list<string>
+     */
+    private static function objectParams(Route $route): array
+    {
+        $names = [];
+        foreach ($route->getParams() as $name => $parameter) {
+            $validator = $parameter['validator'];
+            if ($validator instanceof Nullable) {
+                $validator = $validator->getValidator();
+            }
+            if ($validator instanceof Assoc || $validator instanceof ObjectValidator) {
+                $names[] = $name;
+            }
+        }
+
+        return $names;
+    }
+
+    /**
      * Create a resolver for a given API {@see Route}.
      *
      * @param Http $utopia
@@ -65,19 +90,28 @@ class Resolvers
             $request = $utopia->context()->get('request');
             $response = $utopia->context()->get('response');
 
-            if ($method === 'GET' && $route?->getLabel('graphql.rust', false)) {
+            if ($route?->getLabel('graphql.rust', false)) {
                 $endpoint = System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
                 if ($endpoint !== '') {
                     /** @var ResolverLock $lock */
                     $lock = $utopia->context()->get('resolverLock');
                     $lock->acquire();
                     try {
-                        $payload = (new RustResolver($endpoint))->resolve($request, $method, $route->getPath(), $args);
+                        $payload = (new RustResolver($endpoint))->resolve($request, $method, $route->getPath(), $args, self::objectParams($route));
                     } catch (\Throwable $e) {
                         $reject($e);
                         return;
                     } finally {
                         $lock->release();
+                    }
+
+                    if ($payload === null) {
+                        $response
+                            ->setStatusCode(Response::STATUS_CODE_NOCONTENT)
+                            ->setSent(true);
+
+                        $resolve(null);
+                        return;
                     }
 
                     $resolve(self::escapePayload($payload, 1, escapeObjects: true));
