@@ -155,7 +155,14 @@ pub async fn call_static(class: &str, method: &str, a: &Args) -> R<Option<Obj>> 
                     }
                 }
                 let queries = a.queries("queries")?;
-                Ok(Some(Obj::object(AggregationObj(Aggregation::from(&db.0, &collection, &joined, &queries)))))
+                let mut ids = Vec::new();
+                if let Some(Json::Object(map)) = a.raw("ids") {
+                    for (alias, column) in map {
+                        ids.push((alias.clone(), column.as_str().unwrap_or_default().to_owned()));
+                    }
+                }
+                let aggregation = Aggregation::from(&db.0, &collection, &joined, &queries, &ids);
+                Ok(Some(Obj::object(AggregationObj(aggregation))))
             }
             _ => Ok(None),
         },

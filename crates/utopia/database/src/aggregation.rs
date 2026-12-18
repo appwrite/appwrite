@@ -19,13 +19,6 @@ use crate::validator::big_int::BigInt;
 use crate::validator::query::aggregate::MAX_ALIAS_LENGTH;
 use crate::value::{Array, ArrayKey, Ext, Str, Value};
 
-/// The alias of the hidden `min('$id')` of the rows a group of the collection read holds:
-/// `__id`, and `__id_<alias>` for a join's.
-const ROW_ID: &str = "__id";
-
-/// The filter that binds a stored value to its row.
-const ENCRYPT: &str = "encrypt";
-
 /// The aggregates that count: integers.
 const COUNTS: [Method; 5] = [Method::Count, Method::CountDistinct, Method::BitAnd, Method::BitOr, Method::BitXor];
 
@@ -87,6 +80,10 @@ pub struct Aggregation {
     /// The id of the collection each join alias reads, `""` for the
     /// collection read.
     collections: Vec<(String, String)>,
+    /// The column one `$id` of each group's rows is read under, by the join
+    /// alias it is read from, `""` for the collection read: an encrypted
+    /// group decodes with it, and it is left out of the row returned.
+    ids: Vec<(String, String)>,
 }
 
 fn lookup<'m, T>(map: &'m [(String, T)], key: &str) -> Option<&'m T> {
@@ -104,12 +101,14 @@ fn assign<T>(map: &mut Vec<(String, T)>, key: &str, value: T) {
 impl Aggregation {
     /// The aggregation of `queries` (each aggregate aliased) over
     /// `collection` and the collections its joins read, by alias
-    /// (`from()`); `database`'s filters decode the groups.
+    /// (`from()`); `database`'s filters decode the groups, each source's in
+    /// the row whose `$id` `ids` names the column of.
     pub fn from(
         database: &Database,
         collection: &Collection,
         joined: &[(String, Collection)],
         queries: &[Query],
+        ids: &[(String, String)],
     ) -> Self {
         let internal = database.internal_attributes();
 
@@ -139,6 +138,7 @@ impl Aggregation {
             sources: Vec::new(),
             internal: internal.iter().map(|a| a.key.clone()).collect(),
             collections,
+            ids: ids.to_vec(),
         };
 
         for query in queries {
@@ -173,28 +173,30 @@ impl Aggregation {
             }
         }
 
+        aggregation.aggregates.retain(|(alias, _)| !ids.iter().any(|(_, column)| column == alias));
+        aggregation.operands.retain(|(alias, _)| !ids.iter().any(|(_, column)| column == alias));
+
         aggregation
     }
 
     /// The row the adapter read, shaped (`decode()`).
     ///
     /// Fails as a group's decode filter does.
-    pub async fn decode(&self, row: Array) -> Result<Array> {
+    pub async fn decode(&self, mut row: Array) -> Result<Array> {
+        let mut ids: Vec<(String, Value)> = Vec::new();
+        for (alias, column) in &self.ids {
+            if let Some(id) = row.remove(&ArrayKey::normalize(Str::from(column.as_str()))) {
+                ids.push((alias.clone(), id));
+            }
+        }
+
         let columns: Vec<String> = row.keys().map(|k| key_text(&k)).collect();
         let names = self.names(&columns);
 
         let mut shaped = Array::with_capacity(row.len());
         let mut filtered: Vec<(String, Vec<(String, Value)>)> = Vec::new();
-        // The row id of each source's groups, never returned.
-        let mut ids: Vec<(String, Value)> = Vec::new();
         for (column, value) in row {
             let column = key_text(&column.as_ref());
-            if let Some(alias) = row_id_source(&column)
-                && lookup(&self.aggregates, &column).is_some()
-            {
-                assign(&mut ids, alias, value);
-                continue;
-            }
             if let Some(method) = lookup(&self.aggregates, &column) {
                 let value = aggregate(*method, lookup(&self.operands, &column), value)?;
                 shaped.set(ArrayKey::Str(Str::from(column.as_str())), value);
@@ -254,11 +256,13 @@ impl Aggregation {
         let id = lookup(&self.collections, alias).map_or(alias, String::as_str);
         stored.put(document::COLLECTION, Value::Str(Str::from(id)));
         // In the row the groups were read from: `encrypt` binds a value to its `$id`
-        if let Some(row) = row.to_php_string().ok().filter(|_| !matches!(row, Value::Null)) {
+        if matches!(row, Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Str(_))
+            && let Ok(row) = row.to_php_string()
+        {
             stored.put(document::ID, Value::Str(row));
         }
         // Of the tenant read: an aggregate over shared tables only reads the handle's tenant.
-        if self.database.shared_tables() && !matches!(self.database.tenant(), Value::Null) {
+        if self.database.shared_tables() {
             stored.put(document::TENANT, self.database.tenant());
         }
         let mut definition = Document::empty();
@@ -269,51 +273,6 @@ impl Aggregation {
         let decoded = self.database.decode(&collection, stored, &selections).await?;
 
         Ok(keys.into_iter().map(|(name, key)| (name, decoded.get(&key).cloned().unwrap_or(Value::Null))).collect())
-    }
-
-    /// The hidden aggregates that read the row of each group bound to its row,
-    /// appended to `queries` (`aggregate()`): a group of an encrypted
-    /// attribute holds one row, as a ciphertext lives in exactly one, so
-    /// `min('$id')` is that row's id and the groups are unchanged. One per
-    /// source with such a group: `min('$id')` as `__id` for `collection`,
-    /// `min('<alias>.$id')` as `__id_<alias>` for a join.
-    pub fn row_ids(collection: &Collection, joined: &[(String, Collection)], queries: &[Query]) -> Vec<Query> {
-        let encrypted = |definition: &Collection, key: &str| {
-            attributes(definition).iter().any(|a| a.key == key && a.filters.iter().any(|f| f == ENCRYPT))
-        };
-        let declares = |definition: &Collection, key: &str| attributes(definition).iter().any(|a| a.key == key);
-
-        let mut sources: Vec<String> = Vec::new();
-        for query in queries.iter().filter(|q| q.method() == Method::GroupBy) {
-            for group in query.values().values() {
-                let utopia_query::Value::Str(group) = group else { continue };
-                let group = String::from_utf8_lossy(group.as_bytes()).into_owned();
-                let source = match group.split_once('.') {
-                    Some((alias, key)) => lookup(joined, alias).filter(|j| encrypted(j, key)).map(|_| alias.to_owned()),
-                    None if declares(collection, &group) => encrypted(collection, &group).then(String::new),
-                    None => match joined.iter().filter(|(_, j)| declares(j, &group)).collect::<Vec<_>>().as_slice() {
-                        [(alias, only)] if encrypted(only, &group) => Some(alias.clone()),
-                        _ => None,
-                    },
-                };
-                if let Some(source) = source
-                    && !sources.contains(&source)
-                {
-                    sources.push(source);
-                }
-            }
-        }
-
-        sources
-            .into_iter()
-            .map(|alias| {
-                if alias.is_empty() {
-                    Query::min(document::ID, ROW_ID)
-                } else {
-                    Query::min(format!("{alias}.{}", document::ID), format!("{ROW_ID}_{alias}"))
-                }
-            })
-            .collect()
     }
 
     /// The name a read returns each group column of a row under: as the
@@ -393,15 +352,6 @@ fn aggregate(method: Method, operand: Option<&Attribute>, value: Value) -> Resul
     match operand {
         None => Ok(value),
         Some(operand) => cast(operand, value),
-    }
-}
-
-/// The source whose row id `column` holds, `""` for the collection read
-/// ([`Aggregation::row_ids`]).
-fn row_id_source(column: &str) -> Option<&str> {
-    match column.strip_prefix(ROW_ID)? {
-        "" => Some(""),
-        rest => rest.strip_prefix('_').filter(|alias| !alias.is_empty()),
     }
 }
 
