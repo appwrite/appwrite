@@ -1375,16 +1375,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # MongoDB self-hosted installs run the Rust API too: that lane covers Users (REST and
-        # GraphQL), whose PHP module is gone. The SQL comparisons and other suites skip it.
-        engine: [postgresql, mariadb, mysql, mongodb]
+        engine: [postgresql, mariadb, mysql]
     env:
       COMPOSE_PROFILES: ${{ matrix.engine }},rust
       # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
       _APP_STORAGE_LIMIT: 134217728
       _APP_DB_ADAPTER: ${{ matrix.engine }}
       _APP_DB_HOST: ${{ matrix.engine }}
-      _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || matrix.engine == 'mongodb' && '27017' || '3306' }}
+      _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
@@ -1501,7 +1499,7 @@ jobs:
           done
 
       - name: Run Databases and TablesDB against Rust
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
           python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
@@ -1567,7 +1565,7 @@ jobs:
             --exclude-group abuseEnabled
 
       - name: Run the Account suite
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
           docker compose exec -T \
@@ -1576,7 +1574,7 @@ jobs:
             --exclude-group abuseEnabled
 
       - name: Run the Teams suite
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
           docker compose exec -T \
@@ -1585,7 +1583,7 @@ jobs:
             --exclude-group abuseEnabled
 
       - name: Run the Storage suite
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 25
         run: |
           docker compose exec -T \
@@ -1596,7 +1594,7 @@ jobs:
             --exclude-group responseCacheOutage
 
       - name: Run SQL readback and transaction staging tests against PHP and Rust
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           docker compose exec -T \
@@ -1612,7 +1610,7 @@ jobs:
 
       # Both runtimes must serve lists cached by the other on every engine.
       - name: Compare list cache, model bytes and transaction reads against PHP and Rust
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 5
         run: >-
           docker compose exec -T
@@ -1624,7 +1622,7 @@ jobs:
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 
       - name: Upload the JUnit reports
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: junit-transaction-reads-${{ matrix.engine }}
@@ -1634,7 +1632,7 @@ jobs:
           if-no-files-found: error
 
       - name: Compare arithmetic writes and receipts with SQL
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'postgresql' && matrix.engine != 'mongodb' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'postgresql' }}
         timeout-minutes: 5
         run: |
           set -o pipefail
@@ -1669,7 +1667,7 @@ jobs:
               /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
 
       - name: Run the Messaging suite
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'mongodb' }}
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
           docker compose exec -T \
@@ -1729,6 +1727,76 @@ jobs:
             echo "::error::the Rust API refused requests as unported, which PHP served instead: ${unexpected//$'\n'/, }"
             exit 1
           fi
+
+      - name: Failure logs
+        if: failure()
+        run: |
+          echo "=== Rust API ==="
+          docker compose logs --timestamps appwrite-rust | tail -n 500
+          echo "=== Traefik ==="
+          docker compose logs --timestamps traefik | tail -n 200
+
+  e2e-rust-mongodb:
+    name: Tests / E2E / Users on Rust (mongodb)
+    needs: [changes, build, build-rust]
+    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    env:
+      COMPOSE_PROFILES: mongodb,rust
+      _APP_DB_ADAPTER: mongodb
+      _APP_DB_HOST: mongodb
+      _APP_DB_PORT: '27017'
+      _APP_OPTIONS_ROUTER_PROTECTION: enabled
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
+      _APP_RUST_ROUTES_DISABLED: account,teams,databases,messaging,functions,sites
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Pull images
+        timeout-minutes: 10
+        uses: $/.github/actions/images
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API image
+        run: |
+          for attempt in 1 2 3; do
+            docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
+          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+
+      - name: Start Appwrite
+        id: start
+        timeout-minutes: 10
+        env:
+          _APP_BROWSER_HOST: http://invalid-browser/v1
+        run: docker compose up -d --quiet-pull --no-build --wait
+
+      - name: Run GraphQL Users reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
+
+      - name: Run the Users suite
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
+            --exclude-group abuseEnabled
 
       - name: Failure logs
         if: failure()
@@ -2690,6 +2758,7 @@ jobs:
       - build-rust
       - spec-parity
       - e2e-rust
+      - e2e-rust-mongodb
       - e2e-rust-dry-run
       - e2e_general
       - e2e_security
