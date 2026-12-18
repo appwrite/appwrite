@@ -568,7 +568,7 @@ return [
             ),
             ...getRuntimes(
                 $templateRuntimes['GO'],
-                '',
+                'go run cli/setup.go',
                 'main.go',
                 'go/discord-command-bot',
                 $allowList
