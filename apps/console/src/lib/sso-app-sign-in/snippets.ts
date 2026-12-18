@@ -1154,7 +1154,12 @@ function environmentLines(
     '.appendQueryParameter("project"',
   ].some((token) => line.includes(token))
   const chained = trimmed.startsWith('.setProject(')
-  if (declares || sends || chained) return [line, twin(line)]
+  if (declares || sends) return [line, twin(line)]
+  // The chain ends after the environment, as in Dart's `.setProject(projectId);`
+  if (chained && line.trimEnd().endsWith(';')) {
+    return [line.trimEnd().slice(0, -1), twin(line)]
+  }
+  if (chained) return [line, twin(line)]
 
   for (const [setter, environmentSetter] of [
     ['setProject', 'setEnvironment'],
