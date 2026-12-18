@@ -1141,7 +1141,99 @@ Content-Type: application/json
   }
 }
 
+/**
+ * One line of a guide pointed at an environment: a line that declares, sends
+ * or sets the project gains its environment twin (a constant, a header, a
+ * query parameter, `setEnvironment`), and imports pick up the new constant.
+ * Session cookies stay named after the project.
+ */
+function environmentLines(
+  line: string,
+  projectId: string,
+  environmentId: string,
+): string[] {
+  const twin = (text: string) =>
+    text
+      .replaceAll('X-Appwrite-Project', 'X-Appwrite-Environment')
+      .replaceAll("'project'", "'environment'")
+      .replaceAll('"project"', '"environment"')
+      .replaceAll('PROJECT_ID', 'ENVIRONMENT_ID')
+      .replaceAll('projectId', 'environmentId')
+      .replaceAll('setProject', 'setEnvironment')
+      .replaceAll(`'${projectId}'`, `'${environmentId}'`)
+      .replaceAll(`"${projectId}"`, `"${environmentId}"`)
+  const trimmed = line.trimStart()
+
+  if (trimmed.startsWith('import {') && line.includes(' PROJECT_ID }')) {
+    return [line.replace(' PROJECT_ID }', ' PROJECT_ID, ENVIRONMENT_ID }')]
+  }
+  if (trimmed.startsWith('X-Appwrite-Project: ')) {
+    return [line, `X-Appwrite-Environment: ${environmentId}`]
+  }
+  if (trimmed.startsWith('?project=') || trimmed.startsWith('&project=')) {
+    return [line, `  &environment=${encodeURIComponent(environmentId)}`]
+  }
+  for (const name of ['PROJECT_ID', 'projectId']) {
+    if (line.includes(`'X-Appwrite-Project': ${name}`)) {
+      const other = name === 'PROJECT_ID' ? 'ENVIRONMENT_ID' : 'environmentId'
+      return [
+        line.replace(
+          `'X-Appwrite-Project': ${name}`,
+          `'X-Appwrite-Project': ${name}, 'X-Appwrite-Environment': ${other}`,
+        ),
+      ]
+    }
+  }
+  const declares =
+    (line.includes('PROJECT_ID = ') || line.includes('projectId = ')) &&
+    (line.includes(`'${projectId}'`) || line.includes(`"${projectId}"`))
+  const sends = [
+    'X-Appwrite-Project")',
+    'setRequestProperty("X-Appwrite-Project"',
+    "searchParams.set('project'",
+    "'project': ",
+    'URLQueryItem(name: "project"',
+    '.appendQueryParameter("project"',
+  ].some((token) => line.includes(token))
+  const chained = trimmed.startsWith('.setProject(')
+  if (declares || sends || chained) return [line, twin(line)]
+
+  for (const [setter, environmentSetter] of [
+    ['setProject', 'setEnvironment'],
+    ['set_project', 'set_environment'],
+  ]) {
+    for (const name of ['PROJECT_ID', 'projectId']) {
+      const call = `.${setter}(${name})`
+      if (line.includes(call)) {
+        return [
+          line.replace(call, `${call}.${environmentSetter}(${twin(name)})`),
+        ]
+      }
+    }
+  }
+  return [line]
+}
+
 export function buildSSOSignInGuide(
+  platform: SSOSignInPlatform,
+  input: SSOSignInInput,
+): SSOSignInGuide {
+  const guide = buildProjectGuide(platform, input)
+  const { projectId, environmentId } = input
+  if (!environmentId) return guide
+  return {
+    ...guide,
+    steps: guide.steps.map((step) => ({
+      ...step,
+      code: step.code
+        .split('\n')
+        .flatMap((line) => environmentLines(line, projectId, environmentId))
+        .join('\n'),
+    })),
+  }
+}
+
+function buildProjectGuide(
   platform: SSOSignInPlatform,
   input: SSOSignInInput,
 ): SSOSignInGuide {
