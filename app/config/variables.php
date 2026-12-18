@@ -135,6 +135,24 @@ return [
                 'filter' => ''
             ],
             [
+                'name' => '_APP_OPENSSL_KEY_V4',
+                'description' => 'The next master key, used once `_APP_OPENSSL_KEY_WRAP_CURRENT` is set to 4. It wraps project keys only, like `_APP_OPENSSL_KEY_V3`. It must be 32 random bytes in base64 (`openssl rand -base64 32`). **Keep it a secret and have a backup for it**.',
+                'introduction' => '2.9.0',
+                'default' => '',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
+                'name' => '_APP_OPENSSL_KEY_WRAP_CURRENT',
+                'description' => 'Version of `_APP_OPENSSL_KEY_V{version}` that wraps new and re-wrapped project keys. Must be 3 or higher: versions 1 and 2 encrypt data and never wrap. To move to a new master key, set `_APP_OPENSSL_KEY_V{version}`, point this at it, then run the `encryption` task with `--commit`. Keep the old version configured until the task reports no project keys left on it. Defaults to 3.',
+                'introduction' => '2.9.0',
+                'default' => '3',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
                 'name' => '_APP_OPENSSL_KEY_CURRENT',
                 'description' => 'Version of `_APP_OPENSSL_KEY_V{version}` that encrypts new data. It never signs tokens; `_APP_SIGNING_KEY_V{version}` does. Defaults to 1.',
                 'introduction' => '2.7.0',
