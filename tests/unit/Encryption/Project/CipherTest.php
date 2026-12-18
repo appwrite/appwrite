@@ -39,7 +39,7 @@ final class CipherTest extends TestCase
     /** Encrypted attributes of every test collection, and the columns a platform row names its project with */
     private const array ENCRYPTED = ['secret', 'notes', 'credentials', 'httpPass', 'password'];
 
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT'];
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT', '_APP_DATABASE_SHARED_TABLES'];
 
     /** @var array<string, string|false> */
     private array $environment = [];
@@ -420,10 +420,27 @@ final class CipherTest extends TestCase
     }
 
     /**
-     * Write a platform row straight to storage, past the filters, as it would sit in the table.
-     *
-     * @param array<string, mixed> $attributes
+     * Shared-table hosts, the platform's own pool among them, whose namespace is the platform's.
      */
+    public static function sharedHosts(): \Iterator
+    {
+        yield 'another pool' => [self::HOST];
+        yield 'the platform pool' => ['console'];
+    }
+
+    #[DataProvider('sharedHosts')]
+    public function testASharedTableProjectInThePlatformNamespaceReadsItsKeyFromThePlatform(string $host): void
+    {
+        \putenv('_APP_DATABASE_SHARED_TABLES=' . $host);
+        $database = $this->factory->project(new Document(['$id' => 'project42', '$sequence' => '42', 'database' => 'mysql://' . $host . '?namespace=_console']));
+        $database->exists() || $database->create();
+        $this->assertTrue($database->hasSharedTables());
+        $this->assertSame($this->dbForPlatform->getNamespace(), $database->getNamespace());
+
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $this->assertSame('tenant secret', $this->readFrom($database, 'documents', 'secret', $cipher->encrypt('tenant secret', '42', 'documents', 'secret', 1), []));
+    }
+
     /**
      * The platform pool holds one connection, so a second checkout while a write holds it times out.
      */
@@ -453,6 +470,11 @@ final class CipherTest extends TestCase
         $this->assertSame('hook secret', $hook->getAttribute('httpPass'));
     }
 
+    /**
+     * Write a platform row straight to storage, past the filters, as it would sit in the table.
+     *
+     * @param array<string, mixed> $attributes
+     */
     private function storeRaw(string $collection, string $id, array $attributes): void
     {
         $now = DateTime::now();
