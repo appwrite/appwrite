@@ -248,7 +248,9 @@ export function View() {
 
   const showLoading = list.isLoading && generations.length === 0
   const showError = !!list.error && generations.length === 0
-  const hasGenerations = list.total > 0
+  // Rows count even when the total doesn't, so a list is never hidden behind
+  // the empty state.
+  const hasGenerations = list.total > 0 || generations.length > 0
   const noFilterResults =
     hasFilters && list.filtersMatch && !hasGenerations && !list.isLoading
   const showsFirstRunEmptyState =

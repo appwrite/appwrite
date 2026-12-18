@@ -81,6 +81,99 @@ export function isGenerationProcessing(
   return generation.status === 'processing'
 }
 
+/** What a cached page of generations holds. */
+type AIGenerationsPage = { total: number; generations: AIGeneration[] }
+
+/**
+ * Puts a generation the Console was given, by the request that created it or
+ * by a realtime event, into the caches: its details, and every cached page
+ * that lists it. A new one goes on top of the first page of the newest-first
+ * list with no filters, the page a generation just created belongs to.
+ *
+ * The API logs a generation a moment after it answers (an `async` one at
+ * once), so reading the list or the generation right away can miss it: the
+ * caches take what was returned instead of asking again.
+ */
+export function mergeAIGenerationIntoCache(
+  queryClient: QueryClient,
+  projectId: string,
+  generation: AIGeneration,
+): void {
+  // Events can arrive out of order: a finished generation stays finished.
+  const keep = (cached: AIGeneration | undefined) =>
+    cached &&
+    !isGenerationProcessing(cached) &&
+    isGenerationProcessing(generation)
+
+  const cached = queryClient.getQueryData<AIGeneration>(
+    aiKeys.generation(projectId, generation.$id),
+  )
+  if (!keep(cached)) {
+    queryClient.setQueryData(
+      aiKeys.generation(projectId, generation.$id),
+      generation,
+    )
+  }
+
+  for (const [queryKey, page] of queryClient.getQueriesData<AIGenerationsPage>({
+    queryKey: aiKeys.generations(projectId),
+  })) {
+    if (!page) continue
+    const index = page.generations.findIndex(
+      (item) => item.$id === generation.$id,
+    )
+    if (index >= 0) {
+      if (keep(page.generations[index])) continue
+      const generations = [...page.generations]
+      generations[index] = generation
+      queryClient.setQueryData(queryKey, { ...page, generations })
+      continue
+    }
+    // [...prefix, page, limit, filterQueries, sortBy, sortOrder]
+    const [, , , pageIndex, limit, filterQueries, sortBy, sortOrder] =
+      queryKey as [
+        unknown,
+        unknown,
+        unknown,
+        number,
+        number,
+        string[] | undefined,
+        string,
+        string,
+      ]
+    const isNewestFirstPage =
+      pageIndex === 0 &&
+      !filterQueries?.length &&
+      sortBy === AI_GENERATIONS_DEFAULT_SORT_BY &&
+      sortOrder === 'desc'
+    if (!isNewestFirstPage) continue
+    queryClient.setQueryData(queryKey, {
+      total: page.total + 1,
+      generations: [generation, ...page.generations].slice(0, limit),
+    })
+  }
+}
+
+/** Takes a deleted generation out of its details and the cached pages. */
+export function removeAIGenerationFromCache(
+  queryClient: QueryClient,
+  projectId: string,
+  generationId: string,
+): void {
+  queryClient.removeQueries({
+    queryKey: aiKeys.generation(projectId, generationId),
+  })
+  for (const [queryKey, page] of queryClient.getQueriesData<AIGenerationsPage>({
+    queryKey: aiKeys.generations(projectId),
+  })) {
+    if (!page?.generations.some((item) => item.$id === generationId)) continue
+    queryClient.setQueryData(queryKey, {
+      total: Math.max(0, page.total - 1),
+      generations: page.generations.filter((item) => item.$id !== generationId),
+    })
+  }
+}
+
 // ============================================================================
 // QUERY FUNCTIONS
 // ============================================================================

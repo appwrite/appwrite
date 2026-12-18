@@ -18,7 +18,11 @@ import type { AITextParamKey, AITextParamValue } from '@/lib/ai/text-params'
 import { readTextGenerationStream } from '@/lib/ai/text-stream'
 import { splitModel } from '@/lib/ai/providers'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
-import { aiKeys, useAIModel } from '@/lib/react-query/hooks'
+import {
+  aiKeys,
+  mergeAIGenerationIntoCache,
+  useAIModel,
+} from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { AdvancedParams } from './AdvancedParams'
 import {
@@ -47,6 +51,9 @@ import { getModelWarning, useGenerationModels } from './use-generation-models'
 
 /** How long typing a model rests before the Console asks the API about it. */
 const MODEL_LOOKUP_DELAY_MS = 400
+
+/** How long after it answers the API has logged a generation. */
+const LOG_DELAY_MS = 2000
 
 // A streamed answer updates the response many times a second: the form
 // around it renders again only when what it shows changes.
@@ -271,6 +278,7 @@ function CreateGenerationForm({
       frame ??= requestAnimationFrame(draw)
     }
 
+    let created: AIGeneration | null = null
     try {
       let request = built.request
       if (request.type === 'text' && state.image) {
@@ -294,6 +302,10 @@ function CreateGenerationForm({
         },
         controller.signal,
       )) as AIGeneration
+      // The API logs it a moment after it answers: the list and its details
+      // show what was returned until then, and realtime brings what changes.
+      created = generation
+      mergeAIGenerationIntoCache(queryClient, projectId, generation)
       setResult({
         kind: 'generation',
         generation,
@@ -311,10 +323,15 @@ function CreateGenerationForm({
         abortController.current = null
       }
       setIsRunning(false)
-      // A generation is logged however it ends, so the list is read again.
-      void queryClient.invalidateQueries({
-        queryKey: aiKeys.generations(projectId),
-      })
+      // One that failed or was stopped is logged too, without an answer to
+      // show: the list is read again once it can have it.
+      if (!created) {
+        setTimeout(() => {
+          void queryClient.invalidateQueries({
+            queryKey: aiKeys.generations(projectId),
+          })
+        }, LOG_DELAY_MS)
+      }
     }
   }
 
