@@ -341,7 +341,8 @@ async fn excluded_writes_reach_php_before_effects() {
             ("POST", base.to_owned(), json!({singular:"new","data":false}), "writeShape"),
             ("POST", base.to_owned(), json!({"data":{field:"New"}}), "writeShape"),
             ("PATCH", item.clone(), json!({}), "writeShape"),
-            ("PUT", item.clone(), update.clone(), "writeShape"),
+            ("PUT", item.clone(), json!({}), "writeShape"),
+            ("PUT", item.clone(), json!({"data":{"pages":operator}}), "operator"),
             ("PATCH", item.clone(), json!({"data":update["data"].to_string()}), "writeShape"),
             ("PATCH", item.clone(), json!({"data":{field:"Changed"}, "permissions":{}}), "writeShape"),
             ("PATCH", item.clone(), json!({"data":{field:"Changed"}, "queries":[]}), "writeShape"),
@@ -438,6 +439,15 @@ async fn excluded_writes_reach_php_before_effects() {
     assert_eq!(support::effects(&commands), Vec::<String>::new());
     assert!(files() == before, "SQLite changed");
     assert!(cache.take_purged().is_empty());
+    // A single upsert is served here, for a document and for a row. It is not handed off.
+    for (target, field) in [(format!("{BOOKS}/b1"), "title"), (format!("{PEOPLE}/r1"), "name")] {
+        let body = json!({"data":{field:"Upserted"}});
+        let answer = send_json(&platform, "PUT", &target, &headers, Some(&body)).await;
+        assert_eq!(answer.status, 200, "PUT {target}: {}", answer.raw);
+        assert_eq!(answer.body[field], "Upserted", "PUT {target}");
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "PUT {target}");
+        assert!(sent.lock().unwrap().is_empty(), "PUT {target}");
+    }
     assert_eq!(staged.len(), 6);
     for (method, target, body) in staged {
         let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;

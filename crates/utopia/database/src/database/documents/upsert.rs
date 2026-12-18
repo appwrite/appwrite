@@ -446,9 +446,14 @@ impl Database {
                 }
             }
 
-            if on_next.is_some() || has_relationships {
+            // A readback compares the row's sequence, which an insert through upsert lacks.
+            let capturing = super::super::readback::capturing();
+            if on_next.is_some() || has_relationships || capturing {
                 batch = adapter.get_sequences(&collection, batch).await?;
             }
+            // A single upsert reads back as an insert does: the document written, whether the
+            // row was created or replaced.
+            super::super::readback::observe(self, &collection, &batch);
             track(&batch);
 
             for (document, change) in batch.iter().zip(chunk) {

@@ -135,7 +135,7 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
         Unported::Bulk
     } else if !single_write(context) {
         Unported::WriteShape
-    } else if matches!(context.route.name(), "updateDocument" | "updateRow")
+    } else if matches!(context.route.name(), "updateDocument" | "updateRow" | "upsertDocument" | "upsertRow")
         && body.get("data").is_some_and(has_operator)
     {
         Unported::Operator
@@ -275,7 +275,8 @@ fn single_write(context: &Context) -> bool {
     let allowed: &[&str] = match context.route.name() {
         "createDocument" if validate_empty || create("documentId") => &["documentId", "data", "permissions"],
         "createRow" if validate_empty || create("rowId") => &["rowId", "data", "permissions"],
-        "updateDocument" | "updateRow"
+        // An upsert takes the update's envelope. One without data or permissions stays with PHP.
+        "updateDocument" | "updateRow" | "upsertDocument" | "upsertRow"
             if validate_empty || data || body.get("permissions").is_some_and(Json::is_array) =>
         {
             &["data", "permissions"]
@@ -283,7 +284,6 @@ fn single_write(context: &Context) -> bool {
         "deleteDocument" | "deleteRow" => &[],
         "incrementDocumentAttribute" | "incrementRowColumn" => &["value", "max"],
         "decrementDocumentAttribute" | "decrementRowColumn" => &["value", "min"],
-        // Upserts stay with PHP.
         _ => return false,
     };
     body.iter().all(|(key, value)| {
