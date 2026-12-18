@@ -41,7 +41,6 @@ import {
   AdminError,
   AdminTable,
   HEAD_CLASSNAME,
-  SkeletonRows,
   useAdminPaging,
   type AdminColumn,
 } from '../../_components/AdminTable'
@@ -437,7 +436,6 @@ function Sessions({ userId }: { userId: string }) {
         </TableRow>
       </TableHeader>
       <TableBody>
-        {!sessions.data ? <SkeletonRows columns={5} /> : null}
         {sessions.data?.sessions.map((s) => {
           const menu: AdminMenu = {
             noun: 'session',

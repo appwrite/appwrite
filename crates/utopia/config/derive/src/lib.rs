@@ -26,6 +26,16 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     let Fields::Named(fields) = &data.fields else {
         return Err(Error::new(input.span(), "Config can only be derived for a struct with named fields"));
     };
+    let mut config: syn::Path = syn::parse_quote!(::utopia_config);
+    for attribute in input.attrs.iter().filter(|attribute| attribute.path().is_ident("config")) {
+        attribute.parse_nested_meta(|meta| {
+            if !meta.path.is_ident("crate") {
+                return Err(meta.error("expected `crate = path`"));
+            }
+            config = meta.value()?.parse()?;
+            Ok(())
+        })?;
+    }
     let mut reads = Vec::new();
     let mut names = Vec::new();
     let mut locals = Vec::new();
@@ -33,15 +43,15 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         let name = field.ident.as_ref().expect("a named field");
         // Not the field's own name: one called `reader` would shadow the reader.
         let local = format_ident!("__{name}");
-        reads.push(read(field, &local)?);
+        reads.push(read(field, &local, &config)?);
         names.push(name);
         locals.push(local);
     }
     let name = &input.ident;
     let (generics, types, bounds) = input.generics.split_for_impl();
     Ok(quote! {
-        impl #generics ::utopia_config::Config for #name #types #bounds {
-            fn read(__reader: &mut ::utopia_config::Reader<'_>) -> ::core::option::Option<Self> {
+        impl #generics #config::Config for #name #types #bounds {
+            fn read(__reader: &mut #config::Reader<'_>) -> ::core::option::Option<Self> {
                 // Every field is read before any is missed, so every problem is recorded.
                 #(#reads)*
                 ::core::option::Option::Some(Self { #(#names: #locals?),* })
@@ -51,7 +61,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
 }
 
 /// The statement that reads `field` into `local`, an `Option` of the field's type.
-fn read(field: &Field, local: &Ident) -> Result<Tokens> {
+fn read(field: &Field, local: &Ident, config: &syn::Path) -> Result<Tokens> {
     let ty = &field.ty;
     let mut attributes =
         field.attrs.iter().filter(|attribute| attribute.path().is_ident("key") || attribute.path().is_ident("config"));
@@ -62,7 +72,7 @@ fn read(field: &Field, local: &Ident) -> Result<Tokens> {
         // No arguments: a nested config's keys are whole, as every key is.
         attribute.meta.require_path_only()?;
         return Ok(quote! {
-            let #local: ::core::option::Option<#ty> = <#ty as ::utopia_config::Config>::read(__reader);
+            let #local: ::core::option::Option<#ty> = <#ty as #config::Config>::read(__reader);
         });
     }
 
@@ -71,17 +81,17 @@ fn read(field: &Field, local: &Ident) -> Result<Tokens> {
         return Err(Error::new(attribute.span(), "a key needs `env`, `path` or both"));
     }
     let (env, path) = (&key.env, option(&key.path));
-    let source = quote! { ::utopia_config::Key { env: &[#(#env),*], path: #path } };
+    let source = quote! { #config::Key { env: &[#(#env),*], path: #path } };
 
     let optional = inner(ty, "Option");
     let value = optional.unwrap_or(ty);
     let rule = match (&key.validator, inner(value, "Vec")) {
         (Some(validator), Some(item)) => {
-            quote! { ::utopia_config::list(::utopia_config::check::<_, #item>(#validator)) }
+            quote! { #config::list(#config::check::<_, #item>(#validator)) }
         }
-        (Some(validator), None) => quote! { ::utopia_config::check::<_, #value>(#validator) },
-        (None, Some(item)) => quote! { ::utopia_config::list(::utopia_config::parse::<#item>) },
-        (None, None) => quote! { ::utopia_config::parse::<#value> },
+        (Some(validator), None) => quote! { #config::check::<_, #value>(#validator) },
+        (None, Some(item)) => quote! { #config::list(#config::parse::<#item>) },
+        (None, None) => quote! { #config::parse::<#value> },
     };
     Ok(match (optional, &key.default) {
         (Some(_), Some(default)) => {

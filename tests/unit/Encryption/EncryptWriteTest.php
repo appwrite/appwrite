@@ -6,6 +6,7 @@ namespace Tests\Unit\Encryption;
 
 use Appwrite\Database\Factory;
 use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Project\Owner;
 use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
@@ -125,8 +126,8 @@ final class EncryptWriteTest extends TestCase
 
     public function testAnEmptyValueIsStoredAsItIsWithoutAKey(): void
     {
-        // No project owns this database: a value needing a key would be refused
-        $database = $this->ownerless();
+        // Project 999 does not exist: a value needing a key would be refused
+        $database = $this->projectDatabase('999');
 
         $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => ''])));
         $this->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => 'empty', 'name' => 'Empty'])));
@@ -270,7 +271,7 @@ final class EncryptWriteTest extends TestCase
 
     public function testConsoleValuesUseTheConsoleKey(): void
     {
-        $this->projectKeys->create(new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]), 1);
+        $this->projectKeys->create(new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]), 1);
 
         $this->skip(fn () => $this->dbForPlatform->createDocument('users', new Document(['$id' => 'admin', 'password' => 'hash'])));
 
@@ -283,9 +284,18 @@ final class EncryptWriteTest extends TestCase
         $this->assertWriteRefused($this->dbForPlatform, 'has no encryption key version', 'users', 'password');
     }
 
-    public function testAValueWithoutAnOwningProjectIsNeverWritten(): void
+    public function testADedicatedDatabaseKeepsTheServerKey(): void
     {
-        $this->assertWriteRefused($this->ownerless());
+        $database = $this->dedicated();
+
+        $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
+
+        // The legacy envelope (cloud#9223): the current server key version, no project key
+        $stored = $this->stored($database, 'secrets', 'one', 'secret');
+        $this->assertSame(['data', 'method', 'iv', 'tag', 'version'], \array_keys($stored));
+        $this->assertSame('1', $stored['version']);
+        $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
+        $this->assertSame(0, $this->skip(fn () => $this->dbForPlatform->count('projectKeys')));
     }
 
     public function testAValueOfAProjectThatDoesNotExistIsNeverWritten(): void
@@ -294,9 +304,9 @@ final class EncryptWriteTest extends TestCase
     }
 
     /**
-     * A database no project owns.
+     * A project's dedicated database: its own tables in namespace ''.
      */
-    private function ownerless(): Database
+    private function dedicated(): Database
     {
         $database = (new Database(new ConnectedMemory(), new Cache(new MemoryCache())))
             ->setDatabase('appwrite')

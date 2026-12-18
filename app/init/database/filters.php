@@ -314,7 +314,7 @@ Database::addFilter(
 
 Database::addFilter(
     'encrypt',
-    // Encrypts with the key of the project that owns the row. A value whose project cannot be found is never written, and never with the server key
+    // Encrypts with the key of the project that owns the row. A value whose project cannot be found is never written
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         // An empty value holds nothing to protect, as null does, and is stored as it is. Empty JSON defaults such as a new
         // project's smtp are written before the row has the internal id its key is bound to
@@ -322,15 +322,27 @@ Database::addFilter(
             return $value;
         }
 
+        // A dedicated database keeps the server key (cloud#9223)
+        if (\Appwrite\Encryption\Project\Owner::isDedicated($database)) {
+            $version = EncryptionKey::version();
+            $key = EncryptionKey::get($version);
+            if ($key === '') {
+                throw new \RuntimeException('_APP_OPENSSL_KEY_V' . $version . ' is not configured, refusing to encrypt.');
+            }
+            $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
+            $tag = null;
+            $data = OpenSSL::encrypt($value, OpenSSL::CIPHER_AES_128_GCM, $key, 0, $iv, $tag);
+
+            return \json_encode(['data' => $data, 'method' => OpenSSL::CIPHER_AES_128_GCM, 'iv' => \bin2hex($iv), 'tag' => \bin2hex($tag ?? ''), 'version' => $version], JSON_UNESCAPED_SLASHES);
+        }
+
         $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
         $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
-        $dbForPlatform = $factory->platform();
-        // A platform row reads its keys on the caller's handle, as decode does: a write may hold the pool's only connection
-        $dbForPlatform = !$database->hasSharedTables() && $database->getNamespace() === $dbForPlatform->getNamespace() && $database->getHostname() === $dbForPlatform->getHostname() ? $database : $dbForPlatform;
+        $platform = $factory->platform(); // A platform row reads its key and owner on the caller's handle, as decode does
+        $platform = !$database->hasSharedTables() && $database->getNamespace() === $platform->getNamespace() && $database->getHostname() === $platform->getHostname() ? $database : $platform;
         $collection = $collection !== '' ? $collection : $document->getCollection();
-
-        $project = $factory->getProject($database, $collection, $document);
-        $projectKeys = new Keys($dbForPlatform, new Env());
+        $project = \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document);
+        $projectKeys = new Keys($platform, new Env());
 
         return (new Cipher($projectKeys))->encrypt((string) $value, $project, $collection, $attribute, $projectKeys->current($project, $database));
     },
@@ -350,11 +362,11 @@ Database::addFilter(
         if (\is_array($value) && \array_key_exists('key', $value)) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
             $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
+            $platform = $factory->platform(); // A platform row reads its key and owner on the caller's handle, which may hold the pool's only connection
+            $platform = !$database->hasSharedTables() && $database->getNamespace() === $platform->getNamespace() && $database->getHostname() === $platform->getHostname() ? $database : $platform;
             $collection = $collection !== '' ? $collection : $document->getCollection();
-            $project = $factory->getProject($database, $collection, $document);
-            $platform = $factory->platform(); // A platform row reads its key on the caller's handle, which may hold the pool's only connection
 
-            return (new Cipher(new Keys(!$database->hasSharedTables() && $database->getNamespace() === $platform->getNamespace() && $database->getHostname() === $platform->getHostname() ? $database : $platform, new Env())))->decrypt($value, $project, $collection, $attribute);
+            return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document), $collection, $attribute);
         }
 
         $key = EncryptionKey::get((string) $value['version']);

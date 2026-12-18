@@ -529,28 +529,31 @@ fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
     if configured > 0 { configured.min(cap) } else { 0 }
 }
 
-/// `Factory::getProject()`: the internal id of the project owning a row of `collection` read through
+/// `Owner::getProject()`: the internal id of the project owning a row of `collection` read through
 /// `database`, told only by where the row lives; empty where PHP throws because it cannot be told.
-/// `platform_namespace` is the platform database's, which PHP's `Factory` holds.
-pub(crate) fn get_project(
-    database: &Database,
-    platform_namespace: &str,
-    collection: &str,
-    document: &Document,
-) -> String {
+/// `platform` is whether `database` is the platform database ([`is_platform`]).
+pub(crate) fn get_project(database: &Database, platform: bool, collection: &str, document: &Document) -> String {
     if database.shared_tables() {
         let tenant = if database.tenant_per_document() { document.tenant() } else { Some(database.tenant()) };
         return tenant.map(|tenant| to_text(&tenant)).unwrap_or_default();
     }
     let namespace = database.namespace();
-    if namespace == platform_namespace {
+    if platform {
         return get_platform_project(collection, document);
     }
     // A project with tables of its own is in namespace `_<project internal id>`.
     namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default()
 }
 
-/// `Factory::getPlatformProject()`: the project a row of a platform collection belongs to.
+/// Whether `database` is the platform database `platform`: no shared tables, the platform's
+/// namespace and its pool's hostname, as `Owner::getProject()` tells.
+pub(crate) async fn is_platform(database: &Database, platform: &Database) -> bool {
+    !database.shared_tables()
+        && database.namespace() == platform.namespace()
+        && matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b)
+}
+
+/// `Owner::getPlatformProject()`: the project a row of a platform collection belongs to.
 fn get_platform_project(collection: &str, document: &Document) -> String {
     let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
     match collection {
@@ -559,8 +562,14 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
         | "memberships" | "providers" => CONSOLE_PROJECT.to_owned(),
         "projects" => document.sequence().map(to_text).unwrap_or_default(),
         "schedules" | "webhooks" | "installations" => text("projectInternalId"),
-        // Keys and transfers name the resource they act on; a project's are the only ones stored here.
-        "keys" | "transfers" if text("resourceType") == "projects" => text("resourceInternalId"),
+        // A project's key belongs to it; organization and account keys to the console.
+        "keys" => match text("resourceType").as_str() {
+            "projects" => text("resourceInternalId"),
+            "teams" | "users" => CONSOLE_PROJECT.to_owned(),
+            _ => String::new(),
+        },
+        // Only a project's transfers are stored here.
+        "transfers" if text("resourceType") == "projects" => text("resourceInternalId"),
         _ => String::new(),
     }
 }
@@ -568,6 +577,23 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn organization_and_account_keys_belong_to_the_console() {
+        let key = |kind: &str| {
+            let mut document = Document::default();
+            document.put("resourceType", Value::from(kind));
+            document.put("resourceInternalId", Value::from("42"));
+            document
+        };
+        assert_eq!(get_platform_project("keys", &key("projects")), "42");
+        assert_eq!(get_platform_project("keys", &key("teams")), CONSOLE_PROJECT);
+        assert_eq!(get_platform_project("keys", &key("users")), CONSOLE_PROJECT);
+        assert_eq!(get_platform_project("keys", &key("other")), "");
+        // Only a project's transfers are stored on the platform.
+        assert_eq!(get_platform_project("transfers", &key("projects")), "42");
+        assert_eq!(get_platform_project("transfers", &key("teams")), "");
+    }
 
     #[test]
     fn project_handle_runs_once_per_open_on_the_projects_server() {
@@ -1190,7 +1216,7 @@ mod tests {
                 [
                     "default-cache-console:appwrite:_console::collection:projects",
                     "default-cache-console:appwrite:_console::collection:projects:p1",
-                    "default-cache-console:appwrite:_console::collection:projects:p1:f55b1a49c206f28b8ed75fc84121b98f",
+                    "default-cache-console:appwrite:_console::collection:projects:p1:44c26b4feb906b9d95bf3649c7e73eab",
                 ]
             );
             assert_eq!(
@@ -1198,13 +1224,13 @@ mod tests {
                 [
                     "default-cache-database_db_main:appwrite:_7::collection:users",
                     "default-cache-database_db_main:appwrite:_7::collection:users:u1",
-                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:f55b1a49c206f28b8ed75fc84121b98f",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:44c26b4feb906b9d95bf3649c7e73eab",
                 ]
             );
             let selects = ["name".to_owned(), "$id".to_owned()];
             assert_eq!(
                 db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:fa995075762dec95d6c1a1a3e133c97f"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:5034416bf93e7be898db95f06768d676"
             );
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
@@ -1217,7 +1243,7 @@ mod tests {
                 db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
             assert_eq!(
                 hash,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:f55b1a49c206f28b8ed75fc84121b98f"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:44c26b4feb906b9d95bf3649c7e73eab"
             );
         });
     }

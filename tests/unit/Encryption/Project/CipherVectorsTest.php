@@ -11,7 +11,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
-use Utopia\Config\Config;
 use Utopia\Database\Adapter\Memory;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
@@ -47,7 +46,9 @@ final class CipherVectorsTest extends TestCase
             ->setAuthorization(new Authorization());
         $this->dbForPlatform->create();
 
-        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        // CE's own schema, not the merged Config an extending image adds to
+
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
         $this->dbForPlatform->createCollection(Collection::create(
             id: 'projectKeys',
             attributes: $schema['attributes'],
