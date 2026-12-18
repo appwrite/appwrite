@@ -26,6 +26,28 @@ final readonly class PlayIntegrity
     /** Token age in seconds accepted by default. */
     public const int DEFAULT_MAX_AGE = 300;
 
+    /** Seconds a token may appear to come from the future, for clocks out of step with Google's. */
+    public const int CLOCK_SKEW = 5;
+
+    /**
+     * Device integrity levels to require, from any device to the strongest. Google
+     * sends only MEETS_DEVICE_INTEGRITY unless the app opts in to more labels in
+     * Play Console, so each level also passes on any stronger label.
+     */
+    public const string DEVICE_NONE = 'none';
+
+    public const string DEVICE_BASIC = 'basic';
+
+    public const string DEVICE_DEVICE = 'device';
+
+    public const string DEVICE_STRONG = 'strong';
+
+    private const array DEVICE_LABELS = [
+        self::DEVICE_BASIC => ['MEETS_BASIC_INTEGRITY', 'MEETS_DEVICE_INTEGRITY', 'MEETS_STRONG_INTEGRITY'],
+        self::DEVICE_DEVICE => ['MEETS_DEVICE_INTEGRITY', 'MEETS_STRONG_INTEGRITY'],
+        self::DEVICE_STRONG => ['MEETS_STRONG_INTEGRITY'],
+    ];
+
     private string $email;
 
     private \OpenSSLAsymmetricKey $key;
@@ -57,16 +79,28 @@ final readonly class PlayIntegrity
     }
 
     /**
-     * Returns true when Google recognizes the app and the device, the token was
-     * requested by this package within the last `$maxAge` seconds and, when
-     * certificates are given, the app is signed with one of them.
+     * Returns true when the token answers `$requestHash`, Google Play recognizes
+     * this package (or, with `$allowUnrecognizedVersion`, any version of it), the
+     * device meets `$device`, the token was requested within the last `$maxAge`
+     * seconds and, when certificates are given, the app is signed with one of
+     * them. The app and its certificates are read from the verdict Google signs,
+     * not from the request details the app supplies.
      *
+     * @param  string  $requestHash  The requestHash the app passed to the standard request, as the server issued it
      * @param  array<string>  $certificates  SHA-256 certificate digests in hex, colons optional, as Play Console shows them
+     * @param  string  $device  One of the DEVICE_* levels
      *
      * @throws ClientExceptionInterface
      */
-    public function verify(string $token, string $package, array $certificates = [], int $maxAge = self::DEFAULT_MAX_AGE): bool
-    {
+    public function verify(
+        string $token,
+        string $package,
+        string $requestHash,
+        array $certificates = [],
+        string $device = self::DEVICE_NONE,
+        bool $allowUnrecognizedVersion = false,
+        int $maxAge = self::DEFAULT_MAX_AGE,
+    ): bool {
         $factory = new Factory();
 
         $grant = \json_decode((string) $this->client->sendRequest($factory->form(Method::POST, self::TOKEN_URL, [
@@ -89,13 +123,17 @@ final readonly class PlayIntegrity
         $payload = \is_array($decoded) ? ($decoded['tokenPayloadExternal'] ?? null) : null;
         $request = \is_array($payload) ? ($payload['requestDetails'] ?? null) : null;
         $app = \is_array($payload) ? ($payload['appIntegrity'] ?? null) : null;
-        $device = \is_array($payload) ? ($payload['deviceIntegrity'] ?? null) : null;
+        $integrity = \is_array($payload) ? ($payload['deviceIntegrity'] ?? null) : null;
 
-        if (!\is_array($request) || !\is_array($app) || !\is_array($device)) {
+        if (!\is_array($request) || !\is_array($app) || !\is_array($integrity)) {
             return false;
         }
 
-        if (($request['requestPackageName'] ?? null) !== $package || ($app['packageName'] ?? null) !== $package) {
+        if (($app['packageName'] ?? null) !== $package) {
+            return false;
+        }
+
+        if ($requestHash === '' || !\is_string($request['requestHash'] ?? null) || !\hash_equals($requestHash, $request['requestHash'])) {
             return false;
         }
 
@@ -106,17 +144,22 @@ final readonly class PlayIntegrity
         }
 
         $age = \time() * 1000 - (int) $timestamp;
-        if ($age < 0 || $age > $maxAge * 1000) {
+        if ($age < -self::CLOCK_SKEW * 1000 || $age > $maxAge * 1000) {
             return false;
         }
 
-        if (($app['appRecognitionVerdict'] ?? null) !== 'PLAY_RECOGNIZED') {
+        $recognition = $app['appRecognitionVerdict'] ?? null;
+        $recognized = $allowUnrecognizedVersion ? ['PLAY_RECOGNIZED', 'UNRECOGNIZED_VERSION'] : ['PLAY_RECOGNIZED'];
+        if (!\in_array($recognition, $recognized, true)) {
             return false;
         }
 
-        $verdicts = $device['deviceRecognitionVerdict'] ?? null;
-        if (!\is_array($verdicts) || !\in_array('MEETS_DEVICE_INTEGRITY', $verdicts, true)) {
-            return false;
+        if ($device !== self::DEVICE_NONE) {
+            $accepted = self::DEVICE_LABELS[$device] ?? [];
+            $labels = $integrity['deviceRecognitionVerdict'] ?? null;
+            if (!\is_array($labels) || \array_intersect($accepted, \array_filter($labels, \is_string(...))) === []) {
+                return false;
+            }
         }
 
         if ($certificates === []) {
