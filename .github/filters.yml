@@ -261,6 +261,7 @@ Mqtt:
   - 'src/Appwrite/Messaging/Adapter/Push/**'
   - 'src/Appwrite/Platform/Workers/Messaging.php'
   - 'tests/e2e/Services/Mqtt/**'
+  - 'tests/e2e/Support/Mqtt/**'
 
 shared:
   - 'composer.json'

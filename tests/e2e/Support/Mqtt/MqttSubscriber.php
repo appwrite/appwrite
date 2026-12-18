@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\E2E\Services\Mqtt;
+namespace Tests\E2E\Support\Mqtt;
 
 use Utopia\Mqtt\Packet;
 use Utopia\Mqtt\Packet\Disconnect;

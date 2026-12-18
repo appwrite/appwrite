@@ -12,6 +12,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Tests\E2E\Support\Mqtt\MqttSubscriber;
 use Utopia\Database\Id;
 use Utopia\Mqtt\Packet;
 use Utopia\Mqtt\Packet\Connack;
@@ -38,7 +39,7 @@ use function Swoole\Coroutine\run;
  * selects it with --group mqtt.
  */
 #[Group('mqtt')]
-final class MqttServerTest extends Scope
+final class MqttCustomServerTest extends Scope
 {
     use ProjectCustom;
     use SideServer;
