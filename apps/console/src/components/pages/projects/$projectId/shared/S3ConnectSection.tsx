@@ -12,6 +12,7 @@ import {
   S3_STORAGE_API_KEY_SCOPES,
 } from '@/lib/storage-s3'
 import { useCreateApiKey, useProject, useOrganizationScopes } from '@/lib/react-query/hooks'
+import { environmentCodeMarkers } from '@/lib/active-environment'
 import { useT } from '@/lib/i18n/translate'
 import {
   ApiKeyDrawer,
@@ -264,6 +265,11 @@ export function S3ConnectSection({
             <ConnectCodeExample
               code={selectedFile.code}
               language={selectedFile.language ?? 'plaintext'}
+              highlight={
+                environmentId
+                  ? environmentCodeMarkers(environmentId)
+                  : undefined
+              }
               tabs={codeFileTabs}
               activeTabId={String(selectedFileIndex)}
               onTabChange={(id) => setSelectedFileIndex(Number(id))}
