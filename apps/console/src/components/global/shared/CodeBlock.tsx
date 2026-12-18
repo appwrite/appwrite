@@ -181,6 +181,11 @@ export interface CodeBlockProps {
   showFullscreen?: boolean
   /** Wrap long lines instead of horizontal scrolling */
   wrapLines?: boolean
+  /**
+   * Lines holding any of these are tinted purple, the color of a project
+   * environment: what differs from production inside one.
+   */
+  highlight?: readonly string[]
 }
 
 export function CodeBlock({
@@ -196,6 +201,7 @@ export function CodeBlock({
   transparentBackground = false,
   showFullscreen = false,
   wrapLines = false,
+  highlight,
 }: CodeBlockProps) {
   const t = useT()
   const resolvedSurface = resolveCodeBlockSurface(
