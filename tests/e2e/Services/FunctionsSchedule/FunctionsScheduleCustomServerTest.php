@@ -13,7 +13,7 @@ use Tests\E2E\Scopes\SideServer;
 use Tests\E2E\Services\Functions\FunctionsBase;
 use Utopia\Database\Role;
 
-final class FunctionsScheduleTest extends Scope
+final class FunctionsScheduleCustomServerTest extends Scope
 {
     use FunctionsBase;
     use ProjectCustom;
