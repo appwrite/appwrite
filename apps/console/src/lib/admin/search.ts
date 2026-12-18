@@ -22,6 +22,10 @@ export const ADMIN_ACTIONS = [
   'member',
   'roles',
   'notification',
+  'password',
+  'sessions',
+  'mfa',
+  'verification',
 ] as const
 
 export type AdminAction = (typeof ADMIN_ACTIONS)[number]
