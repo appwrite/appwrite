@@ -332,7 +332,7 @@ Database::addFilter(
         $project = $factory->getProject($database, $collection, $document);
         $projectKeys = new Keys($dbForPlatform, new Env());
 
-        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $collection, $attribute, $projectKeys->current($project, $collection, $document));
+        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $collection, $attribute, $projectKeys->current($project, $collection, $document, $database));
     },
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         if (is_null($value)) {

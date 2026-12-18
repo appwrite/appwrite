@@ -71,6 +71,10 @@ class Factory implements Provisioner
 
         $this->configureDocumentTypes($database);
         $this->configureOptions($database, $timeout, $maxQueryValues, $metadata);
+        // Read by the encrypt filter, so the project's values are sealed without looking its row up again
+        $database
+            ->setMetadata('projectSequence', (string) $project->getSequence())
+            ->setMetadata('encryptionKeyVersion', (int) $project->getAttribute('encryptionKeyVersion', 0));
 
         return $this->applyHooks($this->configureProject($database, $project, $dsn));
     }

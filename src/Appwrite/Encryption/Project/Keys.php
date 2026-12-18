@@ -179,8 +179,14 @@ final class Keys
      *
      * @throws \RuntimeException When the project does not exist or its key cannot be created
      */
-    public function current(string $project, string $collection, Document $document): int
+    public function current(string $project, string $collection, Document $document, ?Database $database = null): int
     {
+        // A project's database carries the version its project had when the request read it, so its values need no lookup
+        $metadata = $database?->getMetadata() ?? [];
+        if (($metadata['projectSequence'] ?? null) === $project && ($metadata['encryptionKeyVersion'] ?? 0) > 0) {
+            return (int) $metadata['encryptionKeyVersion'];
+        }
+
         if ($project === Factory::CONSOLE_PROJECT) {
             $console = new Document(['$id' => Factory::CONSOLE_PROJECT, '$sequence' => Factory::CONSOLE_PROJECT]);
             $exists = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($console, 1)));
