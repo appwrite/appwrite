@@ -11,7 +11,7 @@ On December 17, Node.js released [Node.js 26.15.1](https://nodejs.org/en/blog/vu
 
 We also moved the Node.js 22 and 24 runtimes to 22.24.0 and 24.24.0, which include the [December 9 Node.js security releases](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases).
 
-**Self-hosted Appwrite** keeps using the runtime images it has already pulled. In your `appwrite` directory, pull the new image and restart the executor:
+**Self-hosted Appwrite** instances need to be updated manually by their server administrators. In your `appwrite` directory, pull the new image and restart the executor:
 
 ```bash
 docker pull openruntimes/node:v5-26

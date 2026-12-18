@@ -24,7 +24,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "date": "2026-12-18",
     "lastUpdated": "2026-12-18",
     "timeToRead": 5,
-    "author": "aditya-oberai",
+    "author": "matej-baco",
     "category": "security",
     "featured": false,
     "cover": "/images/blog/nodejs-json-parse-vulnerability-patched/cover.avif",
