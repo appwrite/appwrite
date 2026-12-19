@@ -1,0 +1,163 @@
+---
+layout: post
+title: "Introducing Utopia for Rust"
+description: Utopia for Rust is the set of open-source crates Appwrite's new Rust server is built from. What is in the release, how the crates become services and products, and what they do in production.
+date: 2026-12-14
+cover: /images/blog/introducing-utopia-for-rust/cover.avif
+timeToRead: 9
+author: eldad-fux
+category: announcements, open-source, performance
+featured: true
+faqs:
+  - question: "What is Utopia for Rust?"
+    answer: "Utopia for Rust is a set of small, open-source Rust crates for HTTP, validation, authentication, databases, queues, storage and more. Appwrite's new Rust server is built from them, and each crate solves one problem, so you can use any of them on its own."
+  - question: "Can I use Utopia crates without Appwrite?"
+    answer: "Yes. Every crate is generic and knows nothing about Appwrite. Add one with cargo add, for example cargo add utopia-user-agent, and use it in any Rust project."
+  - question: "What license are the Utopia crates under?"
+    answer: "BSD-3-Clause, the same license as Appwrite. The source lives in the Appwrite repository on GitHub, under crates/utopia."
+  - question: "How fast is Appwrite on Rust in production?"
+    answer: "On the same Appwrite Cloud routes, the share of requests served in under 10 milliseconds went from between 1% and 21% on PHP to between 74% and 96% on Rust. Rust now serves about half of Appwrite Cloud's API requests with under a fifth of the API's CPU."
+  - question: "Does anything change for developers who use Appwrite?"
+    answer: "No. Rust serves the same API with the same SDKs and the same data. Requests and responses stay exactly the same."
+  - question: "How can I contribute to Utopia for Rust?"
+    answer: "Open issues and pull requests in the appwrite/appwrite repository on GitHub, where the crates are developed. The repositories under github.com/utopia-rs are read-only mirrors."
+---
+
+Today we are releasing Utopia for Rust: 37 open-source crates that Appwrite's new Rust server is built from. They cover HTTP, validation, authentication, databases, queries, caching, queues, storage, image processing, email, telemetry and more. Each crate solves one problem, knows nothing about Appwrite, and works on its own in any Rust project. Together, they already serve about half of the API requests on Appwrite Cloud.
+
+Three weeks ago we shared that [Appwrite is moving from PHP to Rust](/blog/post/appwrite-is-moving-from-php-to-rust). This post is about the foundation of that move, why we are giving it away, and what it does in production.
+
+# Open source is where we come from
+
+Appwrite started as an open-source project in 2019, and it has been open source every day since, under the BSD-3-Clause license. Our code, our issues and our plans are public. Close to 59,000 developers have starred Appwrite on GitHub, and some of our first engineers joined us as community contributors before they were ever on the team.
+
+Utopia is just as old. We started it in 2019 as a set of small PHP libraries, one problem each, that Appwrite is assembled from. Teams that never ran Appwrite started using them too. Today there are 68 Utopia packages on Packagist, downloaded more than 17 million times.
+
+For us, open source is not a distribution channel. It is how we build: in the open, with the people who use our work.
+
+# Rust changes our language, not our values
+
+Moving Appwrite to Rust changes nothing about that. Every line of the new server is written in the same public repository, under the same license, and reviewed in the same pull requests as the PHP code it replaces.
+
+It also gives us a new community to be part of. Our Rust server stands on the work of thousands of Rust developers: Tokio, Hyper, rustls, serde, OpenTelemetry, ext-php-rs, the official MongoDB driver, tokio-postgres, mysql_async, redis-rs, async-nats and many more. Building on all of that without giving back is not how we work.
+
+Utopia for Rust is our way to give back. Every building block we needed for a production backend, we are publishing as a crate anyone can use. When we find a problem in a project we depend on, we will fix it there. And we will share what we learn along the way, the tools included.
+
+# What is in the release
+
+The release has 37 crates and more than 300,000 lines of Rust:
+
+| Category | Crates |
+| --- | --- |
+| Servers | `http`, `dns`, `queue`, `schedule` |
+| Data | `database`, `query`, `cache`, `storage`, `mongo`, `clickhouse` |
+| Transport | `client`, `dsn`, `smtp`, `feed` |
+| Security | `abuse`, `auth` |
+| Observability | `span`, `telemetry` |
+| Platform | `async`, `config`, `config-derive`, `lock`, `pools`, `system`, `circuit-breaker`, `php-std` |
+| Utilities | `validators`, `domains`, `emails`, `image`, `locale`, `user-agent`, `compression`, `detector`, `balancer`, `geo` |
+| Integrations | `cdn` |
+
+A few things hold for every one of them:
+
+- **One problem per crate.** You can depend on a DSN parser without pulling in an image library.
+- **The same shape as PHP.** Where a crate replaces a Utopia PHP library, it keeps that library's API, so code and knowledge move across with it.
+- **Examples that run.** Every example in the docs is a complete program, compiled and run in CI, so what you copy works.
+- **Built for production.** Each crate exists because Appwrite needed it, and most of them already run Appwrite Cloud.
+
+One crate deserves a special mention. `php-std` teaches Rust the exact behavior of PHP's values, string and number functions, JSON, serialization and sorting. It is how a Rust crate can produce byte-for-byte the same output as the PHP library it replaces, which is what lets both runtimes share databases, caches and queues during the migration.
+
+Sixteen crates are on crates.io today, and the rest follow as their APIs settle. Adding one takes a line:
+
+```bash
+cargo add utopia-user-agent
+```
+
+```rust
+use utopia_user_agent::UserAgent;
+
+let agent = UserAgent::parse(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.127 Safari/537.36",
+);
+let client = agent.client();
+
+assert!(client.is_browser());
+assert_eq!(client.name.as_deref(), Some(&b"Chrome"[..]));
+assert_eq!(client.version.as_deref(), Some(&b"126.0"[..]));
+```
+
+Every crate has a getting-started guide, its full API and runnable examples on [utopia-rs.dev](https://utopia-rs.dev).
+
+# From crates to services to products
+
+Appwrite has always been built in layers, and Rust keeps them. Crates are the bottom layer. They solve generic problems any application has, such as routing a request, validating a parameter, querying a database or resizing an image.
+
+On top of the crates sits Appwrite Core: the request lifecycle, authentication, permissions, response models and events that every Appwrite service shares. On top of Core, each service is a small crate of its own that exposes one part of the API, like `/v1/users` or `/v1/storage`, plus the background workers that process queues. The services, in turn, make up the products you use: Auth, Databases, Storage, Functions, Sites and Messaging.
+
+![How Appwrite is built: Utopia crates at the bottom, Appwrite Core and services in the middle, and Appwrite products on top](/images/blog/introducing-utopia-for-rust/architecture.avif)
+
+Most of a service is the crates it is made of. The Storage service is a good example. `http` routes its requests and `validators` checks every parameter. `database` keeps the file records and their permissions. `storage` reads and writes the files on a local disk or an S3-compatible object store, and decrypts the encrypted ones. `compression` unpacks files a bucket stored with Gzip or Zstd. `image` crops, rotates and converts previews, `async` keeps that work off the request path, and `cache` keeps the rendered previews. What is left in the service itself is the part only Appwrite has: the rules of buckets, files and tokens.
+
+![Anatomy of the Appwrite Storage service: the Utopia crates it is built from, and what each one does](/images/blog/introducing-utopia-for-rust/storage-service.avif)
+
+The same crates show up again and again. Appwrite Core alone is built on 21 of them. Of the 15 services and workers we have written in Rust so far, 14 use `validators` directly, 12 use `database`, and every API service uses `http`. A fix or an optimization in one crate reaches every service built on it, at once.
+
+This is also how we migrate safely. Many of the crates also load into our PHP server as an extension, and answer the same PHP calls the PHP libraries used to. So they run in production inside PHP before a single service moves. By the time a whole service moves to the Rust server, most of the parts it is built from have already been tested on real traffic.
+
+# What it does in production
+
+Rust now serves about half of all API requests on Appwrite Cloud, across all six regions, including most reads of rows, documents, accounts, users, teams and files. In the background, 14 of our workers and tasks run on Rust, and they process 72% of all the messages on our queues.
+
+## Faster responses
+
+Each API route moves to Rust as a whole, so we compare the same routes before and after the move. The table shows server time for one day on PHP, ending December 6, against one day on Rust, ending December 14:
+
+| Route | PHP median | Rust median | PHP p95 | Rust p95 |
+| --- | --- | --- | --- | --- |
+| Get account | 18.1 ms | under 5 ms | 64.6 ms | 15.8 ms |
+| Get user | 17.6 ms | under 5 ms | 49.8 ms | 9.8 ms |
+| Get row | 21.9 ms | under 5 ms | 78.7 ms | 9.9 ms |
+| Get document | 21.6 ms | 5.2 ms | 66.4 ms | 16.7 ms |
+| List rows | 30.6 ms | 7.3 ms | 99.8 ms | 26.1 ms |
+| List documents | 39.8 ms | 8.1 ms | 190.2 ms | 37.4 ms |
+| List team memberships | 48.3 ms | 12.6 ms | 231.5 ms | 24.6 ms |
+| List files | 32.8 ms | 10.9 ms | 133.9 ms | 24.9 ms |
+| View file | 97.2 ms | 20.5 ms | 352.8 ms | 57.1 ms |
+
+Medians are three to six times lower, and the slowest requests improved by four to nine times at the 95th percentile. Another way to see it is how many requests finish in under 10 milliseconds. For a row read, that went from 1.4% on PHP to 95.6% on Rust.
+
+![Share of requests served in under 10 milliseconds on the same Appwrite Cloud routes: PHP between 1% and 21%, Rust between 74% and 96%](/images/blog/introducing-utopia-for-rust/latency.avif)
+
+We want this comparison to be honest. Over the same days, write routes that stayed on PHP also got faster, by 7% to 61% at the median, from other infrastructure work in the same weeks. Rust is responsible for most of the gap, not all of it.
+
+## Less CPU and memory
+
+Speed is half the story. The other half is how little Rust needs to deliver it:
+
+- **CPU.** Over the last three days, Rust served 49% of our API requests using 18% of the API's CPU. Across the whole API fleet, CPU time per request dropped from 14.4 to 8.8 milliseconds, 39% less than the three days before the first route moved. Rust's half is mostly reads, which are lighter than writes, so the per-request numbers of the two runtimes are not a like-for-like comparison. For that, see the [same-machine benchmarks](/blog/post/appwrite-is-moving-from-php-to-rust#the-numbers), where the Users API needs 5.7 times less CPU per request on Rust.
+- **Memory.** Our PHP workers on Appwrite Cloud each use between 190 and 335 MB of memory, most of them around 215 MB. Our Rust workers each use between 1 and 13 MB, most of them under 5 MB. A typical worker needs about 60 times less memory on Rust.
+
+![Appwrite Cloud in production: Rust serves half the API requests with under a fifth of the CPU, the API uses 39% less CPU per request, and a typical worker uses about 60 times less memory](/images/blog/introducing-utopia-for-rust/efficiency.avif)
+
+The crates show the same pattern on their own. Timed against the PHP libraries they replace, on the same machine, the 16 crates on crates.io win 102 of 104 benchmarks, and the median crate is 3.6 times faster. The full results, with CPU and memory for every benchmark, are on [utopia-rs.dev](https://utopia-rs.dev/benchmarks/).
+
+## Why this matters at scale
+
+Running a cloud comes down to how many machines you need, and each machine is sized by the CPU and memory its work reserves. When an API route needs a fraction of the CPU and a worker needs a fraction of the memory, the same machines carry far more work, and each new customer costs less to serve. As traffic grows, that difference grows with it.
+
+While both runtimes run side by side, we keep extra capacity on purpose, so the full effect comes once the last PHP service is gone. What we can already see is that every service we move needs a fraction of what it needed before. That means faster responses for every Appwrite developer, and on Cloud, far more room to grow on the same foundation.
+
+# Use it, break it, make it better
+
+Utopia for Rust is yours to use. Pick one crate for one problem, or combine many into a complete API server, the way we did.
+
+- **Docs and examples:** [utopia-rs.dev](https://utopia-rs.dev)
+- **Source:** [crates/utopia in appwrite/appwrite](https://github.com/appwrite/appwrite/tree/main/crates/utopia), where development happens
+- **Mirrors:** [github.com/utopia-rs](https://github.com/utopia-rs), one read-only repository per crate
+- **Community:** [Discord](https://appwrite.io/discord)
+
+Open issues and pull requests in the Appwrite repository, where every change is tested against the crate's own tests and the Appwrite suites built on it.
+
+We are still at the beginning. More crates will land on crates.io, more services will move to Rust, and the long tail of lighter services will follow. Our goal has not changed: to replace every line, in the open, with the community.
+
+Thank you to the Rust community for the foundations we build on. We are glad to be part of it.
