@@ -1718,6 +1718,7 @@ jobs:
           # AVIF/HEIC input and HEIC output (`libheif` is not linked), and image-bomb.png's
           # 60000x1, whose error PHP words with the declared size.
           # The filtered transaction suites also stage bulk upserts and numeric changes.
+          # A commit that replays staged operations still goes to PHP; only rollback and an empty commit are served.
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           # Bulk document and row creates share the single-create paths and still go to PHP.
           EXPECTED: |-
@@ -1727,6 +1728,8 @@ jobs:
             /v1/databases/transactions/:transactionId/operations transaction
             /v1/tablesdb/transactions/:transactionId/operations bulk
             /v1/tablesdb/transactions/:transactionId/operations transaction
+            /v1/databases/transactions/:transactionId transaction
+            /v1/tablesdb/transactions/:transactionId transaction
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
