@@ -117,10 +117,18 @@ impl Drop for MismatchLog {
         let fields = self.detail.fields();
         let recheck = self.recheck;
         let route = self.route;
+        // Which engine wrote, and whether an update held its row until commit, so a mismatch
+        // from two writers that did not serialize tells itself apart from a bad write.
+        let adapter = self.detail.engine();
+        let row_lock = match self.detail.row_locked() {
+            Some(true) => "held",
+            Some(false) => "not_held",
+            None => "none",
+        };
         if matches!(route, "updateDocument" | "updateRow") {
-            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, "database update readback");
+            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, "database update readback");
         } else {
-            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, "database create readback");
+            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, "database create readback");
         }
     }
 }

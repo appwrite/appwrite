@@ -1,0 +1,115 @@
+//! Two and three concurrent updates of the same fields on one document.
+//!
+//! `locks_rows` promises that an update reads its row for update and holds it until commit, so
+//! writers serialize: each sees the previous writer's `$updatedAt`, and `now_after` gives every
+//! one a strictly later version. A readback that finds the same version with different content
+//! reports a Mismatch, so equal versions would mean two writers overwrote each other unseen.
+//!
+//! The engines the Cloud shared tier runs. A server that is not reachable skips its test.
+#![cfg(all(feature = "postgres", feature = "mariadb", feature = "mysql"))]
+
+use std::sync::Arc;
+
+use utopia_database::adapter::sql::driver::Config;
+use utopia_database::adapter::sql::{Engine, Sql};
+use utopia_database::{Attribute, Authorization, Collection, Database, Document, Kind, Value};
+
+async fn open(engine: Engine, database: &str, namespace: &str) -> Option<Database> {
+    let config = match engine {
+        Engine::Postgres => Config::postgres("localhost", 16432).user("root").password("password"),
+        Engine::MariaDb => Config::mysql("localhost", 16306).user("root").password("password"),
+        _ => Config::mysql("localhost", 16307).user("root").password("password"),
+    };
+    let adapter = match Sql::connect(engine, config).await {
+        Ok(adapter) => adapter,
+        Err(error) => {
+            eprintln!("skipping {engine:?}: {}", error.message());
+            return None;
+        }
+    };
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+    let db = Database::new(Arc::new(adapter), cache);
+    db.set_authorization(Arc::new(Authorization::new(false)));
+    db.set_database(database).set_namespace(namespace);
+    Some(db)
+}
+
+fn patch(value: &str) -> Document {
+    let mut document = Document::default();
+    document.put("name", Value::from(value));
+    document.put("note", Value::from(value));
+    document
+}
+
+async fn check(engine: Engine, label: &str) {
+    let (database, namespace) = (format!("conc_{label}"), "ns");
+    let Some(main) = open(engine, &database, namespace).await else { return };
+    let _ = main.delete(Some(&database)).await;
+    main.create(None).await.unwrap();
+    let attributes = vec![Attribute::string("name", 128), Attribute::string("note", 128)];
+    main.create_collection(Collection::create("t", "t", attributes, vec![], None, false, Default::default()).unwrap())
+        .await
+        .unwrap();
+
+    for writers in [2usize, 3] {
+        // Rounds expose a race that only shows now and then.
+        for round in 0..20 {
+            let id = format!("d{writers}x{round}");
+            let mut seed = patch("seed");
+            seed.put("$id", Value::from(id.as_str()));
+            main.create_document("t", seed).await.unwrap();
+
+            // Every connection is open before any writer starts, so the writers overlap.
+            let mut writers_db = Vec::new();
+            for _ in 0..writers {
+                writers_db.push(open(engine, &database, namespace).await.unwrap());
+            }
+            let mut tasks = Vec::new();
+            for (writer, db) in writers_db.into_iter().enumerate() {
+                let id = id.clone();
+                tasks.push(utopia_async::spawn(async move {
+                    let value = format!("w{writer}");
+                    db.with_preserve_dates(true, db.update_document("t", &id, patch(&value)))
+                        .await
+                        .map(|doc| (value, doc))
+                }));
+            }
+            let mut won = Vec::new();
+            for task in tasks {
+                match task.await.unwrap() {
+                    Ok((value, doc)) => won.push((value, doc.updated_at().unwrap().to_owned())),
+                    // A writer that loses the race may be refused, never silently overwritten.
+                    Err(error) => assert_eq!(error.kind(), Kind::Conflict, "{engine:?} {error:?}"),
+                }
+            }
+            assert!(!won.is_empty(), "{engine:?} {writers} writers: none won");
+            // Test for FAILURE: two writers that share a version did not serialize.
+            let mut versions: Vec<_> = won.iter().map(|(_, at)| at.clone()).collect();
+            versions.sort();
+            versions.dedup();
+            assert_eq!(versions.len(), won.len(), "{engine:?} {writers} writers, round {round}: {won:?}");
+            // Test for SUCCESS: the stored row is the last writer's, whole.
+            let stored = main.get_document("t", &id, Vec::new(), false).await.unwrap();
+            let last = won.iter().max_by(|a, b| a.1.cmp(&b.1)).unwrap();
+            assert_eq!(stored.get("name"), Some(&Value::from(last.0.as_str())), "{engine:?} {won:?}");
+            assert_eq!(stored.get("note"), Some(&Value::from(last.0.as_str())), "{engine:?} {won:?}");
+            assert_eq!(stored.updated_at(), Some(last.1.as_str()), "{engine:?} {won:?}");
+        }
+    }
+    main.delete(Some(&database)).await.unwrap();
+}
+
+#[utopia_async::test(threads = 4)]
+async fn concurrent_updates_serialize_on_mariadb() {
+    check(Engine::MariaDb, "maria").await;
+}
+
+#[utopia_async::test(threads = 4)]
+async fn concurrent_updates_serialize_on_mysql() {
+    check(Engine::MySql, "mysql").await;
+}
+
+#[utopia_async::test(threads = 4)]
+async fn concurrent_updates_serialize_on_postgres() {
+    check(Engine::Postgres, "pg").await;
+}

@@ -15,7 +15,7 @@ use crate::value::{Ext, Value, to_text};
 
 utopia_async::task_local! {
     static CAPTURE: RefCell<Option<Created>>;
-    static UPDATE: RefCell<Option<(Database, Collection, Value, Patch)>>;
+    static UPDATE: RefCell<Option<(Database, Collection, Value, Patch, &'static str)>>;
     pub(crate) static WRITER_READBACK: bool;
 }
 
@@ -29,6 +29,8 @@ pub struct Snapshot {
     document: Document,
     tenant: Value,
     patch: Option<Patch>,
+    /// The engine the write ran on, read inside its transaction.
+    engine: &'static str,
 }
 
 struct Patch {
@@ -63,6 +65,7 @@ pub(super) fn observe(db: &Database, collection: &Collection, batch: &[Document]
                 document: document.clone(),
                 tenant: db.tenant(),
                 patch: None,
+                engine: db.adapter().engine_name(),
             }));
         });
     }
@@ -75,11 +78,11 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
         .scope(RefCell::default(), async {
             let result = write.await;
             let snapshot = result.as_ref().ok().and_then(|response| {
-                let (db, collection, tenant, patch) = UPDATE.with(RefCell::take)?;
+                let (db, collection, tenant, patch, engine) = UPDATE.with(RefCell::take)?;
                 if patch.old.id() != response.id() {
                     return None;
                 }
-                Some(Snapshot { db, collection, tenant, document: response.clone(), patch: Some(patch) })
+                Some(Snapshot { db, collection, tenant, document: response.clone(), patch: Some(patch), engine })
             });
             (result, snapshot)
         })
@@ -90,7 +93,7 @@ pub(super) fn observe_update(db: &Database, collection: &Collection, old: &Docum
     let _ = UPDATE.try_with(|slot| {
         let locked = db.adapter().locks_rows();
         let patch = Patch { old: old.clone(), requested: requested.clone(), locked };
-        slot.replace(Some((db.clone(), collection.clone(), db.tenant(), patch)));
+        slot.replace(Some((db.clone(), collection.clone(), db.tenant(), patch, db.adapter().engine_name())));
     });
 }
 
@@ -116,6 +119,16 @@ pub struct Mismatch {
 }
 
 impl Mismatch {
+    /// The engine the write ran on.
+    pub fn engine(&self) -> &'static str {
+        self.snapshot.engine()
+    }
+
+    /// Whether the update held its row lock until commit; `None` for an insert.
+    pub fn row_locked(&self) -> Option<bool> {
+        self.snapshot.row_locked()
+    }
+
     /// Comparison branches and differing keys, never values.
     pub fn fields(&self) -> &[(&'static str, String)] {
         &self.fields
@@ -185,6 +198,17 @@ fn physical_grants(row: &mut Document) -> Result<Option<Vec<String>>> {
 }
 
 impl Snapshot {
+    /// The engine the write ran on (`mariadb`, `postgres`, ...), for the diagnostic line.
+    pub fn engine(&self) -> &'static str {
+        self.engine
+    }
+
+    /// Whether the update held its row from the pre-image read through commit. `None` for an
+    /// insert, which reads no row first.
+    pub fn row_locked(&self) -> Option<bool> {
+        self.patch.as_ref().map(|patch| patch.locked)
+    }
+
     /// Only verify the intended parent, never a nested insert.
     pub fn is_target(&self, table: &str, id: &str) -> bool {
         self.collection.id() == table && self.document.id() == id
