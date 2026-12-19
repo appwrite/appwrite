@@ -4640,6 +4640,12 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'From the port': 'לפי הפורט',
   'Upgrade with STARTTLS': 'שדרוג עם STARTTLS',
   'Implicit TLS': 'TLS מובנה',
+  'Days older than 180 days show daily totals':
+    'ימים שלפני יותר מ-180 יום מוצגים כסיכומים יומיים',
+  'This view covers the last 180 days only':
+    'התצוגה הזו כוללת רק את 180 הימים האחרונים',
+  'Hourly charts and some filters need event detail, which is kept for 180 days.':
+    'תרשימים לפי שעה וחלק מהמסננים צריכים את פרטי האירועים, שנשמרים 180 יום.',
   'Add note': 'הוספת הערה',
   'Edit note': 'עריכת הערה',
   'Delete note': 'מחיקת הערה',

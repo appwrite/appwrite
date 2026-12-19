@@ -4736,6 +4736,12 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'From the port': 'ポートから判断',
   'Upgrade with STARTTLS': 'STARTTLS でアップグレード',
   'Implicit TLS': '暗黙的 TLS',
+  'Days older than 180 days show daily totals':
+    '180 日より前の日は日次の集計で表示されます',
+  'This view covers the last 180 days only':
+    'この表示は直近 180 日間のみが対象です',
+  'Hourly charts and some filters need event detail, which is kept for 180 days.':
+    '時間単位のグラフと一部のフィルターにはイベントの詳細が必要で、詳細は 180 日間保持されます。',
   'Add note': 'メモを追加',
   'Edit note': 'メモを編集',
   'Delete note': 'メモを削除',

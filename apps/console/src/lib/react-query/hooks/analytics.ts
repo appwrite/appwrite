@@ -822,9 +822,19 @@ export async function fetchAnalyticsEventMetrics(
     }),
   )
 
+  // Not in the Console SDK until it is regenerated after the cloud API ships them.
+  const history = response as typeof response & {
+    summarized?: boolean
+    summarizedExcluded?: boolean
+  }
+
   return {
     points: response.metrics || [],
     total: response.total || 0,
+    /** Days past raw retention were read from daily totals. */
+    summarized: history.summarized === true,
+    /** The read stopped at raw retention: this view needs detail daily totals lack. */
+    summarizedExcluded: history.summarizedExcluded === true,
   }
 }
 
