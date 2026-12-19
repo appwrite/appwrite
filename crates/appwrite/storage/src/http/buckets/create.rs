@@ -1,0 +1,196 @@
+//! `POST /v1/storage/buckets`: `Modules/Storage/Http/Buckets/Create.php`.
+
+use http::StatusCode;
+use serde_json::Value as Json;
+use utopia_database::value::list;
+use utopia_database::{Attribute, Collection, Document, Index, Permission, Value};
+use utopia_http::Response;
+use utopia_query::OrderDirection::Asc;
+use utopia_validators::object::{ArrayList, Nullable, Range, Text, WhiteList};
+
+use appwrite_core::database::documents::sequence_text;
+use appwrite_core::platform::{Context, Route};
+use appwrite_core::validators::CustomId;
+use appwrite_core::{Error, ErrorType, Result};
+
+use super::{
+    AGGREGATED_PERMISSIONS, BucketPermissionsParam, COMPRESSIONS, LIMIT_ARRAY_PARAMS_SIZE, max_file_size_limit,
+};
+use crate::{BUCKETS_WRITE, model};
+
+pub const ROUTE: Route = route!(
+    POST "/v1/storage/buckets",
+    name: "createBucket",
+    scopes: BUCKETS_WRITE,
+    event: Some("buckets.[bucketId].create"),
+    audit: ("bucket.create", "bucket/{response.$id}"),
+    usage: "bucket/{response.$id}",
+    action: action
+);
+
+/// `POST /v1/storage/buckets`: creates a bucket document and its backing `bucket_<sequence>`
+/// files collection.
+pub async fn action(context: &mut Context) -> Result<Response> {
+    let raw_bucket_id = context.required_str("bucketId", &CustomId)?;
+    let name = context.required_str("name", &Text::new(128))?;
+    let permissions = match context.optional("permissions", Json::Null, &Nullable(BucketPermissionsParam::new()))? {
+        Json::Array(items) => {
+            Some(items.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<String>>())
+        }
+        _ => None,
+    };
+    let file_security = context.optional_bool("fileSecurity", false)?;
+    let enabled = context.optional_bool("enabled", true)?;
+    let max_limit = max_file_size_limit(context);
+    let max_file_size_val = context.optional("maximumFileSize", Json::from(max_limit), &Range::new(0, max_limit))?;
+    let maximum_file_size = Range::value(&max_file_size_val).unwrap_or(max_limit);
+    let allowed_file_extensions = match context.optional(
+        "allowedFileExtensions",
+        Json::Array(Vec::new()),
+        &ArrayList::new(Text::new(64), LIMIT_ARRAY_PARAMS_SIZE),
+    )? {
+        Json::Array(items) => items.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<String>>(),
+        _ => Vec::new(),
+    };
+    let compression = context
+        .optional_str("compression", "none", &WhiteList::strict(&COMPRESSIONS))?
+        .unwrap_or_else(|| "none".to_owned());
+    let encryption = context.optional_bool("encryption", true)?;
+    let antivirus = context.optional_bool("antivirus", true)?;
+    let transformations = context.optional_bool("transformations", true)?;
+    let description = context.optional_str("description", "", &Text::with_min(1024, 0))?.unwrap_or_default();
+    let strip_metadata = context.optional_bool("stripMetadata", false)?;
+
+    let bucket_id = if raw_bucket_id == "unique()" { appwrite_core::database::unique_id() } else { raw_bucket_id };
+    let permissions = match permissions {
+        Some(raw) => Permission::aggregate(&raw, &AGGREGATED_PERMISSIONS)?,
+        None => Vec::new(),
+    };
+
+    let db = context.db()?;
+    let mut doc = Document::empty();
+    doc.put("$id", Value::from(bucket_id.as_str()));
+    doc.put("$collection", Value::from("buckets"));
+    doc.put("$permissions", list(permissions.iter().map(|p| Value::from(p.as_str()))));
+    doc.put("name", Value::from(name.as_str()));
+    doc.put("description", Value::from(description.as_str()));
+    doc.put("maximumFileSize", Value::Int(maximum_file_size));
+    doc.put("allowedFileExtensions", list(allowed_file_extensions.iter().map(|e| Value::from(e.as_str()))));
+    doc.put("fileSecurity", Value::Bool(file_security));
+    doc.put("enabled", Value::Bool(enabled));
+    doc.put("compression", Value::from(compression.as_str()));
+    doc.put("encryption", Value::Bool(encryption));
+    doc.put("antivirus", Value::Bool(antivirus));
+    doc.put("transformations", Value::Bool(transformations));
+    doc.put("stripMetadata", Value::Bool(strip_metadata));
+    let search = format!("{bucket_id} {name} {description}");
+    doc.put("search", Value::from(search.as_str()));
+
+    context.commit();
+
+    if let Err(error) = db.create_document("buckets", doc).await {
+        if error.is_a(utopia_database::error::Kind::Duplicate) {
+            return Err(Error::new(ErrorType::StorageBucketAlreadyExists));
+        }
+        return Err(error.into());
+    }
+
+    let bucket = db.get_document("buckets", &bucket_id, Vec::new(), false).await?;
+    let collection_id = format!("bucket_{}", sequence_text(&bucket));
+    let collection = files_collection(&collection_id, permissions, file_security)?;
+
+    // The files collection is DDL and cannot share a transaction with the document insert above,
+    // and its name needs the document's sequence, so the document is committed first. A bucket
+    // without its collection can never hold a file: remove it rather than leave an orphan.
+    if let Err(error) = db.create_collection(collection).await {
+        let _ = db.delete_document("buckets", &bucket_id).await;
+        if error.is_a(utopia_database::error::Kind::Duplicate) {
+            return Err(Error::new(ErrorType::StorageBucketAlreadyExists));
+        }
+        return Err(error.into());
+    }
+
+    context.events.params.push(("bucketId".to_owned(), bucket.id().to_owned()));
+
+    let mut response = model::respond(model::bucket(&bucket));
+    response.set_status(StatusCode::CREATED);
+    Ok(response)
+}
+
+/// The `files` collection schema (`app/config/collections/common.json` → `files`), instantiated as
+/// `bucket_<sequence>`.
+pub(crate) fn files_collection(id: &str, permissions: Vec<String>, document_security: bool) -> Result<Collection> {
+    let attributes = vec![
+        Attribute::string("bucketId", 255),
+        Attribute::string("bucketInternalId", 255).required(true),
+        Attribute::string("name", 2048),
+        Attribute::string("path", 2048),
+        Attribute::string("folder", 2048).default(""),
+        Attribute::string("signature", 2048),
+        Attribute::string("mimeType", 255),
+        Attribute::string("metadata", 75000).filters(["json"]),
+        Attribute::integer("sizeOriginal").size(Some(8)).signed(false),
+        Attribute::integer("sizeActual").size(Some(8)).signed(false),
+        Attribute::string("algorithm", 255),
+        Attribute::string("comment", 2048),
+        Attribute::string("openSSLVersion", 64),
+        Attribute::string("openSSLCipher", 64),
+        Attribute::string("openSSLTag", 2048),
+        Attribute::string("openSSLIV", 2048),
+        Attribute::integer("chunksTotal").signed(false),
+        Attribute::integer("chunksUploaded").signed(false),
+        Attribute::datetime("transformedAt").signed(false).filters(["datetime"]),
+        Attribute::string("search", 16384),
+    ];
+    let indexes = vec![
+        Index::fulltext("_key_search", ["search"]),
+        Index::key("_key_bucket", ["bucketId"], vec![Some(255)], vec![Some(Asc)])?,
+        Index::key("_key_name", ["name"], vec![Some(256)], vec![Some(Asc)])?,
+        Index::key("_key_folder", ["folder"], vec![Some(256)], vec![Some(Asc)])?,
+        Index::key("_key_signature", ["signature"], vec![Some(256)], vec![Some(Asc)])?,
+        Index::key("_key_mimeType", ["mimeType"], Vec::new(), vec![Some(Asc)])?,
+        Index::key("_key_sizeOriginal", ["sizeOriginal"], Vec::new(), vec![Some(Asc)])?,
+        Index::key("_key_chunksTotal", ["chunksTotal"], Vec::new(), vec![Some(Asc)])?,
+        Index::key("_key_chunksUploaded", ["chunksUploaded"], Vec::new(), vec![Some(Asc)])?,
+        Index::key("_key_transformedAt", ["transformedAt"], Vec::new(), Vec::new())?,
+    ];
+    Ok(Collection::create(id, id, attributes, indexes, Some(permissions), document_security, Default::default())?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Keeps `files_collection()` in lockstep with `app/config/collections/common.json`'s `files`
+    /// entry.
+    #[test]
+    fn files_collection_matches_common_json() {
+        let common: Json =
+            serde_json::from_str(include_str!("../../../../../../app/config/collections/common.json")).unwrap();
+        let files = &common["files"];
+        let collection = files_collection("bucket_1", Vec::new(), false).unwrap();
+
+        let attrs = collection.attributes().unwrap();
+        let expected_attrs = files["attributes"].as_array().unwrap();
+        assert_eq!(attrs.len(), expected_attrs.len());
+        for (actual, expected) in attrs.iter().zip(expected_attrs.iter()) {
+            assert_eq!(actual.key, expected["key"].as_str().unwrap());
+            assert_eq!(actual.required, expected["required"].as_bool().unwrap_or(false), "{}", actual.key);
+            assert_eq!(actual.signed, expected["signed"].as_bool().unwrap_or(true), "{}", actual.key);
+            if let Some(size) = expected["size"].as_i64() {
+                assert_eq!(actual.size, Some(size), "{}", actual.key);
+            }
+        }
+
+        let indexes = collection.indexes().unwrap();
+        let expected_indexes = files["indexes"].as_array().unwrap();
+        assert_eq!(indexes.len(), expected_indexes.len());
+        for (actual, expected) in indexes.iter().zip(expected_indexes.iter()) {
+            assert_eq!(actual.key, expected["key"].as_str().unwrap());
+            let exp_attrs: Vec<&str> =
+                expected["attributes"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            let act_attrs: Vec<&str> = actual.attributes.iter().map(String::as_str).collect();
+            assert_eq!(act_attrs, exp_attrs, "{}", actual.key);
+        }
+    }
+}

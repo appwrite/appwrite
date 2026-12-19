@@ -27,14 +27,16 @@ tracing.workspace = true
 utopia-async.workspace = true
 # The response cache's filesystem side (`app-<projectId>/<key>`), as the `context` hook reads it.
 utopia-cache.workspace = true
+utopia-client.workspace = true
 utopia-compression = { workspace = true, default-features = false, features = ["zlib", "zstd"] }
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-dsn.workspace = true
 utopia-http.workspace = true
-# Previews: the codecs PHP's ext-utopia `Canvas` is built with, but libheif (AVIF and HEIC
-# are refused to PHP) and rav1e (no pure-Rust AVIF). libwebp writes lossy WebP as PHP does.
-utopia-image = { workspace = true, features = ["libwebp"] }
+# Previews: pure-Rust codecs, libwebp (lossy WebP), and ravif (pure-Rust AVIF encoding).
+# libheif is not linked, so AVIF/HEIC input and HEIC output stay refused to PHP.
+utopia-image = { workspace = true, features = ["libwebp", "ravif"] }
 utopia-lock.workspace = true
+utopia-query.workspace = true
 utopia-storage = { workspace = true, features = ["s3"] }
 utopia-system.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }

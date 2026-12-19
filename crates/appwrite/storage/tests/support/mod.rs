@@ -390,7 +390,7 @@ async fn collections(db: &Database) {
         Attribute::string("name", 128),
         Attribute::string("description", 1024),
         Attribute::boolean("fileSecurity"),
-        Attribute::integer("maximumFileSize"),
+        Attribute::integer("maximumFileSize").size(Some(8)).signed(false),
         Attribute::string("allowedFileExtensions", 64).array(true),
         Attribute::string("compression", 10),
         Attribute::boolean("encryption"),
@@ -568,7 +568,7 @@ pub async fn platform_with(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
-    platform_edition(pools, cache, redis_port, shadow, hooks, "self-hosted").await
+    platform_edition(pools, cache, redis_port, shadow, hooks, "self-hosted", "").await
 }
 
 /// [`platform`] configured for Cloud edition (so audit queue publishing runs).
@@ -577,7 +577,16 @@ pub async fn platform_cloud(
     cache: Arc<dyn DynAdapter>,
     redis_port: u16,
 ) -> Platform {
-    platform_edition(pools, cache, redis_port, None, Arc::new(DefaultHooks), "cloud").await
+    platform_edition(pools, cache, redis_port, None, Arc::new(DefaultHooks), "cloud", "").await
+}
+
+pub async fn platform_with_autogravity(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    autogravity_host: &str,
+) -> Platform {
+    platform_edition(pools, cache, redis_port, None, Arc::new(DefaultHooks), "community", autogravity_host).await
 }
 
 async fn platform_edition(
@@ -587,9 +596,11 @@ async fn platform_edition(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
     edition: &str,
+    autogravity_host: &str,
 ) -> Platform {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
+    config.autogravity_host = autogravity_host.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
