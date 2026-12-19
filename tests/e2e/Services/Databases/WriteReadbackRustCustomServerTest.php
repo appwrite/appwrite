@@ -273,7 +273,8 @@ final class WriteReadbackRustCustomServerTest extends Scope
                     ['POST', $path, [$kind . 'Id' => 'new', 'data' => ['tags' => ['blue']]], 'relationshipWrite'],
                     ['PATCH', "$path/linked", ['data' => ['tags' => []]], 'relationshipWrite'],
                     ['DELETE', "$path/linked", ['project' => $headers['x-appwrite-project']], 'relationshipWrite'],
-                    ['PUT', "$path/linked", ['data' => ['label' => 'blocked']], 'writeShape'],
+                    ['PUT', "$path/linked", ['data' => ['tags' => ['blue']]], 'relationshipWrite'],
+                    ['PUT', "$path/new", ['data' => ['tags' => ['blue']]], 'relationshipWrite'],
                 ] as [$method, $url, $body, $reason]) {
                     $refused = $rust->call($method, $url, $headers, $body);
                     $this->assertSame($reason, $refused['headers']['x-appwrite-unported-reason'] ?? null, $method);

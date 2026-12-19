@@ -2,7 +2,10 @@
 
 namespace Appwrite\Platform\Modules\Notifications\Http\Notifications\Bulk;
 
+use Appwrite\Event\Publisher\Notification as NotificationPublisher;
+use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception;
+use Appwrite\Notification\Events;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -57,6 +60,8 @@ class Update extends Action
             ->inject('dbForPlatform')
             ->inject('project')
             ->inject('user')
+            ->inject('queueForRealtime')
+            ->inject('publisherForNotifications')
             ->callback($this->action(...));
     }
 
@@ -70,6 +75,8 @@ class Update extends Action
         Database $dbForPlatform,
         Document $project,
         Document $user,
+        Realtime $queueForRealtime,
+        NotificationPublisher $publisherForNotifications,
     ): void {
         if ($project->getId() !== 'console' || $user->isEmpty()) {
             throw new Exception(Exception::USER_UNAUTHORIZED);
@@ -98,6 +105,10 @@ class Update extends Action
                 '$updatedAt' => $notification->getUpdatedAt(),
             ])));
         }
+
+        $events = new Events($queueForRealtime, $publisherForNotifications);
+        $events->updated($updated);
+        $events->read($updated);
 
         $response->dynamic(new Document([
             'notifications' => $updated,

@@ -222,8 +222,23 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
             (result, Some((commit, slot, snapshot)))
         }
         Operation::Upsert => {
-            let result = crate::receipt::record(context, &parents, &databases_db, mutation, |doc| Some(doc)).await;
-            (result, None)
+            // The upsert writes the whole document, so it reads back as a create does.
+            let commit = crate::readback::Commit::default();
+            let slot = crate::readback::sample(context);
+            let write = crate::receipt::record_with_commit(
+                context,
+                &parents,
+                &databases_db,
+                mutation,
+                |doc| Some(doc),
+                commit.observer(context),
+            );
+            let (result, snapshot) = if slot.is_ok() {
+                utopia_database::database::readback::capture(write).await
+            } else {
+                (write.await, None)
+            };
+            (result, Some((commit, slot, snapshot)))
         }
     };
     if let Some(lists) = &lists {

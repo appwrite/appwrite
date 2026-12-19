@@ -303,6 +303,7 @@ rust:
   - 'Dockerfile.rust.dockerignore'
   - 'docker-compose.override.yml'
   - 'apps/task-schedule-alerts/**'
+  - 'apps/task-schedule-functions/**'
   - 'apps/task-stats-resources/**'
   - 'apps/worker-*/**'
 
@@ -389,6 +390,7 @@ server:
   - 'dev/**'
   - 'crates/**'
   - 'apps/task-schedule-alerts/**'
+  - 'apps/task-schedule-functions/**'
   - 'apps/task-stats-resources/**'
   - 'apps/worker-*/**'
   - 'composer.*'
