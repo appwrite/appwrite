@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 #
 # Appwrite screenshots queue worker (apps/worker-screenshots).
 #
@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=private \
 
 # Self-hosted CE writes local screenshots into the shared appwrite-uploads volume
 # created by appwrite (root:root 0755); object-storage deployments can still set runAsNonRoot.
-FROM gcr.io/distroless/static-debian12 AS production
+FROM gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2 AS production
 
 LABEL maintainer="team@appwrite.io"
 
