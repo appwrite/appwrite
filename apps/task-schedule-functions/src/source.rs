@@ -137,8 +137,9 @@ pub struct FunctionsSource<S, P> {
     policy: Arc<P>,
     region: String,
     projects: Mutex<HashMap<String, ProjectRecord>>,
-    /// Project IDs freshly loaded in the current `snapshot()` pass (skip redundant DB-move retry).
-    fresh_projects: Mutex<HashSet<String>>,
+    /// Project IDs whose shard assignment was re-verified via a post-miss batch `get_projects`
+    /// check during the current `snapshot()` pass (skip redundant per-row DB-move retry in `make()`).
+    verified_projects: Mutex<HashSet<String>>,
     /// Project IDs confirmed absent by the current `snapshot()` batch query (cleared on next pass).
     missing_projects: Mutex<HashSet<String>>,
     /// Snapshot-scoped prewarmed functions keyed by `(project.database, project.sequence, function_id)`.
@@ -165,7 +166,7 @@ impl<S, P> FunctionsSource<S, P> {
             policy,
             region: region.into(),
             projects: Mutex::new(HashMap::new()),
-            fresh_projects: Mutex::new(HashSet::new()),
+            verified_projects: Mutex::new(HashSet::new()),
             missing_projects: Mutex::new(HashSet::new()),
             prewarmed_functions: Mutex::new(HashMap::new()),
             seen_versions: Mutex::new(HashMap::new()),
@@ -175,7 +176,7 @@ impl<S, P> FunctionsSource<S, P> {
     }
 
     fn clear_snapshot_caches(&self) {
-        self.fresh_projects.lock().unwrap().clear();
+        self.verified_projects.lock().unwrap().clear();
         self.missing_projects.lock().unwrap().clear();
         self.prewarmed_functions.lock().unwrap().clear();
     }
@@ -229,19 +230,23 @@ where
         if self.policy.is_resource_blocked(project, COLLECTION_FUNCTIONS, resource_id).await? {
             return Err(format!("Resource blocked: {resource_id}"));
         }
-        if let Some(prewarmed) = self.prewarmed_functions.lock().unwrap().get(&(
+        if let Some(prewarmed) = self.prewarmed_functions.lock().unwrap().remove(&(
             project.database.clone(),
             project.sequence.clone(),
             resource_id.to_owned(),
         )) {
-            return Ok(prewarmed.clone());
+            return Ok(prewarmed);
         }
         self.store.get_function(project, resource_id).await
     }
 
-    async fn prewarm_functions(&self, grouped: Vec<(ProjectRecord, Vec<String>)>) {
+    async fn prewarm_functions_batch(
+        &self,
+        grouped: Vec<(ProjectRecord, Vec<String>)>,
+    ) -> (HashMap<(String, String, String), Option<FunctionRecord>>, HashMap<String, (ProjectRecord, Vec<String>)>)
+    {
         if grouped.is_empty() {
-            return;
+            return (HashMap::new(), HashMap::new());
         }
         let semaphore = Arc::new(Semaphore::new(PREWARM_FUNCTION_CONCURRENCY));
         let mut join_set = JoinSet::new();
@@ -254,23 +259,67 @@ where
                 // Swallow per-project errors here so one unreachable shard never aborts the whole
                 // snapshot; `make()` falls back to `get_function()` and reports only affected rows.
                 let fetched = store.get_functions(&project, &function_ids).await.ok();
-                (project.database, project.sequence, function_ids, fetched)
+                (project, function_ids, fetched)
             });
         }
 
         let mut entries = HashMap::new();
+        let mut misses_by_project: HashMap<String, (ProjectRecord, Vec<String>)> = HashMap::new();
         while let Some(joined) = join_set.join_next().await {
-            if let Ok((database, sequence, requested_ids, Some(mut functions))) = joined {
+            if let Ok((project, requested_ids, Some(mut functions))) = joined {
+                let mut missing_ids = Vec::new();
                 for id in requested_ids {
                     if let Some(func) = functions.remove(&id) {
-                        entries.insert((database.clone(), sequence.clone(), id), Some(func));
+                        entries.insert((project.database.clone(), project.sequence.clone(), id), Some(func));
                     } else if !functions.keys().any(|k| k.eq_ignore_ascii_case(&id)) {
-                        // Confirmed miss from a successful batch query: avoid per-row fallback in `make()`.
-                        entries.insert((database.clone(), sequence.clone(), id), None);
+                        entries.insert((project.database.clone(), project.sequence.clone(), id.clone()), None);
+                        missing_ids.push(id);
                     }
+                }
+                if !missing_ids.is_empty() {
+                    misses_by_project.insert(project.id.clone(), (project, missing_ids));
                 }
             }
         }
+        (entries, misses_by_project)
+    }
+
+    async fn prewarm_functions(&self, grouped: Vec<(ProjectRecord, Vec<String>)>) {
+        let (mut entries, misses_by_project) = self.prewarm_functions_batch(grouped).await;
+
+        // If any functions were confirmed missing, do one batched `get_projects` re-check to catch
+        // projects that moved shards before `prewarm_functions` ran — avoiding both false orphan
+        // deletions on mid-reconcile shard moves and N+1 per-row retries for real orphans.
+        if !misses_by_project.is_empty() {
+            let miss_project_ids: Vec<String> = misses_by_project.keys().cloned().collect();
+            if let Ok(refreshed) = self.store.get_projects(&miss_project_ids).await {
+                let mut moved = Vec::new();
+                {
+                    let mut cached = self.projects.lock().unwrap();
+                    let mut verified = self.verified_projects.lock().unwrap();
+                    let mut absent = self.missing_projects.lock().unwrap();
+                    for (project_id, (old_project, missing_ids)) in misses_by_project {
+                        if let Some(fresh_project) = refreshed.get(&project_id) {
+                            let moved_shard = fresh_project.database != old_project.database
+                                || fresh_project.sequence != old_project.sequence;
+                            cached.insert(project_id.clone(), fresh_project.clone());
+                            verified.insert(project_id);
+                            if moved_shard {
+                                moved.push((fresh_project.clone(), missing_ids));
+                            }
+                        } else if !refreshed.keys().any(|k| k.eq_ignore_ascii_case(&project_id)) {
+                            cached.remove(&project_id);
+                            absent.insert(project_id);
+                        }
+                    }
+                }
+                if !moved.is_empty() {
+                    let (moved_entries, _) = self.prewarm_functions_batch(moved).await;
+                    entries.extend(moved_entries);
+                }
+            }
+        }
+
         *self.prewarmed_functions.lock().unwrap() = entries;
     }
 
@@ -341,12 +390,10 @@ where
         if !missing_project_ids.is_empty() {
             let fetched = self.store.get_projects(&missing_project_ids).await.map_err(BoxError::from)?;
             let mut cached = self.projects.lock().unwrap();
-            let mut fresh = self.fresh_projects.lock().unwrap();
             let mut absent = self.missing_projects.lock().unwrap();
             for req_id in &missing_project_ids {
                 if let Some(project) = fetched.get(req_id) {
                     cached.insert(req_id.clone(), project.clone());
-                    fresh.insert(req_id.clone());
                 } else if !fetched.keys().any(|k| k.eq_ignore_ascii_case(req_id)) {
                     absent.insert(req_id.clone());
                 }
@@ -403,17 +450,17 @@ where
     async fn make(&self, row: &Row<Self::Data>) -> Result<Entry<Self::Payload>, BoxError> {
         let schedule = &row.data;
         let project_id = schedule.project_id.as_str();
-        // A project freshly loaded in this snapshot already has its current database shard;
-        // only projects carried over from an earlier pass need a database-move retry on miss.
-        let stale_project = self.projects.lock().unwrap().contains_key(project_id)
-            && !self.fresh_projects.lock().unwrap().contains(project_id);
+        // Skip the per-row DB-move retry only when `prewarm_functions` already re-verified this
+        // project's shard assignment in a batch query after observing the missing function.
+        let unverified_cached = self.projects.lock().unwrap().contains_key(project_id)
+            && !self.verified_projects.lock().unwrap().contains(project_id);
 
         let mut project = self.load_project(project_id).await.map_err(BoxError::from)?;
         let mut function =
             self.lookup_function(project.as_ref(), &schedule.resource_id).await.map_err(BoxError::from)?;
 
         // The cached project may route to a database it has since moved away from.
-        if function.is_none() && stale_project {
+        if function.is_none() && unverified_cached {
             self.projects.lock().unwrap().remove(project_id);
             project = self.load_project(project_id).await.map_err(BoxError::from)?;
             function = self.lookup_function(project.as_ref(), &schedule.resource_id).await.map_err(BoxError::from)?;
@@ -499,6 +546,9 @@ mod tests {
         read_error: Mutex<Option<String>>,
         /// Optional database name that fails `get_function` / `get_functions`.
         function_error_db: Mutex<Option<String>>,
+        /// Optional `(project_id, new_db)` applied right after the first `get_projects` call to simulate
+        /// a project moving shards mid-snapshot.
+        move_after_first_project_batch: Mutex<Option<(String, String)>>,
         delete_error: Mutex<Option<String>>,
         get_project_calls: Mutex<usize>,
         get_projects_calls: Mutex<usize>,
@@ -538,16 +588,26 @@ mod tests {
         }
 
         async fn get_projects(&self, project_ids: &[String]) -> Result<HashMap<String, ProjectRecord>, String> {
-            *self.get_projects_calls.lock().unwrap() += 1;
+            let call = {
+                let mut count = self.get_projects_calls.lock().unwrap();
+                *count += 1;
+                *count
+            };
             if let Some(err) = self.read_error.lock().unwrap().clone() {
                 return Err(err);
             }
-            let projects = self.projects.lock().unwrap();
+            let mut projects = self.projects.lock().unwrap();
             let mut out = HashMap::new();
             for id in project_ids {
                 if let Some(project) = projects.get(id) {
                     out.insert(project.id.clone(), project.clone());
                 }
+            }
+            if call == 1
+                && let Some((move_id, new_db)) = self.move_after_first_project_batch.lock().unwrap().take()
+                && let Some(project) = projects.get_mut(&move_id)
+            {
+                project.database = new_db;
             }
             Ok(out)
         }
@@ -1011,10 +1071,45 @@ mod tests {
 
         assert_eq!(scheduler.count(), 1);
         assert_eq!(errors.lock().unwrap().len(), 4);
-        assert_eq!(*store.get_projects_calls.lock().unwrap(), 1);
+        // 1 initial project batch + 1 post-miss batch re-verification for proj-live; zero per-row fallbacks.
+        assert_eq!(*store.get_projects_calls.lock().unwrap(), 2);
         assert_eq!(*store.get_project_calls.lock().unwrap(), 0);
         assert_eq!(*store.get_functions_calls.lock().unwrap(), 1);
         assert_eq!(*store.get_function_calls.lock().unwrap(), 0);
         assert_eq!(store.deleted.lock().unwrap().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn snapshot_recovers_project_moved_between_project_and_function_batch() {
+        let store = Arc::new(FakeStore::default());
+        store.add_project(base_project("proj-moving", "db_old"));
+        store.add_function("db_new", base_function("fn-live"));
+        store.add_schedule(base_row("1", "s-live", "proj-moving", "fn-live"));
+        *store.move_after_first_project_batch.lock().unwrap() = Some(("proj-moving".to_owned(), "db_new".to_owned()));
+
+        let errors = Arc::new(Mutex::new(Vec::new()));
+        let errs_clone = Arc::clone(&errors);
+        let source = FunctionsSource::new(
+            Arc::clone(&store),
+            Arc::new(DefaultFunctionPolicy::new(0)),
+            "fra",
+            worker_config(),
+            "v1-functions",
+        );
+        let mut scheduler =
+            Scheduler::new(source, MemoryStore::new(), utopia_schedule::SystemClock, Options::default())
+                .unwrap()
+                .on_error(move |err, _| errs_clone.lock().unwrap().push(err.to_string()));
+
+        scheduler.reconcile(true).await.unwrap();
+        tokio::task::yield_now().await;
+
+        assert_eq!(scheduler.count(), 1);
+        assert!(errors.lock().unwrap().is_empty());
+        assert!(store.deleted.lock().unwrap().is_empty());
+        assert_eq!(*store.get_projects_calls.lock().unwrap(), 2);
+        assert_eq!(*store.get_project_calls.lock().unwrap(), 0);
+        assert_eq!(*store.get_functions_calls.lock().unwrap(), 2);
+        assert_eq!(*store.get_function_calls.lock().unwrap(), 0);
     }
 }
