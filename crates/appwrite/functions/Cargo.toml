@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 appwrite-compute.workspace = true
 appwrite-core.workspace = true
+appwrite-executor.workspace = true
 appwrite-runtimes = { path = "../runtimes" }
 bytes.workspace = true
 php-std.workspace = true

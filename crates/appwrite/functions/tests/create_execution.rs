@@ -597,3 +597,92 @@ async fn replay_and_body_limit() {
     }
     remove_databases("replay");
 }
+
+// One executor answer on a local socket; returns its URL and the request it got.
+fn executor(answer: &'static str) -> (String, Arc<std::sync::Mutex<String>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let seen = Arc::new(std::sync::Mutex::new(String::new()));
+    let captured = seen.clone();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 8192];
+        loop {
+            let n = socket.read(&mut chunk).unwrap();
+            buf.extend_from_slice(&chunk[..n]);
+            let text = String::from_utf8_lossy(&buf).into_owned();
+            if let Some(end) = text.find("\r\n\r\n") {
+                let length = text[..end]
+                    .lines()
+                    .find_map(|l| {
+                        l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse().ok())
+                    })
+                    .unwrap_or(0);
+                if n == 0 || buf.len() >= end + 4 + length {
+                    break;
+                }
+            }
+            if n == 0 {
+                break;
+            }
+        }
+        *captured.lock().unwrap() = String::from_utf8_lossy(&buf).into_owned();
+        let _ = socket.write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                answer.len()
+            )
+            .as_bytes(),
+        );
+    });
+    (url, seen)
+}
+
+#[utopia_async::test]
+async fn sync_executions_run_on_the_executor() {
+    let pools = pools("sync").await;
+    let _seeded = seed(&pools).await;
+    let (url, seen) = executor(
+        r#"{"statusCode":201,"body":"hello","headers":{"content-type":"text/plain","x-private":"1"},"logs":"log","errors":""}"#,
+    );
+    let recorder = Arc::new(Failure { at: "", calls: Default::default(), finished: Default::default() });
+    let api = support::configured_platform(
+        &pools,
+        None,
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(Failing(recorder.clone())),
+        Arc::new(NoTelemetry),
+        |config| config.executor_host = url,
+    )
+    .await;
+    let reply = send_body(
+        &api,
+        "POST",
+        "/v1/functions/fn1/executions",
+        &[("content-type", "application/json"), ("accept", "application/json")],
+        r#"{"async":false,"body":"ping","path":"/x"}"#.into(),
+    )
+    .await;
+    assert_eq!(reply.status, 201, "{}", reply.kind());
+    assert!(!reply.headers.contains_key("x-appwrite-unported-reason"));
+    assert_eq!(reply.body["status"], "completed");
+    assert_eq!(reply.body["responseStatusCode"], 201);
+    assert_eq!(reply.body["responseBody"], "hello");
+    // The model keeps logs for keys.
+    assert_eq!(reply.body["logs"], "");
+    // The stored headers keep the allowlist; the reply carries them all plus the execution id.
+    let names: Vec<_> = reply.body["responseHeaders"].as_array().unwrap().iter().map(|h| h["name"].clone()).collect();
+    assert_eq!(names, ["content-type", "x-private", "x-appwrite-execution-id"]);
+    let request = seen.lock().unwrap().clone();
+    assert!(request.contains("APPWRITE_FUNCTION_ID") && request.contains("ping"), "{request}");
+    utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
+        .await
+        .expect("execution shutdown did not finish");
+    let calls = recorder.calls.lock().unwrap();
+    assert!(calls.starts_with(&["v1-executions".to_owned(), "v1-stats-usage".to_owned()]), "{calls:?}");
+    assert!(!calls.contains(&"v1-functions".to_owned()));
+    remove_databases("sync");
+}

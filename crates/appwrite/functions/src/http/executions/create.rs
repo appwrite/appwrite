@@ -1,6 +1,7 @@
 //! Immediate asynchronous executions (Modules/Functions/Http/Executions/Create.php).
 
 mod message;
+mod sync;
 
 use std::sync::LazyLock;
 
@@ -43,21 +44,39 @@ fn before_auth(context: &mut Context) -> Result<()> {
         return Err(unported::refuse(context, Unported::ExecutionForm));
     }
     let params = request.payload_params();
-    let immediate = match params.get("async") {
-        Some(Value::Bool(true)) => true,
-        // PHP validates with Boolean(true) before strval. JSON floats fail validation.
-        Some(Value::Number(n)) => n.as_i64() == Some(1),
-        Some(Value::String(s)) => matches!(s.as_str(), "true" | "1"),
-        _ => false,
-    };
-    if !immediate
-        || params.get("scheduledAt").is_some_and(|v| !v.is_null())
+    if params.get("scheduledAt").is_some_and(|v| !v.is_null())
         || request.query_params().contains_key("scheduledAt")
         || request.query_params().contains_key("async")
     {
         return Err(unported::refuse(context, Unported::ExecutionForm));
     }
+    // Boolean(true) accepts these only. Anything else is PHP's validation error.
+    let valid = match params.get("async") {
+        None | Some(Value::Null | Value::Bool(_)) => true,
+        Some(Value::Number(n)) => matches!(n.as_i64(), Some(0 | 1)),
+        Some(Value::String(s)) => matches!(s.as_str(), "true" | "false" | "1" | "0"),
+        _ => false,
+    };
+    // A copy never reaches the executor, and a multipart reply is not rendered here.
+    if !valid
+        || (!is_async(params.get("async"))
+            && (context.state.is_shadow()
+                || appwrite_core::shadow::dry_run().is_some()
+                || sync::multipart_reply(request.header_or_empty("accept"))))
+    {
+        return Err(unported::refuse(context, Unported::ExecutionForm));
+    }
     Ok(())
+}
+
+// PHP validates with Boolean(true) before strval. JSON floats fail validation.
+fn is_async(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(true)) => true,
+        Some(Value::Number(n)) => n.as_i64() == Some(1),
+        Some(Value::String(s)) => matches!(s.as_str(), "true" | "1"),
+        _ => false,
+    }
 }
 
 struct Form {
@@ -173,7 +192,11 @@ async fn action(context: &mut Context) -> Result<Response> {
     let form = Form::read(context)?;
     let function = super::load(context, &db, &function_id).await?;
     let deployment = deployment(context, &function).await?;
-    let job = message::build(context, &function, &deployment, form).await;
+    let immediate = is_async(context.request.payload_params().get("async"));
+    let mut job = message::build(context, &function, &deployment, form).await;
+    if !immediate {
+        return sync::run(context, &function, &deployment, &mut job).await;
+    }
     let execution = &job["execution"];
     let utopia_database::Value::Array(fields) = utopia_database::Value::from_json(execution) else {
         return Err(Error::internal("Invalid execution document"));
