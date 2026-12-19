@@ -1,0 +1,220 @@
+---
+layout: post
+title: "Appwrite vs InstantDB: key differences"
+metaTitle: "Appwrite vs InstantDB: the best alternative"
+description: "Compare Appwrite vs InstantDB on database, auth, realtime, and pricing, and migrate before Instant Cloud shuts down in August 2027."
+date: 2026-12-14
+cover: /images/blog/appwrite-vs-instantdb/cover.avif
+timeToRead: 9
+author: aishwari
+category: comparisons
+featured: false
+unlisted: false
+faqs:
+  - question: "Is InstantDB shutting down?"
+    answer: "Yes. The Instant team announced on August 19, 2026 that it is joining OpenAI. New signups to Instant Cloud are closed, and all Instant Cloud apps shut down on August 31, 2027. Backups stay available until August 31, 2028. InstantDB remains open source under Apache 2.0, so teams can self-host it or move to another backend."
+  - question: "What is the best InstantDB alternative?"
+    answer: "Appwrite is a strong InstantDB alternative for teams that want a managed backend that is still actively developed. Appwrite includes Auth, Databases, Storage, Functions, Realtime with Presences, Messaging, and Sites, on Appwrite Cloud or self-hosted, and its Free plan is open to new signups."
+  - question: "What is the main difference between Appwrite and InstantDB?"
+    answer: "InstantDB is a realtime, client-side database that stores data as triples in Postgres and syncs live queries to the browser. Appwrite is a complete open-source backend platform with relational databases, serverless functions, messaging, and frontend hosting. InstantDB Cloud is closing in 2027, while Appwrite Cloud is available for new projects."
+  - question: "Does Appwrite support realtime and presence like InstantDB?"
+    answer: "Yes. Appwrite Realtime pushes database, storage, and auth events to clients over WebSockets, with server-side filtering through Realtime queries. The Appwrite Presences API tracks which users are online and can carry metadata such as cursor positions or the document a user is viewing."
+  - question: "Does Appwrite support offline sync like InstantDB?"
+    answer: "Appwrite supports offline sync through its RxDB integration, which stores data locally and replicates changes to Appwrite Databases when the device reconnects. InstantDB caches queries offline by default in its client SDK. With Appwrite, you add offline sync to the parts of your app that need it."
+  - question: "How do I migrate from InstantDB to Appwrite?"
+    answer: "Recreate your InstantDB namespaces as Appwrite TablesDB tables with relationships, export your data with the InstantDB Admin SDK and load it with CSV imports or the server SDKs, create users with the Appwrite Users API, move files into Storage buckets, and recreate your permission rules as Appwrite permissions. InstantDB magic codes map to Appwrite Email OTP, so users can keep signing in with their email."
+---
+
+**Appwrite and InstantDB** both help you build apps without running your own backend from scratch. InstantDB is a realtime database for frontend apps, with live queries, optimistic updates, and offline caching built into its client SDK. Appwrite is a complete open-source backend platform with Auth, Databases, Storage, Functions, Realtime, Messaging, and Sites, on Appwrite Cloud or self-hosted.
+
+There is also an important change to know about. In August 2026, [the Instant team announced it is joining OpenAI](https://www.instantdb.com/essays/instant_team_joins_openai). New signups to Instant Cloud are closed, and **all Instant Cloud apps shut down on August 31, 2027**.
+
+This guide compares Appwrite vs InstantDB feature by feature, with sources, and shows how to move an InstantDB app to Appwrite.
+
+# Is InstantDB shutting down?
+
+Yes, the hosted service is. According to the [Instant team's announcement](https://www.instantdb.com/essays/instant_team_joins_openai) of August 19, 2026:
+
+| What changes | Date or detail |
+| --- | --- |
+| New signups to Instant Cloud | Closed |
+| Existing users | Asked to migrate off Instant Cloud within 12 months |
+| Instant Cloud apps | Shut down on **August 31, 2027** |
+| Backups | Available until **August 31, 2028** |
+| Subscriptions started after July 31, 2026 | Fully refunded |
+| Open-source code | Stays available under Apache 2.0, with a [self-hosting guide](https://www.instantdb.com/docs/self-hosting) |
+
+If you run an app on Instant Cloud, you have two paths: self-host InstantDB, or move to another backend. The rest of this guide helps you decide whether Appwrite is the right destination.
+
+# Why Appwrite is the best InstantDB alternative
+
+- **A managed cloud that is open for new projects.** Start free on [Appwrite Cloud](/pricing), or [self-host](/docs/advanced/self-hosting) the same open-source platform.
+- **Realtime and presence included.** [Appwrite Realtime](/docs/apis/realtime) streams database, file, and auth events, and the [Presences API](/docs/apis/realtime/presences) shows who is online.
+- **Relational databases with SQL power.** [TablesDB](/docs/products/databases/tablesdb) supports relationships, transactions, joins, and server-side [aggregations](/docs/products/databases/tablesdb/aggregations), plus managed [PostgreSQL](/docs/products/databases/postgresql) on Appwrite Cloud.
+- **Serverless functions.** InstantDB has no functions product. [Appwrite Functions](/docs/products/functions) run your backend code in isolated runtimes for 10+ languages.
+- **Messaging and hosting included.** Email, SMS, and push through [Messaging](/docs/products/messaging), plus frontend hosting with [Sites](/docs/products/sites).
+- **Native SDKs beyond JavaScript.** Official client SDKs for Web, Flutter, Apple, Android, and React Native, and server SDKs for many languages.
+- **Built for AI apps and agents.** VectorsDB, pgvector on PostgreSQL, an official [MCP server](/docs/tooling/ai/mcp-servers), and [Appwrite Zero](/zero) for coding agents.
+
+# Appwrite vs InstantDB at a glance
+
+| Feature | Appwrite | InstantDB |
+| --- | --- | --- |
+| What it is | Complete backend platform | Realtime database with auth, storage, and presence |
+| Status | Actively developed, Appwrite Cloud open to new signups | Instant Cloud closed to signups, shutting down August 31, 2027 |
+| License | Open source (BSD 3-Clause) | Open source (Apache 2.0) |
+| Hosting | Appwrite Cloud or self-hosted with Docker | Instant Cloud until 2027, or self-hosted |
+| Database | TablesDB, DocumentsDB, VectorsDB, and managed PostgreSQL and MySQL on Appwrite Cloud | Triple store on a multi-tenant Postgres database |
+| Query language | SDK queries with joins, aggregations, and transactions | InstaQL (reads) and InstaML (writes) |
+| Realtime | WebSocket subscriptions with server-side filtering | Live queries on every read by default |
+| Presence | Presences API for all SDKs | Rooms, presence, and topics, with cursors and typing indicators for React |
+| Offline | Offline sync through the RxDB integration | Offline query cache built into the client |
+| Auth | Email and password, magic URL, email and phone OTP, passkeys, 40+ OAuth2 providers, MFA, Teams | Magic codes, guest auth, Google, Apple, GitHub, LinkedIn, Clerk, Firebase Auth |
+| Server-side code | Functions in 10+ language runtimes | None built in, use your own backend with the Admin SDK |
+| Messaging | Email, SMS, and push notifications | Magic code emails only |
+| Frontend hosting | Appwrite Sites | Not offered |
+| Official SDKs | Web, Flutter, Apple, Android, React Native, and server SDKs | JavaScript frameworks, React Native, and a Python admin SDK |
+
+# What is Appwrite?
+
+[Appwrite](/) is an open-source backend platform that gives you every core backend service in one project:
+
+- [Auth](/docs/products/auth) for users, sessions, Teams, and MFA
+- [Databases](/docs/products/databases), including TablesDB, DocumentsDB, VectorsDB, and managed PostgreSQL and MySQL on Appwrite Cloud
+- [Storage](/docs/products/storage) for files, images, and video
+- [Functions](/docs/products/functions) for server-side code
+- [Realtime](/docs/apis/realtime) and [Presences](/docs/apis/realtime/presences) for live updates
+- [Messaging](/docs/products/messaging) for email, SMS, and push
+- [Sites](/docs/products/sites) for hosting your frontend
+
+Appwrite runs on Appwrite Cloud or on your own servers, with the same APIs and SDKs either way.
+
+# What is InstantDB?
+
+[InstantDB](https://www.instantdb.com) is an open-source realtime database for frontend apps, often described as "a modern Firebase." According to its [GitHub README](https://github.com/instantdb/instant), it stores all user data as triples in one large Postgres database, and a sync server written in Clojure tails the Postgres write-ahead log to keep client queries up to date.
+
+On the client, InstantDB keeps a local triple store and caches queries in IndexedDB on the web and AsyncStorage on React Native. That design gives InstantDB apps live queries, optimistic updates, and offline reads without extra setup. It also includes auth, file storage, permissions, presence, and streams.
+
+# Appwrite vs InstantDB: database and queries
+
+InstantDB and Appwrite take different approaches to data.
+
+**InstantDB** uses [InstaQL](https://www.instantdb.com/docs/instaql), a GraphQL-like query language, for nested and relational reads, and [InstaML](https://www.instantdb.com/docs/instaml) for atomic writes. Every query is live by default. Its docs note some limits:
+
+- Pagination and ordering work only on top-level namespaces
+- You cannot order by nested attributes
+- The query docs do not describe aggregations such as count or sum
+- Large transactions can time out and should be batched
+
+**Appwrite** gives you a database for each job:
+
+| Appwrite database | Best for |
+| --- | --- |
+| [TablesDB](/docs/products/databases/tablesdb) | Relational app data with [relationships](/docs/products/databases/tablesdb/relationships), [transactions](/docs/products/databases/tablesdb/transactions), and [joins](/docs/products/databases/tablesdb/joins) |
+| [DocumentsDB](/docs/products/databases/documentsdb) | Flexible document data |
+| [VectorsDB](/docs/products/databases/vectorsdb) | Embeddings and vector search for AI features |
+| [Managed PostgreSQL](/docs/products/databases/postgresql) | Raw SQL with extensions, HA replicas, and point-in-time recovery |
+| Managed MySQL | Teams already standardized on MySQL |
+
+TablesDB also runs [aggregations](/docs/products/databases/tablesdb/aggregations) on the server, so you can count, sum, average, and group rows without downloading them.
+
+# Appwrite vs InstantDB: realtime, presence, and offline
+
+Realtime is InstantDB's strongest feature, and Appwrite covers the same use cases.
+
+| Realtime feature | Appwrite | InstantDB |
+| --- | --- | --- |
+| Live data updates | [Realtime](/docs/apis/realtime) subscriptions to rows, files, and auth events | Live queries by default |
+| Server-side filtering | [Realtime queries](/blog/post/announcing-realtime-queries) on subscriptions | Built into InstaQL subscriptions |
+| Presence | [Presences API](/docs/apis/realtime/presences) with status and metadata | [Rooms and presence](https://www.instantdb.com/docs/presence-and-topics) |
+| Cursors and typing | Store cursor position or typing status in presence metadata | Built-in components for React |
+| Offline | [Offline sync](/docs/products/databases/tablesdb/offline) with [RxDB](/integrations/replication-rxdb) | Offline cache built in |
+
+Appwrite presences work in every client and server SDK, not just React. You can see presences and realtime working together in [this Snapchat clone tutorial](/blog/post/building-snapchat-clone-with-presences-and-realtime).
+
+# Appwrite vs InstantDB: authentication and permissions
+
+| Auth feature | Appwrite | InstantDB |
+| --- | --- | --- |
+| Email and password | Yes | Not built in |
+| Email codes | [Email OTP](/docs/products/auth/email-otp) | Magic codes |
+| Magic URL | [Yes](/docs/products/auth/magic-url) | Not built in |
+| Phone (SMS) OTP | [Yes](/docs/products/auth/phone-sms) | Not built in |
+| Passkeys | [Yes](/docs/products/auth/passkeys) | Not built in |
+| OAuth2 providers | 40+ | Google, Apple, GitHub, LinkedIn |
+| Guest users | [Anonymous sessions](/docs/products/auth/anonymous) | Guest auth |
+| MFA | [Yes](/docs/products/auth/mfa) | Not built in |
+| Teams and roles | [Teams](/docs/products/auth/teams) built in | Modeled in your schema and rules |
+
+InstantDB uses [permission rules](https://www.instantdb.com/docs/permissions) written as CEL expressions for each namespace. Appwrite uses [permissions](/docs/products/databases/tablesdb/permissions) on tables, rows, buckets, and files, granted to users, Teams, roles, and labels. For logic that rules cannot express, Appwrite Functions run trusted code on the server.
+
+# Appwrite vs InstantDB: backend logic, storage, and messaging
+
+InstantDB does not include serverless functions or site hosting. You run server logic on your own backend with its [Admin SDK](https://www.instantdb.com/docs/backend) or HTTP API, and react to changes with [webhooks](https://www.instantdb.com/docs/webhooks).
+
+Appwrite includes these services in one project:
+
+- **[Functions](/docs/products/functions)** in isolated runtimes for Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, .NET, Java, Kotlin, Swift, Rust, and more, triggered by HTTP, events, or schedules
+- **[Storage](/docs/products/storage)** with file and bucket [permissions](/docs/products/storage/permissions) and [image transformations](/docs/products/storage/images)
+- **[Messaging](/docs/products/messaging)** for email, SMS, and push notifications
+- **[Sites](/docs/products/sites)** for hosting your frontend next to your backend
+- **[Webhooks](/docs/apis/webhooks)** for sending events to other services
+
+# Appwrite vs InstantDB: pricing
+
+| | Appwrite | InstantDB |
+| --- | --- | --- |
+| Managed hosting | Appwrite Cloud | Instant Cloud, closed to new signups |
+| Free option | Free plan on Appwrite Cloud, or free to self-host | Free to self-host |
+| Paid plans | Pro from $25/month, Enterprise | No paid plans for new users |
+| Future of managed hosting | Ongoing | Ends August 31, 2027 |
+
+The Appwrite Free plan includes 75,000 monthly active users, 2 GB of storage, and unlimited hosted sites. Free projects pause after one week of inactivity. The Pro plan starts at $25/month with 200,000 monthly active users, 150 GB of storage, and daily backups. See [Appwrite pricing](/pricing) for current limits.
+
+Self-hosting InstantDB is free, but you pay for and run the infrastructure. Its [self-hosting guide](https://www.instantdb.com/docs/self-hosting) estimates about $30/month on a VPS, and at least $600/month on AWS with Aurora.
+
+# When to choose Appwrite
+
+Choose Appwrite when:
+
+- Your app runs on **Instant Cloud** and needs a new home before August 31, 2027
+- You want a **managed cloud** that is open for new projects, with the freedom to self-host later
+- You need **serverless functions, messaging, or frontend hosting** in the same project
+- You want **SQL features** such as joins, transactions, aggregations, or managed PostgreSQL
+- You build **native mobile apps** with Flutter, Swift, or Kotlin
+- You want **passkeys, phone auth, MFA, and Teams** without building them yourself
+
+# When InstantDB can still make sense
+
+InstantDB can still fit teams that are comfortable running and maintaining their own infrastructure. If your app depends on InstantDB's client-side query model and you are ready to self-host it, its open-source code and migration guide give you that option.
+
+# How to migrate from InstantDB to Appwrite
+
+Moving an InstantDB app to Appwrite takes seven steps:
+
+1. **Create an Appwrite project** on [Appwrite Cloud](https://cloud.appwrite.io) or a [self-hosted instance](/docs/advanced/self-hosting).
+2. **Recreate your namespaces as TablesDB tables**, and turn InstantDB links into [relationships](/docs/products/databases/tablesdb/relationships).
+3. **Export your data** with the InstantDB [Admin SDK](https://www.instantdb.com/docs/backend), then load it with [CSV imports](/docs/products/databases/tablesdb/csv-imports) or [bulk operations](/docs/products/databases/tablesdb/bulk-operations).
+4. **Move your users** with the [Users API](/docs/products/auth/users). InstantDB magic codes map to Appwrite [Email OTP](/docs/products/auth/email-otp), so users keep signing in with their email.
+5. **Copy files** from the InstantDB `$files` namespace into [Storage buckets](/docs/products/storage).
+6. **Recreate your permission rules** as Appwrite [permissions](/docs/products/databases/tablesdb/permissions), and move complex rules into [Functions](/docs/products/functions).
+7. **Replace live queries and presence** with [Realtime](/docs/apis/realtime) subscriptions and the [Presences API](/docs/apis/realtime/presences).
+
+Test authentication, relationships, permissions, and realtime behavior before you switch production traffic.
+
+# Appwrite vs InstantDB: the verdict
+
+InstantDB made realtime apps simple to build, and its open-source code is still available. With Instant Cloud closing, Appwrite gives teams a managed path forward with realtime, presence, and a complete backend in one platform.
+
+| Choose | If you need |
+| --- | --- |
+| **Appwrite** | A complete, managed backend with realtime, functions, messaging, and hosting that scales from prototype to production |
+| **Self-hosted InstantDB** | To keep InstantDB's client-side query model and run the infrastructure yourself |
+
+[Start building on Appwrite Cloud](https://cloud.appwrite.io) for free, or compare more options:
+
+- [Appwrite vs PocketBase: key differences](/blog/post/appwrite-vs-pocketbase)
+- [Appwrite vs Firebase: an open source alternative](/blog/post/open-source-firebase-alternative)
+- [Appwrite vs Supabase: a comparison of backend platforms](/blog/post/appwrite-compared-to-supabase)
+- [Best backend as a service platforms](/blog/post/best-backend-as-a-service-platforms)
+- [Appwrite documentation](/docs)
