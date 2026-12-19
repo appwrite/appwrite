@@ -49,6 +49,11 @@ pub async fn capture<F: Future>(write: F) -> (F::Output, Option<Created>) {
         .await
 }
 
+/// Whether a [`capture`] is waiting for this task's insert.
+pub(super) fn capturing() -> bool {
+    CAPTURE.try_with(|_| ()).is_ok()
+}
+
 pub(super) fn observe(db: &Database, collection: &Collection, batch: &[Document]) {
     if let [document] = batch {
         let _ = CAPTURE.try_with(|slot| {
