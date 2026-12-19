@@ -5754,7 +5754,7 @@ trait MigrationsBase
         $this->assertStringContainsStringIgnoringCase('Your data export has been completed successfully', $lastEmail['text']);
 
         // Extract download URL from email HTML
-        \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/push[^"]*)"/', $lastEmail['html'], $matches);
+        \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/download[^"]*)"/', $lastEmail['html'], $matches);
         $this->assertNotEmpty($matches[1], 'Download URL not found in email');
         $downloadUrl = html_entity_decode($matches[1]);
 
@@ -5762,15 +5762,15 @@ trait MigrationsBase
         $components = \parse_url($downloadUrl);
         $this->assertNotEmpty($components);
         \parse_str($components['query'] ?? '', $queryParams);
-        $this->assertArrayHasKey('jwt', $queryParams, 'JWT not found in download URL');
-        $this->assertNotEmpty($queryParams['jwt']);
-        $this->assertArrayHasKey('project', $queryParams, 'Project not found in download URL');
+        $this->assertArrayHasKey('token', $queryParams, 'Token not found in download URL');
+        $this->assertNotEmpty($queryParams['token']);
+        $this->assertSame('console', $queryParams['project'] ?? null, 'Console project not found in download URL');
         $this->assertStringContainsString('/storage/buckets/default/files/', $downloadUrl);
 
-        // Test download with JWT
+        // Test download with stateless resource token
         $path = \str_replace('/v1', '', $components['path']);
-        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&jwt=' . $queryParams['jwt']);
-        $this->assertEquals(200, $downloadWithJwt['headers']['status-code'], 'Failed to download file with JWT');
+        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&token=' . $queryParams['token']);
+        $this->assertEquals(200, $downloadWithJwt['headers']['status-code'], 'Failed to download file with token');
 
         // Verify the downloaded content is valid CSV
         $csvData = $downloadWithJwt['body'];
@@ -6980,17 +6980,17 @@ trait MigrationsBase
                 });
                 $this->assertNotEmpty($email);
                 $this->assertEquals('Your CSV export is ready', $email['subject']);
-                \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/push[^"]*)"/', $email['html'], $matches);
+                \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/download[^"]*)"/', $email['html'], $matches);
                 $this->assertNotEmpty($matches[1], 'Download URL not found in email');
                 $downloadUrl = html_entity_decode($matches[1]);
                 $components = \parse_url($downloadUrl);
                 $this->assertNotEmpty($components);
                 \parse_str($components['query'] ?? '', $queryParams);
-                $this->assertArrayHasKey('jwt', $queryParams);
-                $this->assertArrayHasKey('project', $queryParams);
+                $this->assertArrayHasKey('token', $queryParams);
+                $this->assertSame('console', $queryParams['project'] ?? null);
 
                 $path = \str_replace('/v1', '', $components['path']);
-                $downloadResponse = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&jwt=' . $queryParams['jwt']);
+                $downloadResponse = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&token=' . $queryParams['token']);
                 $this->assertEquals(200, $downloadResponse['headers']['status-code']);
 
                 $csvData = $downloadResponse['body'];
@@ -8430,7 +8430,7 @@ trait MigrationsBase
         $this->assertStringContainsStringIgnoringCase('Your data export has been completed successfully', $lastEmail['text']);
 
         // Extract download URL from email HTML
-        \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/push[^"]*)"/', $lastEmail['html'], $matches);
+        \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/download[^"]*)"/', $lastEmail['html'], $matches);
         $this->assertNotEmpty($matches[1], 'Download URL not found in email');
         $downloadUrl = html_entity_decode($matches[1]);
 
@@ -8438,15 +8438,15 @@ trait MigrationsBase
         $components = \parse_url($downloadUrl);
         $this->assertNotEmpty($components);
         \parse_str($components['query'] ?? '', $queryParams);
-        $this->assertArrayHasKey('jwt', $queryParams, 'JWT not found in download URL');
-        $this->assertNotEmpty($queryParams['jwt']);
-        $this->assertArrayHasKey('project', $queryParams, 'Project not found in download URL');
+        $this->assertArrayHasKey('token', $queryParams, 'Token not found in download URL');
+        $this->assertNotEmpty($queryParams['token']);
+        $this->assertSame('console', $queryParams['project'] ?? null, 'Console project not found in download URL');
         $this->assertStringContainsString('/storage/buckets/default/files/', $downloadUrl);
 
-        // Test download with JWT
+        // Test download with stateless resource token
         $path = \str_replace('/v1', '', $components['path']);
-        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&jwt=' . $queryParams['jwt']);
-        $this->assertEquals(200, $downloadWithJwt['headers']['status-code'], 'Failed to download file with JWT');
+        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&token=' . $queryParams['token']);
+        $this->assertEquals(200, $downloadWithJwt['headers']['status-code'], 'Failed to download file with token');
 
         // Verify the downloaded content is valid JSON
         $jsonData = $downloadWithJwt['body'];
