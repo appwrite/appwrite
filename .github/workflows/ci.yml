@@ -1310,6 +1310,17 @@ jobs:
           fi
           rustup toolchain install
 
+      - name: Expose the runner registry to workflow expressions
+        if: runner.environment == 'self-hosted'
+        run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
+
+      - name: Set up kache
+        id: kache
+        uses: $/.github/actions/kache
+        with:
+          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
+          repository: kache-database
+
       - name: Start the database servers
         timeout-minutes: 10
         run: |
@@ -1323,6 +1334,13 @@ jobs:
       # alone gives the same file without waiting for Build. --all-features builds the tests once
       # for both steps.
       - name: Check the filter signatures against the image's utopia-php/database
+        env:
+          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
+          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
+          KACHE_DEFERRED_DURABILITY: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: |
           docker build --quiet --target composer --build-arg TESTING=true --tag database-source . >/dev/null
           docker create --name database-source database-source >/dev/null
@@ -1335,6 +1353,13 @@ jobs:
       # The crate's SQL and Redis tests skip a server they cannot reach, so the workspace run in
       # the extension job passes them without running them; here the servers are up.
       - name: Test the database crate against the servers
+        env:
+          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
+          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
+          KACHE_DEFERRED_DURABILITY: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: cargo test --locked -p utopia-database --all-features
 
   build-rust:
@@ -1368,12 +1393,24 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
 
+      - name: Set up kache
+        id: kache
+        uses: $/.github/actions/kache
+        with:
+          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
+          repository: kache-rust
+
       - name: Build and push the Rust API
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
         with:
           context: .
           file: Dockerfile.rust
           push: true
+          build-contexts: |
+            kache=${{ steps.kache.outputs.bin }}
+            kache-config=${{ steps.kache.outputs.config }}
+          secret-files: |
+            kache-env=${{ steps.kache.outputs.env-file }}
           tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-${{ github.sha }}
           cache-from: |
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache

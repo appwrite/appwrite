@@ -373,6 +373,8 @@ database:
   - 'packages/{abuse,audit,database,migration,mongo,query}/**'
   - 'tests/compat/**'
   - 'bin/compat*'
+  - '.github/workflows/ci.yml'
+  - '.github/actions/kache/**'
 
 console:
   - 'apps/console/**'
