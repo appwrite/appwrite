@@ -40,6 +40,14 @@ Each stage is counted from the version's end-of-life date, as published by its l
 
 For example, a version that reaches its end of life on October 31, 2027 is deprecated in October 2027, stops accepting builds in December 2027, and is migrated in February 2028. If a language project extends support for a version, its stages move later with it.
 
+# Schedule {% #schedule %}
+
+The table below lists every runtime version and the month each stage starts. Deprecation starts in the end-of-life month. The [runtimes page](/docs/products/functions/runtimes) has the same dates per runtime, along with each version's architectures and where it's available on Appwrite Cloud.
+
+A dash means the version doesn't have dates yet. This covers versions that are already past their end of life, and languages that don't publish end-of-life dates. Their dates will be announced.
+
+{% partial file="runtimes-overview.md" /%}
+
 # Notifications {% #notifications %}
 
 Before a version is frozen, and again before it's migrated, the owners of every affected project get an email and a notification in the Console.

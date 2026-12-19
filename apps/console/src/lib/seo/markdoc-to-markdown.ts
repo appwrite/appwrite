@@ -98,7 +98,7 @@ function convertTables(text: string): string {
           continue
         }
 
-        const cellMatch = trimmed.match(/^\*\s?(.*)$/)
+        const cellMatch = trimmed.match(/^(?:\*\s?|-\s)(.*)$/)
         if (cellMatch) {
           current.push(cellMatch[1])
           continue

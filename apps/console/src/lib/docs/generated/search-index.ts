@@ -4959,7 +4959,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/functions/runtimes",
     "title": "Runtimes",
     "description": "Choose the right runtime environment for your serverless functions in Appwrite. Explore available runtimes, dependencies, and runtime-specific considerations.",
-    "excerpt": "Appwrite Functions supports an extensive list of runtimes to meet your unique tech preferences. Not all runtimes are available on Appwrite Cloud yet. Check the list below to know which ones are available on Appwrite Cloud. Available runtimes Below is a list of available Functions runtimes. The Appwrite team continually adds support for new runtimes. While still in beta, Appwrite Cloud has limited support for Cloud runtimes. As we continue to improve our Cloud offering, we will add support for…",
+    "excerpt": "Appwrite Functions supports an extensive list of runtimes to meet your unique tech preferences. Not every runtime version is enabled on Appwrite Cloud. The **Appwrite Cloud** column of each table shows where a version is available. Available runtimes Each table below lists the versions of one runtime and when Appwrite retires each of them. The runtime lifecycle explains what each stage means. - **End of life** is the month the language project stops supporting the version. From that month the…",
     "breadcrumbs": [
       "Functions",
       "Concepts",
