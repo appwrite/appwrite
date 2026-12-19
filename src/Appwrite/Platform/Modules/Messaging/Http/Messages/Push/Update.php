@@ -121,6 +121,7 @@ class Update extends Action
             ->param('priority', null, new Nullable(new WhiteList(['normal', 'high'])), 'Set the notification priority. "normal" will consider device battery state and may send notifications later. "high" will always attempt to immediately deliver the notification.', true, enum: new Enum(name: 'MessagePriority'))
             ->param('channelId', null, new Nullable(new Text(256, 0)), 'ID of the notification channel to deliver the notification on. The app must have already created a channel with this ID, otherwise the channel from the app manifest is used. Pass an empty string to clear it. Available only for Android platforms.', true)
             ->param('mutableContent', null, new Nullable(new Boolean()), 'If set to true, iOS runs the app\'s notification service extension before showing the notification, so it can change the content. Pushes with an image always set it. Available only for iOS Platform.', true)
+            ->param('dataOnly', null, new Nullable(new Boolean()), 'If set to true, the notification is delivered to Android as a data message: the title, body and other notification fields are sent in `data` and the app shows the notification itself. Available only for Android Platform.', true)
             ->inject('queueForEvents')
             ->inject('dbForProject')
             ->inject('dbForPlatform')
@@ -132,7 +133,7 @@ class Update extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $messageId, ?array $topics, ?array $users, ?array $targets, ?string $title, ?string $body, null|array|\stdClass $data, ?string $action, ?string $image, ?string $icon, ?string $sound, ?string $color, ?string $tag, ?int $badge, ?bool $draft, ?string $scheduledAt, ?bool $contentAvailable, ?bool $critical, ?string $priority, ?string $channelId, ?bool $mutableContent, Event $queueForEvents, Database $dbForProject, Database $dbForPlatform, Document $project, MessagingPublisher $publisherForMessaging, Response $response, array $platform, Request $request)
+    public function action(string $messageId, ?array $topics, ?array $users, ?array $targets, ?string $title, ?string $body, null|array|\stdClass $data, ?string $action, ?string $image, ?string $icon, ?string $sound, ?string $color, ?string $tag, ?int $badge, ?bool $draft, ?string $scheduledAt, ?bool $contentAvailable, ?bool $critical, ?string $priority, ?string $channelId, ?bool $mutableContent, ?bool $dataOnly, Event $queueForEvents, Database $dbForProject, Database $dbForPlatform, Document $project, MessagingPublisher $publisherForMessaging, Response $response, array $platform, Request $request)
     {
         $data = $this->normalizeJsonObject($data);
 
@@ -304,6 +305,10 @@ class Update extends Action
 
         if (!\is_null($mutableContent)) {
             $pushData['mutableContent'] = $mutableContent;
+        }
+
+        if (!\is_null($dataOnly)) {
+            $pushData['dataOnly'] = $dataOnly;
         }
 
         if (!\is_null($priority)) {

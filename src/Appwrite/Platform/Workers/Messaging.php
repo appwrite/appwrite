@@ -1372,7 +1372,7 @@ class Messaging extends Action
 
         $data = match ($providerType) {
             MESSAGE_TYPE_SMS => $this->buildSmsMessage($messageData, $provider),
-            MESSAGE_TYPE_PUSH => $this->buildPushMessage($messageData, $wake),
+            MESSAGE_TYPE_PUSH => $this->buildPushMessage($messageData, $wake, $provider->getAttribute('provider') === 'fcm'),
             MESSAGE_TYPE_EMAIL => $this->buildEmailMessage($dbForProject, $messageData, $provider, $attachments),
             default => throw new \Exception('Provider with the requested ID is of the incorrect type')
         };
@@ -1630,7 +1630,7 @@ class Messaging extends Action
         );
     }
 
-    private function buildPushMessage(Document $message, bool $wake = false): Push
+    private function buildPushMessage(Document $message, bool $wake = false, bool $fcm = false): Push
     {
         $to = $message['to'];
 
@@ -1675,6 +1675,31 @@ class Messaging extends Action
                 : Priority::NORMAL;
         }
 
+        // A data message runs the Android app's own handler, which draws the notification itself.
+        // Any notification field would make FCM draw it instead, so they all move into data.
+        if ($fcm && ($message['data']['dataOnly'] ?? false)) {
+            return new Push(
+                to: $to,
+                data: $this->buildFcmData($data ?? [], [
+                    'title' => $title,
+                    'body' => $body,
+                    'message' => $body,
+                    'channelId' => $channelId,
+                    'tag' => $tag,
+                    'icon' => $icon,
+                    'color' => $color,
+                    'sound' => $sound,
+                    'action' => $action,
+                    'image' => $image,
+                ]),
+                badge: $badge,
+                contentAvailable: $contentAvailable,
+                critical: $critical,
+                priority: $priority,
+                mutableContent: $mutableContent,
+            );
+        }
+
         return new Push(
             $to,
             $title,
@@ -1692,6 +1717,23 @@ class Messaging extends Action
             $priority,
             $channelId,
             mutableContent: $mutableContent,
+        );
+    }
+
+    /**
+     * Merge the notification fields into the sender's data. Fields win on a clash; FCM accepts only string values.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $fields
+     * @return array<string, string>
+     */
+    private function buildFcmData(array $data, array $fields): array
+    {
+        $fields = \array_filter($fields, fn ($value) => $value !== null && $value !== '');
+
+        return \array_map(
+            fn ($value) => \is_string($value) ? $value : (string) \json_encode($value),
+            $fields + $data,
         );
     }
 
