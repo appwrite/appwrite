@@ -3187,9 +3187,9 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "products/functions/runtimes/lifecycle",
     "title": "Runtime lifecycle",
-    "description": "How Appwrite deprecates, freezes, and migrates runtime versions for Functions and Sites, and what to do before each stage.",
+    "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/functions/templates",
