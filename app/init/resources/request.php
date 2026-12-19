@@ -1111,6 +1111,23 @@ return function (Container $context): void {
 
             $tokenId = $payload['tokenId'] ?? '';
             if (empty($tokenId)) {
+                if (
+                    ($payload['resourceType'] ?? null) === TOKENS_RESOURCE_TYPE_FILES
+                    && ($payload['projectId'] ?? null) === $project->getId()
+                    && \is_int($payload['exp'] ?? null)
+                    && \is_string($payload['bucketId'] ?? null) && $payload['bucketId'] !== ''
+                    && \is_string($payload['fileId'] ?? null) && $payload['fileId'] !== ''
+                    && \is_string($payload['bucketInternalId'] ?? null) && $payload['bucketInternalId'] !== ''
+                    && \is_string($payload['fileInternalId'] ?? null) && $payload['fileInternalId'] !== ''
+                ) {
+                    return new Document([
+                        'bucketId' => $payload['bucketId'],
+                        'fileId' => $payload['fileId'],
+                        'bucketInternalId' => $payload['bucketInternalId'],
+                        'fileInternalId' => $payload['fileInternalId'],
+                    ]);
+                }
+
                 return new Document([]);
             }
 
