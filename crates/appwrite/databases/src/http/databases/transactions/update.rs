@@ -154,6 +154,8 @@ fn status(status: &str) -> Document {
 /// `empty` to claim only a transaction with nothing staged. `writing` is set before the write.
 async fn claim(db: &Database, trusted: bool, id: &str, new: &str, empty: bool, writing: &AtomicBool) -> Result<Claim> {
     let work = db.with_transaction(|| async move {
+        // A retry starts over: a failed attempt rolled its write back.
+        writing.store(false, Ordering::SeqCst);
         let current = db.get_document("transactions", id, Vec::new(), true).await?;
         if !staging::pending(&current) {
             return Ok(Claim::Settled);
