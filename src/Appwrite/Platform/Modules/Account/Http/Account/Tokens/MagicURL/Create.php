@@ -16,6 +16,7 @@ use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Template\Template;
+use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\RoleId;
 use Appwrite\Utopia\Request;
@@ -95,6 +96,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('apiKey')
             ->inject('auditContext')
+            ->inject('user')
             ->callback($this->action(...));
     }
 
@@ -116,6 +118,7 @@ class Create extends Action
         Authorization $authorization,
         ?Key $apiKey,
         AuditContext $auditContext,
+        User $user,
     ): void {
         if (empty(System::getEnv('_APP_SMTP_HOST'))) {
             throw new Exception(Exception::GENERAL_SMTP_DISABLED, 'SMTP disabled');
@@ -137,9 +140,14 @@ class Create extends Action
                 throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `userId` param: ' . $newUserId->getDescription());
             }
 
+            // A signed-in anonymous account keeps its ID and data when it adds an email
+            $anonymous = !$user->isEmpty()
+                && empty($user->getAttribute('email'))
+                && empty($user->getAttribute('phone'));
+
             $limit = $project->getAttribute('auths', [])['limit'] ?? 0;
 
-            if ($limit !== 0) {
+            if ($limit !== 0 && !$anonymous) {
                 $total = $dbForProject->count('users', max: APP_LIMIT_USERS);
 
                 if ($total >= $limit) {
@@ -193,41 +201,54 @@ class Create extends Action
                 throw new Exception(Exception::USER_EMAIL_NOT_CORPORATE);
             }
 
-            $recipient = new Document([
-                '$id' => $userId,
-                '$permissions' => [
-                    Permission::read(Role::any()),
-                    Permission::update(Role::user($userId)),
-                    Permission::delete(Role::user($userId)),
-                ],
-                'email' => $email,
-                'emailVerification' => false,
-                'status' => true,
-                'password' => null,
-                'hash' => $proofForPassword->getHash()->getName(),
-                'hashOptions' => $proofForPassword->getHash()->getOptions(),
-                'passwordUpdate' => null,
-                'registration' => DateTime::now(),
-                'reset' => false,
-                'mfa' => false,
-                'prefs' => new \stdClass(),
-                'sessions' => null,
-                'tokens' => null,
-                'memberships' => null,
-                'authenticators' => null,
-                'search' => implode(' ', [$userId, $email]),
-                'accessedAt' => DateTime::now(),
-                'emailCanonical' => $emailMetadata['emailCanonical'],
-                'emailIsCanonical' => $emailMetadata['emailIsCanonical'],
-                'emailIsCorporate' => $emailMetadata['emailIsCorporate'],
-                'emailIsDisposable' => $emailMetadata['emailIsDisposable'],
-                'emailIsFree' => $emailMetadata['emailIsFree'],
-            ]);
+            if ($anonymous) {
+                try {
+                    $recipient = $authorization->skip(fn () => $dbForProject->updateDocument('users', $user->getId(), new Document([
+                        'email' => $email,
+                        'emailVerification' => false,
+                        ...$emailMetadata,
+                        'search' => implode(' ', [$user->getId(), $email]),
+                    ])));
+                } catch (Duplicate) {
+                    throw new Exception(Exception::USER_ALREADY_EXISTS);
+                }
+            } else {
+                $recipient = new Document([
+                    '$id' => $userId,
+                    '$permissions' => [
+                        Permission::read(Role::any()),
+                        Permission::update(Role::user($userId)),
+                        Permission::delete(Role::user($userId)),
+                    ],
+                    'email' => $email,
+                    'emailVerification' => false,
+                    'status' => true,
+                    'password' => null,
+                    'hash' => $proofForPassword->getHash()->getName(),
+                    'hashOptions' => $proofForPassword->getHash()->getOptions(),
+                    'passwordUpdate' => null,
+                    'registration' => DateTime::now(),
+                    'reset' => false,
+                    'mfa' => false,
+                    'prefs' => new \stdClass(),
+                    'sessions' => null,
+                    'tokens' => null,
+                    'memberships' => null,
+                    'authenticators' => null,
+                    'search' => implode(' ', [$userId, $email]),
+                    'accessedAt' => DateTime::now(),
+                    'emailCanonical' => $emailMetadata['emailCanonical'],
+                    'emailIsCanonical' => $emailMetadata['emailIsCanonical'],
+                    'emailIsCorporate' => $emailMetadata['emailIsCorporate'],
+                    'emailIsDisposable' => $emailMetadata['emailIsDisposable'],
+                    'emailIsFree' => $emailMetadata['emailIsFree'],
+                ]);
 
-            try {
-                $recipient = $authorization->skip(fn () => $dbForProject->createDocument('users', $recipient));
-            } catch (Duplicate) {
-                throw new Exception(Exception::USER_ALREADY_EXISTS);
+                try {
+                    $recipient = $authorization->skip(fn () => $dbForProject->createDocument('users', $recipient));
+                } catch (Duplicate) {
+                    throw new Exception(Exception::USER_ALREADY_EXISTS);
+                }
             }
         }
 
