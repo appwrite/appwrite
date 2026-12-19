@@ -1,0 +1,63 @@
+---
+layout: article
+title: Runtime lifecycle
+description: How Appwrite deprecates, freezes, and migrates runtime versions for Functions and Sites, and what to do before each stage.
+---
+
+Each runtime version, such as `node-22` or `python-3.12`, packages one version of a language with an operating system and its libraries. When a language version reaches its end of life (EOL) and stops getting security fixes, Appwrite retires the runtime in stages. Each stage is announced ahead of time, so you can move when it suits you.
+
+This applies to Functions runtimes and to Sites build runtimes, which also serve server-side rendered (SSR) sites.
+
+# Stages {% #stages %}
+
+Each language project publishes when its versions reach EOL. The [release policy](/docs/apis/release-policy#runtime-languages) links to each schedule. All stages are counted from that date.
+
+{% table %}
+* Stage {% width=120 %}
+* When {% width=160 %}
+* What changes
+---
+* Supported
+* Until EOL
+* You can create functions and sites on it, switch to it, and deploy. Appwrite rebuilds the image regularly with security fixes.
+---
+* Deprecated
+* At EOL
+* You can't pick it for a new function or site, or switch an existing one to it. Functions and sites already on it keep building, deploying, and running as before.
+---
+* Frozen
+* 2 months after EOL
+* New builds fail. This covers uploads, Git pushes, and redeploys. Your active deployment keeps serving traffic, and you can still activate an older deployment, because activating doesn't build.
+---
+* Migrated
+* 4 months after EOL
+* Appwrite switches every function and site still on the version to a supported version of the same language and rebuilds the active deployment.
+---
+* Removed
+* After migration
+* The version is no longer available on Appwrite Cloud.
+{% /table %}
+
+Each version's deprecation and removal month will be listed on the [runtimes page](/docs/products/functions/runtimes), so you can plan from the docs alone.
+
+Before a version is frozen and again before it is migrated, the owners of every affected project get an email and a notification in the Console.
+
+# Upgrade before the migration {% #upgrade %}
+
+Migration is a fallback. If you switch yourself, you choose the version, you can test it first, and you decide when the change goes live.
+
+1. Find the runtime of each function in its **Settings**, and the build runtime of each site in the site's **Settings**.
+2. Test your code on the new version. Create a second function or site with the same code, or use a separate project, and deploy it on the new runtime.
+3. Switch the runtime on the original function or site, then create a new deployment.
+
+{% info title="The runtime belongs to the function or site, not the deployment" %}
+Switching the runtime takes effect immediately, including for the active deployment that was built on the old version. Create a new deployment right after switching so your code is built on the new version. Activating an older deployment later runs it on the current runtime, not the one it was built with.
+{% /info %}
+
+If a build fails on the new version, the [build logs](/docs/products/functions/deployments#build-logs) show why. Most failures come from dependencies that don't support the new language version yet. Update them, then deploy again.
+
+The migration works the same way: Appwrite doesn't switch back if the rebuild fails, so you fix it and redeploy.
+
+# Self-hosted {% #self-hosted %}
+
+Self-hosted Appwrite follows the same dates, but a stage takes effect only when you upgrade to an Appwrite release made after that date. Your runtimes never change without an upgrade. You choose which runtimes are enabled with the `_APP_FUNCTIONS_RUNTIMES` and `_APP_SITES_RUNTIMES` [environment variables](/docs/advanced/self-hosting/configuration/environment-variables).

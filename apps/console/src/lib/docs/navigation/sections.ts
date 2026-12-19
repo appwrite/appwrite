@@ -2016,6 +2016,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             label: 'Runtimes',
             href: '/docs/products/functions/runtimes',
           },
+          {
+            label: 'Runtime lifecycle',
+            href: '/docs/products/functions/runtimes/lifecycle',
+          },
         ],
       },
       {
@@ -2314,6 +2318,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Frameworks',
             href: '/docs/products/sites/frameworks',
+          },
+          {
+            label: 'Runtime lifecycle',
+            href: '/docs/products/functions/runtimes/lifecycle',
           },
         ],
       },

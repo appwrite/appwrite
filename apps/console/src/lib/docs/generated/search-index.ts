@@ -4967,6 +4967,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "products/functions/runtimes/lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite deprecates, freezes, and migrates runtime versions for Functions and Sites, and what to do before each stage.",
+    "excerpt": "Each runtime version, such as or , packages one version of a language with an operating system and its libraries. When a language version reaches its end of life (EOL) and stops getting security fixes, Appwrite retires the runtime in stages. Each stage is announced ahead of time, so you can move when it suits you. This applies to Functions runtimes and to Sites build runtimes, which also serve server-side rendered (SSR) sites. Stages Each language project publishes when its…",
+    "breadcrumbs": [
+      "Functions",
+      "Concepts",
+      "Runtime lifecycle"
+    ]
+  },
+  {
     "slug": "products/functions/templates",
     "title": "Templates",
     "description": "Learn about Appwrite Functions' templates that let you jump start function development to extend your Appwrite APIs.",
