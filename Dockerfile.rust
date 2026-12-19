@@ -42,8 +42,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=bind,from=kache,target=/opt/kache \
     --mount=type=bind,from=kache-config,target=/opt/kache-config \
     --mount=type=secret,id=kache-env,required=false \
-    if [ -f /run/secrets/kache-env ]; then set -a && . /run/secrets/kache-env && set +a; fi \
-    && cargo build --release --locked -p appwrite-server \
+    envfile=/run/secrets/kache-env; [ -f "$envfile" ] || envfile=/dev/null; \
+    xargs -d '\n' -a "$envfile" sh -c 'exec env "$@" cargo build --release --locked -p appwrite-server' sh \
     && cp target/release/appwrite-rust /usr/local/bin/appwrite-rust
 
 FROM gcr.io/distroless/cc-debian12:nonroot AS production
