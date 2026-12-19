@@ -41,7 +41,7 @@ const GUARANTEES: { title: string; description: string; icon: LucideIcon }[] = [
   { title: 'IP addresses never stored', description: 'IP and user agent derive country and device, then are discarded.', icon: EyeOff },
   { title: 'Identifiers expire daily', description: 'Visitor hashes use a salt that rotates every 24 hours.', icon: CalendarClock },
   { title: 'Clean URLs', description: 'Query strings are stripped from pages and referrers, except campaign tags.', icon: Link2Off },
-  { title: 'Opt-outs respected', description: 'Visitors who send Do Not Track or Global Privacy Control are skipped.', icon: Hand },
+  { title: 'Opt-outs respected', description: 'Visitors who turn on Do Not Track are skipped by default.', icon: Hand },
   { title: 'No profiles, no resale', description: 'No cross-site tracking or ad profiles. Your data is never sold.', icon: UserX },
   { title: 'Stays in your region', description: 'Events live in the same Appwrite Cloud region as your project.', icon: MapPinned },
   { title: 'Retention you control', description: 'History follows your plan, and deleting a property purges it.', icon: Trash2 },
