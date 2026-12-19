@@ -9,7 +9,7 @@ let package = Package(
         .macOS(.v13)
     ],
     dependencies: [
-        .package(url: "https://github.com/vapor/vapor", from: "4.122.0"),
+        .package(url: "https://github.com/vapor/vapor", from: "4.122.4"),
         .package(
             url: "https://github.com/appwrite/sdk-for-swift",
             from: "24.0.0"
