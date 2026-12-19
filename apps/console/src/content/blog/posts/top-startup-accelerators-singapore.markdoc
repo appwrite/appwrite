@@ -19,7 +19,7 @@ faqs:
   - question: "What sectors are strongest in Singapore's startup scene?"
     answer: "Singapore has strong activity in fintech, deep tech, cybersecurity, blockchain or Web3, AI, and sustainability. Many accelerators focus on a vertical, so picking one aligned with your sector usually leads to better mentors, pilots, and follow-on investors."
   - question: "How can Appwrite help my Singapore-based startup?"
-    answer: "The [Appwrite Startups program](https://appwrite.io/startups) gives qualifying teams cloud credits, discounts, priority support, and an all-in-one backend platform with auth, databases, storage, functions, messaging, and hosting. Combined with an accelerator, it helps small teams ship faster without rebuilding infrastructure."
+    answer: "[Appwrite for startups](https://appwrite.io/startups) gives teams an all-in-one backend platform, starting on the Free plan, with auth, databases, storage, functions, messaging, and hosting. Combined with an accelerator, it helps small teams ship faster without rebuilding infrastructure."
   - question: "Do Singapore accelerators take equity?"
     answer: "Most equity-taking accelerators in Singapore follow the 5 to 10 percent range in exchange for seed funding, similar to global programs. Government-linked schemes often provide grants without equity, but they may require specific milestones, local registration, or co-funding from approved partners."
 ---
@@ -60,7 +60,7 @@ Incubators and accelerators are often used interchangeably, but they serve diffe
 
 If you're still building or refining your idea, an incubator offers room to explore. If you're already building momentum and need to scale quickly, an accelerator will push you toward investor readiness and market fit.
 
-{% call_to_action title="Build your startup with Appwrite" description="Join the Startups program and benefit from Appwrite’s all-in-one development platform to build, deploy, and scale your products." point1="Ship faster"  point2="Cloud credits and discounts" point3="Priority support" point4="Managed cloud solution" cta="Apply now" url="https://appwrite.io/startups" /%}
+{% call_to_action title="Build your startup with Appwrite" description="Build, deploy, and scale your product on Appwrite’s all-in-one development platform." point1="Ship faster"  point2="Free plan to start" point3="Pro when you have users" point4="Managed cloud solution" cta="Get started" url="https://appwrite.io/startups" /%}
 
 # 15 best incubators and accelerators for tech startups in Singapore
 
@@ -134,7 +134,7 @@ A fintech and digital innovation accelerator jointly run by United Overseas Bank
 - **Industries:** Fintech and adjacent tech (payments, lending, regtech, wealth management, SME tech solutions, etc.).
 - **Notable alumni:** **Turnkey Lender** (AI-driven lending software) expanded regionally during FinLab and attracted a US$2M investment from Vertex Ventures while in the program.
 
-{% call_to_action title="Build your startup with Appwrite" description="Join the Startups program and benefit from Appwrite’s all-in-one development platform to build, deploy, and scale your products." point1="Ship faster"  point2="Cloud credits and discounts" point3="Priority support" point4="Managed cloud solution" cta="Apply now" url="https://appwrite.io/startups" /%}
+{% call_to_action title="Build your startup with Appwrite" description="Build, deploy, and scale your product on Appwrite’s all-in-one development platform." point1="Ship faster"  point2="Free plan to start" point3="Pro when you have users" point4="Managed cloud solution" cta="Get started" url="https://appwrite.io/startups" /%}
 
 # 11. [500 Startups (500 Global)](https://500.co/)
 
@@ -173,7 +173,7 @@ An Asia-Pacific node of the global Startup Autobahn (initiated by Daimler and Pl
 
 # Conclusion
 
-No matter which incubator or accelerator you join, your infrastructure choices will define how quickly you can ship, iterate, and scale. That’s where the Appwrite Startup Program fits in. It acts as your technical foundation, giving your team access to secure, scalable backend and web hosting so you can focus on building your product.
+No matter which incubator or accelerator you join, your infrastructure choices will define how quickly you can ship, iterate, and scale. That’s where Appwrite fits in. It acts as your technical foundation, giving your team access to secure, scalable backend and web hosting so you can focus on building your product.
 
-From authentication to databases, storage, and functions, Appwrite’s open-source stack equips you to go from MVP to production fast. Being part of the program, you’ll also get exclusive perks, cloud credits, and priority support built for speed and scale. [Apply now](/startups)
+From authentication to databases, storage, and functions, Appwrite’s open-source stack equips you to go from MVP to production fast. Start on the Free plan and move to Pro when people use the product. [Get started](/startups)
 
