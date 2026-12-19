@@ -1,0 +1,474 @@
+[
+    {
+        "name": "Rows List",
+        "type": "rowList",
+        "key": "rows",
+        "model": "row"
+    },
+    {
+        "name": "Documents List",
+        "type": "documentList",
+        "key": "documents",
+        "model": "document"
+    },
+    {
+        "name": "Presences List",
+        "type": "presenceList",
+        "key": "presences",
+        "model": "presence"
+    },
+    {
+        "name": "Tables List",
+        "type": "tableList",
+        "key": "tables",
+        "model": "table"
+    },
+    {
+        "name": "Collections List",
+        "type": "collectionList",
+        "key": "collections",
+        "model": "collection"
+    },
+    {
+        "name": "Databases List",
+        "type": "databaseList",
+        "key": "databases",
+        "model": "database"
+    },
+    {
+        "name": "Indexes List",
+        "type": "indexList",
+        "key": "indexes",
+        "model": "index"
+    },
+    {
+        "name": "Column Indexes List",
+        "type": "columnIndexList",
+        "key": "indexes",
+        "model": "columnIndex"
+    },
+    {
+        "name": "Users List",
+        "type": "userList",
+        "key": "users",
+        "model": "user"
+    },
+    {
+        "name": "Sessions List",
+        "type": "sessionList",
+        "key": "sessions",
+        "model": "session"
+    },
+    {
+        "name": "Identities List",
+        "type": "identityList",
+        "key": "identities",
+        "model": "identity"
+    },
+    {
+        "name": "Notifications List",
+        "type": "notificationList",
+        "key": "notifications",
+        "model": "notification"
+    },
+    {
+        "name": "Logs List",
+        "type": "logList",
+        "key": "logs",
+        "model": "log"
+    },
+    {
+        "name": "Files List",
+        "type": "fileList",
+        "key": "files",
+        "model": "file"
+    },
+    {
+        "name": "Buckets List",
+        "type": "bucketList",
+        "key": "buckets",
+        "model": "bucket"
+    },
+    {
+        "name": "Resource Tokens List",
+        "type": "resourceTokenList",
+        "key": "tokens",
+        "model": "resourceToken"
+    },
+    {
+        "name": "Videos List",
+        "type": "videoList",
+        "key": "videos",
+        "model": "video"
+    },
+    {
+        "name": "Video Codecs List",
+        "type": "videoCodecList",
+        "key": "codecs",
+        "model": "videoCodec"
+    },
+    {
+        "name": "Video Profiles List",
+        "type": "videoProfileList",
+        "key": "profiles",
+        "model": "videoProfile"
+    },
+    {
+        "name": "Video Renditions List",
+        "type": "videoRenditionList",
+        "key": "renditions",
+        "model": "videoRendition"
+    },
+    {
+        "name": "Video Captions List",
+        "type": "videoCaptionList",
+        "key": "captions",
+        "model": "videoCaption"
+    },
+    {
+        "name": "Teams List",
+        "type": "teamList",
+        "key": "teams",
+        "model": "team"
+    },
+    {
+        "name": "Memberships List",
+        "type": "membershipList",
+        "key": "memberships",
+        "model": "membership"
+    },
+    {
+        "name": "Sites List",
+        "type": "siteList",
+        "key": "sites",
+        "model": "site"
+    },
+    {
+        "name": "Site Templates List",
+        "type": "templateSiteList",
+        "key": "templates",
+        "model": "templateSite"
+    },
+    {
+        "name": "Functions List",
+        "type": "functionList",
+        "key": "functions",
+        "model": "function"
+    },
+    {
+        "name": "Function Templates List",
+        "type": "templateFunctionList",
+        "key": "templates",
+        "model": "templateFunction"
+    },
+    {
+        "name": "Installations List",
+        "type": "installationList",
+        "key": "installations",
+        "model": "installation"
+    },
+    {
+        "name": "VCS Namespaces List",
+        "type": "vcsNamespaceList",
+        "key": "namespaces",
+        "model": "vcsNamespace"
+    },
+    {
+        "name": "Branches List",
+        "type": "branchList",
+        "key": "branches",
+        "model": "branch"
+    },
+    {
+        "name": "Frameworks List",
+        "type": "frameworkList",
+        "key": "frameworks",
+        "model": "framework"
+    },
+    {
+        "name": "Function Frameworks List",
+        "type": "functionFrameworkList",
+        "key": "frameworks",
+        "model": "functionFramework"
+    },
+    {
+        "name": "Runtimes List",
+        "type": "runtimeList",
+        "key": "runtimes",
+        "model": "runtime"
+    },
+    {
+        "name": "Deployments List",
+        "type": "deploymentList",
+        "key": "deployments",
+        "model": "deployment"
+    },
+    {
+        "name": "Executions List",
+        "type": "executionList",
+        "key": "executions",
+        "model": "execution"
+    },
+    {
+        "name": "Projects List",
+        "type": "projectList",
+        "key": "projects",
+        "model": "project"
+    },
+    {
+        "name": "Webhooks List",
+        "type": "webhookList",
+        "key": "webhooks",
+        "model": "webhook"
+    },
+    {
+        "name": "Monitors List",
+        "type": "monitorList",
+        "key": "monitors",
+        "model": "monitor"
+    },
+    {
+        "name": "Alerts List",
+        "type": "alertList",
+        "key": "alerts",
+        "model": "alert"
+    },
+    {
+        "name": "Escalations List",
+        "type": "escalationList",
+        "key": "escalations",
+        "model": "escalation"
+    },
+    {
+        "name": "API Keys List",
+        "type": "keyList",
+        "key": "keys",
+        "model": "key"
+    },
+    {
+        "name": "Transfers List",
+        "type": "transferList",
+        "key": "transfers",
+        "model": "transfer"
+    },
+    {
+        "name": "Auth Providers List",
+        "type": "authProviderList",
+        "key": "platforms",
+        "model": "authProvider",
+        "public": false
+    },
+    {
+        "name": "Countries List",
+        "type": "countryList",
+        "key": "countries",
+        "model": "country"
+    },
+    {
+        "name": "Continents List",
+        "type": "continentList",
+        "key": "continents",
+        "model": "continent"
+    },
+    {
+        "name": "Languages List",
+        "type": "languageList",
+        "key": "languages",
+        "model": "language"
+    },
+    {
+        "name": "Currencies List",
+        "type": "currencyList",
+        "key": "currencies",
+        "model": "currency"
+    },
+    {
+        "name": "Phones List",
+        "type": "phoneList",
+        "key": "phones",
+        "model": "phone"
+    },
+    {
+        "name": "Metric List",
+        "type": "metricList",
+        "key": "metrics",
+        "model": "metric",
+        "public": false
+    },
+    {
+        "name": "Variables List",
+        "type": "variableList",
+        "key": "variables",
+        "model": "variable"
+    },
+    {
+        "name": "Mock Numbers List",
+        "type": "mockNumberList",
+        "key": "mockNumbers",
+        "model": "mockNumber"
+    },
+    {
+        "name": "Email Templates List",
+        "type": "emailTemplateList",
+        "key": "templates",
+        "model": "emailTemplate"
+    },
+    {
+        "name": "Status List",
+        "type": "healthStatusList",
+        "key": "statuses",
+        "model": "healthStatus"
+    },
+    {
+        "name": "Rule List",
+        "type": "proxyRuleList",
+        "key": "rules",
+        "model": "proxyRule"
+    },
+    {
+        "name": "Schedules List",
+        "type": "scheduleList",
+        "key": "schedules",
+        "model": "schedule"
+    },
+    {
+        "name": "Stages List",
+        "type": "stageList",
+        "key": "stages",
+        "model": "stage",
+        "paging": false,
+        "public": false
+    },
+    {
+        "name": "Locale codes list",
+        "type": "localeCodeList",
+        "key": "localeCodes",
+        "model": "localeCode"
+    },
+    {
+        "name": "Provider list",
+        "type": "providerList",
+        "key": "providers",
+        "model": "provider"
+    },
+    {
+        "name": "Message list",
+        "type": "messageList",
+        "key": "messages",
+        "model": "message"
+    },
+    {
+        "name": "Topic list",
+        "type": "topicList",
+        "key": "topics",
+        "model": "topic"
+    },
+    {
+        "name": "Subscriber list",
+        "type": "subscriberList",
+        "key": "subscribers",
+        "model": "subscriber"
+    },
+    {
+        "name": "Target list",
+        "type": "targetList",
+        "key": "targets",
+        "model": "target"
+    },
+    {
+        "name": "Transaction List",
+        "type": "transactionList",
+        "key": "transactions",
+        "model": "transaction"
+    },
+    {
+        "name": "Migrations List",
+        "type": "migrationList",
+        "key": "migrations",
+        "model": "migration"
+    },
+    {
+        "name": "Migrations Firebase Projects List",
+        "type": "firebaseProjectList",
+        "key": "projects",
+        "model": "firebaseProject"
+    },
+    {
+        "name": "Specifications List",
+        "type": "specificationList",
+        "key": "specifications",
+        "model": "specification"
+    },
+    {
+        "name": "VCS Content List",
+        "type": "vcsContentList",
+        "key": "contents",
+        "model": "vcsContent"
+    },
+    {
+        "name": "VectorsDB Collections List",
+        "type": "vectorsdbCollectionList",
+        "key": "collections",
+        "model": "vectorsdbCollection"
+    },
+    {
+        "name": "Embedding list",
+        "type": "embeddingList",
+        "key": "embeddings",
+        "model": "embedding"
+    },
+    {
+        "name": "Insights List",
+        "type": "insightList",
+        "key": "insights",
+        "model": "insight"
+    },
+    {
+        "name": "Reports List",
+        "type": "reportList",
+        "key": "reports",
+        "model": "report"
+    },
+    {
+        "name": "Reviews List",
+        "type": "reviewList",
+        "key": "reviews",
+        "model": "review"
+    },
+    {
+        "name": "Review Events List",
+        "type": "reviewEventList",
+        "key": "events",
+        "model": "reviewEvent"
+    },
+    {
+        "name": "Review Repositories List",
+        "type": "reviewRepositoryList",
+        "key": "repositories",
+        "model": "reviewRepository"
+    },
+    {
+        "name": "Review Authors List",
+        "type": "reviewAuthorList",
+        "key": "authors",
+        "model": "reviewAuthor"
+    },
+    {
+        "name": "Review Categories List",
+        "type": "reviewCategoryList",
+        "key": "categories",
+        "model": "reviewCategory"
+    },
+    {
+        "name": "Review Learnings List",
+        "type": "reviewLearningList",
+        "key": "learnings",
+        "model": "reviewLearning"
+    },
+    {
+        "name": "Passkeys List",
+        "type": "passkeyList",
+        "key": "passkeys",
+        "model": "passkey"
+    }
+]

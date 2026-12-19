@@ -18,42 +18,17 @@ use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\Queries\VcsRepositories;
 use Appwrite\Utopia\Response;
-use Appwrite\Utopia\Response\Model\AlgoArgon2;
-use Appwrite\Utopia\Response\Model\AlgoBcrypt;
-use Appwrite\Utopia\Response\Model\AlgoMd5;
-use Appwrite\Utopia\Response\Model\AlgoPhpass;
-use Appwrite\Utopia\Response\Model\AlgoScrypt;
-use Appwrite\Utopia\Response\Model\AlgoScryptModified;
-use Appwrite\Utopia\Response\Model\AlgoSha;
 use Appwrite\Utopia\Response\Model as ResponseModel;
-use Appwrite\Utopia\Response\Model\AttributeLine;
 use Appwrite\Utopia\Response\Model\ColumnBigInt;
-use Appwrite\Utopia\Response\Model\ColumnEmail;
-use Appwrite\Utopia\Response\Model\ColumnString;
-use Appwrite\Utopia\Response\Model\Error as ErrorModel;
-use Appwrite\Utopia\Response\Model\ErrorDev;
-use Appwrite\Utopia\Response\Model\FrameworkAdapter;
-use Appwrite\Utopia\Response\Model\HealthAntivirus;
-use Appwrite\Utopia\Response\Model\HealthStatus;
-use Appwrite\Utopia\Response\Model\Installation;
-use Appwrite\Utopia\Response\Model\Message;
-use Appwrite\Utopia\Response\Model\Metric;
 use Appwrite\Utopia\Response\Model\Migration;
-use Appwrite\Utopia\Response\Model\None as NoneModel;
 use Appwrite\Utopia\Response\Model\PlatformAndroid;
 use Appwrite\Utopia\Response\Model\PlatformApple;
 use Appwrite\Utopia\Response\Model\PlatformLinux;
-use Appwrite\Utopia\Response\Model\PlatformList;
-use Appwrite\Utopia\Response\Model\PlatformWeb;
 use Appwrite\Utopia\Response\Model\PlatformWindows;
 use Appwrite\Utopia\Response\Model\Preferences;
 use Appwrite\Utopia\Response\Model\Presence;
 use Appwrite\Utopia\Response\Model\Provider;
 use Appwrite\Utopia\Response\Model\Team;
-use Appwrite\Utopia\Response\Model\TemplateFramework;
-use Appwrite\Utopia\Response\Model\TemplateSite;
-use Appwrite\Utopia\Response\Model\TemplateVariable;
-use Appwrite\Utopia\Response\Model\Topic;
 use Appwrite\Utopia\Response\Model\UsageDataPoint;
 use Appwrite\Utopia\Response\Model\UsageProject;
 use Appwrite\Utopia\Response\Model\User;
@@ -160,7 +135,7 @@ final class FormatTest extends TestCase
                 auth: [AuthType::ADMIN],
                 responses: [new SDKResponse(code: 200, model: [Response::MODEL_COLUMN_STRING, Response::MODEL_COLUMN_EMAIL])],
             ));
-        $spec = (new OpenAPI3(new Container(), [], [$route], [new ColumnString(), new ColumnEmail()], [], ['console' => 0], 'console'))->parse();
+        $spec = (new OpenAPI3(new Container(), [], [$route], [new ResponseModel(Response::MODEL_COLUMN_STRING), new ResponseModel(Response::MODEL_COLUMN_EMAIL)], [], ['console' => 0], 'console'))->parse();
         $document = Parser::parse(json_encode($spec, JSON_THROW_ON_ERROR));
         $union = $document->paths['/tests/column']->operations['get']->responses['200']->content['application/json']->schema;
 
@@ -192,7 +167,7 @@ final class FormatTest extends TestCase
                 auth: [AuthType::ADMIN],
                 responses: [new SDKResponse(code: 200, model: [Response::MODEL_COLUMN_BIGINT, Response::MODEL_COLUMN_STRING, Response::MODEL_COLUMN_EMAIL])],
             ));
-        $spec = (new OpenAPI3(new Container(), [], [$route], [new ColumnBigInt(), new ColumnString(), new ColumnEmail()], [], ['console' => 0], 'console'))->parse();
+        $spec = (new OpenAPI3(new Container(), [], [$route], [new ColumnBigInt(), new ResponseModel(Response::MODEL_COLUMN_STRING), new ResponseModel(Response::MODEL_COLUMN_EMAIL)], [], ['console' => 0], 'console'))->parse();
         $document = Parser::parse(json_encode($spec, JSON_THROW_ON_ERROR));
         $union = $document->paths['/tests/column']->operations['get']->responses['200']->content['application/json']->schema;
 
@@ -228,7 +203,7 @@ final class FormatTest extends TestCase
     {
         $models = [
             new PlatformAndroid(),
-            new PlatformWeb(),
+            new ResponseModel(Response::MODEL_PLATFORM_WEB),
             new PlatformApple(),
             new PlatformWindows(),
             new PlatformLinux(),
@@ -238,17 +213,17 @@ final class FormatTest extends TestCase
             $this->assertSame('PlatformType', $model->getRules()['type']['enumSDKName']);
         }
 
-        $this->assertArrayNotHasKey('enumSDKName', (new PlatformList())->getRules()['platforms']);
+        $this->assertArrayNotHasKey('enumSDKName', (new ResponseModel(Response::MODEL_PLATFORM_LIST))->getRules()['platforms']);
     }
 
     public function testHiddenRulesAreNotRequired(): void
     {
-        $this->assertNotContains('key', (new PlatformWeb())->getRequired());
+        $this->assertNotContains('key', (new ResponseModel(Response::MODEL_PLATFORM_WEB))->getRequired());
     }
 
     public function testExistingResponseEnumMetadataRemainsUnchanged(): void
     {
-        $this->assertSame('HealthCheckStatus', (new HealthStatus())->getRules()['status']['enumSDKName']);
+        $this->assertSame('HealthCheckStatus', (new ResponseModel(Response::MODEL_HEALTH_STATUS))->getRules()['status']['enumSDKName']);
     }
 
     public function testUnionWithAFreeStringBranchEmitsAnyOf(): void
@@ -416,7 +391,7 @@ final class FormatTest extends TestCase
                 responses: [new SDKResponse(code: Response::STATUS_CODE_OK, model: Response::MODEL_HEALTH_STATUS)],
             ));
 
-        $spec = (new OpenAPI3(new Container(), [], [$route], [new HealthStatus()], [], ['console' => 0], 'console'))->parse();
+        $spec = (new OpenAPI3(new Container(), [], [$route], [new ResponseModel(Response::MODEL_HEALTH_STATUS)], [], ['console' => 0], 'console'))->parse();
         $status = $spec['components']['schemas']['healthStatus']['properties']['status'];
 
         $this->assertSame('HealthCheckStatus', $status['title']);
@@ -809,7 +784,7 @@ final class FormatTest extends TestCase
         $models = [
             new Team(),
             new Preferences(),
-            new ErrorModel(),
+            new ResponseModel(Response::MODEL_ERROR),
         ];
 
         $openApi = (new OpenAPI3(new Container(), [], [$route], $models, [], ['console' => 0], 'console'))->parse();
@@ -847,7 +822,7 @@ final class FormatTest extends TestCase
         $models = [
             new Team(),
             new Preferences(),
-            new ErrorModel(),
+            new ResponseModel(Response::MODEL_ERROR),
         ];
 
         $openApi = (new OpenAPI3(new Container(), [], [$route], $models, [], ['console' => 0], 'console'))->parse();
@@ -907,11 +882,11 @@ final class FormatTest extends TestCase
         ];
 
         $models = [
-            new Message(),
-            new Topic(),
-            new Installation(),
-            new HealthAntivirus(),
-            new ErrorModel(),
+            new ResponseModel(Response::MODEL_MESSAGE),
+            new ResponseModel(Response::MODEL_TOPIC),
+            new ResponseModel(Response::MODEL_INSTALLATION),
+            new ResponseModel(Response::MODEL_HEALTH_ANTIVIRUS),
+            new ResponseModel(Response::MODEL_ERROR),
         ];
 
         $openApi = (new OpenAPI3(new Container(), [], $routes, $models, [], ['console' => 0], 'console'))->parse();
@@ -1017,7 +992,7 @@ final class FormatTest extends TestCase
                 ],
             ));
 
-        $openApi = (new OpenAPI3(new Container(), [], [$route], [new ErrorDev()], [], ['console' => 0], 'console'))->parse();
+        $openApi = (new OpenAPI3(new Container(), [], [$route], [new ResponseModel(Response::MODEL_ERROR_DEV)], [], ['console' => 0], 'console'))->parse();
         $trace = $openApi['components']['schemas']['errorDev']['properties']['trace'];
 
         $this->assertSame('array', $trace['type']);
@@ -1044,7 +1019,7 @@ final class FormatTest extends TestCase
             ->param('sessionId', 'current', new Text(256), 'Session ID.', true)
             ->param('filter', '', new Text(256), 'Optional query filter.', true);
 
-        $openApi = (new OpenAPI3(new Container(), [], [$route], [new NoneModel()], [], ['console' => 0], 'console'))->parse();
+        $openApi = (new OpenAPI3(new Container(), [], [$route], [new ResponseModel(Response::MODEL_NONE)], [], ['console' => 0], 'console'))->parse();
 
         $parameters = [];
         foreach ($openApi['paths']['/tests/{sessionId}']['get']['parameters'] as $parameter) {
@@ -1088,8 +1063,8 @@ final class FormatTest extends TestCase
 
         $models = [
             new UsageProject(),
-            new Metric(),
-            new ErrorModel(),
+            new ResponseModel(Response::MODEL_METRIC),
+            new ResponseModel(Response::MODEL_ERROR),
         ];
 
         $openApi = (new OpenAPI3(new Container(), [], [$route], $models, [], ['console' => 0], 'console'))->parse();
@@ -1200,13 +1175,13 @@ final class FormatTest extends TestCase
 
         $models = [
             new User(),
-            new AlgoArgon2(),
-            new AlgoScrypt(),
-            new AlgoScryptModified(),
-            new AlgoBcrypt(),
-            new AlgoPhpass(),
-            new AlgoSha(),
-            new AlgoMd5(),
+            new ResponseModel(Response::MODEL_ALGO_ARGON2),
+            new ResponseModel(Response::MODEL_ALGO_SCRYPT),
+            new ResponseModel(Response::MODEL_ALGO_SCRYPT_MODIFIED),
+            new ResponseModel(Response::MODEL_ALGO_BCRYPT),
+            new ResponseModel(Response::MODEL_ALGO_PHPASS),
+            new ResponseModel(Response::MODEL_ALGO_SHA),
+            new ResponseModel(Response::MODEL_ALGO_MD5),
         ];
 
         $openApi = (new OpenAPI3(new Container(), [], [$route], $models, [], ['console' => 0], 'console'))->parse();
@@ -1255,7 +1230,7 @@ final class FormatTest extends TestCase
                 ],
             ));
 
-        $openApi = (new OpenAPI3(new Container(), [], [$requestRoute, $modelRoute], [new AttributeLine()], [], ['console' => 0], 'console'))->parse();
+        $openApi = (new OpenAPI3(new Container(), [], [$requestRoute, $modelRoute], [new ResponseModel(Response::MODEL_ATTRIBUTE_LINE)], [], ['console' => 0], 'console'))->parse();
 
         $openApiRequestDefault = $openApi['paths']['/tests/spatial']['post']['requestBody']['content']['application/json']['schema']['properties']['default'];
         $openApiModelDefault = $openApi['components']['schemas']['attributeLine']['properties']['default'];
@@ -1373,7 +1348,7 @@ final class FormatTest extends TestCase
             ))
             ->param('testId', '', new Text(256), 'Test ID.');
 
-        $openApi = (new OpenAPI3(new Container(), [], [$route], [new NoneModel()], [], ['console' => 0], 'console'))->parse();
+        $openApi = (new OpenAPI3(new Container(), [], [$route], [new ResponseModel(Response::MODEL_NONE)], [], ['console' => 0], 'console'))->parse();
 
         $openApiMethod = $openApi['paths']['/tests/{testId}']['delete'];
 
@@ -1410,7 +1385,7 @@ final class FormatTest extends TestCase
                 contentType: $contentType,
             ));
 
-        $openApi = (new OpenAPI3(new Container(), [], [$route], [new NoneModel()], [], ['console' => 0], 'console'))->parse();
+        $openApi = (new OpenAPI3(new Container(), [], [$route], [new ResponseModel(Response::MODEL_NONE)], [], ['console' => 0], 'console'))->parse();
 
         $openApiMethod = $openApi['paths']['/tests/file']['get'];
 
@@ -1443,7 +1418,7 @@ final class FormatTest extends TestCase
                 contentType: ContentType::EVENT_STREAM,
             ));
 
-        $openApi = (new OpenAPI3(new Container(), [], [$route], [new HealthStatus()], [], ['console' => 0], 'console'))->parse();
+        $openApi = (new OpenAPI3(new Container(), [], [$route], [new ResponseModel(Response::MODEL_HEALTH_STATUS)], [], ['console' => 0], 'console'))->parse();
 
         $this->assertSame(
             ['text/event-stream' => ['schema' => ['$ref' => '#/components/schemas/healthStatus']]],
@@ -1506,12 +1481,12 @@ final class FormatTest extends TestCase
         $models = [
             new Provider(),
             new Presence(),
-            new FrameworkAdapter(),
-            new TemplateFramework(),
-            new TemplateSite(),
-            new TemplateVariable(),
+            new ResponseModel(Response::MODEL_FRAMEWORK_ADAPTER),
+            new ResponseModel(Response::MODEL_TEMPLATE_FRAMEWORK),
+            new ResponseModel(Response::MODEL_TEMPLATE_SITE),
+            new ResponseModel(Response::MODEL_TEMPLATE_VARIABLE),
             new UsageDataPoint(),
-            new ErrorModel(),
+            new ResponseModel(Response::MODEL_ERROR),
         ];
         $routes = [$route];
 

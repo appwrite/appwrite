@@ -5,7 +5,7 @@ namespace Appwrite\Utopia\Response;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 
-abstract class Model
+class Model
 {
     public const TYPE_STRING = 'string';
     public const TYPE_INTEGER = 'integer';
@@ -18,6 +18,20 @@ abstract class Model
     public const TYPE_ARRAY = 'array';
     public const TYPE_ENUM = 'enum';
     public const TYPE_ID = 'id';
+
+    /**
+     * @var array<string, array<string, mixed>>|null
+     */
+    private static ?array $schemas = null;
+
+    /**
+     * @var array<string, array<string, mixed>>
+     */
+    private static array $bases = [];
+
+    protected string $type = '';
+
+    protected string $name = '';
 
     /**
      * @var bool
@@ -44,6 +58,23 @@ abstract class Model
      */
     public array $conditions = [];
 
+    public function __construct(?string $type = null)
+    {
+        if ($type === null) {
+            return;
+        }
+
+        $schema = self::resolve($type);
+
+        $this->type = $type;
+        $this->name = $schema['name'];
+        $this->public = $schema['public'] ?? true;
+        $this->any = $schema['any'] ?? false;
+        $this->none = $schema['none'] ?? false;
+        $this->conditions = $schema['conditions'] ?? [];
+
+        $this->applyRules($schema['rules'] ?? []);
+    }
 
     /**
      * Filter Document Structure
@@ -127,14 +158,20 @@ abstract class Model
      *
      * @return string
      */
-    abstract public function getName(): string;
+    public function getName(): string
+    {
+        return $this->name;
+    }
 
     /**
      * Get Collection
      *
      * @return string
      */
-    abstract public function getType(): string;
+    public function getType(): string
+    {
+        return $this->type;
+    }
 
     /**
      * Get Rules
@@ -167,6 +204,145 @@ abstract class Model
         ], $options);
 
         return $this;
+    }
+
+    /**
+     * Apply rules from a named schema onto this model (used by downstream overlay subclasses).
+     */
+    protected function applySchema(string $type): void
+    {
+        $this->applyRules(self::resolve($type)['rules'] ?? []);
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $rules
+     */
+    private function applyRules(array $rules): void
+    {
+        foreach ($rules as $key => $rule) {
+            if ($rule['defaultNow'] ?? false) {
+                unset($rule['defaultNow']);
+                $rule['default'] = DateTime::now();
+            }
+
+            $this->addRule($key, $rule);
+        }
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    public static function allSchemas(): array
+    {
+        if (self::$schemas !== null) {
+            return self::$schemas;
+        }
+
+        self::$schemas = [];
+        self::loadDirectory(__DIR__ . '/../../../../app/config/models');
+
+        return self::$schemas;
+    }
+
+    public static function loadDirectory(string $directory): void
+    {
+        if (self::$schemas === null) {
+            self::allSchemas();
+        }
+
+        $basesFile = $directory . '/bases.json';
+        if (\is_file($basesFile)) {
+            self::loadFile($basesFile, base: true);
+        }
+
+        $files = \glob($directory . '/*.json') ?: [];
+        \sort($files);
+        foreach ($files as $file) {
+            $name = \basename($file);
+            if ($name === 'bases.json' || $name === 'lists.json') {
+                continue;
+            }
+
+            self::loadFile($file);
+        }
+    }
+
+    public static function loadFile(string $path, bool $base = false): void
+    {
+        if (self::$schemas === null) {
+            self::allSchemas();
+        }
+
+        /** @var \stdClass $raw */
+        $raw = \json_decode((string) \file_get_contents($path), false, 512, JSON_THROW_ON_ERROR);
+        foreach (\get_object_vars($raw) as $type => $def) {
+            /** @var array<string, mixed> $entry */
+            $entry = self::decodeDefinition($def);
+            if ($base) {
+                self::$bases[$type] = $entry;
+            } else {
+                self::$schemas[$type] = $entry;
+            }
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function decodeDefinition(mixed $def): array
+    {
+        /** @var array<string, mixed> $entry */
+        $entry = self::toArray($def);
+        if ($def instanceof \stdClass && isset($def->rules) && $def->rules instanceof \stdClass) {
+            foreach (\get_object_vars($def->rules) as $key => $rule) {
+                if (!$rule instanceof \stdClass) {
+                    continue;
+                }
+
+                foreach (['default', 'example'] as $field) {
+                    if (\property_exists($rule, $field)) {
+                        $entry['rules'][$key][$field] = self::toArray($rule->{$field}, preserveEmptyObject: true);
+                    }
+                }
+            }
+        }
+
+        return $entry;
+    }
+
+    private static function toArray(mixed $value, bool $preserveEmptyObject = false): mixed
+    {
+        if ($value instanceof \stdClass) {
+            $vars = \get_object_vars($value);
+            if ($vars === [] && $preserveEmptyObject) {
+                return new \stdClass();
+            }
+
+            return \array_map(static fn (mixed $v): mixed => self::toArray($v), $vars);
+        }
+
+        if (\is_array($value)) {
+            return \array_map(static fn (mixed $v): mixed => self::toArray($v), $value);
+        }
+
+        return $value;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function resolve(string $type): array
+    {
+        $schemas = self::allSchemas();
+        $schema = $schemas[$type] ?? self::$bases[$type];
+
+        if (isset($schema['extends'])) {
+            $parent = self::resolve($schema['extends']);
+            $schema['rules'] = \array_merge($parent['rules'] ?? [], $schema['rules'] ?? []);
+            $schema['conditions'] = \array_merge($parent['conditions'] ?? [], $schema['conditions'] ?? []);
+        }
+
+        return $schema;
     }
 
     /**
