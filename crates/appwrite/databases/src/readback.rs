@@ -116,19 +116,6 @@ fn lock_word(adapter: &str, locked: Option<bool>) -> &'static str {
     }
 }
 
-#[cfg(test)]
-mod lock_words {
-    use super::lock_word;
-
-    #[test]
-    fn sqlite_never_claims_a_row_lock() {
-        assert_eq!(lock_word("sqlite", Some(true)), "snapshot");
-        assert_eq!(lock_word("mariadb", Some(true)), "held");
-        assert_eq!(lock_word("mongodb", Some(false)), "not_held");
-        assert_eq!(lock_word("postgres", None), "none");
-    }
-}
-
 // Only log the comparison labels, never a document or a driver error.
 struct MismatchLog {
     route: &'static str,
@@ -181,5 +168,18 @@ impl Drop for Outcome {
         if let Some(reason) = self.skip {
             self.record("skipped", reason);
         }
+    }
+}
+
+#[cfg(test)]
+mod lock_words {
+    use super::lock_word;
+
+    #[test]
+    fn sqlite_never_claims_a_row_lock() {
+        assert_eq!(lock_word("sqlite", Some(true)), "snapshot");
+        assert_eq!(lock_word("mariadb", Some(true)), "held");
+        assert_eq!(lock_word("mongodb", Some(false)), "not_held");
+        assert_eq!(lock_word("postgres", None), "none");
     }
 }
