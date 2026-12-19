@@ -88,21 +88,40 @@ Appwrite uses these Docker volumes:
 - `appwrite-mariadb` - Database files (MariaDB installations)
 - `appwrite-mongodb` - Database files (MongoDB installations)
 
+## Volume names on your server {% #volume-names %}
+
+Docker Compose adds the project name to each volume name. The project name is the name of the directory that holds `docker-compose.yml`, unless you set `COMPOSE_PROJECT_NAME`. On a default installation in the `appwrite` directory, `appwrite-uploads` becomes `appwrite_appwrite-uploads`. Only `appwrite-builds` keeps its name without a prefix.
+
+List the volumes to get their exact names:
+
+```bash
+docker volume ls --filter name=appwrite
+```
+
+{% info title="Use the full volume name" %}
+If you pass a name that doesn't exist, such as `appwrite-uploads` without the prefix, `docker run -v` creates a new, empty volume instead of failing, and your backup archive comes out empty.
+{% /info %}
+
 ## Backup methods
 
 **Docker volume backup:**
 ```bash
+# Full volume name, as listed by docker volume ls
+VOLUME=appwrite_appwrite-uploads
+
 # Backup volume
-docker run --rm -v volume_name:/data -v $(pwd)/backup:/backup ubuntu tar czf "/backup/volume_name.tar.gz" -C /data .
+docker run --rm -v "$VOLUME":/data -v "$(pwd)/backup":/backup ubuntu tar czf "/backup/$VOLUME.tar.gz" -C /data .
 
 # Restore volume
-docker run --rm -v volume_name:/data -v $(pwd)/backup:/backup ubuntu tar xzf "/backup/volume_name.tar.gz" -C /data
+docker run --rm -v "$VOLUME":/data -v "$(pwd)/backup":/backup ubuntu tar xzf "/backup/$VOLUME.tar.gz" -C /data
 ```
+
+When you restore on another server, use the volume names listed there. They have a different prefix if Appwrite is installed in a directory with a different name.
 
 **Direct copy:**
 ```bash
-docker volume inspect volume_name
-sudo cp -a /var/lib/docker/volumes/volume_name/_data /backup/volume_name_backup
+VOLUME=appwrite_appwrite-uploads
+sudo cp -a "$(docker volume inspect --format '{{ .Mountpoint }}' "$VOLUME")" "/backup/$VOLUME"
 ```
 
 
