@@ -710,7 +710,8 @@ services:
       timeout: 5s
       retries: 20
   # The Rust API is part of docker-compose.yml. Development builds it from source, and starts it
-  # only with the `rust` profile, so a plain `docker compose up` stays PHP-only.
+  # with the `rust` profile, which .env enables: the Users module exists only in Rust, so a stack without it
+  # cannot serve `/v1/users`. Drop `rust` from COMPOSE_PROFILES only for a PHP-only run that never calls Users.
   appwrite-rust:
     profiles:
       - rust
@@ -757,6 +758,8 @@ services:
     volumes: !reset []
     environment:
       - _APP_RUST_SHADOW=enabled
+      # A dry run covers every module, whatever the live Rust API beside it serves.
+      - _APP_RUST_MODULES=all
 
 configs:
   redisinsight-connections.json:

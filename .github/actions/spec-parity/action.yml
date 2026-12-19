@@ -13,6 +13,7 @@ runs:
         docker run --rm --network none --entrypoint php
         -v "$PWD/generated-specs:/usr/src/code/app/config/specs"
         -v "$PWD/tests/e2e/specs:/usr/src/code/tests/e2e/specs:ro"
+        -v "$PWD/tests/unit/SDK:/usr/src/code/tests/unit/SDK:ro"
         -e _APP_STORAGE_LIMIT=5368709120
         "$IMAGE"
         vendor/bin/phpunit --do-not-cache-result --no-configuration --bootstrap app/init.php

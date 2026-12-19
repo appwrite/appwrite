@@ -1366,7 +1366,8 @@ jobs:
     name: Build / Rust
     needs: changes
     # gcrunner refuses jobs from forks, and the registry this pushes to is the runners'.
-    if: needs.changes.outputs.extension == 'true' && needs.changes.outputs.gcrunner == 'true'
+    # Every E2E job runs the Rust API: Users and other retired modules have no PHP code.
+    if: needs.changes.outputs.gcrunner == 'true'
     runs-on: gcrunner=${{ github.run_id }}/runner=build
     timeout-minutes: 45
     env:
@@ -1791,7 +1792,7 @@ jobs:
           docker compose logs --timestamps traefik | tail -n 200
 
   e2e-rust-dry-run:
-    name: Tests / E2E / Users and Account dry-run on Rust (${{ matrix.engine }})
+    name: Tests / E2E / Account dry-run on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
     runs-on: gcrunner=${{ github.run_id }}/runner=e2e
     timeout-minutes: 45
@@ -1803,7 +1804,11 @@ jobs:
       matrix:
         engine: [mariadb]
     env:
-      COMPOSE_PROFILES: ${{ matrix.engine }},rust-shadow
+      # Users has no PHP code to dry-run against: the live Rust API serves it (appwrite_server::RETIRED)
+      # and declines every other module to PHP, as in the PHP lanes.
+      COMPOSE_PROFILES: ${{ matrix.engine }},rust,rust-shadow
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       _APP_DB_ADAPTER: ${{ matrix.engine }}
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
@@ -1841,8 +1846,8 @@ jobs:
         run: |
           docker compose exec -T appwrite-rust-shadow /usr/local/bin/appwrite-rust health
           status="$(docker compose exec -T appwrite curl -s -o /dev/null -w '%{http_code}' -X POST \
-            -H 'Content-Type: application/json' -d '{}' http://appwrite-rust-shadow/v1/users)"
-          echo "POST /v1/users without the shadow header: ${status}"
+            -H 'Content-Type: application/json' -d '{}' http://appwrite-rust-shadow/v1/account)"
+          echo "POST /v1/account without the shadow header: ${status}"
           if [ "${status}" != "405" ]; then
             echo "::error::the shadow Rust API did not refuse a write that is not a dry run"
             exit 1
@@ -1851,26 +1856,26 @@ jobs:
       - name: Replay immediate async executions on the shadow API
         run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
 
-      - name: Run the Users and Account suites, each write dry-run on Rust first
+      - name: Run the Account suite, each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Users Account; do
+          for suite in Account; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
-              -e _APP_E2E_DRY_RUN_PATHS=/v1/users,/v1/account \
+              -e _APP_E2E_DRY_RUN_PATHS=/v1/account \
               -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
               --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-with-dry-runs.xml" \
               || echo "::warning::the ${suite} suite failed with the dry runs"
           done
 
-      - name: Run the Users and Account suites without the dry runs
+      - name: Run the Account suite without the dry runs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Users Account; do
+          for suite in Account; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
@@ -1886,7 +1891,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: users-account-dry-run-${{ matrix.engine }}
+          name: account-dry-run-${{ matrix.engine }}
           path: dry-run
           if-no-files-found: error
           retention-days: 7
@@ -1903,7 +1908,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         run: |
           status=0
-          for suite in Users Account; do
+          for suite in Account; do
             echo "${suite}:"
             python3 tests/e2e/dry-run/compare.py junit "dry-run/${suite}-with-dry-runs.xml" "dry-run/${suite}-without-dry-runs.xml" || status=1
           done
@@ -1930,12 +1935,17 @@ jobs:
     name: Tests / E2E / General
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 15
-    needs: [build, changes]
+    needs: [build, changes, build-rust]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' }}
     permissions:
       contents: read
       packages: read
     env:
-      COMPOSE_PROFILES: ''
+      # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
+      # it declines every other module, which its fallback sends to PHP.
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
+      COMPOSE_PROFILES: rust
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1948,6 +1958,10 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API
+        timeout-minutes: 20
+        uses: $/.github/actions/rust-api
 
       - name: Load and Start Appwrite
         timeout-minutes: 5
@@ -1991,12 +2005,17 @@ jobs:
     name: Tests / E2E / Security
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 25
-    needs: [build, changes]
+    needs: [build, changes, build-rust]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' }}
     permissions:
       contents: read
       packages: read
     env:
-      COMPOSE_PROFILES: ''
+      # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
+      # it declines every other module, which its fallback sends to PHP.
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
+      COMPOSE_PROFILES: rust
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2009,6 +2028,10 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API
+        timeout-minutes: 20
+        uses: $/.github/actions/rust-api
 
       - name: Load and Start Appwrite
         timeout-minutes: 5
@@ -2044,8 +2067,8 @@ jobs:
     name: Tests / E2E / ${{ matrix.database }} (${{ matrix.mode }}) / ${{ matrix.service.name }}
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner={1}', github.run_id, matrix.service.runner) || 'ubuntu-24.04' }}
     timeout-minutes: 35
-    needs: [build, changes]
-    if: needs.changes.outputs.services != '[]'
+    needs: [build, changes, build-rust]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' && needs.changes.outputs.services != '[]' }}
     permissions:
       contents: read
       packages: read
@@ -2058,6 +2081,10 @@ jobs:
         # Some services need tenant isolation coverage even on dedicated-only PR matrices.
         include: ${{ fromJSON(contains(fromJSON(needs.changes.outputs.modes), 'shared') && '[]' || needs.changes.outputs.shared) }}
     env:
+      # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
+      # it declines every other module, which its fallback sends to PHP.
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       # Permit the 100 MiB native read/overwrite regression in Storage.
       _APP_STORAGE_LIMIT: 134217728
       SERVICE: ${{ matrix.service.name }}
@@ -2117,7 +2144,7 @@ jobs:
             echo "_APP_EMBEDDING=enabled" >> $GITHUB_ENV
           fi
 
-          echo "COMPOSE_PROFILES=${COMPOSE_PROFILES}" >> $GITHUB_ENV
+          echo "COMPOSE_PROFILES=${COMPOSE_PROFILES},rust" >> $GITHUB_ENV
 
       - name: Pull images
         timeout-minutes: 10
@@ -2125,6 +2152,10 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API
+        timeout-minutes: 20
+        uses: $/.github/actions/rust-api
 
       - name: Provision Gitea
         if: matrix.service.name == 'VCSGitea'
@@ -2227,7 +2258,7 @@ jobs:
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 35
     needs: [build, changes, build-rust]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.changes.outputs.groups != '[]' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' && needs.changes.outputs.groups != '[]' }}
     permissions:
       contents: read
       packages: read
@@ -2237,10 +2268,14 @@ jobs:
         mode: ${{ fromJSON(needs.changes.outputs.modes) }}
         config: ${{ fromJSON(needs.changes.outputs.groups) }}
     env:
+      # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
+      # it declines every other module, which its fallback sends to PHP.
+      _APP_RUST_MODULES: ${{ matrix.config.group == 'abuseEnabled' && 'all' || 'retired' }}
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       # The S3 lane exercises a 100 MiB native read while an overwrite commits.
       _APP_STORAGE_LIMIT: 134217728
       # Shared tables mode connects every pool at boot, including the MongoDB-only DocumentsDB.
-      COMPOSE_PROFILES: ${{ matrix.mode == 'shared' && format('mongodb,{0}', matrix.config.compose_profiles) || matrix.config.compose_profiles }}
+      COMPOSE_PROFILES: ${{ matrix.mode == 'shared' && format('mongodb,rust,{0}', matrix.config.compose_profiles) || format('rust,{0}', matrix.config.compose_profiles) }}
       WAIT: ${{ matrix.config.wait }}
       TESTS: ${{ matrix.config.path }}
       GROUP: ${{ matrix.config.group }}
@@ -2259,22 +2294,20 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Pull the Rust API for the shared JWT limit
-        if: matrix.config.group == 'abuseEnabled' && needs.build-rust.result == 'success'
-        run: |
-          for attempt in 1 2 3; do
-            docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" && break
-            [ "$attempt" -lt 3 ] || exit 1
-            sleep 10
-          done
-          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
-          echo '_APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1' >> "$GITHUB_ENV"
+      - name: Pull the Rust API
+        timeout-minutes: 20
+        uses: $/.github/actions/rust-api
+
+      - name: Point the shared JWT limit tests at the Rust API
+        if: matrix.config.group == 'abuseEnabled'
+        run: echo '_APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1' >> "$GITHUB_ENV"
 
       - name: Load and Start Appwrite
         timeout-minutes: ${{ matrix.config.wait == 'clamav' && 15 || 5 }}
         env:
           _APP_OPTIONS_ABUSE: ${{ matrix.config.options_abuse }}
-          _APP_RUST_FALLBACK_RETIRED: account
+          # The shared JWT limit tests read Rust's own refusals. The other lanes decline Account to PHP.
+          _APP_RUST_FALLBACK_RETIRED: ${{ matrix.config.group == 'abuseEnabled' && 'account' || '' }}
           _APP_STORAGE_ANTIVIRUS: ${{ matrix.config.storage_antivirus }}
           # The s3 config points every storage device and the executor at the MinIO profile service.
           _APP_STORAGE_DEVICE: ${{ matrix.config.storage_device || 'local' }}
@@ -2298,9 +2331,6 @@ jobs:
             docker compose up -d --quiet-pull --wait --wait-timeout 780
           else
             docker compose up -d --quiet-pull --wait
-          fi
-          if [ -n "${_APP_E2E_RUST_ENDPOINT:-}" ]; then
-            docker compose up -d --no-deps --no-build --wait appwrite-rust
           fi
 
       - name: Wait for Open Runtimes
