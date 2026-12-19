@@ -77,6 +77,16 @@ pub(crate) async fn logs(db: &Database, transaction: &Document) -> Result<Vec<Do
     Ok(db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?)
 }
 
+/// Whether any operation is staged in `transaction`: `findOne('transactionLogs', ...)` of the commit.
+pub(crate) async fn staged_any(
+    db: &Database,
+    transaction: &Document,
+) -> std::result::Result<bool, utopia_database::Error> {
+    let queries = vec![Query::equal("transactionInternalId", [sequence_text(transaction)]), Query::limit(1)];
+    let found = db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?;
+    Ok(!found.is_empty())
+}
+
 /// Whether `operations` stage anything in collection `table`: when none do,
 /// `TransactionState::listDocuments()` and `countDocuments()` read the stored rows as a plain
 /// list does. Any operation on the table counts, even one that stages nothing.

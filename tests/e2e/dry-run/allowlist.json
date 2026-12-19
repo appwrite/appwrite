@@ -105,6 +105,11 @@
         "reason": "the dry-run job runs the Users and Account suites, which use no transactions; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
     },
     {
+        "route": "PATCH /v1/databases/transactions/:transactionId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which use no transactions; the Databases and TablesDB transaction suites cover the live commit and rollback, and crates/appwrite/databases/tests/transactions.rs covers the route"
+    },
+    {
         "route": "POST /v1/tablesdb/transactions",
         "condition": "never-requested",
         "reason": "the dry-run job runs the Users and Account suites, which use no transactions; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
@@ -113,6 +118,11 @@
         "route": "DELETE /v1/tablesdb/transactions/:transactionId",
         "condition": "never-requested",
         "reason": "the dry-run job runs the Users and Account suites, which use no transactions; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
+        "route": "PATCH /v1/tablesdb/transactions/:transactionId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which use no transactions; the Databases and TablesDB transaction suites cover the live commit and rollback, and crates/appwrite/databases/tests/transactions.rs covers the route"
     },
     {
         "route": "POST /v1/databases/transactions/:transactionId/operations",

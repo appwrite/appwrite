@@ -6,11 +6,28 @@ use serde_json::{Value, json};
 use utopia_database::PermissionType;
 use utopia_query::schema::IndexType;
 
-pub(super) fn transaction_examples() -> Value {
+pub(crate) fn transaction_examples() -> Value {
     json!({
         "commit": {"summary": "Commit the transaction", "value": {"commit": true}},
         "rollback": {"summary": "Roll back the transaction", "value": {"rollback": true}},
     })
+}
+
+/// An optional boolean flag that only `true` and `false` satisfy (`new Boolean()`).
+pub(crate) struct StrictFlag;
+
+impl Parameter for StrictFlag {
+    fn metadata(&self) -> Value {
+        Field::OptionalStrictFlag.metadata()
+    }
+}
+
+impl appwrite_core::platform::params::Input for StrictFlag {
+    type Output = bool;
+    fn read(&self, context: &mut appwrite_core::platform::Context, name: &str) -> appwrite_core::Result<bool> {
+        let value = context.optional(name, json!(false), &utopia_validators::object::Boolean::STRICT)?;
+        Ok(php_std::value::truthy(&value))
+    }
 }
 
 pub(super) enum Format {

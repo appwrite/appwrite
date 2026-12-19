@@ -1364,3 +1364,123 @@ async fn staged_patches_return_inherited_fields_but_log_only_the_patch() {
     }
     remove_databases("tx-partial");
 }
+
+/// `Transactions/Update.php`, rollback and an empty commit: the claim marks the transaction
+/// `rolled_back` or `committed`, the deletes worker is told, and a transaction that is no longer
+/// pending, expired or missing answers as PHP does. A commit that has operations to replay goes to
+/// PHP, with nothing written.
+#[utopia_async::test]
+async fn a_transaction_is_rolled_back_or_committed_empty() {
+    let stack = serving("tx-update").await;
+    let db = &stack.seeded.db;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let status_of = |id: String| async move {
+        let stored = db.authorization().skip(db.get_document("transactions", &id, Vec::new(), false)).await.unwrap();
+        stored.get("status").map(utopia_database::value::to_text)
+    };
+
+    for (n, path) in TRANSACTIONS.into_iter().enumerate() {
+        stage(&stack, &format!("rb{n}"), "pending", &[], &[("update", Some("b1"), json!({"title": "x"}))]).await;
+        let rolled =
+            send_json(&stack.platform, "PATCH", &format!("{path}/rb{n}"), &keyed, Some(&json!({"rollback": true})))
+                .await;
+        assert_eq!(rolled.status, 200, "{path}: {}", rolled.raw);
+        assert_eq!(rolled.body["status"], "rolled_back");
+        assert_eq!(status_of(format!("rb{n}")).await.as_deref(), Some("rolled_back"));
+        support::settle().await;
+        let queued = messages(&stack.sent, "LPUSH", "utopia-queue.queue.v1-deletes");
+        let message = queued.last().unwrap();
+        assert_eq!(message["payload"]["document"]["$id"], format!("rb{n}"));
+        assert_eq!(message["payload"]["document"]["status"], "rolled_back");
+        // A second rollback or a commit of a settled transaction is not ready.
+        for body in [json!({"rollback": true}), json!({"commit": true})] {
+            let again = send_json(&stack.platform, "PATCH", &format!("{path}/rb{n}"), &keyed, Some(&body)).await;
+            assert_eq!((again.status, again.kind()), (400, "transaction_not_ready"), "{}", again.raw);
+        }
+        remove_transaction(db, &format!("rb{n}")).await;
+
+        stage(&stack, &format!("empty{n}"), "pending", &[], &[]).await;
+        let committed =
+            send_json(&stack.platform, "PATCH", &format!("{path}/empty{n}"), &keyed, Some(&json!({"commit": true})))
+                .await;
+        assert_eq!(committed.status, 200, "{path}: {}", committed.raw);
+        assert_eq!(
+            (committed.body["status"].clone(), committed.body["operations"].clone()),
+            (json!("committed"), json!(0))
+        );
+        assert_eq!(status_of(format!("empty{n}")).await.as_deref(), Some("committed"));
+        remove_transaction(db, &format!("empty{n}")).await;
+
+        // Operations to replay: PHP serves it, and nothing is claimed.
+        stage(&stack, &format!("replay{n}"), "pending", &[], &[("update", Some("b1"), json!({"title": "x"}))]).await;
+        let declined =
+            send_json(&stack.platform, "PATCH", &format!("{path}/replay{n}"), &keyed, Some(&json!({"commit": true})))
+                .await;
+        assert_eq!((declined.status, declined.kind()), (405, "general_not_implemented"), "{}", declined.raw);
+        assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+        assert_eq!(status_of(format!("replay{n}")).await.as_deref(), Some("pending"));
+        remove_transaction(db, &format!("replay{n}")).await;
+
+        // The flags.
+        stage(&stack, &format!("flags{n}"), "pending", &[], &[]).await;
+        for (body, kind) in [
+            (json!({}), "general_bad_request"),
+            (json!({"commit": true, "rollback": true}), "general_bad_request"),
+            (json!({"commit": "yes"}), "general_argument_invalid"),
+            (json!({"rollback": "true"}), "general_argument_invalid"),
+        ] {
+            let refused = send_json(&stack.platform, "PATCH", &format!("{path}/flags{n}"), &keyed, Some(&body)).await;
+            assert_eq!((refused.status, refused.kind()), (400, kind), "{body}: {}", refused.raw);
+        }
+        assert_eq!(status_of(format!("flags{n}")).await.as_deref(), Some("pending"));
+        remove_transaction(db, &format!("flags{n}")).await;
+
+        let missing =
+            send_json(&stack.platform, "PATCH", &format!("{path}/nope"), &keyed, Some(&json!({"commit": true}))).await;
+        assert_eq!((missing.status, missing.kind()), (404, "transaction_not_found"), "{}", missing.raw);
+    }
+
+    let past = [("status", Value::from("pending")), ("expiresAt", Value::from("2020-01-01T00:00:00.000+00:00"))];
+    db.create_document("transactions", document("expired", &[], &past)).await.unwrap();
+    let expired = send_json(
+        &stack.platform,
+        "PATCH",
+        &format!("{}/expired", TRANSACTIONS[0]),
+        &keyed,
+        Some(&json!({"rollback": true})),
+    )
+    .await;
+    assert_eq!((expired.status, expired.kind()), (410, "transaction_expired"), "{}", expired.raw);
+    assert_eq!(status_of("expired".to_owned()).await.as_deref(), Some("pending"));
+    remove_databases("tx-update");
+}
+
+async fn remove_transaction(db: &utopia_database::Database, id: &str) {
+    db.authorization().skip(db.delete_document("transactions", id)).await.unwrap();
+}
+
+/// Only the user who made a transaction may settle it; for anyone else it is not found. Two
+/// rollbacks of the same transaction at once settle it once.
+#[utopia_async::test]
+async fn a_transaction_is_settled_by_its_owner_once() {
+    let stack = serving("tx-settle").await;
+    let path = TRANSACTIONS[0];
+    let created = send_json(&stack.platform, "POST", path, &[ADA], Some(&json!({}))).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let target = format!("{path}/{}", created.body["$id"].as_str().unwrap());
+    let refused = send_json(&stack.platform, "PATCH", &target, &[BOB], Some(&json!({"rollback": true}))).await;
+    assert_eq!((refused.status, refused.kind()), (404, "transaction_not_found"), "{}", refused.raw);
+
+    let body = json!({"rollback": true});
+    let (a, b) = futures_util::join!(
+        send_json(&stack.platform, "PATCH", &target, &[ADA], Some(&body)),
+        send_json(&stack.platform, "PATCH", &target, &[ADA], Some(&body)),
+    );
+    let mut statuses = [a.status, b.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 400], "{} / {}", a.raw, b.raw);
+    let settled = stack.get(&target, &[ADA]).await;
+    assert_eq!(settled.body["status"], "rolled_back");
+    remove_databases("tx-settle");
+}
