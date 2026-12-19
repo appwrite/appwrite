@@ -15,6 +15,8 @@ const todayHoursAgo = (hours: number) =>
 const PROJECT_ID = 'notificationsproj001'
 const ORGANIZATION_ID = 'orgacme00000000001'
 const ALERT_ID = 'alertfiring000000001'
+/** The most rows one bulk read change touches on the server. */
+const BULK_UPDATE_LIMIT = 100
 const PHONE_SNOOZE = new Date(NOW.getTime() + 3 * 3_600_000).toISOString()
 
 const ACCOUNT: Models.User<Models.Preferences> = {
@@ -296,21 +298,30 @@ async function mockApi(
           item.read !== read && (!subjectId || item.subjectId === subjectId),
       )
       for (const item of changed) item.read = read
-      return json(200, { total: changed.length, notifications: changed })
+      // The first mark-all reports a full page, so the Console asks again.
+      const total =
+        !subjectId && writes.bulkReads.length === 1
+          ? BULK_UPDATE_LIMIT
+          : changed.length
+      return json(200, { total, notifications: changed })
     }
     if (apiPath === '/notifications') {
-      const order = [...url.searchParams]
+      const queries = [...url.searchParams]
         .filter(([key]) => key.startsWith('queries'))
         .map(([, value]) => JSON.parse(value) as Record<string, unknown>)
-        .find((query) => query.method === 'orderDesc')?.attribute as
-        | keyof Models.Notification
-        | undefined
+      const order = queries.find((query) => query.method === 'orderDesc')
+        ?.attribute as keyof Models.Notification | undefined
+      const read = queries.find((query) => query.attribute === 'read')
+        ?.values as boolean[] | undefined
+      const matched = read
+        ? notifications.filter((item) => item.read === read[0])
+        : notifications
       const listed = order
-        ? [...notifications].sort((a, b) =>
+        ? [...matched].sort((a, b) =>
             String(b[order]).localeCompare(String(a[order])),
           )
-        : notifications
-      return json(200, { total: notifications.length, notifications: listed })
+        : matched
+      return json(200, { total: matched.length, notifications: listed })
     }
     const notificationId = apiPath.match(/^\/notifications\/([^/]+)$/)?.[1]
     if (notificationId && request.method() === 'PATCH') {
@@ -478,7 +489,10 @@ test.describe('Notification center (mocked API)', () => {
 
     await expect
       .poll(() => writes.bulkReads)
-      .toEqual([{ read: true, queries: [] }])
+      .toEqual([
+        { read: true, queries: [] },
+        { read: true, queries: [] },
+      ])
     expect(writes.reads).toEqual([])
   })
 
