@@ -104,9 +104,19 @@ final class Retired
 
         $response->status($answer->getStatusCode());
         foreach ($answer->getHeaders() as $name => $values) {
-            if (!\in_array(\strtolower((string) $name), self::HOP, true)) {
-                $response->header((string) $name, $values);
+            $name = \strtolower((string) $name);
+            if (\in_array($name, self::HOP, true)) {
+                continue;
             }
+            // PSR-7 gives every header as a list; Swoole takes a string, and a cookie is one header line each.
+            $values = \array_map('strval', (array) $values);
+            if ($name === 'set-cookie') {
+                foreach ($values as $cookie) {
+                    $response->rawcookie($cookie);
+                }
+                continue;
+            }
+            $response->header($name, \implode(', ', $values));
         }
         $response->end((string) $answer->getBody());
 
