@@ -37,6 +37,23 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Suostei Cambodia': 'Suostei Cambodia',
   'Selam Ethiopia': 'Selam Ethiopia',
   'Karibu Tanzania': 'Karibu Tanzania',
+  'Halo Indonesia': 'Halo Indonesia',
+  'Bonjour Cameroon': 'Bonjour Cameroon',
+  "Akwaba Côte d'Ivoire": "Akwaba Côte d'Ivoire",
+  'Nanga def, Senegal': 'Nanga def, Senegal',
+  'Salut Benin': 'Salut Benin',
+  'Woezor Togo': 'Woezor Togo',
+  'Bonjour Burkina Faso': 'Bonjour Burkina Faso',
+  'Muraho Rwanda': 'Muraho Rwanda',
+  'Mulishani Zambia': 'Mulishani Zambia',
+  'Mhoro Zimbabwe': 'Mhoro Zimbabwe',
+  'Moni Malawi': 'Moni Malawi',
+  'Mbote DR Congo': 'Mbote DR Congo',
+  'Olá Angola': 'Olá Angola',
+  'Salama Madagascar': 'Salama Madagascar',
+  'Hola Peru': 'Hola Peru',
+  'Hola Bolivia': 'Hola Bolivia',
+  'Marhaba Jordan': 'Marhaba Jordan',
   'Appwrite Start, a plan built for Bangladeshi developers.':
     'Appwrite Start。バングラデシュの開発者向けに設計されたプラン。',
   'Appwrite Start, a plan built for Filipino developers.':
@@ -67,6 +84,40 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'Appwrite Start。エチオピアの開発者向けに設計されたプラン。',
   'Appwrite Start, a plan built for Tanzanian developers.':
     'Appwrite Start。タンザニアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Indonesian developers.':
+    'Appwrite Start。インドネシアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Cameroonian developers.':
+    'Appwrite Start。カメルーンの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Ivorian developers.':
+    'Appwrite Start。コートジボワールの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Senegalese developers.':
+    'Appwrite Start。セネガルの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Beninese developers.':
+    'Appwrite Start。ベナンの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Togolese developers.':
+    'Appwrite Start。トーゴの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Burkinabè developers.':
+    'Appwrite Start。ブルキナファソの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Rwandan developers.':
+    'Appwrite Start。ルワンダの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Zambian developers.':
+    'Appwrite Start。ザンビアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Zimbabwean developers.':
+    'Appwrite Start。ジンバブエの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Malawian developers.':
+    'Appwrite Start。マラウイの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Congolese developers.':
+    'Appwrite Start。コンゴ民主共和国の開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Angolan developers.':
+    'Appwrite Start。アンゴラの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Malagasy developers.':
+    'Appwrite Start。マダガスカルの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Peruvian developers.':
+    'Appwrite Start。ペルーの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Bolivian developers.':
+    'Appwrite Start。ボリビアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Jordanian developers.':
+    'Appwrite Start。ヨルダンの開発者向けに設計されたプラン。',
   'New': '新規',
   'PostgreSQL announcement banner': 'PostgreSQL お知らせバナー',
   'Read more': '詳しく見る',
@@ -81,8 +132,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Add a new row. Nullable columns can be left empty or set to null.': '新しい行を追加します。NULL 許可の列は空のままにするか、null に設定できます。',
   'Add at least 2 points to form a line': '線を形成するには少なくとも 2 点を追加してください',
   'Add at least one non-relationship attribute to create indexes.': 'インデックスを作成するには、リレーション以外の属性を少なくとも 1 つ追加してください。',
-  'Add at least one non-relationship column to create indexes.': 'インデックスを作成するには、リレーション以外の列を少なくとも 1 つ追加してください。',
-  'Add at least one non-relationship column to suggest indexes.': 'インデックスを提案するには、リレーション以外の列を少なくとも 1 つ追加してください。',
+  'Add an indexable column to create indexes.': 'インデックスを作成するには、インデックス可能な列を追加してください。',
+  'Add an indexable column to suggest indexes.': 'インデックスを提案するには、インデックス可能な列を追加してください。',
   'A partial index may reduce the amount of data scanned.': '部分インデックスはスキャンするデータ量を減らせる場合があります。',
   'Add column': '列の追加',
   'Add custom policy': 'カスタムポリシーの追加',
@@ -205,7 +256,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Constraints': '制約',
   'Column updated successfully': '列を更新しました',
   'Columns': '列',
-  'columns': '列',
   'Combined ingress and egress.': '受信と送信の合計。',
   'Combined read and write throughput for instance storage.': 'インスタンスストレージの読み取りと書き込みの合計スループット。',
   'Coming soon': '近日公開',
@@ -471,7 +521,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Exact decimal number': '正確な小数',
   'True or false': 'true または false',
   'Calendar date': '日付',
-  'Time of day': '時刻',
   'Time with time zone': 'タイムゾーン付き時刻',
   'Date and time': '日時',
   'Date and time with time zone': 'タイムゾーン付き日時',
@@ -498,7 +547,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Delete Database': 'データベースの削除',
   'Delete database': 'データベースの削除',
   'Delete Databases': 'データベースの削除',
-  'Delete documents': 'ドキュメントの削除',
   'Delete index': 'インデックスの削除',
   'Delete policy': 'ポリシーの削除',
   'Delete row': '行の削除',
@@ -518,7 +566,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Display names have been updated': '表示名を更新しました',
   'Docs': 'ドキュメント',
   'Document data must be a JSON object': 'ドキュメントデータは JSON オブジェクトである必要があります',
-  'Document ID': 'ドキュメント ID',
   'Document level security': 'ドキュメントレベルセキュリティ',
   'Document permissions will be ignored.': 'ドキュメント権限は無視されます。',
   'Document-based databases with flexible schemas and dedicated compute.': '柔軟なスキーマと専用コンピュートを備えたドキュメントベースのデータベース。',
@@ -623,14 +670,12 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Database provisioning failed or timed out. Try again in a moment.':
     'データベースのプロビジョニングに失敗したか、タイムアウトしました。しばらくしてから再試行してください。',
   'Failed to create schema': 'スキーマの作成に失敗しました',
-  'Failed to create table': 'テーブルの作成に失敗しました',
   'Failed to delete backup': 'バックアップの削除に失敗しました',
   'Failed to delete backup policy': 'バックアップポリシーの削除に失敗しました',
   'Failed to delete backups': 'バックアップの削除に失敗しました',
   'Failed to delete databases': 'データベースの削除に失敗しました',
   'Failed to delete row': '行の削除に失敗しました',
   'Failed to delete table': 'テーブルの削除に失敗しました',
-  'Failed to duplicate row': '行の複製に失敗しました',
   'Failed to export SVG': 'SVG のエクスポートに失敗しました',
   'Failed to load connections': '接続の読み込みに失敗しました',
   'Failed to load credentials': '認証情報の読み込みに失敗しました',
@@ -640,7 +685,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Failed to load metrics': 'メトリクスの読み込みに失敗しました',
   'Failed to open ChatGPT': 'ChatGPT を開けませんでした',
   'Failed to open Claude': 'Claude を開けませんでした',
-  'Failed to open Cursor': 'Cursor を開けませんでした',
+  'Failed to open Grok Build': 'Grok Build を開けませんでした',
   'Failed to open Lovable': 'Lovable を開けませんでした',
   'Failed to restore backup': 'バックアップの復元に失敗しました',
   'Failed to save changes': '変更の保存に失敗しました',
@@ -676,7 +721,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Hourly': '毎時',
   'ID': 'ID',
   'ID copied to clipboard': 'ID をクリップボードにコピーしました',
-  'Idle in transaction': 'トランザクション内アイドル',
   'If document security is disabled, users can access documents': 'ドキュメントセキュリティが無効の場合、ユーザーはドキュメントにアクセスできます',
   'If row security is disabled, users can access rows': '行セキュリティが無効の場合、ユーザーは行にアクセスできます',
   'Import': 'インポート',
@@ -725,17 +769,13 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Loading database...': 'データベースを読み込み中...',
   'Loading databases...': 'データベースを読み込み中...',
   'Loading dedicated databases...': '専用データベースを読み込み中...',
-  'Loading documents…': 'ドキュメントを読み込み中…',
   'Loading files…': 'ファイルを読み込み中…',
   'Loading indexes…': 'インデックスを読み込み中…',
   'Loading policies...': 'ポリシーを読み込み中...',
-  'Loading rows…': '行を読み込み中…',
-  'Loading schema...': 'スキーマを読み込み中...',
   'Loading schemas…': 'スキーマを読み込み中…',
   'Loading specifications…': '仕様を読み込み中…',
   'Loading structure…': '構造を読み込み中…',
   'Loading table activity...': 'テーブルアクティビティを読み込み中...',
-  'Loading tables…': 'テーブルを読み込み中…',
   'Loading...': '読み込み中...',
   'Loading…': '読み込み中…',
   'Local file': 'ローカルファイル',
@@ -854,11 +894,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Select row': '行を選択',
   'rows selected': '行を選択',
   'documents selected': 'ドキュメントを選択',
-  'Row updated successfully': '行を更新しました',
-  'Row created successfully': '行を作成しました',
   'Document updated successfully': 'ドキュメントを更新しました',
   'Document created successfully': 'ドキュメントを作成しました',
-  'Row duplicated': '行を複製しました',
   'Document duplicated': 'ドキュメントを複製しました',
   'Failed to update row': '行の更新に失敗しました',
   'Failed to create row': '行の作成に失敗しました',
@@ -867,7 +904,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Failed to update document': 'ドキュメントの更新に失敗しました',
   'Failed to create document': 'ドキュメントの作成に失敗しました',
   'Failed to duplicate document': 'ドキュメントの複製に失敗しました',
-  'Failed to delete documents': 'ドキュメントの削除に失敗しました',
   'table': 'テーブル',
   'tables': 'テーブル',
   'row': '行',
@@ -878,7 +914,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'documents': 'ドキュメント',
   'columns': '列',
   'attributes': '属性',
-  'Update row': '行の更新',
   'Update document': 'ドキュメントの更新',
   'Row ID': '行 ID',
   'Document ID': 'ドキュメント ID',
@@ -945,7 +980,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Open transactions will be rolled back.': 'オープンなトランザクションはロールバックされます。',
   'Opening ChatGPT with schema context...': 'スキーマコンテキスト付きで ChatGPT を開いています...',
   'Opening Claude with schema context...': 'スキーマコンテキスト付きで Claude を開いています...',
-  'Opening Cursor with schema context...': 'スキーマコンテキスト付きで Cursor を開いています...',
+  'Opening Grok Build with schema context...': 'スキーマコンテキスト付きで Grok Build を開いています...',
   'Opening Lovable with schema context...': 'スキーマコンテキスト付きで Lovable を開いています...',
   'Optional table comment': 'テーブルコメント (任意)',
   'Order': '順序',
@@ -957,9 +992,11 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Permissions are configured at the table or row level. You can select the permission model for each table in its settings. When Row Level Security (RLS) is enabled, you can also modify permissions per row when updating individual rows.': '権限はテーブルレベルまたは行レベルで設定されます。各テーブルの設定で権限モデルを選択できます。行レベルセキュリティ (RLS) が有効な場合、個別の行を更新する際に行ごとの権限も変更できます。',
   'Permissions have been updated': '権限を更新しました',
   'Pick an Appwrite database or a native SQL engine.': 'Appwrite データベースまたはネイティブ SQL エンジンを選択してください。',
+  'Pick an Appwrite database or a native engine.': 'Appwrite データベースまたはネイティブエンジンを選択してください。',
   Production: '本番',
   'Production DocumentsDB': 'Production DocumentsDB',
   'Production MySQL': '本番 MySQL',
+  'Production MongoDB': '本番 MongoDB',
   'Production PostgreSQL': '本番 PostgreSQL',
   'Production TablesDB': 'Production TablesDB',
   'Production VectorsDB': 'Production VectorsDB',
@@ -1094,7 +1131,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Schema tools': 'スキーマツール',
   'Schema created': 'スキーマを作成しました',
   'Schema copied to clipboard': 'スキーマをクリップボードにコピーしました',
-  'Schema copied to clipboard. Paste it in Cursor.': 'スキーマをクリップボードにコピーしました。Cursor に貼り付けてください。',
+  'Schema copied to clipboard. Paste it in Grok Build.': 'スキーマをクリップボードにコピーしました。Grok Build に貼り付けてください。',
   'Schema downloaded': 'スキーマをダウンロードしました',
   'Schema exported as SVG': 'スキーマを SVG としてエクスポートしました',
   'Schema not loaded yet': 'スキーマはまだ読み込まれていません',
@@ -1117,6 +1154,10 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Select a compute tier to continue.': '続行するにはコンピュートティアを選択してください。',
   'Select a deletion method': '削除方法を選択',
   'Select a relation': 'リレーションを選択',
+  'Child side: this column was added by the relationship created on the related table.':
+    '子側: この列は関連テーブルで作成されたリレーションによって追加されました。',
+  'Parent side: the relationship was created on this table.':
+    '親側: このリレーションはこのテーブルで作成されました。',
   'Select a schema first': 'まずスキーマを選択',
   'Select a schema in the sidebar to explore tables, views, and relationships.': 'サイドバーでスキーマを選択し、テーブル、ビュー、リレーションを探索してください。',
   'Select a schema in the sidebar to manage enum types.': 'サイドバーでスキーマを選択し、enum 型を管理してください。',
@@ -1144,7 +1185,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Selected:': '選択:',
   'Sequential scans': 'シーケンシャルスキャン',
   'Serverless': 'Serverless',
-  'Session': 'セッション',
   'Session signals': 'セッションシグナル',
   'Set to NULL': 'NULL に設定',
   'Settings': '設定',
@@ -1166,7 +1206,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Specifications': '仕様',
   'Rename query tab': 'クエリタブの名前を変更',
   'SQL editor': 'SQL エディター',
-  'Expression': '式',
   'Expression': '式',
   'Stored as data. Quotes and escaping are applied for you.':
     'データとして保存されます。引用符とエスケープは自動で適用されます。',
@@ -1404,8 +1443,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Connection string': '接続文字列',
   'Host flags': 'ホストフラグ',
   'Commands': 'コマンド',
-  'Failed to update database name': 'データベース名の更新に失敗しました',
-  'Failed to delete database': 'データベースの削除に失敗しました',
   'Failed to load schema visualizer': 'スキーマビジュアライザーの読み込みに失敗しました',
   'Failed to update permissions': '権限の更新に失敗しました',
   'Failed to update security': 'セキュリティの更新に失敗しました',
@@ -1478,7 +1515,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Failed to update comment': 'コメントの更新に失敗しました',
   'Select a schema to visualize': '可視化するスキーマを選択',
   'Run': '実行',
-  'Explain': '説明',
+  'Explain': 'Explain',
   'Analyze': 'Analyze',
   'Analyzing query…': 'クエリを分析中…',
   'Analyze failed': '分析に失敗しました',
@@ -1568,8 +1605,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Database is pausing': 'データベースを一時停止しています',
   'Database is resuming': 'データベースを再開しています',
   'Database is deleting': 'データベースを削除しています',
-  'A database upgrade is in progress. Some operations may be temporarily unavailable.':
-    'データベースのアップグレード進行中です。一部の操作は一時的に利用できない場合があります。',
   'A database migration is in progress. Some operations may be temporarily unavailable.':
     'データベースの移行進行中です。一部の操作は一時的に利用できない場合があります。',
   'Starting dedicated migration': '専用コンピュートへの移行を開始しています',
@@ -1661,6 +1696,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Managed databases built into Appwrite for app data, documents, and AI workloads.': 'アプリデータ、ドキュメント、AI ワークロード向けに Appwrite に組み込まれたマネージドデータベースです。',
   'Dedicated PostgreSQL and MySQL engines for teams that need direct SQL compatibility.': '直接的な SQL 互換性が必要なチーム向けの専用 PostgreSQL および MySQL エンジンです。',
   'Dedicated managed PostgreSQL and MySQL engines you connect to with standard SQL clients.': '標準の SQL クライアントで接続する専用マネージド PostgreSQL および MySQL エンジン。',
+  'Dedicated PostgreSQL, MySQL, and MongoDB engines with their own drivers and tools.':
+    '独自のドライバーとツールを備えた専用の PostgreSQL、MySQL、MongoDB エンジン。',
   'Managed PostgreSQL hosting with full SQL, pgvector, and portable schemas for Prisma, Drizzle, and existing tooling.': 'フル SQL、pgvector、Prisma や Drizzle などの既存ツール向けの移植可能なスキーマを備えたマネージド PostgreSQL ホスティング。',
   'A dedicated PostgreSQL engine for teams that need direct SQL compatibility.': '直接的な SQL 互換性が必要なチーム向けの専用 PostgreSQL エンジンです。',
   'Relational-style database with tables, columns, and indexes. Ideal for structured data and complex queries.': 'テーブル、列、インデックスを備えたリレーショナル形式のデータベースです。構造化データや複雑なクエリに最適です。',
@@ -1669,6 +1706,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'A dedicated PostgreSQL database for relational workloads, SQL tooling, and portable schemas.': 'リレーショナルワークロード、SQL ツール、移植可能なスキーマ向けの専用 PostgreSQL データベースです。',
   'A dedicated MySQL database for common relational workloads and existing MySQL applications.': '一般的なリレーショナルワークロードや既存の MySQL アプリケーション向けの専用 MySQL データベースです。',
   'A dedicated MongoDB database for document workloads, flexible schemas, and existing MongoDB applications.': 'ドキュメントワークロード、柔軟なスキーマ、既存の MongoDB アプリケーション向けの専用 MongoDB データベースです。',
+  'A dedicated MongoDB database for document workloads and existing MongoDB applications.':
+    'ドキュメントワークロードと既存の MongoDB アプリケーション向けの専用 MongoDB データベース。',
   'Serverless and dedicated TablesDB databases for structured app data.': '構造化されたアプリデータ向けの Serverless および専用 TablesDB データベースです。',
   'Get powerful analytics and insights about your database performance and usage patterns.': 'データベースのパフォーマンスと使用パターンに関する強力な分析とインサイトを取得できます。',
   'Time elapsed since the PostgreSQL server process last started.': 'PostgreSQL サーバープロセスが最後に起動してからの経過時間です。',
@@ -1741,9 +1780,10 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Cluster topology': 'クラスタトポロジ',
   Proxy: 'プロキシ',
   'Primary instance': 'プライマリインスタンス',
-  Primary: 'プライマリ',
   'Read replica': '読み取りレプリカ',
   Replica: 'レプリカ',
+  Secondary: 'セカンダリ',
+  Secondaries: 'セカンダリ',
   'A single primary handles reads and writes. Add replicas to scale read traffic and improve failover.':
     '単一のプライマリが読み書きを処理します。レプリカを追加すると読み取りトラフィックをスケールし、フェイルオーバーを改善できます。',
   'The primary accepts writes and replicates changes to read replicas for query scaling and faster recovery.':
@@ -2129,8 +2169,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'used': '使用中',
   'Write IOPS latest': '最新の書き込み IOPS',
   'Restore to a point in time': '特定時点への復元',
-  'Choose a moment inside the recovery window. The target database is unavailable while restoring, and everything after that moment is discarded.':
-    'リカバリウィンドウ内の時点を選びます。復元中は対象データベースを利用できず、その時点より後のデータは破棄されます。',
+  'Choose a moment inside the recovery window. This database is unavailable while restoring, and everything after that moment is discarded.':
+    'リカバリウィンドウ内の時点を選びます。復元中はこのデータベースを利用できず、その時点より後のデータは破棄されます。',
   'Recovery window': 'リカバリウィンドウ',
   'Earliest': '最も早い時点',
   'Latest': '最も遅い時点',
@@ -2220,4 +2260,75 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Keep this database safe': 'このデータベースを安全に保つ',
   'Back up on a schedule, keep copies for as long as you need, and restore any of them when something goes wrong.':
     'スケジュールに沿ってバックアップし、必要な期間だけコピーを保持して、問題が起きたときにはいつでも復元できます。',
+  'This database runs the latest supported version.':
+    'このデータベースはサポートされている最新バージョンで稼働しています。',
+  'Upgrade to {version}':
+    '{version} にアップグレード',
+  'Upgrade to {version} started':
+    '{version} へのアップグレードを開始しました',
+  'Failed to start the upgrade':
+    'アップグレードを開始できませんでした',
+  'A version upgrade is in progress. Your database stays online while it runs.':
+    'バージョンのアップグレードを実行中です。実行中もデータベースはオンラインのままです。',
+  'Upgrade to a newer {engine} version. Upgrades run online while your database keeps serving traffic. Downgrades are not supported.':
+    '{engine} の新しいバージョンにアップグレードします。アップグレードはオンラインで実行され、データベースはトラフィックを処理し続けます。ダウングレードはできません。',
+  'A new instance is created on the target version and your data is copied over while the database stays online. Traffic switches over once it has caught up.':
+    '対象バージョンで新しいインスタンスが作成され、データベースがオンラインのままデータがコピーされます。同期が完了するとトラフィックが切り替わります。',
+  'At cutover, writes pause for a moment and open connections are closed, so your app needs to reconnect.':
+    '切り替え時に書き込みが一時的に停止し、開いている接続は閉じられるため、アプリの再接続が必要です。',
+  'Check that your installed extensions support the target version.':
+    'インストール済みの拡張機能が対象バージョンに対応しているか確認してください。',
+  'You cannot downgrade afterwards.':
+    'アップグレード後にダウングレードすることはできません。',
+  'Database safeguards':
+    'データベースの保護',
+  'This database is not fully protected':
+    'このデータベースは十分に保護されていません',
+  'No read replicas, so a primary failure takes it offline.':
+    '読み取りレプリカがないため、プライマリに障害が起きるとオフラインになります。',
+  'Point-in-time recovery is off.':
+    'ポイントインタイムリカバリが無効です。',
+  'No scheduled backups.':
+    'スケジュールされたバックアップがありません。',
+  'Add replicas':
+    'レプリカを追加',
+  'Add daily backup':
+    '日次バックアップを追加',
+  'Add read replicas':
+    '読み取りレプリカの追加',
+  'Replicas keep a copy of this database on separate nodes. One takes over if the primary fails, and they serve read traffic.':
+    'レプリカは、このデータベースのコピーを別のノードに保持します。プライマリに障害が起きるとレプリカが引き継ぎ、読み取りトラフィックも処理します。',
+  'Price per replica':
+    'レプリカあたりの料金',
+  'Additional cost':
+    '追加料金',
+  'Enable point-in-time recovery':
+    'ポイントインタイムリカバリの有効化',
+  'Add a daily backup policy':
+    '日次バックアップポリシーの追加',
+  'Back up this database every day at 02:00 UTC and keep each backup for 7 days.':
+    'このデータベースを毎日 02:00 UTC にバックアップし、各バックアップを 7 日間保持します。',
+  'Daily backup policy created':
+    '日次バックアップポリシーを作成しました',
+  'Some dedicated databases are not fully protected':
+    '一部の専用データベースが十分に保護されていません',
+  'They have no read replicas or no point-in-time recovery. Open a database to add them.':
+    '読み取りレプリカまたはポイントインタイムリカバリがありません。データベースを開いて追加してください。',
+  'Permanently delete this database and all its data. This action cannot be undone.': 'このデータベースとすべてのデータを完全に削除します。この操作は元に戻せません。',
+  'Create a backup policy to automate regular and secure data protection.': 'バックアップポリシーを作成して、定期的で安全なデータ保護を自動化します。',
+  'Create a manual backup or set up a policy to get started.': '手動バックアップを作成するか、ポリシーを設定して始めましょう。',
+  'Manual backups are retained forever unless manually deleted. Use for major data changes or rollback safeguards.': '手動バックアップは、手動で削除しない限り無期限に保持されます。大きなデータ変更の前や、ロールバックの備えとして使用してください。',
+  'I understand that all current database data will be permanently replaced by this backup.': '現在のデータベースデータがこのバックアップで完全に置き換えられることを理解しています。',
+  'Close a tab to open another script.': '別のスクリプトを開くには、タブを閉じてください。',
+  '{operation} on {collection}': '{collection} の {operation}',
+  '{language} example': '{language} の例',
+  'Recorded operations appear here.': '記録された操作がここに表示されます。',
+  'The threshold and sample rate apply to every database on the server, and to its slow query log.': 'しきい値とサンプルレートは、サーバー上のすべてのデータベースと、そのスロークエリログに適用されます。',
+  'Profiler level': 'プロファイラーのレベル',
+  'Open in tab': 'タブで開いています',
+  'Operations from client connections that have been running for more than {seconds} seconds.': '{seconds} 秒を超えて実行されているクライアント接続の操作です。',
+  'Operations per second': '1秒あたりの操作数',
+  'Operations per second handled by this database instance.': 'このデータベースインスタンスが処理する1秒あたりの操作数。',
+  'No operation metrics for this date range': 'この期間の操作メトリクスはありません',
+  'You can have up to {count} tabs open. Close one to open another.': 'タブは最大 {count} 個まで開けます。別のタブを開くには、いずれかを閉じてください。',
 }

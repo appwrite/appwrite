@@ -6,7 +6,6 @@ use Appwrite\Event\Event;
 use Appwrite\Geo\Geo;
 use Appwrite\Network\Cors;
 use Appwrite\Usage\Context as UsageContext;
-use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Document;
@@ -38,14 +37,13 @@ class Init extends Action
             ->inject('response')
             ->inject('cors')
             ->inject('project')
-            ->inject('user')
             ->inject('queueForEvents')
             ->inject('usage')
             ->inject('geo')
             ->callback($this->action(...));
     }
 
-    public function action(Request $request, Response $response, Cors $cors, Document $project, User $user, Event $queueForEvents, UsageContext $usage, Geo $geo): void
+    public function action(Request $request, Response $response, Cors $cors, Document $project, Event $queueForEvents, UsageContext $usage, Geo $geo): void
     {
         $corsHeaders = $cors->headers($request->getOrigin());
         $exposedHeaders = \array_filter(\array_map('trim', \explode(',', (string) ($corsHeaders[Cors::HEADER_EXPOSE_HEADERS] ?? ''))));
@@ -55,6 +53,8 @@ class Init extends Action
             'Content-Range',
             'ETag',
             'Last-Modified',
+            // The object's length on a GET answered as HeadObject, which has no Content-Length
+            'x-amz-meta-content-length',
         ])));
         foreach ($corsHeaders as $name => $value) {
             $response
@@ -74,12 +74,12 @@ class Init extends Action
             $response->addHeader('Strict-Transport-Security', "max-age={$maxAge}");
         }
 
-        // The S3 actions set the event name and params themselves; project and
-        // user identify the tenant for event fan-out and for the cache-delete
-        // messages the module builds from this queue.
-        $queueForEvents
-            ->setProject($project)
-            ->setUser($user);
+        // The S3 actions set the event name and params themselves; the project
+        // identifies the tenant for event fan-out and for the cache-delete
+        // messages the module builds from this queue. The user is not set here:
+        // a session sent alongside the signature is not the actor, so
+        // authorize() sets the signing key once the signature verifies.
+        $queueForEvents->setProject($project);
 
         // Mirrors the `api` group's "Enrich usage context with request
         // metadata" hook in app/controllers/general.php — the gateway meters

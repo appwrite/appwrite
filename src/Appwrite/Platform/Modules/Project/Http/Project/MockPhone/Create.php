@@ -75,7 +75,7 @@ class Create extends Action
 
         $mockNumbers = $auths['mockNumbers'] ?? [];
 
-        if (\count($mockNumbers) >= APP_LIMIT_COUNT) {
+        if (\count($mockNumbers) >= APP_LIMIT_MOCK_PHONES) {
             throw new Exception(Exception::MOCK_NUMBER_LIMIT_EXCEEDED);
         }
 

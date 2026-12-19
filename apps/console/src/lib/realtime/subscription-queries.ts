@@ -202,11 +202,11 @@ export function formatQueryEntryLabel(entry: SubscriptionQueryEntry): string {
   const operator =
     FILTER_OPERATORS.find((item) => item.key === entry.operatorKey)?.label ??
     entry.operatorKey
-  const needsValue = subscriptionQueryNeedsValue(entry.operatorKey)
+  const value = parseQueryEntryValue(entry)
   const tag = buildFilterTag(
     entry.attribute,
     operator,
-    needsValue ? parseQueryEntryValue(entry) : null,
+    typeof value === 'boolean' ? String(value) : value,
   )
   return tag.tag.replace(/\*\*/g, '')
 }

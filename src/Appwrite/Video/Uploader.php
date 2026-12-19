@@ -169,7 +169,7 @@ final class Uploader
             return 0.0;
         }
 
-        return \round(($this->bytes / $this->uploadSeconds) / 1_000_000, 2);
+        return ($this->bytes / $this->uploadSeconds) / 1_000_000;
     }
 
     /**

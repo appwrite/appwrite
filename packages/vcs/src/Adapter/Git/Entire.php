@@ -59,6 +59,8 @@ class Entire extends Git
      */
     public const PLUGIN_JWT_SKEW = 30;
 
+    protected const string JWT_ALGORITHM = 'EdDSA';
+
     /**
      * How long a minted installation token is reused. Tokens last about 45
      * minutes and are dropped five minutes before their own expiry.
@@ -121,6 +123,8 @@ class Entire extends Git
         'failure' => ['completed', 'failure'],
         'error' => ['completed', 'failure'],
         'cancelled' => ['completed', 'cancelled'],
+        'neutral' => ['completed', 'neutral'],
+        'action_required' => ['completed', 'action_required'],
     ];
 
     /**
@@ -161,6 +165,7 @@ class Entire extends Git
      * Control-plane API. Entire runs one core per jurisdiction and any serves
      * any installation; the nearest one is the right choice.
      */
+    #[\Override]
     protected string $endpoint = 'https://us.auth.entire.io/api/v1';
 
     /**
@@ -222,6 +227,7 @@ class Entire extends Git
      */
     protected int $provisioningInterval = 1_000_000;
 
+    #[\Override]
     protected string $accessToken = '';
 
     /**
@@ -258,6 +264,7 @@ class Entire extends Git
      *
      * @var array<string, string>
      */
+    #[\Override]
     protected $headers = ['content-type' => 'application/json'];
 
     public function __construct(protected Cache $cache)
@@ -409,7 +416,7 @@ class Entire extends Git
         $secretKey = $this->ed25519SecretKey($privateKey);
 
         $iat = time() - self::PLUGIN_JWT_SKEW;
-        $header = ['alg' => 'EdDSA', 'typ' => 'JWT'];
+        $header = ['alg' => self::JWT_ALGORITHM, 'typ' => 'JWT'];
         $claims = [
             'iss' => $this->issuer,
             'aud' => ($core === '' ? $this->coreEndpoint : $core) . '/api/authz/sts',
@@ -609,7 +616,7 @@ class Entire extends Git
             throw new Exception('Installation receipt ' . lcfirst($e->getMessage()), $e->getCode(), $e);
         }
 
-        if (($header['alg'] ?? '') !== 'EdDSA') {
+        if (($header['alg'] ?? '') !== self::JWT_ALGORITHM) {
             throw new Exception('Installation receipt has an unexpected algorithm');
         }
 
@@ -841,7 +848,7 @@ class Entire extends Git
             return false;
         }
 
-        if (($header['alg'] ?? '') !== 'EdDSA') {
+        if (($header['alg'] ?? '') !== self::JWT_ALGORITHM) {
             return false;
         }
 
@@ -1886,6 +1893,11 @@ class Entire extends Git
         }
 
         $responseBody = $this->body($response);
+
+        // A cut-short list could leave out a watched file, so it is no answer at all
+        if (($responseBody['truncated'] ?? false) === true) {
+            throw new Exception('The comparison has too many changed files to list.');
+        }
 
         $files = [];
         foreach ($this->nested($responseBody, 'files') as $file) {

@@ -21,6 +21,7 @@ import {
 import { formatCompactCount } from '@/lib/usage/format-metric'
 import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import {
+  MongoDbLeafIcon,
   MySQLDolphinIcon,
   PostgresElephantIcon,
 } from './database-mascot-icons'
@@ -29,7 +30,7 @@ import { useT } from '@/lib/i18n/translate'
 type DbTypeMeta = {
   id: string
   label: string
-  icon: 'table' | 'braces' | 'layers' | 'elephant' | 'dolphin'
+  icon: 'table' | 'braces' | 'layers' | 'elephant' | 'dolphin' | 'leaf'
   comingSoon?: boolean
   requiresUpgrade?: boolean
 }
@@ -72,6 +73,8 @@ function DbTypeIcon({
       return <PostgresElephantIcon className={iconClass} />
     case 'dolphin':
       return <MySQLDolphinIcon className={iconClass} />
+    case 'leaf':
+      return <MongoDbLeafIcon className={iconClass} />
     default:
       return null
   }
@@ -97,7 +100,7 @@ function formatIncludedOpsValue(
   t: (text: string) => string,
 ): string {
   if (value === 'unlimited') return t('Unlimited')
-  return `${formatCompactCount(value)} ${t('included')}`
+  return `${formatCompactCount(value, { decimals: 2 })} ${t('included')}`
 }
 
 function ServerlessPlanOps({

@@ -1,0 +1,32 @@
+//! Unknown routes (PHP: `app/controllers/general.php`, `Http::wildcard()`;
+//! hooks.json `wildcard`).
+//!
+//! A path PHP serves that Rust has no route for reaches this process through a prefix rule, so
+//! the 404 is declined ([`NotFound`]) where something reads that: a live process with a fallback
+//! has PHP serve it for any method, and a shadow tee counts it as unported. Without
+//! either, the answer is as it always was.
+
+use http::Method;
+use utopia_http::Response;
+
+use crate::Result;
+use crate::error::{Error, ErrorType};
+use crate::platform::context::Context;
+use crate::platform::{Group, Labels, Route};
+use crate::unported::{self, NotFound};
+
+pub(in crate::platform) async fn not_found(context: &mut Context) -> Result<Response> {
+    if context.state.config.fallback.is_some() || context.state.is_shadow() {
+        unported::decline(context, NotFound);
+    }
+    Err(Error::new(ErrorType::GeneralRouteNotFound))
+}
+
+/// Fallback route for unmatched paths (`general.php` wildcard).
+pub(in crate::platform) fn wildcard_route() -> Route {
+    crate::route!(
+        Method::GET, "/*", namespace: "", name: "wildcard", sdk: "",
+        scopes: &["global"], groups: &[Group::Api], labels: Labels::NONE,
+        action: not_found,
+    )
+}

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Models } from '@appwrite.io/console' // pragma: allowlist secret
 import { CheckCircle2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -26,11 +25,14 @@ import {
   MYSQL_DATABASE_SPECS_SOURCE,
   useDatabaseSpecifications,
   useProject,
+  useCreateMysqlDatabaseUpgrade,
   useUpdateMysqlDatabase,
 } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { cn } from '@/lib/utils'
 import { dedicatedDatabaseStatusBadgeVariant } from '@/lib/databases/dedicated-database-status'
+import { MYSQL_ENGINE_VERSIONS } from '@/lib/databases/engine-versions'
+import { DedicatedDatabaseVersionCard } from '../../_components/DedicatedDatabaseVersionCard'
 import { localizeResourceStatusLabel } from '@/lib/i18n/resource-status-labels'
 import { useT } from '@/lib/i18n/translate'
 import type { MysqlDatabaseSettingsCardProps } from './mysql-database-settings-types'
@@ -253,6 +255,24 @@ export function MysqlDatabaseDetailsCard({
   )
 }
 
+export function MysqlDatabaseVersionCard({
+  projectId,
+  databaseId,
+  database,
+  canWrite,
+}: MysqlDatabaseSettingsCardProps) {
+  const upgrade = useCreateMysqlDatabaseUpgrade(projectId, databaseId)
+  return (
+    <DedicatedDatabaseVersionCard
+      engine="MySQL"
+      versions={MYSQL_ENGINE_VERSIONS}
+      database={database}
+      canWrite={canWrite}
+      upgrade={upgrade}
+    />
+  )
+}
+
 export function MysqlDatabaseComputeTierCard({
   projectId,
   databaseId,
@@ -403,7 +423,10 @@ export function MysqlDatabaseComputeTierCard({
       </Table>
       {hasLockedDatabaseSpecifications(specs) ? (
         <div className="px-6 py-3">
-          <SpecificationsUpgradeNote orgId={project?.teamId} />
+          <SpecificationsUpgradeNote
+            orgId={project?.teamId}
+            analytics="mysql-spec-note-upgrade"
+          />
         </div>
       ) : null}
     </div>

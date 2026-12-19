@@ -114,19 +114,20 @@ trait PasswordDenyListBase
                     }
                 }
                 $this->assertNotEmpty($secret);
+                $idKey = $path === '/account/recovery' ? 'userId' : 'tokenId';
 
                 $rejected = [$this->blockedPassword()];
                 if ($this->passwordPolicy() === 'password-personal-data') {
                     foreach ([$userId, $email, explode('@', $email)[0], $name, $phone, substr($phone, 1)] as $field) {
                         $rejected[] = 'Prefix-' . strtoupper($field) . '-Suffix';
                     }
-                    $invalid = $this->client->call(Client::METHOD_PUT, $path, $this->passwordClientHeaders(), ['userId' => $userId, 'secret' => 'invalid', 'password' => 'Prefix-' . $name]);
+                    $invalid = $this->client->call(Client::METHOD_PUT, $path, $this->passwordClientHeaders(), [$idKey => $userId, 'secret' => 'invalid', 'password' => 'Prefix-' . $name]);
                     $this->assertSame(401, $invalid['headers']['status-code']);
                     $this->assertSame('user_invalid_token', $invalid['body']['type']);
                 }
 
                 foreach ($rejected as $blocked) {
-                    $response = $this->client->call(Client::METHOD_PUT, $path, $this->passwordClientHeaders(), ['userId' => $userId, 'secret' => $secret, 'password' => $blocked]);
+                    $response = $this->client->call(Client::METHOD_PUT, $path, $this->passwordClientHeaders(), [$idKey => $userId, 'secret' => $secret, 'password' => $blocked]);
                     $this->assertPasswordRejected($response);
                     $user = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $this->passwordServerHeaders());
                     $this->assertSame($before, $user['body']['passwordUpdate']);
@@ -134,12 +135,12 @@ trait PasswordDenyListBase
                 }
 
                 $allowed = 'Recovered-' . Id::unique();
-                $response = $this->client->call(Client::METHOD_PUT, $path, $this->passwordClientHeaders(), ['userId' => $userId, 'secret' => $secret, 'password' => $allowed]);
+                $response = $this->client->call(Client::METHOD_PUT, $path, $this->passwordClientHeaders(), [$idKey => $userId, 'secret' => $secret, 'password' => $allowed]);
                 $this->assertSame(200, $response['headers']['status-code']);
                 $this->passwordSession($email, $allowed);
                 $response = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $this->passwordServerHeaders(), ['email' => $email, 'password' => $password]);
                 $this->assertSame(401, $response['headers']['status-code']);
-                $response = $this->client->call(Client::METHOD_PUT, $path, $this->passwordClientHeaders(), ['userId' => $userId, 'secret' => $secret, 'password' => 'Another-' . Id::unique()]);
+                $response = $this->client->call(Client::METHOD_PUT, $path, $this->passwordClientHeaders(), [$idKey => $userId, 'secret' => $secret, 'password' => 'Another-' . Id::unique()]);
                 $this->assertSame(401, $response['headers']['status-code']);
                 $this->assertSame('user_invalid_token', $response['body']['type']);
             }

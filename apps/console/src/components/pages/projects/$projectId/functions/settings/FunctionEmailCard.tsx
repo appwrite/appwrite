@@ -24,7 +24,6 @@ import { useT } from '@/lib/i18n/translate'
 import {
   functionEmailAddress,
   isFunctionEmailEnabled,
-  putFunction,
   suggestFunctionEmailLabel,
   type FunctionWithEmail,
 } from '@/lib/function-email'
@@ -115,14 +114,11 @@ export function FunctionEmailCard({
         throw new Error('Project ID and Function ID are required')
       let updated: FunctionWithEmail = func
       if (nextEnabled !== savedEnabled) {
-        const projectSdk = sdk.forProject(projectId)
-        const params = buildFunctionUpdateParams(func, {}) as {
-          functionId: string
-        } & Record<string, unknown>
-        updated = await putFunction(projectSdk.client, {
-          ...params,
-          emailEnabled: nextEnabled,
-        })
+        updated = await sdk
+          .forProject(projectId)
+          .functions.update(
+            buildFunctionUpdateParams(func, { emailEnabled: nextEnabled }),
+          )
         queryClient.setQueryData(
           ['function', 'project', projectId, functionId],
           updated,

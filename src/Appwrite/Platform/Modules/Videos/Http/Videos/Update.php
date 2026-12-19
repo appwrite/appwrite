@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Videos\Http\Videos;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Videos\Base;
+use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -35,7 +36,7 @@ class Update extends Base
     public function __construct()
     {
         $this
-            ->setHttpMethod(Action::HTTP_REQUEST_METHOD_PUT)
+            ->setHttpMethod(Action::HTTP_REQUEST_METHOD_PATCH)
             ->setHttpPath('/v1/videos/:videoId')
             ->desc('Update video')
             ->groups(['api', 'videos'])
@@ -59,27 +60,31 @@ class Update extends Base
                 ]
             ))
             ->param('videoId', '', new UID(), 'Video unique ID.')
-            ->param('name', '', new Text(2048), 'Video name. Max length: 2048 chars.')
+            ->param('name', null, new Nullable(new Text(2048)), 'Video name. Max length: 2048 chars.', true)
             ->param('permissions', null, new Nullable(new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE, [PermissionType::Read, PermissionType::Update, PermissionType::Delete, PermissionType::Write])), 'An array of permission strings. By default, the current permissions are inherited. [Learn more about permissions](https://appwrite.io/docs/permissions).', true)
             ->inject('response')
             ->inject('dbForProject')
             ->inject('user')
             ->inject('authorization')
+            ->inject('project')
             ->inject('queueForEvents')
+            ->inject('purgeVideoSegmentCache')
             ->callback($this->action(...));
     }
 
     public function action(
         string $videoId,
-        string $name,
+        ?string $name,
         ?array $permissions,
         Response $response,
         Database $dbForProject,
         User $user,
         Authorization $authorization,
-        Event $queueForEvents
+        Document $project,
+        Event $queueForEvents,
+        SegmentCache $segmentCache
     ): void {
-        $video = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
+        $current = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId, nested: true);
 
         $roles = $authorization->getRoles();
         $isAPIKey = $user->isKey($roles);
@@ -110,23 +115,31 @@ class Update extends Base
             }
         }
 
-        if (\is_null($permissions)) {
-            $permissions = $video->getPermissions();
+        $updates = [];
+        if ($name !== null) {
+            $updates['name'] = $name;
+            $updates['search'] = \implode(' ', [$current->getAttribute('fileId', ''), $name]);
+        }
+        if ($permissions !== null) {
+            $updates['$permissions'] = $permissions;
         }
 
-        $data = new Document([
-            'name' => $name,
-            'search' => \implode(' ', [$video->getAttribute('fileId', ''), $name]),
-            '$permissions' => $permissions,
-        ]);
+        $data = new Document($updates);
 
         if ($isAPIKey || $isPrivilegedUser) {
-            $video = $authorization->skip(fn () => $dbForProject->updateDocument('videos', $video->getId(), $data));
+            $video = $authorization->skip(fn () => $dbForProject->updateDocument('videos', $current->getId(), $data));
         } else {
-            $video = $dbForProject->updateDocument('videos', $video->getId(), $data);
+            $video = $dbForProject->updateDocument('videos', $current->getId(), $data);
         }
 
+        // Drop Fastly's public segment copies for this video (old updatedAt URLs
+        // share the Surrogate-Key). Rename and permission changes both land here.
+        $segmentCache->purge($project->getId(), $video->getId());
+
         $queueForEvents->setParam('videoId', $video->getId());
+
+        // Update skips subqueries; name and permissions do not change renditions.
+        $video->setAttribute('renditions', $current->getAttribute('renditions', []));
 
         $response->dynamic($video, Response::MODEL_VIDEO);
     }

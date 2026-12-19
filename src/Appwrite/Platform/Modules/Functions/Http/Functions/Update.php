@@ -92,7 +92,7 @@ class Update extends Base
             ->param('installationId', '', new Text(128, 0), 'Appwrite Installation ID for VCS (Version Controle System) deployment.', true)
             ->param('providerRepositoryId', null, new Nullable(new Text(128, 0)), 'Repository ID of the repo linked to the function', true)
             ->param('providerBranch', '', new Text(128, 0), 'Production branch for the repo linked to the function', true)
-            ->param('providerSilentMode', null, new Nullable(new Boolean()), 'Is the VCS (Version Control System) connection in silent mode for the repo linked to the function? In silent mode, comments will not be made on commits and pull requests.', true)
+            ->param('providerSilentMode', null, new Nullable(new Boolean()), 'Is the VCS (Version Control System) connection in silent mode for the repo linked to the function? In silent mode, no comments or checks are posted to commits and pull requests.', true)
             ->param('providerRootDirectory', '', new Directory(), 'Path to function code in the linked repo.', true)
             ->param('providerBranches', null, new Nullable(new ArrayList(new Text(128), APP_LIMIT_ARRAY_PARAMS_SIZE)), 'List of branch name patterns to trigger automatic deployments. Supports wildcards. Leave empty to deploy on all branches.', true)
             ->param('providerPaths', null, new Nullable(new ArrayList(new Text(128), APP_LIMIT_ARRAY_PARAMS_SIZE)), 'List of file path patterns to trigger automatic deployments. Supports wildcards. Leave empty to deploy on all file changes.', true)
@@ -112,6 +112,10 @@ class Update extends Base
             ->param('deploymentRetention', null, new Nullable(new Range(0, APP_COMPUTE_DEPLOYMENT_MAX_RETENTION)), 'Days to keep non-active deployments before deletion. Value 0 keeps all deployments unless the server applies a default retention.', true)
             ->param('interval', null, new Nullable(new Range(0, Database::MAX_INT)), 'Minutes between scheduled executions. Appwrite picks when within each interval the function runs. Use 0 to disable. Cannot be combined with schedule. When omitted, the current interval is kept unless schedule is set.', true)
             ->param('description', null, new Nullable(new Text(1024, 0)), 'Optional description for the function.', true)
+            ->param('providerComments', null, new Nullable(new Boolean()), 'Post a build summary on pull requests for the repo linked to the function. Commit statuses are still reported when disabled. Ignored in silent mode.', true)
+            ->param('providerDeployments', null, new Nullable(new Boolean()), 'Deploy every push that matches the branch and path rules for the repo linked to the function. When disabled, deploy manually.', true)
+            ->param('providerStatuses', null, new Nullable(new Boolean()), 'Report the build status on each commit for the repo linked to the function. Ignored in silent mode.', true)
+            ->param('framework', null, new Nullable(new WhiteList(['', ...\array_keys(Config::getParam('functionFrameworks'))], true)), 'Web framework the function runs, such as `express`. The function\'s code is then an app of that framework, listening on the `PORT` environment variable. Set to an empty string for a function written for the Appwrite runtime.', true)
             ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
@@ -156,6 +160,10 @@ class Update extends Base
         ?int $deploymentRetention,
         ?int $interval,
         ?string $description,
+        ?bool $providerComments,
+        ?bool $providerDeployments,
+        ?bool $providerStatuses,
+        ?string $framework,
         Request $request,
         Response $response,
         Database $dbForProject,
@@ -216,7 +224,29 @@ class Update extends Base
         $logging ??= $function->getAttribute('logging', true);
         $entrypoint ??= $function->getAttribute('entrypoint', '');
         $commands ??= $function->getAttribute('commands', '');
-        $providerSilentMode ??= $function->getAttribute('providerSilentMode', false);
+        if ($framework === null) {
+            $framework = $function->getAttribute('framework', '');
+            // A framework since removed from the config must not block other updates.
+            if (!isset(Config::getParam('functionFrameworks')[$framework])) {
+                $framework = '';
+            }
+        }
+
+        if ($framework !== '') {
+            $configFramework = Config::getParam('functionFrameworks')[$framework] ?? null;
+            if ($configFramework === null) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Framework "' . $framework . '" is not supported.');
+            }
+            if (!\in_array($runtime, $configFramework['runtimes'], true)) {
+                throw new Exception(Exception::FUNCTION_RUNTIME_UNSUPPORTED, $configFramework['name'] . ' does not support runtime "' . $runtime . '".');
+            }
+
+            // Like create: a function switched to a framework without its own
+            // entrypoint or build command gets the framework's.
+            $entrypoint = $entrypoint !== '' ? $entrypoint : $configFramework['entrypoint'];
+            $commands = $commands !== '' ? $commands : $configFramework['installCommand'];
+        }
+
         $deploymentRetention ??= $function->getAttribute('deploymentRetention', 0);
         $description ??= $function->getAttribute('description', '');
         $buildSpecification ??= $function->getAttribute('buildSpecification', APP_COMPUTE_SPECIFICATION_DEFAULT);
@@ -226,6 +256,9 @@ class Update extends Base
         $repositoryInternalId = $function->getAttribute('repositoryInternalId', '');
 
         $isConnected = !empty($function->getAttribute('providerRepositoryId', ''));
+
+        // Disconnecting turns silent mode on, so a new connection starts without it
+        $providerSilentMode ??= !$isConnected && !empty($providerRepositoryId) ? false : $function->getAttribute('providerSilentMode', false);
 
         if (!empty($installationId) && $installation->getAttribute('projectId') !== $project->getId()) {
             throw new Exception(Exception::INSTALLATION_NOT_FOUND);
@@ -320,18 +353,23 @@ class Update extends Base
             $function->getAttribute('name') !== $name ||
             $function->getAttribute('entrypoint') !== $entrypoint ||
             $function->getAttribute('commands') !== $commands ||
+            $function->getAttribute('framework', '') !== $framework ||
             $function->getAttribute('providerRootDirectory') !== $providerRootDirectory ||
             $function->getAttribute('runtime') !== $runtime
         ) {
             $live = false;
         }
 
-        // Enforce Cold Start if spec limits change.
+        // Enforce Cold Start if spec limits or logging change. The executor
+        // builds a runtime for its logging mode: only a logged runtime mounts
+        // the logs volume, and an unlogged one can run in a user namespace.
         if (!empty($function->getAttribute('deploymentId'))) {
             $specsChanged = false;
             if ($function->getAttribute('runtimeSpecification', '') !== $runtimeSpecification) {
                 $specsChanged = true;
             } elseif ($function->getAttribute('buildSpecification', '') !== $buildSpecification) {
+                $specsChanged = true;
+            } elseif ($function->getAttribute('logging', true) !== $logging) {
                 $specsChanged = true;
             }
 
@@ -362,6 +400,7 @@ class Update extends Base
             'logging' => $logging,
             'entrypoint' => $entrypoint,
             'commands' => $commands,
+            'framework' => $framework,
             'scopes' => $scopes,
             'deploymentRetention' => $deploymentRetention,
             'installationId' => $installation->getId(),
@@ -372,6 +411,9 @@ class Update extends Base
             'providerBranch' => $providerBranch,
             'providerRootDirectory' => $providerRootDirectory,
             'providerSilentMode' => $providerSilentMode,
+            'providerComments' => $providerComments ?? $function->getAttribute('providerComments', true),
+            'providerDeployments' => $providerDeployments ?? $function->getAttribute('providerDeployments', true),
+            'providerStatuses' => $providerStatuses ?? $function->getAttribute('providerStatuses', true),
             'providerBranches' => $providerBranches ?? $function->getAttribute('providerBranches', []),
             'providerPaths' => $providerPaths ?? $function->getAttribute('providerPaths', []),
             'buildSpecification' => $buildSpecification,

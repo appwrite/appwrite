@@ -5,7 +5,7 @@ import {
 } from '@/lib/mysql-database-routes'
 import { MysqlTableRowsView } from '@/components/pages/projects/$projectId/databases/mysql/MysqlTableRowsView'
 import { prefetchMysqlTableRowsRouteData } from '@/components/pages/projects/$projectId/databases/mysql/mysql-table-route-loader'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 import { pageTitle } from '@/lib/utils/page-title'
 
 export const Route = createFileRoute(
@@ -26,7 +26,8 @@ export const Route = createFileRoute(
   head: () => ({
     meta: [{ title: pageTitle('MySQL', 'Databases') }],
   }),
-  loader: async ({ params, context, search: routeSearch }) => {
+  loaderDeps: ({ search }) => search,
+  loader: async ({ params, context, deps: routeSearch }) => {
     if (typeof window === 'undefined') return
 
     const { projectId, databaseId, tableId } = params

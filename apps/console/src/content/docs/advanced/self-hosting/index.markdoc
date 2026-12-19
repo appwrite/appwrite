@@ -4,7 +4,7 @@ title: Self-hosting
 description: Set up your self-hosted Appwrite instance easily. Read the installation guide to configure and deploy Appwrite on your infrastructure for complete control.
 ---
 
-Appwrite was designed from the ground up with self-hosting in mind. You can install and run Appwrite on any operating system that can run a [Docker CLI](https://www.docker.com/products/docker-desktop), or on your own Kubernetes cluster with the [official Helm chart](/docs/advanced/self-hosting/platforms/kubernetes). Self-hosted Appwrite instances can be configured flexibly with access to the same features found on Appwrite Cloud.
+Appwrite was designed from the ground up with self-hosting in mind. You can install and run Appwrite on any operating system that can run a [Docker CLI](https://www.docker.com/products/docker-desktop), or on your own Kubernetes cluster with the [official Helm chart](/docs/advanced/self-hosting/platforms/kubernetes). A self-hosted instance serves the same Auth, Databases, Storage, Functions, Messaging, Realtime, and Sites APIs as Appwrite Cloud, so the same SDKs and app code work against both. It stores data in [PostgreSQL by default](/docs/advanced/self-hosting/configuration/databases), with MariaDB and MongoDB as alternatives.
 
 {% info title="Looking for the source?" icon="github" %}
 Appwrite is open source. Peek at the Docker files, services, and the rest of the stack in the [appwrite/appwrite](https://github.com/appwrite/appwrite) repository.
@@ -42,6 +42,21 @@ Self-hosting is ideal when you need data control or have specific compliance req
 {% info title="Enterprise self-hosting" %}
 For compliance features and dedicated support, explore [enterprise self-hosting solutions](/contact-us/enterprise).
 {% /info %}
+
+# Start on Cloud, self-host later {% #moving-between-cloud-and-self-hosted %}
+
+You can start on Appwrite Cloud and move to your own servers later, or go the other way. Your app keeps the same SDK calls: point it at the new endpoint and project ID, and give server code a new API key. [Migrations](/docs/advanced/migrations) copy accounts, databases, rows, files, functions, and sites from the Console:
+
+- [Cloud to self-hosted](/docs/advanced/migrations/cloud)
+- [Self-hosted to Cloud](/docs/advanced/migrations/self-hosted)
+
+A migration never deletes data from the source project. It resets `$createdAt` and `$updatedAt` to the migration date, and the self-hosted instance must be reachable from the internet while it runs.
+
+A few things differ on a self-hosted instance:
+
+- An instance allows [one organization](/docs/advanced/self-hosting/installation#organizations), which holds all of its projects.
+- [Managed PostgreSQL](/docs/products/databases/postgresql) and [MySQL](/docs/products/databases/mysql) databases are hosted on Appwrite Cloud. On your own instance, TablesDB runs on the database engine you installed.
+- You run upgrades, backups, monitoring, and scaling yourself. Start from the [production checklist](/docs/advanced/self-hosting/production).
 
 # Quick start {% #quick-start %}
 

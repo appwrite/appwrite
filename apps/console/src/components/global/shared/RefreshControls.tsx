@@ -36,7 +36,7 @@ export const REFRESH_INTERVALS: Record<RefreshInterval, number | null> = {
 }
 
 interface RefreshControlsProps {
-  onRefresh: () => Promise<void> | void
+  onRefresh: () => Promise<unknown> | void
   refreshInterval?: RefreshInterval
   onRefreshIntervalChange?: (interval: RefreshInterval) => void
   projectId?: string | null | undefined

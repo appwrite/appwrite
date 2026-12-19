@@ -45,7 +45,7 @@ final class MigrationVersionsTest extends TestCase
             $this->assertArrayHasKey(APP_VERSION_STABLE, Migration::$versions);
         }
 
-        // 2.6.x and 2.7.x stay on V25. That migration creates the 2.7
+        // 2.6.x, 2.7.x and 2.8.x stay on V25. That migration creates the 2.7
         // collections and the video collections. Class existence does not
         // catch a swap onto another class.
         $this->assertSame(
@@ -56,8 +56,15 @@ final class MigrationVersionsTest extends TestCase
                 '2.6.1' => 'V25',
                 '2.6.2' => 'V25',
                 '2.7.0' => 'V25',
+                '2.7.1' => 'V25',
+                '2.7.2' => 'V25',
+                '2.7.3' => 'V25',
+                '2.7.4' => 'V25',
+                '2.7.5' => 'V25',
+                '2.8.0' => 'V25',
+                '2.8.1' => 'V25',
             ],
-            \array_intersect_key(Migration::$versions, \array_flip(['2.4.0', '2.5.0', '2.6.0', '2.6.1', '2.6.2', '2.7.0']))
+            \array_intersect_key(Migration::$versions, \array_flip(['2.4.0', '2.5.0', '2.6.0', '2.6.1', '2.6.2', '2.7.0', '2.7.1', '2.7.2', '2.7.3', '2.7.4', '2.7.5', '2.8.0', '2.8.1']))
         );
     }
 
@@ -112,10 +119,12 @@ final class MigrationVersionsTest extends TestCase
             '_key_recipient',
             '_key_project',
             '_key_team',
+            '_key_subject',
             '_key_project_resource',
             '_key_project_parent_resource',
         ], \array_keys($indexes));
         $this->assertSame(['projectId', 'projectInternalId'], $indexes['_key_project']);
+        $this->assertSame(['subjectType', 'subjectId'], $indexes['_key_subject']);
         $this->assertSame(['projectId', 'projectInternalId', 'resourceType', 'resourceId', 'resourceInternalId'], $indexes['_key_project_resource']);
         $this->assertSame(['projectId', 'projectInternalId', 'parentResourceType', 'parentResourceId', 'parentResourceInternalId'], $indexes['_key_project_parent_resource']);
     }
@@ -202,7 +211,7 @@ final class MigrationVersionsTest extends TestCase
 
         $migration = new class () extends V25 {
             #[\Override]
-            public function forEachDocument(callable $callback): void
+            public function forEachDocument(callable $callback, array $only = []): void
             {
             }
         };
@@ -319,7 +328,7 @@ final class MigrationVersionsTest extends TestCase
 
         $migration = new class () extends V25 {
             #[\Override]
-            public function forEachDocument(callable $callback): void
+            public function forEachDocument(callable $callback, array $only = []): void
             {
             }
         };
@@ -363,7 +372,7 @@ final class MigrationVersionsTest extends TestCase
             }
 
             #[\Override]
-            public function forEachDocument(callable $callback): void
+            public function forEachDocument(callable $callback, array $only = []): void
             {
             }
         };
@@ -474,7 +483,7 @@ final class MigrationVersionsTest extends TestCase
             // collections a fresh schema does not have.
             $migration = new class () extends V25 {
                 #[\Override]
-                public function forEachDocument(callable $callback): void
+                public function forEachDocument(callable $callback, array $only = []): void
                 {
                 }
 
@@ -527,7 +536,7 @@ final class MigrationVersionsTest extends TestCase
             return $ids;
         };
 
-        foreach (['videosRenditions', 'videosCaptions', 'videosTimelines'] as $collectionId) {
+        foreach (['videosRenditions', 'videosRenditionsSegments', 'videosCaptions', 'videosTimelines'] as $collectionId) {
             $this->assertContains('size', $attributeIds($collectionId), "Expected \"{$collectionId}\" to store retained bytes");
         }
 

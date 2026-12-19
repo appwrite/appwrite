@@ -386,7 +386,10 @@ export function DatabasesEmptyState({
               <span>
                 {t('Available on paid plans, with monthly database credits.')}
               </span>
-              <UpgradePlanLink orgId={project?.teamId}>
+              <UpgradePlanLink
+                orgId={project?.teamId}
+                analytics="databases-empty-upgrade"
+              >
                 Compare plans
               </UpgradePlanLink>
             </p>

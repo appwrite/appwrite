@@ -56,32 +56,7 @@ export function coverLucideIconNodeToDataUri(
   )}`
 }
 
-type LucideIconModule = {
-  __iconNode?: CoverLucideIconNode
-}
-
-type LucideDynamicIconImports = Record<string, () => Promise<LucideIconModule>>
-
 const coverLucideIconNodeCache = new Map<string, CoverLucideIconNode>()
-
-export function getCachedCoverLucideIconNode(
-  iconName: string,
-): CoverLucideIconNode | null {
-  return coverLucideIconNodeCache.get(iconName) ?? null
-}
-
-export async function preloadCoverLucideIconNodes(
-  iconNames: Iterable<string>,
-): Promise<void> {
-  const pending = [...new Set(iconNames)]
-    .filter((name) => name && !coverLucideIconNodeCache.has(name))
-    .map(async (name) => {
-      const node = await loadCoverLucideIconNode(name)
-      if (node) coverLucideIconNodeCache.set(name, node)
-    })
-
-  await Promise.all(pending)
-}
 
 export async function loadCoverLucideIconNode(
   iconName: string,
@@ -90,30 +65,11 @@ export async function loadCoverLucideIconNode(
   if (cached) return cached
 
   try {
-    const dynamicIconImports = (
-      await import('lucide-react/dist/esm/dynamicIconImports.js')
-    ).default as LucideDynamicIconImports
-
-    const loader = dynamicIconImports[iconName]
-    if (!loader) return null
-
-    const mod = await loader()
-    const iconNode = mod.__iconNode?.length ? mod.__iconNode : null
+    const { getCoverLucideIconNode } = await import('./lucide-icon-nodes')
+    const iconNode = await getCoverLucideIconNode(iconName)
     if (iconNode) coverLucideIconNodeCache.set(iconName, iconNode)
     return iconNode
   } catch {
     return null
-  }
-}
-
-export async function loadCoverLucideIconNames(): Promise<string[]> {
-  try {
-    const dynamicIconImports = (
-      await import('lucide-react/dist/esm/dynamicIconImports.js')
-    ).default as LucideDynamicIconImports
-
-    return Object.keys(dynamicIconImports).sort()
-  } catch {
-    return []
   }
 }

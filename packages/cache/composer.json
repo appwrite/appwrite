@@ -29,7 +29,7 @@
     "require": {
         "php": ">=8.4",
         "ext-json": "*",
-        "utopia-php/circuit-breaker": "^0.4",
+        "utopia-php/circuit-breaker": "^0.4.2",
         "utopia-php/pools": "^2.0",
         "utopia-php/telemetry": "^0.4"
     },
@@ -42,6 +42,7 @@
         "ext-memcached": "Required for the Memcached and Hazelcast adapters.",
         "ext-swoole": "Required for the multiplexing Redis adapter (>=6.0).",
         "ext-igbinary": "Required for the Igbinary codec.",
+        "ext-msgpack": "Required for the MessagePack codec, and for Compat to read MessagePack entries.",
         "utopia-php/storage": "Version ^5.0 is needed to support the Storage adapter."
     },
     "scripts": {

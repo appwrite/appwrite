@@ -293,6 +293,15 @@ async function mockAppwriteApi(
         replyTo: '',
         subject: 'Verify your email',
       })
+    if (apiPath === '/messaging/messages')
+      return json(200, { total: 1, messages: [message] })
+    if (apiPath === '/project/keys')
+      return json(200, {
+        total: 1,
+        keys: [
+          { $id: 'demo', name: 'Demo server key', scopes: [], $createdAt: NOW },
+        ],
+      })
     if (apiPath === `/messaging/messages/${MESSAGE_ID}`)
       return json(200, message)
     if (apiPath === `/messaging/messages/${MESSAGE_ID}/targets`)
@@ -404,24 +413,23 @@ test.describe('email body preview (mocked API)', () => {
     await mockAppwriteApi(page, emailMessage('sent'))
     await openMessage(page)
 
-    // Gap between the subject field and the row under the body, so neither the
-    // page nor an inner container scrolling can be read as a layout shift.
-    const gapUnderSubject = () =>
-      page.evaluate(() => {
-        const subject = document.querySelector('#email-subject')
-        const row = document.querySelector('#email-html')
-        if (!subject || !row) throw new Error('layout probes missing')
-        return Math.round(
-          row.getBoundingClientRect().top -
-            subject.getBoundingClientRect().bottom,
-        )
-      })
+    // Gap between the content card's heading and the card under it, so neither
+    // the page nor an inner container scrolling can be read as a layout shift.
+    const content = page.getByRole('heading', { name: 'Content', exact: true })
+    const below = page.getByRole('heading', { name: 'Recipients', exact: true })
+    await expect(below).toBeVisible()
+    const gapUnderContent = async () => {
+      const top = await content.boundingBox()
+      const bottom = await below.boundingBox()
+      if (!top || !bottom) throw new Error('layout probes missing')
+      return Math.round(bottom.y - (top.y + top.height))
+    }
 
-    const before = await gapUnderSubject()
+    const before = await gapUnderContent()
     await viewOption(page, 'Source').click()
     await expect(sourceEditor(page, 'Body')).toBeVisible()
 
-    expect(await gapUnderSubject()).toBe(before)
+    expect(await gapUnderContent()).toBe(before)
   })
 
   test('a draft opens on the source and previews unsaved edits', async ({
@@ -447,6 +455,46 @@ test.describe('email body preview (mocked API)', () => {
 })
 
 test.describe('email template preview (mocked API)', () => {
+  test('opens Verification while Recovery is pending and reuses it on return', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, emailMessage('sent'))
+
+    let verificationRequests = 0
+    page.on('request', (request) => {
+      if (
+        request.method() === 'GET' &&
+        new URL(request.url()).pathname.endsWith(
+          '/templates/email/verification',
+        )
+      ) {
+        verificationRequests++
+      }
+    })
+
+    let releaseRecovery!: () => void
+    const recovery = new Promise<void>((resolve) => {
+      releaseRecovery = resolve
+    })
+    await page.route('**/project/templates/email/recovery*', async (route) => {
+      await recovery
+      await route.fallback()
+    })
+    try {
+      await openTemplates(page)
+      await expect(previewFrame(page).getByText('Verify email')).toBeVisible()
+    } finally {
+      releaseRecovery()
+    }
+
+    const auth = `/projects/${PROJECT.$id}/auth`
+    await page.locator(`a[href="${auth}/users"]`).first().click()
+    await expect(page.getByPlaceholder('Search users...')).toBeVisible()
+    await page.locator(`a[href="${auth}/templates"]`).first().click()
+    await expect(previewFrame(page).getByText('Verify email')).toBeVisible()
+    expect(verificationRequests).toBe(1)
+  })
+
   test('an editable template opens on the source', async ({ page }) => {
     await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
     await openTemplates(page)
@@ -477,4 +525,163 @@ test.describe('email template preview (mocked API)', () => {
     await expect(project).toHaveCSS('font-weight', /^(bold|[6-9]00)$/)
     await expect(previewFrame(page).getByText('{{b}}')).toHaveCount(0)
   })
+})
+
+test.describe('email template variables (mocked API)', () => {
+  test('a variable goes in at the subject caret', async ({ page }) => {
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    const subject = page.getByLabel('Subject')
+    await expect(subject).toHaveValue('Verify your email')
+    await subject.click()
+    await subject.evaluate((el: HTMLInputElement) => el.setSelectionRange(6, 6))
+    await page.getByRole('button', { name: '{{user}}' }).click()
+
+    await expect(subject).toHaveValue('Verify{{user}} your email')
+    // Typing carries on after the variable, so the caret stayed in the field.
+    await page.keyboard.type('!')
+    await expect(subject).toHaveValue('Verify{{user}}! your email')
+  })
+
+  test('a variable replaces the selected subject text', async ({ page }) => {
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    const subject = page.getByLabel('Subject')
+    await subject.click()
+    await subject.evaluate((el: HTMLInputElement) =>
+      el.setSelectionRange(12, 17),
+    )
+    await page.getByRole('button', { name: '{{project}}' }).click()
+
+    await expect(subject).toHaveValue('Verify your {{project}}')
+  })
+
+  test('a variable goes in at the message cursor', async ({ page }) => {
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    const source = sourceEditor(page, 'Message')
+    await expect(source).toContainText('{{user}}')
+    await source.click()
+    await page.keyboard.press('ControlOrMeta+A')
+    await page.keyboard.type('Hi')
+    await page.getByRole('button', { name: '{{project}}' }).click()
+    await page.keyboard.type('!')
+
+    await viewOption(page, 'Preview').click()
+    await expect(previewFrame(page).getByText('Hi{{project}}!')).toBeVisible()
+  })
+
+  test('a variable is copied when no field was focused', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: true })
+    await openTemplates(page)
+
+    await page.getByRole('button', { name: '{{user}}' }).click()
+
+    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      '{{user}}',
+    )
+    await expect(page.getByLabel('Subject')).toHaveValue('Verify your email')
+  })
+
+  test('a variable is copied when the message is read-only', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await mockAppwriteApi(page, emailMessage('sent'), { smtpEnabled: false })
+    await openTemplates(page)
+
+    await viewOption(page, 'Source').click()
+    await sourceEditor(page, 'Message').click()
+    await page.getByRole('button', { name: '{{user}}' }).click()
+
+    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      '{{user}}',
+    )
+  })
+})
+
+test.describe('project navigation with pending requests', () => {
+  for (const scenario of [
+    { screen: 'overview', pending: '/project/keys', content: RECIPIENT.name },
+    {
+      screen: 'messaging',
+      pending: '/messaging/providers',
+      content: 'Your Acme Docs files expire in two days',
+    },
+  ]) {
+    test(`opens ${scenario.screen} while ${scenario.pending} is pending`, async ({
+      page,
+    }) => {
+      await mockAppwriteApi(page, emailMessage('sent'))
+      await page.goto(`/organizations/${ORGANIZATION.$id}`)
+      const projectLink = page.getByRole('link', {
+        name: 'View project',
+        exact: true,
+      })
+      await expect(projectLink).toBeVisible()
+      await expect(page.locator('[data-fullscreen-loader]')).toHaveCount(0)
+      let release!: () => void
+      const pending = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let requests = 0
+      await page.route(`**${scenario.pending}*`, async (route) => {
+        if (route.request().method() === 'GET') {
+          requests++
+          await pending
+        }
+        await route.fallback()
+      })
+      const requested = page.waitForRequest(
+        (request) =>
+          request.method() === 'GET' &&
+          new URL(request.url()).pathname.endsWith(scenario.pending),
+      )
+      try {
+        await projectLink.click()
+        if (scenario.screen === 'messaging') {
+          await page
+            .locator(`a[href="/projects/${PROJECT.$id}/messaging"]:visible`)
+            .first()
+            .click()
+        }
+        await requested
+        await expect(
+          page.getByText(scenario.content, { exact: true }).first(),
+        ).toBeVisible({ timeout: 3000 })
+      } finally {
+        release()
+      }
+      if (scenario.screen === 'overview') {
+        const key = page.getByText('Demo server key', { exact: true })
+        await expect(key).toBeVisible()
+        const project = `/projects/${PROJECT.$id}`
+        await page
+          .locator(`a[href="${project}/messaging"]:visible`)
+          .first()
+          .click()
+        await expect(
+          page.getByText('Your Acme Docs files expire in two days', {
+            exact: true,
+          }),
+        ).toBeVisible()
+        await page
+          .locator(`a[href="${project}/overview"]:visible`)
+          .first()
+          .click()
+        await expect(key).toBeVisible()
+        expect(requests).toBe(1)
+      }
+    })
+  }
 })

@@ -19,7 +19,6 @@ import {
   OVERVIEW_CHART_HEIGHT,
 } from '../overview/chart-panel'
 import {
-  USAGE_CHART_MARGIN,
   USAGE_CHART_RESPONSIVE_CONTAINER_PROPS,
 } from '@/lib/usage/chart-layout'
 import {
@@ -31,6 +30,7 @@ import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { useUsageFilters } from './usage-filters-context'
 import { useUsageChartBrushSelect } from '@/hooks/use-usage-chart-brush'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { useProjectPremiumGeo } from '@/hooks/use-project-premium-geo'
 import { useT } from '@/lib/i18n/translate'
 import {
   formatBandwidthTotal,
@@ -68,6 +68,11 @@ import {
 import { UsageSectionChartError } from './_components/UsageSectionChartError'
 import { UsageChartBrushReferenceArea } from './_components/UsageChartBrushReferenceArea'
 import { UsageChartRefreshingOverlay } from './_components/UsageChartRefreshingOverlay'
+import {
+  UsageChartThresholdHandle,
+  UsageChartThresholdLine,
+  useUsageChartThreshold,
+} from './_components/UsageChartThreshold'
 
 const BANDWIDTH_DESCRIPTION =
   'Total inbound and outbound network traffic during the selected period. Includes API responses, file transfers, and function I/O.'
@@ -196,9 +201,20 @@ function BandwidthChartCard({
     () => resolveBandwidthDualChartDisplay(chartData),
     [chartData],
   )
+  // A monitor watches the stacked total: inbound and outbound together.
+  const totals = useMemo(
+    () => chartData.map((point) => ({ value: point.total })),
+    [chartData],
+  )
+  const threshold = useUsageChartThreshold({
+    metric: 'network.bandwidth',
+    points: totals,
+    chartInterval,
+  })
+  const axisMax = threshold.axisMax ?? bandwidthAxisMax
   const yAxisTickFormatter = useMemo(
-    () => createCompactBytesAxisTickFormatter(bandwidthAxisMax),
-    [bandwidthAxisMax],
+    () => createCompactBytesAxisTickFormatter(axisMax),
+    [axisMax],
   )
   const bandwidthYAxisDomain = useMemo(
     () =>
@@ -303,7 +319,7 @@ function BandwidthChartCard({
                 <ResponsiveContainer {...USAGE_CHART_RESPONSIVE_CONTAINER_PROPS}>
                   <AreaChart
                     data={chartData}
-                  margin={USAGE_CHART_MARGIN}
+                  margin={threshold.margin}
                   {...chartProps}
                 >
                   <defs>
@@ -346,7 +362,7 @@ function BandwidthChartCard({
                   </defs>
                   <CartesianGrid
                     strokeDasharray="3 3"
-                    stroke="hsl(var(--border))"
+                    stroke="var(--border)"
                     vertical={false}
                   />
                   <UsageChartXAxis
@@ -356,7 +372,8 @@ function BandwidthChartCard({
                   />
                   <UsageChartYAxis
                     tickFormatter={yAxisTickFormatter}
-                    domain={bandwidthYAxisDomain}
+                    domain={threshold.yAxis?.domain ?? bandwidthYAxisDomain}
+                    ticks={threshold.yAxis?.ticks}
                   />
                   <Tooltip
                     cursor={!isSelecting}
@@ -447,9 +464,13 @@ function BandwidthChartCard({
                     left={brushLeft}
                     right={brushRight}
                   />
+                  {threshold.enabled ? (
+                    <UsageChartThresholdLine threshold={threshold} />
+                  ) : null}
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+            <UsageChartThresholdHandle threshold={threshold} />
             </UsageChartRefreshingOverlay>
           </UsageBandwidthChartArea>
         )}
@@ -475,6 +496,7 @@ export function BandwidthSection({
   const queryClient = useQueryClient()
   const { registerRefreshHandler, unregisterRefreshHandler } = useRefresh()
   const { isSelfHosted } = useConsoleProfile()
+  const premiumGeo = useProjectPremiumGeo(projectId)
   const [breakdownDrawer, setBreakdownDrawer] =
     useState<BandwidthBreakdownDrawerState | null>(null)
   const { project } = useProject(projectId)
@@ -497,6 +519,7 @@ export function BandwidthSection({
     dateRange,
     showBreakdown,
     !isSelfHosted,
+    premiumGeo,
   )
 
   const { standardEntries, resourceEntry, resourceTypeEntry } = useMemo(

@@ -1,11 +1,39 @@
 import { forwardRef } from 'react'
-import { Icon, type LucideProps } from 'lucide-react'
-import { elephant } from '@lucide/lab'
+import { Icon, type IconNode, type LucideProps } from 'lucide-react'
 import { cn } from '@/lib/utils'
+
+// Inlined from @lucide/lab (`elephant`) so Rolldown does not parse all 374
+// lab icons from the barrel export just to tree-shake down to one mascot.
+const ELEPHANT_ICON_NODE: IconNode = [
+  [
+    'path',
+    {
+      d: 'M14.5 12H14c-2.8 0-5-2.2-5-5V5a2 2 0 0 1 2-2h2c1.5 0 2.8.8 3.4 2H19c1.7 0 3 1.3 3 3v10',
+      key: '4x5b8h',
+    },
+  ],
+  ['path', { d: 'M18 10h.01', key: 'fcfu2g' }],
+  [
+    'path',
+    {
+      d: 'M14 10a4 4 0 0 0 4 4 4 4 0 0 1 4 4 2 2 0 0 1-4 0',
+      key: '1go82k',
+    },
+  ],
+  ['path', { d: 'M10 16v5', key: '1m01c3' }],
+  [
+    'path',
+    {
+      d: 'M18 14a4 4 0 0 0-4 4v3H6v-2.6c0-1.1-.8-2.3-1.7-3C2.9 14.3 2 12.8 2 11c0-3.3 3.1-6 7-6',
+      key: '1n1tte',
+    },
+  ],
+  ['path', { d: 'M2 11v7', key: '15dahq' }],
+]
 
 /** PostgreSQL mascot (Slonik) – from @lucide/lab, matches Lucide stroke style. */
 export function PostgresElephantIcon(props: LucideProps) {
-  return <Icon iconNode={elephant} {...props} />
+  return <Icon iconNode={ELEPHANT_ICON_NODE} {...props} />
 }
 
 /**

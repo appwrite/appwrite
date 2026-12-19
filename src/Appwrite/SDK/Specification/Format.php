@@ -389,7 +389,7 @@ abstract class Format
                 }
             }
 
-            if (!$isValid || $mapping === []) {
+            if (!$isValid) {
                 continue;
             }
 
@@ -537,6 +537,22 @@ abstract class Format
         if (
             $paramName === 'hostname'
             && \in_array($methodName, ['project.createWebPlatform', 'project.updateWebPlatform'], true)
+        ) {
+            return true;
+        }
+
+        // The server names a new account when userId is omitted, but SDKs keep it required so positional calls keep their order
+        if (
+            $paramName === 'userId'
+            && \in_array($methodName, ['account.createEmailToken', 'account.createPhoneToken', 'account.createMagicURLToken'], true)
+        ) {
+            return true;
+        }
+
+        // The server still accepts the deprecated userId in its place, so tokenId is optional there but required in SDKs
+        if (
+            $paramName === 'tokenId'
+            && \in_array($methodName, ['account.createSession', 'account.updateRecoveryOTP'], true)
         ) {
             return true;
         }

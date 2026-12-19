@@ -89,14 +89,13 @@ export async function waitForDatabaseRealtimeEvent(
 
   return new Promise((resolve, reject) => {
     let settled = false
-    let timeoutId: ReturnType<typeof setTimeout> | undefined
     let unregisterMain: (() => Promise<void>) | null = null
     let unregisterRegional: (() => Promise<void>) | null = null
 
     const finish = async (result: 'resolve' | 'reject', value?: unknown) => {
       if (settled) return
       settled = true
-      if (timeoutId) clearTimeout(timeoutId)
+      clearTimeout(timeoutId)
       await Promise.all([unregisterMain?.(), unregisterRegional?.()])
       if (result === 'resolve') {
         resolve(value as Record<string, unknown>)
@@ -105,7 +104,7 @@ export async function waitForDatabaseRealtimeEvent(
       }
     }
 
-    timeoutId = setTimeout(() => {
+    const timeoutId = setTimeout(() => {
       void finish('reject', new Error('Database operation timed out'))
     }, timeoutMs)
 

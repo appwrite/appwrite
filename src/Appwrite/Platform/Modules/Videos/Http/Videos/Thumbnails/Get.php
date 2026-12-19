@@ -45,7 +45,7 @@ class Get extends Base
             ->setHttpPath('/v1/videos/:videoId/thumbnails/:thumbnailId')
             ->desc('Get thumbnail')
             ->groups(['api', 'videos'])
-            ->label('scope', ['videos.play', 'videos.read'])
+            ->label('scope', 'videos.read')
             ->label('resourceType', RESOURCE_TYPE_VIDEOS)
             ->label('usage.resource', 'video/{request.videoId}')
             ->label('cache', true)
@@ -70,7 +70,7 @@ class Get extends Base
                 ],
                 contentType: ContentType::IMAGE,
                 type: MethodType::LOCATION,
-                locationAuth: ['Project', 'ImpersonateUserId'],
+                locationAuth: ['Project', 'Environment', 'ImpersonateUserId'],
             ))
             ->param('videoId', '', new UID(), 'Video unique ID.')
             ->param('thumbnailId', '', new UID(), 'Thumbnail unique ID.')
@@ -149,10 +149,14 @@ class Get extends Base
             throw new Exception(Exception::STORAGE_FILE_TYPE_UNSUPPORTED, $e->getMessage(), previous: $e);
         }
 
+        // The response-cache miss hook already set no-store headers; replace them so
+        // the client sees one Cache-Control, the same one a cache hit sends.
         $response
+            ->removeHeader('Cache-Control')
+            ->removeHeader('Pragma')
+            ->removeHeader('Expires')
             ->setContentType($outputs[$output])
-            ->addHeader('Expires', \date('D, d M Y H:i:s', \time() + (60 * 60 * 24 * 30)) . ' GMT') // 30 days
-            ->addHeader('Cache-Control', 'private, max-age=2592000')
+            ->addHeader('Cache-Control', 'private, max-age=15552000') // 180 days
             ->addHeader('Vary', 'Accept')
             ->addHeader('X-Peak', \memory_get_peak_usage())
             ->file($source);

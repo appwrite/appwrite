@@ -31,7 +31,7 @@ class Delete extends Base
         parent::__construct(Action::HTTP_REQUEST_METHOD_DELETE);
     }
 
-    protected function route(Request $request, Response $response, Database $dbForProject, Document $project, Document $team, User $user, Device $deviceForFiles, callable $locks, Cache $cache, Event $queueForEvents, DeletePublisher $publisherForDeletes, AuditPublisher $publisherForAudits, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, EventProcessor $eventProcessor): void
+    protected function route(Request $request, Response $response, Database $dbForProject, Document $project, Document $team, User $user, Device $deviceForFiles, callable $locks, Cache $cache, Event $queueForEvents, DeletePublisher $publisherForDeletes, AuditPublisher $publisherForAudits, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, EventProcessor $eventProcessor, array $plan): void
     {
         [$bucketId, $key] = $this->parts($request);
         if ($bucketId === '') {
@@ -39,13 +39,13 @@ class Delete extends Base
         }
 
         if ($this->unsupportedSubresource($request)) {
-            $this->authorize($request, $project, $team, $user, $key === '' ? ['buckets.write'] : ['files.write']);
+            $this->authorize($request, $project, $team, $user, $queueForEvents, $key === '' ? ['buckets.write'] : ['files.write']);
             $this->sendXml($response, S3Xml::error('NotImplemented', 'This S3 feature is not supported by Appwrite Storage.', $request->getURI()), Response::STATUS_CODE_NOT_IMPLEMENTED);
             return;
         }
 
         if ($key === '') {
-            $this->authorize($request, $project, $team, $user, ['buckets.write']);
+            $actor = $this->authorize($request, $project, $team, $user, $queueForEvents, ['buckets.write']);
             $bucket = $this->bucket($dbForProject, $bucketId);
 
             $files = $dbForProject->getAuthorization()->skip(fn () => $dbForProject->find('bucket_' . $bucket->getSequence(), [Query::limit(1)]));
@@ -57,12 +57,12 @@ class Delete extends Base
             $dbForProject->getAuthorization()->skip(fn () => $dbForProject->deleteCollection('bucket_' . $bucket->getSequence()));
             $dbForProject->getAuthorization()->skip(fn () => $dbForProject->deleteDocument('buckets', $bucketId));
             $this->queueBucketEvent($queueForEvents, $response, $bucket, 'delete');
-            $this->enqueueAudit($publisherForAudits, $request, $project, $user, 'bucket.delete', $bucket, 'bucket');
+            $this->enqueueAudit($publisherForAudits, $request, $project, $actor, 'bucket.delete', $bucket, 'bucket');
             $response->noContent();
             return;
         }
 
-        $this->authorize($request, $project, $team, $user, ['files.write']);
+        $actor = $this->authorize($request, $project, $team, $user, $queueForEvents, ['files.write']);
         $bucket = $this->bucket($dbForProject, $bucketId);
 
         if ($this->isFolderMarker($key)) {
@@ -97,7 +97,7 @@ class Delete extends Base
         if ($file !== null) {
             $this->enqueueFileCacheDelete($publisherForDeletes, $queueForEvents, $bucket, $file);
             $this->queueFileEvent($queueForEvents, $response, $bucket, $file, 'delete');
-            $this->enqueueAudit($publisherForAudits, $request, $project, $user, 'file.delete', $file, 'file');
+            $this->enqueueAudit($publisherForAudits, $request, $project, $actor, 'file.delete', $file, 'file');
         }
         $response->noContent();
     }

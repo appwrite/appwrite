@@ -63,9 +63,7 @@ abstract class Promise
             return $this;
         }
         return self::create(function (callable $resolve, callable $reject) use ($onFulfilled, $onRejected) {
-            while ($this->isPending()) {
-                usleep(25000);
-            }
+            $this->wait();
             $callable = $this->isFulfilled() ? $onFulfilled : $onRejected;
             if (!\is_callable($callable)) {
                 if ($this->isRejected()) {
@@ -106,24 +104,30 @@ abstract class Promise
             return self::STATE_FULFILLED;
         }
 
-        $state = self::STATE_PENDING;
+        $adopted = new static();
 
         $value->then(
-            function ($value) use (&$state) {
-                $state = $this->setResult($value);
+            function ($value) use ($adopted) {
+                $adopted->setState($adopted->setResult($value));
             },
-            function ($value) use (&$state) {
-                $this->result = $value;
-                $state = self::STATE_REJECTED;
+            function ($value) use ($adopted) {
+                $adopted->result = $value;
+                $adopted->setState(self::STATE_REJECTED);
             }
         );
 
-        while ($state === self::STATE_PENDING) {
-            usleep(25000);
-        }
+        $adopted->wait();
+        $this->result = $adopted->result;
 
-        return $state;
+        return $adopted->state;
     }
+
+    /**
+     * Block until the promise is fulfilled or rejected.
+     *
+     * @return void
+     */
+    abstract protected function wait(): void;
 
     /**
      * Change promise state

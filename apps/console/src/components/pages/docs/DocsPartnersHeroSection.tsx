@@ -10,10 +10,6 @@ export function DocsPartnersHeroSection() {
   return (
     <section className="relative isolate overflow-hidden border-b border-border bg-background">
       <HomeSoftLights variant="partners" />
-      <div
-        className="absolute inset-0 z-0 bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] bg-[length:18px_18px]"
-        aria-hidden
-      />
 
       <div
         className={cn(
@@ -24,7 +20,7 @@ export function DocsPartnersHeroSection() {
       >
         <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
           Partner documentation
-          <span className="text-[var(--brand-cta)]">_</span>
+          <span aria-hidden="true" className="heading-cursor" />
         </p>
 
         <h1 className="font-aeonik-pro mt-5 max-w-[640px] text-balance text-[32px] font-normal leading-[1.08] tracking-tight text-foreground @[480px]:mt-6 @[480px]:text-[40px] @[900px]:text-[48px]">

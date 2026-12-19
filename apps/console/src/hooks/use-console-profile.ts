@@ -7,6 +7,19 @@ import {
   type ConsoleProfileFeatures,
 } from '@/lib/console-profiles'
 
+function areConsoleProfilesEqual(
+  a: ConsoleProfile,
+  b: ConsoleProfile,
+): boolean {
+  if (a === b) return true
+  if (a.id !== b.id) return false
+  const keys = Object.keys(a.features) as Array<keyof ConsoleProfileFeatures>
+  for (const key of keys) {
+    if (a.features[key] !== b.features[key]) return false
+  }
+  return true
+}
+
 /**
  * Hook to access the current console profile and feature flags.
  * Re-renders when the profile or any feature override changes (e.g. via debug menu).
@@ -19,7 +32,10 @@ export function useConsoleProfile() {
   )
 
   useEffect(() => {
-    const sync = () => setProfile(getActiveProfile())
+    const sync = () => {
+      const next = getActiveProfile()
+      setProfile((prev) => (areConsoleProfilesEqual(prev, next) ? prev : next))
+    }
     sync()
     return subscribeToProfileChange(sync)
   }, [])

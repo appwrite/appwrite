@@ -20,7 +20,6 @@ import {
   type CoverContentLayoutAnchor,
 } from '@/lib/cover-generator/cover-layout-scale'
 import {
-  getCoverBrandThemeForSvgExport,
   type CoverBrandTheme,
 } from '@/lib/cover-generator/brand-theme'
 import {

@@ -71,26 +71,33 @@ abstract class Database implements Source, Changes
             'data' => $document->getAttribute('data', []),
         ];
 
-        $project = $this->project((string) $schedule['projectId']);
+        $projectId = (string) $schedule['projectId'];
+        $cached = isset($this->projects[$projectId]);
+        $project = $this->project($projectId);
+        $resource = $this->lookup($project, $schedule);
+
+        // The cached project may route to a database it has since moved away from.
+        if ($resource->isEmpty() && $cached) {
+            unset($this->projects[$projectId]);
+            $project = $this->project($projectId);
+            $resource = $this->lookup($project, $schedule);
+        }
+
         if ($project->isEmpty()) {
             // Finish cleanup before reporting; a failed delete remains available for retry.
             $this->dbForPlatform->deleteDocument('schedules', $document->getId());
 
-            throw new \InvalidArgumentException("Project not found: {$schedule['projectId']}");
+            throw new \InvalidArgumentException("Project not found: {$projectId}");
         }
 
-        if (($this->isResourceBlocked)($project, $this->collection(), $schedule['resourceId'])) {
-            throw new \InvalidArgumentException("Resource blocked: {$schedule['resourceId']}");
-        }
-
-        $schedule['project'] = $project;
-        $schedule['resource'] = $this->resource(($this->getProjectDB)($project), $schedule);
-
-        if ($schedule['resource']->isEmpty()) {
+        if ($resource->isEmpty()) {
             $this->deleteOrphan($document->getId());
 
             throw new \InvalidArgumentException("Resource not found: {$schedule['resourceId']}");
         }
+
+        $schedule['project'] = $project;
+        $schedule['resource'] = $resource;
 
         return new Entry($this->trigger($schedule), $schedule);
     }
@@ -110,6 +117,22 @@ abstract class Database implements Source, Changes
     protected function resource(\Utopia\Database\Database $projectDB, array $schedule): Document
     {
         return $projectDB->getDocument($this->collection(), $schedule['resourceId']);
+    }
+
+    /**
+     * @param array<string, mixed> $schedule
+     */
+    private function lookup(Document $project, array $schedule): Document
+    {
+        if ($project->isEmpty()) {
+            return new Document();
+        }
+
+        if (($this->isResourceBlocked)($project, $this->collection(), $schedule['resourceId'])) {
+            throw new \InvalidArgumentException("Resource blocked: {$schedule['resourceId']}");
+        }
+
+        return $this->resource(($this->getProjectDB)($project), $schedule);
     }
 
     /**

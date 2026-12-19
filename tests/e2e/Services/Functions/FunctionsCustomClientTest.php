@@ -8,8 +8,10 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\System\System;
 
@@ -477,8 +479,10 @@ final class FunctionsCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 1,
-            'offset' => 2
+            'queries' => [
+                Query::limit(1)->toString(),
+                Query::offset(2)->toString(),
+            ],
         ]);
         $this->assertEquals(200, $templatesOffset['headers']['status-code']);
         $this->addToAssertionCount(1);
@@ -489,8 +493,10 @@ final class FunctionsCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'useCases' => ['starter', 'ai'],
-            'runtimes' => ['node-22']
+            'queries' => [
+                Query::containsAny('useCases', ['starter', 'ai'])->toString(),
+                Query::containsAny('runtimes', ['node-22'])->toString(),
+            ],
         ]);
         $this->assertEquals(200, $templates['headers']['status-code']);
         $this->assertGreaterThanOrEqual(3, $templates['body']['total']);
@@ -514,10 +520,12 @@ final class FunctionsCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 5,
-            'offset' => 2,
-            'useCases' => ['databases'],
-            'runtimes' => ['node-22']
+            'queries' => [
+                Query::containsAny('useCases', ['databases'])->toString(),
+                Query::containsAny('runtimes', ['node-22'])->toString(),
+                Query::limit(5)->toString(),
+                Query::offset(2)->toString(),
+            ],
         ]);
 
         $this->assertEquals(200, $templates['headers']['status-code']);
@@ -531,28 +539,82 @@ final class FunctionsCustomClientTest extends Scope
 
         $this->assertContains('node-22', array_column($templates['body']['templates'][0]['runtimes'], 'name'));
 
+        // Alert templates subscribe to the alert events and stay private
+        $templates = $this->client->call(Client::METHOD_GET, '/functions/templates', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::containsAny('useCases', ['monitoring'])->toString(),
+            ],
+        ]);
+        $this->assertSame(200, $templates['headers']['status-code']);
+        $alertTemplates = \array_column($templates['body']['templates'], null, 'id');
+        $this->assertArrayHasKey('alerts-to-chat', $alertTemplates);
+        $this->assertArrayHasKey('pause-on-usage-spike', $alertTemplates);
+        foreach ($alertTemplates as $template) {
+            $this->assertSame(['monitoring'], $template['useCases']);
+            $this->assertSame([], $template['permissions']);
+            $this->assertContains('monitors.*.alerts.*.create', $template['events']);
+        }
+        $this->assertSame(['monitors.*.alerts.*.create', 'monitors.*.alerts.*.update'], $alertTemplates['alerts-to-chat']['events']);
+        $this->assertSame([], $alertTemplates['alerts-to-chat']['scopes']);
+        $this->assertSame(['functions.read', 'functions.write', 'sites.read', 'sites.write'], $alertTemplates['pause-on-usage-spike']['scopes']);
+
         /**
          * Test for FAILURE
          */
-        // List templates with invalid limit
+        // List templates with a field that is not queryable
         $templates = $this->client->call(Client::METHOD_GET, '/functions/templates', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 5001,
-            'offset' => 10,
+            'queries' => [
+                Query::equal('score', [1])->toString(),
+            ],
         ]);
         $this->assertEquals(400, $templates['headers']['status-code']);
 
-        // List templates with invalid offset
+        // List templates after an unknown cursor
         $templates = $this->client->call(Client::METHOD_GET, '/functions/templates', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 5,
-            'offset' => 5001,
+            'queries' => [
+                Query::cursorAfter(new Document(['$id' => 'unknown']))->toString(),
+            ],
         ]);
         $this->assertEquals(400, $templates['headers']['status-code']);
+    }
+
+    public function testListTemplatesWithOldParams(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-response-format' => '2.8.0',
+        ], $this->getHeaders());
+
+        $all = $this->client->call(Client::METHOD_GET, '/functions/templates', $headers, [
+            'useCases' => ['starter'],
+            'runtimes' => ['node-22'],
+        ]);
+        $this->assertSame(200, $all['headers']['status-code']);
+        $this->assertGreaterThan(0, $all['body']['total']);
+        foreach ($all['body']['templates'] as $template) {
+            $this->assertContains('starter', $template['useCases']);
+            $this->assertContains('node-22', \array_column($template['runtimes'], 'name'));
+        }
+
+        $page = $this->client->call(Client::METHOD_GET, '/functions/templates', $headers, [
+            'limit' => 1,
+            'offset' => 1,
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertCount(1, $page['body']['templates']);
+
+        $first = $this->client->call(Client::METHOD_GET, '/functions/templates', $headers, ['limit' => 2]);
+        $this->assertSame($first['body']['templates'][1]['id'], $page['body']['templates'][0]['id']);
     }
 
     public function testGetTemplate()

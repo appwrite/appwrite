@@ -186,6 +186,29 @@ final class SwooleRequestTest extends TestCase
         return $request;
     }
 
+    public function testSizeCountsRequestHeaders(): void
+    {
+        // Use the header map seen by the adapter. Swoole versions differ in
+        // whether parsing cookies also leaves the original header in the map.
+        foreach ([
+            'guest' => [[], 66],
+            'session' => [['cookie' => 'a_session_p=abc%2Fdef; theme=dark'], 108],
+            'key' => [['x-appwrite-key' => 'fixture'], 90],
+            'repeated cookies' => [['cookie' => ['a=b', 'c=d']], 83],
+            'empty cookie' => [['cookie' => ''], 75],
+            'other headers' => [['x-test' => ['first', 'second'], 'user-agent' => 'test'], 105],
+        ] as $name => [$headers, $size]) {
+            $request = $this->swooleRequest('{}');
+            $request->header = [
+                'host' => 'localhost',
+                'content-type' => 'application/json',
+                'content-length' => '2',
+                ...$headers,
+            ];
+            $this->assertSame($size, (new Request($request))->getSize(), $name);
+        }
+    }
+
     public function testSizeCountsTheJSONBody(): void
     {
         $body = \json_encode(['data' => \str_repeat('a', 100_000)], JSON_THROW_ON_ERROR);

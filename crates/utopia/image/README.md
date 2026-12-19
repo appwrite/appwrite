@@ -73,7 +73,7 @@ assert!(dir.join("preview.gif").exists());
 
 ## Contributing
 
-Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/image`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/image). Run these commands from a checkout of it. The [contributing guide](https://utopia-docs.appwrite.network/contributing) covers each step.
+Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/image`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/image). Run these commands from a checkout of it. The [contributing guide](https://utopia-rs.dev/contributing) covers each step.
 
 ### Test
 

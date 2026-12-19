@@ -26,6 +26,7 @@ import { coerceTrimmedString } from '@/lib/databases/dedicated-database-status'
 import { cn } from '@/lib/utils'
 import { useMemo } from 'react'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type PostgresSpecificationCardProps = {
   projectId: string
@@ -191,11 +192,17 @@ export function PostgresSpecificationCard({
       className="h-7 w-full rounded-none text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
     >
       {billingEnabled && project?.teamId ? (
-        <Link to="/upgrade" search={{ orgId: project.teamId }}>
+        <Link
+          to="/upgrade"
+          search={{ orgId: project.teamId }}
+          {...analyticsAttrs('postgres-spec-upgrade')}
+        >
           {t('Upgrade plan')}
         </Link>
       ) : billingEnabled ? (
-        <Link to="/upgrade">{t('Upgrade plan')}</Link>
+        <Link to="/upgrade" {...analyticsAttrs('postgres-spec-upgrade')}>
+          {t('Upgrade plan')}
+        </Link>
       ) : (
         <span>{t('Upgrade plan')}</span>
       )}

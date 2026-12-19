@@ -11,8 +11,8 @@ import {
 } from '@/components/ui/context-menu'
 import {
   FileText,
-  RefreshCw,
   Globe,
+  Pencil,
   Copy,
   Link2,
   FileJson,
@@ -27,20 +27,23 @@ import {
   openInNewTab,
   openInNewWindow,
 } from '@/lib/utils/context-menu'
-import { canRetryRule, canViewRuleLogs } from '@/lib/utils/proxy-domains'
+import { canViewRuleLogs } from '@/lib/utils/proxy-domains'
 import { ContextMenuIcon } from '@/components/global/shared/ContextMenuIcon'
 import { useT } from '@/lib/i18n/translate'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
 import { domainUrl } from '@/lib/domains/url'
 import { useVisitUrl } from '@/hooks/use-visit-url'
+import { DomainMonitorContextMenuItem } from '@/components/pages/projects/$projectId/monitors/_components/DomainMonitor'
 
 interface ProxyRuleContextMenuProps {
   projectId: string
   rule: Models.ProxyRule
   onViewLogs: (rule: Models.ProxyRule) => void
-  onRetry: (rule: Models.ProxyRule) => void
+  onUpdate?: (rule: Models.ProxyRule) => void
   onRecords: (rule: Models.ProxyRule) => void
   onDelete: (rule: Models.ProxyRule) => void
+  /** Offers the domain's uptime monitor; function and site domains serve a page to check. */
+  uptime?: boolean
   children: React.ReactNode
 }
 
@@ -48,9 +51,10 @@ export function ProxyRuleContextMenu({
   projectId,
   rule,
   onViewLogs,
-  onRetry,
+  onUpdate,
   onRecords,
   onDelete,
+  uptime = false,
   children,
 }: ProxyRuleContextMenuProps) {
   const t = useT()
@@ -61,6 +65,12 @@ export function ProxyRuleContextMenu({
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-56">
+        <ContextMenuItem
+          onSelect={() => openDialogAfterOverlayCloses(() => onRecords(rule))}
+        >
+          <ContextMenuIcon icon={Globe} />
+          {t('DNS Records')}
+        </ContextMenuItem>
         {canViewRuleLogs(rule) && (
           <ContextMenuItem
             onSelect={() =>
@@ -71,20 +81,17 @@ export function ProxyRuleContextMenu({
             {t('View logs')}
           </ContextMenuItem>
         )}
-        {canRetryRule(rule) && (
+        {onUpdate && (
           <ContextMenuItem
-            onSelect={() => openDialogAfterOverlayCloses(() => onRetry(rule))}
+            onSelect={() => openDialogAfterOverlayCloses(() => onUpdate(rule))}
           >
-            <ContextMenuIcon icon={RefreshCw} />
-            {t('Retry')}
+            <ContextMenuIcon icon={Pencil} />
+            {t('Update')}
           </ContextMenuItem>
         )}
-        <ContextMenuItem
-          onSelect={() => openDialogAfterOverlayCloses(() => onRecords(rule))}
-        >
-          <ContextMenuIcon icon={Globe} />
-          {t('DNS Records')}
-        </ContextMenuItem>
+        {uptime && (
+          <DomainMonitorContextMenuItem projectId={projectId} rule={rule} />
+        )}
         <ContextMenuSeparator />
         <ContextMenuSub>
           <ContextMenuSubTrigger>

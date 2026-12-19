@@ -275,7 +275,8 @@ export function usePostgresMetricsSampling(
     refetchInterval: enabled ? pollIntervalMs : false,
   })
 
-  const refresh = useCallback(() => query.refetch(), [query.refetch])
+  const { refetch } = query
+  const refresh = useCallback(() => refetch(), [refetch])
 
   return {
     snapshot: query.data ?? null,

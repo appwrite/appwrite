@@ -7,12 +7,18 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\StaticList;
+use Appwrite\Utopia\Database\Validator\Queries\ConsoleOAuth2Providers;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Validator\ArrayList;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Nullable;
+use Utopia\Validator\Validator;
+use Utopia\Validator\WhiteList;
 
 class XList extends Action
 {
@@ -46,11 +52,12 @@ class XList extends Action
                 contentType: ContentType::JSON
             ))
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
+            ->param('queries', [], new ConsoleOAuth2Providers(), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries are allowed, each ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long. You may filter on the following attributes: ' . \implode(', ', ConsoleOAuth2Providers::ALLOWED_ATTRIBUTES), true)
             ->inject('response')
             ->callback($this->action(...));
     }
 
-    public function action(bool $includeTotal, Response $response): void
+    public function action(bool $includeTotal, array $queries, Response $response): void
     {
         $providersConfig = Config::getParam('oAuthProviders', []);
         $actions = OAuth2Base::getProviderActions();
@@ -68,15 +75,64 @@ class XList extends Action
                 continue;
             }
 
-            $providers[] = new Document([
-                '$id' => $providerId,
-                'parameters' => $updateClass::getParameters(),
+            $providers[$providerId] = $updateClass;
+        }
+
+        $list = new StaticList('providers', ConsoleOAuth2Providers::attributes(), \array_map(
+            fn (string $providerId) => new Document(['$id' => $providerId]),
+            \array_keys($providers),
+        ));
+        ['documents' => $matches, 'total' => $total] = $list->find($queries, $includeTotal);
+
+        // Parameters are described only for the matches, since each one builds an update action
+        $documents = \array_map(fn (Document $match) => new Document([
+            '$id' => $match->getId(),
+            'parameters' => $this->describe(new ($providers[$match->getId()])()),
+        ]), $matches);
+
+        $response->dynamic(new Document([
+            'total' => $total,
+            'oAuth2Providers' => $documents,
+        ]), Response::MODEL_CONSOLE_OAUTH2_PROVIDER_LIST);
+    }
+
+    /**
+     * Adds each field's type, allowed values and item limit, matching what the
+     * update endpoint accepts, so the form always sends what the server accepts.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function describe(OAuth2Base $update): array
+    {
+        $params = $update->getParams();
+        $parameters = [];
+        foreach ($update::getParameters() as $parameter) {
+            $validator = $params[$parameter['$id']]['validator'] ?? null;
+            if (!$validator instanceof Validator) {
+                throw new \LogicException('OAuth2 field "' . $parameter['$id'] . '" is not a param of ' . $update::class);
+            }
+            if ($validator instanceof Nullable) {
+                $validator = $validator->getValidator();
+            }
+
+            $type = $validator->getType();
+            if ($validator->isArray()) {
+                $type = Validator::TYPE_ARRAY;
+            }
+            if ($validator instanceof ArrayList) {
+                $validator = $validator->getValidator();
+                if ($validator instanceof Nullable) {
+                    $validator = $validator->getValidator();
+                }
+            }
+
+            $parameters[] = \array_merge($parameter, [
+                'type' => $type,
+                'values' => $validator instanceof WhiteList ? \array_values($validator->getList()) : [],
+                'max' => $parameter['max'] ?? 0,
             ]);
         }
 
-        $response->dynamic(new Document([
-            'total' => $includeTotal ? \count($providers) : 0,
-            'oAuth2Providers' => $providers,
-        ]), Response::MODEL_CONSOLE_OAUTH2_PROVIDER_LIST);
+        return $parameters;
     }
 }

@@ -1,3 +1,9 @@
+import {
+  Tooltip as UITooltip,
+  TooltipProvider,
+  TooltipTrigger,
+  TooltipContent,
+} from '@/components/ui/tooltip'
 import { useMemo, useEffect, useRef } from 'react'
 import {
   Area,
@@ -140,11 +146,11 @@ export function RealtimeConcurrencyChart({
     const timeoutId = setTimeout(addSvgListeners, 100)
 
     return () => {
-      card.removeEventListener('wheel', handleWheel, options)
+      card.removeEventListener('wheel', handleWheel)
       clearTimeout(timeoutId)
       const svgElements = card.querySelectorAll('svg')
       svgElements.forEach((svg) => {
-        svg.removeEventListener('wheel', handleWheel, options)
+        svg.removeEventListener('wheel', handleWheel)
       })
     }
   }, [])
@@ -256,7 +262,7 @@ export function RealtimeConcurrencyChart({
               </defs>
               <CartesianGrid
                 strokeDasharray="3 3"
-                stroke="hsl(var(--border))"
+                stroke="var(--border)"
                 vertical={false}
               />
               <SeriesChartXAxis pointCount={chartData.length} />

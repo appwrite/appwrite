@@ -60,10 +60,14 @@ Configure these permissions under the **Account Permission** dropdown.
 
 Select these under the **Subscribe to events** dropdown.
 
-| Events       |
-| ------------ |
-| Pull request |
-| Push         |
+| Events                     |
+| -------------------------- |
+| Pull request               |
+| Push                       |
+| Issue comment              |
+| Pull request review comment |
+
+[Code reviews](/docs/advanced/self-hosting/configuration/reviews) use the **Issue comment** and **Pull request review comment** events to answer comments that mention your GitHub App, including requests for a new review. Git deployments only need **Pull request** and **Push**.
 
 ## Where can this GitHub App be installed? {% #github-where-installed %}
 
