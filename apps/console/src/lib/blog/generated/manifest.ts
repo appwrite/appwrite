@@ -7576,11 +7576,10 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "title": "Appwrite vs Supabase: a comparison of Backend-as-a-Service platforms",
     "description": "Compare Appwrite and Supabase across databases, managed PostgreSQL, auth, storage, functions, messaging, and hosting to decide which backend fits your project.",
     "date": "2024-03-01",
-    "lastUpdated": "2026-11-26",
+    "lastUpdated": "2026-12-18",
     "timeToRead": 8,
     "author": "aditya-oberai",
     "category": "products",
-    "unlisted": true,
     "cover": "/images/blog/appwrite-competitor-comparison/cover.avif",
     "hasCover": true
   },

@@ -106,7 +106,7 @@ export const supabaseAlternativeContent: AlternativeContent = {
     description:
       'Supabase is a solid Postgres platform with a great team behind it. It may suit you if these describe your project.',
     points: [
-      'Your team relies mostly on Postgres and does not need much else from the platform.',
+      'You want a Postgres-only backend and prefer to wire up hosting, messaging, and extra runtimes yourself.',
       'You rely on PostgREST for an auto-generated REST API over Postgres.',
       {
         text: 'You offer SAML single sign-on to your own end users.',
@@ -194,7 +194,7 @@ export const supabaseAlternativeContent: AlternativeContent = {
     {
       question: 'How do Appwrite permissions compare to Row Level Security?',
       answer:
-        'Supabase protects rows with RLS policies written in SQL. Appwrite attaches permissions to tables and rows as readable role strings, such as read for one user or update for a team, and enforces them across the REST API, Realtime, and every SDK. They are easier to audit, especially when an AI agent writes the code. With Appwrite managed PostgreSQL, you can use Row Level Security in SQL the same way Supabase does when that is the model you want.',
+        'Appwrite TablesDB, DocumentsDB, and VectorsDB attach permissions directly to tables and rows using simple role rules tied to your Appwrite Auth users and teams. They are enforced automatically across the API, Realtime, and every SDK, and are much easier to read and audit than SQL policies. If you use Managed PostgreSQL on Appwrite Cloud, you can still set up standard Postgres Row Level Security in SQL or the Console, managed through your own database roles.',
       links: [
         { label: 'Permissions', href: '/docs/products/databases/permissions' },
         { label: 'Managed PostgreSQL', href: '/products/postgres' },
