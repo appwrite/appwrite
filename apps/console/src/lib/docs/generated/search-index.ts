@@ -322,6 +322,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "advanced/migrations/railway",
+    "title": "Migrate from Railway",
+    "description": "Move a Railway project to Appwrite. Copy PostgreSQL, MySQL, and bucket data, redeploy services on Sites and Functions, and re-create variables, cron jobs, and domains.",
+    "excerpt": "Railway runs your code as long-lived services next to the databases, buckets, and volumes they use. Most parts of a typical Railway project map to an Appwrite product: web apps move to Sites, HTTP APIs and cron jobs move to Functions, databases move to managed PostgreSQL and MySQL, and buckets move to Storage. Some pieces, such as always-on workers and Redis, have no direct equivalent, and this guide says so where it applies. There is no automated Migrations source for…",
+    "breadcrumbs": [
+      "Migrations",
+      "Guides",
+      "From Railway"
+    ]
+  },
+  {
     "slug": "advanced/migrations/self-hosted",
     "title": "Migrate from self-hosted",
     "description": "Migrate to Appwrite from self-hosted platforms seamlessly. Learn how to move your applications and data to Appwrite for enhanced flexibility and control.",
@@ -6233,7 +6244,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "quick-starts/nextjs",
     "title": "Start with Next.js",
     "description": "Build Next.js apps with the Appwrite React library. Add server-rendered authentication, sign-in, sign-up, and user state without writing the SSR plumbing yourself.",
-    "excerpt": "Learn how to set up your first Next.js project with the Appwrite React library. The library ships SSR auth handlers, server helpers, and the same React hooks you use on the client. Head to the Appwrite Console. If this is your first time using Appwrite, create an account and create your first project. Then, under **Add a platform**, add a **Web app**. The **Hostname** should be . You can skip optional steps. In your project, go to **Overview** > **Integrations**…",
+    "excerpt": "Learn how to set up your first Next.js project with the Appwrite React library. The library ships SSR auth handlers, server helpers, and the same React hooks you use on the client. Head to the Appwrite Console. If this is your first time using Appwrite, create an account and create your first project. Then, under **Add a platform**, add a **Web app**. The **Hostname** should be . You can skip optional steps. In your project, open **API Keys** in the…",
     "breadcrumbs": [
       "Quick start",
       "Web app",
@@ -6386,7 +6397,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "quick-starts/tanstack-start",
     "title": "Start with TanStack Start",
     "description": "Build TanStack Start apps with the Appwrite React library. Add server-rendered authentication via file-route handlers and server functions.",
-    "excerpt": "Learn how to set up your first TanStack Start project with the Appwrite React library. The library exposes a TanStack file-route handler, server helpers, and the same React hooks you use on the client. Head to the Appwrite Console. If this is your first time using Appwrite, create an account and create your first project. Then, under **Add a platform**, add a **Web app**. The **Hostname** should be . You can skip optional steps. In your project, go to **Overview**…",
+    "excerpt": "Learn how to set up your first TanStack Start project with the Appwrite React library. The library exposes a TanStack file-route handler, server helpers, and the same React hooks you use on the client. Head to the Appwrite Console. If this is your first time using Appwrite, create an account and create your first project. Then, under **Add a platform**, add a **Web app**. The **Hostname** should be . You can skip optional steps. In your project, open **API Keys**…",
     "breadcrumbs": [
       "Quick start",
       "Web app",

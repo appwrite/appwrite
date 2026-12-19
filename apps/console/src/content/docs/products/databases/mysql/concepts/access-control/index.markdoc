@@ -28,26 +28,20 @@ Inspect any account's effective privileges with `SHOW GRANTS`.
 
 # Your database's admin account {% #admin %}
 
-Your Appwrite database provides one account, `admin`, with full privileges scoped to your schema:
+Your Appwrite database provides one account, `admin`. It holds every privilege on your `default` database, and these privileges on every database on the instance, so it can also create more databases:
+
+`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `CREATE`, `DROP`, `REFERENCES`, `INDEX`, `ALTER`, `CREATE TEMPORARY TABLES`, `LOCK TABLES`, `EXECUTE`, `CREATE VIEW`, `SHOW VIEW`, `CREATE ROUTINE`, `ALTER ROUTINE`, `EVENT`, `TRIGGER`, `CREATE USER`, `SHOW DATABASES`
+
+List them on your database with:
 
 ```sql
 SHOW GRANTS FOR CURRENT_USER();
 ```
 
-```text
-GRANT USAGE ON *.* TO `admin`@`%`
-GRANT ALL PRIVILEGES ON `your-database`.* TO `admin`@`%`
-```
+`admin` owns your data completely: all reads, writes, schema changes, and index management. It doesn't hold administrative privileges such as `SUPER`, `SYSTEM_VARIABLES_ADMIN`, `FILE`, or `PROCESS`, or `GRANT OPTION`, so instance-level operations stay with the platform. Two limits follow from that:
 
-`admin` owns your data completely: all reads, writes, schema changes, and index management. It does not hold global privileges, so instance-level operations stay with the platform, and it cannot create additional MySQL accounts:
-
-```sql
-CREATE USER 'reporting'@'%' IDENTIFIED BY 'a-strong-password';
-```
-
-```text
-ERROR 1227 (42000): Access denied; you need (at least one of) the CREATE USER privilege(s) for this operation
-```
+- **Other accounts get no privileges.** `CREATE USER` lets `admin` create an account, but without `GRANT OPTION` it can't grant that account access to any data.
+- **No stored functions or triggers.** Binary logging is on and `log_bin_trust_function_creators` is off, so MySQL only lets an account with `SUPER` create stored functions and triggers. `CREATE FUNCTION` and `CREATE TRIGGER` fail with `ERROR 1419`. Stored procedures and views work normally.
 
 This means access control below the `admin` account happens in your application and schema design rather than in MySQL's account system. The sections below cover the tools that work within that model.
 
@@ -131,4 +125,4 @@ Since the `admin` credentials are the whole story, treat them accordingly:
 - Rotate the password when a person or system that held it should lose access. See [Connections](/docs/products/databases/mysql/connections#rotate).
 - Restrict which networks can reach the database with an IP allowlist. See [Network security](/docs/products/databases/mysql/network-security).
 - All connections require TLS; never disable certificate verification in production drivers.
-- Use parameterized queries everywhere. SQL injection against an account with `ALL PRIVILEGES` on the schema is a full compromise of your data.
+- Use parameterized queries everywhere. SQL injection against `admin`, which holds every privilege on your data, is a full compromise of it.

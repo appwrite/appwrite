@@ -65,14 +65,14 @@ Each execution can have one of the follow status.
 
 # Execution details {% #execution-details %}
 
-When you click on an execution, you will be taken to an execution detail screen.
+Click an execution in the function's **Executions** tab to open its details in a side panel.
 
 {% only_dark %}
-![Execution details screen](/images/docs/functions/execution/dark/execute-function.avif)
+![Execution details panel](/images/docs/functions/execution/dark/execution-details.avif)
 {% /only_dark %}
 
 {% only_light %}
-![Execution details screen](/images/docs/functions/execution/execute-function.avif)
+![Execution details panel](/images/docs/functions/execution/execution-details.avif)
 {% /only_light %}
 
 You can find both request and response details.
