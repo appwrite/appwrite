@@ -282,10 +282,7 @@ class Notifications extends Action
 
         // Expand the body's placeholders once, so values are inserted literally
         if (!empty($body)) {
-            $bodyContent = Template::fromString($body);
-            foreach ($variables as $key => $value) {
-                $bodyContent->setParam('{{' . $key . '}}', $value);
-            }
+            $bodyContent = self::unlinked($body, $variables);
             foreach ($this->richTextParams as $key => $value) {
                 $bodyContent->setParam('{{' . $key . '}}', $value, escapeHtml: false);
             }
@@ -301,11 +298,8 @@ class Notifications extends Action
             $bodyTemplate = __DIR__ . '/../../../../app/config/locale/templates/email-base.tpl';
         }
 
-        $bodyTemplate = Template::fromFile($bodyTemplate);
+        $bodyTemplate = self::unlinked((string) \file_get_contents($bodyTemplate), $variables);
         $bodyTemplate->setParam('{{body}}', $body, escapeHtml: false);
-        foreach ($variables as $key => $value) {
-            $bodyTemplate->setParam('{{' . $key . '}}', $value);
-        }
         foreach ($this->richTextParams as $key => $value) {
             $bodyTemplate->setParam('{{' . $key . '}}', $value, escapeHtml: false);
         }
@@ -329,7 +323,7 @@ class Notifications extends Action
         $bodyTemplate->setParam('{{preview}}', $preview);
         $bodyTemplate->setParam('{{previewWhitespace}}', $previewWhitespace, false);
 
-        $body = $bodyTemplate->render();
+        $body = $bodyTemplate->render(useContent: true);
 
         $defaultFromEmail = System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', APP_EMAIL_TEAM);
         $defaultFromName = \urldecode(System::getEnv('_APP_SYSTEM_EMAIL_NAME', APP_NAME . ' Server'));
@@ -969,6 +963,46 @@ class Notifications extends Action
                 throw new Exception('Missing notification ' . $key);
             }
         }
+    }
+
+    /**
+     * A template over an email's markup with its variables set. A name is free text a stranger can set,
+     * and a mail client links any address it finds in text, so where a variable is printed as text its
+     * "." and ":" each go in an element of their own: it reads and copies the same, and no stretch of it
+     * is an address. Inside a tag or a style sheet the value is left whole, as is the redirect that
+     * older custom templates print bare.
+     *
+     * @param array<string, mixed> $variables
+     */
+    private static function unlinked(string $markup, array $variables): Template
+    {
+        $text = [];
+        foreach ($variables as $key => $value) {
+            if (\is_string($value) && $key !== 'redirect') {
+                $text['{{' . $key . '}}'] = '{{~' . $key . '}}';
+            }
+        }
+
+        // Each piece after the first opens inside a tag; what follows its ">" is text, or a style sheet.
+        $pieces = \explode('<', $markup);
+        foreach ($pieces as $index => $piece) {
+            $end = $index === 0 ? 0 : \strpos($piece, '>');
+            if ($end === false || \stripos($piece, 'style') === 0) {
+                continue;
+            }
+            $pieces[$index] = \substr($piece, 0, $end) . \strtr(\substr($piece, $end), $text);
+        }
+
+        $template = Template::fromString(\implode('<', $pieces));
+        foreach ($variables as $key => $value) {
+            $template->setParam('{{' . $key . '}}', $value);
+            if (isset($text['{{' . $key . '}}'])) {
+                $value = \strtr(\htmlspecialchars($value, ENT_QUOTES, 'UTF-8'), ['.' => '<span>.</span>', ':' => '<span>:</span>']);
+                $template->setParam('{{~' . $key . '}}', $value, escapeHtml: false);
+            }
+        }
+
+        return $template;
     }
 
     private static function renderText(string $value, array $params): string
