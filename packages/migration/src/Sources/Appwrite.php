@@ -3329,6 +3329,11 @@ class Appwrite extends Source
         // size the type itself implies. Resolve both the way the server does.
         ['type' => $type, 'format' => $format, 'size' => $size] = Column::resolve($column);
 
+        // The API reports `encrypt`, the database reader the raw `filters`.
+        $filters = \is_array($column) && (($column['encrypt'] ?? false) === true || \in_array('encrypt', (array) ($column['filters'] ?? []), true))
+            ? ['encrypt']
+            : [];
+
         return (match ($type) {
             Column::TYPE_STRING => match ($format) {
                 Column::TYPE_EMAIL => new Email(
@@ -3379,6 +3384,7 @@ class Appwrite extends Source
                     default: $column['default'],
                     array: $column['array'],
                     size: $size,
+                    filters: $filters,
                     createdAt: $column['$createdAt'] ?? '',
                     updatedAt: $column['$updatedAt'] ?? '',
                 ),
@@ -3507,6 +3513,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 array: $column['array'],
                 size: $size ?: Column::DEFAULT_VARCHAR_SIZE,
+                filters: $filters,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
             ),
@@ -3518,6 +3525,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 array: $column['array'],
                 size: $size,
+                filters: $filters,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
             ),
@@ -3529,6 +3537,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 array: $column['array'],
                 size: $size,
+                filters: $filters,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
             ),
@@ -3540,6 +3549,7 @@ class Appwrite extends Source
                 default: $column['default'],
                 array: $column['array'],
                 size: $size,
+                filters: $filters,
                 createdAt: $column['$createdAt'] ?? '',
                 updatedAt: $column['$updatedAt'] ?? '',
             ),

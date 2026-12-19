@@ -314,11 +314,17 @@ trait TransfersColumns
         return $attributes[0] ?? new UtopiaDocument();
     }
 
-    private function physicalColumn(UtopiaDatabase $database, string $key): UtopiaAttribute
+    private function tableCollection(UtopiaDatabase $database): string
     {
         $shop = $this->document($database, 'databases', 'shop');
         $table = $this->document($database, 'database_'.$shop->getSequence(), 'products');
-        $collectionId = 'database_'.$shop->getSequence().'_collection_'.$table->getSequence();
+
+        return 'database_'.$shop->getSequence().'_collection_'.$table->getSequence();
+    }
+
+    private function physicalColumn(UtopiaDatabase $database, string $key): UtopiaAttribute
+    {
+        $collectionId = $this->tableCollection($database);
 
         $collection = $database->getAuthorization()->skip(
             static fn (): Collection => $database->getCollection($collectionId),
