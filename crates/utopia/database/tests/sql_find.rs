@@ -281,6 +281,7 @@ mod sql_find {
                             &get(scenario, "forPermission").map_or("read".to_owned(), text),
                         )
                         .unwrap(),
+                        for_update: false,
                     };
                     adapter.find(&collection, queries, options).await.map(documents)
                 }
@@ -712,6 +713,7 @@ mod capture {
                                 &get(scenario, "forPermission").map_or("read".to_owned(), text),
                             )
                             .unwrap(),
+                            for_update: false,
                         };
                         adapter.find(&collection, queries, options).await.map(|_| ())
                     }

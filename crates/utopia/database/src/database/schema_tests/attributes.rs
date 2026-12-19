@@ -1,7 +1,7 @@
 //! PHP: `Attributes\AttributeValidationTest`, `Attributes\CheckAttributeTest`,
 //! `Attributes\AdapterRefusalTest`, and the stub-backed parts of
-//! `Attributes\UpdateAttributeValidationTest` and
-//! `Attributes\OrphanColumnTypeTest`.
+//! `Attributes\UpdateAttributeValidationTest`, `Attributes\OrphanColumnTypeTest`
+//! and `Attributes\SharedColumnTypeTest`.
 
 use utopia_query::schema::ColumnType;
 
@@ -181,8 +181,6 @@ fn a_batch_attribute_without_a_key_is_refused() {
     });
 }
 
-// ---- CheckAttributeTest ----------------------------------------------
-
 fn checked(attributes: Vec<Attribute>) -> Fixture {
     let f = fixture(attributes);
     f.adapter.set_limits(crate::adapter::Limits { attributes: 4, ..limits() });
@@ -240,8 +238,6 @@ fn checking_on_a_missing_collection_is_not_found() {
         assert!(error.is_a(Kind::NotFound));
     });
 }
-
-// ---- AdapterRefusalTest ----------------------------------------------
 
 #[test]
 fn an_attribute_the_adapter_did_not_create_is_refused_and_stays_out_of_the_metadata() {
@@ -316,8 +312,6 @@ fn a_mismatch_while_creating_a_duplicate_batch_one_by_one_reaches_the_caller() {
         assert_eq!(f.write_count(), 0);
     });
 }
-
-// ---- UpdateAttributeValidationTest -----------------------------------
 
 fn updatable() -> Fixture {
     fixture(vec![
@@ -647,8 +641,6 @@ fn a_relationship_cannot_be_deleted_as_an_attribute() {
         );
     });
 }
-
-// ---- OrphanColumnTypeTest / SharedColumnTypeTest -----------------------
 
 fn introspecting(columns: Vec<Column>) -> Fixture {
     let f = fixture(Vec::new());

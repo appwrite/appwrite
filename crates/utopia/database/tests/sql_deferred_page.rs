@@ -63,6 +63,7 @@ fn find(limit: Option<i64>, offset: Option<i64>, order: &[(&str, OrderDirection)
         cursor: Array::new(),
         cursor_direction: CursorDirection::After,
         for_permission: PermissionType::Read,
+        for_update: false,
     }
 }
 

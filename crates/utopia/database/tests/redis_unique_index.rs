@@ -1,7 +1,7 @@
-//! Ported from utopia-php/database 8.1.3 `tests/unit/Adapter/RedisUniqueIndexTest.php`,
-//! against a real Redis, at the adapter level: PHP drives these through a
-//! `Database` (not yet ported); the adapter calls it makes
-//! (`updateDocuments`, `upsertDocuments`, `createDocument`,
+//! Ported from utopia-php/database 10.5.2 `tests/unit/Adapter/RedisUniqueIndexTest.php`,
+//! against a real Redis, at the adapter level: PHP drives most of these
+//! through a `Database`; the adapter calls it makes (`updateDocuments`,
+//! `upsertDocuments` with each change's stored document, `createDocument`,
 //! `deleteCollection`, `getSizeOfCollection`, `find` under a reader's
 //! roles) are made here directly. The sizing tests refuse `MEMORY USAGE`, as
 //! PHP's fake client does, so sizes are the bytes of each key and its
@@ -14,16 +14,19 @@ mod redis_probe;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use redis::aio::MultiplexedConnection;
 use redis_probe::{Content, Probe, collection, doc, namespace, raw, snapshot};
 use serde_json::json;
 use utopia_database::adapter::Find;
 use utopia_database::adapter::redis::Redis;
 use utopia_database::attribute::Attribute;
-use utopia_database::value::Value;
-use utopia_database::{Adapter, Authorization, Change, Document, Index, Kind};
+use utopia_database::value::{Array, Value};
+use utopia_database::{Adapter, Authorization, Change, Collection, Database, Document, Index, Kind};
 
 const USERS: &str = "users";
 const NOTES: &str = "notes";
+const PLAYERS: &str = "players";
+const PLAYER: &str = "player";
 const NOTE: &str = "note";
 const KEY_SEGMENT: &str = "doc";
 const TENANT: i64 = 5;
@@ -80,8 +83,10 @@ fn assert_unique(e: utopia_database::Error) {
     assert_eq!(e.message(), "Unique index violation");
 }
 
-fn upsert(id: &str, email: &str) -> Change {
-    Change::new(Document::empty(), user(id, email))
+/// The upsert of `id`'s email, onto the stored document (empty when it
+/// creates it), as `Database::upsertDocuments()` passes it.
+async fn upsert(adapter: &Redis<Probe>, id: &str, email: &str) -> Change {
+    Change::new(stored(adapter, id).await, user(id, email))
 }
 
 #[utopia_async::test]
@@ -118,16 +123,220 @@ async fn test_upsert_rejects_a_duplicate_unique_value() {
     let adapter = users_database(&probe).await;
     let upserts = adapter.upserts().unwrap();
 
-    let e = upserts.upsert_documents(&collection(USERS), vec![upsert("second", "first@example.test")], None).await;
+    let e = upserts
+        .upsert_documents(&collection(USERS), vec![upsert(&adapter, "second", "first@example.test").await], None)
+        .await;
     assert_unique(e.unwrap_err());
 
     assert_eq!(emails(&adapter).await, ["first@example.test", "second@example.test", "third@example.test"]);
     let written = upserts
-        .upsert_documents(&collection(USERS), vec![upsert("second", "renamed@example.test")], None)
+        .upsert_documents(&collection(USERS), vec![upsert(&adapter, "second", "renamed@example.test").await], None)
         .await
         .unwrap();
     assert_eq!(written.len(), 1);
     assert_eq!(emails(&adapter).await, ["first@example.test", "renamed@example.test", "third@example.test"]);
+}
+
+/// PHP: `testACreateFailsWhenAnotherWriterStoredTheDocumentAfterItWasReadAsMissing`.
+#[utopia_async::test]
+async fn test_a_create_fails_when_another_writer_stored_the_document_after_it_was_read_as_missing() {
+    let probe = probe_or_skip!();
+    let adapter = users_database(&probe).await;
+    probe.before_next_set("stored by another writer");
+
+    let e = adapter
+        .upserts()
+        .unwrap()
+        .upsert_documents(
+            &collection(USERS),
+            vec![Change::new(Document::empty(), user("fourth", "fourth@example.test"))],
+            None,
+        )
+        .await
+        .expect_err("A create must fail when its document was stored after the create read it as missing");
+    assert_eq!(e.kind(), Kind::Duplicate);
+    assert_eq!(e.message(), "Document already exists");
+
+    let planted = probe.planted().unwrap_or_default();
+    assert!(
+        planted.contains("fourth"),
+        "The other writer stored the document the create was about to write: {planted}"
+    );
+    let content: Option<String> = raw(&probe, redis::cmd("GET").arg(&planted)).await;
+    assert_eq!(
+        content.as_deref(),
+        Some("stored by another writer"),
+        "The document another writer stored is not overwritten"
+    );
+}
+
+/// The players collection, through a database, holding an active player
+/// with a score of 1.
+async fn players_database(probe: &Probe, ns: &str) -> Database {
+    let authorization = Authorization::new(true);
+    authorization.disable();
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+    let database = Database::new(Arc::new(Redis::new(probe.clone())), cache);
+    database.set_authorization(Arc::new(authorization));
+    database.set_database("redis_unique").set_namespace(ns);
+    database.create(None).await.unwrap();
+    let players = Collection::create(
+        PLAYERS,
+        "",
+        vec![Attribute::integer("score"), Attribute::string("status", 16)],
+        vec![],
+        Some(vec!["create(\"any\")".to_owned(), "read(\"any\")".to_owned(), "update(\"any\")".to_owned()]),
+        false,
+        Array::new(),
+    )
+    .unwrap();
+    database.create_collection(players).await.unwrap();
+    database.create_document(PLAYERS, doc(json!({"$id": PLAYER, "score": 1, "status": "active"}))).await.unwrap();
+    database
+}
+
+/// The player's stored key.
+fn player_key(ns: &str) -> String {
+    format!("utopia:{ns}:redis_unique:doc:{PLAYERS}:{PLAYER}")
+}
+
+/// Another writer bans the player (`ban()`).
+async fn ban(mut connection: MultiplexedConnection, ns: String) {
+    let key = player_key(&ns);
+    let stored: String = redis::cmd("GET").arg(&key).query_async(&mut connection).await.unwrap();
+    let mut player: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    player["status"] = json!("banned");
+    let _: () = redis::cmd("SET").arg(&key).arg(player.to_string()).query_async(&mut connection).await.unwrap();
+}
+
+/// Scores the player 2 through the database, and checks the score and the
+/// ban another writer made meanwhile both hold.
+async fn assert_an_upsert_keeps_the_ban(probe: &Probe, database: &Database) {
+    database.upsert_document(PLAYERS, doc(json!({"$id": PLAYER, "score": 2}))).await.unwrap();
+
+    assert!(probe.raced(), "The concurrent write ran");
+    let player = database.get_document(PLAYERS, PLAYER, vec![], false).await.unwrap();
+    assert_eq!(player.get("score"), Some(&Value::Int(2)));
+    assert_eq!(
+        player.get("status"),
+        Some(&redis_probe::s("banned")),
+        "The upsert must not revert a write made after it read the document"
+    );
+}
+
+/// PHP: `testAnUpsertKeepsAConcurrentWriteToAnAttributeItLeavesOut` (between the upsert's read and its write).
+#[utopia_async::test]
+async fn test_an_upsert_keeps_a_concurrent_write_made_between_its_read_and_its_write() {
+    let probe = probe_or_skip!();
+    let ns = namespace("unique_players");
+    let database = players_database(&probe, &ns).await;
+    let racing = ns.clone();
+    probe.before_next_write(move |connection, _| ban(connection, racing));
+
+    assert_an_upsert_keeps_the_ban(&probe, &database).await;
+}
+
+/// PHP: `testAnUpsertKeepsAConcurrentWriteToAnAttributeItLeavesOut` (between the locked read and the upsert's own read).
+#[utopia_async::test]
+async fn test_an_upsert_keeps_a_concurrent_write_made_between_the_locked_read_and_its_own_read() {
+    let probe = probe_or_skip!();
+    let ns = namespace("unique_players");
+    let database = players_database(&probe, &ns).await;
+    let racing = ns.clone();
+    probe.before_next_read(&format!(":{PLAYERS}:{PLAYER}"), move |connection, _| ban(connection, racing));
+
+    assert_an_upsert_keeps_the_ban(&probe, &database).await;
+}
+
+/// PHP: `testAnUpsertCreatesADocumentDeletedBetweenItsReadAndItsWriteAnew`.
+#[utopia_async::test]
+async fn test_an_upsert_creates_a_document_deleted_between_its_read_and_its_write_anew() {
+    let probe = probe_or_skip!();
+    let ns = namespace("unique_players");
+    let database = players_database(&probe, &ns).await;
+    let racing = ns.clone();
+    probe.before_next_write(move |mut connection, key| async move {
+        let _: i64 = redis::cmd("DEL").arg(&key).query_async(&mut connection).await.unwrap();
+        let indexes: Vec<String> = redis::cmd("KEYS")
+            .arg(format!("utopia:{racing}:*:idx:{PLAYERS}"))
+            .query_async(&mut connection)
+            .await
+            .unwrap();
+        for index in indexes {
+            let _: i64 = redis::cmd("SREM").arg(index).arg(PLAYER).query_async(&mut connection).await.unwrap();
+        }
+    });
+
+    database.upsert_document(PLAYERS, doc(json!({"$id": PLAYER, "score": 2}))).await.unwrap();
+
+    assert!(probe.raced(), "The concurrent delete ran");
+    let player = database.get_document(PLAYERS, PLAYER, vec![], false).await.unwrap();
+    assert_eq!(player.get("score"), Some(&Value::Int(2)));
+    assert!(
+        matches!(player.get("status"), None | Some(Value::Null)),
+        "The upsert must create the deleted document from what it was given, not restore what was deleted"
+    );
+}
+
+/// PHP: `testAnUpdateFailsWithNothingWrittenWhenItsDocumentChangedAfterItWasRead`.
+#[utopia_async::test]
+async fn test_an_update_fails_with_nothing_written_when_its_document_changed_after_it_was_read() {
+    let probe = probe_or_skip!();
+    let ns = namespace("unique_players");
+    let database = players_database(&probe, &ns).await;
+    database.create_document(PLAYERS, doc(json!({"$id": "other", "score": 1, "status": "active"}))).await.unwrap();
+    let player = database.get_document(PLAYERS, PLAYER, vec![], false).await.unwrap();
+    let other = database.get_document(PLAYERS, "other", vec![], false).await.unwrap();
+    let other_key = format!("utopia:{ns}:redis_unique:doc:{PLAYERS}:other");
+    let before: Option<String> = raw(&probe, redis::cmd("GET").arg(&other_key)).await;
+    let racing = ns.clone();
+    probe.before_next_write(move |connection, _| ban(connection, racing));
+    let scored = |document: &Document| {
+        let mut scored = document.clone();
+        scored.set("score", Value::Int(5)).unwrap();
+        scored
+    };
+
+    let e = database
+        .adapter()
+        .upserts()
+        .unwrap()
+        .upsert_documents(
+            &collection(PLAYERS),
+            vec![Change::new(other.clone(), scored(&other)), Change::new(player.clone(), scored(&player))],
+            None,
+        )
+        .await
+        .expect_err("An upsert must not write over a document changed since it read it");
+    assert_eq!(e.kind(), Kind::Contention);
+
+    let banned: String = raw(&probe, redis::cmd("GET").arg(player_key(&ns))).await;
+    assert!(banned.contains("banned"), "The concurrent write is kept: {banned}");
+    let after: Option<String> = raw(&probe, redis::cmd("GET").arg(&other_key)).await;
+    assert_eq!(after, before, "No document of the batch is written");
+}
+
+#[utopia_async::test]
+async fn test_a_create_fails_when_its_document_is_already_stored() {
+    let probe = probe_or_skip!();
+    let adapter = users_database(&probe).await;
+    let before = stored(&adapter, "second").await;
+
+    let e = adapter
+        .upserts()
+        .unwrap()
+        .upsert_documents(
+            &collection(USERS),
+            vec![Change::new(Document::empty(), user("second", "renamed@example.test"))],
+            None,
+        )
+        .await
+        .expect_err("A create must fail when its document is already stored");
+    assert_eq!(e.kind(), Kind::Duplicate);
+    assert_eq!(e.message(), "Document already exists");
+
+    assert_eq!(stored(&adapter, "second").await, before, "The stored document is not merged onto");
+    assert_eq!(emails(&adapter).await, ["first@example.test", "second@example.test", "third@example.test"]);
 }
 
 #[utopia_async::test]
@@ -147,7 +356,10 @@ async fn test_a_batch_cannot_collide_with_itself() {
         .unwrap()
         .upsert_documents(
             &collection(USERS),
-            vec![upsert("second", "shared@example.test"), upsert("third", "shared@example.test")],
+            vec![
+                upsert(&adapter, "second", "shared@example.test").await,
+                upsert(&adapter, "third", "shared@example.test").await,
+            ],
             None,
         )
         .await
@@ -162,28 +374,20 @@ async fn test_an_upsert_batch_reads_the_stored_documents_once_for_its_unique_che
     let probe = probe_or_skip!();
     let adapter = users_database(&probe).await;
     let upserts = adapter.upserts().unwrap();
+    let change = upsert(&adapter, "first", "first-moved@example.test").await;
     let start = probe.member_reads();
-    let written = upserts
-        .upsert_documents(&collection(USERS), vec![upsert("first", "first-moved@example.test")], None)
-        .await
-        .unwrap();
+    let written = upserts.upsert_documents(&collection(USERS), vec![change], None).await.unwrap();
     assert_eq!(written.len(), 1);
     let single = probe.member_reads() - start;
 
+    let batch = vec![
+        upsert(&adapter, "third", "moved@example.test").await,
+        upsert(&adapter, "second", "renamed@example.test").await,
+        upsert(&adapter, "fourth", "fourth@example.test").await,
+        upsert(&adapter, "fifth", "fifth@example.test").await,
+    ];
     let start = probe.member_reads();
-    let written = upserts
-        .upsert_documents(
-            &collection(USERS),
-            vec![
-                upsert("third", "moved@example.test"),
-                upsert("second", "renamed@example.test"),
-                upsert("fourth", "fourth@example.test"),
-                upsert("fifth", "fifth@example.test"),
-            ],
-            None,
-        )
-        .await
-        .unwrap();
+    let written = upserts.upsert_documents(&collection(USERS), batch, None).await.unwrap();
     assert_eq!(written.len(), 4);
 
     assert_eq!(
@@ -212,7 +416,10 @@ async fn test_an_upsert_batch_checks_each_document_against_the_ones_before_it() 
     let e = upserts
         .upsert_documents(
             &collection(USERS),
-            vec![upsert("fourth", "second@example.test"), upsert("second", "renamed@example.test")],
+            vec![
+                upsert(&adapter, "fourth", "second@example.test").await,
+                upsert(&adapter, "second", "renamed@example.test").await,
+            ],
             None,
         )
         .await
@@ -223,7 +430,10 @@ async fn test_an_upsert_batch_checks_each_document_against_the_ones_before_it() 
     let written = upserts
         .upsert_documents(
             &collection(USERS),
-            vec![upsert("second", "renamed@example.test"), upsert("fourth", "second@example.test")],
+            vec![
+                upsert(&adapter, "second", "renamed@example.test").await,
+                upsert(&adapter, "fourth", "second@example.test").await,
+            ],
             None,
         )
         .await
