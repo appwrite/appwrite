@@ -3,7 +3,7 @@
 //!
 //! Supports MySQL/MariaDB, PostgreSQL, and MongoDB (gated by Cargo features, all enabled by default).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 #[cfg(feature = "mysql")]
@@ -19,7 +19,8 @@ use mongodb::options::{ClientOptions, Collation, CollationStrength, ConnectionSt
 use mysql_async::prelude::Queryable;
 #[cfg(feature = "mysql")]
 use mysql_async::{
-    OptsBuilder as MysqlOpts, Pool as MysqlPool, PoolConstraints, PoolOpts, Row as MysqlRow, Value as MysqlValue,
+    OptsBuilder as MysqlOpts, Params as MysqlParams, Pool as MysqlPool, PoolConstraints, PoolOpts, Row as MysqlRow,
+    Value as MysqlValue,
 };
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
@@ -45,6 +46,8 @@ use crate::source::RESOURCE_TYPE_FUNCTION;
 const DEFAULT_DATABASE: &str = "appwrite";
 /// Page size matching `Appwrite\Schedule\Source\Database::rows()`.
 const PAGE_SIZE: usize = 10_000;
+/// Maximum IDs per batched `WHERE _uid IN (...)` query during snapshot prewarming.
+const BATCH_SIZE: usize = 500;
 
 /// One row read from `<platform_namespace>_schedules` (`resourceType = 'function'`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,12 +170,55 @@ pub trait FunctionScheduleStore: Send + Sync {
     /// Loads a project from the platform database by `$id` (`_uid`).
     fn get_project(&self, project_id: &str) -> impl Future<Output = Result<Option<ProjectRecord>, String>> + Send;
 
+    /// Batch-loads projects from the platform database by `$id` (`_uid`).
+    ///
+    /// Defaults to sequential [`Self::get_project`] calls for test doubles or simple stores.
+    fn get_projects(
+        &self,
+        project_ids: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, ProjectRecord>, String>> + Send {
+        async move {
+            let mut out = HashMap::new();
+            for id in project_ids {
+                if !id.is_empty()
+                    && !out.contains_key(id)
+                    && let Some(project) = self.get_project(id).await?
+                {
+                    out.insert(project.id.clone(), project);
+                }
+            }
+            Ok(out)
+        }
+    }
+
     /// Loads a function (without variable subqueries) from the project's database shard.
     fn get_function(
         &self,
         project: &ProjectRecord,
         function_id: &str,
     ) -> impl Future<Output = Result<Option<FunctionRecord>, String>> + Send;
+
+    /// Batch-loads functions for one project from its database shard.
+    ///
+    /// Defaults to sequential [`Self::get_function`] calls for test doubles or simple stores.
+    fn get_functions(
+        &self,
+        project: &ProjectRecord,
+        function_ids: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, FunctionRecord>, String>> + Send {
+        async move {
+            let mut out = HashMap::new();
+            for id in function_ids {
+                if !id.is_empty()
+                    && !out.contains_key(id)
+                    && let Some(func) = self.get_function(project, id).await?
+                {
+                    out.insert(func.id.clone(), func);
+                }
+            }
+            Ok(out)
+        }
+    }
 
     /// Deletes a schedule document (and its permission rows) by `$id` (`_uid`).
     fn delete_schedule(&self, schedule_id: &str) -> impl Future<Output = Result<(), String>> + Send;
@@ -451,66 +497,25 @@ impl FunctionScheduleStore for PlatformFunctionStore {
                     pool.get_conn().await.map_err(|error| format!("console DB connection failed: {error}"))?;
 
                 let qualified = format!("{}.{}", quote_mysql(database), quote_mysql(&table));
-                let sql = if has_env {
-                    format!(
-                        "SELECT `_uid`, `_id`, `_createdAt`, `teamId`, `teamInternalId`, `region`, `database`, `_permissions`, \
-                         `parentInternalId`, `parentId`, `environmentId` \
-                         FROM {qualified} WHERE `_uid` = ? LIMIT 1"
-                    )
-                } else {
-                    format!(
-                        "SELECT `_uid`, `_id`, `_createdAt`, `teamId`, `teamInternalId`, `region`, `database`, `_permissions` \
-                         FROM {qualified} WHERE `_uid` = ? LIMIT 1"
-                    )
-                };
+                let sql = format!("SELECT {} FROM {qualified} WHERE `_uid` = ? LIMIT 1", mysql_project_cols(has_env));
                 let row: Option<MysqlRow> =
                     conn.exec_first(sql, (project_id,)).await.map_err(|error| format!("select project: {error}"))?;
-                let Some(mut row) = row else {
+                let Some(row) = row else {
                     return Ok(None);
                 };
 
-                let id = parse_mysql_string(row.take(0).unwrap_or(MysqlValue::NULL));
-                let sequence = parse_mysql_string(row.take(1).unwrap_or(MysqlValue::NULL));
-                let created_at = parse_mysql_datetime(row.take(2).unwrap_or(MysqlValue::NULL));
-                let team_id = parse_mysql_string(row.take(3).unwrap_or(MysqlValue::NULL));
-                let team_internal_id = parse_mysql_string(row.take(4).unwrap_or(MysqlValue::NULL));
-                let region = parse_mysql_string(row.take(5).unwrap_or(MysqlValue::NULL));
-                let project_database = parse_mysql_string(row.take(6).unwrap_or(MysqlValue::NULL));
-                let perms_raw = parse_mysql_string(row.take(7).unwrap_or(MysqlValue::NULL));
-                let (parent_internal_id, parent_id, environment_id) = if has_env {
-                    (
-                        parse_mysql_string(row.take(8).unwrap_or(MysqlValue::NULL)),
-                        parse_mysql_string(row.take(9).unwrap_or(MysqlValue::NULL)),
-                        parse_mysql_string(row.take(10).unwrap_or(MysqlValue::NULL)),
-                    )
-                } else {
-                    (String::new(), String::new(), String::new())
-                };
-
-                let mut read_permissions = parse_read_permissions(&perms_raw);
-                if read_permissions.is_empty() {
+                let mut project = parse_mysql_project_row(row, has_env);
+                if project.read_permissions.is_empty() {
                     let qualified_perms = format!("{}.{}", quote_mysql(database), quote_mysql(&perms_table));
                     let perms_sql = format!(
                         "SELECT `_permission` FROM {qualified_perms} WHERE `_document` = ? AND `_type` = 'read'"
                     );
-                    if let Ok(rows) = conn.exec::<String, _, _>(perms_sql, (&id,)).await {
-                        read_permissions = rows;
+                    if let Ok(rows) = conn.exec::<String, _, _>(perms_sql, (&project.id,)).await {
+                        project.read_permissions = rows;
                     }
                 }
 
-                Ok(Some(ProjectRecord {
-                    id,
-                    sequence,
-                    team_id,
-                    team_internal_id,
-                    created_at,
-                    region,
-                    database: project_database,
-                    parent_internal_id,
-                    parent_id,
-                    environment_id,
-                    read_permissions,
-                }))
+                Ok(Some(project))
             }
             #[cfg(feature = "postgres")]
             Backend::Postgres { cfg, ssl_mode, client } => {
@@ -521,15 +526,7 @@ impl FunctionScheduleStore for PlatformFunctionStore {
                 let mut guard = client.lock().await;
                 let pg = ensure_pg_client(cfg, *ssl_mode, &mut guard).await?;
                 let quoted = quote_pg(&table);
-                let sql = if has_env {
-                    format!(
-                        r#"SELECT "_uid"::text, "_id"::text, COALESCE("_createdAt"::text, ''), COALESCE("teamId"::text, ''), COALESCE("teamInternalId"::text, ''), COALESCE("region"::text, ''), COALESCE("database"::text, ''), COALESCE("_permissions"::text, ''), COALESCE("parentInternalId"::text, ''), COALESCE("parentId"::text, ''), COALESCE("environmentId"::text, '') FROM {quoted} WHERE "_uid" = $1 LIMIT 1"#
-                    )
-                } else {
-                    format!(
-                        r#"SELECT "_uid"::text, "_id"::text, COALESCE("_createdAt"::text, ''), COALESCE("teamId"::text, ''), COALESCE("teamInternalId"::text, ''), COALESCE("region"::text, ''), COALESCE("database"::text, ''), COALESCE("_permissions"::text, '') FROM {quoted} WHERE "_uid" = $1 LIMIT 1"#
-                    )
-                };
+                let sql = format!("SELECT {} FROM {quoted} WHERE \"_uid\" = $1 LIMIT 1", pg_project_cols(has_env));
                 let row = match pg.query_opt(&sql, &[&project_id]).await {
                     Ok(row) => row,
                     Err(error) => {
@@ -541,39 +538,18 @@ impl FunctionScheduleStore for PlatformFunctionStore {
                     return Ok(None);
                 };
 
-                let id: String = row.get(0);
-                let raw_created: String = row.get(2);
-                let created_at = parse_datetime(&raw_created).map(format_tz).unwrap_or(raw_created);
-                let perms_raw: String = row.get(7);
-                let mut read_permissions = parse_read_permissions(&perms_raw);
-                if read_permissions.is_empty() {
+                let mut project = parse_pg_project_row(&row, has_env);
+                if project.read_permissions.is_empty() {
                     let quoted_perms = quote_pg(&perms_table);
                     let perms_sql = format!(
                         r#"SELECT "_permission" FROM {quoted_perms} WHERE "_document" = $1 AND "_type" = 'read'"#
                     );
-                    if let Ok(rows) = pg.query(&perms_sql, &[&id]).await {
-                        read_permissions = rows.into_iter().map(|r| r.get(0)).collect();
+                    if let Ok(rows) = pg.query(&perms_sql, &[&project.id]).await {
+                        project.read_permissions = rows.into_iter().map(|r| r.get(0)).collect();
                     }
                 }
-                let (parent_internal_id, parent_id, environment_id) = if has_env {
-                    (row.get(8), row.get(9), row.get(10))
-                } else {
-                    (String::new(), String::new(), String::new())
-                };
 
-                Ok(Some(ProjectRecord {
-                    id,
-                    sequence: row.get(1),
-                    created_at,
-                    team_id: row.get(3),
-                    team_internal_id: row.get(4),
-                    region: row.get(5),
-                    database: row.get(6),
-                    parent_internal_id,
-                    parent_id,
-                    environment_id,
-                    read_permissions,
-                }))
+                Ok(Some(project))
             }
             #[cfg(feature = "mongodb")]
             Backend::Mongo { db } => {
@@ -583,24 +559,142 @@ impl FunctionScheduleStore for PlatformFunctionStore {
                     .collation(mongo_uid_collation())
                     .await
                     .map_err(|error| format!("MongoDB select project: {error}"))?;
-                let Some(doc) = doc else {
-                    return Ok(None);
-                };
-                Ok(Some(ProjectRecord {
-                    id: doc.get("_uid").map(bson_to_string).unwrap_or_default(),
-                    sequence: doc.get("_id").map(bson_to_string).unwrap_or_default(),
-                    team_id: doc.get("teamId").map(bson_to_string).unwrap_or_default(),
-                    team_internal_id: doc.get("teamInternalId").map(bson_to_string).unwrap_or_default(),
-                    created_at: parse_mongo_datetime(doc.get("_createdAt")),
-                    region: doc.get("region").map(bson_to_string).unwrap_or_default(),
-                    database: doc.get("database").map(bson_to_string).unwrap_or_default(),
-                    parent_internal_id: doc.get("parentInternalId").map(bson_to_string).unwrap_or_default(),
-                    parent_id: doc.get("parentId").map(bson_to_string).unwrap_or_default(),
-                    environment_id: doc.get("environmentId").map(bson_to_string).unwrap_or_default(),
-                    read_permissions: parse_mongo_read_permissions(doc.get("_permissions")),
-                }))
+                Ok(doc.as_ref().map(parse_mongo_project_doc))
             }
         }
+    }
+
+    async fn get_projects(&self, project_ids: &[String]) -> Result<HashMap<String, ProjectRecord>, String> {
+        let unique = dedup_non_empty(project_ids);
+        if unique.is_empty() {
+            return Ok(HashMap::new());
+        }
+        if unique.len() == 1 {
+            let mut out = HashMap::new();
+            if let Some(project) = self.get_project(&unique[0]).await? {
+                out.insert(project.id.clone(), project);
+            }
+            return Ok(out);
+        }
+
+        let table = self.platform_table("projects");
+        #[cfg(any(feature = "mysql", feature = "postgres"))]
+        let perms_table = self.platform_table("projects_perms");
+        let mut out = HashMap::with_capacity(unique.len());
+
+        match &self.platform {
+            #[cfg(feature = "mysql")]
+            Backend::Mysql { pool, database } => {
+                let has_env = *self
+                    .has_env_columns
+                    .get_or_try_init(|| async { mysql_has_env_columns(pool, database, &table).await })
+                    .await?;
+                let mut conn =
+                    pool.get_conn().await.map_err(|error| format!("console DB connection failed: {error}"))?;
+                let qualified = format!("{}.{}", quote_mysql(database), quote_mysql(&table));
+                let qualified_perms = format!("{}.{}", quote_mysql(database), quote_mysql(&perms_table));
+                let cols = mysql_project_cols(has_env);
+
+                for chunk in unique.chunks(BATCH_SIZE) {
+                    let placeholders = vec!["?"; chunk.len()].join(", ");
+                    let sql = format!("SELECT {cols} FROM {qualified} WHERE `_uid` IN ({placeholders})");
+                    let params =
+                        MysqlParams::Positional(chunk.iter().map(|id| MysqlValue::from(id.as_str())).collect());
+                    let rows: Vec<MysqlRow> =
+                        conn.exec(sql, params).await.map_err(|error| format!("select projects batch: {error}"))?;
+
+                    let mut need_perms = Vec::new();
+                    for row in rows {
+                        let project = parse_mysql_project_row(row, has_env);
+                        if project.read_permissions.is_empty() {
+                            need_perms.push(project.id.clone());
+                        }
+                        out.insert(project.id.clone(), project);
+                    }
+
+                    if !need_perms.is_empty() {
+                        let perm_placeholders = vec!["?"; need_perms.len()].join(", ");
+                        let perms_sql = format!(
+                            "SELECT `_document`, `_permission` FROM {qualified_perms} \
+                             WHERE `_document` IN ({perm_placeholders}) AND `_type` = 'read'"
+                        );
+                        let perm_params = MysqlParams::Positional(
+                            need_perms.iter().map(|id| MysqlValue::from(id.as_str())).collect(),
+                        );
+                        if let Ok(perm_rows) = conn.exec::<(String, String), _, _>(perms_sql, perm_params).await {
+                            for (doc_id, perm) in perm_rows {
+                                if let Some(project) = out.get_mut(&doc_id) {
+                                    project.read_permissions.push(perm);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            #[cfg(feature = "postgres")]
+            Backend::Postgres { cfg, ssl_mode, client } => {
+                let has_env = *self
+                    .has_env_columns
+                    .get_or_try_init(|| async { pg_has_env_columns(cfg, *ssl_mode, client, &table).await })
+                    .await?;
+                let mut guard = client.lock().await;
+                let pg = ensure_pg_client(cfg, *ssl_mode, &mut guard).await?;
+                let quoted = quote_pg(&table);
+                let quoted_perms = quote_pg(&perms_table);
+                let sql = format!(r#"SELECT {} FROM {quoted} WHERE "_uid" = ANY($1)"#, pg_project_cols(has_env));
+                let perms_sql = format!(
+                    r#"SELECT "_document"::text, "_permission"::text FROM {quoted_perms} WHERE "_document" = ANY($1) AND "_type" = 'read'"#
+                );
+
+                for chunk in unique.chunks(BATCH_SIZE) {
+                    let rows = match pg.query(&sql, &[&chunk]).await {
+                        Ok(rows) => rows,
+                        Err(error) => {
+                            *guard = None;
+                            return Err(format!("select projects batch: {}", pg_err(&error)));
+                        }
+                    };
+                    let mut need_perms = Vec::new();
+                    for row in rows {
+                        let project = parse_pg_project_row(&row, has_env);
+                        if project.read_permissions.is_empty() {
+                            need_perms.push(project.id.clone());
+                        }
+                        out.insert(project.id.clone(), project);
+                    }
+                    if !need_perms.is_empty()
+                        && let Ok(perm_rows) = pg.query(&perms_sql, &[&need_perms]).await
+                    {
+                        for row in perm_rows {
+                            let doc_id: String = row.get(0);
+                            let perm: String = row.get(1);
+                            if let Some(project) = out.get_mut(&doc_id) {
+                                project.read_permissions.push(perm);
+                            }
+                        }
+                    }
+                }
+            }
+            #[cfg(feature = "mongodb")]
+            Backend::Mongo { db } => {
+                let coll = db.collection::<Document>(&table);
+                for chunk in unique.chunks(BATCH_SIZE) {
+                    let mut cursor = coll
+                        .find(doc! { "_uid": { "$in": chunk } })
+                        .collation(mongo_uid_collation())
+                        .await
+                        .map_err(|error| format!("MongoDB select projects batch: {error}"))?;
+                    while let Some(doc) =
+                        cursor.try_next().await.map_err(|error| format!("MongoDB select projects cursor: {error}"))?
+                    {
+                        let project = parse_mongo_project_doc(&doc);
+                        out.insert(project.id.clone(), project);
+                    }
+                }
+            }
+        }
+
+        Ok(out)
     }
 
     async fn get_function(&self, project: &ProjectRecord, function_id: &str) -> Result<Option<FunctionRecord>, String> {
@@ -616,7 +710,7 @@ impl FunctionScheduleStore for PlatformFunctionStore {
                 let mut conn =
                     pool.get_conn().await.map_err(|error| format!("project DB connection failed: {error}"))?;
                 let qualified = format!("{}.{}", quote_mysql(database), quote_mysql(&table));
-                let cols = "`_uid`, `_id`, `name`, `deploymentId`, `runtime`, `version`, `timeout`, `logging`, `runtimeSpecification`, `scopes`";
+                let cols = MYSQL_FUNCTION_COLS;
                 let row: Option<MysqlRow> = if let Some(tenant) = target.numeric_tenant::<i64>()? {
                     conn.exec_first(
                         format!("SELECT {cols} FROM {qualified} WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
@@ -629,29 +723,14 @@ impl FunctionScheduleStore for PlatformFunctionStore {
                 }
                 .map_err(|error| format!("select function: {error}"))?;
 
-                let Some(mut row) = row else {
-                    return Ok(None);
-                };
-                let timeout = parse_mysql_u64(&row.take(6).unwrap_or(MysqlValue::NULL), 900);
-                Ok(Some(FunctionRecord {
-                    id: parse_mysql_string(row.take(0).unwrap_or(MysqlValue::NULL)),
-                    sequence: parse_mysql_string(row.take(1).unwrap_or(MysqlValue::NULL)),
-                    name: parse_mysql_string(row.take(2).unwrap_or(MysqlValue::NULL)),
-                    deployment_id: parse_mysql_string(row.take(3).unwrap_or(MysqlValue::NULL)),
-                    runtime: parse_mysql_string(row.take(4).unwrap_or(MysqlValue::NULL)),
-                    version: non_empty_or(parse_mysql_string(row.take(5).unwrap_or(MysqlValue::NULL)), "v2"),
-                    timeout: if timeout == 0 { 900 } else { timeout },
-                    logging: parse_mysql_bool_default(&row.take(7).unwrap_or(MysqlValue::NULL), true),
-                    runtime_specification: parse_mysql_string(row.take(8).unwrap_or(MysqlValue::NULL)),
-                    scopes: parse_string_list(&parse_mysql_string(row.take(9).unwrap_or(MysqlValue::NULL))),
-                }))
+                Ok(row.map(parse_mysql_function_row))
             }
             #[cfg(feature = "postgres")]
             Backend::Postgres { cfg, ssl_mode, client } => {
                 let mut guard = client.lock().await;
                 let pg = ensure_pg_client(cfg, *ssl_mode, &mut guard).await?;
                 let quoted = quote_pg(&table);
-                let cols = r#""_uid"::text, "_id"::text, COALESCE("name"::text, ''), COALESCE("deploymentId"::text, ''), COALESCE("runtime"::text, ''), COALESCE("version"::text, 'v2'), COALESCE("timeout", 900)::bigint, COALESCE("logging", true), COALESCE("runtimeSpecification"::text, ''), COALESCE("scopes"::text, '[]')"#;
+                let cols = PG_FUNCTION_COLS;
                 let result = if let Some(tenant) = target.numeric_tenant::<i32>()? {
                     pg.query_opt(
                         &format!(r#"SELECT {cols} FROM {quoted} WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
@@ -669,23 +748,7 @@ impl FunctionScheduleStore for PlatformFunctionStore {
                         return Err(format!("select function: {}", pg_err(&error)));
                     }
                 };
-                let Some(row) = row else {
-                    return Ok(None);
-                };
-                let timeout_i64: i64 = row.get(6);
-                let timeout = if timeout_i64 <= 0 { 900 } else { timeout_i64 as u64 };
-                Ok(Some(FunctionRecord {
-                    id: row.get(0),
-                    sequence: row.get(1),
-                    name: row.get(2),
-                    deployment_id: row.get(3),
-                    runtime: row.get(4),
-                    version: non_empty_or(row.get(5), "v2"),
-                    timeout,
-                    logging: row.get(7),
-                    runtime_specification: row.get(8),
-                    scopes: parse_string_list(&row.get::<_, String>(9)),
-                }))
+                Ok(row.as_ref().map(parse_pg_function_row))
             }
             #[cfg(feature = "mongodb")]
             Backend::Mongo { db } => {
@@ -696,36 +759,113 @@ impl FunctionScheduleStore for PlatformFunctionStore {
                     .collation(mongo_uid_collation())
                     .await
                     .map_err(|error| format!("MongoDB select function: {error}"))?;
-                let Some(doc) = doc else {
-                    return Ok(None);
-                };
-                let timeout = match doc.get("timeout") {
-                    Some(Bson::Int32(n)) if *n > 0 => *n as u64,
-                    Some(Bson::Int64(n)) if *n > 0 => *n as u64,
-                    _ => 900,
-                };
-                let logging = match doc.get("logging") {
-                    Some(Bson::Boolean(b)) => *b,
-                    _ => true,
-                };
-                let scopes = match doc.get("scopes") {
-                    Some(Bson::Array(items)) => items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
-                    _ => Vec::new(),
-                };
-                Ok(Some(FunctionRecord {
-                    id: doc.get("_uid").map(bson_to_string).unwrap_or_default(),
-                    sequence: doc.get("_id").map(bson_to_string).unwrap_or_default(),
-                    name: doc.get("name").map(bson_to_string).unwrap_or_default(),
-                    deployment_id: doc.get("deploymentId").map(bson_to_string).unwrap_or_default(),
-                    runtime: doc.get("runtime").map(bson_to_string).unwrap_or_default(),
-                    version: non_empty_or(doc.get("version").map(bson_to_string).unwrap_or_default(), "v2"),
-                    timeout,
-                    logging,
-                    runtime_specification: doc.get("runtimeSpecification").map(bson_to_string).unwrap_or_default(),
-                    scopes,
-                }))
+                Ok(doc.as_ref().map(parse_mongo_function_doc))
             }
         }
+    }
+
+    async fn get_functions(
+        &self,
+        project: &ProjectRecord,
+        function_ids: &[String],
+    ) -> Result<HashMap<String, FunctionRecord>, String> {
+        let unique = dedup_non_empty(function_ids);
+        if unique.is_empty() {
+            return Ok(HashMap::new());
+        }
+        if unique.len() == 1 {
+            let mut out = HashMap::new();
+            if let Some(func) = self.get_function(project, &unique[0]).await? {
+                out.insert(func.id.clone(), func);
+            }
+            return Ok(out);
+        }
+
+        let target = self.resolve_project_shard(project)?;
+        let table = target.table("functions");
+        let mut out = HashMap::with_capacity(unique.len());
+
+        match target.backend {
+            #[cfg(feature = "mysql")]
+            Backend::Mysql { pool, database } => {
+                let tenant = target.numeric_tenant::<i64>()?;
+                let mut conn =
+                    pool.get_conn().await.map_err(|error| format!("project DB connection failed: {error}"))?;
+                let qualified = format!("{}.{}", quote_mysql(database), quote_mysql(&table));
+                let cols = MYSQL_FUNCTION_COLS;
+
+                for chunk in unique.chunks(BATCH_SIZE) {
+                    let placeholders = vec!["?"; chunk.len()].join(", ");
+                    let mut values: Vec<MysqlValue> = chunk.iter().map(|id| MysqlValue::from(id.as_str())).collect();
+                    let sql = if let Some(t) = tenant {
+                        values.push(MysqlValue::from(t));
+                        format!("SELECT {cols} FROM {qualified} WHERE `_uid` IN ({placeholders}) AND `_tenant` = ?")
+                    } else {
+                        format!("SELECT {cols} FROM {qualified} WHERE `_uid` IN ({placeholders})")
+                    };
+                    let rows: Vec<MysqlRow> = conn
+                        .exec(sql, MysqlParams::Positional(values))
+                        .await
+                        .map_err(|error| format!("select functions batch: {error}"))?;
+                    for row in rows {
+                        let func = parse_mysql_function_row(row);
+                        out.insert(func.id.clone(), func);
+                    }
+                }
+            }
+            #[cfg(feature = "postgres")]
+            Backend::Postgres { cfg, ssl_mode, client } => {
+                let tenant = target.numeric_tenant::<i32>()?;
+                let mut guard = client.lock().await;
+                let pg = ensure_pg_client(cfg, *ssl_mode, &mut guard).await?;
+                let quoted = quote_pg(&table);
+                let cols = PG_FUNCTION_COLS;
+                let sql = if tenant.is_some() {
+                    format!(r#"SELECT {cols} FROM {quoted} WHERE "_uid" = ANY($1) AND "_tenant" = $2"#)
+                } else {
+                    format!(r#"SELECT {cols} FROM {quoted} WHERE "_uid" = ANY($1)"#)
+                };
+
+                for chunk in unique.chunks(BATCH_SIZE) {
+                    let result = if let Some(t) = tenant {
+                        pg.query(&sql, &[&chunk, &t]).await
+                    } else {
+                        pg.query(&sql, &[&chunk]).await
+                    };
+                    let rows = match result {
+                        Ok(rows) => rows,
+                        Err(error) => {
+                            *guard = None;
+                            return Err(format!("select functions batch: {}", pg_err(&error)));
+                        }
+                    };
+                    for row in rows {
+                        let func = parse_pg_function_row(&row);
+                        out.insert(func.id.clone(), func);
+                    }
+                }
+            }
+            #[cfg(feature = "mongodb")]
+            Backend::Mongo { db } => {
+                let coll = db.collection::<Document>(&table);
+                for chunk in unique.chunks(BATCH_SIZE) {
+                    let filter = mongo_scope(doc! { "_uid": { "$in": chunk } }, target.tenant);
+                    let mut cursor = coll
+                        .find(filter)
+                        .collation(mongo_uid_collation())
+                        .await
+                        .map_err(|error| format!("MongoDB select functions batch: {error}"))?;
+                    while let Some(doc) =
+                        cursor.try_next().await.map_err(|error| format!("MongoDB select functions cursor: {error}"))?
+                    {
+                        let func = parse_mongo_function_doc(&doc);
+                        out.insert(func.id.clone(), func);
+                    }
+                }
+            }
+        }
+
+        Ok(out)
     }
 
     async fn delete_schedule(&self, schedule_id: &str) -> Result<(), String> {
@@ -774,6 +914,179 @@ impl FunctionScheduleStore for PlatformFunctionStore {
                 Ok(())
             }
         }
+    }
+}
+
+fn dedup_non_empty(ids: &[String]) -> Vec<String> {
+    let mut seen = HashSet::with_capacity(ids.len());
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !id.is_empty() && seen.insert(id.as_str()) {
+            out.push(id.clone());
+        }
+    }
+    out
+}
+
+#[cfg(feature = "mysql")]
+const MYSQL_FUNCTION_COLS: &str = "`_uid`, `_id`, `name`, `deploymentId`, `runtime`, `version`, `timeout`, `logging`, `runtimeSpecification`, `scopes`";
+
+#[cfg(feature = "mysql")]
+fn mysql_project_cols(has_env: bool) -> &'static str {
+    if has_env {
+        "`_uid`, `_id`, `_createdAt`, `teamId`, `teamInternalId`, `region`, `database`, `_permissions`, \
+         `parentInternalId`, `parentId`, `environmentId`"
+    } else {
+        "`_uid`, `_id`, `_createdAt`, `teamId`, `teamInternalId`, `region`, `database`, `_permissions`"
+    }
+}
+
+#[cfg(feature = "mysql")]
+fn parse_mysql_project_row(mut row: MysqlRow, has_env: bool) -> ProjectRecord {
+    let id = parse_mysql_string(row.take(0).unwrap_or(MysqlValue::NULL));
+    let sequence = parse_mysql_string(row.take(1).unwrap_or(MysqlValue::NULL));
+    let created_at = parse_mysql_datetime(row.take(2).unwrap_or(MysqlValue::NULL));
+    let team_id = parse_mysql_string(row.take(3).unwrap_or(MysqlValue::NULL));
+    let team_internal_id = parse_mysql_string(row.take(4).unwrap_or(MysqlValue::NULL));
+    let region = parse_mysql_string(row.take(5).unwrap_or(MysqlValue::NULL));
+    let database = parse_mysql_string(row.take(6).unwrap_or(MysqlValue::NULL));
+    let perms_raw = parse_mysql_string(row.take(7).unwrap_or(MysqlValue::NULL));
+    let (parent_internal_id, parent_id, environment_id) = if has_env {
+        (
+            parse_mysql_string(row.take(8).unwrap_or(MysqlValue::NULL)),
+            parse_mysql_string(row.take(9).unwrap_or(MysqlValue::NULL)),
+            parse_mysql_string(row.take(10).unwrap_or(MysqlValue::NULL)),
+        )
+    } else {
+        (String::new(), String::new(), String::new())
+    };
+    ProjectRecord {
+        id,
+        sequence,
+        team_id,
+        team_internal_id,
+        created_at,
+        region,
+        database,
+        parent_internal_id,
+        parent_id,
+        environment_id,
+        read_permissions: parse_read_permissions(&perms_raw),
+    }
+}
+
+#[cfg(feature = "mysql")]
+fn parse_mysql_function_row(mut row: MysqlRow) -> FunctionRecord {
+    let timeout = parse_mysql_u64(&row.take(6).unwrap_or(MysqlValue::NULL), 900);
+    FunctionRecord {
+        id: parse_mysql_string(row.take(0).unwrap_or(MysqlValue::NULL)),
+        sequence: parse_mysql_string(row.take(1).unwrap_or(MysqlValue::NULL)),
+        name: parse_mysql_string(row.take(2).unwrap_or(MysqlValue::NULL)),
+        deployment_id: parse_mysql_string(row.take(3).unwrap_or(MysqlValue::NULL)),
+        runtime: parse_mysql_string(row.take(4).unwrap_or(MysqlValue::NULL)),
+        version: non_empty_or(parse_mysql_string(row.take(5).unwrap_or(MysqlValue::NULL)), "v2"),
+        timeout: if timeout == 0 { 900 } else { timeout },
+        logging: parse_mysql_bool_default(&row.take(7).unwrap_or(MysqlValue::NULL), true),
+        runtime_specification: parse_mysql_string(row.take(8).unwrap_or(MysqlValue::NULL)),
+        scopes: parse_string_list(&parse_mysql_string(row.take(9).unwrap_or(MysqlValue::NULL))),
+    }
+}
+
+#[cfg(feature = "postgres")]
+const PG_FUNCTION_COLS: &str = r#""_uid"::text, "_id"::text, COALESCE("name"::text, ''), COALESCE("deploymentId"::text, ''), COALESCE("runtime"::text, ''), COALESCE("version"::text, 'v2'), COALESCE("timeout", 900)::bigint, COALESCE("logging", true), COALESCE("runtimeSpecification"::text, ''), COALESCE("scopes"::text, '[]')"#;
+
+#[cfg(feature = "postgres")]
+fn pg_project_cols(has_env: bool) -> &'static str {
+    if has_env {
+        r#""_uid"::text, "_id"::text, COALESCE("_createdAt"::text, ''), COALESCE("teamId"::text, ''), COALESCE("teamInternalId"::text, ''), COALESCE("region"::text, ''), COALESCE("database"::text, ''), COALESCE("_permissions"::text, ''), COALESCE("parentInternalId"::text, ''), COALESCE("parentId"::text, ''), COALESCE("environmentId"::text, '')"#
+    } else {
+        r#""_uid"::text, "_id"::text, COALESCE("_createdAt"::text, ''), COALESCE("teamId"::text, ''), COALESCE("teamInternalId"::text, ''), COALESCE("region"::text, ''), COALESCE("database"::text, ''), COALESCE("_permissions"::text, '')"#
+    }
+}
+
+#[cfg(feature = "postgres")]
+fn parse_pg_project_row(row: &tokio_postgres::Row, has_env: bool) -> ProjectRecord {
+    let raw_created: String = row.get(2);
+    let created_at = parse_datetime(&raw_created).map(format_tz).unwrap_or(raw_created);
+    let perms_raw: String = row.get(7);
+    let (parent_internal_id, parent_id, environment_id) =
+        if has_env { (row.get(8), row.get(9), row.get(10)) } else { (String::new(), String::new(), String::new()) };
+    ProjectRecord {
+        id: row.get(0),
+        sequence: row.get(1),
+        created_at,
+        team_id: row.get(3),
+        team_internal_id: row.get(4),
+        region: row.get(5),
+        database: row.get(6),
+        parent_internal_id,
+        parent_id,
+        environment_id,
+        read_permissions: parse_read_permissions(&perms_raw),
+    }
+}
+
+#[cfg(feature = "postgres")]
+fn parse_pg_function_row(row: &tokio_postgres::Row) -> FunctionRecord {
+    let timeout_i64: i64 = row.get(6);
+    let timeout = if timeout_i64 <= 0 { 900 } else { timeout_i64 as u64 };
+    FunctionRecord {
+        id: row.get(0),
+        sequence: row.get(1),
+        name: row.get(2),
+        deployment_id: row.get(3),
+        runtime: row.get(4),
+        version: non_empty_or(row.get(5), "v2"),
+        timeout,
+        logging: row.get(7),
+        runtime_specification: row.get(8),
+        scopes: parse_string_list(&row.get::<_, String>(9)),
+    }
+}
+
+#[cfg(feature = "mongodb")]
+fn parse_mongo_project_doc(doc: &Document) -> ProjectRecord {
+    ProjectRecord {
+        id: doc.get("_uid").map(bson_to_string).unwrap_or_default(),
+        sequence: doc.get("_id").map(bson_to_string).unwrap_or_default(),
+        team_id: doc.get("teamId").map(bson_to_string).unwrap_or_default(),
+        team_internal_id: doc.get("teamInternalId").map(bson_to_string).unwrap_or_default(),
+        created_at: parse_mongo_datetime(doc.get("_createdAt")),
+        region: doc.get("region").map(bson_to_string).unwrap_or_default(),
+        database: doc.get("database").map(bson_to_string).unwrap_or_default(),
+        parent_internal_id: doc.get("parentInternalId").map(bson_to_string).unwrap_or_default(),
+        parent_id: doc.get("parentId").map(bson_to_string).unwrap_or_default(),
+        environment_id: doc.get("environmentId").map(bson_to_string).unwrap_or_default(),
+        read_permissions: parse_mongo_read_permissions(doc.get("_permissions")),
+    }
+}
+
+#[cfg(feature = "mongodb")]
+fn parse_mongo_function_doc(doc: &Document) -> FunctionRecord {
+    let timeout = match doc.get("timeout") {
+        Some(Bson::Int32(n)) if *n > 0 => *n as u64,
+        Some(Bson::Int64(n)) if *n > 0 => *n as u64,
+        _ => 900,
+    };
+    let logging = match doc.get("logging") {
+        Some(Bson::Boolean(b)) => *b,
+        _ => true,
+    };
+    let scopes = match doc.get("scopes") {
+        Some(Bson::Array(items)) => items.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+        _ => Vec::new(),
+    };
+    FunctionRecord {
+        id: doc.get("_uid").map(bson_to_string).unwrap_or_default(),
+        sequence: doc.get("_id").map(bson_to_string).unwrap_or_default(),
+        name: doc.get("name").map(bson_to_string).unwrap_or_default(),
+        deployment_id: doc.get("deploymentId").map(bson_to_string).unwrap_or_default(),
+        runtime: doc.get("runtime").map(bson_to_string).unwrap_or_default(),
+        version: non_empty_or(doc.get("version").map(bson_to_string).unwrap_or_default(), "v2"),
+        timeout,
+        logging,
+        runtime_specification: doc.get("runtimeSpecification").map(bson_to_string).unwrap_or_default(),
+        scopes,
     }
 }
 

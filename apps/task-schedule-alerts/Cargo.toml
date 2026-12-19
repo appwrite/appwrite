@@ -22,7 +22,8 @@ mongodb = ["dep:mongodb", "dep:futures-util"]
 [dependencies]
 appwrite-worker = { path = "../../crates/appwrite/worker" }
 futures-util = { version = "0.3", optional = true }
-mongodb = { version = "3.10", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"], optional = true }
+# Below 3.11: its `rustls-tls` hard-wires aws-lc-rs; TLS stays on ring like the workspace.
+mongodb = { version = ">=3.10, <3.11", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"], optional = true }
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"], optional = true }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
