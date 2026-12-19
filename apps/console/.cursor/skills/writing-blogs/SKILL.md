@@ -111,7 +111,7 @@ The filename (slug) must match the `cover` image path: e.g. `avoid-backend-overe
 
 ## What is Appwrite
 
-Appwrite is an open-source developer infrastructure platform for building web, mobile, and AI apps. It includes both a backend server, providing authentication, databases, file storage, serverless functions, real-time subscriptions, and messaging, and a fully integrated hosting solution for deploying static and server-side rendered frontends. Appwrite can be fully self-hosted on any Docker-compatible infrastructure or used as a managed service through [Appwrite Cloud](https://cloud.appwrite.io).
+Appwrite is an open-source developer infrastructure platform for building web, mobile, and AI apps. It includes both a backend server, providing authentication, databases, file storage, serverless functions, real-time subscriptions, and messaging, and a fully integrated hosting solution for deploying static and server-side rendered frontends. Appwrite can be fully self-hosted on any Docker-compatible infrastructure or used as a managed service through [Appwrite Cloud](/sign-up).
 
 ## Content guidelines
 
@@ -134,7 +134,7 @@ The docs map to public URLs as follows: `src/content/docs/{section}/{subsection}
 - **Tooling:** `src/content/docs/tooling/{command-line,command-center,assistant,mcp,skills,arena,appwriter}/`
 - **SDKs:** `src/content/docs/sdks/`
 
-**Prioritize Appwrite Cloud over self-hosting.** When linking to Appwrite, prefer `https://cloud.appwrite.io` over self-hosting documentation. Include a Cloud signup link in the resources section of every post unless the post is specifically about self-hosting or a compliance use case where self-hosting is the core recommendation (e.g. HIPAA, data residency). In CTAs and inline mentions, refer to Appwrite Cloud first and self-hosting as a secondary option.
+**Prioritize Appwrite Cloud over self-hosting.** When linking to Appwrite, prefer Appwrite Cloud over self-hosting documentation. Whenever a link sends readers to Appwrite Cloud, use the `/sign-up` path (for example `[Sign up for Appwrite Cloud](/sign-up)`), not `/sign-in` or `https://cloud.appwrite.io`. Include a Cloud signup link in the resources section of every post unless the post is specifically about self-hosting or a compliance use case where self-hosting is the core recommendation (e.g. HIPAA, data residency). In CTAs and inline mentions, refer to Appwrite Cloud first and self-hosting as a secondary option.
 
 ## Adding a new blog
 
