@@ -1,4 +1,4 @@
-//! `storage-formats` (`app/config/storage/formats.php`): container MIME types
+//! `storage-formats` (`app/config/storage/formats.json`): container MIME types
 //! resolved from extension, and image/document signatures checked against
 //! `allowedFileExtensions`.
 
@@ -55,36 +55,21 @@ pub fn signature_mimes(ext: &str) -> Option<&'static [&'static str]> {
 
 #[cfg(test)]
 mod tests {
-    /// Every entry in `app/config/storage/formats.json` matches our tables.
+    use std::collections::BTreeMap;
+
+    use serde_json::{Value, json};
+
     #[test]
-    fn the_tables_match_php() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/storage/formats.json");
-        let parsed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let ambiguous: Vec<String> =
-            parsed["ambiguous"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
-        let extensions: Vec<(String, String)> = parsed["extensions"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned()))
-            .collect();
-        let signatures: Vec<(String, Vec<String>)> = parsed["signatures"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .map(|(k, v)| (k.clone(), v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_owned()).collect()))
-            .collect();
-        assert_eq!(ambiguous, super::AMBIGUOUS);
+    fn the_tables_match_the_storage_catalog() {
+        let catalog = include_str!("../../../../app/config/storage/formats.json");
+        let expected: Value = serde_json::from_str(catalog).unwrap();
         assert_eq!(
-            extensions,
-            super::EXTENSIONS.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect::<Vec<_>>()
-        );
-        assert_eq!(
-            signatures,
-            super::SIGNATURES
-                .iter()
-                .map(|(k, vs)| ((*k).to_owned(), vs.iter().map(|v| (*v).to_owned()).collect::<Vec<_>>()))
-                .collect::<Vec<_>>()
+            expected,
+            json!({
+                "ambiguous": super::AMBIGUOUS,
+                "extensions": super::EXTENSIONS.iter().copied().collect::<BTreeMap<_, _>>(),
+                "signatures": super::SIGNATURES.iter().copied().collect::<BTreeMap<_, _>>(),
+            })
         );
     }
 }

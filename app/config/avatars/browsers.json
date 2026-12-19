@@ -1,58 +1,58 @@
 {
     "aa": {
         "name": "Avant Browser",
-        "path": "/usr/src/code/app/config/avatars/browsers/avant.png"
+        "path": "avatars/browsers/avant.png"
     },
     "an": {
         "name": "Android WebView Beta",
-        "path": "/usr/src/code/app/config/avatars/browsers/android-webview-beta.png"
+        "path": "avatars/browsers/android-webview-beta.png"
     },
     "ch": {
         "name": "Google Chrome",
-        "path": "/usr/src/code/app/config/avatars/browsers/chrome.png"
+        "path": "avatars/browsers/chrome.png"
     },
     "ci": {
         "name": "Google Chrome (iOS)",
-        "path": "/usr/src/code/app/config/avatars/browsers/chrome.png"
+        "path": "avatars/browsers/chrome.png"
     },
     "cm": {
         "name": "Google Chrome (Mobile)",
-        "path": "/usr/src/code/app/config/avatars/browsers/chrome.png"
+        "path": "avatars/browsers/chrome.png"
     },
     "cr": {
         "name": "Chromium",
-        "path": "/usr/src/code/app/config/avatars/browsers/chromium.png"
+        "path": "avatars/browsers/chromium.png"
     },
     "ff": {
         "name": "Mozilla Firefox",
-        "path": "/usr/src/code/app/config/avatars/browsers/firefox.png"
+        "path": "avatars/browsers/firefox.png"
     },
     "sf": {
         "name": "Safari",
-        "path": "/usr/src/code/app/config/avatars/browsers/safari.png"
+        "path": "avatars/browsers/safari.png"
     },
     "mf": {
         "name": "Mobile Safari",
-        "path": "/usr/src/code/app/config/avatars/browsers/safari.png"
+        "path": "avatars/browsers/safari.png"
     },
     "ps": {
         "name": "Microsoft Edge",
-        "path": "/usr/src/code/app/config/avatars/browsers/edge.png"
+        "path": "avatars/browsers/edge.png"
     },
     "oi": {
         "name": "Microsoft Edge (iOS)",
-        "path": "/usr/src/code/app/config/avatars/browsers/edge.png"
+        "path": "avatars/browsers/edge.png"
     },
     "om": {
         "name": "Opera Mini",
-        "path": "/usr/src/code/app/config/avatars/browsers/opera-mini.png"
+        "path": "avatars/browsers/opera-mini.png"
     },
     "op": {
         "name": "Opera",
-        "path": "/usr/src/code/app/config/avatars/browsers/opera.png"
+        "path": "avatars/browsers/opera.png"
     },
     "on": {
         "name": "Opera (Next)",
-        "path": "/usr/src/code/app/config/avatars/browsers/opera.png"
+        "path": "avatars/browsers/opera.png"
     }
 }

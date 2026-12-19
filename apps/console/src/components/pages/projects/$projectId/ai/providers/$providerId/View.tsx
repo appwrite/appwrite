@@ -55,7 +55,7 @@ type ModelsListSearch = {
   sort?: string
 }
 
-/** A provider's page, Models tab: the text models it offers to the project. */
+/** A provider's page, Models tab: the models it offers to the project, of every type. */
 export function View() {
   const t = useT()
   const navigate = useNavigate()
@@ -406,13 +406,6 @@ export function View() {
               }
               itemLabel={t('models')}
             />
-            {builtIn ? (
-              <p className="mt-3 text-[12px] text-muted-foreground">
-                {t(
-                  'This list shows text models. Image, speech and video models are not listed by the API.',
-                )}
-              </p>
-            ) : null}
           </>
         )}
       </div>

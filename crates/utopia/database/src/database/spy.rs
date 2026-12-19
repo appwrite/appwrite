@@ -748,4 +748,8 @@ impl Adapter for Spy {
     fn locks_rows(&self) -> bool {
         self.inner.locks_rows()
     }
+
+    fn engine_name(&self) -> &'static str {
+        self.inner.engine_name()
+    }
 }

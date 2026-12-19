@@ -17,8 +17,8 @@ use utopia_telemetry::{Kind, MemoryTelemetry};
 #[utopia_async::test]
 async fn live_creates_and_updates_check_the_writer_after_send() {
     support::set_encryption_key();
-    check_http("readback-http", "cloud", 1.0, 5).await;
-    check_http("readback-off", "cloud", 0.0, 5).await;
+    check_http("readback-http", "cloud", 1.0, 7).await;
+    check_http("readback-off", "cloud", 0.0, 7).await;
     check_http("readback-ce", "self-hosted", 1.0, 0).await;
 }
 
@@ -117,6 +117,13 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             "/v1/databases/legacy/collections/vaults/documents/v",
             json!({"data":{"text":"new","ratio":42,"weights":[-2,0.5]},"permissions":[]}),
         ),
+        // An upsert reads back whether it creates the row or replaces one whose own readback is done.
+        ("PUT", "/v1/tablesdb/tables/tables/people/rows/fresh", json!({"data":{"name":"Fourth"}})),
+        (
+            "PUT",
+            "/v1/tablesdb/tables/tables/people/rows/next",
+            json!({"data":{"name":"Fifth"},"permissions":["read(\"any\")"]}),
+        ),
     ] {
         if expected > 0 && method == "PATCH" {
             utopia_async::timeout(Duration::from_secs(5), async {
@@ -153,6 +160,12 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 assert!(body.contains(r#""ratio":42,"#) || body.contains(r#""ratio":42}"#));
                 assert!(body.contains(r#""secret":"sealed""#) && body.contains(r#""$permissions":[]"#));
             }
+        } else if method == "PUT" {
+            let created = path.ends_with("/fresh");
+            // PHP answers 200 on both paths.
+            assert!(answer.starts_with(b"HTTP/1.1 200"), "{path}");
+            let body = String::from_utf8_lossy(&answer);
+            assert!(body.contains(if created { r#""name":"Fourth""# } else { r#""name":"Fifth""# }), "{path}");
         } else {
             assert!(answer.starts_with(b"HTTP/1.1 201"));
         }
@@ -177,6 +190,8 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 {
                     assert!(started.elapsed() >= Duration::from_millis(50));
                     assert!(line.contains("attribute") && line.contains("name") && line.contains("unchanged"));
+                    // The line names the engine and says no row was read first for an insert.
+                    assert!(line.contains(r#"adapter="sqlite""#) && line.contains(r#"row_lock="none""#), "{line}");
                     assert!(!line.contains("Third") && !line.contains("stored-marker") && !line.contains("another"));
                     break;
                 }
@@ -193,7 +208,9 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     assert_eq!(eligible().len(), expected);
     if expected > 0 {
         let (word, reason) = if rate == 0.0 { ("skipped", "sampling") } else { ("match", "none") };
-        for (operation, count) in [("createDocument", 1), ("createRow", 2), ("updateDocument", 1), ("updateRow", 1)] {
+        for (operation, count) in
+            [("createDocument", 1), ("createRow", 2), ("updateDocument", 1), ("updateRow", 1), ("upsertRow", 2)]
+        {
             let labels = vec![("operation".into(), operation.into())];
             assert_eq!(eligible().iter().filter(|p| p.attributes == labels).count(), count);
             let mismatches = usize::from(probe && operation == "createRow");
@@ -216,6 +233,35 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 result.unwrap();
                 assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
             }
+            // An upsert reads back on both of its paths: the row it creates and the row it
+            // replaces. Permissions and dates are part of the comparison.
+            let upserted = |ratio: i64| support::document("upserted", &["any"], &[("ratio", Value::Int(ratio))]);
+            for ratio in [7, 9] {
+                // Test for SUCCESS: first the create path, then the replace path.
+                let (written, snapshot) = capture(db.upsert_document(&vaults, upserted(ratio))).await;
+                assert_eq!(written.unwrap().get("ratio"), Some(&Value::Int(ratio)));
+                assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Match, "upsert {ratio}");
+            }
+            // Test for FAILURE: a later write to the row reads back as Changed.
+            let (written, snapshot) = capture(db.upsert_document(&vaults, upserted(11))).await;
+            written.unwrap();
+            let mut later = Document::default();
+            later.put("ratio", Value::Int(12));
+            db.update_document(&vaults, "upserted", later).await.unwrap();
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Changed);
+            // Test for FAILURE: a stored value that differs at the same version is a Mismatch.
+            let (written, snapshot) = capture(db.upsert_document(&vaults, upserted(13))).await;
+            written.unwrap();
+            let change = format!("UPDATE {table} SET ratio = 14 WHERE _uid = 'upserted'");
+            sql.raw_mutation(&change, Default::default()).await.unwrap();
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Mismatch);
+            // Test for FAILURE: so are stored permissions that differ from the ones written.
+            let (written, snapshot) = capture(db.upsert_document(&vaults, upserted(15))).await;
+            written.unwrap();
+            let loss = format!("UPDATE {table} SET _permissions = '[]' WHERE _uid = 'upserted'");
+            assert_eq!(sql.raw_mutation(&loss, Default::default()).await.unwrap(), 1);
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Mismatch);
+
             // The integer response must agree exactly with the writer. Rounding
             // an integer to a double or accepting a nearby fraction would hide loss.
             for (input, stored) in [(42_i64, "42.000000000001"), (9_007_199_254_740_993, "9007199254740992")] {
@@ -258,6 +304,9 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             assert_eq!(verdict, Verdict::Mismatch);
             let detail = detail.unwrap();
             assert_eq!(detail.fields(), &[("grant_rows", "$permissions".into())]);
+            // An update records the engine and that it held its row until commit.
+            assert_eq!(detail.engine(), "sqlite");
+            assert_eq!(detail.row_locked(), Some(true));
             let edit = format!("UPDATE {table} SET text = 'later' WHERE _uid = 'v'");
             assert_eq!(sql.raw_mutation(&edit, Default::default()).await.unwrap(), 1);
             assert!(detail.changed().await.unwrap());

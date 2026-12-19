@@ -20,6 +20,7 @@ pub struct Storage;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Storage];
 const BUCKETS_READ: &[&str] = &["buckets.read"];
+const BUCKETS_WRITE: &[&str] = &["buckets.write"];
 const FILES_READ: &[&str] = &["files.read"];
 const FILES_WRITE: &[&str] = &["files.write"];
 
@@ -104,8 +105,11 @@ mod tests {
             .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
             .collect();
         let expected = [
+            ("POST", "/v1/storage/buckets", "createBucket", "createBucket"),
             ("GET", "/v1/storage/buckets/:bucketId", "getBucket", "getBucket"),
             ("GET", "/v1/storage/buckets", "listBuckets", "listBuckets"),
+            ("PUT", "/v1/storage/buckets/:bucketId", "updateBucket", "updateBucket"),
+            ("DELETE", "/v1/storage/buckets/:bucketId", "deleteBucket", "deleteBucket"),
             ("POST", "/v1/storage/buckets/:bucketId/files", "createFile", "createFile"),
             ("GET", "/v1/storage/buckets/:bucketId/files/:fileId", "getFile", "getFile"),
             ("GET", "/v1/storage/buckets/:bucketId/files", "listFiles", "listFiles"),
@@ -126,12 +130,13 @@ mod tests {
             assert_eq!(route.groups(), [Group::Api, Group::Storage], "{}", route.path());
             assert_eq!(route.namespace(), "storage", "{}", route.path());
             assert_eq!(route.labels().resource_type, Some("buckets"), "{}", route.path());
-            let is_write = matches!(route.name(), "createFile" | "updateFile" | "deleteFile");
+            let is_file_write = matches!(route.name(), "createFile" | "updateFile" | "deleteFile");
+            let is_write = is_file_write || matches!(route.name(), "createBucket" | "updateBucket" | "deleteBucket");
             assert_eq!(route.event().is_some(), is_write, "{}", route.name());
             assert_eq!(route.audit().is_some(), is_write, "{}", route.name());
             assert!(route.aliases().is_empty(), "{}", route.path());
             assert!(!route.labels().dry_run && !route.labels().cache, "{}", route.path());
-            let has_abuse = is_write || route.name() == "getFilePreview";
+            let has_abuse = is_file_write || route.name() == "getFilePreview";
             assert_eq!(!route.labels().abuse.is_empty(), has_abuse, "{}", route.name());
         }
     }

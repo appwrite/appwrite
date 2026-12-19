@@ -7,6 +7,7 @@ use Tests\E2E\Client;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\System\System;
+use WebSocket\Client as WebSocketClient;
 
 /**
  * End-to-end coverage for the notifications failed-jobs health surface and the
@@ -150,6 +151,12 @@ trait NotificationsBase
         $this->assertNotEmpty($alertId);
         $before = $this->findConsoleAlert($alertId);
 
+        $realtime = new WebSocketClient('ws://appwrite.test/v1/realtime?' . \http_build_query(['project' => 'console', 'channels' => ['account']]), [
+            'headers' => ['origin' => 'http://localhost', 'cookie' => 'a_session_console=' . $this->getRoot()['session']],
+            'timeout' => 10,
+        ]);
+        $this->assertSame('connected', \json_decode($realtime->receive(), true)['type'] ?? null);
+
         $patch = $this->client->call(
             Client::METHOD_PATCH,
             '/notifications/' . $alertId,
@@ -162,6 +169,17 @@ trait NotificationsBase
         $this->assertTrue($patch['body']['read']);
         // Reading keeps the notification's place in an inbox ordered by $updatedAt.
         $this->assertSame($before['$updatedAt'], $patch['body']['$updatedAt']);
+
+        // The owner's open Console hears of the change on their account channel.
+        $event = 'users.' . $this->getRoot()['$id'] . '.notifications.' . $alertId . '.update';
+        $frame = [];
+        for ($i = 0; $i < 5 && !\in_array($event, $frame['data']['events'] ?? [], true); $i++) {
+            $frame = \json_decode($realtime->receive(), true);
+        }
+        $realtime->close();
+        $this->assertContains($event, $frame['data']['events'] ?? []);
+        $this->assertSame($alertId, $frame['data']['payload']['$id']);
+        $this->assertTrue($frame['data']['payload']['read']);
 
         $list = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
         $this->assertSame(200, $list['headers']['status-code']);

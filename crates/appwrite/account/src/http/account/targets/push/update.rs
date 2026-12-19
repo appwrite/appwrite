@@ -79,7 +79,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             && Some(candidate.id()) != target.string("providerId").as_deref()
         {
             changes.put("providerId", Value::from(candidate.id()));
-            changes.put("providerInternalId", documents::internal_id(candidate.sequence_i64()));
+            changes.put("providerInternalId", documents::internal_id(&candidate.sequence_text()));
         }
     }
 

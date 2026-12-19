@@ -1,782 +1,782 @@
 {
     "af": {
         "name": "Afghanistan",
-        "path": "/usr/src/code/app/config/avatars/flags/af.png"
+        "path": "avatars/flags/af.png"
     },
     "ao": {
         "name": "Angola",
-        "path": "/usr/src/code/app/config/avatars/flags/ao.png"
+        "path": "avatars/flags/ao.png"
     },
     "al": {
         "name": "Albania",
-        "path": "/usr/src/code/app/config/avatars/flags/al.png"
+        "path": "avatars/flags/al.png"
     },
     "ad": {
         "name": "Andorra",
-        "path": "/usr/src/code/app/config/avatars/flags/ad.png"
+        "path": "avatars/flags/ad.png"
     },
     "ae": {
         "name": "United Arab Emirates",
-        "path": "/usr/src/code/app/config/avatars/flags/ae.png"
+        "path": "avatars/flags/ae.png"
     },
     "ar": {
         "name": "Argentina",
-        "path": "/usr/src/code/app/config/avatars/flags/ar.png"
+        "path": "avatars/flags/ar.png"
     },
     "am": {
         "name": "Armenia",
-        "path": "/usr/src/code/app/config/avatars/flags/am.png"
+        "path": "avatars/flags/am.png"
     },
     "ag": {
         "name": "Antigua and Barbuda",
-        "path": "/usr/src/code/app/config/avatars/flags/ag.png"
+        "path": "avatars/flags/ag.png"
     },
     "au": {
         "name": "Australia",
-        "path": "/usr/src/code/app/config/avatars/flags/au.png"
+        "path": "avatars/flags/au.png"
     },
     "at": {
         "name": "Austria",
-        "path": "/usr/src/code/app/config/avatars/flags/at.png"
+        "path": "avatars/flags/at.png"
     },
     "az": {
         "name": "Azerbaijan",
-        "path": "/usr/src/code/app/config/avatars/flags/az.png"
+        "path": "avatars/flags/az.png"
     },
     "bi": {
         "name": "Burundi",
-        "path": "/usr/src/code/app/config/avatars/flags/bi.png"
+        "path": "avatars/flags/bi.png"
     },
     "be": {
         "name": "Belgium",
-        "path": "/usr/src/code/app/config/avatars/flags/be.png"
+        "path": "avatars/flags/be.png"
     },
     "bj": {
         "name": "Benin",
-        "path": "/usr/src/code/app/config/avatars/flags/bj.png"
+        "path": "avatars/flags/bj.png"
     },
     "bf": {
         "name": "Burkina Faso",
-        "path": "/usr/src/code/app/config/avatars/flags/bf.png"
+        "path": "avatars/flags/bf.png"
     },
     "bd": {
         "name": "Bangladesh",
-        "path": "/usr/src/code/app/config/avatars/flags/bd.png"
+        "path": "avatars/flags/bd.png"
     },
     "bg": {
         "name": "Bulgaria",
-        "path": "/usr/src/code/app/config/avatars/flags/bg.png"
+        "path": "avatars/flags/bg.png"
     },
     "bh": {
         "name": "Bahrain",
-        "path": "/usr/src/code/app/config/avatars/flags/bh.png"
+        "path": "avatars/flags/bh.png"
     },
     "bs": {
         "name": "Bahamas",
-        "path": "/usr/src/code/app/config/avatars/flags/bs.png"
+        "path": "avatars/flags/bs.png"
     },
     "ba": {
         "name": "Bosnia and Herzegovina",
-        "path": "/usr/src/code/app/config/avatars/flags/ba.png"
+        "path": "avatars/flags/ba.png"
     },
     "by": {
         "name": "Belarus",
-        "path": "/usr/src/code/app/config/avatars/flags/by.png"
+        "path": "avatars/flags/by.png"
     },
     "bz": {
         "name": "Belize",
-        "path": "/usr/src/code/app/config/avatars/flags/bz.png"
+        "path": "avatars/flags/bz.png"
     },
     "bo": {
         "name": "Bolivia",
-        "path": "/usr/src/code/app/config/avatars/flags/bo.png"
+        "path": "avatars/flags/bo.png"
     },
     "br": {
         "name": "Brazil",
-        "path": "/usr/src/code/app/config/avatars/flags/br.png"
+        "path": "avatars/flags/br.png"
     },
     "bb": {
         "name": "Barbados",
-        "path": "/usr/src/code/app/config/avatars/flags/bb.png"
+        "path": "avatars/flags/bb.png"
     },
     "bn": {
         "name": "Brunei Darussalam",
-        "path": "/usr/src/code/app/config/avatars/flags/bn.png"
+        "path": "avatars/flags/bn.png"
     },
     "bt": {
         "name": "Bhutan",
-        "path": "/usr/src/code/app/config/avatars/flags/bt.png"
+        "path": "avatars/flags/bt.png"
     },
     "bw": {
         "name": "Botswana",
-        "path": "/usr/src/code/app/config/avatars/flags/bw.png"
+        "path": "avatars/flags/bw.png"
     },
     "cf": {
         "name": "Central African Republic",
-        "path": "/usr/src/code/app/config/avatars/flags/cf.png"
+        "path": "avatars/flags/cf.png"
     },
     "ca": {
         "name": "Canada",
-        "path": "/usr/src/code/app/config/avatars/flags/ca.png"
+        "path": "avatars/flags/ca.png"
     },
     "ch": {
         "name": "Switzerland",
-        "path": "/usr/src/code/app/config/avatars/flags/ch.png"
+        "path": "avatars/flags/ch.png"
     },
     "cl": {
         "name": "Chile",
-        "path": "/usr/src/code/app/config/avatars/flags/cl.png"
+        "path": "avatars/flags/cl.png"
     },
     "cn": {
         "name": "China",
-        "path": "/usr/src/code/app/config/avatars/flags/cn.png"
+        "path": "avatars/flags/cn.png"
     },
     "ci": {
         "name": "Côte d'Ivoire",
-        "path": "/usr/src/code/app/config/avatars/flags/ci.png"
+        "path": "avatars/flags/ci.png"
     },
     "cm": {
         "name": "Cameroon",
-        "path": "/usr/src/code/app/config/avatars/flags/cm.png"
+        "path": "avatars/flags/cm.png"
     },
     "cd": {
         "name": "Democratic Republic of the Congo",
-        "path": "/usr/src/code/app/config/avatars/flags/cd.png"
+        "path": "avatars/flags/cd.png"
     },
     "cg": {
         "name": "Republic of the Congo",
-        "path": "/usr/src/code/app/config/avatars/flags/cg.png"
+        "path": "avatars/flags/cg.png"
     },
     "co": {
         "name": "Colombia",
-        "path": "/usr/src/code/app/config/avatars/flags/co.png"
+        "path": "avatars/flags/co.png"
     },
     "km": {
         "name": "Comoros",
-        "path": "/usr/src/code/app/config/avatars/flags/km.png"
+        "path": "avatars/flags/km.png"
     },
     "cv": {
         "name": "Cape Verde",
-        "path": "/usr/src/code/app/config/avatars/flags/cv.png"
+        "path": "avatars/flags/cv.png"
     },
     "cr": {
         "name": "Costa Rica",
-        "path": "/usr/src/code/app/config/avatars/flags/cr.png"
+        "path": "avatars/flags/cr.png"
     },
     "cu": {
         "name": "Cuba",
-        "path": "/usr/src/code/app/config/avatars/flags/cu.png"
+        "path": "avatars/flags/cu.png"
     },
     "cy": {
         "name": "Cyprus",
-        "path": "/usr/src/code/app/config/avatars/flags/cy.png"
+        "path": "avatars/flags/cy.png"
     },
     "cz": {
         "name": "Czech Republic",
-        "path": "/usr/src/code/app/config/avatars/flags/cz.png"
+        "path": "avatars/flags/cz.png"
     },
     "de": {
         "name": "Germany",
-        "path": "/usr/src/code/app/config/avatars/flags/de.png"
+        "path": "avatars/flags/de.png"
     },
     "dj": {
         "name": "Djibouti",
-        "path": "/usr/src/code/app/config/avatars/flags/dj.png"
+        "path": "avatars/flags/dj.png"
     },
     "dm": {
         "name": "Dominica",
-        "path": "/usr/src/code/app/config/avatars/flags/dm.png"
+        "path": "avatars/flags/dm.png"
     },
     "dk": {
         "name": "Denmark",
-        "path": "/usr/src/code/app/config/avatars/flags/dk.png"
+        "path": "avatars/flags/dk.png"
     },
     "do": {
         "name": "Dominican Republic",
-        "path": "/usr/src/code/app/config/avatars/flags/do.png"
+        "path": "avatars/flags/do.png"
     },
     "dz": {
         "name": "Algeria",
-        "path": "/usr/src/code/app/config/avatars/flags/dz.png"
+        "path": "avatars/flags/dz.png"
     },
     "ec": {
         "name": "Ecuador",
-        "path": "/usr/src/code/app/config/avatars/flags/ec.png"
+        "path": "avatars/flags/ec.png"
     },
     "eg": {
         "name": "Egypt",
-        "path": "/usr/src/code/app/config/avatars/flags/eg.png"
+        "path": "avatars/flags/eg.png"
     },
     "er": {
         "name": "Eritrea",
-        "path": "/usr/src/code/app/config/avatars/flags/er.png"
+        "path": "avatars/flags/er.png"
     },
     "es": {
         "name": "Spain",
-        "path": "/usr/src/code/app/config/avatars/flags/es.png"
+        "path": "avatars/flags/es.png"
     },
     "ee": {
         "name": "Estonia",
-        "path": "/usr/src/code/app/config/avatars/flags/ee.png"
+        "path": "avatars/flags/ee.png"
     },
     "et": {
         "name": "Ethiopia",
-        "path": "/usr/src/code/app/config/avatars/flags/et.png"
+        "path": "avatars/flags/et.png"
     },
     "fi": {
         "name": "Finland",
-        "path": "/usr/src/code/app/config/avatars/flags/fi.png"
+        "path": "avatars/flags/fi.png"
     },
     "fj": {
         "name": "Fiji",
-        "path": "/usr/src/code/app/config/avatars/flags/fj.png"
+        "path": "avatars/flags/fj.png"
     },
     "fr": {
         "name": "France",
-        "path": "/usr/src/code/app/config/avatars/flags/fr.png"
+        "path": "avatars/flags/fr.png"
     },
     "fm": {
         "name": "Micronesia (Federated States of)",
-        "path": "/usr/src/code/app/config/avatars/flags/fm.png"
+        "path": "avatars/flags/fm.png"
     },
     "ga": {
         "name": "Gabon",
-        "path": "/usr/src/code/app/config/avatars/flags/ga.png"
+        "path": "avatars/flags/ga.png"
     },
     "gb": {
         "name": "United Kingdom",
-        "path": "/usr/src/code/app/config/avatars/flags/gb.png"
+        "path": "avatars/flags/gb.png"
     },
     "ge": {
         "name": "Georgia",
-        "path": "/usr/src/code/app/config/avatars/flags/ge.png"
+        "path": "avatars/flags/ge.png"
     },
     "gh": {
         "name": "Ghana",
-        "path": "/usr/src/code/app/config/avatars/flags/gh.png"
+        "path": "avatars/flags/gh.png"
     },
     "gn": {
         "name": "Guinea",
-        "path": "/usr/src/code/app/config/avatars/flags/gn.png"
+        "path": "avatars/flags/gn.png"
     },
     "gm": {
         "name": "Gambia",
-        "path": "/usr/src/code/app/config/avatars/flags/gm.png"
+        "path": "avatars/flags/gm.png"
     },
     "gw": {
         "name": "Guinea-Bissau",
-        "path": "/usr/src/code/app/config/avatars/flags/gw.png"
+        "path": "avatars/flags/gw.png"
     },
     "gq": {
         "name": "Equatorial Guinea",
-        "path": "/usr/src/code/app/config/avatars/flags/gq.png"
+        "path": "avatars/flags/gq.png"
     },
     "gr": {
         "name": "Greece",
-        "path": "/usr/src/code/app/config/avatars/flags/gr.png"
+        "path": "avatars/flags/gr.png"
     },
     "gd": {
         "name": "Grenada",
-        "path": "/usr/src/code/app/config/avatars/flags/gd.png"
+        "path": "avatars/flags/gd.png"
     },
     "gt": {
         "name": "Guatemala",
-        "path": "/usr/src/code/app/config/avatars/flags/gt.png"
+        "path": "avatars/flags/gt.png"
     },
     "gy": {
         "name": "Guyana",
-        "path": "/usr/src/code/app/config/avatars/flags/gy.png"
+        "path": "avatars/flags/gy.png"
     },
     "hn": {
         "name": "Honduras",
-        "path": "/usr/src/code/app/config/avatars/flags/hn.png"
+        "path": "avatars/flags/hn.png"
     },
     "hr": {
         "name": "Croatia",
-        "path": "/usr/src/code/app/config/avatars/flags/hr.png"
+        "path": "avatars/flags/hr.png"
     },
     "ht": {
         "name": "Haiti",
-        "path": "/usr/src/code/app/config/avatars/flags/ht.png"
+        "path": "avatars/flags/ht.png"
     },
     "hu": {
         "name": "Hungary",
-        "path": "/usr/src/code/app/config/avatars/flags/hu.png"
+        "path": "avatars/flags/hu.png"
     },
     "id": {
         "name": "Indonesia",
-        "path": "/usr/src/code/app/config/avatars/flags/id.png"
+        "path": "avatars/flags/id.png"
     },
     "in": {
         "name": "India",
-        "path": "/usr/src/code/app/config/avatars/flags/in.png"
+        "path": "avatars/flags/in.png"
     },
     "ie": {
         "name": "Ireland",
-        "path": "/usr/src/code/app/config/avatars/flags/ie.png"
+        "path": "avatars/flags/ie.png"
     },
     "ir": {
         "name": "Iran (Islamic Republic of)",
-        "path": "/usr/src/code/app/config/avatars/flags/ir.png"
+        "path": "avatars/flags/ir.png"
     },
     "iq": {
         "name": "Iraq",
-        "path": "/usr/src/code/app/config/avatars/flags/iq.png"
+        "path": "avatars/flags/iq.png"
     },
     "is": {
         "name": "Iceland",
-        "path": "/usr/src/code/app/config/avatars/flags/is.png"
+        "path": "avatars/flags/is.png"
     },
     "il": {
         "name": "Israel",
-        "path": "/usr/src/code/app/config/avatars/flags/il.png"
+        "path": "avatars/flags/il.png"
     },
     "it": {
         "name": "Italy",
-        "path": "/usr/src/code/app/config/avatars/flags/it.png"
+        "path": "avatars/flags/it.png"
     },
     "jm": {
         "name": "Jamaica",
-        "path": "/usr/src/code/app/config/avatars/flags/jm.png"
+        "path": "avatars/flags/jm.png"
     },
     "jo": {
         "name": "Jordan",
-        "path": "/usr/src/code/app/config/avatars/flags/jo.png"
+        "path": "avatars/flags/jo.png"
     },
     "jp": {
         "name": "Japan",
-        "path": "/usr/src/code/app/config/avatars/flags/jp.png"
+        "path": "avatars/flags/jp.png"
     },
     "kz": {
         "name": "Kazakhstan",
-        "path": "/usr/src/code/app/config/avatars/flags/kz.png"
+        "path": "avatars/flags/kz.png"
     },
     "ke": {
         "name": "Kenya",
-        "path": "/usr/src/code/app/config/avatars/flags/ke.png"
+        "path": "avatars/flags/ke.png"
     },
     "kg": {
         "name": "Kyrgyzstan",
-        "path": "/usr/src/code/app/config/avatars/flags/kg.png"
+        "path": "avatars/flags/kg.png"
     },
     "kh": {
         "name": "Cambodia",
-        "path": "/usr/src/code/app/config/avatars/flags/kh.png"
+        "path": "avatars/flags/kh.png"
     },
     "ki": {
         "name": "Kiribati",
-        "path": "/usr/src/code/app/config/avatars/flags/ki.png"
+        "path": "avatars/flags/ki.png"
     },
     "kn": {
         "name": "Saint Kitts and Nevis",
-        "path": "/usr/src/code/app/config/avatars/flags/kn.png"
+        "path": "avatars/flags/kn.png"
     },
     "kr": {
         "name": "South Korea",
-        "path": "/usr/src/code/app/config/avatars/flags/kr.png"
+        "path": "avatars/flags/kr.png"
     },
     "kw": {
         "name": "Kuwait",
-        "path": "/usr/src/code/app/config/avatars/flags/kw.png"
+        "path": "avatars/flags/kw.png"
     },
     "la": {
         "name": "Lao People's Democratic Republic",
-        "path": "/usr/src/code/app/config/avatars/flags/la.png"
+        "path": "avatars/flags/la.png"
     },
     "lb": {
         "name": "Lebanon",
-        "path": "/usr/src/code/app/config/avatars/flags/lb.png"
+        "path": "avatars/flags/lb.png"
     },
     "lr": {
         "name": "Liberia",
-        "path": "/usr/src/code/app/config/avatars/flags/lr.png"
+        "path": "avatars/flags/lr.png"
     },
     "ly": {
         "name": "Libya",
-        "path": "/usr/src/code/app/config/avatars/flags/ly.png"
+        "path": "avatars/flags/ly.png"
     },
     "lc": {
         "name": "Saint Lucia",
-        "path": "/usr/src/code/app/config/avatars/flags/lc.png"
+        "path": "avatars/flags/lc.png"
     },
     "li": {
         "name": "Liechtenstein",
-        "path": "/usr/src/code/app/config/avatars/flags/li.png"
+        "path": "avatars/flags/li.png"
     },
     "lk": {
         "name": "Sri Lanka",
-        "path": "/usr/src/code/app/config/avatars/flags/lk.png"
+        "path": "avatars/flags/lk.png"
     },
     "ls": {
         "name": "Lesotho",
-        "path": "/usr/src/code/app/config/avatars/flags/ls.png"
+        "path": "avatars/flags/ls.png"
     },
     "lt": {
         "name": "Lithuania",
-        "path": "/usr/src/code/app/config/avatars/flags/lt.png"
+        "path": "avatars/flags/lt.png"
     },
     "lu": {
         "name": "Luxembourg",
-        "path": "/usr/src/code/app/config/avatars/flags/lu.png"
+        "path": "avatars/flags/lu.png"
     },
     "lv": {
         "name": "Latvia",
-        "path": "/usr/src/code/app/config/avatars/flags/lv.png"
+        "path": "avatars/flags/lv.png"
     },
     "ma": {
         "name": "Morocco",
-        "path": "/usr/src/code/app/config/avatars/flags/ma.png"
+        "path": "avatars/flags/ma.png"
     },
     "mc": {
         "name": "Monaco",
-        "path": "/usr/src/code/app/config/avatars/flags/mc.png"
+        "path": "avatars/flags/mc.png"
     },
     "md": {
         "name": "Moldova",
-        "path": "/usr/src/code/app/config/avatars/flags/md.png"
+        "path": "avatars/flags/md.png"
     },
     "mg": {
         "name": "Madagascar",
-        "path": "/usr/src/code/app/config/avatars/flags/mg.png"
+        "path": "avatars/flags/mg.png"
     },
     "mv": {
         "name": "Maldives",
-        "path": "/usr/src/code/app/config/avatars/flags/mv.png"
+        "path": "avatars/flags/mv.png"
     },
     "mx": {
         "name": "Mexico",
-        "path": "/usr/src/code/app/config/avatars/flags/mx.png"
+        "path": "avatars/flags/mx.png"
     },
     "mh": {
         "name": "Marshall Islands",
-        "path": "/usr/src/code/app/config/avatars/flags/mh.png"
+        "path": "avatars/flags/mh.png"
     },
     "mk": {
         "name": "North Macedonia",
-        "path": "/usr/src/code/app/config/avatars/flags/mk.png"
+        "path": "avatars/flags/mk.png"
     },
     "ml": {
         "name": "Mali",
-        "path": "/usr/src/code/app/config/avatars/flags/ml.png"
+        "path": "avatars/flags/ml.png"
     },
     "mt": {
         "name": "Malta",
-        "path": "/usr/src/code/app/config/avatars/flags/mt.png"
+        "path": "avatars/flags/mt.png"
     },
     "mm": {
         "name": "Myanmar",
-        "path": "/usr/src/code/app/config/avatars/flags/mm.png"
+        "path": "avatars/flags/mm.png"
     },
     "me": {
         "name": "Montenegro",
-        "path": "/usr/src/code/app/config/avatars/flags/me.png"
+        "path": "avatars/flags/me.png"
     },
     "mn": {
         "name": "Mongolia",
-        "path": "/usr/src/code/app/config/avatars/flags/mn.png"
+        "path": "avatars/flags/mn.png"
     },
     "mz": {
         "name": "Mozambique",
-        "path": "/usr/src/code/app/config/avatars/flags/mz.png"
+        "path": "avatars/flags/mz.png"
     },
     "mr": {
         "name": "Mauritania",
-        "path": "/usr/src/code/app/config/avatars/flags/mr.png"
+        "path": "avatars/flags/mr.png"
     },
     "mu": {
         "name": "Mauritius",
-        "path": "/usr/src/code/app/config/avatars/flags/mu.png"
+        "path": "avatars/flags/mu.png"
     },
     "mw": {
         "name": "Malawi",
-        "path": "/usr/src/code/app/config/avatars/flags/mw.png"
+        "path": "avatars/flags/mw.png"
     },
     "my": {
         "name": "Malaysia",
-        "path": "/usr/src/code/app/config/avatars/flags/my.png"
+        "path": "avatars/flags/my.png"
     },
     "na": {
         "name": "Namibia",
-        "path": "/usr/src/code/app/config/avatars/flags/na.png"
+        "path": "avatars/flags/na.png"
     },
     "ne": {
         "name": "Niger",
-        "path": "/usr/src/code/app/config/avatars/flags/ne.png"
+        "path": "avatars/flags/ne.png"
     },
     "ng": {
         "name": "Nigeria",
-        "path": "/usr/src/code/app/config/avatars/flags/ng.png"
+        "path": "avatars/flags/ng.png"
     },
     "ni": {
         "name": "Nicaragua",
-        "path": "/usr/src/code/app/config/avatars/flags/ni.png"
+        "path": "avatars/flags/ni.png"
     },
     "nl": {
         "name": "Netherlands",
-        "path": "/usr/src/code/app/config/avatars/flags/nl.png"
+        "path": "avatars/flags/nl.png"
     },
     "no": {
         "name": "Norway",
-        "path": "/usr/src/code/app/config/avatars/flags/no.png"
+        "path": "avatars/flags/no.png"
     },
     "np": {
         "name": "Nepal",
-        "path": "/usr/src/code/app/config/avatars/flags/np.png"
+        "path": "avatars/flags/np.png"
     },
     "nr": {
         "name": "Nauru",
-        "path": "/usr/src/code/app/config/avatars/flags/nr.png"
+        "path": "avatars/flags/nr.png"
     },
     "nz": {
         "name": "New Zealand",
-        "path": "/usr/src/code/app/config/avatars/flags/nz.png"
+        "path": "avatars/flags/nz.png"
     },
     "om": {
         "name": "Oman",
-        "path": "/usr/src/code/app/config/avatars/flags/om.png"
+        "path": "avatars/flags/om.png"
     },
     "pk": {
         "name": "Pakistan",
-        "path": "/usr/src/code/app/config/avatars/flags/pk.png"
+        "path": "avatars/flags/pk.png"
     },
     "pa": {
         "name": "Panama",
-        "path": "/usr/src/code/app/config/avatars/flags/pa.png"
+        "path": "avatars/flags/pa.png"
     },
     "pe": {
         "name": "Peru",
-        "path": "/usr/src/code/app/config/avatars/flags/pe.png"
+        "path": "avatars/flags/pe.png"
     },
     "ph": {
         "name": "Philippines",
-        "path": "/usr/src/code/app/config/avatars/flags/ph.png"
+        "path": "avatars/flags/ph.png"
     },
     "pw": {
         "name": "Palau",
-        "path": "/usr/src/code/app/config/avatars/flags/pw.png"
+        "path": "avatars/flags/pw.png"
     },
     "pg": {
         "name": "Papua New Guinea",
-        "path": "/usr/src/code/app/config/avatars/flags/pg.png"
+        "path": "avatars/flags/pg.png"
     },
     "pl": {
         "name": "Poland",
-        "path": "/usr/src/code/app/config/avatars/flags/pl.png"
+        "path": "avatars/flags/pl.png"
     },
     "pf": {
         "name": "French Polynesia",
-        "path": "/usr/src/code/app/config/avatars/flags/pf.png"
+        "path": "avatars/flags/pf.png"
     },
     "kp": {
         "name": "North Korea",
-        "path": "/usr/src/code/app/config/avatars/flags/kp.png"
+        "path": "avatars/flags/kp.png"
     },
     "pt": {
         "name": "Portugal",
-        "path": "/usr/src/code/app/config/avatars/flags/pt.png"
+        "path": "avatars/flags/pt.png"
     },
     "py": {
         "name": "Paraguay",
-        "path": "/usr/src/code/app/config/avatars/flags/py.png"
+        "path": "avatars/flags/py.png"
     },
     "qa": {
         "name": "Qatar",
-        "path": "/usr/src/code/app/config/avatars/flags/qa.png"
+        "path": "avatars/flags/qa.png"
     },
     "ro": {
         "name": "Romania",
-        "path": "/usr/src/code/app/config/avatars/flags/ro.png"
+        "path": "avatars/flags/ro.png"
     },
     "ru": {
         "name": "Russia",
-        "path": "/usr/src/code/app/config/avatars/flags/ru.png"
+        "path": "avatars/flags/ru.png"
     },
     "rw": {
         "name": "Rwanda",
-        "path": "/usr/src/code/app/config/avatars/flags/rw.png"
+        "path": "avatars/flags/rw.png"
     },
     "sa": {
         "name": "Saudi Arabia",
-        "path": "/usr/src/code/app/config/avatars/flags/sa.png"
+        "path": "avatars/flags/sa.png"
     },
     "sd": {
         "name": "Sudan",
-        "path": "/usr/src/code/app/config/avatars/flags/sd.png"
+        "path": "avatars/flags/sd.png"
     },
     "sn": {
         "name": "Senegal",
-        "path": "/usr/src/code/app/config/avatars/flags/sn.png"
+        "path": "avatars/flags/sn.png"
     },
     "sg": {
         "name": "Singapore",
-        "path": "/usr/src/code/app/config/avatars/flags/sg.png"
+        "path": "avatars/flags/sg.png"
     },
     "sb": {
         "name": "Solomon Islands",
-        "path": "/usr/src/code/app/config/avatars/flags/sb.png"
+        "path": "avatars/flags/sb.png"
     },
     "sl": {
         "name": "Sierra Leone",
-        "path": "/usr/src/code/app/config/avatars/flags/sl.png"
+        "path": "avatars/flags/sl.png"
     },
     "sv": {
         "name": "El Salvador",
-        "path": "/usr/src/code/app/config/avatars/flags/sv.png"
+        "path": "avatars/flags/sv.png"
     },
     "sm": {
         "name": "San Marino",
-        "path": "/usr/src/code/app/config/avatars/flags/sm.png"
+        "path": "avatars/flags/sm.png"
     },
     "so": {
         "name": "Somalia",
-        "path": "/usr/src/code/app/config/avatars/flags/so.png"
+        "path": "avatars/flags/so.png"
     },
     "rs": {
         "name": "Serbia",
-        "path": "/usr/src/code/app/config/avatars/flags/rs.png"
+        "path": "avatars/flags/rs.png"
     },
     "ss": {
         "name": "South Sudan",
-        "path": "/usr/src/code/app/config/avatars/flags/ss.png"
+        "path": "avatars/flags/ss.png"
     },
     "st": {
         "name": "Sao Tome and Principe",
-        "path": "/usr/src/code/app/config/avatars/flags/st.png"
+        "path": "avatars/flags/st.png"
     },
     "sr": {
         "name": "Suriname",
-        "path": "/usr/src/code/app/config/avatars/flags/sr.png"
+        "path": "avatars/flags/sr.png"
     },
     "sk": {
         "name": "Slovakia",
-        "path": "/usr/src/code/app/config/avatars/flags/sk.png"
+        "path": "avatars/flags/sk.png"
     },
     "si": {
         "name": "Slovenia",
-        "path": "/usr/src/code/app/config/avatars/flags/si.png"
+        "path": "avatars/flags/si.png"
     },
     "se": {
         "name": "Sweden",
-        "path": "/usr/src/code/app/config/avatars/flags/se.png"
+        "path": "avatars/flags/se.png"
     },
     "sz": {
         "name": "Eswatini",
-        "path": "/usr/src/code/app/config/avatars/flags/sz.png"
+        "path": "avatars/flags/sz.png"
     },
     "sc": {
         "name": "Seychelles",
-        "path": "/usr/src/code/app/config/avatars/flags/sc.png"
+        "path": "avatars/flags/sc.png"
     },
     "sy": {
         "name": "Syria",
-        "path": "/usr/src/code/app/config/avatars/flags/sy.png"
+        "path": "avatars/flags/sy.png"
     },
     "td": {
         "name": "Chad",
-        "path": "/usr/src/code/app/config/avatars/flags/td.png"
+        "path": "avatars/flags/td.png"
     },
     "tg": {
         "name": "Togo",
-        "path": "/usr/src/code/app/config/avatars/flags/tg.png"
+        "path": "avatars/flags/tg.png"
     },
     "th": {
         "name": "Thailand",
-        "path": "/usr/src/code/app/config/avatars/flags/th.png"
+        "path": "avatars/flags/th.png"
     },
     "tj": {
         "name": "Tajikistan",
-        "path": "/usr/src/code/app/config/avatars/flags/tj.png"
+        "path": "avatars/flags/tj.png"
     },
     "tm": {
         "name": "Turkmenistan",
-        "path": "/usr/src/code/app/config/avatars/flags/tm.png"
+        "path": "avatars/flags/tm.png"
     },
     "tl": {
         "name": "Timor-Leste",
-        "path": "/usr/src/code/app/config/avatars/flags/tl.png"
+        "path": "avatars/flags/tl.png"
     },
     "to": {
         "name": "Tonga",
-        "path": "/usr/src/code/app/config/avatars/flags/to.png"
+        "path": "avatars/flags/to.png"
     },
     "tt": {
         "name": "Trinidad and Tobago",
-        "path": "/usr/src/code/app/config/avatars/flags/tt.png"
+        "path": "avatars/flags/tt.png"
     },
     "tn": {
         "name": "Tunisia",
-        "path": "/usr/src/code/app/config/avatars/flags/tn.png"
+        "path": "avatars/flags/tn.png"
     },
     "tr": {
         "name": "Turkey",
-        "path": "/usr/src/code/app/config/avatars/flags/tr.png"
+        "path": "avatars/flags/tr.png"
     },
     "tv": {
         "name": "Tuvalu",
-        "path": "/usr/src/code/app/config/avatars/flags/tv.png"
+        "path": "avatars/flags/tv.png"
     },
     "tz": {
         "name": "Tanzania",
-        "path": "/usr/src/code/app/config/avatars/flags/tz.png"
+        "path": "avatars/flags/tz.png"
     },
     "ug": {
         "name": "Uganda",
-        "path": "/usr/src/code/app/config/avatars/flags/ug.png"
+        "path": "avatars/flags/ug.png"
     },
     "ua": {
         "name": "Ukraine",
-        "path": "/usr/src/code/app/config/avatars/flags/ua.png"
+        "path": "avatars/flags/ua.png"
     },
     "uy": {
         "name": "Uruguay",
-        "path": "/usr/src/code/app/config/avatars/flags/uy.png"
+        "path": "avatars/flags/uy.png"
     },
     "us": {
         "name": "United States",
-        "path": "/usr/src/code/app/config/avatars/flags/us.png"
+        "path": "avatars/flags/us.png"
     },
     "uz": {
         "name": "Uzbekistan",
-        "path": "/usr/src/code/app/config/avatars/flags/uz.png"
+        "path": "avatars/flags/uz.png"
     },
     "va": {
         "name": "Vatican City",
-        "path": "/usr/src/code/app/config/avatars/flags/va.png"
+        "path": "avatars/flags/va.png"
     },
     "vc": {
         "name": "Saint Vincent and the Grenadines",
-        "path": "/usr/src/code/app/config/avatars/flags/vc.png"
+        "path": "avatars/flags/vc.png"
     },
     "ve": {
         "name": "Venezuela",
-        "path": "/usr/src/code/app/config/avatars/flags/ve.png"
+        "path": "avatars/flags/ve.png"
     },
     "vn": {
         "name": "Vietnam",
-        "path": "/usr/src/code/app/config/avatars/flags/vn.png"
+        "path": "avatars/flags/vn.png"
     },
     "vu": {
         "name": "Vanuatu",
-        "path": "/usr/src/code/app/config/avatars/flags/vu.png"
+        "path": "avatars/flags/vu.png"
     },
     "ws": {
         "name": "Samoa",
-        "path": "/usr/src/code/app/config/avatars/flags/ws.png"
+        "path": "avatars/flags/ws.png"
     },
     "ye": {
         "name": "Yemen",
-        "path": "/usr/src/code/app/config/avatars/flags/ye.png"
+        "path": "avatars/flags/ye.png"
     },
     "za": {
         "name": "South Africa",
-        "path": "/usr/src/code/app/config/avatars/flags/za.png"
+        "path": "avatars/flags/za.png"
     },
     "zm": {
         "name": "Zambia",
-        "path": "/usr/src/code/app/config/avatars/flags/zm.png"
+        "path": "avatars/flags/zm.png"
     },
     "zw": {
         "name": "Zimbabwe",
-        "path": "/usr/src/code/app/config/avatars/flags/zw.png"
+        "path": "avatars/flags/zw.png"
     }
 }

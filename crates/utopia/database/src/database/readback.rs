@@ -15,7 +15,7 @@ use crate::value::{Ext, Value, to_text};
 
 utopia_async::task_local! {
     static CAPTURE: RefCell<Option<Created>>;
-    static UPDATE: RefCell<Option<(Database, Collection, Value, Patch)>>;
+    static UPDATE: RefCell<Option<(Database, Collection, Value, Patch, &'static str)>>;
     pub(crate) static WRITER_READBACK: bool;
 }
 
@@ -29,6 +29,8 @@ pub struct Snapshot {
     document: Document,
     tenant: Value,
     patch: Option<Patch>,
+    /// The engine the write ran on, read inside its transaction.
+    engine: &'static str,
 }
 
 struct Patch {
@@ -49,6 +51,11 @@ pub async fn capture<F: Future>(write: F) -> (F::Output, Option<Created>) {
         .await
 }
 
+/// Whether a [`capture`] is waiting for this task's insert.
+pub(super) fn capturing() -> bool {
+    CAPTURE.try_with(|_| ()).is_ok()
+}
+
 pub(super) fn observe(db: &Database, collection: &Collection, batch: &[Document]) {
     if let [document] = batch {
         let _ = CAPTURE.try_with(|slot| {
@@ -58,6 +65,7 @@ pub(super) fn observe(db: &Database, collection: &Collection, batch: &[Document]
                 document: document.clone(),
                 tenant: db.tenant(),
                 patch: None,
+                engine: db.adapter().engine_name(),
             }));
         });
     }
@@ -70,11 +78,11 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
         .scope(RefCell::default(), async {
             let result = write.await;
             let snapshot = result.as_ref().ok().and_then(|response| {
-                let (db, collection, tenant, patch) = UPDATE.with(RefCell::take)?;
+                let (db, collection, tenant, patch, engine) = UPDATE.with(RefCell::take)?;
                 if patch.old.id() != response.id() {
                     return None;
                 }
-                Some(Snapshot { db, collection, tenant, document: response.clone(), patch: Some(patch) })
+                Some(Snapshot { db, collection, tenant, document: response.clone(), patch: Some(patch), engine })
             });
             (result, snapshot)
         })
@@ -85,7 +93,7 @@ pub(super) fn observe_update(db: &Database, collection: &Collection, old: &Docum
     let _ = UPDATE.try_with(|slot| {
         let locked = db.adapter().locks_rows();
         let patch = Patch { old: old.clone(), requested: requested.clone(), locked };
-        slot.replace(Some((db.clone(), collection.clone(), db.tenant(), patch)));
+        slot.replace(Some((db.clone(), collection.clone(), db.tenant(), patch, db.adapter().engine_name())));
     });
 }
 
@@ -111,6 +119,16 @@ pub struct Mismatch {
 }
 
 impl Mismatch {
+    /// The engine the write ran on.
+    pub fn engine(&self) -> &'static str {
+        self.snapshot.engine()
+    }
+
+    /// Whether the update held its row lock until commit; `None` for an insert.
+    pub fn row_locked(&self) -> Option<bool> {
+        self.snapshot.row_locked()
+    }
+
     /// Comparison branches and differing keys, never values.
     pub fn fields(&self) -> &[(&'static str, String)] {
         &self.fields
@@ -150,7 +168,8 @@ fn numeric_match(stored: &Value, expected: &Value) -> bool {
 fn single_precision_match(stored: &Value, expected: &Value) -> bool {
     let expected = match expected {
         Value::Float(f) => *f,
-        Value::Int(i) => *i as f64,
+        // An integer a double cannot hold has already lost digits. Keep that a mismatch.
+        Value::Int(i) if (*i as f64) as i128 == i128::from(*i) => *i as f64,
         _ => return false,
     };
     let Value::Float(stored) = stored else { return false };
@@ -179,6 +198,17 @@ fn physical_grants(row: &mut Document) -> Result<Option<Vec<String>>> {
 }
 
 impl Snapshot {
+    /// The engine the write ran on (`mariadb`, `postgres`, ...), for the diagnostic line.
+    pub fn engine(&self) -> &'static str {
+        self.engine
+    }
+
+    /// Whether the update held its row from the pre-image read through commit. `None` for an
+    /// insert, which reads no row first.
+    pub fn row_locked(&self) -> Option<bool> {
+        self.patch.as_ref().map(|patch| patch.locked)
+    }
+
     /// Only verify the intended parent, never a nested insert.
     pub fn is_target(&self, table: &str, id: &str) -> bool {
         self.collection.id() == table && self.document.id() == id
@@ -385,6 +415,8 @@ mod tests {
             assert!(!float_match(&Value::Float(stored), &sent), "{stored}");
         }
         assert!(!float_match(&Value::Float(f64::INFINITY), &Value::Float(1e300)));
+        // Test for FAILURE: an integer beyond 2^53 that storage rounded stays a mismatch.
+        assert!(!float_match(&Value::Float(9_007_199_254_740_992.0), &Value::Int(9_007_199_254_740_993)));
         assert!(!float_match(&Value::Str("1234.57".into()), &sent));
     }
 
