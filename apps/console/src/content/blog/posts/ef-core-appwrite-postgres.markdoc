@@ -1,0 +1,460 @@
+---
+layout: post
+title: "Use EF Core with Appwrite Postgres in .NET functions"
+description: Build a .NET 11 function on Appwrite Cloud that stores data in Appwrite Postgres with EF Core, connects through the pooler, and runs migrations safely.
+date: 2026-12-10
+cover: /images/blog/ef-core-appwrite-postgres/cover.avif
+timeToRead: 10
+author: aditya-oberai
+category: tutorials
+featured: false
+faqs:
+  - question: "Can I use Entity Framework Core in an Appwrite function?"
+    answer: "Yes. Add `Npgsql.EntityFrameworkCore.PostgreSQL` to the function's `.csproj`, and Appwrite restores it during the build. Create each `DbContext` from a `PooledDbContextFactory` kept in a static field, so warm executions reuse EF Core's compiled model and Npgsql's open connections."
+  - question: "Which port should an Appwrite function use to connect to Appwrite Postgres?"
+    answer: "Port `6432`, the [connection pooler](/docs/products/databases/postgresql/connection-pooling). The Console's **Credentials → Details** tab shows it by default. The pooler shares a small set of Postgres connections between every function instance. Run migrations on the direct port `5432` instead."
+  - question: "Do I need to turn off prepared statements for the Appwrite connection pooler?"
+    answer: "Keep Npgsql's automatic statement preparation off, which is its default (`Max Auto Prepare=0`). The pooler runs in transaction mode by default, where a prepared statement doesn't outlive its transaction. If your app needs prepared statements, switch the pooler to [session mode](/docs/products/databases/postgresql/connection-pooling#modes)."
+  - question: "How do I run dotnet ef migrations for an Appwrite function?"
+    answer: "Create a class library next to the function that compiles the function's `DbContext` file and implements `IDesignTimeDbContextFactory`. Run `dotnet ef migrations add` in that project, then apply migrations with `dotnet ef database update --connection` pointed at the direct host on port `5432`. The function project can't host `dotnet ef`, because the runtime supplies its entry point during the Appwrite build."
+  - question: "Should I deploy new function code or run the migration first?"
+    answer: "Run the migration first. EF Core selects every mapped column when it loads an entity, so code that maps a column the database doesn't have yet fails those queries with `42703: column ... does not exist`. Adding a nullable column doesn't break the deployment that's already live, because its queries never select the new column."
+  - question: "Can I test an EF Core migration without touching production data?"
+    answer: "Yes. Create a [database branch](/docs/products/databases/postgresql/branches), an isolated copy of your database with its own hostname, and run `dotnet ef database update --connection` against it on port `5432`. Changes on a branch never merge back into the source database."
+---
+
+EF Core expects a long-running ASP.NET app. The service container hands each request a `DbContext`, the process holds its connection pool for hours, and `dotnet ef` builds and starts your app to find the model. An Appwrite function has none of that. Appwrite creates a new handler for every execution, many instances can run at once, and the runtime supplies the entry point, so `dotnet ef` has nothing to start.
+
+Each of those gaps has a small fix. This tutorial builds a todo API as a .NET 11 function on [Appwrite Cloud](https://cloud.appwrite.io), stores the todos in Appwrite Postgres through EF Core, then adds a column with a second migration while the first version keeps serving requests.
+
+You need the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) and the [Appwrite CLI](/docs/tooling/command-line/installation), logged in and linked to your project. The [.NET runtimes announcement](/blog/post/announcing-dotnet-runtime) covers the runtime itself.
+
+# How EF Core fits an Appwrite function {% #how-it-fits %}
+
+Three decisions make EF Core work inside a function:
+
+- **Connect through the pooler on port `6432`.** Appwrite's [connection pooler](/docs/products/databases/postgresql/connection-pooling) shares a small set of Postgres connections between every function instance. It runs in transaction mode, so Npgsql's automatic statement preparation has to stay off.
+- **Keep a `PooledDbContextFactory` in a static field.** Appwrite creates a `Handler` for each execution, but static fields last as long as the runtime stays warm. The factory keeps EF Core's compiled model, its pooled `DbContext` instances, and Npgsql's open connections between executions.
+- **Run migrations from a class library on port `5432`.** A small project next to the function compiles the same `TodoContext.cs`, which gives `dotnet ef` something to build. Migrations go to the direct host, because they need a session connection and DDL privileges.
+
+# Create the database {% #create-database %}
+
+In your project on Appwrite Cloud, open **Databases → Create database** and select **PostgreSQL** under **Native databases**. Name it `Todos` and create it. The [PostgreSQL quick start](/docs/products/databases/postgresql/quick-start) covers tiers, replicas, and backups.
+
+Once the database is ready, click **Credentials** and stay on the **Details** tab. It lists the host, port, username, password, and database name, and its host and port point at the pooler. The Npgsql provider for EF Core takes key/value connection strings rather than URLs, so build two from those values:
+
+```text
+# Function: the pooler
+Host=<HOST>;Port=6432;Database=<DATABASE>;Username=admin;Password=<PASSWORD>;SSL Mode=Require
+
+# Migrations: the direct host
+Host=<HOST>;Port=5432;Database=<DATABASE>;Username=admin;Password=<PASSWORD>;SSL Mode=Require
+```
+
+Both strings use the same host. Appwrite terminates TLS for every native PostgreSQL database, so `SSL Mode=Require` is enough. The [EF Core integration guide](/docs/products/databases/postgresql/integrations/ef-core) shows how to verify the certificate as well.
+
+# Create a .NET 11 function {% #create-function %}
+
+From the folder linked to your Appwrite project, run:
+
+```sh
+appwrite init functions --name Todos --runtime dotnet-11
+```
+
+Accept the defaults for the remaining prompts. The CLI creates `functions/todos` with `src/Index.cs` as the entrypoint and `dotnet restore` as the build command, and adds the function to `appwrite.config.json`. By default, anyone with the function's domain can call it. That's fine for this tutorial. In production, restrict [execution permissions](/docs/products/functions/execute#permission) or check the caller in your code.
+
+Replace the `.csproj` file in `functions/todos` with this version. It targets .NET 11 and swaps the starter's Appwrite SDK reference for the EF Core provider:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
+  </ItemGroup>
+</Project>
+```
+
+Keep each `PackageReference` on one line. During the build, Appwrite reads the file line by line and copies those references into the runtime's own project.
+
+# Map the todos table {% #model %}
+
+Create `functions/todos/src/TodoContext.cs`:
+
+```csharp
+namespace DotNetRuntime;
+
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+
+public class Todo
+{
+    [JsonPropertyName("id")]
+    public int Id { get; set; }
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = "";
+
+    [JsonPropertyName("completed")]
+    public bool Completed { get; set; }
+
+    [JsonPropertyName("createdAt")]
+    public DateTime CreatedAt { get; set; }
+}
+
+public class TodoContext(DbContextOptions<TodoContext> options) : DbContext(options)
+{
+    public DbSet<Todo> Todos => Set<Todo>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Todo>(todo =>
+        {
+            todo.ToTable("todos");
+            todo.Property(t => t.Id).HasColumnName("id");
+            todo.Property(t => t.Title).HasColumnName("title");
+            todo.Property(t => t.Completed).HasColumnName("completed");
+            todo.Property(t => t.CreatedAt)
+                .HasColumnName("created_at")
+                .HasDefaultValueSql("now()");
+        });
+    }
+}
+```
+
+EF Core names tables and columns after your C# names. Without the mapping, you'd get a `Todos` table with `Title` and `CreatedAt` columns, and Postgres would need those names quoted in every query you write by hand. `HasDefaultValueSql("now()")` lets Postgres set `created_at`, and EF Core reads the value back after each insert.
+
+The `[JsonPropertyName]` attributes shape the responses. The runtime serializes `Context.Res.Json()` with the default `System.Text.Json` settings, which keep property names exactly as C# spells them.
+
+# Write the function {% #function %}
+
+Replace `functions/todos/src/Index.cs`:
+
+```csharp
+namespace DotNetRuntime;
+
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Npgsql;
+
+public class Handler
+{
+    // Appwrite creates a Handler for every execution, but static fields last while
+    // the runtime stays warm. Reusing the factory keeps EF Core's compiled model,
+    // pooled DbContext instances, and Npgsql's open connections between executions.
+    private static readonly PooledDbContextFactory<TodoContext> Factory = CreateFactory();
+
+    public async Task<RuntimeOutput> Main(RuntimeContext Context)
+    {
+        await using var db = await Factory.CreateDbContextAsync();
+        var path = Context.Req.Path.Trim('/');
+        var body = ReadBody(Context);
+
+        if (path == "" && Context.Req.Method == "GET")
+        {
+            var todos = await db.Todos.AsNoTracking().OrderBy(t => t.Id).ToListAsync();
+            return Context.Res.Json(new() { ["todos"] = todos });
+        }
+
+        if (path == "" && Context.Req.Method == "POST")
+        {
+            if (body.GetValueOrDefault("title") is not JsonElement { ValueKind: JsonValueKind.String } title)
+            {
+                return Context.Res.Json(new() { ["error"] = "Send a title." }, 400);
+            }
+
+            var todo = new Todo { Title = title.GetString()! };
+            db.Todos.Add(todo);
+            await db.SaveChangesAsync();
+            return Context.Res.Json(new() { ["todo"] = todo }, 201);
+        }
+
+        if (int.TryParse(path, out var id) && Context.Req.Method == "PATCH")
+        {
+            var todo = await db.Todos.FindAsync(id);
+            if (todo is null)
+            {
+                return Context.Res.Json(new() { ["error"] = "Todo not found." }, 404);
+            }
+
+            if (body.GetValueOrDefault("title") is JsonElement { ValueKind: JsonValueKind.String } title)
+            {
+                todo.Title = title.GetString()!;
+            }
+            if (body.GetValueOrDefault("completed") is JsonElement { ValueKind: JsonValueKind.True or JsonValueKind.False } completed)
+            {
+                todo.Completed = completed.GetBoolean();
+            }
+
+            // EF Core tracks the loaded todo and writes only the columns that changed
+            await db.SaveChangesAsync();
+            return Context.Res.Json(new() { ["todo"] = todo });
+        }
+
+        if (int.TryParse(path, out id) && Context.Req.Method == "DELETE")
+        {
+            // One DELETE statement, without loading the row first
+            var deleted = await db.Todos.Where(t => t.Id == id).ExecuteDeleteAsync();
+            return deleted == 0
+                ? Context.Res.Json(new() { ["error"] = "Todo not found." }, 404)
+                : Context.Res.Json(new() { ["deleted"] = id });
+        }
+
+        return Context.Res.Json(new() { ["error"] = "Not found." }, 404);
+    }
+
+    private static PooledDbContextFactory<TodoContext> CreateFactory()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("DATABASE_CONNECTION_STRING"))
+        {
+            // Off by default, and it has to stay off: the pooler runs in transaction
+            // mode, where a prepared statement doesn't outlive its transaction
+            MaxAutoPrepare = 0,
+            // The runtime image has no Kerberos library, so skip GSS encryption
+            GssEncryptionMode = GssEncryptionMode.Disable,
+        };
+
+        return new(new DbContextOptionsBuilder<TodoContext>()
+            .UseNpgsql(connection.ConnectionString)
+            .Options);
+    }
+
+    // BodyJson throws when the body isn't a JSON object
+    private static Dictionary<string, object?> ReadBody(RuntimeContext Context)
+    {
+        try
+        {
+            return Context.Req.BodyJson;
+        }
+        catch (JsonException)
+        {
+            return new();
+        }
+    }
+}
+```
+
+The route handling is ordinary EF Core. The function-specific parts sit around it:
+
+- **The static factory.** In an ASP.NET app, `AddDbContextPool` registers a pool of contexts with the service container. A function has no service container, so a [`PooledDbContextFactory`](https://learn.microsoft.com/en-us/ef/core/performance/advanced-performance-topics#dbcontext-pooling) in a static field does the same job.
+- **The connection settings.** `MaxAutoPrepare = 0` pins Npgsql's default, which the transaction-mode pooler needs even if someone later adds `Max Auto Prepare` to the connection string. `GssEncryptionMode.Disable` stops Npgsql from trying Kerberos encryption before TLS. The runtime image has no Kerberos library, so the attempt only writes errors to your logs. The [Npgsql connection string reference](https://www.npgsql.org/doc/connection-string-parameters.html) lists every option.
+- **Reads and writes.** `AsNoTracking()` skips change tracking for rows the function only returns. `PATCH` loads the todo with `FindAsync`, and `SaveChangesAsync` updates the changed columns. `DELETE` uses [`ExecuteDeleteAsync`](https://learn.microsoft.com/en-us/ef/core/saving/execute-insert-update-delete) to delete in one statement.
+
+# Create the table with an EF Core migration {% #first-migration %}
+
+`dotnet ef` builds a project and loads it to find your `DbContext`. The function project can't fill that role. The Appwrite runtime supplies `RuntimeContext` and the entry point at build time, so the project doesn't compile on its own. A class library next to `functions/` compiles the same `TodoContext.cs` without them.
+
+From your project root, create the library, add the provider and EF Core's design-time package, and install the `dotnet ef` tool:
+
+```sh
+dotnet new classlib -o schema
+cd schema
+dotnet add package Npgsql.EntityFrameworkCore.PostgreSQL --version 11.0.0
+dotnet add package Microsoft.EntityFrameworkCore.Design --version 11.0.1
+dotnet tool install --global dotnet-ef --version 11.0.1
+```
+
+Open `schema/schema.csproj` and add an item group that compiles the function's model:
+
+```xml
+<ItemGroup>
+  <Compile Include="../functions/todos/src/TodoContext.cs" />
+</ItemGroup>
+```
+
+Create `schema/DesignTimeFactory.cs`. The library has no app host to ask for a `DbContext`, so `dotnet ef` creates one through an [`IDesignTimeDbContextFactory`](https://learn.microsoft.com/en-us/ef/core/cli/dbcontext-creation):
+
+```csharp
+using DotNetRuntime;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+
+public class DesignTimeFactory : IDesignTimeDbContextFactory<TodoContext>
+{
+    // Migrations only need the provider. The connection string comes from
+    // the --connection option when a command talks to the database.
+    public TodoContext CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<TodoContext>().UseNpgsql().Options);
+}
+```
+
+Generate the first migration and print its SQL:
+
+```sh
+dotnet ef migrations add CreateTodos
+dotnet ef migrations script
+```
+
+After creating EF Core's `__EFMigrationsHistory` table, the script creates `todos`:
+
+```sql
+CREATE TABLE todos (
+    id integer GENERATED BY DEFAULT AS IDENTITY,
+    title text NOT NULL,
+    completed boolean NOT NULL,
+    created_at timestamp with time zone NOT NULL DEFAULT (now()),
+    CONSTRAINT "PK_todos" PRIMARY KEY (id)
+);
+```
+
+Apply it with the direct connection string:
+
+```sh
+dotnet ef database update --connection "Host=<HOST>;Port=5432;Database=<DATABASE>;Username=admin;Password=<PASSWORD>;SSL Mode=Require"
+```
+
+`--connection` supplies the connection string the factory leaves out. EF Core records each applied migration in `__EFMigrationsHistory`, so the next run applies only new ones. In CI, generate a script with `dotnet ef migrations script --idempotent` and apply it as a deploy step instead. Microsoft's guide to [applying migrations](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying) compares the options.
+
+In the Console, select **Data**, choose the `public` schema, and open `todos`. **Columns** lists `id`, `title`, `completed`, and `created_at`.
+
+# Deploy and call the function {% #deploy %}
+
+Deploy from the project root:
+
+```sh
+appwrite push functions
+```
+
+In the Console, open the function's **Settings** tab and create an [environment variable](/docs/products/functions/environment-variables) named `DATABASE_CONNECTION_STRING` with the pooler connection string. Mark it **Secret**, so nobody can read the password back from the Console or the API. Variables take effect from the next deployment, so push again:
+
+```sh
+appwrite push functions
+```
+
+Copy the function's domain from its **Domains** tab, then create, list, update, and delete a todo:
+
+```sh
+curl -X POST https://<FUNCTION_DOMAIN>/ -H "content-type: application/json" -d '{"title":"Try EF Core on Appwrite"}'
+curl https://<FUNCTION_DOMAIN>/
+curl -X PATCH https://<FUNCTION_DOMAIN>/1 -H "content-type: application/json" -d '{"completed":true}'
+curl -X DELETE https://<FUNCTION_DOMAIN>/1
+```
+
+The first request returns the new row, with the ID and timestamp Postgres generated:
+
+```json
+{"todo":{"id":1,"title":"Try EF Core on Appwrite","completed":false,"createdAt":"2026-12-10T09:30:12.48211Z"}}
+```
+
+The first request after a deployment takes longer, because the runtime starts and EF Core builds its model. Later requests reuse both.
+
+# Add a due date with a second migration {% #second-migration %}
+
+Add a nullable `DueAt` property to the `Todo` class:
+
+```csharp
+[JsonPropertyName("dueAt")]
+public DateTime? DueAt { get; set; }
+```
+
+Map it in `OnModelCreating`, after `CreatedAt`:
+
+```csharp
+todo.Property(t => t.DueAt).HasColumnName("due_at");
+```
+
+From `schema/`, generate the migration. Passing the previous migration's name to `script` prints only the SQL that comes after it:
+
+```sh
+dotnet ef migrations add AddDueAt
+dotnet ef migrations script CreateTodos
+```
+
+```sql
+ALTER TABLE todos ADD due_at timestamp with time zone;
+```
+
+{% info title="Test migrations on a database branch" %}
+A [database branch](/docs/products/databases/postgresql/branches) is an isolated copy of your database with its own hostname. It reuses the parent's username and password, listens on port `5432`, and has no pooler. This example uses the [Appwrite .NET SDK](/docs/sdks#server) and an API key with the `databases.read` and `databases.write` scopes to create a branch that expires after an hour:
+
+```csharp
+using Appwrite;
+using Appwrite.Services;
+
+var client = new Client()
+    .SetEndpoint("https://<REGION>.cloud.appwrite.io/v1")
+    .SetProject("<PROJECT_ID>")
+    .SetKey("<YOUR_API_KEY>");
+
+var postgresql = new Postgresql(client);
+
+await postgresql.CreateBranch(
+    databaseId: "<DATABASE_ID>",
+    branchId: "add-due-at",
+    ttl: 3600
+);
+```
+
+Provisioning takes a few minutes. Once it finishes, `ListBranches` returns the branch's `Host`. Run `dotnet ef database update --connection` with that host on port `5432`, and check the result. Changes on a branch never merge back.
+{% /info %}
+
+Apply the migration to your database before you deploy code that uses the column:
+
+```sh
+dotnet ef database update --connection "Host=<HOST>;Port=5432;Database=<DATABASE>;Username=admin;Password=<PASSWORD>;SSL Mode=Require"
+```
+
+Order matters here. EF Core selects every mapped column when it loads todos, so if the new code deploys first, every request that reads a todo fails with `42703: column t.due_at does not exist`. The deployment that's already live keeps working after the migration. It never selects `due_at`, and the column accepts nulls.
+
+Now use the column. In the `PATCH` handler in `Index.cs`, after the `completed` check, accept a due date:
+
+```csharp
+if (body.GetValueOrDefault("dueAt") is JsonElement { ValueKind: JsonValueKind.String } dueAt
+    && dueAt.TryGetDateTimeOffset(out var due))
+{
+    todo.DueAt = due.UtcDateTime;
+}
+```
+
+Npgsql writes `timestamp with time zone` values only from UTC `DateTime` values, so the code converts the parsed date to UTC first. Then replace the `GET /` handler to add an `overdue` filter:
+
+```csharp
+if (path == "" && Context.Req.Method == "GET")
+{
+    var query = db.Todos.AsNoTracking();
+    if (Context.Req.Query.ContainsKey("overdue"))
+    {
+        query = query.Where(t => !t.Completed && t.DueAt < DateTime.UtcNow);
+    }
+
+    var todos = await query.OrderBy(t => t.Id).ToListAsync();
+    return Context.Res.Json(new() { ["todos"] = todos });
+}
+```
+
+EF Core translates the whole filter to SQL, including `DateTime.UtcNow`:
+
+```sql
+SELECT t.id, t.completed, t.created_at, t.due_at, t.title
+FROM todos AS t
+WHERE NOT (t.completed) AND t.due_at < now()
+ORDER BY t.id
+```
+
+Deploy, create a todo, give it a due date in the past, and list overdue todos:
+
+```sh
+appwrite push functions
+curl -X POST https://<FUNCTION_DOMAIN>/ -H "content-type: application/json" -d '{"title":"Renew the TLS certificate"}'
+curl -X PATCH https://<FUNCTION_DOMAIN>/2 -H "content-type: application/json" -d '{"dueAt":"2026-12-01T17:00:00+05:30"}'
+curl "https://<FUNCTION_DOMAIN>/?overdue"
+```
+
+The overdue list returns the todo with its due date in UTC, `"dueAt":"2026-12-01T11:30:00Z"`. Todos created before the migration return `"dueAt":null`.
+
+# Run EF Core on Appwrite Functions and Postgres {% #get-started %}
+
+The pattern carries over to any EF Core model. Keep the `DbContext` file in the function and compile it into a class library for `dotnet ef`. Point the function at the pooler with automatic preparation off, and keep the factory in a static field. Run migrations on port `5432` before you push code that depends on them, and rehearse risky ones on a branch first.
+
+Create a project on [Appwrite Cloud](https://cloud.appwrite.io) to try it with your own schema.
+
+- [PostgreSQL quick start](/docs/products/databases/postgresql/quick-start)
+- [EF Core integration guide](/docs/products/databases/postgresql/integrations/ef-core)
+- [Connection pooling](/docs/products/databases/postgresql/connection-pooling)
+- [Develop Appwrite Functions](/docs/products/functions/develop)
