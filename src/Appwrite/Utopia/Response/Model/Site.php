@@ -3,8 +3,9 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 
-class Site extends SchemaModel
+class Site extends Model
 {
     public function __construct()
     {

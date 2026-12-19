@@ -1,0 +1,953 @@
+{
+    "notification": {
+        "name": "Notification",
+        "rules": {
+            "$id": {
+                "description": "Notification ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Notification creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Notification update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "messageId": {
+                "required": false,
+                "description": "Stable message ID used for dedup.",
+                "example": "session.create",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Notification type: info, warning, error. A monitor alert's notification takes its severity, which can also be critical.",
+                "example": "info",
+                "type": "string",
+                "default": "info"
+            },
+            "channel": {
+                "description": "Channel: email, sms, push, console, webhook.",
+                "example": "email",
+                "type": "string",
+                "default": ""
+            },
+            "resourceType": {
+                "description": "Resource type this notification is addressed to.",
+                "example": "users",
+                "type": "string",
+                "default": ""
+            },
+            "resourceId": {
+                "description": "Resource ID this notification is addressed to.",
+                "example": "5e5bb8c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "parentResourceType": {
+                "description": "Parent resource type for the notification.",
+                "example": "projects",
+                "type": "string",
+                "default": ""
+            },
+            "parentResourceId": {
+                "description": "Parent resource ID for the notification.",
+                "example": "5e5bb8c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "projectId": {
+                "required": false,
+                "description": "Project the notification pertains to.",
+                "example": "5e5bb8c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "teamId": {
+                "description": "Organization the notification pertains to. Empty when the notification is not about an organization.",
+                "example": "5e5bb8c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "subjectType": {
+                "description": "Kind of thing the notification is about, such as alerts. Empty when it is about nothing that changes.",
+                "example": "alerts",
+                "type": "string",
+                "default": ""
+            },
+            "subjectId": {
+                "description": "ID of the thing the notification is about. Each later change to it updates this notification. Empty when subjectType is empty.",
+                "example": "5e5bb8c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "status": {
+                "description": "Where the subject stands: firing, acknowledged or resolved for an alert. Empty when subjectType is empty.",
+                "example": "firing",
+                "type": "string",
+                "default": ""
+            },
+            "title": {
+                "description": "Notification title.",
+                "example": "New sign-in detected",
+                "type": "string",
+                "default": ""
+            },
+            "body": {
+                "description": "Notification body.",
+                "example": "A new device signed in to your account.",
+                "type": "string",
+                "default": ""
+            },
+            "read": {
+                "required": false,
+                "description": "Whether the notification has been read.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            },
+            "firstSeen": {
+                "required": false,
+                "description": "First time the notification was viewed from a notification logo.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": null
+            },
+            "lastSeen": {
+                "required": false,
+                "description": "Most recent time the notification was viewed from a notification logo.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": null
+            }
+        }
+    },
+    "monitor": {
+        "name": "Monitor",
+        "rules": {
+            "$id": {
+                "description": "Monitor ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Monitor creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Monitor update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "name": {
+                "description": "Monitor name.",
+                "example": "Bandwidth spike",
+                "type": "string",
+                "default": ""
+            },
+            "projectId": {
+                "description": "Project ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "rules": {
+                "array": true,
+                "description": "Rules that must all hold for the monitor to fire, as query strings. A usage monitor has one comparing a metric with a threshold, optionally scoped with `equal('resourceType')` and `equal('resourceId')`.",
+                "example": [
+                    "{\"method\":\"greaterThan\",\"attribute\":\"network.outbound\",\"values\":[5000000]}"
+                ],
+                "type": "string",
+                "default": []
+            },
+            "type": {
+                "description": "What the monitor checks: `usage` compares a usage metric with a threshold.",
+                "example": "usage",
+                "type": "enum",
+                "default": "usage",
+                "enum": [
+                    "usage"
+                ],
+                "enumSDKName": "MonitorType"
+            },
+            "resourceType": {
+                "description": "Type of the resource the monitor watches, from its rules: the project, or one database, bucket, function or site.",
+                "example": "database",
+                "type": "enum",
+                "default": "project",
+                "enum": [
+                    "project",
+                    "database",
+                    "bucket",
+                    "function",
+                    "site"
+                ],
+                "enumSDKName": "MonitorResourceType"
+            },
+            "resourceId": {
+                "description": "ID of the resource the monitor watches, from its rules. The project ID for a project-wide monitor.",
+                "example": "main",
+                "type": "string",
+                "default": ""
+            },
+            "window": {
+                "description": "Seconds a counter metric is summed over, and a growth metric is measured across. Gauges compare their latest value. Usage is read a short lag behind the evaluation (`_APP_ALERTS_USAGE_LAG`, 120 seconds by default) so events still being written are counted by the next evaluation.",
+                "example": 3600,
+                "type": "integer",
+                "default": 3600
+            },
+            "cooldown": {
+                "description": "Minimum seconds between two team notifications of this monitor firing. Events fire on every change regardless.",
+                "example": 3600,
+                "type": "integer",
+                "default": 3600
+            },
+            "enabled": {
+                "description": "Whether the monitor is evaluated.",
+                "example": true,
+                "type": "boolean",
+                "default": true
+            },
+            "notify": {
+                "array": true,
+                "description": "Organization roles whose confirmed members get an email and a console notification when the monitor fires and resolves. Empty when the alert events are the only delivery. Not used while `escalationId` is set.",
+                "example": [
+                    "owner"
+                ],
+                "type": "string",
+                "default": [
+                    "owner"
+                ]
+            },
+            "escalationId": {
+                "description": "ID of the organization's escalation that notifies the team of this monitor's alerts, step by step until one is acknowledged. When set, `notify` is not used. Empty to notify the `notify` roles once.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "severity": {
+                "description": "How urgent the monitor's alerts are: `info`, `warning`, `error` or `critical`. Critical alerts may be delivered with higher urgency by the notification channels that support it.",
+                "example": "warning",
+                "type": "enum",
+                "default": "warning",
+                "enum": [
+                    "info",
+                    "warning",
+                    "error",
+                    "critical"
+                ],
+                "enumSDKName": "MonitorSeverity"
+            },
+            "status": {
+                "description": "Whether the monitor is firing, as of its last evaluation.",
+                "example": "ok",
+                "type": "enum",
+                "default": "ok",
+                "enum": [
+                    "ok",
+                    "firing"
+                ],
+                "enumSDKName": "MonitorStatus"
+            },
+            "value": {
+                "required": false,
+                "description": "Metric value at the last evaluation. Null before the first evaluation, and when the last evaluation (`evaluatedAt`) found no usage recorded to read: without data a monitor is not compared, so it keeps its status and open alert.",
+                "example": 1250000,
+                "type": "double",
+                "default": null
+            },
+            "evaluatedAt": {
+                "required": false,
+                "description": "Last evaluation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": null
+            },
+            "alertId": {
+                "description": "ID of the alert the monitor is firing for. Empty while it is not firing.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "triggeredAt": {
+                "required": false,
+                "description": "Date the monitor last announced an alert, in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": null
+            }
+        }
+    },
+    "alert": {
+        "name": "Alert",
+        "rules": {
+            "$id": {
+                "description": "Alert ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Date the alert started firing, in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Alert update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "monitorId": {
+                "description": "ID of the monitor that raised the alert.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "projectId": {
+                "description": "ID of the project the alert is about. Empty for an alert of the whole organization.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "name": {
+                "description": "Name of the monitor when the alert fired.",
+                "example": "Bandwidth spike",
+                "type": "string",
+                "default": ""
+            },
+            "status": {
+                "description": "Whether the alert is still firing or has resolved.",
+                "example": "firing",
+                "type": "enum",
+                "default": "firing",
+                "enum": [
+                    "firing",
+                    "resolved"
+                ],
+                "enumSDKName": "AlertStatus"
+            },
+            "resolvedAt": {
+                "required": false,
+                "description": "Date the alert resolved, in ISO 8601 format. Empty while it fires.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": null
+            },
+            "acknowledgedAt": {
+                "required": false,
+                "description": "Date a member acknowledged the alert, in ISO 8601 format. Empty while nobody has.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": null
+            },
+            "acknowledgedBy": {
+                "description": "ID of the user who acknowledged the alert. Empty while nobody has, or when it was acknowledged with an API key.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "acknowledgedByName": {
+                "description": "Name of the user who acknowledged the alert, when they did.",
+                "example": "Jane Doe",
+                "type": "string",
+                "default": ""
+            },
+            "escalationId": {
+                "description": "ID of the escalation notifying the team of this alert. Empty when the monitor notified its `notify` roles instead.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "escalationStep": {
+                "description": "Index of the escalation's next step to notify, counting from 0. Equal to the number of steps once the last round has gone out.",
+                "example": 1,
+                "type": "integer",
+                "default": 0
+            },
+            "escalationRound": {
+                "description": "How many times the escalation's steps have been repeated for this alert.",
+                "example": 0,
+                "type": "integer",
+                "default": 0
+            },
+            "escalatesAt": {
+                "required": false,
+                "description": "When the next step is notified, in ISO 8601 format. Null when nothing is due: the alert was acknowledged or resolved, or every step has gone out.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": null
+            },
+            "rules": {
+                "array": true,
+                "description": "The monitor's rules when the alert fired, as query strings.",
+                "example": [
+                    "{\"method\":\"greaterThan\",\"attribute\":\"network.outbound\",\"values\":[5000000]}"
+                ],
+                "type": "string",
+                "default": []
+            },
+            "severity": {
+                "description": "The monitor's severity when the alert fired: `info`, `warning`, `error` or `critical`.",
+                "example": "warning",
+                "type": "enum",
+                "default": "warning",
+                "enum": [
+                    "info",
+                    "warning",
+                    "error",
+                    "critical"
+                ],
+                "enumSDKName": "MonitorSeverity"
+            },
+            "metric": {
+                "description": "Metric the alert fired on.",
+                "example": "network.outbound",
+                "type": "enum",
+                "default": "network.requests",
+                "enum": [
+                    "network.requests",
+                    "network.inbound",
+                    "network.outbound",
+                    "network.bandwidth",
+                    "executions",
+                    "executions.mbSeconds",
+                    "functions.executions",
+                    "sites.executions",
+                    "compute.mbSeconds",
+                    "functions.mbSeconds",
+                    "sites.mbSeconds",
+                    "realtime.connections",
+                    "realtime.messages.sent",
+                    "realtime.bandwidth",
+                    "webhooks.events.sent",
+                    "webhooks.events.failed",
+                    "webhooks",
+                    "users.mau",
+                    "auth.method.phone",
+                    "users",
+                    "databases.operations.reads",
+                    "databases.operations.writes",
+                    "collections",
+                    "documents",
+                    "databases.storage",
+                    "storage",
+                    "files.storage",
+                    "messages.sent",
+                    "messages.sms.sent",
+                    "messages.failed",
+                    "topics",
+                    "avatars.screenshotsGenerated",
+                    "renditions.success",
+                    "renditions.failed",
+                    "videos.mbSeconds",
+                    "videos",
+                    "videos.storage"
+                ],
+                "enumSDKName": "AlertMetric"
+            },
+            "comparator": {
+                "description": "How the metric was compared with the threshold.",
+                "example": "greaterThan",
+                "type": "enum",
+                "default": "greaterThan",
+                "enum": [
+                    "greaterThan",
+                    "greaterThanEqual",
+                    "lessThan",
+                    "lessThanEqual"
+                ],
+                "enumSDKName": "AlertComparator"
+            },
+            "threshold": {
+                "description": "Threshold the metric crossed, in the metric's unit.",
+                "example": 5000000,
+                "type": "double",
+                "default": 0
+            },
+            "value": {
+                "description": "Latest reading while the alert fired.",
+                "example": 7250000,
+                "type": "double",
+                "default": 0
+            },
+            "peak": {
+                "description": "Reading furthest past the threshold while the alert fired.",
+                "example": 9100000,
+                "type": "double",
+                "default": 0
+            },
+            "type": {
+                "description": "Type of the monitor that raised the alert.",
+                "example": "usage",
+                "type": "enum",
+                "default": "usage",
+                "enum": [
+                    "usage"
+                ],
+                "enumSDKName": "MonitorType"
+            },
+            "resourceType": {
+                "description": "Type of the resource the alert fired on: the project, or one database, bucket, function or site.",
+                "example": "database",
+                "type": "enum",
+                "default": "project",
+                "enum": [
+                    "project",
+                    "database",
+                    "bucket",
+                    "function",
+                    "site"
+                ],
+                "enumSDKName": "MonitorResourceType"
+            },
+            "resourceId": {
+                "description": "ID of the resource the alert fired on. The project ID for a project-wide monitor.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "notifications": {
+                "description": "How many times the alert was announced as firing: once when it fired, and again after each cooldown while it kept firing.",
+                "example": 1,
+                "type": "integer",
+                "default": 0
+            }
+        }
+    },
+    "escalation": {
+        "name": "Escalation",
+        "rules": {
+            "$id": {
+                "description": "Escalation ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Escalation creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Escalation update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "name": {
+                "description": "Escalation name.",
+                "example": "Platform",
+                "type": "string",
+                "default": ""
+            },
+            "steps": {
+                "array": true,
+                "description": "Who is notified of a firing alert, in order, until a member acknowledges it.",
+                "example": [],
+                "type": "escalationStep",
+                "default": []
+            },
+            "repeat": {
+                "description": "How many more times the steps run from the first, a monitor's cooldown after the last step, while nobody has acknowledged the alert.",
+                "example": 2,
+                "type": "integer",
+                "default": 0
+            }
+        }
+    },
+    "provider": {
+        "name": "Provider",
+        "rules": {
+            "$id": {
+                "description": "Provider ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Provider creation time in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Provider update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "name": {
+                "description": "The name for the provider instance.",
+                "example": "Mailgun",
+                "type": "string",
+                "default": ""
+            },
+            "provider": {
+                "description": "The name of the provider service.",
+                "example": "mailgun",
+                "type": "string",
+                "default": ""
+            },
+            "enabled": {
+                "description": "Is provider enabled?",
+                "example": true,
+                "type": "boolean",
+                "default": true
+            },
+            "type": {
+                "description": "Type of provider.",
+                "example": "sms",
+                "type": "string",
+                "default": ""
+            },
+            "credentials": {
+                "description": "Provider credentials. Secret values are write-only and never returned.",
+                "example": {
+                    "key": "123456789"
+                },
+                "type": "json",
+                "default": {}
+            },
+            "options": {
+                "required": false,
+                "description": "Provider options.",
+                "example": {
+                    "from": "sender-email@mydomain"
+                },
+                "type": "json",
+                "default": {}
+            }
+        }
+    },
+    "message": {
+        "name": "Message",
+        "rules": {
+            "$id": {
+                "description": "Message ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Message creation time in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Message update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "providerType": {
+                "description": "Message provider type.",
+                "example": "email",
+                "type": "string",
+                "default": "",
+                "enum": [
+                    "email",
+                    "sms",
+                    "push"
+                ]
+            },
+            "topics": {
+                "array": true,
+                "description": "Topic IDs set as recipients.",
+                "example": [
+                    "5e5ea5c16897e"
+                ],
+                "type": "string",
+                "default": ""
+            },
+            "users": {
+                "array": true,
+                "description": "User IDs set as recipients.",
+                "example": [
+                    "5e5ea5c16897e"
+                ],
+                "type": "string",
+                "default": ""
+            },
+            "targets": {
+                "array": true,
+                "description": "Target IDs set as recipients.",
+                "example": [
+                    "5e5ea5c16897e"
+                ],
+                "type": "enum",
+                "default": ""
+            },
+            "scheduledAt": {
+                "required": false,
+                "description": "The scheduled time for message.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "defaultNow": true
+            },
+            "deliveredAt": {
+                "required": false,
+                "description": "The time when the message was delivered.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "deliveryErrors": {
+                "required": false,
+                "array": true,
+                "description": "Delivery errors if any.",
+                "example": [
+                    "Failed to send message to target 5e5ea5c16897e: Credentials not valid."
+                ],
+                "type": "string",
+                "default": ""
+            },
+            "deliveredTotal": {
+                "description": "Number of recipients the message was delivered to.",
+                "example": 1,
+                "type": "integer",
+                "default": 0
+            },
+            "data": {
+                "description": "Data of the message.",
+                "example": {
+                    "subject": "Welcome to Appwrite",
+                    "content": "Hi there, welcome to Appwrite family."
+                },
+                "type": "json",
+                "default": []
+            },
+            "status": {
+                "description": "Status of delivery.",
+                "example": "processing",
+                "type": "enum",
+                "default": "draft",
+                "enum": [
+                    "draft",
+                    "processing",
+                    "scheduled",
+                    "sent",
+                    "failed"
+                ]
+            }
+        }
+    },
+    "topic": {
+        "name": "Topic",
+        "rules": {
+            "$id": {
+                "description": "Topic ID.",
+                "example": "259125845563242502",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Topic creation time in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Topic update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "name": {
+                "description": "The name of the topic.",
+                "example": "events",
+                "type": "string",
+                "default": ""
+            },
+            "description": {
+                "description": "Optional description for the topic.",
+                "example": "Order status updates sent to customers.",
+                "type": "string",
+                "default": ""
+            },
+            "emailTotal": {
+                "description": "Total count of email subscribers subscribed to the topic.",
+                "example": 100,
+                "type": "integer",
+                "default": 0
+            },
+            "smsTotal": {
+                "description": "Total count of SMS subscribers subscribed to the topic.",
+                "example": 100,
+                "type": "integer",
+                "default": 0
+            },
+            "pushTotal": {
+                "description": "Total count of push subscribers subscribed to the topic.",
+                "example": 100,
+                "type": "integer",
+                "default": 0
+            },
+            "subscribe": {
+                "array": true,
+                "description": "Subscribe permissions.",
+                "example": "users",
+                "type": "string",
+                "default": [
+                    "users"
+                ]
+            },
+            "qos": {
+                "required": false,
+                "description": "MQTT QoS for delivery on this topic. Null lets the subscriber choose their level.",
+                "example": 1,
+                "type": "integer",
+                "default": null
+            },
+            "expiry": {
+                "required": false,
+                "description": "Message retention in seconds for offline delivery. Null inherits the lowest expiry of the project's enabled Appwrite providers, or the 7-day ledger window if none sets one.",
+                "example": 604800,
+                "type": "integer",
+                "default": null
+            }
+        }
+    },
+    "subscriber": {
+        "name": "Subscriber",
+        "rules": {
+            "$id": {
+                "description": "Subscriber ID.",
+                "example": "259125845563242502",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Subscriber creation time in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Subscriber update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "targetId": {
+                "description": "Target ID.",
+                "example": "259125845563242502",
+                "type": "string",
+                "default": ""
+            },
+            "target": {
+                "description": "Target.",
+                "example": {
+                    "$id": "259125845563242502",
+                    "$createdAt": "2020-10-15T06:38:00.000+00:00",
+                    "$updatedAt": "2020-10-15T06:38:00.000+00:00",
+                    "providerType": "email",
+                    "providerId": "259125845563242502",
+                    "name": "ageon-app-email",
+                    "identifier": "random-mail@email.org",
+                    "userId": "5e5ea5c16897e"
+                },
+                "type": "target",
+                "default": []
+            },
+            "userId": {
+                "description": "Topic ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "userName": {
+                "description": "User Name.",
+                "example": "Aegon Targaryen",
+                "type": "string",
+                "default": ""
+            },
+            "topicId": {
+                "description": "Topic ID.",
+                "example": "259125845563242502",
+                "type": "string",
+                "default": ""
+            },
+            "providerType": {
+                "description": "The target provider type. Can be one of the following: `email`, `sms` or `push`.",
+                "example": "email",
+                "type": "string",
+                "default": ""
+            }
+        }
+    },
+    "target": {
+        "name": "Target",
+        "rules": {
+            "$id": {
+                "description": "Target ID.",
+                "example": "259125845563242502",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Target creation time in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Target update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "name": {
+                "description": "Target Name.",
+                "example": "Apple iPhone 12",
+                "type": "string",
+                "default": ""
+            },
+            "userId": {
+                "description": "User ID.",
+                "example": "259125845563242502",
+                "type": "string",
+                "default": ""
+            },
+            "providerId": {
+                "required": false,
+                "description": "Provider ID.",
+                "example": "259125845563242502",
+                "type": "string",
+                "default": ""
+            },
+            "providerType": {
+                "description": "The target provider type. Can be one of the following: `email`, `sms` or `push`.",
+                "example": "email",
+                "type": "string",
+                "default": ""
+            },
+            "identifier": {
+                "description": "The target identifier.",
+                "example": "token",
+                "type": "string",
+                "default": ""
+            },
+            "expired": {
+                "description": "Is the target expired.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    }
+}

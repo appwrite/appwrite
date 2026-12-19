@@ -3,8 +3,9 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Network\Platform;
+use Appwrite\Utopia\Response\Model;
 
-abstract class PlatformBase extends SchemaModel
+abstract class PlatformBase extends Model
 {
     public function getSupportedTypes(): array
     {

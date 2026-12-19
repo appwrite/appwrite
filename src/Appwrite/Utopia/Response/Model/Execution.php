@@ -3,9 +3,10 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Utopia\Database\Document;
 
-class Execution extends SchemaModel
+class Execution extends Model
 {
     public function __construct()
     {

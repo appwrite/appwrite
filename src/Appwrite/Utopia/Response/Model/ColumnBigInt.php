@@ -4,10 +4,11 @@ namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Database\Attribute as AttributeDefinition;
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Utopia\Database\Document;
 use Utopia\Query\Schema\ColumnType;
 
-class ColumnBigInt extends SchemaModel
+class ColumnBigInt extends Model
 {
     public function __construct()
     {

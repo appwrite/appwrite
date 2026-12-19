@@ -347,7 +347,7 @@ mod tests {
             ("users", Value::Array(Array::new())),
             ("targets", Value::Array(Array::new())),
         ]);
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/models/models.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/models/messaging.json");
         let schemas: Json = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         for (model_key, encoded) in [
             ("provider", encode(&Provider::from(&empty))),

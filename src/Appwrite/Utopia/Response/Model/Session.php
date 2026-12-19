@@ -3,8 +3,9 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 
-class Session extends SchemaModel
+class Session extends Model
 {
     public function __construct()
     {

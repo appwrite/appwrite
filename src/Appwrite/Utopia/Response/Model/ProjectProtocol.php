@@ -3,9 +3,10 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Utopia\Config\Config;
 
-class ProjectProtocol extends SchemaModel
+class ProjectProtocol extends Model
 {
     public function __construct()
     {

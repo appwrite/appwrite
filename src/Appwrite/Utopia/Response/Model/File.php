@@ -3,10 +3,11 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Utopia\Compression\Compression;
 use Utopia\Database\Document;
 
-class File extends SchemaModel
+class File extends Model
 {
     public function __construct()
     {

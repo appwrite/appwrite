@@ -3,9 +3,10 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Utopia\Database\Document as DatabaseDocument;
 
-class Presence extends SchemaModel
+class Presence extends Model
 {
     public function __construct()
     {

@@ -21,7 +21,7 @@ use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Utopia\Response;
-use Appwrite\Utopia\Response\Model\SchemaModel;
+use Appwrite\Utopia\Response\Model;
 use Appwrite\Vcs\Factory as VcsFactory;
 use OpenRuntimes\Orchestrator\Callback\JobArtifact;
 use OpenRuntimes\Orchestrator\Callback\JobExit;
@@ -1323,7 +1323,7 @@ class Jobs extends Action
             ->setEvent(self::event($deployment))
             ->setParam(self::resourceParam($deployment), $deployment->getAttribute('resourceId'))
             ->setParam('deploymentId', $deployment->getId())
-            ->setPayload((new SchemaModel(Response::MODEL_DEPLOYMENT))->payload($deployment));
+            ->setPayload((new Model(Response::MODEL_DEPLOYMENT))->payload($deployment));
 
         $queueForWebhooks->from($update)->trigger();
 

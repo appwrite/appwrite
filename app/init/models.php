@@ -1,6 +1,7 @@
 <?php
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Appwrite\Utopia\Response\Model\Account;
 use Appwrite\Utopia\Response\Model\Alert;
 use Appwrite\Utopia\Response\Model\Any;
@@ -35,7 +36,6 @@ use Appwrite\Utopia\Response\Model\ResourceToken;
 use Appwrite\Utopia\Response\Model\Row;
 use Appwrite\Utopia\Response\Model\Rule;
 use Appwrite\Utopia\Response\Model\Schedule;
-use Appwrite\Utopia\Response\Model\SchemaModel;
 use Appwrite\Utopia\Response\Model\Stage;
 use Appwrite\Utopia\Response\Model\Table;
 use Appwrite\Utopia\Response\Model\Team;
@@ -46,27 +46,6 @@ use Appwrite\Utopia\Response\Model\VideoCaption;
 use Appwrite\Utopia\Response\Model\VideoProfile;
 use Appwrite\Utopia\Response\Model\VideoRendition;
 use Appwrite\Utopia\Response\Model\Webhook;
-
-// Declarative response models from app/config/models/*.json
-foreach (SchemaModel::allSchemas() as $type => $schema) {
-    if ($schema['abstract'] ?? false) {
-        continue;
-    }
-
-    Response::setModel(new SchemaModel($type));
-}
-
-// List wrapper models
-foreach (\json_decode((string) \file_get_contents(__DIR__ . '/../config/models/lists.json'), true, 512, JSON_THROW_ON_ERROR) as $list) {
-    Response::setModel(new BaseList(
-        $list['name'],
-        $list['type'],
-        $list['key'],
-        $list['model'],
-        $list['paging'] ?? true,
-        $list['public'] ?? true
-    ));
-}
 
 // Models with custom filter(), matches(), getSampleData(), or dynamic Config enums
 foreach ([
@@ -115,4 +94,23 @@ foreach ([
     new Webhook(),
 ] as $model) {
     Response::setModel($model);
+}
+
+// Declarative response models from app/config/models/*.json
+foreach (Model::allSchemas() as $type => $schema) {
+    if (!Response::hasModel($type)) {
+        Response::setModel(new Model($type));
+    }
+}
+
+// List wrapper models
+foreach (\json_decode((string) \file_get_contents(__DIR__ . '/../config/models/lists.json'), true, 512, JSON_THROW_ON_ERROR) as $list) {
+    Response::setModel(new BaseList(
+        $list['name'],
+        $list['type'],
+        $list['key'],
+        $list['model'],
+        $list['paging'] ?? true,
+        $list['public'] ?? true
+    ));
 }

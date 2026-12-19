@@ -1,16 +1,4 @@
 {
-    "policyBase": {
-        "name": "PolicyBase",
-        "abstract": true,
-        "rules": {
-            "$id": {
-                "description": "Policy ID.",
-                "example": "password-dictionary",
-                "type": "string",
-                "default": ""
-            }
-        }
-    },
     "policyList": {
         "name": "Policies List",
         "rules": {

@@ -3,10 +3,11 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
 
-class Monitor extends SchemaModel
+class Monitor extends Model
 {
     public function __construct()
     {

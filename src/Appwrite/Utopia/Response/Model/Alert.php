@@ -3,9 +3,10 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Utopia\Config\Config;
 
-class Alert extends SchemaModel
+class Alert extends Model
 {
     public function __construct()
     {

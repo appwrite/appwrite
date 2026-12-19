@@ -3,8 +3,9 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 
-class UsageDataPoint extends SchemaModel
+class UsageDataPoint extends Model
 {
     public function __construct()
     {

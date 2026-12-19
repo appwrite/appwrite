@@ -3,9 +3,10 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Utopia\Database\Document;
 
-class VideoCaption extends SchemaModel
+class VideoCaption extends Model
 {
     public function __construct()
     {

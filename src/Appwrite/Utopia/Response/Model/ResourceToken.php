@@ -5,9 +5,10 @@ namespace Appwrite\Utopia\Response\Model;
 use Ahc\Jwt\JWT;
 use Appwrite\Auth\SigningKey;
 use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model;
 use Utopia\Database\Document;
 
-class ResourceToken extends SchemaModel
+class ResourceToken extends Model
 {
     public function __construct()
     {

@@ -473,10 +473,10 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// The rules of a model schema in `app/config/models/models.json`:
+    /// The rules of a model schema in `app/config/models/compute.json`:
     /// `(key, default, required, array, sensitive)`.
     fn schema_rules(model_key: &str) -> Vec<(String, serde_json::Value, bool, bool, bool)> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/models/models.json");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/models/compute.json");
         let schemas: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let rules = schemas[model_key]["rules"].as_object().unwrap();
         rules
