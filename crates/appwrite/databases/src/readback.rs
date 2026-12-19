@@ -105,6 +105,30 @@ impl Commit {
     }
 }
 
+/// How an update guarded its row, for the mismatch line. SQLite has no row locks: its guarantee
+/// is that a write on a stale snapshot fails, so it never reads `held`.
+fn lock_word(adapter: &str, locked: Option<bool>) -> &'static str {
+    match (locked, adapter) {
+        (Some(true), "sqlite") => "snapshot",
+        (Some(true), _) => "held",
+        (Some(false), _) => "not_held",
+        (None, _) => "none",
+    }
+}
+
+#[cfg(test)]
+mod lock_words {
+    use super::lock_word;
+
+    #[test]
+    fn sqlite_never_claims_a_row_lock() {
+        assert_eq!(lock_word("sqlite", Some(true)), "snapshot");
+        assert_eq!(lock_word("mariadb", Some(true)), "held");
+        assert_eq!(lock_word("mongodb", Some(false)), "not_held");
+        assert_eq!(lock_word("postgres", None), "none");
+    }
+}
+
 // Only log the comparison labels, never a document or a driver error.
 struct MismatchLog {
     route: &'static str,
@@ -120,11 +144,7 @@ impl Drop for MismatchLog {
         // Which engine wrote, and whether an update held its row until commit, so a mismatch
         // from two writers that did not serialize tells itself apart from a bad write.
         let adapter = self.detail.engine();
-        let row_lock = match self.detail.row_locked() {
-            Some(true) => "held",
-            Some(false) => "not_held",
-            None => "none",
-        };
+        let row_lock = lock_word(adapter, self.detail.row_locked());
         if matches!(route, "updateDocument" | "updateRow") {
             tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, "database update readback");
         } else {

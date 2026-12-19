@@ -5,7 +5,9 @@
 //! one a strictly later version. A readback that finds the same version with different content
 //! reports a Mismatch, so equal versions would mean two writers overwrote each other unseen.
 //!
-//! The engines the Cloud shared tier runs. A server that is not reachable skips its test.
+//! The engines Cloud runs, and MongoDB, which has no row lock to rely on. A server that is not
+//! reachable skips its test, except in CI's `database-crate` job, where its fixtures are always
+//! up and a missing one fails the test, so a pass there means the writers really ran.
 #![cfg(all(feature = "postgres", feature = "mariadb", feature = "mysql"))]
 
 use std::sync::Arc;
@@ -14,24 +16,56 @@ use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Attribute, Authorization, Collection, Database, Document, Kind, Value};
 
-async fn open(engine: Engine, database: &str, namespace: &str) -> Option<Database> {
+/// No server: skip, unless CI promised the fixtures.
+fn unreachable(what: &str, reason: &str) {
+    assert_ne!(std::env::var("GITHUB_JOB").as_deref(), Ok("database-crate"), "{what} fixture missing: {reason}");
+    eprintln!("skipping {what}: {reason}");
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Target {
+    Sql(Engine),
+    #[cfg(feature = "mongo")]
+    Mongo,
+}
+
+async fn open(target: Target, database: &str, namespace: &str) -> Option<Database> {
+    let adapter: Arc<dyn utopia_database::Adapter> = match target {
+        Target::Sql(engine) => Arc::new(connect_sql(engine).await?),
+        #[cfg(feature = "mongo")]
+        Target::Mongo => Arc::new(connect_mongo(database).await?),
+    };
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+    let db = Database::new(adapter, cache);
+    db.set_authorization(Arc::new(Authorization::new(false)));
+    db.set_database(database).set_namespace(namespace);
+    Some(db)
+}
+
+#[cfg(feature = "mongo")]
+async fn connect_mongo(schema: &str) -> Option<utopia_database::adapter::mongo::Mongo> {
+    if std::net::TcpStream::connect(("127.0.0.1", 16717)).is_err() {
+        unreachable("MongoDB", "nothing on localhost:16717");
+        return None;
+    }
+    let config = utopia_mongo::Config::new(schema, "localhost", 16717, "root", "password");
+    let client = utopia_mongo::Client::new(config).unwrap();
+    Some(utopia_database::adapter::mongo::Mongo::new(Arc::new(client)).await.unwrap())
+}
+
+async fn connect_sql(engine: Engine) -> Option<Sql> {
     let config = match engine {
         Engine::Postgres => Config::postgres("localhost", 16432).user("root").password("password"),
         Engine::MariaDb => Config::mysql("localhost", 16306).user("root").password("password"),
         _ => Config::mysql("localhost", 16307).user("root").password("password"),
     };
-    let adapter = match Sql::connect(engine, config).await {
-        Ok(adapter) => adapter,
+    match Sql::connect(engine, config).await {
+        Ok(adapter) => Some(adapter),
         Err(error) => {
-            eprintln!("skipping {engine:?}: {}", error.message());
-            return None;
+            unreachable(&format!("{engine:?}"), error.message());
+            None
         }
-    };
-    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
-    let db = Database::new(Arc::new(adapter), cache);
-    db.set_authorization(Arc::new(Authorization::new(false)));
-    db.set_database(database).set_namespace(namespace);
-    Some(db)
+    }
 }
 
 fn patch(value: &str) -> Document {
@@ -41,7 +75,7 @@ fn patch(value: &str) -> Document {
     document
 }
 
-async fn check(engine: Engine, label: &str) {
+async fn check(engine: Target, label: &str) {
     let (database, namespace) = (format!("conc_{label}"), "ns");
     let Some(main) = open(engine, &database, namespace).await else { return };
     let _ = main.delete(Some(&database)).await;
@@ -101,15 +135,23 @@ async fn check(engine: Engine, label: &str) {
 
 #[utopia_async::test(threads = 4)]
 async fn concurrent_updates_serialize_on_mariadb() {
-    check(Engine::MariaDb, "maria").await;
+    check(Target::Sql(Engine::MariaDb), "maria").await;
 }
 
 #[utopia_async::test(threads = 4)]
 async fn concurrent_updates_serialize_on_mysql() {
-    check(Engine::MySql, "mysql").await;
+    check(Target::Sql(Engine::MySql), "mysql").await;
 }
 
 #[utopia_async::test(threads = 4)]
 async fn concurrent_updates_serialize_on_postgres() {
-    check(Engine::Postgres, "pg").await;
+    check(Target::Sql(Engine::Postgres), "pg").await;
+}
+
+/// MongoDB: a single-node replica set. Its `locks_rows` holds only inside a session transaction,
+/// so this is the engine most likely to let two writers share a version.
+#[cfg(feature = "mongo")]
+#[utopia_async::test(threads = 4)]
+async fn concurrent_updates_serialize_on_mongo() {
+    check(Target::Mongo, "mongo").await;
 }
