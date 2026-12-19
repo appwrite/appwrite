@@ -142,9 +142,8 @@ export function useConsoleNotifications(enabled = true) {
 
   const notifications = query.data?.notifications ?? []
   // The loaded rows stand in until the server's count arrives.
-  const unreadCount = unreadQuery.isSuccess
-    ? unreadQuery.data
-    : notifications.filter((item) => !item.read).length
+  const unreadCount =
+    unreadQuery.data ?? notifications.filter((item) => !item.read).length
 
   return {
     notifications,
