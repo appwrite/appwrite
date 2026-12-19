@@ -23,13 +23,23 @@ import {
 
 export const CONSOLE_NOTIFICATIONS_LIMIT = 50
 
+/** How often the inbox polls; realtime refreshes it sooner when available. */
+const CONSOLE_NOTIFICATIONS_POLL_INTERVAL = 60_000
+
 /** The most rows `notifications.updateMany` changes in one call. */
 const NOTIFICATIONS_UPDATE_LIMIT = 100
 
+/** Covers every console inbox query: the loaded rows and the unread count. */
+const consoleInboxQueryKey = ['notifications', 'console'] as const
+
 export const consoleNotificationsQueryKey = [
-  'notifications',
-  'console',
+  ...consoleInboxQueryKey,
   CONSOLE_NOTIFICATIONS_LIMIT,
+] as const
+
+const consoleUnreadNotificationsQueryKey = [
+  ...consoleInboxQueryKey,
+  'unread',
 ] as const
 
 export async function fetchConsoleNotifications(
@@ -54,7 +64,7 @@ export function consoleNotificationsQueryOptions(
     enabled,
     staleTime: DEFAULT_STALE_TIME,
     refetchOnWindowFocus: true,
-    refetchInterval: enabled ? 60_000 : false,
+    refetchInterval: enabled ? CONSOLE_NOTIFICATIONS_POLL_INTERVAL : false,
   })
 }
 
@@ -79,9 +89,29 @@ async function updateConsoleNotificationsRead(
   return changed
 }
 
+/** How many notifications of the signed-in user are unread, loaded or not. */
+function consoleUnreadNotificationsQueryOptions(enabled: boolean) {
+  return queryOptions({
+    queryKey: consoleUnreadNotificationsQueryKey,
+    queryFn: async () => {
+      const response = await sdk.forConsole.notifications.list({
+        queries: [Query.equal('read', [false]), Query.limit(1)],
+      })
+      return response.total
+    },
+    enabled,
+    staleTime: DEFAULT_STALE_TIME,
+    refetchOnWindowFocus: true,
+    refetchInterval: enabled ? CONSOLE_NOTIFICATIONS_POLL_INTERVAL : false,
+  })
+}
+
 export function useConsoleNotifications(enabled = true) {
   const queryClient = useQueryClient()
   const query = useQuery(consoleNotificationsQueryOptions(enabled))
+  const unreadQuery = useQuery(
+    consoleUnreadNotificationsQueryOptions(enabled && isClientQueryEnabled),
+  )
   const listening = enabled && isClientQueryEnabled
 
   // Notifications created or read elsewhere (another tab, Beep) arrive over
@@ -99,9 +129,7 @@ export function useConsoleNotifications(enabled = true) {
       ) {
         return
       }
-      void queryClient.invalidateQueries({
-        queryKey: consoleNotificationsQueryKey,
-      })
+      void queryClient.invalidateQueries({ queryKey: consoleInboxQueryKey })
     }).then((dispose) => {
       if (cancelled) void dispose()
       else unregister = dispose
@@ -113,7 +141,10 @@ export function useConsoleNotifications(enabled = true) {
   }, [listening, queryClient])
 
   const notifications = query.data?.notifications ?? []
-  const unreadCount = notifications.filter((item) => !item.read).length
+  // The loaded rows stand in until the server's count arrives.
+  const unreadCount = unreadQuery.isSuccess
+    ? unreadQuery.data
+    : notifications.filter((item) => !item.read).length
 
   return {
     notifications,
@@ -143,6 +174,23 @@ export function useUpdateConsoleNotificationRead() {
       })
     },
     onSuccess: (updated) => {
+      const previous = queryClient
+        .getQueryData<{
+          notifications: Models.Notification[]
+        }>(consoleNotificationsQueryKey)
+        ?.notifications.find((item) => item.$id === updated.$id)
+      if (previous && previous.read !== updated.read) {
+        queryClient.setQueryData<number>(
+          consoleUnreadNotificationsQueryKey,
+          (count) =>
+            count === undefined
+              ? count
+              : Math.max(0, count + (updated.read ? -1 : 1)),
+        )
+      }
+      void queryClient.invalidateQueries({
+        queryKey: consoleUnreadNotificationsQueryKey,
+      })
       queryClient.setQueryData<{
         notifications: Models.Notification[]
         total: number
@@ -178,9 +226,8 @@ export function useMarkAllConsoleNotificationsRead() {
           ),
         }
       })
-      void queryClient.invalidateQueries({
-        queryKey: consoleNotificationsQueryKey,
-      })
+      queryClient.setQueryData<number>(consoleUnreadNotificationsQueryKey, 0)
+      void queryClient.invalidateQueries({ queryKey: consoleInboxQueryKey })
     },
   })
 }
@@ -201,7 +248,7 @@ export function useMarkAlertNotificationsRead(alertId: string | undefined) {
       .then((changed) => {
         if (changed > 0) {
           void queryClient.invalidateQueries({
-            queryKey: consoleNotificationsQueryKey,
+            queryKey: consoleInboxQueryKey,
           })
         }
       })
@@ -237,7 +284,7 @@ export function useAcknowledgeAlert() {
       }),
     onSettled: () =>
       queryClient.invalidateQueries({
-        queryKey: consoleNotificationsQueryKey,
+        queryKey: consoleInboxQueryKey,
       }),
   })
 }
