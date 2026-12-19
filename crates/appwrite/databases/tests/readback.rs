@@ -190,6 +190,8 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 {
                     assert!(started.elapsed() >= Duration::from_millis(50));
                     assert!(line.contains("attribute") && line.contains("name") && line.contains("unchanged"));
+                    // The line names the engine and says no row was read first for an insert.
+                    assert!(line.contains(r#"adapter="sqlite""#) && line.contains(r#"row_lock="none""#), "{line}");
                     assert!(!line.contains("Third") && !line.contains("stored-marker") && !line.contains("another"));
                     break;
                 }
@@ -302,6 +304,9 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             assert_eq!(verdict, Verdict::Mismatch);
             let detail = detail.unwrap();
             assert_eq!(detail.fields(), &[("grant_rows", "$permissions".into())]);
+            // An update records the engine and that it held its row until commit.
+            assert_eq!(detail.engine(), "sqlite");
+            assert_eq!(detail.row_locked(), Some(true));
             let edit = format!("UPDATE {table} SET text = 'later' WHERE _uid = 'v'");
             assert_eq!(sql.raw_mutation(&edit, Default::default()).await.unwrap(), 1);
             assert!(detail.changed().await.unwrap());
