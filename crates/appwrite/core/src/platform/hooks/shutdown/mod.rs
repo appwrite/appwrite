@@ -88,6 +88,8 @@ pub(in crate::platform) struct Job {
     database: Option<Box<event::DatabaseContext>>,
     /// The bucket context of an event about a bucket's files.
     bucket: Option<Box<event::BucketContext>>,
+    /// The events a commit wrote, one per document.
+    batch: Vec<super::super::Emission>,
     created_users: Vec<(String, Bytes)>,
     /// An API key's disabled metrics: suffixes of the metric keys left out.
     disabled_metrics: Vec<String>,
@@ -230,6 +232,7 @@ pub(in crate::platform) fn prepare(
         sensitive: context.events.sensitive,
         database: context.events.database,
         bucket: context.events.bucket,
+        batch: context.events.batch,
         created_users,
         functions_changed: listened.functions,
         cache,
@@ -377,6 +380,21 @@ impl Job {
             match event::generate_database_events(pattern, &self.params, database_type) {
                 Ok(events) => self.trigger(&events, &project_payload, &trimmed).await,
                 Err(e) => tracing::warn!(error = %e, pattern, "event generation failed"),
+            }
+        }
+
+        // One event for each document a commit wrote, published as the route's own is.
+        for emission in &self.batch {
+            let mut job = self.clone();
+            job.params = emission.params.clone();
+            job.payload = emission.payload.clone();
+            job.sensitive = emission.sensitive.clone();
+            job.database = emission.database.clone();
+            job.batch = Vec::new();
+            let database_type = job.database.as_ref().map(|database| database.kind.clone());
+            match event::generate_database_events(&emission.event, &job.params, database_type.as_deref()) {
+                Ok(events) => job.trigger(&events, &project_payload, &trimmed).await,
+                Err(e) => tracing::warn!(error = %e, pattern = emission.event, "event generation failed"),
             }
         }
 

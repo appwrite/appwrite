@@ -7,11 +7,11 @@ use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Labels, Route};
 use appwrite_core::{Result, params};
 
-use crate::LABELS;
 use crate::http::database_fields::StrictFlag;
 use crate::http::databases::transactions::GROUPS;
 use crate::http::databases::transactions::update::update;
 use crate::write::WRITE_LIMITS;
+use crate::{Api, LABELS};
 
 params! { Params {
     transaction_id: param!("transactionId", ProjectUid, "Transaction ID."),
@@ -39,5 +39,5 @@ pub const ROUTE: Route = appwrite_core::route!(
 
 /// `PATCH /v1/tablesdb/transactions/:transactionId`.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    update(context, &params.transaction_id, params.commit, params.rollback).await
+    update(context, Api::Tables, &params.transaction_id, params.commit, params.rollback).await
 }

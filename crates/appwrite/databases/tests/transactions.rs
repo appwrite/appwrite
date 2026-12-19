@@ -1412,8 +1412,15 @@ async fn a_transaction_is_rolled_back_or_committed_empty() {
         assert_eq!(status_of(format!("empty{n}")).await.as_deref(), Some("committed"));
         remove_transaction(db, &format!("empty{n}")).await;
 
-        // Operations to replay: PHP serves it, and nothing is claimed.
-        stage(&stack, &format!("replay{n}"), "pending", &[], &[("update", Some("b1"), json!({"title": "x"}))]).await;
+        // Operations this port does not replay: PHP serves it, and nothing is claimed.
+        stage(
+            &stack,
+            &format!("replay{n}"),
+            "pending",
+            &[],
+            &[("bulkUpdate", None, json!({"queries": [], "data": {"title": "x"}}))],
+        )
+        .await;
         let declined =
             send_json(&stack.platform, "PATCH", &format!("{path}/replay{n}"), &keyed, Some(&json!({"commit": true})))
                 .await;
@@ -1483,4 +1490,91 @@ async fn a_transaction_is_settled_by_its_owner_once() {
     let settled = stack.get(&target, &[ADA]).await;
     assert_eq!(settled.body["status"], "rolled_back");
     remove_databases("tx-settle");
+}
+
+/// The commit of staged creates, updates and deletes: written in order as one transaction, one
+/// realtime event for each document, the transaction `committed`; a failing operation writes
+/// nothing, marks the transaction `failed` and answers as PHP does.
+#[utopia_async::test]
+async fn staged_writes_are_committed_in_order() {
+    let stack = serving("tx-commit").await;
+    stage(&stack, "t1", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let created = write(
+        &stack,
+        "POST",
+        BOOKS,
+        &keyed,
+        json!({"documentId": "n1", "data": {"title": "Staged", "pages": 7}, "transactionId": "t1"}),
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    for (method, target, body) in [
+        ("PATCH", format!("{BOOKS}/n1"), json!({"data": {"pages": 8}, "transactionId": "t1"})),
+        ("PATCH", format!("{BOOKS}/b1"), json!({"data": {"title": "Dune Messiah"}, "transactionId": "t1"})),
+        ("DELETE", format!("{BOOKS}/b2"), json!({"transactionId": "t1"})),
+    ] {
+        let staged = write(&stack, method, &target, &keyed, body).await;
+        assert!(staged.status == 200 || staged.status == 204, "{method} {target}: {}", staged.raw);
+    }
+    support::settle().await;
+    stack.sent.lock().unwrap().clear();
+
+    let path = format!("{}/t1", TRANSACTIONS[0]);
+    let committed = send_json(&stack.platform, "PATCH", &path, &keyed, Some(&json!({"commit": true}))).await;
+    assert_eq!(committed.status, 200, "{}", committed.raw);
+    assert_eq!(
+        (committed.body["status"].clone(), committed.body["operations"].clone()),
+        (json!("committed"), json!(4))
+    );
+
+    let listed = stack.get(BOOKS, &keyed).await;
+    assert_eq!(ids(&listed), (owned(&["b1", "n1"]), 2), "{}", listed.raw);
+    let books = |id: &str| format!("{BOOKS}/{id}");
+    let (n1, b1) = (stack.get(&books("n1"), &keyed).await, stack.get(&books("b1"), &keyed).await);
+    assert_eq!((n1.body["title"].clone(), n1.body["pages"].clone()), (json!("Staged"), json!(8)), "{}", n1.raw);
+    assert_eq!((b1.body["title"].clone(), b1.body["pages"].clone()), (json!("Dune Messiah"), json!(412)), "{}", b1.raw);
+
+    support::settle().await;
+    let published = messages(&stack.sent, "PUBLISH", "realtime");
+    let events: Vec<String> =
+        published.iter().map(|message| message["data"]["events"][0].as_str().unwrap_or_default().to_owned()).collect();
+    assert_eq!(
+        events,
+        [
+            "databases.legacy.collections.books.documents.n1.create",
+            "databases.legacy.collections.books.documents.n1.update",
+            "databases.legacy.collections.books.documents.b1.update",
+            "databases.legacy.collections.books.documents.b2.delete",
+        ],
+        "{published:?}"
+    );
+    let payload = &published[0]["data"]["payload"];
+    assert_eq!(
+        (payload["$id"].clone(), payload["$databaseId"].clone(), payload["$collectionId"].clone()),
+        (json!("n1"), json!("legacy"), json!("books"))
+    );
+    let queued = messages(&stack.sent, "LPUSH", "utopia-queue.queue.v1-deletes");
+    assert_eq!(queued.last().unwrap()["payload"]["document"]["status"], "committed");
+
+    // A commit that cannot finish writes nothing and fails the transaction.
+    stage(
+        &stack,
+        "t2",
+        "pending",
+        &[],
+        &[("update", Some("b1"), json!({"title": "Never"})), ("update", Some("ghost"), json!({"title": "Never"}))],
+    )
+    .await;
+    let failed =
+        send_json(&stack.platform, "PATCH", &format!("{}/t2", TRANSACTIONS[0]), &keyed, Some(&json!({"commit": true})))
+            .await;
+    assert_eq!((failed.status, failed.kind()), (404, "document_not_found"), "{}", failed.raw);
+    let b1 = stack.get(&books("b1"), &keyed).await;
+    assert_eq!(b1.body["title"], "Dune Messiah", "{}", b1.raw);
+    let db = &stack.seeded.db;
+    let stored = db.authorization().skip(db.get_document("transactions", "t2", Vec::new(), false)).await.unwrap();
+    assert_eq!(stored.get("status").map(utopia_database::value::to_text).as_deref(), Some("failed"));
+    remove_databases("tx-commit");
 }
