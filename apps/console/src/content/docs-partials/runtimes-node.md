@@ -11,7 +11,7 @@ Images: [openruntimes/node](https://hub.docker.com/r/openruntimes/node/tags). En
 
 ---
 
-- `node-14.5`
+- `node-14.5` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - No
 - Apr 2023
@@ -20,7 +20,7 @@ Images: [openruntimes/node](https://hub.docker.com/r/openruntimes/node/tags). En
 
 ---
 
-- `node-16.0`
+- `node-16.0` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - Functions, Sites
 - Sep 2023

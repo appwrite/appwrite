@@ -20,6 +20,7 @@ interface Version {
   key: string
   architectures: string[]
   eol: string | null
+  deprecated?: boolean
 }
 
 interface Runtime {
@@ -83,6 +84,12 @@ const sites = new Set(data.cloud.sites)
 const { frozenAfterMonths, migratedAfterMonths, scheduledFromEol } =
   data.schedule
 
+function label(version: Version): string {
+  return version.deprecated
+    ? `\`${version.key}\` (deprecated)`
+    : `\`${version.key}\``
+}
+
 function cloud(key: string): string {
   const products = [
     functions.has(key) && 'Functions',
@@ -124,7 +131,7 @@ files.set(
         index === 0
           ? `[${runtime.name}](/docs/products/functions/runtimes#${runtime.id})`
           : '&nbsp;',
-        `\`${version.key}\``,
+        label(version),
         ...stages(runtime, version),
       ]),
     ),
@@ -153,7 +160,7 @@ for (const runtime of data.runtimes) {
           ...STAGE_HEAD.map((label) => `${label} {% width=115 %}`),
         ],
         runtime.versions.map((version) => [
-          `\`${version.key}\``,
+          label(version),
           version.architectures.join(' / '),
           cloud(version.key),
           ...stages(runtime, version),

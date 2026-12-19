@@ -16,6 +16,8 @@ Each table below lists the versions of one runtime and when Appwrite retires eac
 
 A dash means the version doesn't have dates yet. This covers versions that are already past their end of life, and languages that don't publish end-of-life dates. Their dates will be announced.
 
+A version marked `(deprecated)` still runs, but no longer receives runtime updates.
+
 Flutter and Static are for Sites. Every other runtime works for Functions and Sites.
 
 ## Node.js {% #node %}

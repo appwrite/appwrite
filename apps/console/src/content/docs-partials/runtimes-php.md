@@ -11,7 +11,7 @@ Images: [openruntimes/php](https://hub.docker.com/r/openruntimes/php/tags). End-
 
 ---
 
-- `php-8.0`
+- `php-8.0` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - Functions
 - Nov 2023

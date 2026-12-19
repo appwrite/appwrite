@@ -11,7 +11,7 @@ Kotlin publishes no end-of-life dates. Images: [openruntimes/kotlin](https://hub
 
 ---
 
-- `kotlin-1.6`
+- `kotlin-1.6` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - No
 - Not published

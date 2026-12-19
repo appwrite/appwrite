@@ -1714,7 +1714,7 @@ After flagging a post:
 
 The version tables on the runtimes page and the runtime lifecycle page are generated. Never edit the `src/content/docs-partials/runtimes-*.md` partials by hand.
 
-- **Source of truth:** `src/lib/docs/runtimes.json`. It holds each version's architectures and upstream end-of-life date, and the lists of runtimes enabled on Appwrite Cloud.
+- **Source of truth:** `src/lib/docs/runtimes.json`. It holds each version's architectures, upstream end-of-life date and `deprecated` flag (copied from the runtime catalog), and the lists of runtimes enabled on Appwrite Cloud.
 - **When it changes:**
   - a release of `appwrite/runtimes` adds or removes a version;
   - Cloud enables or disables a runtime;

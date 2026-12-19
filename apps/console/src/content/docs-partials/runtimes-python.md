@@ -11,7 +11,7 @@ Images: [openruntimes/python](https://hub.docker.com/r/openruntimes/python/tags)
 
 ---
 
-- `python-3.8`
+- `python-3.8` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - No
 - Oct 2024

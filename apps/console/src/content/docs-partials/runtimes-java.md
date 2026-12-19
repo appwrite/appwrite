@@ -38,7 +38,7 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 
 ---
 
-- `java-18.0`
+- `java-18.0` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - No
 - Sep 2022

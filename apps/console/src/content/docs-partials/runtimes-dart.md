@@ -11,7 +11,7 @@ Dart publishes no end-of-life dates and supports only its latest stable release.
 
 ---
 
-- `dart-2.15`
+- `dart-2.15` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - No
 - Not published
@@ -20,7 +20,7 @@ Dart publishes no end-of-life dates and supports only its latest stable release.
 
 ---
 
-- `dart-2.16`
+- `dart-2.16` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - No
 - Not published
@@ -29,7 +29,7 @@ Dart publishes no end-of-life dates and supports only its latest stable release.
 
 ---
 
-- `dart-2.17`
+- `dart-2.17` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - Functions
 - Not published

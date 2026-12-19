@@ -11,7 +11,7 @@ Deno supports its latest minor release and its current LTS release. Images: [ope
 
 ---
 
-- `deno-1.21`
+- `deno-1.21` (deprecated)
 - x86
 - Sites
 - Not published
@@ -20,7 +20,7 @@ Deno supports its latest minor release and its current LTS release. Images: [ope
 
 ---
 
-- `deno-1.24`
+- `deno-1.24` (deprecated)
 - x86
 - Sites
 - Not published
@@ -29,7 +29,7 @@ Deno supports its latest minor release and its current LTS release. Images: [ope
 
 ---
 
-- `deno-1.35`
+- `deno-1.35` (deprecated)
 - x86
 - Sites
 - Not published

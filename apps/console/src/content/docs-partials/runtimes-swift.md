@@ -11,7 +11,7 @@ Swift publishes no end-of-life dates. Images: [openruntimes/swift](https://hub.d
 
 ---
 
-- `swift-5.5`
+- `swift-5.5` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - No
 - Not published

@@ -11,7 +11,7 @@ Images: [openruntimes/dotnet](https://hub.docker.com/r/openruntimes/dotnet/tags)
 
 ---
 
-- `dotnet-6.0`
+- `dotnet-6.0` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - No
 - Nov 2024
@@ -20,7 +20,7 @@ Images: [openruntimes/dotnet](https://hub.docker.com/r/openruntimes/dotnet/tags)
 
 ---
 
-- `dotnet-7.0`
+- `dotnet-7.0` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - No
 - May 2024

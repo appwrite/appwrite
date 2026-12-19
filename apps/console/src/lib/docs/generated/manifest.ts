@@ -14,7 +14,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Abuse policy",
     "description": "Guidelines on abusive behavior, prohibited activities, and reporting mechanisms under our Fair Use Policy.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "advanced/billing/compute",
@@ -49,14 +49,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Fair use policy",
     "description": "Understand Appwrite's usage limits, prohibited activities, and enforcement actions.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "advanced/billing/free",
     "title": "Free",
     "description": "Appwrite's Free plan provides a generous free tier. Perfect for budding projects, hobbiests, and side-projects.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 3
   },
   {
     "slug": "advanced/billing/image-transformations",
@@ -98,7 +98,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Pro",
     "description": "Understand Appwrite's pricing plans, behaviors, billing cycles, and limitations.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/billing/project-transfers",
@@ -112,14 +112,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Refund policy",
     "description": "Learn about Appwrite's refund policy for services, including eligibility criteria and the request process.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "advanced/billing/support-sla",
     "title": "Support SLA",
     "description": "Learn about Appwrite's support service level agreement (SLA) including response times, severity levels, and support commitments for different subscription tiers.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "advanced/billing/uptime-sla",
@@ -245,7 +245,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Authentication",
     "description": "Learn how Appwrite protects your passwords and helps users pick better passwords.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 11
   },
   {
     "slug": "advanced/security/backups",
@@ -385,7 +385,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Functions",
     "description": "Harness the full power of self-hosted functions with Appwrite. Explore function deployment, management, and integration in your self-hosted environment.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/reviews",
@@ -399,7 +399,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Sites",
     "description": "Harness the full power of self-hosted sites with Appwrite. Explore site deployment, management, and integration in your self-hosted environment.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 5
   },
   {
     "slug": "advanced/self-hosting/configuration/sms",
@@ -420,7 +420,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "TLS Certificates",
     "description": "Secure your self-hosted Appwrite instance with TLS certificates. Learn how to obtain, configure, and manage TLS certificates for enhanced security.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 5
   },
   {
     "slug": "advanced/self-hosting/configuration/topologies",
@@ -434,7 +434,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Version control",
     "description": "Configure version control integration for Functions and Sites in your self-hosted Appwrite instance.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 6
   },
   {
     "slug": "advanced/self-hosting/installation",
@@ -574,7 +574,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Events",
     "description": "Harness the power of events in Appwrite. Explore event-driven architecture, event types, and how to use events to create dynamic applications.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 8
   },
   {
     "slug": "apis/graphql",
@@ -665,7 +665,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Webhooks",
     "description": "Leverage webhooks in the Appwrite platform for real-time updates. Learn how to configure, manage, and integrate webhooks to keep your applications in sync.",
     "layout": "article",
-    "readingTimeMinutes": 5
+    "readingTimeMinutes": 11
   },
   {
     "slug": "partners",
@@ -1365,7 +1365,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Accounts",
     "description": "Unlock advanced user management - Appwrite's Account API for seamless signups, authentication, and dynamic permissions.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/auth/analytics",
@@ -1712,7 +1712,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Security",
     "description": "Prioritize security in your applications with Appwrite. Learn about session limits, password policies, breached password detection, and other features that protect user data.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 11
   },
   {
     "slug": "products/auth/server-side-rendering",
@@ -1754,7 +1754,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Manage users",
     "description": "Manage user identities and profiles effectively with Appwrite. Dive into user management features, account settings, and user data customization",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/auth/verify-user",
@@ -2902,7 +2902,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Connect to products",
     "description": "Connect apex domains and subdomains to Appwrite Sites, Functions, and custom API endpoints. Covers DNS methods, verification, and multi-product layouts.",
     "layout": "article",
-    "readingTimeMinutes": 8
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/domains/delete",
@@ -3126,7 +3126,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Domains",
     "description": "Execute Appwrite Functions through domains using standard HTTP GET, POST, or other request methods to serve static, JSON, HTML, or other content.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/functions/email",
@@ -3140,7 +3140,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Environment variables",
     "description": "Set environment variables for your Appwrite Functions to pass constants and secrets at build and runtime.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/functions/examples",
@@ -3154,7 +3154,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Execution",
     "description": "Understand serverless function execution in Appwrite. Explore how triggers, events, and data flow enable dynamic execution of your code.",
     "layout": "article",
-    "readingTimeMinutes": 9
+    "readingTimeMinutes": 15
   },
   {
     "slug": "products/functions/executions",
@@ -3182,14 +3182,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Runtimes",
     "description": "Choose the right runtime environment for your serverless functions in Appwrite. Explore available runtimes, dependencies, and runtime-specific considerations.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 13
   },
   {
     "slug": "products/functions/runtimes/lifecycle",
     "title": "Runtime lifecycle",
     "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 10
   },
   {
     "slug": "products/functions/templates",
@@ -3434,7 +3434,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Custom domains",
     "description": "Customize your Appwrite platform with custom domains. Learn how to set up and configure custom domains to provide a branded experience for your users.",
     "layout": "article",
-    "readingTimeMinutes": 5
+    "readingTimeMinutes": 6
   },
   {
     "slug": "products/network/ddos",
@@ -3567,14 +3567,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Deploy from CLI",
     "description": "Learn to deploy Appwrite Sites from the Appwrite CLI.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/sites/deploy-from-git",
     "title": "Deploy from Git",
     "description": "Learn to version and update your Appwrite Sites' code with deployments.",
     "layout": "article",
-    "readingTimeMinutes": 8
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/sites/deploy-manually",
@@ -3602,14 +3602,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Domains",
     "description": "Discover how domains can be managed for an Appwrite Site",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 8
   },
   {
     "slug": "products/sites/environment-variables",
     "title": "Environment variables",
     "description": "Set environment variables for your Appwrite Sites to pass constants and secrets at build and runtime.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/sites/frameworks",
@@ -3637,7 +3637,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Migrating from Vercel to Appwrite Sites",
     "description": "A step-by-step guide to migrate your web applications from Vercel to Appwrite Sites.",
     "layout": "article",
-    "readingTimeMinutes": 8
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/sites/previews",
@@ -3756,7 +3756,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Server Side Rendering",
     "description": "Learn how to host SSR web apps on Appwrite Sites.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/sites/rendering/static",
@@ -4288,7 +4288,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Appwrite MCP server",
     "description": "Enable LLMs and code-generation tools to interact with your Appwrite project and documentation",
     "layout": "article",
-    "readingTimeMinutes": 9
+    "readingTimeMinutes": 10
   },
   {
     "slug": "tooling/ai/persistent-agents-with-realtime",

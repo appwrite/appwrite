@@ -46,6 +46,8 @@ The table below lists every runtime version and the month each stage starts. Dep
 
 A dash means the version doesn't have dates yet. This covers versions that are already past their end of life, and languages that don't publish end-of-life dates. Their dates will be announced.
 
+A version marked `(deprecated)` still runs, but no longer receives runtime updates.
+
 {% partial file="runtimes-overview.md" /%}
 
 # Notifications {% #notifications %}

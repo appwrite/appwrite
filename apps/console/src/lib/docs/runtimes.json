@@ -101,12 +101,14 @@
         {
           "key": "node-14.5",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2023-04-30"
+          "eol": "2023-04-30",
+          "deprecated": true
         },
         {
           "key": "node-16.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2023-09-11"
+          "eol": "2023-09-11",
+          "deprecated": true
         },
         {
           "key": "node-18.0",
@@ -203,17 +205,20 @@
         {
           "key": "deno-1.21",
           "architectures": ["x86"],
-          "eol": null
+          "eol": null,
+          "deprecated": true
         },
         {
           "key": "deno-1.24",
           "architectures": ["x86"],
-          "eol": null
+          "eol": null,
+          "deprecated": true
         },
         {
           "key": "deno-1.35",
           "architectures": ["x86"],
-          "eol": null
+          "eol": null,
+          "deprecated": true
         },
         {
           "key": "deno-1.40",
@@ -298,7 +303,8 @@
         {
           "key": "python-3.8",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2024-10-07"
+          "eol": "2024-10-07",
+          "deprecated": true
         },
         {
           "key": "python-3.9",
@@ -375,17 +381,20 @@
         {
           "key": "dart-2.15",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": null
+          "eol": null,
+          "deprecated": true
         },
         {
           "key": "dart-2.16",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": null
+          "eol": null,
+          "deprecated": true
         },
         {
           "key": "dart-2.17",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": null
+          "eol": null,
+          "deprecated": true
         },
         {
           "key": "dart-2.18",
@@ -462,7 +471,8 @@
         {
           "key": "php-8.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2023-11-26"
+          "eol": "2023-11-26",
+          "deprecated": true
         },
         {
           "key": "php-8.1",
@@ -500,7 +510,8 @@
         {
           "key": "ruby-3.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2024-04-23"
+          "eol": "2024-04-23",
+          "deprecated": true
         },
         {
           "key": "ruby-3.1",
@@ -542,12 +553,14 @@
         {
           "key": "dotnet-6.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2024-11-12"
+          "eol": "2024-11-12",
+          "deprecated": true
         },
         {
           "key": "dotnet-7.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2024-05-14"
+          "eol": "2024-05-14",
+          "deprecated": true
         },
         {
           "key": "dotnet-8.0",
@@ -595,7 +608,8 @@
         {
           "key": "java-18.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2022-09-30"
+          "eol": "2022-09-30",
+          "deprecated": true
         },
         {
           "key": "java-21.0",
@@ -629,7 +643,8 @@
         {
           "key": "swift-5.5",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": null
+          "eol": null,
+          "deprecated": true
         },
         {
           "key": "swift-5.8",
@@ -663,7 +678,8 @@
         {
           "key": "kotlin-1.6",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": null
+          "eol": null,
+          "deprecated": true
         },
         {
           "key": "kotlin-1.8",

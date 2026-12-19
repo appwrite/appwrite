@@ -11,7 +11,7 @@ Ruby sets a version's end-of-life date a few years after its release. Versions w
 
 ---
 
-- `ruby-3.0`
+- `ruby-3.0` (deprecated)
 - x86 / arm64 / armv7 / armv8
 - Functions
 - Apr 2024

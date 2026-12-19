@@ -9,7 +9,7 @@
 ---
 
 - [Node.js](/docs/products/functions/runtimes#node)
-- `node-14.5`
+- `node-14.5` (deprecated)
 - Apr 2023
 - —
 - —
@@ -17,7 +17,7 @@
 ---
 
 - &nbsp;
-- `node-16.0`
+- `node-16.0` (deprecated)
 - Sep 2023
 - —
 - —
@@ -137,7 +137,7 @@
 ---
 
 - [Deno](/docs/products/functions/runtimes#deno)
-- `deno-1.21`
+- `deno-1.21` (deprecated)
 - Not published
 - —
 - —
@@ -145,7 +145,7 @@
 ---
 
 - &nbsp;
-- `deno-1.24`
+- `deno-1.24` (deprecated)
 - Not published
 - —
 - —
@@ -153,7 +153,7 @@
 ---
 
 - &nbsp;
-- `deno-1.35`
+- `deno-1.35` (deprecated)
 - Not published
 - —
 - —
@@ -249,7 +249,7 @@
 ---
 
 - [Python](/docs/products/functions/runtimes#python)
-- `python-3.8`
+- `python-3.8` (deprecated)
 - Oct 2024
 - —
 - —
@@ -337,7 +337,7 @@
 ---
 
 - [Dart](/docs/products/functions/runtimes#dart)
-- `dart-2.15`
+- `dart-2.15` (deprecated)
 - Not published
 - —
 - —
@@ -345,7 +345,7 @@
 ---
 
 - &nbsp;
-- `dart-2.16`
+- `dart-2.16` (deprecated)
 - Not published
 - —
 - —
@@ -353,7 +353,7 @@
 ---
 
 - &nbsp;
-- `dart-2.17`
+- `dart-2.17` (deprecated)
 - Not published
 - —
 - —
@@ -457,7 +457,7 @@
 ---
 
 - [PHP](/docs/products/functions/runtimes#php)
-- `php-8.0`
+- `php-8.0` (deprecated)
 - Nov 2023
 - —
 - —
@@ -497,7 +497,7 @@
 ---
 
 - [Ruby](/docs/products/functions/runtimes#ruby)
-- `ruby-3.0`
+- `ruby-3.0` (deprecated)
 - Apr 2024
 - —
 - —
@@ -545,7 +545,7 @@
 ---
 
 - [.NET](/docs/products/functions/runtimes#dotnet)
-- `dotnet-6.0`
+- `dotnet-6.0` (deprecated)
 - Nov 2024
 - —
 - —
@@ -553,7 +553,7 @@
 ---
 
 - &nbsp;
-- `dotnet-7.0`
+- `dotnet-7.0` (deprecated)
 - May 2024
 - —
 - —
@@ -609,7 +609,7 @@
 ---
 
 - &nbsp;
-- `java-18.0`
+- `java-18.0` (deprecated)
 - Sep 2022
 - —
 - —
@@ -649,7 +649,7 @@
 ---
 
 - [Swift](/docs/products/functions/runtimes#swift)
-- `swift-5.5`
+- `swift-5.5` (deprecated)
 - Not published
 - —
 - —
@@ -689,7 +689,7 @@
 ---
 
 - [Kotlin](/docs/products/functions/runtimes#kotlin)
-- `kotlin-1.6`
+- `kotlin-1.6` (deprecated)
 - Not published
 - —
 - —
