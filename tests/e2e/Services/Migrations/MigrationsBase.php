@@ -5769,7 +5769,7 @@ trait MigrationsBase
 
         // Test download with stateless resource token
         $path = \str_replace('/v1', '', $components['path']);
-        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&token=' . $queryParams['token']);
+        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&token=' . $queryParams['token'], decode: false);
         $this->assertEquals(200, $downloadWithJwt['headers']['status-code'], 'Failed to download file with token');
 
         // Verify the downloaded content is valid CSV
@@ -8445,7 +8445,7 @@ trait MigrationsBase
 
         // Test download with stateless resource token
         $path = \str_replace('/v1', '', $components['path']);
-        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&token=' . $queryParams['token']);
+        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&token=' . $queryParams['token'], decode: false);
         $this->assertEquals(200, $downloadWithJwt['headers']['status-code'], 'Failed to download file with token');
 
         // Verify the downloaded content is valid JSON
