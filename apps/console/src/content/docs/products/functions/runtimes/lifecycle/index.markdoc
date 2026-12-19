@@ -38,8 +38,6 @@ Each language project publishes when its versions reach EOL. The [release policy
 * The version is no longer available on Appwrite Cloud.
 {% /table %}
 
-Each version's deprecation and removal month will be listed on the [runtimes page](/docs/products/functions/runtimes), so you can plan from the docs alone.
-
 Before a version is frozen and again before it is migrated, the owners of every affected project get an email and a notification in the Console.
 
 # Upgrade before the migration {% #upgrade %}
