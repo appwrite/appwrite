@@ -292,7 +292,10 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
         {
             let (x, y) = detect_gravity(context, &source).await?;
             let (fx, fy) = unrotate(x, y, canvas.orientation());
-            Some(FocalPoint::new(fx, fy).map_err(|error| Error::internal(error.to_string()))?)
+            Some(
+                FocalPoint::new(fx, fy)
+                    .map_err(|error| Error::with_message(ErrorType::GeneralServerError, error.to_string()))?,
+            )
         } else {
             None
         }
@@ -526,7 +529,7 @@ async fn detect_gravity(context: &Context, source: &[u8]) -> Result<(f64, f64)> 
         .body(source.to_vec())
         .send()
         .await
-        .map_err(|error| Error::internal(error.to_string()))?;
+        .map_err(|error| Error::with_message(ErrorType::GeneralServerError, error.to_string()))?;
     let status = response.status().as_u16();
     let body = response.into_body();
     let parsed: Option<Json> = serde_json::from_slice(&body).ok();
@@ -537,16 +540,16 @@ async fn detect_gravity(context: &Context, source: &[u8]) -> Result<(f64, f64)> 
             .and_then(Json::as_str)
             .map(str::to_owned)
             .unwrap_or_else(|| format!("Autogravity failed with status {status}"));
-        return Err(Error::internal(message));
+        return Err(Error::with_message(ErrorType::GeneralServerError, message));
     }
     let gravity = parsed.as_ref().and_then(|v| v.get("gravity"));
     let x = gravity.and_then(|g| g.get("x")).and_then(numeric);
     let y = gravity.and_then(|g| g.get("y")).and_then(numeric);
     let (Some(x), Some(y)) = (x, y) else {
-        return Err(Error::internal("Autogravity returned an invalid gravity"));
+        return Err(Error::with_message(ErrorType::GeneralServerError, "Autogravity returned an invalid gravity"));
     };
     if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
-        return Err(Error::internal("Autogravity returned an invalid gravity"));
+        return Err(Error::with_message(ErrorType::GeneralServerError, "Autogravity returned an invalid gravity"));
     }
 
     let entry = php_std::Value::from_json(&serde_json::json!({ "x": x, "y": y }));

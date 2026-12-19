@@ -387,6 +387,32 @@ async fn autogravity_detects_caches_and_validates() {
     assert_eq!(same_ratio.status, 200);
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
+    // 3. Upstream failure returns 500 general_server_error (matching Get.php:323-325).
+    let fail_listener = utopia_async::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fail_addr = fail_listener.local_addr().unwrap();
+    utopia_async::spawn(async move {
+        if let Ok((mut stream, _)) = fail_listener.accept().await {
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            let body = r#"{"error":"damaged image"}"#;
+            let resp = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes()).await;
+        }
+    });
+    let failing = support::platform_with_autogravity(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        fake_redis(Commands::default()),
+        &format!("http://{fail_addr}"),
+    )
+    .await;
+    let failed = preview(&failing, "png", "width=22&height=44&gravity=auto", &[ADA]).await;
+    assert_eq!((failed.status, failed.kind().as_str()), (500, "general_server_error"));
+
     cleanup(test);
 }
 
