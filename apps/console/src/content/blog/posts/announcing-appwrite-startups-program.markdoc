@@ -3,24 +3,24 @@ layout: post
 title: Announcing Appwrite’s Startups program
 description: A new program that caters to the needs of startups and their Founders, CTOs, and engineering teams.
 date: 2024-04-24
-lastUpdated: 2026-05-22
+lastUpdated: 2026-12-19
 cover: /images/blog/startups.avif
 timeToRead: 5
 author: eldad-fux
 category: announcements
 featured: false
 faqs:
-  - question: "What is the Appwrite Startups program?"
-    answer: "The Appwrite Startups program gives early-stage companies cloud credits, priority email support, a dedicated Discord channel, and access to a program manager on top of [Appwrite Cloud](https://cloud.appwrite.io). It is designed to reduce infrastructure cost and risk while your team is still finding product-market fit."
-  - question: "Who qualifies for the Appwrite Startups program?"
-    answer: "Your company must have been founded within the last decade, have a working website, and have more than one team member. The application is reviewed by the Appwrite team, and you can apply from the [Startups program page](/startups)."
-  - question: "How much can I save with the Cloud credits?"
-    answer: "The credit amount is determined when you are accepted into the program, based on your stage and projected usage. The credits offset Cloud usage so you can build and scale without a meaningful infrastructure bill during the early months."
-  - question: "What kind of support do program members get?"
-    answer: "Program members get premium email support, a dedicated Discord channel with access to Appwrite's engineering team, and a program manager who coordinates resources and unblocks issues. This is in addition to the public [Discord community](https://appwrite.io/discord)."
-  - question: "How do I apply to the Appwrite Startups program?"
-    answer: "Visit the [Startups program page](/startups), submit the application form with your company details, and the Appwrite team will review it. If you have questions before applying, you can [reach out](/contact-us) directly."
+  - question: "Is the Appwrite Startups program still open?"
+    answer: "Not in the form this 2024 post describes. Credits, a dedicated Discord channel, and program managers are no longer offered through an application. Startups with revenue or venture funding that need Enterprise scale can get discounted [Enterprise](/enterprise) pricing with an annual commitment."
+  - question: "What should an early-stage startup use instead?"
+    answer: "Start on the Free plan and move to Pro when the product has users. Pro starts at $25 per month plus usage above the included limits, and the APIs stay the same. See [Appwrite for startups](/startups) and the [pricing page](/pricing)."
+  - question: "Who qualifies for startup pricing on Enterprise?"
+    answer: "Startups with existing revenue or venture funding whose usage is at Enterprise scale, in exchange for an annual usage commitment. [Contact sales](/enterprise) with your company details, current usage, and expected usage for the next 12 months."
 ---
+{% info title="Updated December 19, 2026" %}
+The Startups program has changed since this post was published in 2024. Startups no longer apply for credits, a dedicated Discord channel, or a program manager. Early-stage teams start on the Free plan and move to Pro when the product has users. Startups with revenue or venture funding that need Enterprise scale can get discounted [Enterprise](/enterprise) pricing with an annual commitment. See [Appwrite for startups](/startups).
+{% /info %}
+
 At Appwrite, we want to empower developers to build the future, and startups are at the forefront of innovation and shaping this future. Therefore, we’re excited to announce the launch of the Appwrite Startups program, a new program that supports startups on their journey. We’ve designed the program to fit the needs of Founders, CTOs, and engineering teams.
 
 As a founder, I know firsthand the challenges you face when building a company from scratch. The journey is hard and full of uncertainties, with great possibilities and also great risks. With our new program, we’ve set a goal of optimizing Appwrite for startups and their teams, reducing risk, increasing reassurance, and setting engineering teams up for assured success.
@@ -59,9 +59,7 @@ Join a growing community of developers and founders who use Appwrite to build th
 
 # How to apply
 
-To join the program, your company must have been established within the last decade, have a working website, and have more than one team member.
-
-Visit our dedicated [startups program page](/startups) to learn more and apply. If you have questions, please [reach out to us](/contact-us).
+The application described in this 2024 post is closed. To build on Appwrite today, start on the Free plan and move to Pro when the product has users; see [Appwrite for startups](/startups). If your startup has revenue or venture funding and needs Enterprise scale, [contact sales](/enterprise) about startup pricing.
 
 # Resources
 

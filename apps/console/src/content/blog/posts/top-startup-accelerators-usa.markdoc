@@ -17,7 +17,7 @@ faqs:
   - question: "How competitive are top accelerators like Y Combinator and Techstars?"
     answer: "Acceptance rates at top tier programs are typically under 2 to 3 percent, with thousands of applications per batch. A clear problem statement, a working prototype, and signs of early demand (waitlist, revenue, or active users) make a stronger application than a polished deck alone."
   - question: "Does Appwrite have a program for early stage startups?"
-    answer: "Yes. The Appwrite Startups program offers cloud credits, discounts, priority support, and access to the full Appwrite platform for eligible early stage companies. You can apply at appwrite.io/startups."
+    answer: "Yes. Early stage companies can build on the full Appwrite platform starting on the Free plan, and move to Pro when the product has users. See [Appwrite for startups](/startups)."
   - question: "Should I join an accelerator before raising a seed round?"
     answer: "If you need investor introductions, structured mentorship, or external validation, an accelerator can compress a year of learning into a few months. If you already have warm investor relationships and clear product market fit signals, the equity cost may not be worth it. Treat the decision like any other dilution event."
   - question: "Can non US startups apply to US based accelerators?"
@@ -59,7 +59,7 @@ Both types of programs typically include:
 - **Investor introductions** and demo days.
 - **Credibility boost** that helps with fundraising and hiring.
 
-{% call_to_action title="Build your startup with Appwrite" description="Join the Startups program and benefit from Appwrite’s all-in-one development platform to build, deploy, and scale your products." point1="Ship faster"  point2="Cloud credits and discounts" point3="Priority support" point4="Managed cloud solution" cta="Apply now" url="https://appwrite.io/startups" /%}
+{% call_to_action title="Build your startup with Appwrite" description="Build, deploy, and scale your product on Appwrite’s all-in-one development platform." point1="Ship faster"  point2="Free plan to start" point3="Pro when you have users" point4="Managed cloud solution" cta="Get started" url="https://appwrite.io/startups" /%}
 
 # 30 best incubators and accelerators for tech startups in USA 
 
@@ -306,5 +306,5 @@ A life-sciences incubator and seed fund affiliated with BioSTL focused on nurtur
 
 Startups face a lot of uncertainty in the early stages. What often makes the difference is having the right support. Incubators and accelerators help by providing structure, guidance, and access to a valuable network. They make it easier to avoid mistakes, learn faster, and move forward with confidence.
 
-Did you know Appwrite has a special program just for startups like yours? With Appwrite, you get an all-in-one development platform to build, deploy, and host your apps in one place. As part of the program, you’ll also get exclusive discounts on paid plans and priority support from our team. [Apply now](/startups) and start building with Appwrite.
+With Appwrite, you get an all-in-one development platform to build, deploy, and host your apps in one place. Start on the Free plan and move to Pro when people use the product. [Get started](/startups) and start building with Appwrite.
 

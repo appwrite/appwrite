@@ -17,8 +17,8 @@ faqs:
     answer: "Appwrite Start is offered in selected regions. The [pricing page](/pricing) and Console show the plan when your organization qualifies, and subscribing requires a payment card issued in a country where the plan is offered. We add regions over time. Everywhere else on [Appwrite Cloud](https://cloud.appwrite.io), Free and Pro are unchanged."
   - question: "How much does Appwrite Start cost?"
     answer: "Eligible organizations can subscribe from $10 per month. Included quotas and the amount in local currency are shown on the [pricing page](/pricing) and when you choose Start in the Console."
-  - question: "How is Appwrite Start different from the Appwrite Startups program?"
-    answer: "They solve different problems. The [Startups program](/startups) offers credits and hands-on support for qualifying early-stage companies. Appwrite Start is a standard Cloud subscription eligible organizations can choose on the [pricing page](/pricing), with included resources and predictable monthly pricing. You do not apply for Appwrite Start the way you apply for Startups."
+  - question: "How is Appwrite Start different from startup pricing on Enterprise?"
+    answer: "They solve different problems. Startup pricing is a discount on the [Enterprise](/enterprise) plan for startups with revenue or venture funding that make an annual commitment. Appwrite Start is a standard Cloud subscription eligible organizations can choose on the [pricing page](/pricing), with included resources and predictable monthly pricing. You do not need to talk to sales to choose Appwrite Start."
   - question: "How does Appwrite Start compare to Pro?"
     answer: "Appwrite Start uses the same Appwrite Cloud products as Pro (Auth, Databases, Storage, Functions, Sites, and the rest of the platform) but with lower included quotas and a smaller monthly price. Pro adds higher limits, pay-as-you-go beyond included usage, organization roles, and add-ons. Compare rows on the [pricing page](/pricing) or upgrade from the Console when you outgrow Appwrite Start."
   - question: "Why did Appwrite introduce Appwrite Start?"
@@ -45,7 +45,7 @@ That only matters if Cloud is reachable. Without a step between Free and Pro, so
 
 Our goal is simple: every developer should have a chance to grow on Appwrite. Free gets you building. Pro and Enterprise carry you at scale. Appwrite Start is the step we were missing in between, especially in markets where Pro is the right product but not yet the right price.
 
-Appwrite Start is part of that commitment, alongside the Free tier and programs like [Startups](/startups) and [OSS credits](/docs/advanced/billing/oss). We are clear-eyed about the economics: this plan prioritizes access over profit for Appwrite. We price it so teams can run authenticated apps, store files, execute functions, and deploy sites on managed infrastructure with backups and email support, then graduate to Pro when they are ready. That growth path is the point.
+Appwrite Start is part of that commitment, alongside the Free tier and programs like [OSS credits](/docs/advanced/billing/oss). We are clear-eyed about the economics: this plan prioritizes access over profit for Appwrite. We price it so teams can run authenticated apps, store files, execute functions, and deploy sites on managed infrastructure with backups and email support, then graduate to Pro when they are ready. That growth path is the point.
 
 # Who Appwrite Start is for
 

@@ -7323,7 +7323,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "title": "Announcing Appwrite’s Startups program",
     "description": "A new program that caters to the needs of startups and their Founders, CTOs, and engineering teams.",
     "date": "2024-04-24",
-    "lastUpdated": "2026-05-22",
+    "lastUpdated": "2026-12-19",
     "timeToRead": 5,
     "author": "eldad-fux",
     "category": "announcements",
