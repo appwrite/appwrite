@@ -1714,10 +1714,9 @@ jobs:
         env:
           # `route reason` lines, each a refusal the suites are expected to reach: the Account
           # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported),
-          # and the Storage suite's previews past the resize-only port (appwrite_storage::unported):
-          # autogravity, borders, radius, opacity, rotation and backgrounds, AVIF output, and
-          # image-bomb.png's 60000x1, whose error PHP words with the declared size.
-          # previewLogo is a file that is no image, previewed as its type's logo, which PHP reads.
+          # and the Storage suite's remaining unported previews (appwrite_storage::unported):
+          # AVIF/HEIC input and HEIC output (`libheif` is not linked), and image-bomb.png's
+          # 60000x1, whose error PHP words with the declared size.
           # The filtered transaction suites also stage bulk upserts and numeric changes.
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           # Bulk document and row creates share the single-create paths and still go to PHP.
@@ -1731,11 +1730,8 @@ jobs:
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
-            /v1/storage/buckets/:bucketId/files/:fileId/preview previewAutogravity
-            /v1/storage/buckets/:bucketId/files/:fileId/preview previewTransformation
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewResolution
-            /v1/storage/buckets/:bucketId/files/:fileId/preview previewLogo
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \
