@@ -163,17 +163,23 @@ export const heAIDictionary: Record<string, string> = {
     'שירות ה-AI אינו זמין בתוכנית שלכם.',
 
   // AI: create generation, model
-  'The API lists text models only, so type the model by hand, as <providerId>/<model>.':
-    'ה-API מציג רק מודלי טקסט, לכן הקלידו את המודל ידנית, בתבנית <providerId>/<model>.',
+  'The models could not be listed. You can still type one.':
+    'לא ניתן היה להציג את המודלים. עדיין אפשר להקליד מודל.',
+  'No provider of this project lists a text model.':
+    'אף ספק בפרויקט הזה לא מציג מודל טקסט.',
+  'No provider of this project lists an image model.':
+    'אף ספק בפרויקט הזה לא מציג מודל תמונות.',
+  'No provider of this project lists a speech model.':
+    'אף ספק בפרויקט הזה לא מציג מודל דיבור.',
+  'No provider of this project lists a video model.':
+    'אף ספק בפרויקט הזה לא מציג מודל וידאו.',
   'The provider "{providerId}" was not found in this project.':
     'הספק "{providerId}" לא נמצא בפרויקט הזה.',
   'This provider is disabled.': 'הספק הזה מושבת.',
-  '{provider} providers cannot generate images.':
-    'ספקים מסוג {provider} לא יכולים ליצור תמונות.',
-  '{provider} providers cannot generate speech.':
-    'ספקים מסוג {provider} לא יכולים ליצור דיבור.',
-  '{provider} providers cannot generate videos.':
-    'ספקים מסוג {provider} לא יכולים ליצור סרטונים.',
+  'This model does not generate text.': 'המודל הזה לא יוצר טקסט.',
+  'This model does not generate images.': 'המודל הזה לא יוצר תמונות.',
+  'This model does not generate speech.': 'המודל הזה לא יוצר דיבור.',
+  'This model does not generate videos.': 'המודל הזה לא יוצר סרטונים.',
   'This model is not in the allowed models of the provider.':
     'המודל הזה לא נמצא במודלים המותרים של הספק.',
   'The AI data policy of this project blocks this model: it may keep the data it is sent.':
@@ -425,8 +431,6 @@ export const heAIDictionary: Record<string, string> = {
     'אפשר לקרוא רק למודלים שתואמים ל-{count} התבניות המותרות.',
   'Their data terms are the ones set for the provider.':
     'תנאי הנתונים שלהם הם אלה שהוגדרו לספק.',
-  'This list shows text models. Image, speech and video models are not listed by the API.':
-    'הרשימה מציגה מודלי טקסט. ה-API לא מציג מודלים של תמונות, דיבור ווידאו.',
   Context: 'הקשר',
   'Max output': 'פלט מרבי',
   '{count} parameters supported': '{count} פרמטרים נתמכים',

@@ -169,8 +169,8 @@ async fn the_output_follows_php() {
     cleanup("previews-output");
 }
 
-/// `output=auto`: resolved from `Accept` as the key is, answered with `Vary: Accept`; AVIF,
-/// which a client that takes it gets first, is refused to PHP.
+/// `output=auto`: resolved from `Accept` as the key is, answered with `Vary: Accept`; AVIF is
+/// chosen ahead of WebP when the client accepts it.
 #[utopia_async::test]
 async fn auto_output_negotiates() {
     let (platform, _) = serving("previews-auto").await;
@@ -181,30 +181,249 @@ async fn auto_output_negotiates() {
     let none = preview(&platform, "png", "width=16&output=auto", &[ADA, ("accept", "*/*")]).await;
     assert_eq!((none.status, none.header("content-type")), (200, "image/png"));
     let avif = preview(&platform, "png", "width=16&output=auto", &[ADA, ("accept", "image/avif,image/webp")]).await;
-    assert_eq!(avif.header("x-appwrite-unported-reason"), "previewCodec");
+    assert_eq!(avif.status, 200, "{}", String::from_utf8_lossy(&avif.body));
+    assert_eq!(avif.header("content-type"), "image/avif");
+    assert_eq!(avif.header("vary"), "Accept");
+    assert_eq!(utopia_image::Format::detect(&avif.body).unwrap(), utopia_image::Format::Avif);
     cleanup("previews-auto");
 }
 
-/// What this port leaves to PHP: each refused with `general_not_implemented` and its reason,
-/// nothing rendered or recorded.
+/// Transformations (`borderWidth`/`borderColor`, `borderRadius`, `opacity`, `rotation`,
+/// `background`) and explicit `output=avif` render through `utopia_image::Canvas` identically
+/// to PHP.
+#[utopia_async::test]
+async fn transformations_and_avif_render_as_php() {
+    let (platform, _) = serving("previews-transforms").await;
+    let source = image(OutputFormat::Png);
+
+    let query =
+        "width=40&height=30&borderWidth=2&borderColor=ff0000&borderRadius=4&opacity=0.5&rotation=-90&background=00ff00";
+    let answer = preview(&platform, "png", query, &[ADA]).await;
+    assert_eq!(answer.status, 200, "{}", String::from_utf8_lossy(&answer.body));
+    assert_eq!(answer.header("content-type"), "image/png");
+    let expected = Canvas::decode(&source, Limits { width: 50_000, height: 50_000, memory: 576 * 1024 * 1024 })
+        .unwrap()
+        .apply(Transform {
+            width: 40,
+            height: 30,
+            opacity: 0.5,
+            background: Some("#00ff00".to_owned()),
+            border: Some((2, "#ff0000".to_owned())),
+            radius: 4,
+            rotation: 270,
+            ..Transform::default()
+        })
+        .unwrap()
+        .encode(OutputFormat::Png, None)
+        .unwrap();
+    assert_eq!(answer.body.as_ref(), expected.as_slice());
+
+    let avif = preview(&platform, "jpg", "width=24&output=avif&quality=60", &[ADA]).await;
+    assert_eq!(avif.status, 200, "{}", String::from_utf8_lossy(&avif.body));
+    assert_eq!(avif.header("content-type"), "image/avif");
+    assert_eq!(utopia_image::Format::detect(&avif.body).unwrap(), utopia_image::Format::Avif);
+
+    cleanup("previews-transforms");
+}
+
+/// Non-image files, videos, and oversized images are previewed by their type's bundled logo PNG
+/// with default background `#eceff1` (matching `Get.php:198-211`).
+#[utopia_async::test]
+async fn non_images_and_oversized_files_preview_as_logos() {
+    let test = "previews-logos";
+    cache_root();
+    let pools = pools(test).await;
+    let (_, db) = seed(&pools).await;
+    cache_collection(&db).await;
+    let dir = directory(test);
+    put(&db, &dir, "text", "notes.txt", "text/plain", b"not an image").await;
+    put(&db, &dir, "video", "clip.mp4", "video/mp4", b"fake mp4 bytes").await;
+    // Oversized image: `sizeOriginal` above default 20 MB preview limit (file bytes themselves stay tiny
+    // because the logo path is read instead of the file).
+    let oversized_fields = [
+        ("bucketId", Value::from("public")),
+        ("bucketInternalId", Value::from("1")),
+        ("name", Value::from("huge.jpg")),
+        ("path", Value::from("/does/not/exist/huge.jpg")),
+        ("signature", Value::from("signature")),
+        ("mimeType", Value::from("image/jpeg")),
+        ("sizeOriginal", Value::Int(25 * 1024 * 1024)),
+        ("sizeActual", Value::Int(25 * 1024 * 1024)),
+        ("chunksTotal", Value::Int(1)),
+        ("chunksUploaded", Value::Int(1)),
+        ("algorithm", Value::from("none")),
+    ];
+    db.create_document("bucket_1", document("huge", &[], &oversized_fields)).await.unwrap();
+
+    let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
+    let repo = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+
+    for (file_id, logo_rel, query, bg) in [
+        ("text", "app/config/storage/logos/none.png", "width=32", "#eceff1"),
+        ("video", "app/config/storage/logos/video.png", "width=32", "#eceff1"),
+        ("huge", "app/config/storage/logos/image.png", "width=32", "#eceff1"),
+        ("text", "app/config/storage/logos/none.png", "width=32&background=112233", "#112233"),
+    ] {
+        let answer = preview(&platform, file_id, query, &[ADA]).await;
+        assert_eq!(answer.status, 200, "{file_id}?{query}: {}", String::from_utf8_lossy(&answer.body));
+        assert_eq!(answer.header("content-type"), "image/png", "{file_id}?{query}");
+        let logo = std::fs::read(repo.join(logo_rel)).unwrap();
+        let expected = Canvas::decode(&logo, Limits::default())
+            .unwrap()
+            .apply(Transform { width: 32, background: Some(bg.to_owned()), ..Transform::default() })
+            .unwrap()
+            .encode(OutputFormat::Png, None)
+            .unwrap();
+        assert_eq!(answer.body.as_ref(), expected.as_slice(), "{file_id}?{query}");
+    }
+
+    cleanup(test);
+}
+
+/// `gravity=auto` without `_APP_AUTOGRAVITY_HOST` returns `400 general_argument_invalid`; with a
+/// configured host it posts the raw image to `/analyze`, applies the focal point, caches it in
+/// `state.cache`, and skips `/analyze` when the aspect ratio does not change.
+#[utopia_async::test]
+async fn autogravity_detects_caches_and_validates() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use utopia_async::io::{AsyncReadExt, AsyncWriteExt};
+
+    let test = "previews-autogravity";
+    cache_root();
+    let pools = pools(test).await;
+    let (_, db) = seed(&pools).await;
+    cache_collection(&db).await;
+    let dir = directory(test);
+    let source = image(OutputFormat::Png);
+    put(&db, &dir, "png", "photo.png", "image/png", &source).await;
+
+    // 1. Unconfigured host: 400 general_argument_invalid (matching Get.php:290-295).
+    let disabled = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
+    let err = preview(&disabled, "png", "width=20&height=40&gravity=auto", &[ADA]).await;
+    assert_eq!(err.status, 400);
+    assert_eq!(err.kind(), "general_argument_invalid");
+
+    // 2. Configured mock server returning (0.2, 0.8) and counting calls.
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_srv = hits.clone();
+    let listener = utopia_async::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    utopia_async::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else { break };
+            let hits = hits_srv.clone();
+            utopia_async::spawn(async move {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let mut header_end = None;
+                let mut content_len = 0usize;
+                loop {
+                    let Ok(n) = stream.read(&mut chunk).await else { return };
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    if header_end.is_none()
+                        && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
+                    {
+                        header_end = Some(pos + 4);
+                        let headers = String::from_utf8_lossy(&buf[..pos]);
+                        for line in headers.lines() {
+                            if let Some((k, v)) = line.split_once(':')
+                                && k.eq_ignore_ascii_case("content-length")
+                            {
+                                content_len = v.trim().parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                    if let Some(end) = header_end
+                        && buf.len() >= end + content_len
+                    {
+                        break;
+                    }
+                }
+                hits.fetch_add(1, Ordering::SeqCst);
+                let body = r#"{"gravity":{"x":0.2,"y":0.8}}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+
+    let cache = Arc::new(utopia_cache::Memory::new());
+    let enabled =
+        support::platform_with_autogravity(&pools, cache, fake_redis(Commands::default()), &format!("http://{addr}"))
+            .await;
+
+    // Different aspect ratio (64x48 -> 20x40): calls /analyze once and applies focus(0.2, 0.8).
+    let first = preview(&enabled, "png", "width=20&height=40&gravity=auto", &[ADA]).await;
+    assert_eq!(first.status, 200, "{}", String::from_utf8_lossy(&first.body));
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    let expected = Canvas::decode(&source, Limits::default())
+        .unwrap()
+        .apply(Transform {
+            width: 20,
+            height: 40,
+            focus: Some(utopia_image::FocalPoint::new(0.2, 0.8).unwrap()),
+            ..Transform::default()
+        })
+        .unwrap()
+        .encode(OutputFormat::Png, None)
+        .unwrap();
+    assert_eq!(first.body.as_ref(), expected.as_slice());
+
+    // Different crop dimensions on the same source image: hits autogravity cache (still 1 call).
+    let second = preview(&enabled, "png", "width=16&height=32&gravity=auto", &[ADA]).await;
+    assert_eq!(second.status, 200);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // Same aspect ratio (64x48 -> 32x24): never calls /analyze.
+    put(&db, &dir, "png2", "photo2.png", "image/png", &image(OutputFormat::Jpeg)).await;
+    let same_ratio = preview(&enabled, "png2", "width=32&height=24&gravity=auto", &[ADA]).await;
+    assert_eq!(same_ratio.status, 200);
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // 3. Upstream failure returns 500 general_server_error (matching Get.php:323-325).
+    let fail_listener = utopia_async::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fail_addr = fail_listener.local_addr().unwrap();
+    utopia_async::spawn(async move {
+        if let Ok((mut stream, _)) = fail_listener.accept().await {
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf).await;
+            let body = r#"{"error":"damaged image"}"#;
+            let resp = format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes()).await;
+        }
+    });
+    let failing = support::platform_with_autogravity(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        fake_redis(Commands::default()),
+        &format!("http://{fail_addr}"),
+    )
+    .await;
+    let failed = preview(&failing, "png", "width=22&height=44&gravity=auto", &[ADA]).await;
+    assert_eq!((failed.status, failed.kind().as_str()), (500, "general_server_error"));
+
+    cleanup(test);
+}
+
+/// What this port leaves to PHP: HEIC output (`libheif` is not linked), refused with
+/// `general_not_implemented` and its reason, nothing rendered or recorded.
 #[utopia_async::test]
 async fn the_rest_is_refused_to_php() {
     let (platform, db) = serving("previews-refused").await;
-    for (file, query, reason) in [
-        ("png", "width=10&height=20&gravity=auto", "previewAutogravity"),
-        ("png", "borderWidth=2&borderColor=ff0000", "previewTransformation"),
-        ("png", "borderRadius=4", "previewTransformation"),
-        ("png", "opacity=0.5", "previewTransformation"),
-        ("png", "rotation=90", "previewTransformation"),
-        ("png", "background=00ff00", "previewTransformation"),
-        ("png", "output=avif", "previewCodec"),
-        ("png", "output=heic", "previewCodec"),
-        ("text", "width=10", "previewLogo"),
-    ] {
-        let answer = preview(&platform, file, query, &[ADA]).await;
-        assert_eq!(answer.kind(), "general_not_implemented", "{file}?{query}");
-        assert_eq!(answer.header("x-appwrite-unported-reason"), reason, "{file}?{query}");
-    }
+    let answer = preview(&platform, "png", "output=heic", &[ADA]).await;
+    assert_eq!(answer.kind(), "general_not_implemented");
+    assert_eq!(answer.header("x-appwrite-unported-reason"), "previewCodec");
     settle().await;
     assert!(db.find("cache", Vec::new(), utopia_database::PermissionType::Read).await.unwrap().is_empty());
     cleanup("previews-refused");

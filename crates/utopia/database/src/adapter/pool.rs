@@ -1128,6 +1128,14 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         self.pin().is_some_and(|pinned| pinned.locks_rows())
     }
 
+    /// The pinned connection's engine inside a transaction, else the last one lent, else `pool`.
+    fn engine_name(&self) -> &'static str {
+        if let Some(pinned) = self.pin() {
+            return pinned.engine_name();
+        }
+        lock(&self.last).as_ref().map_or("pool", |last| last.engine_name())
+    }
+
     fn spare_connections(&self) -> Option<Spare> {
         let pool = self.read_pool();
         let free = if self.pin().is_some() { 0 } else { pool.count() };

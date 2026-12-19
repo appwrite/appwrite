@@ -1411,7 +1411,7 @@ parameters:
 			path: src/Subscription.php
 
 		-
-			message: '#^Binary operation "\+\=" between float\|int and mixed results in an error\.$#'
+			message: '#^Binary operation "\+\=" between \(float\<min, max\>\|int\) and mixed results in an error\.$#'
 			identifier: assignOp.invalid
 			count: 1
 			path: src/Transport/SwooleTransport.php
@@ -1855,7 +1855,7 @@ parameters:
 			path: tests/E2E/ServiceTest.php
 
 		-
-			message: '#^Parameter \#2 \$array of method PHPUnit\\Framework\\Assert\:\:assertArrayHasKey\(\) expects array\<mixed\>\|ArrayAccess\<\(int\|string\), covariant mixed\>, mixed given\.$#'
+			message: '#^Parameter \#2 \$array of method PHPUnit\\Framework\\Assert\:\:assertArrayHasKey\(\) expects array\<mixed\>\|ArrayAccess\<\*, \*\>, mixed given\.$#'
 			identifier: argument.type
 			count: 2
 			path: tests/E2E/ServiceTest.php
@@ -1996,12 +1996,6 @@ parameters:
 			message: '#^Parameter \#1 \$requests of method Utopia\\NATS\\Connection\:\:requestBatch\(\) expects list\<Utopia\\NATS\\Request\>, array given\.$#'
 			identifier: argument.type
 			count: 1
-			path: tests/RequestsTest.php
-
-		-
-			message: '#^Possibly invalid array key type int\<0, max\>\|null\.$#'
-			identifier: offsetAccess.invalidOffset
-			count: 2
 			path: tests/RequestsTest.php
 
 		-

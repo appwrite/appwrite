@@ -56,7 +56,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut session = Document::default();
     session.put("$id", DbValue::from(appwrite_core::database::unique_id().as_str()));
     session.put("userId", DbValue::from(user.id.as_str()));
-    session.put("userInternalId", documents::internal_id(user.sequence));
+    session.put("userInternalId", documents::internal_id(&user.sequence));
     session.put("provider", DbValue::from("server"));
     session.put("secret", DbValue::from(base::token_hash(&secret)?.as_str()));
     session.put("userAgent", DbValue::from(user_agent.as_str()));

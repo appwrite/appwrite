@@ -201,10 +201,10 @@ pub(crate) async fn change_address(
                 target.identifier = address.clone();
             }
             if locked.as_deref() != Some(address.as_str()) {
-                unchecked.skip(User::void_address_proofs(&db, user.sequence, channel)).await?;
+                unchecked.skip(User::void_address_proofs(&db, &user.sequence, channel)).await?;
             }
             if first_password {
-                unchecked.skip(delete_recovery_tokens(&db, user.sequence)).await?;
+                unchecked.skip(delete_recovery_tokens(&db, &user.sequence)).await?;
             }
             Ok(Ok(user))
         })
@@ -217,8 +217,8 @@ pub(crate) async fn change_address(
 }
 
 /// `User::deleteRecoveryTokens`: the account's pending recovery links and codes.
-pub(crate) async fn delete_recovery_tokens(db: &Database, sequence: i64) -> utopia_database::Result<()> {
-    if sequence == 0 {
+pub(crate) async fn delete_recovery_tokens(db: &Database, sequence: &str) -> utopia_database::Result<()> {
+    if sequence.is_empty() {
         return Ok(());
     }
     db.delete_documents(
@@ -236,7 +236,7 @@ pub(crate) async fn invalidate_authentication(db: &Database, user: &User, keep: 
     for session in user.sessions.iter().filter(|s| Some(s.id.as_str()) != keep) {
         db.delete_document("sessions", &session.id).await?;
     }
-    if user.sequence == 0 {
+    if user.sequence.is_empty() {
         return Ok(());
     }
     db.delete_documents(
