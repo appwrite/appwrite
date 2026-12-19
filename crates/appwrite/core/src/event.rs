@@ -234,7 +234,7 @@ fn unique(items: Vec<String>) -> Vec<String> {
     out
 }
 
-const USER_EVENTS_WITHOUT_ACCESS_CHANGE: [&str; 15] = [
+const USER_EVENTS_WITHOUT_ACCESS_CHANGE: [&str; 17] = [
     "create",
     "update.name",
     "update.prefs",
@@ -250,6 +250,8 @@ const USER_EVENTS_WITHOUT_ACCESS_CHANGE: [&str; 15] = [
     "tokens.*.create",
     "challenges.*.create",
     "identities.*.delete",
+    "notifications.*.create",
+    "notifications.*.update",
 ];
 
 /// The `database` and `collection` (or `table`) contexts of an event about a database's documents

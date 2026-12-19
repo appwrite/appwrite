@@ -336,6 +336,9 @@ final class EvaluationCustomServerTest extends Scope
 
         // The phone reads the resolved alert by its subject, the alert its push names, and the bell shows it read in place.
         $resolved = $this->bellNotifications($name)[0];
+        // Snoozed, so the push that clears the read alert from the tray is shown to ignore snoozes.
+        $snoozed = $this->client->call(Client::METHOD_PATCH, '/account/prefs', $device['headers'], ['prefs' => ['beep' => ['snoozes' => ['*' => (new \DateTimeImmutable('+1 hour'))->format(\DATE_ATOM)]]]]);
+        $this->assertSame(200, $snoozed['headers']['status-code']);
         $read = $this->client->call(Client::METHOD_PATCH, '/notifications', [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
@@ -353,6 +356,16 @@ final class EvaluationCustomServerTest extends Scope
         $bell = $this->bellNotifications($name)[0];
         $this->assertTrue($bell['read']);
         $this->assertSame($resolved['$updatedAt'], $bell['$updatedAt']);
+
+        // Every device gets a silent push naming the read alert, which shows nothing and wakes the app to clear its tray.
+        $cleared = $this->waitForPush($device['token'], null, null, fn (array $push) => ($push['data']['type'] ?? null) === 'read');
+        $this->assertSame(['type' => 'read', 'alertIds' => $firing['alertId']], $cleared['data']);
+        $this->assertSame('normal', $cleared['priority']);
+        foreach (['title', 'body', 'tag', 'sound', 'critical', 'mutableContent'] as $key) {
+            $this->assertArrayNotHasKey($key, $cleared);
+        }
+        $unsnoozed = $this->client->call(Client::METHOD_PATCH, '/account/prefs', $device['headers'], ['prefs' => ['beep' => ['snoozes' => []]]]);
+        $this->assertSame(200, $unsnoozed['headers']['status-code']);
 
         // The firing and the resolution are each counted once as the monitor's usage, for the console to chart.
         $usage = [
@@ -2895,11 +2908,11 @@ final class EvaluationCustomServerTest extends Scope
     }
 
     /**
-     * The pushes the mock push service received for `$token` with `$tag`, oldest first.
+     * The pushes the mock push service received for `$token` with `$tag`, or with no tag when it is null, oldest first.
      *
      * @return list<array<string, mixed>>
      */
-    private function pushes(string $token, string $tag): array
+    private function pushes(string $token, ?string $tag): array
     {
         $pushes = [];
         // The .env points APNs and FCM at separate mock paths, so each push says which service carried it.
@@ -2921,7 +2934,7 @@ final class EvaluationCustomServerTest extends Scope
      * @param (callable(array<string, mixed>): bool)|null $match
      * @return array<string, mixed>
      */
-    private function waitForPush(string $token, string $tag, ?string $status, ?callable $match = null): array
+    private function waitForPush(string $token, ?string $tag, ?string $status, ?callable $match = null): array
     {
         $found = [];
         $this->assertEventually(function () use ($token, $tag, $status, $match, &$found) {
