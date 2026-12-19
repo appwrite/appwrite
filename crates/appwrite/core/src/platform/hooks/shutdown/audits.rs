@@ -63,7 +63,7 @@ pub(super) fn actor(user: Option<&User>, key: Option<&ApiKey>, admin: bool, proj
     let kind;
     if let Some(user) = user {
         id = user.id.clone();
-        if user.sequence != 0 {
+        if !user.sequence.is_empty() {
             sequence = user.sequence.to_string();
         }
         name = user.name.clone().unwrap_or_default();
@@ -83,7 +83,7 @@ pub(super) fn actor(user: Option<&User>, key: Option<&ApiKey>, admin: bool, proj
             && let Some(stored) = &key.stored
         {
             id = stored.id.clone();
-            if stored.sequence != 0 {
+            if !stored.sequence.is_empty() {
                 sequence = stored.sequence.to_string();
             }
         }
@@ -176,7 +176,7 @@ mod tests {
     fn user(kind: Option<&str>) -> User {
         User {
             id: "user1".to_owned(),
-            sequence: 42,
+            sequence: "42".to_owned(),
             name: Some("Ada".to_owned()),
             email: Some("ada@example.com".to_owned()),
             kind: kind.map(str::to_owned),
@@ -199,7 +199,7 @@ mod tests {
             site_id: String::new(),
             stored: stored.then(|| Key {
                 id: "key1".to_owned(),
-                sequence: 7,
+                sequence: "7".to_owned(),
                 name: "CI key".to_owned(),
                 scopes: Vec::new(),
                 secret: String::new(),
