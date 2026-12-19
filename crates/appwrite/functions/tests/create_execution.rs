@@ -323,7 +323,7 @@ async fn job_snapshot_and_caller() {
         assert!(!reply["body"].to_string().contains("private"));
         if caller.0 == "x-appwrite-key" {
             let fixture: Value =
-                serde_json::from_str(include_str!("../../../../tests/e2e/Services/Functions/async-job.json")).unwrap();
+                serde_json::from_str(include_str!("../../../../tests/e2e/Support/Functions/async-job.json")).unwrap();
             assert_eq!(normalized(job), fixture);
             assert_eq!(execution["$permissions"], json!([]));
             assert_eq!(job["jwt"], "");
@@ -570,7 +570,7 @@ async fn replay_and_body_limit() {
     )
     .await;
     let fixture: Value =
-        serde_json::from_str(include_str!("../../../../tests/e2e/Services/Functions/async-job.json")).unwrap();
+        serde_json::from_str(include_str!("../../../../tests/e2e/Support/Functions/async-job.json")).unwrap();
     let mut deployment = fixture["deployment"].clone();
     deployment["$collection"] = json!("deployments");
     deployment["$permissions"] = json!([]);

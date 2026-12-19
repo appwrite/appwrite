@@ -6,6 +6,7 @@ namespace Tests\E2E\Services\Realtime;
 
 use CURLFile;
 use Exception;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
@@ -14,6 +15,7 @@ use Tests\E2E\Scopes\SideClient;
 use Tests\E2E\Services\Functions\FunctionsBase;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\System\System;
 use WebSocket\Client as WebSocketClient;
@@ -8082,5 +8084,4609 @@ final class RealtimeCustomClientTest extends Scope
         }
 
         $client->close();
+    }
+
+    private string $realtimeTransport = 'url';
+
+    /**
+     * Queries go in the connection URL, or in a `subscribe` message after connecting.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function realtimeQueryTransports(): array
+    {
+        return [
+            'url' => ['url'],
+            'message' => ['message'],
+        ];
+    }
+
+    private function supportForCheckConnectionStatus(): bool
+    {
+        return $this->realtimeTransport === 'url';
+    }
+
+    private function getQueryWebsocket(
+        array $channels = [],
+        array $headers = [],
+        ?string $projectId = null,
+        ?array $queries = null,
+        int $timeout = 2
+    ): WebSocketClient {
+        return $this->realtimeTransport === 'message'
+            ? $this->getSubscribeMessageWebsocket($channels, $headers, $projectId, $queries, $timeout)
+            : $this->getQueryWebsocket($channels, $headers, $projectId, $queries, $timeout);
+    }
+
+    private function assertConnectionStatusIfSupported($client): ?array
+    {
+        if (!$this->supportForCheckConnectionStatus()) {
+            return null;
+        }
+
+        $response = json_decode($client->receive(), true);
+        $this->assertSame('connected', $response['type']);
+        return $response;
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testAccountChannelWithQuery(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $userId = $user['$id'] ?? '';
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Subscribe with query that matches current user
+        $client = $this->getQueryWebsocket(['account'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::equal('$id', [$userId])->toString(),
+        ]);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Update account name - should receive event (matches query)
+        $name = "Test User " . uniqid();
+        $this->client->call(Client::METHOD_PATCH, '/account/name', array_merge([
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ]), [
+            'name' => $name
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals($name, $event['data']['payload']['name']);
+
+        $client->close();
+
+
+        $user = $this->getUser();
+        $userId = $user['$id'] ?? '';
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Subscribe with query that does NOT match current user
+        $client = $this->getQueryWebsocket(['account'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::notEqual('$id', [$userId])->toString(),
+        ]);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Update account name - should NOT receive event (doesn't match query)
+        $name = "Test User " . uniqid();
+        $this->client->call(Client::METHOD_PATCH, '/account/name', array_merge([
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ]), [
+            'name' => $name
+        ]);
+
+        // Should timeout - no event should be received
+        try {
+            $data = $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testDatabaseChannelWithQuery(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Query Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/status', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        $targetDocumentId = Id::unique();
+
+        // Subscribe with query for specific document ID
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::equal('$id', [$targetDocumentId])->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document with matching ID - should receive event
+        $document = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $targetDocumentId,
+            'data' => [
+                'status' => 'active'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals($targetDocumentId, $event['data']['payload']['$id']);
+
+        // Create document with different ID - should NOT receive event
+        $otherDocumentId = Id::unique();
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $otherDocumentId,
+            'data' => [
+                'status' => 'inactive'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'NotEqual Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/status', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        $excludedDocumentId = Id::unique();
+
+        // Subscribe with query that excludes specific document ID
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::notEqual('$id', [$excludedDocumentId])->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document with different ID - should receive event
+        $allowedDocumentId = Id::unique();
+        $document = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $allowedDocumentId,
+            'data' => [
+                'status' => 'active'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals($allowedDocumentId, $event['data']['payload']['$id']);
+
+        // Create document with excluded ID - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $excludedDocumentId,
+            'data' => [
+                'status' => 'inactive'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'GreaterThan Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/integer', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'score',
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/score', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        // Subscribe with query for score > 50
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::greaterThan('score', 50)->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document with score > 50 - should receive event
+        $document1 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'score' => 75
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals(75, $event['data']['payload']['score']);
+
+        // Create document with score <= 50 - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'score' => 30
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'LesserThan Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/integer', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'age',
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/age', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        // Subscribe with query for age < 18
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::lessThan('age', 18)->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document with age < 18 - should receive event
+        $document1 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'age' => 15
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals(15, $event['data']['payload']['age']);
+
+        // Create document with age >= 18 - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'age' => 25
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'GreaterEqual Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/integer', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'priority',
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/priority', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        // Subscribe with query for priority >= 5
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::greaterThanEqual('priority', 5)->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document with priority = 5 - should receive event
+        $document1 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'priority' => 5
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals(5, $event['data']['payload']['priority']);
+
+        // Create document with priority > 5 - should receive event
+        $document2 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'priority' => 8
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals(8, $event['data']['payload']['priority']);
+
+        // Create document with priority < 5 - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'priority' => 3
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'LesserEqual Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/integer', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'level',
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/level', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        // Subscribe with query for level <= 10
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::lessThanEqual('level', 10)->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document with level = 10 - should receive event
+        $document1 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'level' => 10
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals(10, $event['data']['payload']['level']);
+
+        // Create document with level < 10 - should receive event
+        $document2 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'level' => 7
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals(7, $event['data']['payload']['level']);
+
+        // Create document with level > 10 - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'level' => 15
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+
+        // Inclusive range: level 10 is between 5 and 10, level 15 is not
+        $between = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::between('level', 5, 10)->toString(),
+        ], 10);
+        $this->assertConnectionStatusIfSupported($between);
+
+        $notBetween = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::notBetween('level', 5, 10)->toString(),
+        ], 10);
+        $this->assertConnectionStatusIfSupported($notBetween);
+
+        foreach ([10, 15] as $level) {
+            $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+            ], $this->getHeaders()), [
+                'documentId' => Id::unique(),
+                'data' => [
+                    'level' => $level
+                ],
+                'permissions' => [
+                    Permission::read(Role::any()),
+                ],
+            ]);
+        }
+
+        $event = json_decode($between->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals(10, $event['data']['payload']['level']);
+
+        $event = json_decode($notBetween->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals(15, $event['data']['payload']['level']);
+
+        foreach ([$between, $notBetween] as $client) {
+            try {
+                $client->receive();
+                $this->fail('Expected TimeoutException - event should be filtered');
+            } catch (TimeoutException $e) {
+                $this->addToAssertionCount(1);
+            }
+
+            $client->close();
+        }
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'IsNull Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'description',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/description', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        // Subscribe with query for description IS NULL
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::isNull('description')->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document without description - should receive event
+        $document1 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'description' => null
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+
+        // Create document with description - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'description' => 'Has description'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'IsNotNull Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'email',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/email', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        // Subscribe with query for email IS NOT NULL
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::isNotNull('email')->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document with email - should receive event
+        $document1 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'email' => 'test@example.com'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals('test@example.com', $event['data']['payload']['email']);
+
+        // Create document without email - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'And Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/integer', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'priority',
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/status', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/priority', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        // Subscribe with AND query: status = 'active' AND priority > 5
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::and([
+                Query::equal('status', ['active']),
+                Query::greaterThan('priority', 5)
+            ])->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document matching both conditions - should receive event
+        $document1 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'status' => 'active',
+                'priority' => 8
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals('active', $event['data']['payload']['status']);
+        $this->assertEquals(8, $event['data']['payload']['priority']);
+
+        // Create document with status = 'active' but priority <= 5 - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'status' => 'active',
+                'priority' => 3
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Create document with priority > 5 but status != 'active' - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'status' => 'inactive',
+                'priority' => 9
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Or Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'type',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/type', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        // Subscribe with OR query: type = 'urgent' OR type = 'critical'
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::or([
+                Query::equal('type', ['urgent']),
+                Query::equal('type', ['critical'])
+            ])->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document with type = 'urgent' - should receive event
+        $document1 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'type' => 'urgent'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals('urgent', $event['data']['payload']['type']);
+
+        // Create document with type = 'critical' - should receive event
+        $document2 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'type' => 'critical'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals('critical', $event['data']['payload']['type']);
+
+        // Create document with type = 'normal' - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'type' => 'normal'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Complex Query Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'category',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/integer', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'score',
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/category', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/score', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        // Subscribe with complex query: (category = 'premium' OR category = 'vip') AND score >= 80
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::and([
+                Query::or([
+                    Query::equal('category', ['premium']),
+                    Query::equal('category', ['vip'])
+                ]),
+                Query::greaterThanEqual('score', 80)
+            ])->toString(),
+        ], 10);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document with category = 'premium' and score >= 80 - should receive event
+        $document1 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'category' => 'premium',
+                'score' => 85
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals('premium', $event['data']['payload']['category']);
+        $this->assertEquals(85, $event['data']['payload']['score']);
+
+        // Create document with category = 'vip' and score >= 80 - should receive event
+        $document2 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'category' => 'vip',
+                'score' => 90
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals('vip', $event['data']['payload']['category']);
+        $this->assertEquals(90, $event['data']['payload']['score']);
+
+        // Create document with category = 'premium' but score < 80 - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'category' => 'premium',
+                'score' => 70
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Create document with score >= 80 but category != 'premium' or 'vip' - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => Id::unique(),
+            'data' => [
+                'category' => 'standard',
+                'score' => 85
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testCollectionScopedDocumentsChannelReceivesEvents(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Scoped Channel DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Scoped Channel Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/status', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        // Subscribe only to the fully-qualified documents channel for this collection
+        $scopedChannel = 'databases.' . $databaseId . '.collections.' . $collectionId . '.documents';
+        $client = $this->getQueryWebsocket([$scopedChannel], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ]);
+
+        $response = $this->assertConnectionStatusIfSupported($client);
+        if ($response !== null) {
+            $this->assertContains($scopedChannel, $response['data']['channels']);
+        }
+
+        // Create document in that collection - should receive event on the scoped channel
+        $documentId = Id::unique();
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $documentId,
+            'data' => [
+                'status' => 'active'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals($documentId, $event['data']['payload']['$id']);
+
+        $client->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testCollectionScopedDocumentsChannelWithQuery(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Scoped Channel Query DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Scoped Channel Query Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/status', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        $targetDocumentId = Id::unique();
+
+        // Subscribe with query for specific document ID on the fully-qualified documents channel
+        $scopedChannel = 'databases.' . $databaseId . '.collections.' . $collectionId . '.documents';
+        $client = $this->getQueryWebsocket([$scopedChannel], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::equal('$id', [$targetDocumentId])->toString(),
+        ]);
+
+        $response = $this->assertConnectionStatusIfSupported($client);
+        if ($response !== null) {
+            $this->assertContains($scopedChannel, $response['data']['channels']);
+        }
+
+        // Create document with matching ID - should receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $targetDocumentId,
+            'data' => [
+                'status' => 'active'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals($targetDocumentId, $event['data']['payload']['$id']);
+
+        // Create document with different ID - should NOT receive event
+        $otherDocumentId = Id::unique();
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $otherDocumentId,
+            'data' => [
+                'status' => 'inactive'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered for scoped channel query');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testFilesChannelWithQuery(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Create bucket
+        $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'bucketId' => Id::unique(),
+            'name' => 'Query Test Bucket',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ]
+        ]);
+        $bucketId = $bucket['body']['$id'];
+
+        $targetFileId = Id::unique();
+
+        // Subscribe with query for specific file ID
+        $client = $this->getQueryWebsocket(['files'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::equal('$id', [$targetFileId])->toString(),
+        ]);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create file with matching ID - should receive event
+        $file = $this->client->call(Client::METHOD_POST, '/storage/buckets/' . $bucketId . '/files', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'fileId' => $targetFileId,
+            'file' => new CURLFile(realpath(__DIR__ . '/../../../resources/logo.png'), 'image/png', 'logo.png'),
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals($targetFileId, $event['data']['payload']['$id']);
+
+        // Create file with different ID - should NOT receive event
+        $otherFileId = Id::unique();
+        $this->client->call(Client::METHOD_POST, '/storage/buckets/' . $bucketId . '/files', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'fileId' => $otherFileId,
+            'file' => new CURLFile(realpath(__DIR__ . '/../../../resources/logo.png'), 'image/png', 'logo2.png'),
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testMultipleQueriesWithAndLogic(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Multiple Queries Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/status', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        $targetDocId = Id::unique();
+
+        // Subscribe with multiple 'queries' (AND logic - ALL 'queries' must match for event to be received)
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::equal('$id', [$targetDocId])->toString(),
+            Query::equal('status', ['active'])->toString(),
+        ]);
+
+        $this->assertConnectionStatusIfSupported($client);
+
+        // Create document matching BOTH 'queries' - should receive event
+        $document1 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $targetDocId,
+            'data' => [
+                'status' => 'active'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals($targetDocId, $event['data']['payload']['$id']);
+        $this->assertEquals('active', $event['data']['payload']['status']);
+
+        // Create document matching NEITHER query - should not receive event
+        // keeping it here as below are the documents created with status=>active
+        // so it will also be received, but the query key can be used to distinguish it
+        $anotherDocId = Id::unique();
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $anotherDocId,
+            'data' => [
+                'status' => 'inactive'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered (neither query matches)');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Create document with matching ID but wrong status - should NOT receive event (only one query matches)
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $targetDocId,
+            'data' => [
+                'status' => 'inactive'
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered (ID matches but status does not)');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testQueryKeys(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Query Keys Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Query Keys Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        // Attributes used by 'queries'
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/status', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'category',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/category', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        $queryStatusActive = Query::equal('status', ['active'])->toString();
+        $queryStatusPending = Query::equal('status', ['pending'])->toString();
+        $queryComplex = Query::and([
+            Query::equal('status', ['active']),
+            Query::equal('category', ['gold']),
+        ])->toString();
+
+        // Subscribe with no 'queries' -> should receive all events (has select("*") subscription)
+        $clientAll = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ]);
+
+        // Subscribe with query1 (status == active)
+        $clientQ1 = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            $queryStatusActive,
+        ]);
+
+        // Subscribe with query2 (status == pending)
+        $clientQ2 = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            $queryStatusPending,
+        ]);
+
+        // Subscribe with complex query (status == active AND category == gold)
+        $clientComplex = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            $queryComplex,
+        ]);
+
+        // All clients should be connected
+        foreach ([$clientAll, $clientQ1, $clientQ2, $clientComplex] as $client) {
+            $this->assertConnectionStatusIfSupported($client);
+        }
+
+        // 1) Create active/gold document -> should match Q1 and complex, and be seen by all
+        $docActiveGoldId = Id::unique();
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $docActiveGoldId,
+            'data' => [
+                'status' => 'active',
+                'category' => 'gold',
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        // clientAll: should receive event, subscriptions should not be empty (has select("*") subscription that matches)
+        $eventAll = json_decode($clientAll->receive(), true);
+        $this->assertEquals('event', $eventAll['type']);
+        $this->assertEquals($docActiveGoldId, $eventAll['data']['payload']['$id']);
+        $this->assertArrayHasKey('subscriptions', $eventAll['data']);
+        $this->assertIsArray($eventAll['data']['subscriptions']);
+        // clientAll has select("*") subscription that matches all events, so subscriptions should not be empty
+        $this->assertNotEmpty($eventAll['data']['subscriptions']);
+
+        // clientQ1: should receive event, subscriptions should not be empty (query matched)
+        $eventQ1 = json_decode($clientQ1->receive(), true);
+        $this->assertEquals('event', $eventQ1['type']);
+        $this->assertEquals($docActiveGoldId, $eventQ1['data']['payload']['$id']);
+        $this->assertArrayHasKey('subscriptions', $eventQ1['data']);
+        $this->assertIsArray($eventQ1['data']['subscriptions']);
+        // clientQ1 has a query that matches, so subscriptions should not be empty
+        $this->assertNotEmpty($eventQ1['data']['subscriptions']);
+
+        // clientQ2: should NOT receive event (status is active, not pending)
+        try {
+            $clientQ2->receive();
+            $this->fail('Expected TimeoutException - event should be filtered for clientQ2 (active document)');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // clientComplex: should receive event, subscriptions should not be empty (query matched)
+        $eventComplex = json_decode($clientComplex->receive(), true);
+        $this->assertEquals('event', $eventComplex['type']);
+        $this->assertEquals($docActiveGoldId, $eventComplex['data']['payload']['$id']);
+        $this->assertArrayHasKey('subscriptions', $eventComplex['data']);
+        $this->assertIsArray($eventComplex['data']['subscriptions']);
+        // clientComplex has a query that matches, so subscriptions should not be empty
+        $this->assertNotEmpty($eventComplex['data']['subscriptions']);
+
+        // 2) Create pending/silver document -> should match Q2 only, and be seen by all
+        $docPendingSilverId = Id::unique();
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $docPendingSilverId,
+            'data' => [
+                'status' => 'pending',
+                'category' => 'silver',
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        // clientAll: should receive event, subscriptions should not be empty (has select("*") subscription that matches)
+        $eventAll2 = json_decode($clientAll->receive(), true);
+        $this->assertEquals('event', $eventAll2['type']);
+        $this->assertEquals($docPendingSilverId, $eventAll2['data']['payload']['$id']);
+        $this->assertArrayHasKey('subscriptions', $eventAll2['data']);
+        $this->assertIsArray($eventAll2['data']['subscriptions']);
+        // clientAll has select("*") subscription that matches all events, so subscriptions should not be empty
+        $this->assertNotEmpty($eventAll2['data']['subscriptions']);
+
+        // clientQ1: should NOT receive event (status is pending)
+        try {
+            $clientQ1->receive();
+            $this->fail('Expected TimeoutException - event should be filtered for clientQ1 (pending document)');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // clientQ2: should receive event, subscriptions should not be empty (query matched)
+        $eventQ2 = json_decode($clientQ2->receive(), true);
+        $this->assertEquals('event', $eventQ2['type']);
+        $this->assertEquals($docPendingSilverId, $eventQ2['data']['payload']['$id']);
+        $this->assertArrayHasKey('subscriptions', $eventQ2['data']);
+        $this->assertIsArray($eventQ2['data']['subscriptions']);
+        // clientQ2 has a query that matches, so subscriptions should not be empty
+        $this->assertNotEmpty($eventQ2['data']['subscriptions']);
+
+        // clientComplex: should NOT receive event (status is pending, category silver)
+        try {
+            $clientComplex->receive();
+            $this->fail('Expected TimeoutException - event should be filtered for complex subscription (pending document)');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $clientAll->close();
+        $clientQ1->close();
+        $clientQ2->close();
+        $clientComplex->close();
+    }
+
+    /**
+     * Ensure two separate subscriptions with different query keys
+     * only see their own matching events and expose the correct
+     * queryKey in queryKeys.
+     */
+    #[DataProvider('realtimeQueryTransports')]
+    public function testMultipleSubscriptionsDifferentQueryKeys(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Multiple Query Keys Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Multiple Query Keys Collection',
+            'permissions' => [
+                Permission::create(Role::user($user['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        // Attribute used by 'queries'
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/status', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        $queryStatusActive = Query::equal('status', ['active'])->toString();
+        $queryStatusPending = Query::equal('status', ['pending'])->toString();
+
+        // Two subscriptions on the same channel with different query keys
+        $clientQ1 = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            $queryStatusActive,
+        ]);
+
+        $clientQ2 = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            $queryStatusPending,
+        ]);
+
+        // Both should connect
+        $this->assertConnectionStatusIfSupported($clientQ1);
+        $this->assertConnectionStatusIfSupported($clientQ2);
+
+        // 1) active document -> only queryStatusActive subscription should see it
+        $docActiveId = Id::unique();
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $docActiveId,
+            'data' => [
+                'status' => 'active',
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $eventQ1 = json_decode($clientQ1->receive(), true);
+        $this->assertEquals('event', $eventQ1['type']);
+        $this->assertEquals($docActiveId, $eventQ1['data']['payload']['$id']);
+        $this->assertArrayHasKey('subscriptions', $eventQ1['data']);
+        $this->assertIsArray($eventQ1['data']['subscriptions']);
+        // clientQ1 has a query that matches, so subscriptions should not be empty
+        $this->assertNotEmpty($eventQ1['data']['subscriptions']);
+
+        try {
+            $clientQ2->receive();
+            $this->fail('Expected TimeoutException - clientQ2 should not receive active document');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // 2) pending document -> only queryStatusPending subscription should see it
+        $docPendingId = Id::unique();
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $docPendingId,
+            'data' => [
+                'status' => 'pending',
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $eventQ2 = json_decode($clientQ2->receive(), true);
+        $this->assertEquals('event', $eventQ2['type']);
+        $this->assertEquals($docPendingId, $eventQ2['data']['payload']['$id']);
+        $this->assertArrayHasKey('subscriptions', $eventQ2['data']);
+        $this->assertIsArray($eventQ2['data']['subscriptions']);
+        // clientQ2 has a query that matches, so subscriptions should not be empty
+        $this->assertNotEmpty($eventQ2['data']['subscriptions']);
+
+        try {
+            $clientQ1->receive();
+            $this->fail('Expected TimeoutException - clientQ1 should not receive pending document');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $clientQ1->close();
+        $clientQ2->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testSubscriptionPreservedAfterPermissionChange(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+        $userId = $user['$id'] ?? '';
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Permission Change Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Permission Change Collection',
+            'permissions' => [
+                Permission::create(Role::user($userId)),
+                Permission::read(Role::user($userId)),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/status', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        $targetDocumentId = Id::unique();
+
+        // Subscribe with query for specific document ID
+        $client = $this->getQueryWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::equal('$id', [$targetDocumentId])->toString(),
+        ]);
+
+        $originalSubscriptionId = null;
+        $response = $this->assertConnectionStatusIfSupported($client);
+        if ($response !== null) {
+            $this->assertArrayHasKey('subscriptions', $response['data']);
+            $this->assertIsArray($response['data']['subscriptions']);
+
+            // Store the original subscription mapping (index => subscriptionId)
+            $originalSubscriptionMapping = $response['data']['subscriptions'];
+            $this->assertNotEmpty($originalSubscriptionMapping);
+            // Get the first subscription ID and its index
+            $originalIndex = array_key_first($originalSubscriptionMapping);
+            $originalSubscriptionId = $originalSubscriptionMapping[$originalIndex];
+        }
+
+        // Create document with matching ID - should receive event
+        $document = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $targetDocumentId,
+            'data' => [
+                'status' => 'active'
+            ],
+            'permissions' => [
+                Permission::read(Role::user($userId)),
+                Permission::update(Role::user($userId)),
+            ],
+        ]);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals($targetDocumentId, $event['data']['payload']['$id']);
+        if ($originalSubscriptionId !== null) {
+            $this->assertArrayHasKey('subscriptions', $event['data']);
+            $this->assertContains($originalSubscriptionId, $event['data']['subscriptions']);
+        }
+
+        // Trigger permission change by creating a team owned by a DIFFERENT user,
+        $teamOwnerEmail = uniqid() . 'owner@localhost.test';
+        $teamOwnerPassword = 'password';
+
+        $teamOwner = $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'userId' => Id::unique(),
+            'email' => $teamOwnerEmail,
+            'password' => $teamOwnerPassword,
+            'name' => 'Team Owner',
+        ]);
+
+        $this->assertEquals(201, $teamOwner['headers']['status-code']);
+
+        $teamOwnerSession = $this->client->call(Client::METHOD_POST, '/account/sessions/email', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'email' => $teamOwnerEmail,
+            'password' => $teamOwnerPassword,
+        ]);
+
+        $teamOwnerSession = $teamOwnerSession['cookies']['a_session_' . $projectId] ?? '';
+
+        $team = $this->client->call(Client::METHOD_POST, '/teams', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $teamOwnerSession,
+        ], [
+            'teamId' => Id::unique(),
+            'name' => 'Test Team',
+        ]);
+        $teamId = $team['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/teams/' . $teamId . '/memberships', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'email' => $user['email'],
+            'roles' => ['member'],
+            'url' => 'http://localhost',
+        ]);
+
+        sleep(1);
+
+        // Verify subscription is still working after permission change
+        $nonMatchingDocumentId = Id::unique();
+        $document2 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $nonMatchingDocumentId,
+            'data' => [
+                'status' => 'active'
+            ],
+            'permissions' => [
+                Permission::read(Role::user($userId)),
+                Permission::update(Role::user($userId)),
+            ],
+        ]);
+
+        // This document doesn't match the query, so we shouldn't receive it
+        try {
+            $data = $client->receive();
+            $this->fail('Expected TimeoutException - document does not match query after permission change');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Create a NEW document with a different ID - should NOT receive event
+        $targetDocumentId2 = Id::unique();
+        $document3 = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $targetDocumentId2,
+            'data' => [
+                'status' => 'active'
+            ],
+            'permissions' => [
+                Permission::read(Role::user($userId)),
+                Permission::update(Role::user($userId)),
+            ],
+        ]);
+
+        sleep(1);
+
+        // This should NOT receive event because the query is for $targetDocumentId, not $targetDocumentId2
+        // This verifies the query is preserved after permission change
+        try {
+            $data = $client->receive();
+            $this->fail('Expected TimeoutException - new document does not match original query after permission change');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Create a document with the ORIGINAL matching ID - should receive event
+        $document4 = $this->client->call(Client::METHOD_PATCH, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents/' . $targetDocumentId, array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'data' => [
+                'status' => 'updated-after-permission-change'
+            ],
+        ]);
+
+        // Wait a bit for the event to be processed
+        sleep(1);
+
+        // Verify the event is received with the preserved subscription
+        $event2 = json_decode($client->receive(), true);
+        $this->assertEquals('event', $event2['type']);
+        $this->assertEquals($targetDocumentId, $event2['data']['payload']['$id']);
+        $this->assertEquals('updated-after-permission-change', $event2['data']['payload']['status']);
+        $this->assertArrayHasKey('subscriptions', $event2['data']);
+        $this->assertIsArray($event2['data']['subscriptions']);
+        $this->assertNotEmpty($event2['data']['subscriptions']);
+        // Subscription ID should remain stable after permission change
+        if ($originalSubscriptionId !== null) {
+            $this->assertContains($originalSubscriptionId, $event2['data']['subscriptions']);
+        }
+
+        $client->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testProjectChannelWithQuery(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Test OLD SDK behavior: project=projectId (string) in query param
+        // For reserved \"project\" param, string is treated as routing-only (project ID),
+        // and is not used as queries for the project channel. We should fall back to select(*).
+        $clientOldSdk = $this->getQueryWebsocket(['project'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], $projectId, null);
+
+        $response = $this->assertConnectionStatusIfSupported($clientOldSdk);
+        if ($response !== null) {
+            $this->assertContains('project', $response['data']['channels']);
+            // Should have default select(['*']) subscription since project param was treated as project ID, not queries
+            $this->assertArrayHasKey('subscriptions', $response['data']);
+            $this->assertIsArray($response['data']['subscriptions']);
+            $this->assertNotEmpty($response['data']['subscriptions']);
+        }
+
+        $clientOldSdk->close();
+
+        // Test NEW SDK behavior: project=Query array in query param, project ID in header
+        // The reserved param logic should use Query array as subscription queries for project channel
+        $queryArray = [Query::select(['*'])->toString()];
+        $clientNewSdk = $this->getWebsocketWithCustomQuery(
+            [
+                'channels' => ['project'],
+                'project' => [
+                    0 => [
+                        0 => $queryArray[0]
+                    ]
+                ]
+            ],
+            [
+                'origin' => 'http://localhost',
+                'cookie' => 'a_session_' . $projectId . '=' . $session,
+                'x-appwrite-project' => $projectId,
+            ]
+        );
+
+        $response = $this->assertConnectionStatusIfSupported($clientNewSdk);
+        if ($response !== null) {
+            $this->assertContains('project', $response['data']['channels']);
+            // Should have subscription with the provided query
+            $this->assertArrayHasKey('subscriptions', $response['data']);
+            $this->assertIsArray($response['data']['subscriptions']);
+            $this->assertNotEmpty($response['data']['subscriptions']);
+        }
+
+        $clientNewSdk->close();
+
+        // Test edge case: project param is array but not a valid Query array
+        // This should now fail with an invalid query error rather than silently falling back.
+        $clientEdgeCase = $this->getWebsocketWithCustomQuery(
+            [
+                'channels' => ['project'],
+                'project' => ['invalid', 'array']
+            ],
+            [
+                'origin' => 'http://localhost',
+                'cookie' => 'a_session_' . $projectId . '=' . $session,
+                'x-appwrite-project' => $projectId,
+            ]
+        );
+
+        $response = json_decode($clientEdgeCase->receive(), true);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('Invalid query', (string) $response['data']['message']);
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testTestsChannelWithQueries(string $transport)
+    {
+        $this->realtimeTransport = $transport;
+
+        $projectId = 'console';
+
+        // Subscribe without queries - should receive all events
+        $clientNoQuery = $this->getQueryWebsocket(
+            channels: ['tests'],
+            headers: ['origin' => 'http://localhost'],
+            projectId: $projectId,
+            timeout: 5
+        );
+
+        $this->assertConnectionStatusIfSupported($clientNoQuery);
+
+        // Subscribe with matching query - should receive events
+        $clientWithMatchingQuery = $this->getQueryWebsocket(
+            channels: ['tests'],
+            headers: ['origin' => 'http://localhost'],
+            projectId: $projectId,
+            queries: [Query::equal('response', ['WS:/v1/realtime:passed'])->toString()],
+            timeout: 5
+        );
+
+        $this->assertConnectionStatusIfSupported($clientWithMatchingQuery);
+
+        // Subscribe with non-matching query - should NOT receive events
+        $clientWithNonMatchingQuery = $this->getQueryWebsocket(
+            channels: ['tests'],
+            headers: ['origin' => 'http://localhost'],
+            projectId: $projectId,
+            queries: [Query::equal('response', ['failed'])->toString()]
+        );
+
+        $this->assertConnectionStatusIfSupported($clientWithNonMatchingQuery);
+
+        sleep(2);
+
+        // Client without query should receive event
+        $eventNoQuery = json_decode($clientNoQuery->receive(), true);
+        $this->assertEquals('event', $eventNoQuery['type']);
+        $this->assertEquals('test.event', $eventNoQuery['data']['events'][0]);
+        $this->assertEquals('WS:/v1/realtime:passed', $eventNoQuery['data']['payload']['response']);
+
+        // Client with matching query should receive event
+        $eventMatching = json_decode($clientWithMatchingQuery->receive(), true);
+        $this->assertEquals('event', $eventMatching['type']);
+        $this->assertEquals('test.event', $eventMatching['data']['events'][0]);
+        $this->assertEquals('WS:/v1/realtime:passed', $eventMatching['data']['payload']['response']);
+
+        // Client with non-matching query should NOT receive event
+        try {
+            $clientWithNonMatchingQuery->receive();
+            $this->fail('Expected TimeoutException - client with non-matching query should not receive event');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $clientNoQuery->close();
+        $clientWithMatchingQuery->close();
+        $clientWithNonMatchingQuery->close();
+    }
+
+    /**
+     * Sets up a database + collection + 'name' string attribute, returning their IDs.
+     * Used by action-channel tests to avoid duplicating fixture code.
+     *
+     * @return array{databaseId: string, collectionId: string}
+     */
+    private function createActorsCollection(): array
+    {
+        $database = $this->client->call(Client::METHOD_POST, '/databases', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Action Channel DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Actors',
+            'permissions' => [
+                Permission::create(Role::user($this->getUser()['$id'])),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]), [
+            'key' => 'name',
+            'size' => 256,
+            'required' => true,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/name', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        return ['databaseId' => $databaseId, 'collectionId' => $collectionId];
+    }
+
+    /**
+     * Creates a document with the given ID and name. Returns the parsed body.
+     * Permissions allow Role::any() for all CRUD so any session can observe the events.
+     *
+     * @return array<string, mixed>
+     */
+    private function createActor(string $databaseId, string $collectionId, string $documentId, string $name): array
+    {
+        $document = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'documentId' => $documentId,
+            'data' => ['name' => $name],
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        return $document['body'];
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testChannelActionFilterReflectedInConnectedResponse(string $transport): void
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        // Subscribing with an action suffix should round-trip the original channel
+        // name on the connected response. Only meaningful in URL-subscribe mode —
+        // the message-based path consumes the connected response inside its
+        // getWebsocket helper before returning, so we can't observe it here.
+        $client = $this->getQueryWebsocket([
+            'documents.create',
+            'documents.update',
+            'documents.upsert',
+            'documents',
+        ], $headers);
+
+        $connected = $this->assertConnectionStatusIfSupported($client);
+        if ($connected === null) {
+            $client->close();
+            $this->markTestSkipped('Connected-response channels are not surfaced through the message-based subscribe path.');
+        }
+
+        $this->assertContains('documents.create', $connected['data']['channels']);
+        $this->assertContains('documents.update', $connected['data']['channels']);
+        $this->assertContains('documents.upsert', $connected['data']['channels']);
+        $this->assertContains('documents', $connected['data']['channels']);
+
+        $client->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testChannelActionFilterDeliversOnlyMatchingActions(string $transport): void
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        ['databaseId' => $databaseId, 'collectionId' => $collectionId] = $this->createActorsCollection();
+
+        $createChannel = "databases.{$databaseId}.collections.{$collectionId}.documents.create";
+        $updateChannel = "databases.{$databaseId}.collections.{$collectionId}.documents.update";
+        $upsertChannel = "databases.{$databaseId}.collections.{$collectionId}.documents.upsert";
+
+        $clientCreate = $this->getQueryWebsocket([$createChannel], $headers);
+        $clientUpdate = $this->getQueryWebsocket([$updateChannel], $headers);
+        $clientUpsert = $this->getQueryWebsocket([$upsertChannel], $headers);
+
+        $this->assertConnectionStatusIfSupported($clientCreate);
+        $this->assertConnectionStatusIfSupported($clientUpdate);
+        $this->assertConnectionStatusIfSupported($clientUpsert);
+
+        $documentId = Id::unique();
+        $this->createActor($databaseId, $collectionId, $documentId, 'Chris Evans');
+
+        // Create event delivers only to the .create subscriber.
+        $createEvent = json_decode($clientCreate->receive(), true);
+        $this->assertEquals('event', $createEvent['type']);
+        $this->assertContains(
+            "databases.{$databaseId}.collections.{$collectionId}.documents.{$documentId}.create",
+            $createEvent['data']['events']
+        );
+        $this->assertEquals('Chris Evans', $createEvent['data']['payload']['name']);
+
+        try {
+            $clientUpdate->receive();
+            $this->fail('Update subscriber should not receive a create event.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        try {
+            $clientUpsert->receive();
+            $this->fail('Upsert subscriber should not receive a create event.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Update fires update events; only the .update subscriber should hear them.
+        $this->client->call(Client::METHOD_PATCH, "/databases/{$databaseId}/collections/{$collectionId}/documents/{$documentId}", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'data' => ['name' => 'Chris Evans 2'],
+        ]);
+
+        $updateEvent = json_decode($clientUpdate->receive(), true);
+        $this->assertEquals('event', $updateEvent['type']);
+        $this->assertContains(
+            "databases.{$databaseId}.collections.{$collectionId}.documents.{$documentId}.update",
+            $updateEvent['data']['events']
+        );
+        $this->assertEquals('Chris Evans 2', $updateEvent['data']['payload']['name']);
+
+        try {
+            $clientCreate->receive();
+            $this->fail('Create subscriber should not receive an update event.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        try {
+            $clientUpsert->receive();
+            $this->fail('Upsert subscriber should not receive an update event.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // PUT bulk upsert fires upsert events; only the .upsert subscriber should hear them.
+        $this->client->call(Client::METHOD_PUT, "/databases/{$databaseId}/collections/{$collectionId}/documents", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]), [
+            'documents' => [
+                [
+                    '$id' => Id::unique(),
+                    'name' => 'Robert Downey Jr.',
+                    '$permissions' => [
+                        Permission::read(Role::any()),
+                        Permission::update(Role::any()),
+                        Permission::delete(Role::any()),
+                    ],
+                ],
+            ],
+        ]);
+
+        $upsertEvent = json_decode($clientUpsert->receive(), true);
+        $this->assertEquals('event', $upsertEvent['type']);
+        $this->assertContains(
+            "databases.{$databaseId}.collections.*.documents.*.upsert",
+            $upsertEvent['data']['events']
+        );
+
+        try {
+            $clientCreate->receive();
+            $this->fail('Create subscriber should not receive an upsert event.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        try {
+            $clientUpdate->receive();
+            $this->fail('Update subscriber should not receive an upsert event.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $clientCreate->close();
+        $clientUpdate->close();
+        $clientUpsert->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testChannelActionFilterByDocumentId(string $transport): void
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        ['databaseId' => $databaseId, 'collectionId' => $collectionId] = $this->createActorsCollection();
+
+        // Use a known custom ID so the .id.action channel can be subscribed before the
+        // document exists. Without this the channel name can't be predicted.
+        $watchedId = 'actor-watched';
+        $idCreateChannel = "databases.{$databaseId}.collections.{$collectionId}.documents.{$watchedId}.create";
+
+        $clientWatched = $this->getQueryWebsocket([$idCreateChannel], $headers);
+        $connected = $this->assertConnectionStatusIfSupported($clientWatched);
+        if ($connected !== null) {
+            $this->assertContains($idCreateChannel, $connected['data']['channels']);
+        }
+
+        // Creating a *different* document should not trigger the watched-id subscription.
+        $this->createActor($databaseId, $collectionId, Id::unique(), 'Other Actor');
+
+        try {
+            $clientWatched->receive();
+            $this->fail('Subscriber to .{id}.create should not receive events for a different document.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        // Creating the watched document delivers exactly one create event.
+        $this->createActor($databaseId, $collectionId, $watchedId, 'Watched Actor');
+
+        $event = json_decode($clientWatched->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertContains(
+            "databases.{$databaseId}.collections.{$collectionId}.documents.{$watchedId}.create",
+            $event['data']['events']
+        );
+        $this->assertEquals($watchedId, $event['data']['payload']['$id']);
+        $this->assertEquals('Watched Actor', $event['data']['payload']['name']);
+
+        // Updating the watched document does NOT match — action filter is `create` only.
+        $this->client->call(Client::METHOD_PATCH, "/databases/{$databaseId}/collections/{$collectionId}/documents/{$watchedId}", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'data' => ['name' => 'Watched Actor v2'],
+        ]);
+
+        try {
+            $clientWatched->receive();
+            $this->fail('Subscriber to .{id}.create should not receive update events on the same document.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $clientWatched->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testChannelActionFilterMultiChannelSubscription(string $transport): void
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        ['databaseId' => $databaseId, 'collectionId' => $collectionId] = $this->createActorsCollection();
+
+        $watchedId = 'actor-multi';
+        $idCreateChannel = "databases.{$databaseId}.collections.{$collectionId}.documents.{$watchedId}.create";
+        $rowsChannel = "databases.{$databaseId}.tables.{$collectionId}.rows";
+
+        // One subscription that listens on both:
+        //   1. `databases...documents.{watchedId}.create` — narrow, action-filtered
+        //   2. `databases...tables.{collectionId}.rows`   — broad, non-action (tablesdb mirror)
+        // A create on the watched document must reach this subscriber via *both* channels.
+        $clientMulti = $this->getQueryWebsocket([$idCreateChannel, $rowsChannel], $headers);
+        $connected = $this->assertConnectionStatusIfSupported($clientMulti);
+        if ($connected !== null) {
+            $this->assertContains($idCreateChannel, $connected['data']['channels']);
+            $this->assertContains($rowsChannel, $connected['data']['channels']);
+        }
+
+        $this->createActor($databaseId, $collectionId, $watchedId, 'Multi Actor');
+
+        $event = json_decode($clientMulti->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        // The event payload's channels list reports the underlying base channels that
+        // the published event carries. Both the broad rows channel and the document
+        // channel that the action filter is anchored on should be present.
+        $this->assertContains($rowsChannel, $event['data']['channels']);
+        $this->assertContains(
+            "databases.{$databaseId}.collections.{$collectionId}.documents.{$watchedId}",
+            $event['data']['channels']
+        );
+        $this->assertContains(
+            "databases.{$databaseId}.collections.{$collectionId}.documents.{$watchedId}.create",
+            $event['data']['events']
+        );
+        $this->assertEquals('Multi Actor', $event['data']['payload']['name']);
+
+        // Update on the same doc: the .{id}.create branch is filtered out, but the
+        // broad rows channel has no action filter — the subscription still receives
+        // the event via that branch (a single delivery, not two).
+        $this->client->call(Client::METHOD_PATCH, "/databases/{$databaseId}/collections/{$collectionId}/documents/{$watchedId}", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'data' => ['name' => 'Multi Actor v2'],
+        ]);
+
+        $update = json_decode($clientMulti->receive(), true);
+        $this->assertEquals('event', $update['type']);
+        $this->assertContains($rowsChannel, $update['data']['channels']);
+        $this->assertContains(
+            "databases.{$databaseId}.collections.{$collectionId}.documents.{$watchedId}.update",
+            $update['data']['events']
+        );
+
+        // No second copy of the same update should arrive — getSubscribers folds
+        // multi-channel matches into a single connection delivery.
+        try {
+            $clientMulti->receive();
+            $this->fail('Multi-channel subscriber should receive a single delivery per event.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $clientMulti->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testChannelActionFilterDeliversDeleteEvents(string $transport): void
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        ['databaseId' => $databaseId, 'collectionId' => $collectionId] = $this->createActorsCollection();
+
+        $deleteChannel = "databases.{$databaseId}.collections.{$collectionId}.documents.delete";
+        $clientDelete = $this->getQueryWebsocket([$deleteChannel], $headers);
+        $connected = $this->assertConnectionStatusIfSupported($clientDelete);
+        if ($connected !== null) {
+            $this->assertContains($deleteChannel, $connected['data']['channels']);
+        }
+
+        $documentId = Id::unique();
+        $this->createActor($databaseId, $collectionId, $documentId, 'About To Be Deleted');
+
+        // Create event must not arrive — the action filter is `delete`.
+        try {
+            $clientDelete->receive();
+            $this->fail('Delete subscriber should not receive a create event.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $this->client->call(Client::METHOD_DELETE, "/databases/{$databaseId}/collections/{$collectionId}/documents/{$documentId}", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()));
+
+        $deleteEvent = json_decode($clientDelete->receive(), true);
+        $this->assertEquals('event', $deleteEvent['type']);
+        $this->assertContains(
+            "databases.{$databaseId}.collections.{$collectionId}.documents.{$documentId}.delete",
+            $deleteEvent['data']['events']
+        );
+        $this->assertEquals($documentId, $deleteEvent['data']['payload']['$id']);
+
+        $clientDelete->close();
+    }
+
+    #[DataProvider('realtimeQueryTransports')]
+    public function testChannelActionFilterUnknownSuffixTreatedAsLiteral(string $transport): void
+    {
+        $this->realtimeTransport = $transport;
+
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        ['databaseId' => $databaseId, 'collectionId' => $collectionId] = $this->createActorsCollection();
+
+        // An unrecognised suffix is NOT in SUPPORTED_ACTIONS, so parseActionChannel
+        // leaves the channel name intact and treats it as a literal channel that no
+        // published event ever carries — the subscriber should receive nothing.
+        $client = $this->getQueryWebsocket(['documents.bogus'], $headers);
+        $connected = $this->assertConnectionStatusIfSupported($client);
+        if ($connected !== null) {
+            $this->assertContains('documents.bogus', $connected['data']['channels']);
+        }
+
+        $documentId = Id::unique();
+        $this->createActor($databaseId, $collectionId, $documentId, 'No Bogus Listener');
+
+        $this->client->call(Client::METHOD_DELETE, "/databases/{$databaseId}/collections/{$collectionId}/documents/{$documentId}", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()));
+
+        try {
+            $client->receive();
+            $this->fail('Unrecognised action suffix should not deliver any events.');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+    }
+
+    public function testInvalidQueryShouldNotSubscribe()
+    {
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Test 1: Simple invalid query method (contains is not allowed)
+        $client = $this->getWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::contains('status', ['active'])->toString(),
+        ]);
+
+        $response = json_decode($client->receive(), true);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('not supported in Realtime queries', (string) $response['data']['message']);
+        $this->assertStringContainsString('contains', (string) $response['data']['message']);
+
+        // Test 2: Invalid query method in nested AND query
+        $client = $this->getWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::and([
+                Query::equal('status', ['active']),
+                Query::search('name', 'test') // search is not allowed
+            ])->toString(),
+        ]);
+
+        $response = json_decode($client->receive(), true);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('not supported in Realtime queries', (string) $response['data']['message']);
+        $this->assertStringContainsString('search', (string) $response['data']['message']);
+
+        // Test 3: Invalid query method in nested OR query
+        $client = $this->getWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::or([
+                Query::equal('status', ['active']),
+                Query::endsWith('name', 'test') // endsWith is not allowed
+            ])->toString(),
+        ]);
+
+        $response = json_decode($client->receive(), true);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('not supported in Realtime queries', (string) $response['data']['message']);
+        $this->assertStringContainsString('endsWith', (string) $response['data']['message']);
+
+        // Test 4: Deeply nested invalid query (AND -> OR -> invalid)
+        $client = $this->getWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::and([
+                Query::equal('status', ['active']),
+                Query::or([
+                    Query::greaterThan('score', 50),
+                    Query::startsWith('name', 'test') // startsWith is not allowed
+                ])
+            ])->toString(),
+        ]);
+
+        $response = json_decode($client->receive(), true);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('not supported in Realtime queries', (string) $response['data']['message']);
+        $this->assertStringContainsString('startsWith', (string) $response['data']['message']);
+
+        // Test 5: Multiple invalid 'queries' in nested structure
+        $client = $this->getWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::and([
+                Query::contains('tags', ['important']), // contains is not allowed
+                Query::or([
+                    Query::endsWith('email', '@example.com'), // endsWith is not allowed
+                    Query::equal('status', ['active'])
+                ])
+            ])->toString(),
+        ]);
+
+        $response = json_decode($client->receive(), true);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('not supported in Realtime queries', (string) $response['data']['message']);
+        // Should catch the first invalid method encountered
+        $this->assertTrue(
+            str_contains($response['data']['message'], 'contains') ||
+            str_contains($response['data']['message'], 'endsWith')
+        );
+    }
+
+    public function testProjectChannelWithHeaderOnly()
+    {
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Test: project ID only in header, no project query param
+        // This simulates a client that only uses x-appwrite-project header
+        $client = $this->getWebsocketWithCustomQuery(
+            [
+                'channels' => ['project']
+            ],
+            [
+                'origin' => 'http://localhost',
+                'cookie' => 'a_session_' . $projectId . '=' . $session,
+                'x-appwrite-project' => $projectId,
+            ]
+        );
+
+        $response = $this->assertConnectionStatusIfSupported($client);
+        if ($response !== null) {
+            $this->assertContains('project', $response['data']['channels']);
+            // Should have default select(['*']) subscription since no project query param
+            $this->assertArrayHasKey('subscriptions', $response['data']);
+            $this->assertIsArray($response['data']['subscriptions']);
+            $this->assertNotEmpty($response['data']['subscriptions']);
+        }
+
+        $client->close();
+
+        // Test: project channel with queries, project ID only in header
+        $queryArray = [Query::select(['*'])->toString()];
+        $clientWithQuery = $this->getWebsocketWithCustomQuery(
+            [
+                'channels' => ['project'],
+                'project' => [
+                    0 => [
+                        0 => $queryArray[0]
+                    ]
+                ]
+            ],
+            [
+                'origin' => 'http://localhost',
+                'cookie' => 'a_session_' . $projectId . '=' . $session,
+                'x-appwrite-project' => $projectId,
+            ]
+        );
+
+        $response = $this->assertConnectionStatusIfSupported($clientWithQuery);
+        if ($response !== null) {
+            $this->assertContains('project', $response['data']['channels']);
+            $this->assertArrayHasKey('subscriptions', $response['data']);
+            $this->assertIsArray($response['data']['subscriptions']);
+            $this->assertNotEmpty($response['data']['subscriptions']);
+        }
+
+        $clientWithQuery->close();
+    }
+
+    /**
+     * Same signature as `RealtimeBase::getSubscribeMessageWebsocket()`, but:
+     * - never sends queries in the URL (avoids URL length limits)
+     * - once connected, sends channel/query data using a `type: "subscribe"` message
+     */
+    private function getSubscribeMessageWebsocket(
+        array $channels = [],
+        array $headers = [],
+        ?string $projectId = null,
+        ?array $queries = null,
+        int $timeout = 2
+    ): WebSocketClient {
+        if ($projectId === null) {
+            $projectId = $this->getProject()['$id'];
+        }
+
+        $queryString = \http_build_query([
+            'project' => $projectId,
+        ]);
+
+        $client = new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . $queryString,
+            [
+                'headers' => $headers,
+                'timeout' => $timeout,
+            ]
+        );
+        $connected = \json_decode($client->receive(), true);
+        $this->assertEquals('connected', $connected['type'] ?? null);
+
+        if (empty($channels)) {
+            return $client;
+        }
+
+        if ($queries === []) {
+            $queries = [Query::select(['*'])->toString()];
+        }
+
+        $payload = [[
+            'channels' => $channels,
+        ]];
+
+        if ($queries !== null) {
+            $payload[0]['queries'] = $queries;
+        }
+
+        $existingSubscriptions = $connected['data']['subscriptions'] ?? [];
+        if (!empty($existingSubscriptions)) {
+            $payload[0]['subscriptionId'] = $existingSubscriptions[\array_key_first($existingSubscriptions)];
+        }
+
+        $client->send(\json_encode([
+            'type' => 'subscribe',
+            'data' => $payload,
+        ]));
+
+        $response = \json_decode($client->receive(), true);
+        $this->assertEquals('response', $response['type'] ?? null);
+        $this->assertEquals('subscribe', $response['data']['to'] ?? null);
+        $this->assertTrue($response['data']['success'] ?? false);
+        $this->assertArrayHasKey('subscriptions', $response['data']);
+        $this->assertIsArray($response['data']['subscriptions']);
+
+        return $client;
+    }
+
+    /**
+     * Connects (URL has no per-channel queries), then sends a subscribe message with the given query strings.
+     * Used to assert server rejects unsupported query methods the same way as URL-based subscriptions.
+     *
+     * @param  array<int, string>  $queryStrings
+     * @return array<string, mixed>
+     */
+    private function receiveSubscribeMessageResponse(
+        array $channels,
+        array $headers,
+        array $queryStrings
+    ): array {
+        $projectId = $this->getProject()['$id'];
+        $queryString = \http_build_query([
+            'project' => $projectId,
+        ]);
+
+        $client = new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . $queryString,
+            [
+                'headers' => $headers,
+                'timeout' => 2,
+            ]
+        );
+        $connected = \json_decode($client->receive(), true);
+        $this->assertEquals('connected', $connected['type'] ?? null);
+
+        $client->send(\json_encode([
+            'type' => 'subscribe',
+            'data' => [[
+                'channels' => $channels,
+                'queries' => $queryStrings,
+            ]],
+        ]));
+
+        $response = \json_decode($client->receive(), true);
+        $client->close();
+
+        return $response;
+    }
+
+    private function getSubscribeMessageWebsocketWithCustomQuery(array $queryParams, array $headers = [], int $timeout = 2): WebSocketClient
+    {
+        $queryString = \http_build_query($queryParams);
+
+        return new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . $queryString,
+            [
+                'headers' => $headers,
+                'timeout' => $timeout,
+            ]
+        );
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $payloadEntries
+     * @return array<string, mixed>
+     */
+    private function sendSubscribeMessage(WebSocketClient $client, array $payloadEntries): array
+    {
+        $client->send(\json_encode([
+            'type' => 'subscribe',
+            'data' => $payloadEntries,
+        ]));
+        $response = \json_decode($client->receive(), true);
+        $this->assertEquals('response', $response['type'] ?? null);
+        $this->assertEquals('subscribe', $response['data']['to'] ?? null);
+        $this->assertTrue($response['data']['success'] ?? false);
+        $this->assertArrayHasKey('subscriptions', $response['data']);
+        $this->assertIsArray($response['data']['subscriptions']);
+
+        return $response;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $payloadEntries
+     * @return array<string, mixed>
+     */
+    private function sendUnsubscribeMessage(WebSocketClient $client, array $payloadEntries): array
+    {
+        $client->send(\json_encode([
+            'type' => 'unsubscribe',
+            'data' => $payloadEntries,
+        ]));
+
+        return \json_decode($client->receive(), true);
+    }
+
+    /**
+     * subscriptionId: update with id from connected, create by omitting id, explicit new id,
+     * duplicate id in one bulk (last wins), mixed bulk, idempotent repeat, empty queries → select-all.
+     */
+    public function testSubscribeMessageUpsertCreateAndEdgeCases(): void
+    {
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+        $headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        $queryString = \http_build_query([
+            'project' => $projectId,
+        ]);
+        $client = new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . $queryString,
+            [
+                'headers' => $headers,
+                'timeout' => 30,
+            ]
+        );
+        $connected = \json_decode($client->receive(), true);
+        $this->assertEquals('connected', $connected['type'] ?? null);
+        $initialResponse = $this->sendSubscribeMessage($client, [[
+            'channels' => ['documents'],
+            'queries' => [Query::select(['*'])->toString()],
+        ]]);
+        $initialSubscriptionId = $initialResponse['data']['subscriptions'][0]['subscriptionId'] ?? '';
+        $this->assertNotEmpty($initialSubscriptionId);
+
+        $q1 = [Query::equal('status', ['q1'])->toString()];
+        $r1 = $this->sendSubscribeMessage($client, [[
+            'subscriptionId' => $initialSubscriptionId,
+            'channels' => ['documents'],
+            'queries' => $q1,
+        ]]);
+        $this->assertCount(1, $r1['data']['subscriptions']);
+        $this->assertSame($initialSubscriptionId, $r1['data']['subscriptions'][0]['subscriptionId']);
+        $this->assertSame($q1, $r1['data']['subscriptions'][0]['queries']);
+
+        $q2 = [Query::equal('status', ['q2'])->toString()];
+        $r2 = $this->sendSubscribeMessage($client, [[
+            'subscriptionId' => $initialSubscriptionId,
+            'channels' => ['documents'],
+            'queries' => $q2,
+        ]]);
+        $this->assertSame($initialSubscriptionId, $r2['data']['subscriptions'][0]['subscriptionId']);
+        $this->assertSame($q2, $r2['data']['subscriptions'][0]['queries']);
+
+        $rOmit = $this->sendSubscribeMessage($client, [[
+            'channels' => ['documents'],
+            'queries' => [Query::equal('status', ['omitted-slot'])->toString()],
+        ]]);
+        $mintedId = $rOmit['data']['subscriptions'][0]['subscriptionId'];
+        $this->assertNotSame($initialSubscriptionId, $mintedId);
+        $this->assertNotEmpty($mintedId);
+
+        $explicitNewId = Id::unique();
+        $qExplicit = [Query::equal('status', ['explicit'])->toString()];
+        $rExplicit = $this->sendSubscribeMessage($client, [[
+            'subscriptionId' => $explicitNewId,
+            'channels' => ['documents'],
+            'queries' => $qExplicit,
+        ]]);
+        $this->assertSame($explicitNewId, $rExplicit['data']['subscriptions'][0]['subscriptionId']);
+        $this->assertSame($qExplicit, $rExplicit['data']['subscriptions'][0]['queries']);
+
+        $qFirst = [Query::equal('status', ['dup-a'])->toString()];
+        $qSecond = [Query::equal('status', ['dup-b'])->toString()];
+        $rDup = $this->sendSubscribeMessage($client, [
+            [
+                'subscriptionId' => $initialSubscriptionId,
+                'channels' => ['documents'],
+                'queries' => $qFirst,
+            ],
+            [
+                'subscriptionId' => $initialSubscriptionId,
+                'channels' => ['documents'],
+                'queries' => $qSecond,
+            ],
+        ]);
+        $this->assertCount(2, $rDup['data']['subscriptions']);
+        $this->assertSame($initialSubscriptionId, $rDup['data']['subscriptions'][0]['subscriptionId']);
+        $this->assertSame($initialSubscriptionId, $rDup['data']['subscriptions'][1]['subscriptionId']);
+        $this->assertSame($qSecond, $rDup['data']['subscriptions'][1]['queries']);
+
+        $rMixed = $this->sendSubscribeMessage($client, [
+            [
+                'subscriptionId' => $initialSubscriptionId,
+                'channels' => ['documents'],
+                'queries' => [Query::equal('status', ['mixed-update'])->toString()],
+            ],
+            [
+                'channels' => ['documents'],
+                'queries' => [Query::equal('status', ['mixed-new'])->toString()],
+            ],
+        ]);
+        $this->assertCount(2, $rMixed['data']['subscriptions']);
+        $this->assertSame($initialSubscriptionId, $rMixed['data']['subscriptions'][0]['subscriptionId']);
+        $mixedSecondId = $rMixed['data']['subscriptions'][1]['subscriptionId'];
+        $this->assertNotSame($initialSubscriptionId, $mixedSecondId);
+        $this->assertNotEmpty($mixedSecondId);
+
+        $rSame = $this->sendSubscribeMessage($client, [[
+            'subscriptionId' => $initialSubscriptionId,
+            'channels' => ['documents'],
+            'queries' => [Query::equal('status', ['idempotent'])->toString()],
+        ]]);
+        $rSameAgain = $this->sendSubscribeMessage($client, [[
+            'subscriptionId' => $initialSubscriptionId,
+            'channels' => ['documents'],
+            'queries' => [Query::equal('status', ['idempotent'])->toString()],
+        ]]);
+        $this->assertSame($rSame['data']['subscriptions'][0]['queries'], $rSameAgain['data']['subscriptions'][0]['queries']);
+
+        $rEmpty = $this->sendSubscribeMessage($client, [[
+            'subscriptionId' => $initialSubscriptionId,
+            'channels' => ['documents'],
+            'queries' => [],
+        ]]);
+        $this->assertCount(1, $rEmpty['data']['subscriptions']);
+        $this->assertSame($initialSubscriptionId, $rEmpty['data']['subscriptions'][0]['subscriptionId']);
+
+        $client->close();
+    }
+
+    /**
+     * Update a subscription's queries/channels by reusing its subscriptionId.
+     * Verifies the update takes effect on live event filtering (not just the response echo),
+     * sibling subscriptions are untouched, unknown ids upsert as new, empty queries fall
+     * back to select-all, and a removed id can be recreated by subscribing again.
+     */
+    public function testUpdateSubscriptionAndEdgeCases(): void
+    {
+        $user = $this->getUser();
+        $userId = $user['$id'] ?? '';
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+        $headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        $queryString = \http_build_query(['project' => $projectId]);
+        $client = new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . $queryString,
+            [
+                'headers' => $headers,
+                'timeout' => 10,
+            ]
+        );
+        $connected = \json_decode($client->receive(), true);
+        $this->assertEquals('connected', $connected['type'] ?? null);
+
+        $triggerAccountEvent = function () use ($projectId, $session): void {
+            $this->client->call(Client::METHOD_PATCH, '/account/name', \array_merge([
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'cookie' => 'a_session_' . $projectId . '=' . $session,
+            ]), ['name' => 'Update Sub Test ' . \uniqid()]);
+        };
+
+        // subA matches current user, subB never matches
+        $created = $this->sendSubscribeMessage($client, [
+            [
+                'channels' => ['account'],
+                'queries' => [Query::equal('$id', [$userId])->toString()],
+            ],
+            [
+                'channels' => ['account'],
+                'queries' => [Query::equal('$id', ['no-match-initial'])->toString()],
+            ],
+        ]);
+        $subA = $created['data']['subscriptions'][0]['subscriptionId'];
+        $subB = $created['data']['subscriptions'][1]['subscriptionId'];
+        $this->assertNotSame($subA, $subB);
+
+        $triggerAccountEvent();
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertSame([$subA], $event['data']['subscriptions']);
+
+        // Swap: A -> non-matching, B -> matching. Same ids returned, server-side filter swaps.
+        $swap = $this->sendSubscribeMessage($client, [
+            [
+                'subscriptionId' => $subA,
+                'channels' => ['account'],
+                'queries' => [Query::equal('$id', ['no-match-swapped'])->toString()],
+            ],
+            [
+                'subscriptionId' => $subB,
+                'channels' => ['account'],
+                'queries' => [Query::equal('$id', [$userId])->toString()],
+            ],
+        ]);
+        $this->assertSame($subA, $swap['data']['subscriptions'][0]['subscriptionId']);
+        $this->assertSame($subB, $swap['data']['subscriptions'][1]['subscriptionId']);
+
+        $triggerAccountEvent();
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertSame([$subB], $event['data']['subscriptions']);
+
+        // Sibling isolation: updating only subA must leave subB's matching filter intact.
+        $isolation = $this->sendSubscribeMessage($client, [[
+            'subscriptionId' => $subA,
+            'channels' => ['account'],
+            'queries' => [Query::equal('$id', [$userId])->toString()],
+        ]]);
+        $this->assertSame($subA, $isolation['data']['subscriptions'][0]['subscriptionId']);
+
+        $triggerAccountEvent();
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEqualsCanonicalizing([$subA, $subB], $event['data']['subscriptions']);
+
+        // Empty queries on update -> select-all; subA still matches every event on the channel.
+        $empty = $this->sendSubscribeMessage($client, [[
+            'subscriptionId' => $subA,
+            'channels' => ['account'],
+            'queries' => [],
+        ]]);
+        $this->assertSame($subA, $empty['data']['subscriptions'][0]['subscriptionId']);
+
+        $triggerAccountEvent();
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEqualsCanonicalizing([$subA, $subB], $event['data']['subscriptions']);
+
+        // Unknown subscriptionId upserts as a new subscription.
+        $ghostId = Id::unique();
+        $ghost = $this->sendSubscribeMessage($client, [[
+            'subscriptionId' => $ghostId,
+            'channels' => ['account'],
+            'queries' => [Query::equal('$id', [$userId])->toString()],
+        ]]);
+        $this->assertSame($ghostId, $ghost['data']['subscriptions'][0]['subscriptionId']);
+        $this->assertNotSame($subA, $ghostId);
+        $this->assertNotSame($subB, $ghostId);
+
+        $triggerAccountEvent();
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEqualsCanonicalizing([$subA, $subB, $ghostId], $event['data']['subscriptions']);
+
+        // Update after unsubscribe: subscribing with the removed id recreates it.
+        $unsub = $this->sendUnsubscribeMessage($client, [['subscriptionId' => $subA]]);
+        $this->assertTrue($unsub['data']['subscriptions'][0]['removed']);
+
+        $triggerAccountEvent();
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEqualsCanonicalizing([$subB, $ghostId], $event['data']['subscriptions']);
+
+        $recreated = $this->sendSubscribeMessage($client, [[
+            'subscriptionId' => $subA,
+            'channels' => ['account'],
+            'queries' => [Query::equal('$id', [$userId])->toString()],
+        ]]);
+        $this->assertSame($subA, $recreated['data']['subscriptions'][0]['subscriptionId']);
+
+        $triggerAccountEvent();
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEqualsCanonicalizing([$subA, $subB, $ghostId], $event['data']['subscriptions']);
+
+        $client->close();
+    }
+
+    public function testUnsubscribeRemovesOnlyMatchingSubscription(): void
+    {
+        $user = $this->getUser();
+        $userId = $user['$id'] ?? '';
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+        $headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        $queryString = \http_build_query(['project' => $projectId]);
+        $client = new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . $queryString,
+            [
+                'headers' => $headers,
+                'timeout' => 10,
+            ]
+        );
+
+        $connected = \json_decode($client->receive(), true);
+        $this->assertEquals('connected', $connected['type'] ?? null);
+
+        // Two subscriptions on the `account` channel, both matching the current user
+        $r1 = $this->sendSubscribeMessage($client, [[
+            'channels' => ['account'],
+            'queries' => [Query::equal('$id', [$userId])->toString()],
+        ]]);
+        $subA = $r1['data']['subscriptions'][0]['subscriptionId'];
+
+        $r2 = $this->sendSubscribeMessage($client, [[
+            'channels' => ['account'],
+            'queries' => [Query::select(['*'])->toString()],
+        ]]);
+        $subB = $r2['data']['subscriptions'][0]['subscriptionId'];
+
+        $this->assertNotSame($subA, $subB);
+
+        // Trigger an event -- both subscriptions should match
+        $name = 'Unsubscribe Test ' . \uniqid();
+        $this->client->call(Client::METHOD_PATCH, '/account/name', \array_merge([
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ]), ['name' => $name]);
+
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEqualsCanonicalizing([$subA, $subB], $event['data']['subscriptions']);
+
+        // Unsubscribe subA only
+        $unsubA = $this->sendUnsubscribeMessage($client, [['subscriptionId' => $subA]]);
+        $this->assertEquals('response', $unsubA['type']);
+        $this->assertEquals('unsubscribe', $unsubA['data']['to']);
+        $this->assertTrue($unsubA['data']['success']);
+        $this->assertCount(1, $unsubA['data']['subscriptions']);
+        $this->assertSame($subA, $unsubA['data']['subscriptions'][0]['subscriptionId']);
+        $this->assertTrue($unsubA['data']['subscriptions'][0]['removed']);
+
+        // Trigger another event -- only subB should match now
+        $name = 'Unsubscribe Test ' . \uniqid();
+        $this->client->call(Client::METHOD_PATCH, '/account/name', \array_merge([
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ]), ['name' => $name]);
+
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertSame([$subB], $event['data']['subscriptions']);
+
+        // Idempotent: unsubscribing subA again reports removed=false
+        $unsubAgain = $this->sendUnsubscribeMessage($client, [['subscriptionId' => $subA]]);
+        $this->assertTrue($unsubAgain['data']['success']);
+        $this->assertFalse($unsubAgain['data']['subscriptions'][0]['removed']);
+
+        // Connection is still alive -- ping still works
+        $client->send(\json_encode(['type' => 'ping']));
+        $pong = \json_decode($client->receive(), true);
+        $this->assertEquals('pong', $pong['type']);
+
+        // Invalid payloads are rejected
+        $errNonString = $this->sendUnsubscribeMessage($client, [['subscriptionId' => 123]]);
+        $this->assertEquals('error', $errNonString['type']);
+        $this->assertStringContainsString('subscriptionId', (string) $errNonString['data']['message']);
+
+        $errEmpty = $this->sendUnsubscribeMessage($client, [['subscriptionId' => '']]);
+        $this->assertEquals('error', $errEmpty['type']);
+
+        $errMissing = $this->sendUnsubscribeMessage($client, [['channels' => ['foo']]]);
+        $this->assertEquals('error', $errMissing['type']);
+
+        $errNonList = $this->sendUnsubscribeMessage($client, ['subscriptionId' => $subB]);
+        $this->assertEquals('error', $errNonList['type']);
+
+        // A batch with a valid id followed by an invalid one must be rejected atomically:
+        // the valid id must remain subscribed, not be quietly removed before validation fails.
+        $partial = $this->sendUnsubscribeMessage($client, [
+            ['subscriptionId' => $subB],
+            ['subscriptionId' => 999],
+        ]);
+        $this->assertEquals('error', $partial['type']);
+
+        $name = 'Partial Rejection Test ' . \uniqid();
+        $this->client->call(Client::METHOD_PATCH, '/account/name', \array_merge([
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ]), ['name' => $name]);
+
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertSame([$subB], $event['data']['subscriptions']);
+
+        // Bulk unsubscribe: remaining subB plus a never-existed id -- response mirrors input order
+        $bulk = $this->sendUnsubscribeMessage($client, [
+            ['subscriptionId' => $subB],
+            ['subscriptionId' => 'does-not-exist'],
+        ]);
+        $this->assertTrue($bulk['data']['success']);
+        $this->assertCount(2, $bulk['data']['subscriptions']);
+        $this->assertSame($subB, $bulk['data']['subscriptions'][0]['subscriptionId']);
+        $this->assertTrue($bulk['data']['subscriptions'][0]['removed']);
+        $this->assertSame('does-not-exist', $bulk['data']['subscriptions'][1]['subscriptionId']);
+        $this->assertFalse($bulk['data']['subscriptions'][1]['removed']);
+
+        $client->close();
+    }
+
+    public function testSubscribeLimits(): void
+    {
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+        $client = new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . \http_build_query(['project' => $projectId]),
+            [
+                'headers' => [
+                    'origin' => 'http://localhost',
+                    'cookie' => 'a_session_' . $projectId . '=' . $session,
+                ],
+                'timeout' => 10,
+            ]
+        );
+        $this->assertSame('connected', \json_decode($client->receive(), true)['type'] ?? null);
+
+        $send = function (string $type, array $data) use ($client): array {
+            $client->send(\json_encode(['type' => $type, 'data' => $data]));
+            return \json_decode($client->receive(), true);
+        };
+        $select = Query::select(['*'])->toString();
+
+        /**
+         * Test for FAILURE
+         */
+        $tooManyChannels = $send('subscribe', [['channels' => \array_fill(0, APP_LIMIT_ARRAY_PARAMS_SIZE + 1, 'documents')]]);
+        $this->assertSame('error', $tooManyChannels['type']);
+        $this->assertSame(1003, $tooManyChannels['data']['code']);
+        $this->assertStringContainsString('channels must contain at most ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' channels.', (string) $tooManyChannels['data']['message']);
+
+        $tooManyQueries = $send('subscribe', [['channels' => ['documents'], 'queries' => \array_fill(0, APP_LIMIT_ARRAY_PARAMS_SIZE + 1, $select)]]);
+        $this->assertSame('error', $tooManyQueries['type']);
+        $this->assertStringContainsString('queries must contain at most ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries.', (string) $tooManyQueries['data']['message']);
+
+        $tooManySubscriptions = $send('subscribe', \array_fill(0, APP_LIMIT_REALTIME_SUBSCRIPTIONS + 1, ['channels' => ['documents']]));
+        $this->assertSame('error', $tooManySubscriptions['type']);
+        $this->assertStringContainsString('Payload must contain at most ' . APP_LIMIT_REALTIME_SUBSCRIPTIONS . ' subscriptions.', (string) $tooManySubscriptions['data']['message']);
+
+        $tooManyUnsubscribes = $send('unsubscribe', \array_fill(0, APP_LIMIT_REALTIME_SUBSCRIPTIONS + 1, ['subscriptionId' => 'sub']));
+        $this->assertSame('error', $tooManyUnsubscribes['type']);
+        $this->assertStringContainsString('Payload must contain at most ' . APP_LIMIT_REALTIME_SUBSCRIPTIONS . ' subscriptions.', (string) $tooManyUnsubscribes['data']['message']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $full = $this->sendSubscribeMessage($client, \array_fill(0, APP_LIMIT_REALTIME_SUBSCRIPTIONS, ['channels' => ['documents']]));
+        $this->assertCount(APP_LIMIT_REALTIME_SUBSCRIPTIONS, $full['data']['subscriptions']);
+        $subscriptionId = $full['data']['subscriptions'][0]['subscriptionId'];
+
+        /**
+         * Test for FAILURE
+         */
+        $overLimit = $send('subscribe', [['channels' => ['documents']]]);
+        $this->assertSame('error', $overLimit['type']);
+        $this->assertSame(1003, $overLimit['data']['code']);
+        $this->assertSame('Connection must have at most ' . APP_LIMIT_REALTIME_SUBSCRIPTIONS . ' subscriptions. Unsubscribe from some before subscribing to more.', $overLimit['data']['message']);
+
+        /**
+         * Test for SUCCESS
+         */
+        // The connection stays open, and unsubscribing makes room.
+        $unsubscribed = $send('unsubscribe', [['subscriptionId' => $full['data']['subscriptions'][1]['subscriptionId']]]);
+        $this->assertTrue($unsubscribed['data']['subscriptions'][0]['removed']);
+
+        // Adding channels to an existing subscription does not count as a new one.
+        $added = $this->sendSubscribeMessage($client, [['subscriptionId' => $subscriptionId, 'channels' => ['files']]]);
+        $this->assertSame(['files'], $added['data']['subscriptions'][0]['channels']);
+
+        /**
+         * Test for FAILURE
+         */
+        // Channels added under the same id count towards that subscription's limit.
+        $channels = \array_map(fn (int $i) => 'documents.' . $i, \range(1, APP_LIMIT_ARRAY_PARAMS_SIZE - 1));
+        $tooManyAdded = $send('subscribe', [['subscriptionId' => $subscriptionId, 'channels' => $channels]]);
+        $this->assertSame('error', $tooManyAdded['type']);
+        $this->assertSame('Subscription "' . $subscriptionId . '" must have at most ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' channels.', $tooManyAdded['data']['message']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $unsubscribed = $send('unsubscribe', [['subscriptionId' => $subscriptionId]]);
+        $this->assertTrue($unsubscribed['data']['subscriptions'][0]['removed']);
+        $this->sendSubscribeMessage($client, [['channels' => ['documents']]]);
+
+        $client->close();
+    }
+
+    public function testSubscribeTotals(): void
+    {
+        $user = $this->getUser();
+        $projectId = $this->getProject()['$id'];
+        $client = new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . \http_build_query(['project' => $projectId]),
+            [
+                'headers' => [
+                    'origin' => 'http://localhost',
+                    'cookie' => 'a_session_' . $projectId . '=' . ($user['session'] ?? ''),
+                ],
+                'timeout' => 10,
+            ]
+        );
+        $this->assertSame('connected', \json_decode($client->receive(), true)['type'] ?? null);
+
+        $send = function (array $data) use ($client): array {
+            $client->send(\json_encode(['type' => 'subscribe', 'data' => $data]));
+            return \json_decode($client->receive(), true);
+        };
+        $channels = fn (string $prefix, int $count) => \array_map(fn (int $i) => $prefix . $i, \range(1, $count));
+        $equals = fn (int $count) => \array_map(fn (int $i) => Query::equal('f' . $i, ['x'])->toString(), \range(1, $count));
+        // Split each total across two subscriptions, so the connection is exactly at its limits.
+        $channelsA = \intdiv(APP_LIMIT_REALTIME_CHANNELS, 2);
+        $queriesA = \intdiv(APP_LIMIT_REALTIME_QUERIES, 2);
+
+        /**
+         * Test for SUCCESS
+         */
+        $first = $this->sendSubscribeMessage($client, [
+            ['subscriptionId' => 'a', 'channels' => $channels('documents.a', $channelsA), 'queries' => $equals($queriesA)],
+            ['subscriptionId' => 'b', 'channels' => $channels('documents.b', APP_LIMIT_REALTIME_CHANNELS - $channelsA), 'queries' => $equals(APP_LIMIT_REALTIME_QUERIES - $queriesA)],
+        ]);
+        $this->assertCount(2, $first['data']['subscriptions']);
+
+        /**
+         * Test for FAILURE
+         */
+        $tooManyChannels = $send([['channels' => ['files']]]);
+        $this->assertSame('error', $tooManyChannels['type']);
+        $this->assertSame(1003, $tooManyChannels['data']['code']);
+        $this->assertSame('Connection must have at most ' . APP_LIMIT_REALTIME_CHANNELS . ' channels across its subscriptions. Unsubscribe from some before subscribing to more.', $tooManyChannels['data']['message']);
+
+        $tooManyQueries = $send([['subscriptionId' => 'b', 'channels' => [], 'queries' => $equals(APP_LIMIT_REALTIME_QUERIES - $queriesA + 1)]]);
+        $this->assertSame('error', $tooManyQueries['type']);
+        $this->assertSame('Connection must have at most ' . APP_LIMIT_REALTIME_QUERIES . ' queries across its subscriptions. Unsubscribe from some before subscribing to more.', $tooManyQueries['data']['message']);
+
+        $tooManyValues = $send([['subscriptionId' => 'b', 'channels' => [], 'queries' => [Query::equal('id', $channels('v', APP_LIMIT_ARRAY_PARAMS_SIZE + 1))->toString()]]]);
+        $this->assertSame('error', $tooManyValues['type']);
+        $this->assertStringContainsString('A query must have at most ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' values.', (string) $tooManyValues['data']['message']);
+
+        $tooLong = $send([['subscriptionId' => 'b', 'channels' => [], 'queries' => [Query::equal('id', [\str_repeat('x', APP_LIMIT_ARRAY_ELEMENT_SIZE)])->toString()]]]);
+        $this->assertSame('error', $tooLong['type']);
+        $this->assertStringContainsString('A query must be at most ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long.', (string) $tooLong['data']['message']);
+
+        /**
+         * Test for SUCCESS
+         */
+        // Subscribing again replaces a subscription's queries, so lowering one makes room in another.
+        $this->sendSubscribeMessage($client, [['subscriptionId' => 'a', 'channels' => [], 'queries' => $equals(1)]]);
+        $this->sendSubscribeMessage($client, [['subscriptionId' => 'b', 'channels' => [], 'queries' => $equals(APP_LIMIT_REALTIME_QUERIES - 1)]]);
+
+        $client->close();
+    }
+
+    public function testInvalidQueryShouldNotSubscribeWithMessage(): void
+    {
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+        $headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ];
+
+        // Test 1: Simple invalid query method (contains is not allowed)
+        $response = $this->receiveSubscribeMessageResponse(['documents'], $headers, [
+            Query::contains('status', ['active'])->toString(),
+        ]);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('not supported in Realtime queries', (string) $response['data']['message']);
+        $this->assertStringContainsString('contains', (string) $response['data']['message']);
+
+        // Test 2: Invalid query method in nested AND query
+        $response = $this->receiveSubscribeMessageResponse(['documents'], $headers, [
+            Query::and([
+                Query::equal('status', ['active']),
+                Query::search('name', 'test'),
+            ])->toString(),
+        ]);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('not supported in Realtime queries', (string) $response['data']['message']);
+        $this->assertStringContainsString('search', (string) $response['data']['message']);
+
+        // Test 3: Invalid query method in nested OR query
+        $response = $this->receiveSubscribeMessageResponse(['documents'], $headers, [
+            Query::or([
+                Query::equal('status', ['active']),
+                Query::endsWith('name', 'test'),
+            ])->toString(),
+        ]);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('not supported in Realtime queries', (string) $response['data']['message']);
+        $this->assertStringContainsString('endsWith', (string) $response['data']['message']);
+
+        // Test 4: Deeply nested invalid query (AND -> OR -> invalid)
+        $response = $this->receiveSubscribeMessageResponse(['documents'], $headers, [
+            Query::and([
+                Query::equal('status', ['active']),
+                Query::or([
+                    Query::greaterThan('score', 50),
+                    Query::startsWith('name', 'test'),
+                ]),
+            ])->toString(),
+        ]);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('not supported in Realtime queries', (string) $response['data']['message']);
+        $this->assertStringContainsString('startsWith', (string) $response['data']['message']);
+
+        // Test 5: Multiple invalid 'queries' in nested structure
+        $response = $this->receiveSubscribeMessageResponse(['documents'], $headers, [
+            Query::and([
+                Query::contains('tags', ['important']),
+                Query::or([
+                    Query::endsWith('email', '@example.com'),
+                    Query::equal('status', ['active']),
+                ]),
+            ])->toString(),
+        ]);
+        $this->assertEquals('error', $response['type']);
+        $this->assertStringContainsString('not supported in Realtime queries', (string) $response['data']['message']);
+        $this->assertTrue(
+            \str_contains($response['data']['message'], 'contains') ||
+            \str_contains($response['data']['message'], 'endsWith')
+        );
+    }
+
+    public function testConnectionJWTWithMessage(): void
+    {
+        $user = $this->getUser();
+        $userId = $user['$id'] ?? '';
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Mint a JWT for the authenticated user.
+        $response = $this->client->call(Client::METHOD_POST, '/account/jwt', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertNotEmpty($response['body']['jwt']);
+        $jwt = $response['body']['jwt'];
+
+        /**
+         * Test for SUCCESS - JWT via x-appwrite-jwt header.
+         * Connection authenticates at handshake time; the `connected` payload carries the user.
+         */
+        $client = $this->getSubscribeMessageWebsocketWithCustomQuery([
+            'project' => $projectId,
+        ], [
+            'origin' => 'http://localhost',
+            'x-appwrite-jwt' => $jwt,
+        ]);
+        $connected = \json_decode($client->receive(), true);
+
+        $this->assertEquals('connected', $connected['type'] ?? null);
+        $this->assertNotEmpty($connected['data']['user']);
+        $this->assertEquals($userId, $connected['data']['user']['$id']);
+
+        // The authenticated user can subscribe to their account channel.
+        $subscribe = $this->sendSubscribeMessage($client, [[
+            'channels' => ['account'],
+        ]]);
+        $this->assertContains('account', $subscribe['data']['subscriptions'][0]['channels']);
+
+        $client->close();
+
+        /**
+         * Test for SUCCESS - JWT via ?jwt= query string.
+         */
+        $client = $this->getSubscribeMessageWebsocketWithCustomQuery([
+            'project' => $projectId,
+            'jwt' => $jwt,
+        ], [
+            'origin' => 'http://localhost',
+        ]);
+        $connected = \json_decode($client->receive(), true);
+
+        $this->assertEquals('connected', $connected['type'] ?? null);
+        $this->assertNotEmpty($connected['data']['user']);
+        $this->assertEquals($userId, $connected['data']['user']['$id']);
+
+        $subscribe = $this->sendSubscribeMessage($client, [[
+            'channels' => ['account'],
+        ]]);
+        $this->assertContains('account', $subscribe['data']['subscriptions'][0]['channels']);
+
+        $client->close();
+
+        /**
+         * Test for FAILURE - invalid JWT via query string is rejected at handshake.
+         */
+        $client = $this->getSubscribeMessageWebsocketWithCustomQuery([
+            'project' => $projectId,
+            'jwt' => 'invalid-token',
+        ], [
+            'origin' => 'http://localhost',
+        ]);
+        $error = \json_decode($client->receive(), true);
+
+        $this->assertEquals('error', $error['type'] ?? null);
+        $this->assertEquals(401, $error['data']['code']); // USER_JWT_INVALID
+
+        \usleep(250000); // 250ms
+        $this->expectException(ConnectionException::class); // server should disconnect
+        $client->close();
+    }
+
+    public function testProjectChannelWithHeaderOnlyWithMessage(): void
+    {
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        $client = $this->getSubscribeMessageWebsocketWithCustomQuery(
+            [
+                'project' => $projectId,
+            ],
+            [
+                'origin' => 'http://localhost',
+                'cookie' => 'a_session_' . $projectId . '=' . $session,
+                'x-appwrite-project' => $projectId,
+            ]
+        );
+
+        $response = \json_decode($client->receive(), true);
+        $this->assertSame('connected', $response['type']);
+        $subscribeResponse = $this->sendSubscribeMessage($client, [[
+            'channels' => ['project'],
+            'queries' => [Query::select(['*'])->toString()],
+        ]]);
+        $this->assertCount(1, $subscribeResponse['data']['subscriptions']);
+        $this->assertSame(['project'], $subscribeResponse['data']['subscriptions'][0]['channels']);
+
+        $client->close();
+
+        $clientWithQuery = $this->getSubscribeMessageWebsocketWithCustomQuery(
+            [
+                'project' => $projectId,
+            ],
+            [
+                'origin' => 'http://localhost',
+                'cookie' => 'a_session_' . $projectId . '=' . $session,
+                'x-appwrite-project' => $projectId,
+            ]
+        );
+
+        $response = \json_decode($clientWithQuery->receive(), true);
+        $this->assertSame('connected', $response['type']);
+        $subscribeResponseWithQuery = $this->sendSubscribeMessage($clientWithQuery, [[
+            'channels' => ['project'],
+            'queries' => [Query::select(['*'])->toString()],
+        ]]);
+        $this->assertCount(1, $subscribeResponseWithQuery['data']['subscriptions']);
+        $this->assertSame(['project'], $subscribeResponseWithQuery['data']['subscriptions'][0]['channels']);
+
+        $clientWithQuery->close();
+    }
+
+    public function testQueryMessageFiltersEvents(): void
+    {
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $userId = $user['$id'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        // Setup database and collection
+        $database = $this->client->call(Client::METHOD_POST, '/databases', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'Query Message Test DB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]), [
+            'collectionId' => Id::unique(),
+            'name' => 'Query Message Test Collection',
+            'permissions' => [
+                Permission::create(Role::user($userId)),
+            ],
+            'documentSecurity' => true,
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => false,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/status', \array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]));
+            $this->assertEquals('available', $response['body']['status']);
+        }, 30000, 250);
+
+        $targetDocumentId = Id::unique();
+        $otherDocumentId = Id::unique();
+
+        $client = $this->getSubscribeMessageWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ], null, [
+            Query::equal('$id', [$targetDocumentId])->toString(),
+        ]);
+
+        // Create matching document - should receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $targetDocumentId,
+            'data' => [
+                'status' => 'active',
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $event = \json_decode($client->receive(), true);
+        $this->assertEquals('event', $event['type']);
+        $this->assertEquals($targetDocumentId, $event['data']['payload']['$id']);
+
+        // Create non-matching document - should NOT receive event
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'documentId' => $otherDocumentId,
+            'data' => [
+                'status' => 'inactive',
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        try {
+            $client->receive();
+            $this->fail('Expected TimeoutException - event should be filtered by updated query');
+        } catch (TimeoutException $e) {
+            $this->addToAssertionCount(1);
+        }
+
+        $client->close();
+    }
+
+    /**
+     * Create a database + collection (Role::any) with a string attribute, BEFORE the
+     * tail connection opens, so the setup events don't appear in the tail.
+     *
+     * @return array{databaseId:string, collectionId:string}
+     */
+    private function setupTailCollection(): array
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Tail DB',
+        ]);
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', $headers, [
+            'collectionId' => Id::unique(),
+            'name' => 'Actors',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', $headers, [
+            'key' => 'name',
+            'size' => 256,
+            'required' => true,
+        ]);
+
+        $this->assertEventually(function () use ($databaseId, $collectionId, $headers) {
+            $attribute = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/name', $headers);
+            $this->assertEquals(200, $attribute['headers']['status-code']);
+            $this->assertEquals('available', $attribute['body']['status']);
+        }, 120000, 500);
+
+        return ['databaseId' => $databaseId, 'collectionId' => $collectionId];
+    }
+
+    /**
+     * Open a console connection (root session, or a console JWT when given) in message
+     * mode and subscribe to a `console.tail.<projectId>` channel with optional filter queries.
+     *
+     * @param array<int,string> $queries
+     */
+    private function openConsoleTail(string $targetProjectId, array $queries = [], string $subscriptionId = 'tail-1', ?string $jwt = null): WebSocketClient
+    {
+        $queryString = \http_build_query(['project' => 'console']);
+        $client = new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . $queryString,
+            [
+                'headers' => [
+                    'origin' => 'http://localhost',
+                    ...($jwt === null
+                        ? ['cookie' => 'a_session_console=' . $this->getRoot()['session']]
+                        : ['x-appwrite-jwt' => $jwt]),
+                ],
+                'timeout' => 10,
+            ]
+        );
+
+        $connected = \json_decode($client->receive(), true);
+        $this->assertEquals('connected', $connected['type'] ?? null);
+
+        $sub = ['channels' => ['console.tail.' . $targetProjectId], 'subscriptionId' => $subscriptionId];
+        if (!empty($queries)) {
+            $sub['queries'] = $queries;
+        }
+
+        $client->send(\json_encode(['type' => 'subscribe', 'data' => [$sub]]));
+
+        $response = \json_decode($client->receive(), true);
+        $this->assertEquals('response', $response['type'] ?? null);
+        $this->assertEquals('subscribe', $response['data']['to'] ?? null);
+        $this->assertTrue($response['data']['success'] ?? false);
+
+        return $client;
+    }
+
+    /**
+     * Receive frames until a `console.tail` event arrives, returning its payload (an
+     * array of compact frames). Skips the periodic `console.tail.stats` counter frames.
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    private function receiveTailFrames(WebSocketClient $client, int $maxFrames = 5): array
+    {
+        for ($i = 0; $i < $maxFrames; $i++) {
+            $message = \json_decode($client->receive(), true);
+            $this->assertEquals('event', $message['type']);
+            if (($message['data']['events'][0] ?? null) === 'console.tail') {
+                return $message['data']['payload'];
+            }
+        }
+        $this->fail('No console.tail event frame received.');
+    }
+
+    public function testConsoleTailReceivesCompactMetadata(): void
+    {
+        ['databaseId' => $databaseId, 'collectionId' => $collectionId] = $this->setupTailCollection();
+
+        $projectId = $this->getProject()['$id'];
+        $client = $this->openConsoleTail($projectId);
+
+        $document = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'documentId' => Id::unique(),
+            'data' => ['name' => 'Spiderman'],
+        ]);
+        $this->assertEquals(201, $document['headers']['status-code']);
+        $documentId = $document['body']['$id'];
+
+        $frames = $this->receiveTailFrames($client);
+
+        $match = null;
+        foreach ($frames as $frame) {
+            if (($frame['resourceId'] ?? null) === $documentId) {
+                $match = $frame;
+                break;
+            }
+        }
+
+        $this->assertNotNull($match, 'document.create not present in tail: ' . \json_encode($frames));
+        $this->assertSame('databases', $match['type']);
+        $this->assertSame('create', $match['action']);
+        $this->assertSame($databaseId, $match['databaseId']);
+        $this->assertSame($collectionId, $match['collectionId']);
+        // Compact: no full document body, and no scope ids from other resource types.
+        $this->assertArrayNotHasKey('name', $match);
+        $this->assertArrayNotHasKey('functionId', $match);
+        $this->assertArrayNotHasKey('bucketId', $match);
+
+        $client->close();
+    }
+
+    public function testConsoleTailEndsWithJwt(): void
+    {
+        ['databaseId' => $databaseId, 'collectionId' => $collectionId] = $this->setupTailCollection();
+        $projectId = $this->getProject()['$id'];
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/jwts', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], [
+            'duration' => 2,
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $jwt = $response['body']['jwt'];
+
+        $client = $this->openConsoleTail($projectId, jwt: $jwt);
+
+        // Expiry fires no event; wait until the HTTP API refuses the JWT.
+        $this->assertEventually(function () use ($jwt) {
+            $response = $this->client->call(Client::METHOD_GET, '/account', [
+                'origin' => 'http://localhost',
+                'x-appwrite-project' => 'console',
+                'x-appwrite-jwt' => $jwt,
+            ]);
+            $this->assertEquals(401, $response['headers']['status-code']);
+        });
+
+        $document = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'documentId' => Id::unique(),
+            'data' => ['name' => 'Spiderman'],
+        ]);
+        $this->assertEquals(201, $document['headers']['status-code']);
+
+        /**
+         * Test for FAILURE - no tail frames after expiry, then a 401 and the socket closes
+         */
+        $frames = [];
+        while ($client->isConnected() && \count($frames) < 10) {
+            try {
+                $frames[] = \json_decode($client->receive(), true);
+            } catch (TimeoutException) {
+                $this->fail('Timed out waiting for the server to close the socket. Frames: ' . \json_encode($frames));
+            } catch (ConnectionException) {
+                // Socket closed by the server
+                break;
+            }
+        }
+
+        $this->assertFalse($client->isConnected(), 'Server did not close the socket. Frames: ' . \json_encode($frames));
+        foreach ($frames as $frame) {
+            $this->assertNotEquals('console.tail', $frame['data']['events'][0] ?? null, 'Tail delivered after expiry: ' . \json_encode($frames));
+        }
+        $last = \end($frames);
+        $this->assertEquals('error', $last['type'] ?? null);
+        $this->assertEquals(401, $last['data']['code'] ?? null);
+    }
+
+    public function testConsoleTailServerSideFilter(): void
+    {
+        ['databaseId' => $databaseId, 'collectionId' => $collectionId] = $this->setupTailCollection();
+
+        $projectId = $this->getProject()['$id'];
+        // Only deletes should reach this tail.
+        $client = $this->openConsoleTail($projectId, [Query::equal('action', ['delete'])->toString()]);
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        // create — must be filtered out (never reaches the token bucket).
+        $document = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', $headers, [
+            'documentId' => Id::unique(),
+            'data' => ['name' => 'Ironman'],
+        ]);
+        $this->assertEquals(201, $document['headers']['status-code']);
+        $documentId = $document['body']['$id'];
+
+        // delete — must pass the filter.
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents/' . $documentId, $headers);
+        $this->assertEquals(204, $deleted['headers']['status-code']);
+
+        $frames = $this->receiveTailFrames($client);
+
+        foreach ($frames as $frame) {
+            $this->assertSame('delete', $frame['action'], 'filter leaked a non-delete event: ' . \json_encode($frame));
+        }
+        $deleteFrames = \array_filter($frames, fn ($f) => ($f['resourceId'] ?? null) === $documentId);
+        $this->assertNotEmpty($deleteFrames, 'expected the delete event in the tail');
+
+        $client->close();
+    }
+
+    public function testConsoleTailUnauthorizedProjectIsRejected(): void
+    {
+        $queryString = \http_build_query(['project' => 'console']);
+        $client = new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . $queryString,
+            [
+                'headers' => [
+                    'origin' => 'http://localhost',
+                    'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+                ],
+                'timeout' => 10,
+            ]
+        );
+
+        $connected = \json_decode($client->receive(), true);
+        $this->assertEquals('connected', $connected['type'] ?? null);
+
+        // A project the console user's team does not own (does not exist) → policy violation.
+        $client->send(\json_encode([
+            'type' => 'subscribe',
+            'data' => [['channels' => ['console.tail.nonexistentproject'], 'subscriptionId' => 'tail-x']],
+        ]));
+
+        // A 1008 policy violation sends the error frame and then closes the connection.
+        // Depending on flush/close timing the client may read the error frame, or the
+        // socket may already be dead — both are valid rejections. What must NOT happen
+        // is a successful `response` subscription.
+        try {
+            $response = \json_decode($client->receive(), true);
+            $this->assertEquals('error', $response['type'] ?? null);
+            $this->assertEquals(1008, $response['data']['code'] ?? null);
+        } catch (ConnectionException) {
+            $this->addToAssertionCount(1);
+        }
+
+        // close() can itself throw on an already-closed socket — best effort.
+        try {
+            $client->close();
+        } catch (ConnectionException) {
+            // already closed by the server
+        }
+    }
+
+    public function testConsoleTailSeesEventsNotReadableByTheConsoleUser(): void
+    {
+        // The tail authorizes the *viewer* by team membership at subscribe time and then
+        // forwards every project event regardless of the resource's read ACL. A document
+        // readable only by some OTHER user (not `any`, not the console user) must still
+        // appear in the console tail.
+        $projectId = $this->getProject()['$id'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Tail ACL DB',
+        ]);
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // documentSecurity ON and NO read(any) at the collection level, so the only read
+        // grant comes from the document's own (restricted) permission.
+        $collection = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections', $headers, [
+            'collectionId' => Id::unique(),
+            'name' => 'Secrets',
+            'documentSecurity' => true,
+            'permissions' => [Permission::create(Role::any())],
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/string', $headers, [
+            'key' => 'name',
+            'size' => 256,
+            'required' => true,
+        ]);
+        $this->assertEventually(function () use ($databaseId, $collectionId, $headers) {
+            $attribute = $this->client->call(Client::METHOD_GET, '/databases/' . $databaseId . '/collections/' . $collectionId . '/attributes/name', $headers);
+            $this->assertEquals(200, $attribute['headers']['status-code']);
+            $this->assertEquals('available', $attribute['body']['status']);
+        }, 120000, 500);
+
+        $client = $this->openConsoleTail($projectId);
+
+        // Read restricted to a user that is NOT the console user → the console viewer
+        // could never read this document directly, yet the tail must surface its event.
+        $document = $this->client->call(Client::METHOD_POST, '/databases/' . $databaseId . '/collections/' . $collectionId . '/documents', $headers, [
+            'documentId' => Id::unique(),
+            'data' => ['name' => 'top secret'],
+            'permissions' => [Permission::read(Role::user('not-the-console-user'))],
+        ]);
+        $this->assertEquals(201, $document['headers']['status-code']);
+        $documentId = $document['body']['$id'];
+
+        $frames = $this->receiveTailFrames($client);
+
+        $match = null;
+        foreach ($frames as $frame) {
+            if (($frame['resourceId'] ?? null) === $documentId) {
+                $match = $frame;
+                break;
+            }
+        }
+
+        $this->assertNotNull($match, 'restricted-read document.create not present in tail: ' . \json_encode($frames));
+        $this->assertSame('databases', $match['type']);
+        $this->assertSame('create', $match['action']);
+        $this->assertArrayNotHasKey('name', $match); // still no document body
+
+        $client->close();
+    }
+
+    public function testProjectConnectionCannotTail(): void
+    {
+        // A normal project websocket (not the console project) must not be able to tail,
+        // even for a team member — only the console connection may. Expect a 1008 reject.
+        $user = $this->getUser();
+        $session = $user['session'] ?? '';
+        $projectId = $this->getProject()['$id'];
+
+        $queryString = \http_build_query(['project' => $projectId]); // NOT console
+        $client = new WebSocketClient(
+            'ws://appwrite.test/v1/realtime?' . $queryString,
+            [
+                'headers' => [
+                    'origin' => 'http://localhost',
+                    'cookie' => 'a_session_' . $projectId . '=' . $session,
+                ],
+                'timeout' => 10,
+            ]
+        );
+
+        $connected = \json_decode($client->receive(), true);
+        $this->assertEquals('connected', $connected['type'] ?? null);
+
+        $client->send(\json_encode([
+            'type' => 'subscribe',
+            'data' => [['channels' => ['console.tail.' . $projectId], 'subscriptionId' => 'tail-proj']],
+        ]));
+
+        try {
+            $response = \json_decode($client->receive(), true);
+            $this->assertEquals('error', $response['type'] ?? null);
+            $this->assertEquals(1008, $response['data']['code'] ?? null);
+        } catch (ConnectionException) {
+            $this->addToAssertionCount(1);
+        }
+
+        try {
+            $client->close();
+        } catch (ConnectionException) {
+            // already closed by the server
+        }
     }
 }
