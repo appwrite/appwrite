@@ -757,6 +757,8 @@ services:
     volumes: !reset []
     environment:
       - _APP_RUST_SHADOW=enabled
+      # A dry run covers every module, whatever the live Rust API beside it serves.
+      - _APP_RUST_MODULES=all
 
 configs:
   redisinsight-connections.json:

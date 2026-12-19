@@ -7,7 +7,6 @@ namespace Tests\E2E\Specs;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
-use Appwrite\Platform\Modules\Users\Services\Http as UsersService;
 use Appwrite\Platform\Tasks\Specs;
 use Appwrite\Runtimes\Runtimes;
 use Appwrite\SDK\Method;
@@ -15,6 +14,7 @@ use Appwrite\SDK\Specification\SpecPlatform;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\SDK\ParametersTest;
 use Utopia\Cache\Adapter\None;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
@@ -48,6 +48,8 @@ final class SpecParityTest extends TestCase
         $version = $preview === 'enabled' ? 'preview' : 'latest';
         \putenv("_APP_SDK_PREVIEW=$preview");
         Config::setParam('runtimes', (new Runtimes('v5'))->getAll(supported: false));
+        // Users has no PHP code left: both sides document it from the Rust declarations.
+        $specPlatform = new SpecPlatform($this->exportRustDeclarations(), reference: true);
         require $root . '/app/controllers/general.php';
         (new Specs())->action($version, $mode, 'no', null, null);
         $reference = $this->collect($directory, 'php');
@@ -175,8 +177,24 @@ final class SpecParityTest extends TestCase
     public static function completeServices(): \Generator
     {
         yield 'Teams' => ['Teams', TeamsService::class];
-        yield 'Users' => ['Users', UsersService::class];
         yield 'Messaging' => ['Messaging', MessagingService::class];
+    }
+
+    /**
+     * A module with no PHP routes left keeps its released SDK param order: tests/unit/SDK/ParametersTest.php
+     * checks the PHP routes against app/config/sdks/parameters.lock.json, this the Rust declarations.
+     */
+    #[RunInSeparateProcess]
+    public function testRustOnlyModulesKeepTheLockedParameterOrder(): void
+    {
+        $this->loadRustDeclarations();
+        $rustOnly = static fn (array $methods) => \array_filter($methods, ParametersTest::rustOnly(...), ARRAY_FILTER_USE_KEY);
+
+        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods()));
+        $locked = \array_filter(\array_map($rustOnly, ParametersTest::locked()));
+
+        $this->assertNotEmpty($declared);
+        $this->assertSame($locked, $declared, 'Rust declarations do not match app/config/sdks/parameters.lock.json');
     }
 
     /** @param class-string<Service> $service */
@@ -195,7 +213,7 @@ final class SpecParityTest extends TestCase
         if ($module === 'Messaging') {
             $this->assertSame(\array_keys($actions), $names);
         } else {
-            // Teams and Users retain their HTTP dispatch order.
+            // Teams retains its HTTP dispatch order.
             $this->assertEqualsCanonicalizing(\array_keys($actions), $names);
         }
 
@@ -311,13 +329,20 @@ final class SpecParityTest extends TestCase
     }
 
     /** @return array<string, list<array<string, mixed>>> */
-    private function loadRustDeclarations(): array
+    private function exportRustDeclarations(): array
     {
         $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('spec-routes');
         $stdout = '';
         $stderr = '';
         $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), 'Rust route export failed');
-        $routes = \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
+
+        return \json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** @return array<string, list<array<string, mixed>>> */
+    private function loadRustDeclarations(): array
+    {
+        $routes = $this->exportRustDeclarations();
         (new SpecPlatform($routes))->init(Service::TYPE_HTTP);
 
         return $routes;
