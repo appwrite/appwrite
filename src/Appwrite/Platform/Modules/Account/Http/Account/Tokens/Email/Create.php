@@ -313,10 +313,7 @@ class Create extends Action
 
         $bodyTemplate = APP_CE_CONFIG_DIR . '/locale/templates/' . $smtpBaseTemplate . '.tpl';
 
-        $detector = new Detector($request->getUserAgent('UNKNOWN'));
-        $agentOs = $detector->getOS();
-        $agentClient = $detector->getClient();
-        $agentDevice = $detector->getDevice();
+        $agent = new Detector($request->getUserAgent('UNKNOWN'))->getAgentNames();
 
         $message = Template::fromFile(APP_CE_CONFIG_DIR . '/locale/templates/email-otp.tpl');
         $message
@@ -404,9 +401,9 @@ class Create extends Action
             'user' => $recipient->getAttribute('name'),
             'project' => $projectName,
             'otp' => $tokenSecret,
-            'agentDevice' => $agentDevice['deviceBrand'] ?? $agentDevice['deviceBrand'] ?? 'UNKNOWN',
-            'agentClient' => $agentClient['clientName'] ?? 'UNKNOWN',
-            'agentOs' => $agentOs['osName'] ?? 'UNKNOWN',
+            'agentDevice' => $agent['device'],
+            'agentClient' => $agent['client'],
+            'agentOs' => $agent['os'],
             'phrase' => !empty($phrase) ? $phrase : '',
             // TODO: remove unnecessary team variable from this email
             'team' => '',
