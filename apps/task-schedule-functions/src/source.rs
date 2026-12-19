@@ -223,6 +223,7 @@ where
         &self,
         project: Option<&ProjectRecord>,
         resource_id: &str,
+        use_prewarm: bool,
     ) -> Result<Option<FunctionRecord>, String> {
         let Some(project) = project else {
             return Ok(None);
@@ -230,12 +231,14 @@ where
         if self.policy.is_resource_blocked(project, COLLECTION_FUNCTIONS, resource_id).await? {
             return Err(format!("Resource blocked: {resource_id}"));
         }
-        if let Some(prewarmed) = self.prewarmed_functions.lock().unwrap().remove(&(
-            project.database.clone(),
-            project.sequence.clone(),
-            resource_id.to_owned(),
-        )) {
-            return Ok(prewarmed);
+        if use_prewarm
+            && let Some(prewarmed) = self.prewarmed_functions.lock().unwrap().get(&(
+                project.database.clone(),
+                project.sequence.clone(),
+                resource_id.to_owned(),
+            ))
+        {
+            return Ok(prewarmed.clone());
         }
         self.store.get_function(project, resource_id).await
     }
@@ -450,20 +453,25 @@ where
     async fn make(&self, row: &Row<Self::Data>) -> Result<Entry<Self::Payload>, BoxError> {
         let schedule = &row.data;
         let project_id = schedule.project_id.as_str();
-        // Skip the per-row DB-move retry only when `prewarm_functions` already re-verified this
-        // project's shard assignment in a batch query after observing the missing function.
+        // Prewarmed entries are safe to clone across distinct schedules sharing a function ID,
+        // while a repeat `make()` for an already-built `(id, version)` reads fresh DB state.
+        let use_prewarm =
+            self.seen_versions.lock().unwrap().get(&row.id).map(String::as_str) != Some(row.version.as_str());
+        // Skip the per-row DB-move retry only when `prewarm_functions` already confirmed via a
+        // post-miss `get_projects` query that this project's shard had not moved after the miss.
         let unverified_cached = self.projects.lock().unwrap().contains_key(project_id)
             && !self.verified_projects.lock().unwrap().contains(project_id);
 
         let mut project = self.load_project(project_id).await.map_err(BoxError::from)?;
         let mut function =
-            self.lookup_function(project.as_ref(), &schedule.resource_id).await.map_err(BoxError::from)?;
+            self.lookup_function(project.as_ref(), &schedule.resource_id, use_prewarm).await.map_err(BoxError::from)?;
 
         // The cached project may route to a database it has since moved away from.
         if function.is_none() && unverified_cached {
             self.projects.lock().unwrap().remove(project_id);
             project = self.load_project(project_id).await.map_err(BoxError::from)?;
-            function = self.lookup_function(project.as_ref(), &schedule.resource_id).await.map_err(BoxError::from)?;
+            function =
+                self.lookup_function(project.as_ref(), &schedule.resource_id, false).await.map_err(BoxError::from)?;
         }
 
         let Some(project) = project else {
@@ -979,7 +987,9 @@ mod tests {
         store.add_function("db_2", base_function("fn-b1"));
         store.add_schedule(base_row("1", "s1", "proj-a", "fn-a1"));
         store.add_schedule(base_row("2", "s2", "proj-a", "fn-a2"));
-        store.add_schedule(base_row("3", "s3", "proj-b", "fn-b1"));
+        // Second schedule referencing the same function verifies prewarm entries remain available to duplicates.
+        store.add_schedule(base_row("3", "s3", "proj-a", "fn-a1"));
+        store.add_schedule(base_row("4", "s4", "proj-b", "fn-b1"));
 
         let policy = Arc::new(TrackingPolicy::default());
         let source =
@@ -990,7 +1000,7 @@ mod tests {
         // Cold reconcile batches all projects in 1 call, functions per project, and prewarms policy once
         // without issuing any per-row `get_project` / `get_function` fallbacks.
         scheduler.reconcile(true).await.unwrap();
-        assert_eq!(scheduler.count(), 3);
+        assert_eq!(scheduler.count(), 4);
         assert_eq!(*store.get_projects_calls.lock().unwrap(), 1);
         assert_eq!(*store.get_project_calls.lock().unwrap(), 0);
         assert_eq!(*store.get_functions_calls.lock().unwrap(), 2);
@@ -999,7 +1009,7 @@ mod tests {
 
         // Warm full reconcile with no changed schedules skips all batch queries and clears policy cache.
         scheduler.reconcile(true).await.unwrap();
-        assert_eq!(scheduler.count(), 3);
+        assert_eq!(scheduler.count(), 4);
         assert_eq!(*store.get_projects_calls.lock().unwrap(), 1);
         assert_eq!(*store.get_functions_calls.lock().unwrap(), 2);
         assert_eq!(policy.prewarmed_project_counts.lock().unwrap().as_slice(), &[2]);
