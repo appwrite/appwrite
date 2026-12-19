@@ -175,11 +175,21 @@ mod tests {
         assert_eq!(attrs.len(), expected_attrs.len());
         for (actual, expected) in attrs.iter().zip(expected_attrs.iter()) {
             assert_eq!(actual.key, expected["key"].as_str().unwrap());
+            assert_eq!(actual.kind.as_str(), expected["type"].as_str().unwrap(), "{}", actual.key);
             assert_eq!(actual.required, expected["required"].as_bool().unwrap_or(false), "{}", actual.key);
             assert_eq!(actual.signed, expected["signed"].as_bool().unwrap_or(true), "{}", actual.key);
+            assert_eq!(actual.array, expected["array"].as_bool().unwrap_or(false), "{}", actual.key);
             if let Some(size) = expected["size"].as_i64() {
                 assert_eq!(actual.size, Some(size), "{}", actual.key);
             }
+            let expected_default = expected.get("default").cloned().unwrap_or(Json::Null);
+            assert_eq!(actual.default.to_json(), expected_default, "default mismatch for {}", actual.key);
+            let expected_filters: Vec<&str> = expected["filters"]
+                .as_array()
+                .map(|list| list.iter().map(|v| v.as_str().unwrap()).collect())
+                .unwrap_or_default();
+            let actual_filters: Vec<&str> = actual.filters.iter().map(String::as_str).collect();
+            assert_eq!(actual_filters, expected_filters, "filters mismatch for {}", actual.key);
         }
 
         let indexes = collection.indexes().unwrap();
@@ -187,10 +197,20 @@ mod tests {
         assert_eq!(indexes.len(), expected_indexes.len());
         for (actual, expected) in indexes.iter().zip(expected_indexes.iter()) {
             assert_eq!(actual.key, expected["key"].as_str().unwrap());
+            assert_eq!(actual.kind.as_str(), expected["type"].as_str().unwrap(), "{}", actual.key);
             let exp_attrs: Vec<&str> =
                 expected["attributes"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
             let act_attrs: Vec<&str> = actual.attributes.iter().map(String::as_str).collect();
             assert_eq!(act_attrs, exp_attrs, "{}", actual.key);
+            let exp_lengths: Vec<Option<i64>> = expected["lengths"]
+                .as_array()
+                .map(|list| list.iter().map(|v| v.as_i64()).collect())
+                .unwrap_or_default();
+            assert_eq!(actual.lengths, exp_lengths, "lengths mismatch for {}", actual.key);
+            let exp_orders: Vec<Option<&str>> =
+                expected["orders"].as_array().map(|list| list.iter().map(|v| v.as_str()).collect()).unwrap_or_default();
+            let act_orders: Vec<Option<&str>> = actual.orders.iter().map(|o| o.map(|d| d.as_str())).collect();
+            assert_eq!(act_orders, exp_orders, "orders mismatch for {}", actual.key);
         }
     }
 }
