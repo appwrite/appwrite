@@ -17,7 +17,7 @@ faqs:
   - question: "How competitive are top accelerators like Y Combinator and Techstars?"
     answer: "Acceptance rates at top tier programs are typically under 2 to 3 percent, with thousands of applications per batch. A clear problem statement, a working prototype, and signs of early demand (waitlist, revenue, or active users) make a stronger application than a polished deck alone."
   - question: "Does Appwrite have a program for early stage startups?"
-    answer: "Yes. Early stage companies can build on the full Appwrite platform starting on the Free plan, and move to Pro when the product has users. See [Appwrite for startups](/startups)."
+    answer: "Not as a separate program. The Appwrite Startups program no longer takes applications. Early stage companies build on the full Appwrite platform starting on the Free plan and move to Pro when the product has users, and startups with revenue or venture funding that need Enterprise scale can get discounted [Enterprise](/enterprise) pricing with an annual commitment. See [Appwrite for startups](/startups)."
   - question: "Should I join an accelerator before raising a seed round?"
     answer: "If you need investor introductions, structured mentorship, or external validation, an accelerator can compress a year of learning into a few months. If you already have warm investor relationships and clear product market fit signals, the equity cost may not be worth it. Treat the decision like any other dilution event."
   - question: "Can non US startups apply to US based accelerators?"

@@ -7328,8 +7328,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "eldad-fux",
     "category": "announcements",
     "featured": false,
-    "cover": "/images/blog/startups.avif",
-    "hasCover": true
+    "hasCover": false
   },
   {
     "slug": "customer-stories-open-mind",
