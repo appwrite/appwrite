@@ -23,6 +23,17 @@ pub fn named<'a>(list: &'a str, name: &str) -> &'a str {
     first.unwrap_or("")
 }
 
+/// The last DSN of `list`, whatever its name; `""` for an empty list. A connection that takes one
+/// DSN connects to this one: each entry replaces the one before it.
+///
+/// ```
+/// assert_eq!(utopia_dsn::list::last("a=redis://one:6379,b=redis://two:6379"), "redis://two:6379");
+/// assert_eq!(utopia_dsn::list::last("redis://one:6379"), "redis://one:6379");
+/// ```
+pub fn last(list: &str) -> &str {
+    entries(list).map(|entry| split(entry).1).filter(|dsn| !dsn.is_empty()).last().unwrap_or("")
+}
+
 /// `entry` without the `name=` before its DSN, trimmed.
 ///
 /// ```
@@ -72,5 +83,12 @@ mod tests {
             "nats://nats:4222?backoff=30,120"
         );
         assert_eq!(named("", "queue"), "");
+    }
+
+    #[test]
+    fn the_last_entry_is_the_last() {
+        assert_eq!(last("lock=redis://one:6379?readTimeout=1,5, other=redis://two:6379 "), "redis://two:6379");
+        assert_eq!(last("lock=redis://one:6379"), "redis://one:6379");
+        assert_eq!(last(" "), "");
     }
 }
