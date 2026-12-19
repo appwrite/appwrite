@@ -560,7 +560,7 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Ship': 'リリース',
   'Ship sign-in your users will trust': 'ユーザーが信頼できるサインインを提供',
   'Ship the whole stack from one place': 'スタック全体を 1 か所からリリース',
-  'Short-lived, never merge back': '短命、マージバックなし',
+  'Keep or expire, never merge back': '保持も期限設定も可能、マージバックなし',
   'Sign in to Acme': 'Acme にサインイン',
   'Sign-in': 'サインイン',
   'Sites has presets for Next.js, Nuxt, SvelteKit, Astro, Remix, TanStack Start, Angular, Analog, and more, plus Flutter Web and React Native for web. Any static output can be deployed too.': 'サイトには Next.js、Nuxt、SvelteKit、Astro、Remix、TanStack Start、Angular、Analog などのプリセットがあり、Flutter Web や React Native for Web にも対応しています。静的な出力であれば何でもデプロイできます。',
