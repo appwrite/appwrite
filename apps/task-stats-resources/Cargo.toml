@@ -17,7 +17,7 @@ publish = false
 appwrite-worker = { path = "../../crates/appwrite/worker" }
 async-nats = "0.53"
 futures-util = "0.3"
-getrandom = "0.3"
+getrandom = "0.4"
 mongodb = { version = "3.10", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"] }
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }

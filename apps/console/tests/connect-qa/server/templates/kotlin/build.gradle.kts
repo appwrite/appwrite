@@ -1,7 +1,7 @@
 // Minimal runnable project for the Kotlin connect snippet; the workflow
 // copies the snippet's Main.kt into src/main/kotlin and runs `gradle run`.
 plugins {
-  kotlin("jvm") version "2.4.10"
+  kotlin("jvm") version "2.5.0"
   application
 }
 

@@ -54,7 +54,7 @@ utopia-cdn = { path = "../cdn", version = "0.1.0", optional = true }
 utopia-smtp = { workspace = true, optional = true }
 
 [dev-dependencies]
-rcgen = { version = "0.13.2", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "0.14.0", default-features = false, features = ["ring", "pem"] }
 tokio-rustls.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 
