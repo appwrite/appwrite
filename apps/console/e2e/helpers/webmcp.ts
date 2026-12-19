@@ -20,14 +20,20 @@ export type RegisteredToolSummary = {
   }
 }
 
+/** Window flag the stand-in registry sets, so a test can tell it from Chrome's API. */
+const REGISTRY_FLAG = '__appwriteE2eWebMcpRegistry'
+
 /**
- * Chromium without WebMCP (Playwright's bundled build) gets a registry that
- * follows the spec's registerTool / getTools / executeTool contract, so the
- * site's own registration code is what the test exercises either way.
+ * A browser without WebMCP gets a registry that follows the spec's
+ * registerTool / getTools / executeTool contract, so the site's own
+ * registration code is what the test exercises either way. Playwright's
+ * bundled Chromium has the native API since 1.66 (behind
+ * `--enable-features=WebMCP`), so the registry only fills in on older builds.
  */
 async function installRegistry(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+  await page.addInitScript((flag) => {
     if ('modelContext' in document) return
+    Object.defineProperty(window, flag, { value: true })
     const tools = new Map<string, Record<string, unknown>>()
     const modelContext = {
       async registerTool(
@@ -107,7 +113,75 @@ async function installRegistry(page: Page): Promise<void> {
       },
     }
     Object.defineProperty(document, 'modelContext', { value: modelContext })
-  })
+  }, REGISTRY_FLAG)
+}
+
+/**
+ * Whether the page runs the browser's own WebMCP rather than the stand-in
+ * registry. The two answer a cancelled call differently: Chrome rejects
+ * executeTool() with an AbortError, the registry passes the tool's answer on.
+ */
+export async function usesNativeWebMcp(page: Page): Promise<boolean> {
+  return page.evaluate((flag) => !(flag in window), REGISTRY_FLAG)
+}
+
+/** Window key the answer recorder fills; see recordToolAnswers. */
+const ANSWERS_KEY = '__appwriteE2eWebMcpAnswers'
+
+/**
+ * Records what each tool's execute() returns, before the browser sees it.
+ * Chrome drops the answer to a cancelled call, so this is how a test checks
+ * that the page itself still released the call. Runs after the registry, so
+ * it wraps whichever modelContext the page has.
+ */
+async function recordToolAnswers(page: Page): Promise<void> {
+  await page.addInitScript((key) => {
+    const modelContext = document.modelContext
+    if (!modelContext) return
+    const answers: Array<{ name: string; answer: unknown }> = []
+    Object.defineProperty(window, key, { value: answers })
+    const registerTool = modelContext.registerTool.bind(modelContext)
+    Object.defineProperty(modelContext, 'registerTool', {
+      configurable: true,
+      value: (
+        tool: WebMCP.ModelContextTool,
+        options?: WebMCP.ModelContextRegisterToolOptions,
+      ) =>
+        registerTool(
+          {
+            ...tool,
+            execute: async (
+              input: Record<string, unknown>,
+              client: WebMCP.ToolExecuteCallbackOptions,
+            ) => {
+              const answer = await tool.execute(input, client)
+              answers.push({ name: tool.name, answer })
+              return answer
+            },
+          },
+          options,
+        ),
+    })
+  }, ANSWERS_KEY)
+}
+
+/** Answers the page's own execute() gave for `name`, in call order. */
+export async function toolAnswers<T = Record<string, unknown>>(
+  page: Page,
+  name: string,
+): Promise<T[]> {
+  return page.evaluate(
+    ([key, tool]) =>
+      (
+        ((window as unknown as Record<string, unknown>)[key] ?? []) as Array<{
+          name: string
+          answer: unknown
+        }>
+      )
+        .filter((entry) => entry.name === tool)
+        .map((entry) => entry.answer),
+    [ANSWERS_KEY, name] as const,
+  ) as Promise<T[]>
 }
 
 /** Tools register after hydration; the predicate is async, so poll rather than waitForFunction. */
@@ -182,6 +256,7 @@ export async function openAsAgent(
   tools: number,
 ): Promise<WebMcpAgent> {
   await installRegistry(page)
+  await recordToolAnswers(page)
   await page.goto(path)
   await waitForTools(page, tools)
   return {
