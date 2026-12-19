@@ -373,6 +373,9 @@ fn every_route_is_its_php_action() {
             }
             "POST" if route.path().ends_with("/transactions") => vec!["ttl"],
             "POST" if route.path().ends_with("/operations") => vec!["transactionId", "operations"],
+            "PATCH" if route.path().ends_with("/transactions/:transactionId") => {
+                vec!["transactionId", "commit", "rollback"]
+            }
             _ if route.path().ends_with("/transactions/:transactionId") => vec!["transactionId"],
             "GET" if route.sdk_method() == "list" => vec!["queries", "search", "total"],
             "GET" if route.sdk_method() == "get" => vec!["databaseId"],

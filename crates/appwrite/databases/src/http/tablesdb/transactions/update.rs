@@ -1,17 +1,22 @@
+//! `PATCH /v1/tablesdb/transactions/:transactionId`:
+//! `Modules/Databases/Http/TablesDB/Transactions/Update.php`.
+
+use utopia_http::{Method, Response};
+
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, params};
 
 use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::StrictFlag;
 use crate::http::databases::transactions::GROUPS;
+use crate::http::databases::transactions::update::update;
 use crate::write::WRITE_LIMITS;
 
-params! { spec Params {
-    param!("transactionId", ProjectUid, "Transaction ID."),
-    param!("commit", Field::OptionalStrictFlag, "Commit transaction?"),
-    param!("rollback", Field::OptionalStrictFlag, "Rollback transaction?"),
+params! { Params {
+    transaction_id: param!("transactionId", ProjectUid, "Transaction ID."),
+    commit: param!("commit", StrictFlag, "Commit transaction?"),
+    rollback: param!("rollback", StrictFlag, "Rollback transaction?"),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -21,7 +26,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "updateTransaction",
     scopes: super::WRITE,
     groups: GROUPS,
-    labels: Labels { abuse: WRITE_LIMITS, ..LABELS },
+    labels: Labels { abuse: WRITE_LIMITS, dry_run: true, ..LABELS },
     summary: "Update transaction",
     description: "/docs/references/tablesdb/update-transaction.md",
     group: "transactions",
@@ -29,5 +34,10 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(200, "transaction")],
     request_examples: crate::http::database_fields::transaction_examples(),
-    serve: Php,
+    serve: Rust(action),
 );
+
+/// `PATCH /v1/tablesdb/transactions/:transactionId`.
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    update(context, &params.transaction_id, params.commit, params.rollback).await
+}
