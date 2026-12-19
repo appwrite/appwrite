@@ -24,3 +24,7 @@ To use the instant rollback feature, follow these steps:
 {% /only_light %}
 
 This will allow you to select a previously active, ready deployment to promote to currently active state.
+
+{% info title="Rollbacks use the current build runtime" %}
+The build runtime is a setting of the site, not of each deployment. If you changed it after the older deployment was built, a server-side rendered site serves that deployment on the current runtime. See [Runtime lifecycle](/docs/products/functions/runtimes/lifecycle#upgrade) for how to switch runtimes safely.
+{% /info %}

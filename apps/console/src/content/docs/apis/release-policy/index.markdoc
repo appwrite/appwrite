@@ -113,6 +113,7 @@ Appwrite will support and maintain runtimes as a package, which covers the speci
 
 Appwrite will support the latest stable versions of our [Appwrite Function runtime environment](/docs/products/functions/runtimes) for a minimum of 24 months after its initial release as long as security updates for components of the specific runtime are still provided.
 You can review the [list of supported runtimes](/docs/products/functions/runtimes) on Appwrite.
+[Runtime lifecycle](/docs/products/functions/runtimes/lifecycle) explains how a version is deprecated, frozen, and migrated once its language version reaches end of life.
 
 In most cases, the end-of-life date of a language version or operating system is known well in advance.
 The links below give end-of-life schedules for each language that Appwrite supports as a managed runtime.
