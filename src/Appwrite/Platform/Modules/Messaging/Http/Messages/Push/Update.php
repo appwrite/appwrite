@@ -316,8 +316,8 @@ class Update extends Action
             $pushData['channelId'] = $channelId;
         }
 
-        $bucket = null;
-        $file = null;
+        $bucket = new Document([]);
+        $file = new Document([]);
         if (!\is_null($image)) {
             [$bucketId, $fileId] = CompoundUID::parse($image);
 
@@ -344,7 +344,7 @@ class Update extends Action
         if (!empty($pushData['image'])) {
             // Reissue on every update so the token tracks the current delivery time.
             // files.read for this image was already enforced before any mutation above.
-            if ($bucket === null || $file === null) {
+            if ($bucket->isEmpty()) {
                 $bucket = $dbForProject->getDocument('buckets', $pushData['image']['bucketId']);
                 if ($bucket->isEmpty()) {
                     throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
