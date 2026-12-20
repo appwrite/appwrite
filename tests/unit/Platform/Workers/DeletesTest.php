@@ -561,6 +561,7 @@ final class DeletesTest extends TestCase
         $this->database->setValidation(false);
         $this->database->skipFilters(fn () => $this->database->createDocument('projects', new Document([
             '$id' => 'doomed',
+            '$sequence' => '9',
             'name' => 'doomed',
             'region' => System::getEnv('_APP_REGION', 'default'),
             'teamId' => 'team',
