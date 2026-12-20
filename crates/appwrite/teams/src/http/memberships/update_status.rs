@@ -53,17 +53,15 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         .skip(documents::get::<Team>(&db, "teams", &team_id))
         .await?
         .ok_or_else(|| Error::new(ErrorType::TeamNotFound))?;
-    check_invitation(&invitation, &team, &user_id, &secret)?;
     let target = context.roles_user().filter(|user| !user.id.is_empty());
+    check_invitation(&invitation, &team, &user_id, &secret, target)?;
     let signed_in = target.is_some();
     let user = match target {
         Some(user) => user.clone(),
-        None => documents::get::<User>(&db, "users", &user_id)
-            .await?
-            .ok_or_else(|| Error::new(ErrorType::TeamInviteMismatch))?,
+        None => documents::get::<User>(&db, "users", &user_id).await?.ok_or_else(|| invite_mismatch(None))?,
     };
     if !invitation.is_member(&user) || user.id != user_id {
-        return Err(Error::new(ErrorType::TeamInviteMismatch));
+        return Err(invite_mismatch(target));
     }
     if invitation.confirm == Some(true) {
         return Err(Error::new(ErrorType::MembershipAlreadyConfirmed));
@@ -105,7 +103,20 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     Ok(response)
 }
 
-fn check_invitation(invitation: &Membership, team: &Team, user_id: &str, secret: &str) -> Result<()> {
+// Only the effective caller can supply the address in this error. A
+// signed-out request must not learn the address attached to the invite.
+fn invite_mismatch(target: Option<&User>) -> Error {
+    let email = target.and_then(|user| user.email.as_deref()).unwrap_or_default();
+    Error::with_message(ErrorType::TeamInviteMismatch, format!("Invite does not belong to current user ({email})"))
+}
+
+fn check_invitation(
+    invitation: &Membership,
+    team: &Team,
+    user_id: &str,
+    secret: &str,
+    target: Option<&User>,
+) -> Result<()> {
     if !invitation.belongs_to(team) {
         return Err(Error::new(ErrorType::TeamMembershipMismatch));
     }
@@ -113,7 +124,7 @@ fn check_invitation(invitation: &Membership, team: &Team, user_id: &str, secret:
         return Err(Error::new(ErrorType::TeamInvalidSecret));
     }
     if user_id != invitation.user_id {
-        return Err(Error::new(ErrorType::TeamInviteMismatch));
+        return Err(invite_mismatch(target));
     }
     Ok(())
 }
@@ -150,13 +161,14 @@ async fn accept(
     session: Option<&PendingSession>,
     console: bool,
 ) -> Result<Acceptance> {
+    let target = session.is_none().then_some(user);
     Box::pin(db.with_transaction(|| {
         Box::pin(async {
             let auth = db.authorization();
             let row = auth.skip(db.get_document("users", &user.id, Vec::new(), true)).await?;
             let mut locked = User::from(&row);
             if row.is_empty() || locked.sequence != user.sequence {
-                return Ok(Err(Error::new(ErrorType::TeamInviteMismatch)));
+                return Ok(Err(invite_mismatch(target)));
             }
             let row = auth.skip(db.get_document("memberships", id, Vec::new(), true)).await?;
             let current = Membership::from(&row);
@@ -166,7 +178,7 @@ async fn accept(
             if current.confirm == Some(true) {
                 return Ok(Err(Error::new(ErrorType::MembershipAlreadyConfirmed)));
             }
-            if let Err(error) = check_invitation(&current, team, &locked.id, secret) {
+            if let Err(error) = check_invitation(&current, team, &locked.id, secret, target) {
                 return Ok(Err(error));
             }
             let email = locked.email.as_deref().filter(|value| !value.is_empty());

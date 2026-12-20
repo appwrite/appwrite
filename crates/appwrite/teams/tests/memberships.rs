@@ -472,6 +472,12 @@ async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
     assert_eq!(refused.refusal(), (401, "team_invalid_secret"));
     assert_eq!(notifications.count(), 0);
     let body = r#"{"userId":"u5","secret":"proof"}"#;
+    let mismatch = r#"{"userId":"u4","secret":"proof"}"#;
+    for (request, email) in [(&headers[..], "eve@example.com"), (&headers[1..], "")] {
+        let reply = support::send_body(&api, "PATCH", target, request, mismatch.into()).await;
+        assert_eq!(reply.refusal(), (401, "team_invite_mismatch"));
+        assert_eq!(reply.body["message"], format!("Invite does not belong to current user ({email})"));
+    }
     verification.reject.store(true, Ordering::SeqCst);
     let failed = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
     assert!(verification.rejected.load(Ordering::SeqCst));
