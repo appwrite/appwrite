@@ -9,6 +9,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Link } from '@tanstack/react-router'
 import { DockedPlayerControls } from './DockedPlayerControls'
 import {
   FastForward,
@@ -18,6 +19,7 @@ import {
   Play,
   Rewind,
   RotateCcw,
+  ShieldAlert,
   SquareArrowOutUpRight,
   TriangleAlert,
   VolumeX,
@@ -36,6 +38,15 @@ import {
   groupReadyRenditionIds,
   resolvePreferredPlaybackOutput,
 } from '@/lib/videos/preferred-playback-output'
+import { isVideoProtected } from '@/lib/videos/drm'
+import {
+  DRM_BLOCKED_COPY,
+  protectedOutputDecryptable,
+  resolveProtectedPlayback,
+  servedCodec,
+  type DrmBlockReason,
+} from '@/lib/videos/drm-playback'
+import { useDrmSupport } from './useDrmSupport'
 import { Button } from '@/components/ui/button'
 import { AppwriteMarkIcon } from '@/components/global/shared/AppwriteMarkIcon'
 import {
@@ -128,6 +139,11 @@ export interface VideoStreamPlayerProps {
    * where Space and the arrows must keep scrolling). Follows `layout` by default.
    */
   shortcuts?: 'page' | 'player'
+  /**
+   * Links a protected video's playback failures to where they are fixed (DRM
+   * providers, renditions), for a Console member who can change them.
+   */
+  drmLinks?: boolean
 }
 
 /** Height of the docked player strip. */
@@ -192,6 +208,7 @@ export function VideoStreamPlayer({
   jwt = null,
   memberAccess = true,
   shortcuts,
+  drmLinks = false,
 }: VideoStreamPlayerProps) {
   const t = useT()
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -205,25 +222,55 @@ export function VideoStreamPlayer({
   const memberPreview = embed && embedAccess === 'console'
   const overlayControls = embed
 
+  // A protected video plays only its encrypted renditions, through the DASH
+  // manifests, once the browser says it can decrypt them.
+  const isProtected = isVideoProtected(video)
   const readyIds = useMemo(
-    () => groupReadyRenditionIds(renditions),
-    [renditions],
+    () => groupReadyRenditionIds(renditions, isProtected),
+    [renditions, isProtected],
   )
+  const anyReady =
+    readyIds.hls.length + readyIds.dash.length + readyIds.cmaf.length > 0
+  const codec = useMemo(() => servedCodec(renditions), [renditions])
+  const drmSupport = useDrmSupport(isProtected && anyReady, codec)
 
-  const preferredOutput = useMemo(
-    () => resolvePreferredPlaybackOutput(readyIds),
-    [readyIds],
-  )
   const playerPrefs = useVideoPlayerPrefs()
+  // The saved choice is account-wide: a protected video keeps it only when the
+  // browser can decrypt it, and never starts from the clear source file.
+  const savedOutput = useRef(embed ? null : (playerPrefs.read().output ?? null))
   const [chosenOutput, setChosenOutput] = useState<PlaybackOutput | null>(
     () => {
-      if (embed) return null
-      const saved = playerPrefs.read().output
-      if (!saved) return null
+      const saved = savedOutput.current
+      if (!saved || isProtected) return null
       return saved === 'source' || readyIds[saved]?.length ? saved : null
     },
   )
+  const protectedPlayback = useMemo(
+    () =>
+      isProtected && drmSupport
+        ? resolveProtectedPlayback(
+            readyIds,
+            drmSupport,
+            chosenOutput ?? savedOutput.current,
+          )
+        : null,
+    [isProtected, drmSupport, readyIds, chosenOutput],
+  )
+  const preferredOutput = useMemo<PlaybackOutput>(() => {
+    if (!isProtected) return resolvePreferredPlaybackOutput(readyIds)
+    return protectedPlayback?.kind === 'play'
+      ? protectedPlayback.output
+      : 'source'
+  }, [isProtected, readyIds, protectedPlayback])
   const output = chosenOutput ?? preferredOutput
+  // Why a protected video cannot play here; only the viewer's own choice of
+  // the source file plays instead.
+  const drmBlock: DrmBlockReason | null =
+    protectedPlayback?.kind === 'blocked' && chosenOutput !== 'source'
+      ? protectedPlayback.reason
+      : null
+  const drmProbing =
+    isProtected && anyReady && drmSupport === null && chosenOutput !== 'source'
   // Keep the first output that became playable. Another output finishing
   // later would otherwise swap the manifest under a playing video.
   useEffect(() => {
@@ -287,13 +334,16 @@ export function VideoStreamPlayer({
       case 'hls':
         return videos.getHlsManifest({ videoId: video.$id })
       case 'cmaf':
-        return videos.getCmafHlsManifest({ videoId: video.$id })
+        // Only the DASH manifest names the systems this player can license.
+        return isProtected
+          ? videos.getCmafDashManifest({ videoId: video.$id })
+          : videos.getCmafHlsManifest({ videoId: video.$id })
       case 'dash':
         return videos.getDashManifest({ videoId: video.$id })
       default:
         return null
     }
-  }, [output, videos, video.$id])
+  }, [output, videos, video.$id, isProtected])
 
   const outputReadyKey =
     output === 'hls'
@@ -337,7 +387,7 @@ export function VideoStreamPlayer({
     readyIds.cmaf.length === 0
 
   const playerSource: PlayerSource | null = useMemo(() => {
-    if (locked) return null
+    if (locked || drmProbing || drmBlock) return null
     const adaptiveReady =
       (output === 'hls' && readyIds.hls.length > 0) ||
       (output === 'dash' && readyIds.dash.length > 0) ||
@@ -345,7 +395,7 @@ export function VideoStreamPlayer({
     if (adaptiveReady && activeManifestUrl) {
       return {
         url: activeManifestUrl,
-        type: output === 'dash' ? 'dash' : 'hls',
+        type: output === 'dash' || isProtected ? 'dash' : 'hls',
       }
     }
     if (hasStorageFile) {
@@ -356,6 +406,9 @@ export function VideoStreamPlayer({
     activeManifestUrl,
     hasStorageFile,
     locked,
+    drmProbing,
+    drmBlock,
+    isProtected,
     output,
     readyIds,
     sourceFileUrl,
@@ -1027,7 +1080,7 @@ export function VideoStreamPlayer({
   const encodingPending =
     !playerSource &&
     renditions.some((rendition) => isVideoRenditionActive(rendition.status))
-  if (!playerSource) {
+  if (!playerSource && !drmProbing && !drmBlock) {
     if (encodingPending) {
       emptyPlaybackMessage = t(
         'Renditions are still encoding. Playback starts when one is ready.',
@@ -1047,20 +1100,31 @@ export function VideoStreamPlayer({
     {
       id: 'hls',
       label: 'HLS',
-      disabledReason:
-        readyIds.hls.length === 0 ? t('No ready HLS renditions') : undefined,
+      disabledReason: isProtected
+        ? t('Protected videos stream as CMAF or DASH')
+        : readyIds.hls.length === 0
+          ? t('No ready HLS renditions')
+          : undefined,
     },
     {
       id: 'dash',
       label: 'DASH',
       disabledReason:
-        readyIds.dash.length === 0 ? t('No ready DASH renditions') : undefined,
+        readyIds.dash.length === 0
+          ? t('No ready DASH renditions')
+          : isProtected && !protectedOutputDecryptable(drmSupport, 'dash')
+            ? t('This browser cannot decrypt this format')
+            : undefined,
     },
     {
       id: 'cmaf',
       label: 'CMAF',
       disabledReason:
-        readyIds.cmaf.length === 0 ? t('No ready CMAF renditions') : undefined,
+        readyIds.cmaf.length === 0
+          ? t('No ready CMAF renditions')
+          : isProtected && !protectedOutputDecryptable(drmSupport, 'cmaf')
+            ? t('This browser cannot decrypt this format')
+            : undefined,
     },
     { id: 'source', label: t('Source') },
   ]
@@ -1198,7 +1262,14 @@ export function VideoStreamPlayer({
     />
   )
 
-  const frameMessage = emptyPlaybackMessage ? (
+  const frameMessage = drmBlock ? (
+    <DrmBlockedNotice
+      reason={drmBlock}
+      onPlaySource={
+        !embed && hasStorageFile ? () => changeOutput('source') : undefined
+      }
+    />
+  ) : emptyPlaybackMessage ? (
     <div
       role="status"
       data-player-state="locked"
@@ -1228,10 +1299,29 @@ export function VideoStreamPlayer({
           {t('Playback failed')}
         </p>
         <p className="text-[13px] leading-relaxed text-white/65">
-          {isConsolePlaybackMessage(state.fatalError)
-            ? t(state.fatalError)
-            : state.fatalError}
+          {state.fatalDrm
+            ? t(state.fatalDrm.message)
+            : isConsolePlaybackMessage(state.fatalError)
+              ? t(state.fatalError)
+              : state.fatalError}
         </p>
+        {drmLinks && !embed && state.fatalDrm?.action === 'providers' ? (
+          <Link
+            to="/projects/$projectId/videos/providers"
+            params={{ projectId }}
+            className="inline-block pt-1 text-[13px] font-medium text-white underline underline-offset-2"
+          >
+            {t('Open DRM providers')}
+          </Link>
+        ) : drmLinks && !embed && state.fatalDrm?.action === 'renditions' ? (
+          <Link
+            to="/projects/$projectId/videos/$videoId/renditions"
+            params={{ projectId, videoId: video.$id }}
+            className="inline-block pt-1 text-[13px] font-medium text-white underline underline-offset-2"
+          >
+            {t('Open renditions')}
+          </Link>
+        ) : null}
       </div>
       <button
         type="button"
@@ -1537,6 +1627,45 @@ export function VideoStreamPlayer({
             inspectorContainer,
           )
         : null}
+    </div>
+  )
+}
+
+/** Why a protected video cannot play in this browser, in place of the picture. */
+function DrmBlockedNotice({
+  reason,
+  onPlaySource,
+}: {
+  reason: DrmBlockReason
+  onPlaySource?: () => void
+}) {
+  const t = useT()
+  const copy = DRM_BLOCKED_COPY[reason]
+  return (
+    <div
+      role="status"
+      data-player-state="drm-blocked"
+      data-drm-issue={reason}
+      className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[radial-gradient(ellipse_at_center,rgb(255_255_255/0.06),transparent_65%)] px-6 text-center"
+    >
+      <span className="flex size-12 items-center justify-center rounded-full bg-white/[0.06] text-white/75 ring-1 ring-white/10">
+        <ShieldAlert className="size-5" aria-hidden />
+      </span>
+      <div className="max-w-md space-y-1">
+        <p className="text-[14px] font-medium text-white">{t(copy.title)}</p>
+        <p className="text-[13px] leading-relaxed text-white/65">
+          {t(copy.message)}
+        </p>
+      </div>
+      {onPlaySource ? (
+        <button
+          type="button"
+          onClick={onPlaySource}
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-medium text-neutral-950 outline-none transition-colors hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+        >
+          {t('Play source file')}
+        </button>
+      ) : null}
     </div>
   )
 }
