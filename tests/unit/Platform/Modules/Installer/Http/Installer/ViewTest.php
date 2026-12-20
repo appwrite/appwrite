@@ -195,7 +195,7 @@ final class ViewTest extends TestCase
             ],
         ]);
 
-        $this->assertMatchesRegularExpression('/<span class="badge badge-neutral [^"]*" data-review-https-badge>Automatic<\/span>/', $html);
+        $this->assertReviewBadge($html, 'badge-neutral', 'Automatic');
     }
 
     public function testReviewShowsKeepCurrentForUpgradeWithLegacyValue(): void
@@ -208,7 +208,7 @@ final class ViewTest extends TestCase
             ],
         ]);
 
-        $this->assertMatchesRegularExpression('/<span class="badge badge-neutral [^"]*" data-review-https-badge>Keep current<\/span>/', $html);
+        $this->assertReviewBadge($html, 'badge-neutral', 'Keep current');
     }
 
     public function testReviewShowsHttpsForUpgradeWithHttpsEnabled(): void
@@ -221,7 +221,7 @@ final class ViewTest extends TestCase
             ],
         ]);
 
-        $this->assertMatchesRegularExpression('/<span class="badge badge-success [^"]*" data-review-https-badge>HTTPS<\/span>/', $html);
+        $this->assertReviewBadge($html, 'badge-success', 'HTTPS');
     }
 
     public function testReviewShowsHttpForUpgradeWithHttpsDisabled(): void
@@ -234,7 +234,7 @@ final class ViewTest extends TestCase
             ],
         ]);
 
-        $this->assertMatchesRegularExpression('/<span class="badge badge-neutral [^"]*" data-review-https-badge>HTTP<\/span>/', $html);
+        $this->assertReviewBadge($html, 'badge-neutral', 'HTTP');
     }
 
     private function assertAutomatic(string $html): void
@@ -263,31 +263,46 @@ final class ViewTest extends TestCase
         $this->assertStringContainsString('is-hidden', $this->hint($html));
     }
 
+    private function assertReviewBadge(string $html, string $variant, string $label): void
+    {
+        $marker = strpos($html, ' data-review-https-badge>');
+        $this->assertNotFalse($marker, 'Step 4 renders the HTTPS badge');
+
+        $start = strrpos(substr($html, 0, $marker), '<span ');
+        $this->assertNotFalse($start, 'The HTTPS badge is a span');
+
+        $badge = $this->element(substr($html, $start), '<span ', '</span>', 'The HTTPS badge is closed');
+
+        $this->assertStringStartsWith('<span class="badge ' . $variant . ' ', $badge);
+        $this->assertStringEndsWith('" data-review-https-badge>' . $label . '</span>', $badge);
+    }
+
     private function toggle(string $html): string
     {
-        $this->assertSame(1, preg_match('/<input type="checkbox" id="force-https"[^>]*>/', $html, $matches), 'Step 1 renders the HTTPS toggle');
-
-        return $matches[0];
+        return $this->element($html, '<input type="checkbox" id="force-https"', '>', 'Step 1 renders the HTTPS toggle');
     }
 
     private function hint(string $html): string
     {
-        return $this->hintMatch($html)[0];
+        return $this->element($html, '<span id="force-https-pending"', '</span>', 'Step 1 renders the pending HTTPS hint');
     }
 
     private function hintText(string $html): string
     {
-        return $this->hintMatch($html)[1];
+        $hint = $this->hint($html);
+
+        return substr($hint, strpos($hint, '>') + 1, -strlen('</span>'));
     }
 
-    /**
-     * @return array<int, string>
-     */
-    private function hintMatch(string $html): array
+    private function element(string $html, string $opening, string $closing, string $message): string
     {
-        $this->assertSame(1, preg_match('/<span id="force-https-pending"[^>]*>([^<]*)<\/span>/', $html, $matches), 'Step 1 renders the pending HTTPS hint');
+        $start = strpos($html, $opening);
+        $this->assertNotFalse($start, $message);
 
-        return $matches;
+        $end = strpos($html, $closing, $start + strlen($opening));
+        $this->assertNotFalse($end, $message);
+
+        return substr($html, $start, $end + strlen($closing) - $start);
     }
 
     private function render(array $values = []): string

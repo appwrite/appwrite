@@ -22,6 +22,10 @@ final class GeneratorTest extends TestCase
 
     private const string ENTRYPOINT_WEB = 'appwrite_web';
 
+    private const string ROUTER_LABEL_PREFIX = 'traefik.http.routers.';
+
+    private const array ROUTER_PROPERTIES = ['entrypoints', 'rule', 'priority'];
+
     private Generator $generator;
 
     public function setUp(): void
@@ -357,8 +361,12 @@ final class GeneratorTest extends TestCase
                 if (\is_int($key)) {
                     [$key, $value] = \explode('=', (string) $value, 2);
                 }
-                if (\preg_match('/^traefik\.http\.routers\.([^.]+)\.(entrypoints|rule|priority)$/', $key, $matches) === 1) {
-                    $routers[$matches[1]][$matches[2]] = (string) $value;
+                if (!\str_starts_with($key, self::ROUTER_LABEL_PREFIX)) {
+                    continue;
+                }
+                $parts = \explode('.', \substr($key, \strlen(self::ROUTER_LABEL_PREFIX)), 2);
+                if (\count($parts) === 2 && \in_array($parts[1], self::ROUTER_PROPERTIES, true)) {
+                    $routers[$parts[0]][$parts[1]] = (string) $value;
                 }
             }
         }
