@@ -4,9 +4,7 @@ require_once __DIR__ . '/init.php';
 
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Platform\Appwrite;
-use Appwrite\Platform\Modules\Storage\Module as StorageModule;
 use Appwrite\Runtimes\Runtimes;
-use Appwrite\SDK\Method;
 use Appwrite\Usage\Context as UsageContext;
 use Swoole\Runtime;
 use Swoole\Timer;
@@ -20,7 +18,6 @@ use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
-use Utopia\Platform\Platform;
 use Utopia\Platform\Service;
 use Utopia\Registry\Registry;
 use Utopia\Span\Span;
@@ -36,14 +33,6 @@ if (($_SERVER['argv'][1] ?? '') === 'specs') {
         Console::error('Run the specs task in the Appwrite container with appwrite-rust installed.');
         Console::exit(1);
     }
-    // Only Storage still needs PHP actions to describe its SDK paths.
-    $specPlatform = new class (new StorageModule()) extends Platform {
-    };
-    // Match general.php's validation order. HTTP modules can register SDK overloads.
-    if (!empty(Method::getErrors())) {
-        throw new RuntimeException('Errors found during SDK initialization:' . PHP_EOL . implode(PHP_EOL, Method::getErrors()));
-    }
-    $specPlatform->init(Service::TYPE_HTTP);
 } else {
     require_once __DIR__ . '/controllers/general.php';
 }

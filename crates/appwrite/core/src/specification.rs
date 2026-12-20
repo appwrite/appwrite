@@ -14,6 +14,7 @@ mod request;
 mod response;
 mod reviews;
 mod services;
+mod storage;
 mod usage;
 
 pub use operation::{Operation, Selection};
@@ -28,24 +29,13 @@ use serde_json::{Map, Value, json};
 
 const DATETIME: &str = "2020-10-15T06:38:00.000+00:00";
 
-/// Storage still declares its response contracts outside the Rust route registry.
-pub struct StorageModels {
-    pub file: Model,
-    pub bucket: Model,
-}
-
 /// Register response models once in the order used by the CE SDK. In particular,
 /// Storage entities precede resource tokens, independently of HTTP module order.
-pub fn ce_models(
-    config: &std::path::Path,
-    catalogs: &Map<String, Value>,
-    storage: StorageModels,
-) -> std::io::Result<Models> {
+pub fn ce_models(config: &std::path::Path, catalogs: &Map<String, Value>) -> std::io::Result<Models> {
     let mut models = lists::general_and_list_models();
     database::register_database_models(&mut models);
     account::register_account_models(&mut models);
-    models.insert("file".into(), storage.file);
-    models.insert("bucket".into(), storage.bucket);
+    storage::register_storage_models(&mut models);
     compute::register_compute_models(&mut models);
     project::register_project_models(&mut models, config, catalogs)?;
     oauth::register_oauth_models(&mut models);

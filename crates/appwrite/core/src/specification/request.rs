@@ -156,7 +156,7 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
                 json!({"type":"string","example":placeholder(name)})
             }
             "Boolean" => json!({"type":"boolean","example":false}),
-            "Range" => json!({"type":"integer","format":"int32","example":p["min"]}),
+            "Range" | "FileSize" => json!({"type":"integer","format":"int32","example":p["min"]}),
             "Integer" => json!({"type":"integer","format":"int32"}),
             "Int64" => json!({"type":"integer","format":"int64"}),
             "Numeric" | "Float" => json!({"type":"number","format":"float"}),
@@ -173,6 +173,8 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
             }
             "Domain" | "Hostname" => json!({"type":"string","example":"example.com"}),
             "Cron" => json!({"type":"string","example":"0 0 * * *"}),
+            "Filename" => json!({"type":"string"}),
+            "Folder" => json!({"type":"string","example":"photos/2026"}),
             "HexColor" => json!({"type":"string","example":"FFFFFF"}),
             "CompoundUID" => json!({"type":"string","example":"<ID1:ID2>"}),
             "File" => json!({"type":"string","format":"binary"}),
@@ -196,14 +198,16 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
                     (group):placeholder(group),(record):placeholder(record),"data":{"name":"Walter O'Brien"}
                 }]})
             }
-            "Roles" => json!({"type":"array","items":{"type":"string"}}),
+            "Roles" | "Extensions" => json!({"type":"array","items":{"type":"string"}}),
             "DocumentBatch" => json!({"type":"array","items":{"type":"object"}}),
             "Permissions" => json!({"type":"array","items":{"type":"string"},"example":["read(\"any\")"]}),
             "SubscriptionRoles" => json!({"type":"array","items":{"type":"string"},"example":["any"]}),
             "Label" | "IP" | "IdentifierOrLabel" | "KeywordId" | "EscalationReference" | "PhotoUserId" => {
                 json!({"type":"string"})
             }
-            "AlertsQueries"
+            "Buckets"
+            | "Files"
+            | "AlertsQueries"
             | "Attributes"
             | "Branches"
             | "Collections"

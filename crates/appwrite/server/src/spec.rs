@@ -12,14 +12,10 @@ pub(crate) fn render(args: impl Iterator<Item = String>) -> Result<(), Box<dyn s
     use appwrite_core::specification::{Operations, Specification};
 
     let mut mode = None;
-    let mut storage = None;
     let mut platform = None;
     for arg in args {
         match arg.as_str() {
             "--mode=mocks" | "--mode=normal" | "--mode=preview" if mode.is_none() => mode = Some(arg),
-            _ if arg.starts_with("--storage=") && storage.is_none() => {
-                storage = arg.strip_prefix("--storage=").map(str::to_owned)
-            }
             "--platform=client" | "--platform=server" | "--platform=console" if platform.is_none() => {
                 platform = arg.strip_prefix("--platform=").map(str::to_owned);
             }
@@ -41,18 +37,11 @@ pub(crate) fn render(args: impl Iterator<Item = String>) -> Result<(), Box<dyn s
     )?;
     let target = platform.as_deref();
     let operations = if mode == "--mode=mocks" {
-        if storage.is_some() {
-            return Err("Mocks do not consume Storage input".into());
-        }
         Operations::default()
     } else {
-        let input = std::fs::read(storage.ok_or("Missing --storage for SDK generation")?)?;
         let routes = routes();
-        let modules = MODULES.iter().map(|(module, _)| {
-            let name = module.name();
-            (name, routes[name].as_array().map(Vec::as_slice).unwrap_or_default())
-        });
-        spec.select(&root, target, mode == "--mode=preview").ce_operations(modules, &input)?
+        let modules = MODULES.iter().filter_map(|(module, _)| routes[module.name()].as_array().map(Vec::as_slice));
+        spec.select(&root, target, mode == "--mode=preview").ce_operations(modules)?
     };
     let document = spec.render(target, operations)?;
     std::io::stdout().lock().write_all(document.as_bytes())?;

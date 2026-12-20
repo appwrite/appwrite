@@ -76,7 +76,7 @@ final class SpecParityTest extends TestCase
             $this->assertArrayHasKey("open-api3-$prefix$suffix.json", $reference);
         }
 
-        // Exercise the shipped CE entry point, including Storage-only registration.
+        // Exercise the shipped CE entry point without PHP HTTP registration.
         // collect() compares SHA-256 for each complete document against PHP.
         $command = (new Command(PHP_BINARY))
             ->argument($root . '/app/cli.php')
