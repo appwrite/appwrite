@@ -38,7 +38,7 @@ class Upgrade extends Install
             ->param('topology', 'combined', new WhiteList(['combined', 'separate']), 'Worker and scheduler topology (combined|separate)', true)
             ->param('channel', Install::CHANNEL_STABLE, new WhiteList([Install::CHANNEL_STABLE, Install::CHANNEL_NIGHTLY]), 'Release channel to track (stable|nightly). Nightly is unsupported and moves daily.', true)
             ->param('domain', '', new AppDomain(), 'Appwrite hostname, also used as the custom domain CNAME target', true)
-            ->param('force-https', null, new Nullable(new WhiteList([Scheme::ENABLED, Scheme::DISABLED], true)), 'Force HTTPS (enabled|disabled). A fresh install defaults to enabled for a public hostname; an upgrade keeps the existing value', true)
+            ->param('force-https', null, new Nullable(new WhiteList([Scheme::ENABLED, Scheme::DISABLED], true)), self::FORCE_HTTPS_DESCRIPTION, true)
             ->param('migrate', false, new Boolean(true), 'Run database migration after upgrade', true)
             ->callback($this->action(...));
     }

@@ -58,7 +58,10 @@ class Install extends Action
     public const string CHANNEL_STABLE = 'stable';
     public const string CHANNEL_NIGHTLY = 'nightly';
 
+    protected const string FORCE_HTTPS_DESCRIPTION = 'Force HTTPS (enabled|disabled). When enabled, Traefik redirects HTTP to HTTPS on the Appwrite domains. A fresh install defaults to enabled for a public hostname; an upgrade keeps the existing value, and adds the redirect only when HTTPS is turned on or passed as enabled';
+
     private const string APPWRITE_API_URL = 'http://appwrite';
+    private const string DEFAULT_DOMAIN = 'localhost';
     private const string PROJECT = 'console';
     private const string INSTALLATIONS_URL = 'https://cloud.appwrite.io/v1/growth/installations';
     private const string ANALYTICS_PROJECT = 'self-hosted';
@@ -92,7 +95,7 @@ class Install extends Action
             ->param('topology', 'combined', new WhiteList(['combined', 'separate']), 'Worker and scheduler topology (combined|separate)', true)
             ->param('channel', self::CHANNEL_STABLE, new WhiteList([self::CHANNEL_STABLE, self::CHANNEL_NIGHTLY]), 'Release channel to track (stable|nightly). Nightly is unsupported and moves daily.', true)
             ->param('domain', '', new AppDomain(), 'Appwrite hostname, also used as the custom domain CNAME target', true)
-            ->param('force-https', null, new Nullable(new WhiteList([Scheme::ENABLED, Scheme::DISABLED], true)), 'Force HTTPS (enabled|disabled). A fresh install defaults to enabled for a public hostname; an upgrade keeps the existing value', true)
+            ->param('force-https', null, new Nullable(new WhiteList([Scheme::ENABLED, Scheme::DISABLED], true)), self::FORCE_HTTPS_DESCRIPTION, true)
             ->callback($this->action(...));
     }
 
@@ -829,6 +832,7 @@ class Install extends Action
                     $this->connectInstallerToAppwriteNetwork();
                 }
 
+                $domain = $this->domain($input);
                 $headers = $this->apiHeaders($input);
 
                 $healthStep = $isUpgrade ? InstallerServer::STEP_DOCKER_CONTAINERS : InstallerServer::STEP_ACCOUNT_SETUP;
@@ -845,7 +849,7 @@ class Install extends Action
                 }
 
                 if (!$isUpgrade && $startIndex <= 3) {
-                    $this->createInitialAdminAccount($account, $progress, $apiUrl, $headers);
+                    $this->createInitialAdminAccount($account, $progress, $apiUrl, $headers, $domain);
                 }
 
                 if ($isUpgrade && $migrate) {
@@ -929,20 +933,27 @@ class Install extends Action
 
     /**
      * @param array<string, mixed> $input
+     */
+    private function domain(array $input): string
+    {
+        return (string) ($input['_APP_DOMAIN'] ?? self::DEFAULT_DOMAIN);
+    }
+
+    /**
+     * @param array<string, mixed> $input
      * @return array<string, string>
      */
-    protected function apiHeaders(array $input): array
+    private function apiHeaders(array $input): array
     {
-        return [Header::HOST => (string) ($input['_APP_DOMAIN'] ?? 'localhost')]
-            + Scheme::headers(($input[Scheme::VARIABLE] ?? '') === Scheme::ENABLED);
+        return [Header::HOST => $this->domain($input)]
+            + Scheme::headers(Scheme::fromExisting($input[Scheme::VARIABLE] ?? null));
     }
 
     /**
      * @param array<string, string> $headers
      */
-    private function createInitialAdminAccount(array $account, ?callable $progress, string $apiUrl, array $headers): void
+    private function createInitialAdminAccount(array $account, ?callable $progress, string $apiUrl, array $headers, string $domain): void
     {
-        $domain = $headers[Header::HOST] ?? '';
         $name = $account['name'] ?? 'Admin';
         $email = $account['email'] ?? null;
         $password = $account['password'] ?? null;
@@ -959,7 +970,7 @@ class Install extends Action
                 messageOverride: 'Creating Appwrite account'
             );
 
-            // Create the account — tolerate "already exists" and "console
+            // Create the account, tolerating "already exists" and "console
             // is restricted" errors so we can still create a session
             // (common when re-running the installer or upgrading).
             $userId = null;
@@ -1153,9 +1164,9 @@ class Install extends Action
      * the runtime context and returns whichever responds first.
      *
      * Candidates (in order of preference):
-     *  - Docker internal DNS (http://appwrite) — preferred when on the appwrite network
-     *  - localhost:{port} — works when running directly on the host (local dev)
-     *  - host.docker.internal:{port} — non-local fallback for host-published ports
+     *  - Docker internal DNS (http://appwrite): preferred when on the appwrite network
+     *  - localhost:{port}: works when running directly on the host (local dev)
+     *  - host.docker.internal:{port}: non-local fallback for host-published ports
      *
      * @param array<string, string> $headers
      */
@@ -1237,7 +1248,7 @@ class Install extends Action
      */
     private function connectInstallerToAppwriteNetwork(): void
     {
-        // Resolve our own container ID — works regardless of how the
+        // Resolve our own container ID, which works regardless of how the
         // container was started (--name, random name, etc.).
         $containerId = trim((string) @file_get_contents('/etc/hostname'));
         if ($containerId === '') {
