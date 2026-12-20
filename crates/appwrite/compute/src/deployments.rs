@@ -8,6 +8,7 @@ pub enum Field {
     ReferenceType(&'static str, &'static [&'static str]),
     VcsReference,
     Activate,
+    DownloadType,
 }
 
 impl Parameter for Field {
@@ -19,6 +20,10 @@ impl Parameter for Field {
                 "validator":"WhiteList", "default":"", "values":values, "strict":false, "enum":{"name":name}
             }),
             Self::VcsReference => json!({"validator":"Text","default":"","max":255}),
+            Self::DownloadType => json!({
+                "validator":"WhiteList", "default":"source", "optional":true, "strict":false,
+                "values":["source", "output"], "enum":{"name":"DeploymentDownloadType"}
+            }),
             Self::Activate => json!({"validator":"Boolean","default":false,"optional":true,"loose":false}),
         }
     }

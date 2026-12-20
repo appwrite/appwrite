@@ -44,6 +44,7 @@ fn every_route_is_its_php_action() {
         ("Deployments/XList.php", vec!["siteId", "queries", "search", "total"]),
         ("Sites/Deployment/Update.php", vec!["siteId", "deploymentId"]),
         ("Deployments/Delete.php", vec!["siteId", "deploymentId"]),
+        ("Deployments/Download/Get.php", vec!["siteId", "deploymentId", "type", "token"]),
         ("Deployments/Duplicate/Create.php", vec!["siteId", "deploymentId"]),
         ("Deployments/Status/Update.php", vec!["siteId", "deploymentId"]),
         ("Logs/Get.php", vec!["siteId", "logId"]),
@@ -78,9 +79,13 @@ fn every_route_is_its_php_action() {
         if !route.is_rust() {
             assert_eq!(quoted(&source, "->httpAlias('"), route.aliases(), "{file}");
             assert_eq!(route.event(), label(&source, "event").first().map(String::as_str), "{file}");
-            let audit = route.audit().expect("writes are audited");
-            assert_eq!(label(&source, "audits.event"), [audit.event], "{file}");
-            assert_eq!(label(&source, "audits.resource"), [audit.resource], "{file}");
+            if route.name() == "getDeploymentDownload" {
+                assert!(route.audit().is_none());
+            } else {
+                let audit = route.audit().expect("writes are audited");
+                assert_eq!(label(&source, "audits.event"), [audit.event], "{file}");
+                assert_eq!(label(&source, "audits.resource"), [audit.resource], "{file}");
+            }
         }
         if matches!(route.name(), "getVariable" | "getDeployment") {
             assert!(route.is_rust(), "{file}");

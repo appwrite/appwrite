@@ -25,7 +25,7 @@ const LOG_READ: &[&str] = &["log.read"];
 const LABELS: Labels = Labels { resource_type: Some("sites"), ..Labels::NONE };
 
 /// A Sites route: `METHOD "path"`, then its labels by name (`usage`: `usage.resource`, empty for
-/// none). No Sites read has an alias, an event or an audit.
+/// none). Reads declared by this macro have no alias, event or audit.
 macro_rules! route {
     (
         $method:ident $path:literal,
@@ -83,6 +83,12 @@ mod tests {
             ("PATCH", "/v1/sites/:siteId/deployment", "updateSiteDeployment", "updateSiteDeployment"),
             ("DELETE", "/v1/sites/:siteId/deployments/:deploymentId", "deleteDeployment", "deleteDeployment"),
             (
+                "GET",
+                "/v1/sites/:siteId/deployments/:deploymentId/download",
+                "getDeploymentDownload",
+                "getDeploymentDownload",
+            ),
+            (
                 "POST",
                 "/v1/sites/:siteId/deployments/duplicate",
                 "createDuplicateDeployment",
@@ -106,7 +112,7 @@ mod tests {
         assert_eq!(routes, expected);
     }
 
-    /// Every route is in the `api` and `sites` groups, acts on a site and each read names no event, audit,
+    /// Every route is in the `api` and `sites` groups, acts on a site and each Rust read names no event, audit,
     /// alias, cache or abuse limit.
     #[test]
     fn routes_carry_the_php_labels() {
@@ -137,6 +143,15 @@ mod tests {
                 };
                 assert_eq!(spec["responses"][0]["code"], code);
                 assert_eq!(spec["responses"][0]["model"], model);
+                continue;
+            }
+            if route.name() == "getDeploymentDownload" {
+                assert!(!route.is_rust());
+                let spec = route.spec().expect("deployment download SDK contract");
+                assert_eq!(spec["type"], "location");
+                assert_eq!(spec["contentType"], "*/*");
+                assert_eq!(spec["responses"][0]["code"], 200);
+                assert_eq!(spec["responses"][0]["model"], "none");
                 continue;
             }
             if matches!(route.name(), "createVariable" | "updateVariable") {

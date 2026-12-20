@@ -223,6 +223,7 @@ final class SpecParityTest extends TestCase
                 "update{$resources[0]}Deployment" => "{$module}\\Deployment\\Update",
                 'createTemplateDeployment' => 'Deployments\\Template\\Create',
                 'createVcsDeployment' => 'Deployments\\Vcs\\Create',
+                'getDeploymentDownload' => 'Deployments\\Download\\Get',
                 'createDuplicateDeployment' => 'Deployments\\Duplicate\\Create',
                 'updateDeploymentStatus' => 'Deployments\\Status\\Update',
                 'getDeployment' => 'Deployments\\Get',
@@ -357,7 +358,7 @@ final class SpecParityTest extends TestCase
                 }
                 $actual = $route->getParams()[$key]['validator'] ?? null;
                 // The two services share enum names but support different reference types and ordering.
-                if ($key === 'type' && \in_array($name, ['createTemplateDeployment', 'createVcsDeployment'], true)) {
+                if ($key === 'type' && \in_array($name, ['createTemplateDeployment', 'createVcsDeployment', 'getDeploymentDownload'], true)) {
                     $this->assertInstanceOf(WhiteList::class, $expected);
                     $this->assertInstanceOf(WhiteList::class, $actual);
                     $this->assertSame($expected->getList(), $actual->getList(), "$name.$key");

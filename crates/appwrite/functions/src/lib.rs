@@ -26,7 +26,7 @@ const EXECUTIONS_READ: &[&str] = &["executions.read", "execution.read"];
 const LABELS: Labels = Labels { resource_type: Some("functions"), ..Labels::NONE };
 
 /// A Functions route: `METHOD "path"`, then its labels by name (`usage`: `usage.resource`, empty
-/// for none). No Functions read has an alias, an event or an audit.
+/// for none). Reads declared by this macro have no alias, event or audit.
 macro_rules! route {
     (
         $method:ident $path:literal,
@@ -91,6 +91,12 @@ mod tests {
             ),
             ("POST", "/v1/functions/:functionId/deployments/vcs", "createVcsDeployment", "createVcsDeployment"),
             (
+                "GET",
+                "/v1/functions/:functionId/deployments/:deploymentId/download",
+                "getDeploymentDownload",
+                "getDeploymentDownload",
+            ),
+            (
                 "POST",
                 "/v1/functions/:functionId/deployments/duplicate",
                 "createDuplicateDeployment",
@@ -115,7 +121,7 @@ mod tests {
         assert_eq!(routes, expected);
     }
 
-    /// Every route is in the `api` and `functions` groups, acts on a function and each read names no
+    /// Every route is in the `api` and `functions` groups, acts on a function and each Rust read names no
     /// event, audit, alias, cache or abuse limit.
     #[test]
     fn routes_carry_the_php_labels() {
@@ -155,6 +161,15 @@ mod tests {
                 };
                 assert_eq!(spec["responses"][0]["code"], code);
                 assert_eq!(spec["responses"][0]["model"], model);
+                continue;
+            }
+            if route.name() == "getDeploymentDownload" {
+                assert!(!route.is_rust());
+                let spec = route.spec().expect("deployment download SDK contract");
+                assert_eq!(spec["type"], "location");
+                assert_eq!(spec["contentType"], "*/*");
+                assert_eq!(spec["responses"][0]["code"], 200);
+                assert_eq!(spec["responses"][0]["model"], "none");
                 continue;
             }
             if matches!(route.name(), "createVariable" | "updateVariable") {
