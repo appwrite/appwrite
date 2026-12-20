@@ -354,6 +354,7 @@ async fn readback_checks_the_child_even_after_the_parent_changes() {
     use utopia_database::hook::relationships::Relationships;
     use utopia_database::{Attribute, Relationship};
 
+    support::set_encryption_key();
     let test = "readback-linked";
     let seeded = support::seed(&support::pools(test).await).await;
     let db = &seeded.db;
@@ -365,7 +366,12 @@ async fn readback_checks_the_child_even_after_the_parent_changes() {
     db.create_relationship(&players, link).await.unwrap();
     db.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
     let sql = db.adapter().raw_query().unwrap();
-    for (id, verdict) in [("same", Verdict::Match), ("corrupt", Verdict::Mismatch), ("gone", Verdict::Missing)] {
+    for (id, verdict) in [
+        ("same", Verdict::Match),
+        ("moved", Verdict::Changed),
+        ("corrupt", Verdict::Mismatch),
+        ("gone", Verdict::Missing),
+    ] {
         let child = support::document(id, &[], &[("name", Value::from("New"))]);
         let parent = support::document(id, &[], &[("team", Value::from(child))]);
         let insert = db.with_transaction(|| db.create_documents(&players, vec![parent.clone()], 1, None));
@@ -375,7 +381,9 @@ async fn readback_checks_the_child_even_after_the_parent_changes() {
         if verdict == Verdict::Mismatch {
             let edit = format!("UPDATE {table} SET name = 'other' WHERE _uid = 'corrupt'");
             assert_eq!(sql.raw_mutation(&edit, Default::default()).await.unwrap(), 1);
-            let move_link = format!("UPDATE {}_{players} SET team = 'same' WHERE _uid = 'corrupt'", db.namespace());
+        }
+        if matches!(verdict, Verdict::Changed | Verdict::Mismatch) {
+            let move_link = format!("UPDATE {}_{players} SET team = 'same' WHERE _uid = '{id}'", db.namespace());
             assert_eq!(sql.raw_mutation(&move_link, Default::default()).await.unwrap(), 1);
         } else if verdict == Verdict::Missing {
             let clear = format!("UPDATE {}_{players} SET team = NULL WHERE _uid = 'gone'", db.namespace());
@@ -385,6 +393,14 @@ async fn readback_checks_the_child_even_after_the_parent_changes() {
         }
         assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
     }
+    // A link by ID writes only the parent. Under nested sampling this
+    // must produce a skipped sample even though the linked row exists.
+    let parent = support::document("link-only", &[], &[("team", Value::from("same"))]);
+    let insert = db.with_transaction(|| db.create_documents(&players, vec![parent.clone()], 1, None));
+    let (result, snapshot) = capture_link(&players, "team", &teams, capture(insert)).await;
+    assert_eq!(result.unwrap(), 1);
+    assert!(snapshot.is_none());
+
     // Parent and child share an ID. The child must use its own locked
     // image, including when a previously absent ID is created by PATCH.
     for (id, name, verdict) in
