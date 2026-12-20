@@ -29,6 +29,16 @@ trait ReviewsBase
         return $headers;
     }
 
+    public function testListReviewsRequiresAccess(): void
+    {
+        $headers = $this->reviewHeaders();
+        unset($headers['cookie'], $headers['x-appwrite-mode']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/reviews', $headers);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $response['body']['type']);
+    }
+
     public function testGetReviewMissing(): void
     {
         $headers = $this->reviewHeaders();
