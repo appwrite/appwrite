@@ -7,6 +7,11 @@ use utopia_config::Secret;
 use utopia_dsn::Dsn;
 use utopia_validators::{Range, Text};
 
+/// The only `_APP_OPTIONS_FORCE_HTTPS` value that forces https (`Https::enabled()`).
+const FORCE_HTTPS_ENABLED: &str = "enabled";
+const SCHEME_HTTP: &str = "http";
+const SCHEME_HTTPS: &str = "https";
+
 /// Everything the worker reads from the environment (or an optional YAML file).
 #[derive(utopia_config::Config, Debug)]
 pub struct Config {
@@ -357,9 +362,9 @@ impl Config {
         self.update_team_access.eq_ignore_ascii_case("enabled")
     }
 
-    /// `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
+    /// `Https::scheme()`: `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
     pub fn protocol(&self) -> &'static str {
-        if self.force_https == "enabled" { "https" } else { "http" }
+        if self.force_https == FORCE_HTTPS_ENABLED { SCHEME_HTTPS } else { SCHEME_HTTP }
     }
 }
 

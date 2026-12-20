@@ -6,6 +6,11 @@ use utopia_config::Secret;
 use utopia_smtp::RecursiveLookup;
 use utopia_validators::{Range, Text};
 
+/// The only `_APP_OPTIONS_FORCE_HTTPS` value that forces https (`Https::enabled()`).
+const FORCE_HTTPS_ENABLED: &str = "enabled";
+const SCHEME_HTTP: &str = "http";
+const SCHEME_HTTPS: &str = "https";
+
 /// Everything the worker is configured with.
 #[derive(utopia_config::Config, Debug)]
 pub struct Config {
@@ -68,9 +73,9 @@ impl Config {
         if dsn.is_empty() { None } else { Some(dsn) }
     }
 
-    /// Scheme used for `variables.host` (`https` only when `_APP_OPTIONS_FORCE_HTTPS=enabled`).
+    /// `Https::scheme()`: `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
     pub fn protocol(&self) -> &'static str {
-        if self.mail.force_https == "enabled" { "https" } else { "http" }
+        if self.mail.force_https == FORCE_HTTPS_ENABLED { SCHEME_HTTPS } else { SCHEME_HTTP }
     }
 
     /// Default sender display name, URL-decoded like `urldecode(_APP_SYSTEM_EMAIL_NAME)`.

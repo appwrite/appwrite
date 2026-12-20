@@ -96,7 +96,7 @@ pub struct ScreenshotRunner {
     realtime: Arc<dyn RealtimePublisher>,
     signing_keys: SigningKeys,
     router_override: String,
-    force_https: bool,
+    protocol: &'static str,
     is_cloud: bool,
     capture_counter: Counter<u64>,
     capture_duration: Histogram<f64>,
@@ -111,7 +111,7 @@ impl ScreenshotRunner {
         realtime: Arc<dyn RealtimePublisher>,
         signing_keys: SigningKeys,
         router_override: String,
-        force_https: bool,
+        protocol: &'static str,
         is_cloud: bool,
     ) -> Self {
         let meter = opentelemetry::global::meter("worker-screenshots");
@@ -124,7 +124,7 @@ impl ScreenshotRunner {
             realtime,
             signing_keys,
             router_override,
-            force_https,
+            protocol,
             is_cloud,
             capture_counter,
             capture_duration,
@@ -132,7 +132,7 @@ impl ScreenshotRunner {
     }
 
     fn router_url(&self, rule_domain: &str) -> String {
-        config::router_url(&self.router_override, self.force_https, rule_domain)
+        config::router_url(&self.router_override, self.protocol, rule_domain)
     }
 
     /// Handles one `v1-screenshots` delivery, finishing `span` with status and error if retried.
@@ -642,7 +642,7 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
         realtime,
         signing_keys,
         config.screenshots.router.clone(),
-        config.https(),
+        config.protocol(),
         config.is_cloud(),
     );
 
@@ -929,7 +929,7 @@ mod tests {
             realtime.clone(),
             test_keys(),
             String::new(),
-            true,
+            "https",
             true,
         );
 
@@ -991,7 +991,7 @@ mod tests {
             realtime,
             test_keys(),
             String::new(),
-            true,
+            "https",
             false,
         );
 
@@ -1021,7 +1021,7 @@ mod tests {
             realtime,
             test_keys(),
             String::new(),
-            true,
+            "https",
             false,
         );
 
@@ -1045,7 +1045,7 @@ mod tests {
             realtime.clone(),
             test_keys(),
             String::new(),
-            false,
+            "http",
             false,
         );
 
@@ -1064,7 +1064,7 @@ mod tests {
             realtime,
             test_keys(),
             String::new(),
-            false,
+            "http",
             false,
         );
         unroutable_runner.handle_payload(&make_payload("dep1"), false, &Span::new("screenshots")).await.unwrap();
@@ -1084,7 +1084,7 @@ mod tests {
             realtime,
             test_keys(),
             String::new(),
-            false,
+            "http",
             false,
         );
 

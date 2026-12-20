@@ -7,6 +7,11 @@ use utopia_client::{IpRange, PublicInternet};
 use utopia_config::Secret;
 use utopia_validators::{Range, Text};
 
+/// The only `_APP_OPTIONS_FORCE_HTTPS` value that forces https (`Https::enabled()`).
+const FORCE_HTTPS_ENABLED: &str = "enabled";
+const SCHEME_HTTP: &str = "http";
+const SCHEME_HTTPS: &str = "https";
+
 /// Everything the worker is configured with.
 #[derive(utopia_config::Config, Debug)]
 pub struct Config {
@@ -253,9 +258,9 @@ impl Config {
         format!("{}://{host}", self.protocol()).trim_end_matches('/').to_owned()
     }
 
-    /// `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
+    /// `Https::scheme()`: `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
     pub fn protocol(&self) -> &'static str {
-        if self.webhook.force_https == "enabled" { "https" } else { "http" }
+        if self.webhook.force_https == FORCE_HTTPS_ENABLED { SCHEME_HTTPS } else { SCHEME_HTTP }
     }
 
     /// Path to `email-base-styled.tpl` inside the `worker-notifications` PHP container.

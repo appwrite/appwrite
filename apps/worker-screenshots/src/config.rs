@@ -6,6 +6,11 @@ use std::collections::HashMap;
 use utopia_config::Secret;
 use utopia_validators::{Range, Text};
 
+/// The only `_APP_OPTIONS_FORCE_HTTPS` value that forces https (`Https::enabled()`).
+const FORCE_HTTPS_ENABLED: &str = "enabled";
+const SCHEME_HTTP: &str = "http";
+const SCHEME_HTTPS: &str = "https";
+
 /// Everything the worker is configured with.
 #[derive(utopia_config::Config, Debug)]
 pub struct Config {
@@ -404,23 +409,22 @@ impl Config {
     /// else `{http|https}://{rule_domain}`).
     #[cfg(test)]
     pub fn router_url(&self, rule_domain: &str) -> String {
-        router_url(&self.screenshots.router, self.https(), rule_domain)
+        router_url(&self.screenshots.router, self.protocol(), rule_domain)
     }
 
-    /// Whether `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, the only value that captures over `https`.
-    pub fn https(&self) -> bool {
-        self.screenshots.force_https == "enabled"
+    /// `Https::scheme()`: `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
+    pub fn protocol(&self) -> &'static str {
+        if self.screenshots.force_https == FORCE_HTTPS_ENABLED { SCHEME_HTTPS } else { SCHEME_HTTP }
     }
 }
 
 /// Computes the target URL to capture: `{router}/` when `_APP_WORKER_SCREENSHOTS_ROUTER` is set,
-/// otherwise `{http|https}://{rule_domain}/`.
-pub fn router_url(router_override: &str, force_https: bool, rule_domain: &str) -> String {
+/// otherwise `{protocol}://{rule_domain}/`.
+pub fn router_url(router_override: &str, protocol: &str, rule_domain: &str) -> String {
     let router = router_override.trim();
     if !router.is_empty() {
         return format!("{router}/");
     }
-    let protocol = if force_https { "https" } else { "http" };
     format!("{protocol}://{rule_domain}/")
 }
 
@@ -531,16 +535,16 @@ mod tests {
     }
 
     #[test]
-    fn https_only_when_force_https_is_enabled() {
-        let https = |force_https: Option<&str>| {
+    fn protocol_is_https_only_when_force_https_is_enabled() {
+        let protocol = |force_https: Option<&str>| {
             let pairs: Vec<_> = force_https.map(|value| ("_APP_OPTIONS_FORCE_HTTPS", value)).into_iter().collect();
-            Config::load(&[&Environment::from_iter(pairs)]).unwrap().https()
+            Config::load(&[&Environment::from_iter(pairs)]).unwrap().protocol()
         };
-        assert!(!https(None));
-        assert!(!https(Some("")));
-        assert!(!https(Some("true")));
-        assert!(!https(Some("disabled")));
-        assert!(https(Some("enabled")));
+        assert_eq!(protocol(None), "http");
+        assert_eq!(protocol(Some("")), "http");
+        assert_eq!(protocol(Some("true")), "http");
+        assert_eq!(protocol(Some("disabled")), "http");
+        assert_eq!(protocol(Some("enabled")), "https");
     }
 
     #[test]

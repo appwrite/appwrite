@@ -16,6 +16,10 @@ pub const DEFAULT_QUEUE_NAME: &str = "v1-functions";
 pub const DEFAULT_PLATFORM_NAMESPACE: &str = "_console";
 /// Connection name used when `_APP_CONNECTIONS_QUEUE_FUNCTIONS` is unset.
 const DEFAULT_QUEUE_CONNECTION: &str = "queue";
+/// The only `_APP_OPTIONS_FORCE_HTTPS` value that forces https (`Https::enabled()`).
+const FORCE_HTTPS_ENABLED: &str = "enabled";
+const SCHEME_HTTP: &str = "http";
+const SCHEME_HTTPS: &str = "https";
 
 /// Platform and project database settings.
 #[derive(utopia_config::Config, Debug)]
@@ -71,8 +75,8 @@ pub struct PlatformConfig {
     pub console_domain: Option<String>,
     #[key(env = "_APP_CONSOLE_URL", path = "platform.console_url")]
     pub console_url: Option<String>,
-    #[key(env = "_APP_OPTIONS_FORCE_HTTPS", path = "platform.force_https")]
-    pub force_https: Option<String>,
+    #[key(env = "_APP_OPTIONS_FORCE_HTTPS", path = "platform.force_https", default = "disabled")]
+    pub force_https: String,
     #[key(env = "_APP_CONSOLE_SCHEMA", path = "platform.console_schema", default = "")]
     pub console_schema: String,
     #[key(env = "_APP_DOMAIN_SITES", path = "platform.sites_domain", default = "")]
@@ -293,9 +297,9 @@ impl Config {
         Err(format!("queue connection '{target_name}' not found in _APP_CONNECTIONS_QUEUE"))
     }
 
-    /// `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
+    /// `Https::scheme()`: `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
     pub fn protocol(&self) -> &'static str {
-        if self.platform.force_https.as_deref() == Some("enabled") { "https" } else { "http" }
+        if self.platform.force_https == FORCE_HTTPS_ENABLED { SCHEME_HTTPS } else { SCHEME_HTTP }
     }
 
     /// Builds the `platform` payload matching `app/config/platform.php`.
