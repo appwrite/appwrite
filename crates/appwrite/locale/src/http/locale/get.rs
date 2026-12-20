@@ -20,5 +20,6 @@ async fn action(ctx: &mut ActionContext<'_>, _params: Params) -> Result<Reply> {
     let Some(locale) = ctx.user_locale().await else {
         return Err(ctx.refuse(MissingCatalog));
     };
+
     Ok(ctx.ok(&locale))
 }
