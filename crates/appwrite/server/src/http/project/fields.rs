@@ -240,7 +240,7 @@ impl Parameter for Field {
                 json!({"validator":"AuthMethods","default":"","strict":true,"enum":{"name":"ProjectAuthMethodId"}})
             }
             Self::ProviderId => {
-                json!({"validator":"OAuthProviders","default":"","aliases":["provider"],"strict":true,"enum":{"name":"ProjectOAuthProviderId","exclude":["mock","mock-unverified","mock-no-email","mock-link-only"]}})
+                json!({"validator":"OAuthProviders","default":"","aliases":["provider"],"strict":true,"enum":{"name":"ProjectOAuthProviderId","exclude":["mock","mock-unverified","mock-no-email","mock-link-only","chatgpt"]}})
             }
             Self::ClientSecret => {
                 json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":512,"min":0})

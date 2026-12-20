@@ -405,6 +405,7 @@ pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Va
             .filter(|(_, entry)| match validator {
                 "Region" => entry["disabled"] != true,
                 "OptionalServices" => entry["optional"] == true,
+                "OAuthProviders" => entry["console"] != true,
                 _ => true,
             })
             .map(|(key, _)| Value::String(key))
