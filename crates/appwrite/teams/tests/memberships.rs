@@ -397,3 +397,30 @@ async fn deleting_a_confirmed_member_decrements_the_total_only_once() {
     assert_eq!(get(&platform, "/v1/teams/team1", &[ADA]).await.body["total"], 3);
     remove_databases("membership-delete");
 }
+
+#[utopia_async::test]
+async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
+    use utopia_database::{Document, Value};
+
+    let pools = pools("invite-accept").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let mut pending = Document::default();
+    pending.put("confirm", Value::Bool(false));
+    pending.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()));
+    pending.put("$permissions", support::strings(&[r#"read("any")"#, r#"update("user:u2")"#]));
+    db.update_document("memberships", "m2", pending).await.unwrap();
+    let api = platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
+    let target = "/v1/teams/team1/memberships/m2/status";
+    let headers = [BOB, ("content-type", "application/json")];
+    let wrong = r#"{"userId":"u2","secret":"invalid"}"#;
+    let refused = support::send_body(&api, "PATCH", target, &headers, wrong.into()).await;
+    assert_eq!(refused.refusal(), (401, "team_invalid_secret"));
+    let body = r#"{"userId":"u2","secret":"proof"}"#;
+    let accepted = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
+    assert_eq!(accepted.status, 200);
+    assert_eq!(accepted.body["confirm"], true);
+    let retry = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
+    assert_eq!(retry.refusal(), (409, "membership_already_confirmed"));
+    assert_eq!(get(&api, "/v1/teams/team1", &[ADA]).await.body["total"], 5);
+    remove_databases("invite-accept");
+}

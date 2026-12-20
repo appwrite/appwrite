@@ -6,7 +6,7 @@
 //! response models. The memberships apply the project's membership privacy
 //! policy as PHP does.
 //!
-//! PHP still owns invitations and acceptance.
+//! PHP still owns invitation creation.
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Module, Route};
@@ -68,7 +68,7 @@ macro_rules! route {
     (@labels Rust GET) => { $crate::LABELS };
     (@labels Rust POST) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
     (@labels Rust DELETE) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
-    (@labels Rust PATCH) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
+    (@labels Rust PATCH $(, $abuse:expr)?) => { $crate::Labels { dry_run: true, $(abuse: $abuse,)? ..$crate::Labels::NONE } };
     (@labels Rust PUT) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
 }
 
@@ -100,7 +100,7 @@ mod tests {
                 || route.method() == Method::PUT
                 || route.method() == Method::DELETE
                 || route.name() == "createTeam"
-                || route.name() == "updateTeamMembership")));
+                || route.method() == Method::PATCH)));
         let routes: Vec<(&str, &str, &str, &str)> = routes
             .iter()
             .filter(|route| route.is_rust())
@@ -118,6 +118,12 @@ mod tests {
             ("GET", "/v1/teams/:teamId/memberships", "listTeamMemberships", "listMemberships"),
             ("PATCH", "/v1/teams/:teamId/memberships/:membershipId", "updateTeamMembership", "updateMembership"),
             ("DELETE", "/v1/teams/:teamId/memberships/:membershipId", "deleteTeamMembership", "deleteMembership"),
+            (
+                "PATCH",
+                "/v1/teams/:teamId/memberships/:membershipId/status",
+                "updateTeamMembershipStatus",
+                "updateMembershipStatus",
+            ),
         ];
         assert_eq!(routes, expected);
     }
@@ -128,7 +134,10 @@ mod tests {
         for route in Teams.routes().into_iter().filter(Route::is_rust) {
             assert_eq!(route.groups(), [Group::Api, Group::Teams], "{}", route.path());
             if route.method() != Method::GET {
-                assert_eq!(route.scopes(), WRITE);
+                assert_eq!(
+                    route.scopes(),
+                    if route.name() == "updateTeamMembershipStatus" { &["public"][..] } else { WRITE }
+                );
                 assert!(route.labels().dry_run);
                 assert!(route.audit().is_some() && route.event().is_some());
                 continue;
