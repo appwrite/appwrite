@@ -41,7 +41,7 @@ final readonly class Listing
 
     /**
      * @param array<string, string> $fields FIELD_* => text
-     * @param list<array{set: string, path: string, size: int, width: int, height: int, digest: string}> $screenshots
+     * @param list<array{set: string, path: string, size: int, width: int, height: int, digest: string, aiGeneratedState?: string}> $screenshots
      */
     public function __construct(
         public string $identifier,
