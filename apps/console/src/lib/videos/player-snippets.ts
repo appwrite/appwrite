@@ -52,7 +52,32 @@ export interface PlayerDefinition {
   /** npm-style package; null when nothing needs installing through a JS package manager. */
   npmPackage: string | null
   docsUrl: string
+  /** Its code plays protected videos: it sets up DRM against the DASH manifests. */
+  drm?: boolean
 }
+
+/**
+ * The formats a protected video can be played in by these players: its DASH
+ * manifests, which name every DRM system the project licenses. The CMAF HLS
+ * playlists name only FairPlay.
+ */
+export const PROTECTED_FORMATS: VideoMasterManifestKind[] = ['cmaf-dash', 'dash']
+
+/** The formats `player` offers for a video, protected or not. */
+export function getPlayerFormats(
+  player: PlayerDefinition,
+  isProtected: boolean,
+): VideoMasterManifestKind[] {
+  if (!isProtected) return player.formats
+  return player.drm
+    ? player.formats.filter((format) => PROTECTED_FORMATS.includes(format))
+    : []
+}
+
+/** License URLs by EME key system, for a protected video's snippet. */
+export type PlayerDrmServers = Partial<
+  Record<'com.widevine.alpha' | 'com.microsoft.playready' | 'org.w3.clearkey', string>
+>
 
 const HLS_FORMATS: VideoMasterManifestKind[] = ['hls', 'cmaf-hls']
 const ALL_FORMATS: VideoMasterManifestKind[] = [
@@ -77,6 +102,7 @@ export const PLAYERS: Record<PlayerId, PlayerDefinition> = {
   },
   shaka: {
     id: 'shaka',
+    drm: true,
     label: 'Shaka Player',
     formats: ['dash', 'cmaf-dash', 'hls', 'cmaf-hls'],
     frameworks: WEB_FRAMEWORKS,
@@ -113,6 +139,7 @@ export const PLAYERS: Record<PlayerId, PlayerDefinition> = {
   },
   exoplayer: {
     id: 'exoplayer',
+    drm: true,
     label: 'Media3 ExoPlayer',
     formats: ALL_FORMATS,
     frameworks: [
@@ -257,11 +284,33 @@ function videoJsType(format: VideoMasterManifestKind) {
   return isDash(format) ? 'application/dash+xml' : 'application/x-mpegURL'
 }
 
+/** Shaka's DRM configuration, indented to `indent`. Empty for a clear video. */
+function shakaDrmConfig(drm: PlayerDrmServers | undefined, indent: string): string {
+  const servers = Object.entries(drm ?? {})
+  if (servers.length === 0) return ''
+  const lines = [
+    '// The manifest already names these license URLs; set them to override.',
+    'player.configure({',
+    '  drm: {',
+    '    servers: {',
+    ...servers.map(([keySystem, server]) => `      '${keySystem}':\n        '${server}',`),
+    '    },',
+    '  },',
+    '})',
+  ]
+  return lines
+    .join('\n')
+    .split('\n')
+    .map((line) => indent + line)
+    .join('\n') + '\n'
+}
+
 function webFiles(
   player: PlayerId,
   framework: PlayerFrameworkId,
   url: string,
   format: VideoMasterManifestKind,
+  drm?: PlayerDrmServers,
 ): PlayerCodeFile[] {
   const react = framework === 'react'
   switch (player) {
@@ -340,7 +389,7 @@ export function VideoPlayer() {
     if (!video) return
     shaka.polyfill.installAll()
     const player = new shaka.Player()
-    player
+${shakaDrmConfig(drm, '    ')}    player
       .attach(video)
       .then(() => player.load(src))
       .catch(console.error)
@@ -364,7 +413,7 @@ shaka.polyfill.installAll()
 
 const video = document.getElementById('player')
 const player = new shaka.Player()
-await player.attach(video)
+${shakaDrmConfig(drm, '')}await player.attach(video)
 await player.load(
   '${url}',
 )`,
@@ -501,14 +550,28 @@ function androidFiles(
   framework: PlayerFrameworkId,
   url: string,
   format: VideoMasterManifestKind,
+  drm?: PlayerDrmServers,
 ): PlayerCodeFile[] {
   const mimeType = isDash(format)
     ? 'MimeTypes.APPLICATION_MPD'
     : 'MimeTypes.APPLICATION_M3U8'
-  const mediaItem = `MediaItem.Builder()
+  const widevine = drm?.['com.widevine.alpha']
+  // Android plays protected videos with Widevine.
+  const mediaItem = widevine
+    ? `MediaItem.Builder()
+    .setUri(STREAM_URL)
+    .setMimeType(${mimeType})
+    .setDrmConfiguration(
+        MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
+            .setLicenseUri("${widevine}")
+            .build()
+    )
+    .build()`
+    : `MediaItem.Builder()
     .setUri(STREAM_URL)
     .setMimeType(${mimeType})
     .build()`
+  const drmImport = widevine ? 'import androidx.media3.common.C\n' : ''
   if (framework === 'views') {
     return [
       {
@@ -516,7 +579,7 @@ function androidFiles(
         language: 'kotlin',
         code: `import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
-import androidx.media3.common.MediaItem
+${drmImport}import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -572,7 +635,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
+${drmImport}import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -692,18 +755,19 @@ export function getPlayerCodeFiles(
   framework: PlayerFrameworkId,
   url: string,
   format: VideoMasterManifestKind,
+  drm?: PlayerDrmServers,
 ): PlayerCodeFile[] {
   switch (player) {
     case 'avplayer':
       return appleFiles(framework, url)
     case 'exoplayer':
-      return androidFiles(framework, url, format)
+      return androidFiles(framework, url, format, drm)
     case 'video-player':
       return flutterFiles(url)
     case 'react-native-video':
       return reactNativeFiles(url)
     default:
-      return webFiles(player, framework, url, format)
+      return webFiles(player, framework, url, format, drm)
   }
 }
 
@@ -718,7 +782,9 @@ export function buildPlayerSetupPrompt({
   installNote,
   installSteps,
   codeFiles,
+  drmNote,
 }: {
+  drmNote?: string
   videoName: string
   platformLabel: string
   playerLabel: string
@@ -738,6 +804,7 @@ export function buildPlayerSetupPrompt({
     `Stream URL (${formatLabel} master manifest): ${url}`,
     '',
     'The master manifest lists every rendition and subtitle track, so the player handles adaptive bitrate and captions on its own.',
+    ...(drmNote ? ['', drmNote] : []),
     "Requests use the video's own read permissions, not the source file's. Visitors need read access for Any; signed-in users need a session for the project and a read role on the video.",
     '',
     '## Install',

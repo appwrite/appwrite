@@ -1,0 +1,148 @@
+---
+layout: article
+title: Protect videos with DRM
+description: Encrypt a video's renditions and license them through your own Widevine, PlayReady and FairPlay accounts, so only viewers you allow can play it.
+---
+
+[Permissions](/docs/products/videos/permissions) decide who may request a video's streams, but a viewer who can request the segments can also keep them. DRM closes that gap: Appwrite encrypts a protected video's renditions, and a player can only decrypt them with a license that your DRM provider issues to one viewer's device.
+
+You bring your own DRM accounts. Appwrite keeps the keys, adds DRM signalling to the manifests it serves, and asks your provider for a license only after it checks that the viewer may read the video.
+
+# How it works {% #how-it-works %}
+
+1. **Connect your DRM providers.** Add each account under **Videos** > **DRM providers**. Credentials are stored encrypted and never returned.
+2. **Protect a video.** Choose **DRM** when you create the video, or in its **Settings** before it has renditions.
+3. **Create renditions.** Appwrite makes one content key per video and output, encrypts the renditions with it, and stores only encrypted segments.
+4. **Play.** The video's DASH manifests name every DRM system your project licenses, with its license URL. The player sends the license request the browser's DRM module writes, Appwrite checks the viewer's read access, and your provider returns a license for that device.
+
+Revoking read access stops new licenses at once. A license already issued lasts until its duration ends.
+
+# Outputs and DRM systems {% #outputs %}
+
+A protected video is encrypted per [output](/docs/products/videos/outputs):
+
+| Output | Encryption | Licensed by |
+|---|---|---|
+| CMAF | `cbcs` | Widevine, PlayReady, FairPlay |
+| DASH | `cenc` | Widevine, PlayReady |
+| HLS | Not available | HLS segments are MPEG-TS, which DRM does not cover. CMAF plays in HLS players too. |
+
+Renditions show their encryption in the **Renditions** tab. A rendition can only be created when an enabled provider licenses its output.
+
+# Connect a provider {% #connect-a-provider %}
+
+Open **Videos** > **DRM providers**, select a provider, enter its settings, and click **Connect**. A project connects one account per DRM system. Turning a provider off stops its licenses without deleting its settings.
+
+{% tabs %}
+
+{% tabsitem #widevine title="Widevine" %}
+Widevine plays protected videos in Chrome, Firefox and Edge, and on Android.
+
+- **Account name**: the provider name Google gave your Widevine account.
+- **Signing key** and **Signing IV**: the 64 and 32 hex characters that sign each license request.
+- **License service URL**: leave empty for Google's production service. Google's published test account (`widevine_test`) uses `https://license.uat.widevine.com`.
+- **License duration**: seconds a license stays usable on a device. Empty uses your account's policy.
+{% /tabsitem %}
+
+{% tabsitem #playready title="PlayReady" %}
+PlayReady plays protected videos in Edge on Windows, and on Xbox and smart TVs.
+
+- **License server URL**: Appwrite forwards each license request to it, with the content key in the URL. The URL must carry `{key:base64}` or `{key:hex}`, and may carry `{kid}`, `{kid:base64}` and `{type}`.
+
+Microsoft's test server takes a URL such as:
+
+```text
+https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(kid:{kid},contentkey:{key:base64},ckt:{type})
+```
+{% /tabsitem %}
+
+{% tabsitem #fairplay title="FairPlay" %}
+FairPlay plays protected CMAF videos in Safari and on Apple devices. Apple runs no license service, so the license comes from your own key server, built with your FairPlay Streaming credentials.
+
+- **Application certificate**: the certificate Apple issued your account, as a `.cer` file or base64. Apple devices fetch it from Appwrite before they ask for a license.
+- **Key server URL**: Appwrite posts each license request to it.
+- **Shared secret**: at least 32 characters. Appwrite signs every request to your key server with it.
+
+Appwrite sends your key server one JSON request per license:
+
+```http
+POST <key server URL>
+Content-Type: application/json
+X-Signature: <hex HMAC-SHA256 of the body, keyed with the shared secret>
+
+{"spc": "<the device's request, base64>", "keyId": "<hex>", "key": "<hex>", "iv": "<hex>", "duration": 3600}
+```
+
+Your key server checks the signature, builds the license (CKC) for that key and IV, and answers `200` with it.
+{% /tabsitem %}
+
+{% tabsitem #clearkey title="Clear Key" %}
+Clear Key hands the content key to the browser without protecting it. It exists only while Appwrite runs in development mode, to try protected playback without a DRM account.
+{% /tabsitem %}
+
+{% /tabs %}
+
+# Protect a video {% #protect-a-video %}
+
+In the Console, choose **DRM** under **Protection** when you create a video. A video that has no renditions yet can also be protected from its **Settings**. Protection cannot change while a video has renditions: delete them first, change the protection, and create them again.
+
+With a server SDK, pass `protection` when you create the video:
+
+{% multicode %}
+```server-nodejs
+const sdk = require('node-appwrite');
+
+const client = new sdk.Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<API_KEY>');
+
+const videos = new sdk.Videos(client);
+
+const video = await videos.create({
+    videoId: '<VIDEO_ID>',
+    bucketId: '<BUCKET_ID>',
+    fileId: '<FILE_ID>',
+    protection: sdk.VideoProtection.Drm
+});
+```
+{% /multicode %}
+
+Then create CMAF or DASH [renditions](/docs/products/videos/renditions) as usual.
+
+# Play a protected video {% #play %}
+
+The hosted [player](/docs/products/videos/player) and the Console play protected videos in Chrome, Edge and Firefox. Browsers decrypt protected video only on secure pages (HTTPS or `localhost`), and an embedding page's iframe needs `allow="encrypted-media"`.
+
+In your own app, load the video's DASH manifest with a player that supports DRM, such as Shaka Player. The manifest names each license URL, so the player needs no DRM setup:
+
+```js
+import shaka from 'shaka-player'
+
+shaka.polyfill.installAll()
+
+const player = new shaka.Player()
+await player.attach(document.getElementById('player'))
+await player.load(
+  'https://<REGION>.cloud.appwrite.io/v1/videos/<VIDEO_ID>/outputs/cmaf/master.mpd?project=<PROJECT_ID>',
+)
+```
+
+License requests need the same access as the video's segments: read access for **Any** on a public video, or the viewer's session or JWT on a private one. The **Install** tab of a protected video shows ready-to-use code, and its **Streaming** tab lists every license URL.
+
+The player in the Console does not play FairPlay yet: in Safari it says so, and you can watch the source file instead.
+
+# Errors {% #errors %}
+
+| Error | Status | Meaning |
+|---|---|---|
+| `video_protection_output_unsupported` | 400 | A protected video cannot have an HLS rendition. Use CMAF. |
+| `video_protection_unavailable` | 409 | No enabled provider licenses this output. Connect and enable one. |
+| `video_protection_in_use` | 409 | Protection cannot change while the video has renditions. |
+| `video_key_not_found` | 404 | The output has no key yet: wait for a rendition to be ready. |
+| `video_license_not_valid` | 400 | The license request is not what the browser's DRM module wrote. |
+| `video_license_failed` | 424 | Your DRM provider refused or failed the request. Check its credentials and URL. |
+| `video_provider_conflict` | 409 | Another enabled provider already licenses this DRM system. |
+| `video_provider_missing_credentials` | 400 | A provider cannot be enabled until every credential is set. |
+
+Each viewer can send 60 license requests a minute for one video.
