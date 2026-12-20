@@ -710,8 +710,7 @@ class Install extends Action
             'topology' => $this->topology,
             // Reviews are optional: the review service is added only once its secret is set.
             'reviews' => ($input['_APP_REVIEWS_SECRET'] ?? '') !== '',
-            'httpsRedirect' => $this->httpsRedirect($input, $httpsExplicit),
-            'httpsPort' => Scheme::port($httpsPort),
+            ...$this->httpsParameters($input, $httpsPort, $httpsExplicit),
         ]);
 
         $templateForEnv->setParam('vars', $input);
@@ -1886,6 +1885,18 @@ class Install extends Action
         $vars[Scheme::VARIABLE]['default'] = Scheme::carried($vars[Scheme::VARIABLE]['default']);
 
         return $vars;
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array{httpsRedirect: bool, httpsPort: string}
+     */
+    private function httpsParameters(array $input, string $httpsPort, bool $explicit): array
+    {
+        return [
+            'httpsRedirect' => $this->httpsRedirect($input, $explicit),
+            'httpsPort' => Scheme::port($httpsPort),
+        ];
     }
 
     /**

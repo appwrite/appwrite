@@ -154,6 +154,17 @@ final class InstallTest extends TestCase
 
     /**
      * @param array<string, mixed> $input
+     * @return array{httpsRedirect: bool, httpsPort: string}
+     */
+    private function httpsParameters(Install $installer, array $input, string $httpsPort, bool $explicit): array
+    {
+        $call = \Closure::bind(static fn (Install $installer): array => $installer->httpsParameters($input, $httpsPort, $explicit), null, Install::class);
+
+        return $call($installer);
+    }
+
+    /**
+     * @param array<string, mixed> $input
      * @return array<string, string>
      */
     private static function apiHeaders(array $input): array
@@ -294,6 +305,38 @@ final class InstallTest extends TestCase
         }
 
         $this->assertSame($expected, $this->httpsRedirect($installer, [Scheme::VARIABLE => $value], $explicit));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, bool, string}>
+     */
+    public static function httpsParametersProvider(): iterable
+    {
+        yield 'enabled on the default port' => [Scheme::ENABLED, '443', true, ''];
+        yield 'enabled on a custom port' => [Scheme::ENABLED, '8443', true, '8443'];
+        yield 'enabled on a custom port bound to an interface' => [Scheme::ENABLED, '127.0.0.1:8443', true, '8443'];
+        yield 'disabled on a custom port' => [Scheme::DISABLED, '8443', false, '8443'];
+    }
+
+    #[DataProvider('httpsParametersProvider')]
+    public function testHttpsParametersOnAFreshInstall(string $value, string $httpsPort, bool $redirect, string $port): void
+    {
+        $this->assertSame(
+            ['httpsRedirect' => $redirect, 'httpsPort' => $port],
+            $this->httpsParameters($this->installer(), [Scheme::VARIABLE => $value], $httpsPort, false),
+        );
+    }
+
+    public function testHttpsParametersKeepAnUpgradeWithoutTheRouterOnItsPort(): void
+    {
+        $installer = $this->installer();
+        $this->write(self::COMPOSE_FILE, self::compose(false));
+        $this->write(self::ENV_FILE, self::env(Scheme::ENABLED));
+
+        $this->assertSame(
+            ['httpsRedirect' => false, 'httpsPort' => '8443'],
+            $this->httpsParameters($installer, [Scheme::VARIABLE => Scheme::ENABLED], '8443', false),
+        );
     }
 
     public function testApiHeadersForwardHttpsWhenForced(): void
