@@ -21,8 +21,10 @@ use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Operation;
 use Appwrite\Utopia\Database\Validator\ProjectId;
 use Appwrite\Utopia\Database\Validator\Queries\Alerts;
+use Appwrite\Utopia\Database\Validator\Queries\Attributes;
 use Appwrite\Utopia\Database\Validator\Queries\Branches;
 use Appwrite\Utopia\Database\Validator\Queries\Collections;
+use Appwrite\Utopia\Database\Validator\Queries\Columns;
 use Appwrite\Utopia\Database\Validator\Queries\ConsoleOAuth2Providers;
 use Appwrite\Utopia\Database\Validator\Queries\Continents;
 use Appwrite\Utopia\Database\Validator\Queries\Countries;
@@ -59,6 +61,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Rules;
 use Appwrite\Utopia\Database\Validator\Queries\Schedules;
 use Appwrite\Utopia\Database\Validator\Queries\Scopes;
 use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
+use Appwrite\Utopia\Database\Validator\Queries\Tables;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
@@ -239,6 +242,9 @@ final class Declaration
             'Notifications' => new Notifications(),
             'Boolean' => new Boolean($param['loose'] ?? true),
             'Collections' => new Collections(),
+            'Tables' => new Tables(),
+            'Attributes' => new Attributes(),
+            'Columns' => new Columns(),
             'Databases' => new Databases(),
             'DocumentOperations' => new ArrayList(new Operation(type: 'documentsdb')),
             'Indexes' => new Indexes(),
