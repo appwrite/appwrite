@@ -115,6 +115,7 @@ final class SpecParityTest extends TestCase
         foreach (['Databases' => '', 'TablesDB' => 'Tables', 'DocumentsDB' => 'DocumentsDB', 'VectorsDB' => 'VectorsDB'] as $api => $database) {
             $contracts = [
                 'Get' => "get{$database}Database",
+                'XList' => "list{$database}Databases",
                 'Create' => "create{$database}Database",
                 'Update' => "update{$database}Database",
                 'Delete' => "delete{$database}Database",
@@ -128,7 +129,9 @@ final class SpecParityTest extends TestCase
                 }
             }
             if ($api === 'Databases') {
+                $contracts['Collections\\Indexes\\XList'] = 'listIndexes';
                 $contracts['Collections\\Attributes\\Get'] = 'getAttribute';
+                $contracts['Collections\\Attributes\\XList'] = 'listAttributes';
                 $contracts['Collections\\Attributes\\Delete'] = 'deleteAttribute';
                 $contracts['Collections\\Attributes\\Boolean\\Create'] = 'createBooleanAttribute';
                 $contracts['Collections\\Attributes\\Boolean\\Update'] = 'updateBooleanAttribute';
@@ -138,17 +141,21 @@ final class SpecParityTest extends TestCase
                 $contracts['Tables\\Columns\\Boolean\\Create'] = 'createBooleanColumn';
                 $contracts['Tables\\Columns\\Boolean\\Update'] = 'updateBooleanColumn';
                 $contracts['Tables\\Get'] = 'getTable';
+                $contracts['Tables\\XList'] = 'listTables';
                 $contracts['Tables\\Columns\\Get'] = 'getColumn';
+                $contracts['Tables\\Columns\\XList'] = 'listColumns';
                 $contracts['Tables\\Delete'] = 'deleteTable';
                 $contracts['Tables\\Update'] = 'updateTable';
                 $contracts['Tables\\Create'] = 'createTable';
                 $contracts['Tables\\Indexes\\Get'] = 'getColumnIndex';
+                $contracts['Tables\\Indexes\\XList'] = 'listColumnIndexes';
                 $contracts['Tables\\Indexes\\Create'] = 'createColumnIndex';
                 $contracts['Tables\\Indexes\\Delete'] = 'deleteColumnIndex';
             } else {
                 $contracts['Collections\\Delete'] = "delete{$database}Collection";
                 $contracts['Collections\\Update'] = "update{$database}Collection";
                 $contracts['Collections\\Get'] = "get{$database}Collection";
+                $contracts['Collections\\XList'] = "list{$database}Collections";
                 $contracts['Collections\\Create'] = "create{$database}Collection";
                 $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
                 $contracts['Collections\\Indexes\\Create'] = "create{$database}Index";
@@ -158,8 +165,6 @@ final class SpecParityTest extends TestCase
                 $contracts['Transactions\\Create'] = "create{$database}Transaction";
                 $contracts['Transactions\\Delete'] = "delete{$database}Transaction";
                 $contracts['Transactions\\Operations\\Create'] = "create{$database}Operations";
-                $contracts['XList'] = "list{$database}Databases";
-                $contracts['Collections\\XList'] = "list{$database}Collections";
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
                 $contracts['Collections\\Documents\\Create'] = "create{$database}Document";
                 $contracts['Collections\\Documents\\Delete'] = "delete{$database}Document";

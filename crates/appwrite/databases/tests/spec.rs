@@ -377,7 +377,12 @@ fn every_route_is_its_php_action() {
                 vec!["transactionId", "commit", "rollback"]
             }
             _ if route.path().ends_with("/transactions/:transactionId") => vec!["transactionId"],
-            "GET" if route.sdk_method() == "list" => vec!["queries", "search", "total"],
+            "GET" if sdk == "list" => {
+                let spec = spec.as_ref().expect("database lists declare their SDK contract");
+                assert_eq!(spec["params"][0]["validator"], "Databases", "{at}");
+                assert_eq!(spec.get("sdkAliases").is_some(), api == Api::Collections, "{at}");
+                vec!["queries", "search", "total"]
+            }
             "GET" if sdk == "get" => {
                 let spec = spec.as_ref().expect("database reads declare their SDK contract");
                 assert_eq!(spec["responses"][0]["model"], "database", "{at}");
@@ -397,6 +402,12 @@ fn every_route_is_its_php_action() {
                 vec!["databaseId", group, "key"]
             }
             "GET" if matches!(route.name(), "listCollections" | "listTables") => {
+                let spec = spec.as_ref().expect("collection and table lists declare their SDK contract");
+                assert_eq!(
+                    spec["params"][1]["validator"],
+                    if api == Api::Tables { "Tables" } else { "Collections" },
+                    "{at}"
+                );
                 vec!["databaseId", "queries", "search", "total"]
             }
             "GET" if matches!(route.name(), "getCollection" | "getTable") => {
@@ -410,6 +421,8 @@ fn every_route_is_its_php_action() {
                 vec!["databaseId", group]
             }
             "GET" if matches!(sdk, "listAttributes" | "listColumns" | "listIndexes") => {
+                let spec = spec.as_ref().expect("nested lists declare their SDK contract");
+                assert_eq!(spec["params"][2]["validator"], sdk.strip_prefix("list").unwrap(), "{at}");
                 vec!["databaseId", group, "queries", "total"]
             }
             "GET" if matches!(sdk, "getAttribute" | "getColumn") => {
