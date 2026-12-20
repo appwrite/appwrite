@@ -103,7 +103,7 @@ const ARRAY_PARAMS_SIZE: usize = 100;
 
 /// `Https::scheme()`: `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`.
 pub(crate) fn protocol(context: &ActionContext<'_>) -> &'static str {
-    context.config().link_scheme
+    context.config().link_scheme()
 }
 
 /// `getOAuth2Callback($provider, $project, $request)`: where the provider sends the person back,

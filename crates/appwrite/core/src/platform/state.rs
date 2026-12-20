@@ -290,7 +290,7 @@ impl State {
             .with_project_hooks(hooks.project_hooks(&config))
             .with_project_handle(Box::new(move |project, db| edition.project_handle(project, db)))
             .with_tenant_hooks(hooks.tenant_hooks(&config)),
-            projects: ProjectStore::new(&config.region),
+            projects: ProjectStore::new(&config.region, &config.console_url),
             cache,
             publisher,
             pubsub,

@@ -150,7 +150,7 @@ async fn ce_names_a_project_by_its_id() {
         callback_scheme: format!("appwrite-callback-{id}"),
     };
     assert_eq!(ProjectNames::of("p1"), names("p1"));
-    assert_eq!(DefaultHooks.project_names(&Project::console("default")), names("console"));
+    assert_eq!(DefaultHooks.project_names(&Project::console("default", "http://localhost")), names("console"));
 
     let seen = asked(&platform, &names("p1"), &names("console")).await;
     assert_eq!(statuses(&seen), SERVED, "{seen:?}");

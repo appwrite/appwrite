@@ -30,10 +30,10 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     {
         failed(state, Some(context), &error);
         let url = if state.config.development {
-            format!("{}://localhost", state.config.link_scheme)
+            format!("{}://localhost", state.config.link_scheme())
         } else {
             let host = state.config.platform.get("consoleHostname").and_then(Value::as_str).unwrap_or("");
-            format!("{}://{host}", state.config.link_scheme)
+            format!("{}://{host}", state.config.link_scheme())
         };
         let html = page::render(
             &context.project.name,

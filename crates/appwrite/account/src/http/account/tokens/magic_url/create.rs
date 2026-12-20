@@ -116,7 +116,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 /// derived (not set explicitly) and the port is not the scheme's default.
 fn default_url(context: &ActionContext<'_>) -> String {
     let config = context.config();
-    let protocol = config.link_scheme;
+    let protocol = config.link_scheme();
     let port = context.port();
     let mut base = config.platform.get("consoleUrl").and_then(Json::as_str).unwrap_or("").to_owned();
     let default = if protocol == network::SCHEME_HTTPS { "443" } else { "80" };

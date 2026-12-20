@@ -8,7 +8,6 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::network;
 use appwrite_core::platform::{DefaultHooks, Platform};
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
@@ -235,7 +234,7 @@ async fn the_callback_forwards_to_the_redirect() {
 #[utopia_async::test]
 async fn the_callback_forwards_to_the_redirect_over_forced_https() {
     let stack = stack_configured("oauth2_callback_https", "{}", |config| {
-        config.link_scheme = network::scheme(network::https_forced(Some(network::FORCE_HTTPS_ENABLED)));
+        config.force_https = true;
     })
     .await;
     let answer =
@@ -274,7 +273,7 @@ async fn the_form_post_callback_forwards_the_submitted_fields() {
 #[utopia_async::test]
 async fn the_form_post_callback_forwards_over_forced_https() {
     let stack = stack_configured("oauth2_form_post_https", "{}", |config| {
-        config.link_scheme = network::scheme(network::https_forced(Some(network::FORCE_HTTPS_ENABLED)));
+        config.force_https = true;
     })
     .await;
     assert_eq!(

@@ -155,8 +155,9 @@ impl Project {
         }
     }
 
-    /// The console project (`app/config/console.php`).
-    pub fn console(region: &str) -> Self {
+    /// The console project (`app/config/console.php`), its passkeys on `console_url`
+    /// (`$platform['consoleUrl']`).
+    pub fn console(region: &str, console_url: &str) -> Self {
         let enabled = |name: &str, default: &str| utopia_system::env_or(name, default) == "enabled";
         let mut auths = Map::new();
         for key in [
@@ -181,14 +182,8 @@ impl Project {
         auths.insert("invalidateSessions".into(), Value::Bool(true));
         auths.insert("qr".into(), Value::Bool(false));
         // `PasskeyConsole::getAuths($platform['consoleUrl'], _APP_CONSOLE_PASSKEY_ORIGINS)`.
-        let domain = utopia_system::env_or("_APP_DOMAIN", "localhost").into_owned();
-        let console_domain = utopia_system::env_or("_APP_CONSOLE_DOMAIN", &domain).into_owned();
-        let scheme = network::scheme(network::https_forced(utopia_system::env(network::FORCE_HTTPS).as_deref()));
-        let console_url = utopia_system::env_or("_APP_CONSOLE_URL", &format!("{scheme}://{console_domain}"))
-            .trim_end_matches('/')
-            .to_owned();
         let (passkey, rp_id, origins) =
-            console_passkeys(&console_url, &utopia_system::env_or("_APP_CONSOLE_PASSKEY_ORIGINS", ""));
+            console_passkeys(console_url, &utopia_system::env_or("_APP_CONSOLE_PASSKEY_ORIGINS", ""));
         auths.insert("passkey".into(), Value::Bool(passkey));
         auths.insert("passkeyRpId".into(), Value::String(rp_id));
         auths.insert("passkeyOrigins".into(), Value::Array(origins.into_iter().map(Value::String).collect()));
@@ -309,7 +304,7 @@ impl Project {
 
     /// The empty document PHP returns for an unknown project.
     pub fn empty() -> Self {
-        let mut p = Self::console("default");
+        let mut p = Self::console("default", "");
         p.id = String::new();
         p.sequence = String::new();
         p.name = String::new();
@@ -413,7 +408,7 @@ impl From<&Document> for Project {
 /// `Appwrite\Auth\Passkey\Console::getAuths($url, $origins)`: whether the
 /// console signs in with passkeys, its relying party ID and its origins.
 fn console_passkeys(url: &str, origins: &str) -> (bool, String, Vec<String>) {
-    let rp_id = crate::network::url_host(url).unwrap_or_default();
+    let rp_id = network::url_host(url).unwrap_or_default();
     let mut normalized: Vec<String> = Vec::new();
     let valid = rp_id == "localhost" || utopia_domains::validator::registrable_domain(&rp_id);
     if valid {
@@ -465,9 +460,9 @@ pub struct ProjectStore {
 }
 
 impl ProjectStore {
-    pub fn new(region: &str) -> Self {
+    pub fn new(region: &str, console_url: &str) -> Self {
         let capacity = NonZeroUsize::new(L1_MAX_ENTRIES).unwrap_or(NonZeroUsize::MIN);
-        Self { l1: Mutex::new(LruCache::new(capacity)), console: Arc::new(Project::console(region)) }
+        Self { l1: Mutex::new(LruCache::new(capacity)), console: Arc::new(Project::console(region, console_url)) }
     }
 
     pub fn console(&self) -> Arc<Project> {
@@ -562,7 +557,7 @@ mod tests {
 
     #[test]
     fn the_l1_drops_entries_past_their_max_age() {
-        let store = ProjectStore::new("default");
+        let store = ProjectStore::new("default", "http://localhost");
         let project = Arc::new(Project::empty());
         let loaded = Instant::now() - L1_MAX_AGE;
         store.l1.lock().unwrap().put("old".to_owned(), ("g".to_owned(), loaded, project.clone()));
@@ -575,7 +570,7 @@ mod tests {
 
     #[test]
     fn a_full_l1_drops_the_entry_loaded_first() {
-        let store = ProjectStore::new("default");
+        let store = ProjectStore::new("default", "http://localhost");
         let project = Arc::new(Project::empty());
         for i in 0..=L1_MAX_ENTRIES {
             store.l1_put(&format!("p{i}"), "g", project.clone());

@@ -29,6 +29,15 @@ pub fn scheme(forced: bool) -> &'static str {
     if forced { SCHEME_HTTPS } else { SCHEME_HTTP }
 }
 
+/// `$platform['consoleUrl']`: `_APP_CONSOLE_URL` when set, else the console domain on the
+/// [`scheme`] forced HTTPS gives, without a trailing slash.
+pub fn console_url(configured: Option<&str>, forced: bool, console_domain: &str) -> String {
+    match configured {
+        Some(url) => url.trim_end_matches('/').to_owned(),
+        None => format!("{}://{}", scheme(forced), console_domain.trim_end_matches('/')),
+    }
+}
+
 /// Host of a URL (`parse_url($url, PHP_URL_HOST)`), lower-cased.
 pub fn url_host(url: &str) -> Option<String> {
     let url = url.trim();
@@ -496,6 +505,13 @@ mod tests {
         assert_eq!(scheme(https_forced(None)), "http");
         assert_eq!(scheme(https_forced(Some("true"))), "http");
         assert_eq!(scheme(https_forced(Some("enabled"))), "https");
+    }
+
+    #[test]
+    fn the_console_url_is_configured_or_derived_from_forced_https() {
+        assert_eq!(console_url(None, false, "console.example"), "http://console.example");
+        assert_eq!(console_url(None, true, "console.example"), "https://console.example");
+        assert_eq!(console_url(Some("http://console.example:8080/"), true, "ignored"), "http://console.example:8080");
     }
 
     /// With HTTPS forced (`_APP_OPTIONS_FORCE_HTTPS`), plain `http` is refused unless the host is

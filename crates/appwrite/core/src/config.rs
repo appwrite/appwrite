@@ -362,9 +362,6 @@ pub struct Config {
     pub system_email_name: String,
     /// `_APP_CONSOLE_URL` is set explicitly (it then carries its own port).
     pub console_url_explicit: bool,
-    /// The scheme the OAuth2 and magic URL links use: `https` only when
-    /// `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
-    pub link_scheme: &'static str,
     /// `_APP_CONSOLE_ROOT_SESSION=enabled`: console cookies go on the
     /// registrable domain.
     pub console_root_session: bool,
@@ -493,6 +490,11 @@ fn list(value: Option<String>) -> Vec<String> {
 }
 
 impl Config {
+    /// The scheme the OAuth2, magic URL and error page links use ([`network::scheme`]).
+    pub fn link_scheme(&self) -> &'static str {
+        network::scheme(self.force_https)
+    }
+
     /// Sample Cloud creates and PATCH independently of route selection and shadow traffic.
     pub fn sample_create_readback(&self) -> bool {
         let rate = self.create_readback_rate;
@@ -504,10 +506,7 @@ impl Config {
         let domain = env_or("_APP_DOMAIN", "localhost").into_owned();
         let console_domain = env("_APP_CONSOLE_DOMAIN").unwrap_or_else(|| domain.clone());
         let force_https = network::https_forced(env(network::FORCE_HTTPS).as_deref());
-        let console_url = env("_APP_CONSOLE_URL")
-            .unwrap_or_else(|| format!("{}://{}", network::scheme(force_https), console_domain))
-            .trim_end_matches('/')
-            .to_owned();
+        let console_url = network::console_url(env("_APP_CONSOLE_URL").as_deref(), force_https, &console_domain);
 
         let scheme = env_or("_APP_DB_ADAPTER", "postgresql").into_owned();
         let main = DatabaseDsn {
@@ -541,7 +540,7 @@ impl Config {
                 &[&env_or("_APP_JOBS_ENDPOINT", ""), &env_or("_APP_MIGRATION_HOST", "")],
                 &[&env_or("_APP_DOMAIN", ""), &env_or("_APP_CONSOLE_DOMAIN", "")],
             ),
-            platform: platform(&env_raw, &platform_hostnames),
+            platform: platform(&env_raw, &platform_hostnames, &console_url),
             platform_hostnames,
             console_url,
             console_schemas: list(env("_APP_CONSOLE_SCHEMA")),
@@ -617,7 +616,6 @@ impl Config {
             system_email_address: env_or("_APP_SYSTEM_EMAIL_ADDRESS", "team@localhost.test").into_owned(),
             system_email_name: env_or("_APP_SYSTEM_EMAIL_NAME", "Appwrite Server").into_owned(),
             console_url_explicit: env("_APP_CONSOLE_URL").is_some(),
-            link_scheme: network::scheme(force_https),
             console_root_session: env_or("_APP_CONSOLE_ROOT_SESSION", "disabled") == "enabled",
             console_trusted_projects: list(env("_APP_CONSOLE_TRUSTED_PROJECTS")),
             rules_md5: env_or("_APP_RULES_FORMAT", "") == "md5",
@@ -675,8 +673,9 @@ pub(crate) fn hostnames(raw: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     if api == console { vec![api] } else { vec![api, console] }
 }
 
-/// `app/config/platform.php`, from the variables `raw` reads and their `hostnames` ([`hostnames`]).
-fn platform(raw: &dyn Fn(&str) -> Option<String>, hostnames: &[String]) -> serde_json::Value {
+/// `app/config/platform.php`, from the variables `raw` reads, their `hostnames` ([`hostnames`])
+/// and their `console_url` ([`network::console_url`]).
+fn platform(raw: &dyn Fn(&str) -> Option<String>, hostnames: &[String], console_url: &str) -> serde_json::Value {
     use serde_json::{Map, Value};
     let env = |name: &str| env_value(raw(name));
     let env_or = |name: &str, default: &str| env(name).unwrap_or_else(|| default.to_owned());
@@ -700,13 +699,10 @@ fn platform(raw: &dyn Fn(&str) -> Option<String>, hostnames: &[String]) -> serde
     let first = |name: &str| env_or(name, "").split(',').next().unwrap_or("").to_owned();
     let domain = env_or("_APP_DOMAIN", "localhost");
     let console_domain = env_or("_APP_CONSOLE_DOMAIN", &domain);
-    let scheme = network::scheme(network::https_forced(env(network::FORCE_HTTPS).as_deref()));
-    let console_url =
-        env_or("_APP_CONSOLE_URL", &format!("{scheme}://{console_domain}")).trim_end_matches('/').to_owned();
     let mut m = Map::new();
     m.insert("apiHostname".into(), Value::String(domain));
     m.insert("consoleHostname".into(), Value::String(console_domain));
-    m.insert("consoleUrl".into(), Value::String(console_url));
+    m.insert("consoleUrl".into(), Value::String(console_url.to_owned()));
     m.insert("hostnames".into(), Value::Array(hostnames.iter().cloned().map(Value::String).collect()));
     m.insert(
         "schemas".into(),
@@ -1122,7 +1118,7 @@ mod tests {
         let env = vars(&[("_APP_MIGRATION_HOST", "appwrite"), ("_APP_DOMAIN", "appwrite.example.com")]);
         let hostnames = super::hostnames(&env);
         assert_eq!(hostnames, ["appwrite.example.com", "localhost"]);
-        assert_eq!(super::platform(&env, &hostnames)["hostnames"], serde_json::json!(hostnames));
+        assert_eq!(super::platform(&env, &hostnames, "")["hostnames"], serde_json::json!(hostnames));
         let console = vars(&[("_APP_DOMAIN", "appwrite.example.com"), ("_APP_CONSOLE_DOMAIN", "appwrite.example.com")]);
         assert_eq!(super::hostnames(&console), ["appwrite.example.com"], "the console domain once");
     }
