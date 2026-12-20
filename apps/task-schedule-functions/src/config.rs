@@ -627,9 +627,9 @@ mod tests {
             ("_APP_MIGRATION_HOST", "appwrite"),
         ]);
         let platform = cfg.platform_payload();
-        assert_eq!(platform["hostnames"], serde_json::json!(["fra.cloud.appwrite.io", "cloud.appwrite.io"]));
-        assert!(
-            !platform["hostnames"].as_array().expect("hostnames").iter().any(|host| host == "appwrite"),
+        assert_eq!(
+            platform["hostnames"],
+            serde_json::json!(["fra.cloud.appwrite.io", "cloud.appwrite.io"]),
             "the migration host is not a platform hostname"
         );
         assert_eq!(platform["apiHostname"], "fra.cloud.appwrite.io");
