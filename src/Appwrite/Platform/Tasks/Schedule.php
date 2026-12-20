@@ -4,6 +4,8 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
+use Appwrite\Event\Publisher\DistributionBuild as DistributionBuildPublisher;
+use Appwrite\Event\Publisher\DistributionSubmission as DistributionSubmissionPublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
@@ -26,7 +28,7 @@ class Schedule extends Action
     public function __construct()
     {
         $this
-            ->desc('Run the function, execution, message, alert rule and project maintenance schedulers in one process')
+            ->desc('Run the function, execution, message, alert rule, distribution reconcile and project maintenance schedulers in one process')
             ->inject('publisherForFunctions')
             ->inject('publisherForMessaging')
             ->inject('getIsResourceBlocked')
@@ -38,6 +40,8 @@ class Schedule extends Action
             ->inject('publisherForMaintenance')
             ->inject('pools')
             ->inject('publisherForAlerts')
+            ->inject('publisherForDistributionBuilds')
+            ->inject('publisherForDistributionSubmissions')
             ->callback($this->action(...));
     }
 
@@ -53,6 +57,8 @@ class Schedule extends Action
         MaintenancePublisher $publisherForMaintenance,
         Group $pools,
         AlertPublisher $publisherForAlerts,
+        DistributionBuildPublisher $publisherForDistributionBuilds,
+        DistributionSubmissionPublisher $publisherForDistributionSubmissions,
     ): never {
         // Parsed before any loop starts: a loop that throws only ends its own coroutine, so an invalid interval
         // would otherwise leave the process healthy with a cohort of projects never maintained.
@@ -65,6 +71,8 @@ class Schedule extends Action
         $this->loop(ScheduleExecutions::getName(), fn () => (new ScheduleExecutions())->action($publisherForFunctions, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $pools));
         $this->loop(ScheduleMessages::getName(), fn () => (new ScheduleMessages())->action($publisherForMessaging, $getIsResourceBlocked, $dbForPlatform, $getProjectDB, $telemetry, $locks, $pools));
         $this->loop(ScheduleAlerts::getName(), fn () => (new ScheduleAlerts())->action($publisherForAlerts, $dbForPlatform, $telemetry, $pools));
+        $this->loop(ScheduleDistribution::getName() . ':builds', fn () => (new ScheduleDistribution())->builds($publisherForDistributionBuilds, $dbForPlatform, $telemetry, $pools));
+        $this->loop(ScheduleDistribution::getName() . ':submissions', fn () => (new ScheduleDistribution())->submissions($publisherForDistributionSubmissions, $dbForPlatform, $telemetry, $pools));
         foreach ($cycles as [$cohort, $cycle]) {
             $this->loop(ScheduleMaintenance::getName() . ':' . $cohort->value, fn () => (new ScheduleMaintenance())->run(ScheduleMaintenance::loop($cohort, $cycle, $dbForPlatform, $publisherForDeletes, $publisherForMaintenance, $telemetry), $cohort, $pools));
         }
