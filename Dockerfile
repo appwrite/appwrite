@@ -229,6 +229,9 @@ RUN echo 'extension=/usr/local/lib/php/utopia.so' > /usr/local/etc/php/conf.d/ut
 
 FROM base AS production
 
+# The SDK renderer reads Markdown descriptions from the route declarations.
+COPY ./docs/references /usr/src/code/docs/references
+
 RUN rm -rf /usr/src/code/app/config/specs && \
     find /usr -name '*.a' -delete 2>/dev/null || true && \
     find /usr -type d -name '__pycache__' -exec rm -rf {} + 2>/dev/null || true && \
