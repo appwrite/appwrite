@@ -9,6 +9,7 @@ import {
   type StreamSegmentMediaKind,
   type StreamTrackInfo,
   type StreamVariantInfo,
+  type StreamDrmInfo,
   type PlaybackStats,
   withConsoleVideoAccess,
 } from './useDashPlayer'
@@ -23,6 +24,7 @@ export type {
   StreamSegmentMediaKind,
   StreamTrackInfo,
   StreamVariantInfo,
+  StreamDrmInfo,
   PlaybackStats,
 }
 export { withConsoleVideoAccess }
@@ -57,6 +59,9 @@ function mapHlsState(state: HlsPlayerState): StreamPlayerState {
     requestedAt: state.requestedAt,
     manifestLoadedAt: state.manifestLoadedAt,
     firstFrameAt: state.firstFrameAt,
+    // Protected videos never play through hls.js.
+    drm: null,
+    fatalDrm: null,
   }
 }
 

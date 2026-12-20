@@ -22,11 +22,14 @@ import {
   Query,
   VideoCodecId,
   VideoOutput,
+  VideoProtection,
   Videos,
   type Models,
 } from '@appwrite.io/console'
 import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { getProjectApiEndpoint, sdk } from '@/lib/appwrite/sdk'
+import type { VideoProviderType } from '@/lib/videos/drm'
+import type { VideoProviderParams } from '@/lib/videos/drm-providers'
 import {
   publicHlsPlayback,
   type PublicHlsPlayback,
@@ -158,6 +161,8 @@ export const videoKeys = {
   ) => ['video-user-playback', 'project', projectId, videoId, jwt] as const,
   profiles: (projectId: string | null | undefined) =>
     ['video-profiles', 'project', projectId] as const,
+  providers: (projectId: string | null | undefined) =>
+    ['video-providers', 'project', projectId] as const,
   codecs: (projectId: string | null | undefined) =>
     ['video-codecs', 'project', projectId] as const,
   timeline: (
@@ -254,6 +259,18 @@ export async function fetchVideoProfiles(
     if (batch.length < VIDEO_PROFILES_LIMIT || profiles.length >= page.total)
       return { total: profiles.length, profiles }
   }
+}
+
+/**
+ * The project's DRM providers. A project has at most one per type, so one page
+ * holds them all.
+ */
+export async function fetchVideoProviders(
+  projectId: string,
+): Promise<Models.VideoProviderList> {
+  return sdk.forProject(projectId).project.listVideoProviders({
+    queries: [Query.limit(VIDEO_PROFILES_LIMIT)],
+  })
 }
 
 /** Whether a profile's codec can be packaged as `output` on this instance. */
@@ -540,6 +557,18 @@ export function videoProfilesQueryOptions(
   })
 }
 
+export function videoProvidersQueryOptions(
+  projectId: string | null | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  return queryOptions({
+    queryKey: videoKeys.providers(projectId),
+    queryFn: () => fetchVideoProviders(projectId!),
+    enabled: !!projectId && options.enabled !== false,
+    ...PREFETCHED_QUERY_DEFAULTS,
+  })
+}
+
 export function videoCodecsQueryOptions(projectId: string | null | undefined) {
   return queryOptions({
     queryKey: videoKeys.codecs(projectId),
@@ -673,6 +702,14 @@ export function useVideoCodecs(projectId: string | null | undefined) {
   return useQuery(videoCodecsQueryOptions(projectId))
 }
 
+/** The project's DRM providers; pass `enabled: false` when the caller cannot read them. */
+export function useVideoProviders(
+  projectId: string | null | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery(videoProvidersQueryOptions(projectId, options))
+}
+
 // ---------------------------------------------------------------------------
 // Mutations
 // ---------------------------------------------------------------------------
@@ -708,6 +745,30 @@ export function useUpdateVideo(
     onSuccess: async (video) => {
       queryClient.setQueryData(videoKeys.detail(projectId, videoId), video)
       await queryClient.refetchQueries({ queryKey: Dependencies.VIDEOS })
+    },
+  })
+}
+
+/** Turns DRM protection on or off. The API refuses while the video has renditions. */
+export function useUpdateVideoProtection(
+  projectId: string | null | undefined,
+  videoId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (protection: VideoProtection) =>
+      sdk
+        .forProject(projectId!)
+        .videos.update({ videoId: videoId!, protection }),
+    onSuccess: async (video) => {
+      queryClient.setQueryData(videoKeys.detail(projectId, videoId), video)
+      await queryClient.refetchQueries({ queryKey: Dependencies.VIDEOS })
+    },
+    onError: async () => {
+      // A refusal usually means renditions appeared meanwhile: show them.
+      await queryClient.refetchQueries({
+        queryKey: videoKeys.renditions(projectId, videoId),
+      })
     },
   })
 }
@@ -926,6 +987,121 @@ export function useCreateVideoProfiles(projectId: string | null | undefined) {
     onSettled: async () => {
       await queryClient.refetchQueries({
         queryKey: videoKeys.profiles(projectId),
+      })
+    },
+  })
+}
+
+/**
+ * Connect a DRM provider of `type`, or update `providerId` with only the
+ * changed settings and the secrets that were typed.
+ */
+export function useSaveVideoProvider(projectId: string | null | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      type,
+      providerId,
+      params,
+    }: {
+      type: VideoProviderType
+      providerId?: string
+      params: VideoProviderParams
+    }) => {
+      const project = sdk.forProject(projectId!).project
+      const { name, enabled } = params
+      if (providerId) {
+        switch (type) {
+          case 'widevine':
+            return project.updateWidevineVideoProvider({
+              providerId,
+              name,
+              enabled,
+              signer: params.signer,
+              secret: params.secret,
+              iv: params.iv,
+              endpoint: params.endpoint,
+              duration: params.duration,
+            })
+          case 'playready':
+            return project.updatePlayReadyVideoProvider({
+              providerId,
+              name,
+              enabled,
+              endpoint: params.endpoint,
+            })
+          case 'fairplay':
+            return project.updateFairPlayVideoProvider({
+              providerId,
+              name,
+              enabled,
+              certificate: params.certificate,
+              endpoint: params.endpoint,
+              secret: params.secret,
+              duration: params.duration,
+            })
+          case 'clearkey':
+            return project.updateClearKeyVideoProvider({
+              providerId,
+              name,
+              enabled,
+            })
+        }
+      }
+      const id = ID.unique()
+      switch (type) {
+        case 'widevine':
+          return project.createWidevineVideoProvider({
+            providerId: id,
+            name,
+            enabled,
+            signer: params.signer ?? '',
+            secret: params.secret ?? '',
+            iv: params.iv ?? '',
+            endpoint: params.endpoint,
+            duration: params.duration,
+          })
+        case 'playready':
+          return project.createPlayReadyVideoProvider({
+            providerId: id,
+            name,
+            enabled,
+            endpoint: params.endpoint ?? '',
+          })
+        case 'fairplay':
+          return project.createFairPlayVideoProvider({
+            providerId: id,
+            name,
+            enabled,
+            certificate: params.certificate ?? '',
+            endpoint: params.endpoint ?? '',
+            secret: params.secret ?? '',
+            duration: params.duration,
+          })
+        case 'clearkey':
+          return project.createClearKeyVideoProvider({
+            providerId: id,
+            name,
+            enabled,
+          })
+      }
+    },
+    onSettled: async () => {
+      await queryClient.refetchQueries({
+        queryKey: videoKeys.providers(projectId),
+      })
+    },
+  })
+}
+
+export function useDeleteVideoProvider(projectId: string | null | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (providerId: string) =>
+      sdk.forProject(projectId!).project.deleteVideoProvider({ providerId }),
+    onSuccess: async () => {
+      await queryClient.refetchQueries({
+        queryKey: videoKeys.providers(projectId),
       })
     },
   })

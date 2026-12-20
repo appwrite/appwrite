@@ -8,7 +8,7 @@ use utopia_validators::object::Hostname;
 use crate::database::project::Platform;
 
 pub const CORS_ALLOW_METHODS: &str = "GET, POST, PUT, PATCH, DELETE";
-pub const CORS_ALLOW_HEADERS: &str = "Accept, Origin, Cookie, Set-Cookie, Content-Type, Content-Range, X-Appwrite-Project, X-Appwrite-Key, X-Appwrite-Locale, X-Appwrite-Mode, X-Appwrite-JWT, X-Appwrite-Organization, X-Appwrite-Environment, X-Appwrite-Response-Format, X-Appwrite-Timeout, X-Appwrite-ID, X-Appwrite-Timestamp, X-Appwrite-Session, X-Appwrite-Platform, X-Appwrite-Impersonate-User-Id, X-Appwrite-Impersonate-User-Email, X-Appwrite-Impersonate-User-Phone, X-Appwrite-Reason, X-SDK-Version, X-SDK-Name, X-SDK-Language, X-SDK-Platform, X-SDK-GraphQL, X-SDK-Profile, Range, Cache-Control, Expires, Pragma, X-Fallback-Cookies, X-Requested-With, X-Forwarded-For, X-Forwarded-User-Agent, X-Forwarded-IP";
+pub const CORS_ALLOW_HEADERS: &str = "Accept, Origin, Cookie, Set-Cookie, Content-Type, Content-Range, X-Appwrite-Project, X-Appwrite-Key, X-Appwrite-Locale, X-Appwrite-Mode, X-Appwrite-JWT, X-Appwrite-Organization, X-Appwrite-Environment, X-Appwrite-Response-Format, X-Appwrite-Timeout, X-Appwrite-ID, X-Appwrite-Timestamp, X-Appwrite-Session, X-Appwrite-Platform, X-Appwrite-Impersonate-User-Id, X-Appwrite-Impersonate-User-Email, X-Appwrite-Impersonate-User-Phone, X-Appwrite-Reason, X-SDK-Version, X-SDK-Name, X-SDK-Language, X-SDK-Platform, X-SDK-GraphQL, X-SDK-Profile, SOAPAction, Range, Cache-Control, Expires, Pragma, X-Fallback-Cookies, X-Requested-With, X-Forwarded-For, X-Forwarded-User-Agent, X-Forwarded-IP";
 pub const CORS_EXPOSE_HEADERS: &str = "X-Appwrite-Session, X-Fallback-Cookies";
 
 const LOOPBACK_ALIASES: [&str; 2] = ["127.0.0.1", "[::1]"];
@@ -387,6 +387,22 @@ pub fn client_ip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The lists match `app/config/cors.json`, which the PHP API answers with, so a preflight
+    /// reads the same from either API.
+    #[test]
+    fn cors_follows_the_php_config() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/cors.json");
+        let source = std::fs::read_to_string(path).expect("cors.json");
+        let config: serde_json::Value = serde_json::from_str(&source).unwrap();
+        let joined = |key: &str| {
+            let values = config[key].as_array().expect(key);
+            values.iter().map(|value| value.as_str().expect(key)).collect::<Vec<_>>().join(", ")
+        };
+        assert_eq!(joined("allowedMethods"), CORS_ALLOW_METHODS);
+        assert_eq!(joined("allowedHeaders"), CORS_ALLOW_HEADERS);
+        assert_eq!(joined("exposedHeaders"), CORS_EXPOSE_HEADERS);
+    }
 
     #[test]
     fn only_web_platforms_name_hostnames() {

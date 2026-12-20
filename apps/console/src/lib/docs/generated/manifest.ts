@@ -378,7 +378,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 33
+    "readingTimeMinutes": 34
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",
@@ -441,7 +441,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Installation",
     "description": "Step-by-step guide to install Appwrite using Docker. Learn how to set up a self-hosted Appwrite instance with Docker Compose on any operating system.",
     "layout": "article",
-    "readingTimeMinutes": 11
+    "readingTimeMinutes": 12
   },
   {
     "slug": "advanced/self-hosting/mcp",
@@ -1456,7 +1456,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Magic URL login",
     "description": "Add magic URL to your authentication in Appwrite. Explore the convenience of passwordless login and email-based authentication using magic links.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/auth/message-templates",
@@ -3841,6 +3841,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Add WebVTT or SubRip captions to an Appwrite video, use subtitle tracks embedded in the source, and set a default language for players.",
     "layout": "article",
     "readingTimeMinutes": 6
+  },
+  {
+    "slug": "products/videos/drm",
+    "title": "Protect videos with DRM",
+    "description": "Encrypt a video's renditions and license them through your own Widevine, PlayReady and FairPlay accounts, so only viewers you allow can play it.",
+    "layout": "article",
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/videos/inspector",

@@ -25,7 +25,10 @@ import { Pagination } from '@/components/global/shared/Pagination'
 import { useServiceListViewMode } from '@/hooks/use-service-list-view-mode'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { sdk } from '@/lib/appwrite/sdk'
-import { canCreateVideo } from '@/lib/console-access-checks'
+import {
+  canCreateVideo,
+  canSeeVideoProviders,
+} from '@/lib/console-access-checks'
 import {
   Dependencies,
   useOrganizationScopes,
@@ -335,11 +338,13 @@ export function View() {
 
   const tabs: Tab[] = useMemo(
     () =>
-      getVideosServiceTabs(projectId).map((tab) => ({
+      getVideosServiceTabs(projectId, {
+        showProviders: canSeeVideoProviders(access, features),
+      }).map((tab) => ({
         ...tab,
         label: t(tab.label),
       })),
-    [projectId, t],
+    [projectId, t, access, features],
   )
 
   const hasFilters = (urlSearch?.length ?? 0) > 0 || filterMap.size > 0

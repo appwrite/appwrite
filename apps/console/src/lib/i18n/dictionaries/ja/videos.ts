@@ -1281,4 +1281,205 @@ export const jaVideosDictionary: Record<string, string> = {
     '訪問者にはここでエラーが表示されます。あなたはプロジェクトメンバーなので視聴できます。',
   'Open access settings': 'アクセス設定を開く',
   'Failed to download thumbnails': 'サムネイルをダウンロードできませんでした',
+
+  // DRM: providers, protection, encryption and protected playback
+  '32 hex characters': '16 進数 32 文字',
+  '32 to 256 characters': '32〜256 文字',
+  '64 hex characters': '16 進数 64 文字',
+  'Account name': 'アカウント名',
+  'Add the application certificate.':
+    'アプリケーション証明書を追加してください。',
+  'Add {key:base64} or {key:hex}: the license server needs the content key.':
+    '{key:base64} または {key:hex} を追加してください。ライセンスサーバーにはコンテンツキーが必要です。',
+  'Another enabled provider already licenses this DRM system. Turn it off first.':
+    '有効な別のプロバイダーがこの DRM システムのライセンスをすでに発行しています。先にそのプロバイダーを無効にしてください。',
+  'Application certificate': 'アプリケーション証明書',
+  'Appwrite forwards each license request here, with the content key in the URL. Include {key:base64} or {key:hex}.':
+    'Appwrite は各ライセンスリクエストを、URL にコンテンツキーを含めてここに転送します。{key:base64} または {key:hex} を含めてください。',
+  'Browsers play protected videos only on HTTPS pages.':
+    'ブラウザは保護された動画を HTTPS のページでのみ再生します。',
+  'Clear Key hands the content key to the browser without protecting it. Use it to try protected playback while Appwrite runs in development mode; it has no settings.':
+    'Clear Key はコンテンツキーを保護せずにブラウザに渡します。Appwrite が開発モードで動作しているときに、保護された再生を試すために使います。設定項目はありません。',
+  'Clear Key works only when Appwrite runs in development mode.':
+    'Clear Key は Appwrite が開発モードで動作しているときのみ使えます。',
+  'Clear Key works only when Appwrite runs in development mode. Use Widevine, PlayReady or FairPlay in production.':
+    'Clear Key は Appwrite が開発モードで動作しているときのみ使えます。本番では Widevine、PlayReady、FairPlay のいずれかを使ってください。',
+  'Connect your DRM accounts to protect videos. Appwrite encrypts a protected video once, with a key it keeps, and asks the provider of each DRM system for a license after it checks that the viewer may watch.':
+    'DRM アカウントを接続して動画を保護します。Appwrite は保護された動画を自身が管理するキーで一度だけ暗号化し、視聴者に視聴権限があることを確認してから、各 DRM システムのプロバイダーにライセンスを要求します。',
+  "DASH manifests name these URLs, so most players need no DRM setup. A player posts the request the browser's DRM module wrote, with the same access as segments: the video's read permission, a session, or an app user's JWT. Each viewer may send 60 license requests a minute for one video.":
+    'DASH マニフェストにはこれらの URL が含まれているため、ほとんどのプレーヤーは DRM の設定が不要です。プレーヤーは、ブラウザの DRM モジュールが作成したリクエストを、セグメントと同じアクセス権（動画の読み取り権限、セッション、またはアプリユーザーの JWT）で送信します。各視聴者は 1 本の動画につき 1 分間に 60 件までライセンスをリクエストできます。',
+  DRM: 'DRM',
+  "DRM protection encrypts a video's renditions. A player gets a license from one of your DRM providers before it can play them.":
+    'DRM 保護は動画のレンディションを暗号化します。プレーヤーは、いずれかの DRM プロバイダーからライセンスを取得してから再生します。',
+  'DRM protection turned off': 'DRM 保護をオフにしました',
+  'DRM providers': 'DRM プロバイダー',
+  Development: '開発',
+  'Encrypted with DRM': 'DRM で暗号化',
+  'Encrypted with {scheme}.': '{scheme} で暗号化されます。',
+  'Enter a URL that starts with https://.':
+    'https:// で始まる URL を入力してください。',
+  'Enter a whole number of seconds, at most 31536000.':
+    '31536000 以下の秒数を整数で入力してください。',
+  'Enter it again: the URL changed, and a secret only works with the server it was given for.':
+    'URL が変更されたため、もう一度入力してください。シークレットは、設定時のサーバーでのみ有効です。',
+  'Enter the 32 hex characters of the signing IV.':
+    '署名 IV の 16 進数 32 文字を入力してください。',
+  'Enter the 64 hex characters of the signing key.':
+    '署名キーの 16 進数 64 文字を入力してください。',
+  'Enter the URL of your key server.':
+    'キーサーバーの URL を入力してください。',
+  'Enter the account name.': 'アカウント名を入力してください。',
+  'Enter the license server URL.':
+    'ライセンスサーバーの URL を入力してください。',
+  'Failed to delete the provider': 'プロバイダーを削除できませんでした',
+  'Failed to load DRM providers': 'DRM プロバイダーを読み込めませんでした',
+  'Failed to save the provider': 'プロバイダーを保存できませんでした',
+  'FairPlay certificate': 'FairPlay 証明書',
+  'Fill in every required field before you enable this provider, or save it turned off.':
+    'このプロバイダーを有効にする前にすべての必須項目を入力するか、無効のまま保存してください。',
+  'How a protected rendition is encrypted: cbcs for CMAF (Widevine, PlayReady, FairPlay) or cenc for DASH (Widevine, PlayReady).':
+    '保護されたレンディションの暗号化方式です。CMAF は cbcs（Widevine、PlayReady、FairPlay）、DASH は cenc（Widevine、PlayReady）です。',
+  'Its credentials are deleted. This action cannot be undone.':
+    'このプロバイダーのアクセス資格情報は削除されます。この操作は元に戻せません。',
+  'Its iframe needs allow="encrypted-media".':
+    'iframe に allow="encrypted-media" が必要です。',
+  'Key server URL': 'キーサーバーの URL',
+  'Key system': 'キーシステム',
+  "Leave empty for Google's production service. Google's test account uses its test service.":
+    '空欄にすると Google の本番サービスを使います。Google のテストアカウントではテストサービスを使います。',
+  'Leave empty to keep the current value. Enter it again when you change the URL.':
+    '空欄のままにすると現在の値が維持されます。URL を変更するときはもう一度入力してください。',
+  'License duration': 'ライセンスの有効期間',
+  'License server URL': 'ライセンスサーバーの URL',
+  'License servers': 'ライセンスサーバー',
+  'License service URL': 'ライセンスサービスの URL',
+  'License time': 'ライセンス取得時間',
+  'Licensed by {providers}.': 'ライセンス発行元: {providers}。',
+  'Licenses protected CMAF videos in Safari and on Apple devices, through your own key server.':
+    'Safari と Apple デバイスで、保護された CMAF 動画のライセンスを独自のキーサーバー経由で発行します。',
+  'Licenses protected DASH and CMAF videos in Chrome, Firefox and Edge, and on Android.':
+    'Chrome、Firefox、Edge と Android で、保護された DASH と CMAF の動画のライセンスを発行します。',
+  'Licenses protected DASH and CMAF videos in Edge on Windows, and on Xbox and smart TVs.':
+    'Windows の Edge、Xbox、スマートテレビで、保護された DASH と CMAF の動画のライセンスを発行します。',
+  'Licenses protected videos in any browser without protecting the key. For development only.':
+    'キーを保護せずに、あらゆるブラウザで保護された動画のライセンスを発行します。開発専用です。',
+  'Licenses protected videos of this project.':
+    'このプロジェクトの保護された動画のライセンスを発行します。',
+  'Loading DRM providers...': 'DRM プロバイダーを読み込んでいます...',
+  'No DRM support yet': 'DRM には未対応',
+  'No enabled DRM provider can license this video. Connect and enable one in DRM providers.':
+    'この動画のライセンスを発行できる有効な DRM プロバイダーがありません。DRM プロバイダーでプロバイダーを接続して有効にしてください。',
+  'No enabled DRM provider licenses this output yet.':
+    'この出力のライセンスを発行する有効な DRM プロバイダーはまだありません。',
+  'No enabled DRM provider licenses this output yet. Connect and enable one in DRM providers, or clear every profile to create the video without renditions.':
+    'この出力のライセンスを発行する有効な DRM プロバイダーはまだありません。DRM プロバイダーでプロバイダーを接続して有効にするか、すべてのプロファイルの選択を解除してレンディションなしで動画を作成してください。',
+  'No enabled DRM provider licenses this video yet.':
+    'この動画のライセンスを発行する有効な DRM プロバイダーはまだありません。',
+  'Open DRM providers': 'DRM プロバイダーを開く',
+  'Open renditions': 'レンディションを開く',
+  'Optional placeholders:': '任意のプレースホルダー:',
+  'Paste the certificate as base64, or upload the .cer file':
+    '証明書を base64 で貼り付けるか、.cer ファイルをアップロードしてください',
+  'Paste the certificate as base64, or upload the .cer file.':
+    '証明書を base64 で貼り付けるか、.cer ファイルをアップロードしてください。',
+  'Play source file': 'ソースファイルを再生',
+  'Playback failed. Try again.': '再生に失敗しました。もう一度お試しください。',
+  'Protected playback in Safari is coming':
+    'Safari での保護された再生は近日対応予定です',
+  'Protected playback needs a secure connection':
+    '保護された再生には安全な接続が必要です',
+  'Protected videos are encrypted when renditions are made, and play only with a license from one of your DRM providers.':
+    '保護された動画はレンディションの作成時に暗号化され、いずれかの DRM プロバイダーのライセンスがある場合にのみ再生されます。',
+  "Protected videos can't be packaged as HLS. Create a CMAF rendition instead: HLS players read it too.":
+    '保護された動画は HLS としてパッケージ化できません。代わりに CMAF のレンディションを作成してください。HLS プレーヤーでも再生できます。',
+  "Protected videos can't use HLS. CMAF plays in HLS players too.":
+    '保護された動画では HLS を使えません。CMAF は HLS プレーヤーでも再生できます。',
+  'Protected videos have no HLS output':
+    '保護された動画には HLS 出力がありません',
+  'Protected videos it licenses stop playing until another provider licenses them.':
+    'このプロバイダーがライセンスを発行している保護された動画は、別のプロバイダーがライセンスを発行するまで再生できなくなります。',
+  'Protected videos stop getting licenses from this provider while it is off.':
+    '無効にしている間、保護された動画はこのプロバイダーからライセンスを取得できません。',
+  'Protected videos stream as CMAF or DASH':
+    '保護された動画は CMAF または DASH で配信されます',
+  "Protection can't change while this video has renditions. Delete its renditions first, then change the protection and create them again.":
+    'この動画にレンディションがある間は保護を変更できません。先にレンディションを削除し、保護を変更してから、もう一度作成してください。',
+  'Provider connected': 'プロバイダーを接続しました',
+  'Provider updated': 'プロバイダーを更新しました',
+  "Renditions are encrypted. A viewer's device gets a license from your DRM provider once Appwrite checks they may watch.":
+    'レンディションは暗号化されます。視聴者に視聴権限があることを Appwrite が確認すると、視聴者のデバイスは DRM プロバイダーからライセンスを取得します。',
+  'Safari and Apple devices play protected videos with FairPlay, which this player does not support yet. Watch in Chrome, Edge or Firefox.':
+    'Safari と Apple デバイスは保護された動画を FairPlay で再生しますが、このプレーヤーはまだ FairPlay に対応していません。Chrome、Edge、Firefox で視聴してください。',
+  'Seconds a license stays usable on a device. Empty means no limit.':
+    'ライセンスがデバイスで有効な秒数です。空欄の場合は無期限です。',
+  "Seconds a license stays usable on a device. Empty uses your account's policy.":
+    'ライセンスがデバイスで有効な秒数です。空欄の場合はアカウントのポリシーに従います。',
+  'Segments are stored in the clear. Read permissions decide who can play the video.':
+    'セグメントは暗号化されずに保存されます。動画を再生できるユーザーは読み取り権限で決まります。',
+  'Shared secret': '共有シークレット',
+  'Signing IV': '署名 IV',
+  'Signing key': '署名キー',
+  'Stored encrypted and never shown again.':
+    '暗号化して保存され、再び表示されることはありません。',
+  'The DRM provider refused the license request. Check its credentials and URL.':
+    'DRM プロバイダーがライセンスリクエストを拒否しました。アクセス資格情報と URL を確認してください。',
+  'The browser could not start its DRM module. Check that protected content is allowed in its settings, then try again.':
+    'ブラウザが DRM モジュールを起動できませんでした。ブラウザの設定で保護されたコンテンツが許可されていることを確認してから、もう一度お試しください。',
+  'The browser could not use the license for this video. The provider may use another key or test environment.':
+    'ブラウザはこの動画のライセンスを使用できませんでした。プロバイダーが別のキーまたはテスト環境を使っている可能性があります。',
+  'The certificate is too large: at most 8192 characters of base64.':
+    '証明書が大きすぎます。base64 で 8192 文字までです。',
+  'The license does not allow playback on this display. Disconnect external displays, then try again.':
+    'このライセンスでは、このディスプレイでの再生が許可されていません。外部ディスプレイを外してから、もう一度お試しください。',
+  'The license for this video expired. Try again to get a new one.':
+    'この動画のライセンスの期限が切れました。もう一度試して新しいライセンスを取得してください。',
+  "The license request isn't valid. The player has to send the request exactly as the browser's DRM module wrote it.":
+    'ライセンスリクエストが無効です。プレーヤーは、ブラウザの DRM モジュールが作成したとおりにリクエストを送信する必要があります。',
+  'The license server could not be reached. Check your connection and try again.':
+    'ライセンスサーバーに接続できませんでした。接続を確認して、もう一度お試しください。',
+  'The page embedding this player blocks protected playback':
+    'このプレーヤーを埋め込んでいるページが保護された再生をブロックしています',
+  'The provider name Google gave your Widevine account. It signs every license request.':
+    'Google が Widevine アカウントに割り当てたプロバイダー名です。すべてのライセンスリクエストの署名に使われます。',
+  'This DRM provider no longer exists. It may have been deleted in another tab.':
+    'この DRM プロバイダーはもう存在しません。別のタブで削除された可能性があります。',
+  'This browser cannot decrypt this format':
+    'このブラウザはこの形式を復号できません',
+  'This browser cannot play protected videos':
+    'このブラウザは保護された動画を再生できません',
+  'This browser has none of the DRM systems this project licenses. Watch in another browser, or enable another provider.':
+    'このブラウザは、このプロジェクトがライセンスを発行する DRM システムに対応していません。別のブラウザで視聴するか、別のプロバイダーを有効にしてください。',
+  'This output has no encryption key yet. Licenses work once a rendition of this output is ready.':
+    'この出力にはまだ暗号鍵がありません。この出力のレンディションの準備ができると、ライセンスを取得できるようになります。',
+  'This project already has a provider of this type. Open it to update its settings.':
+    'このプロジェクトには、この種類のプロバイダーがすでにあります。設定を更新するには、そのプロバイダーを開いてください。',
+  'This provider is of another type. Refresh the page and open it again.':
+    'このプロバイダーは別の種類です。ページを再読み込みして、もう一度開いてください。',
+  'This video is protected with DRM. Its DASH manifests name the license URL of every DRM system the project licenses, so Shaka Player on the web and ExoPlayer on Android play it with the code below. Apple devices need FairPlay, which these examples do not cover yet.':
+    'この動画は DRM で保護されています。DASH マニフェストには、このプロジェクトがライセンスを発行するすべての DRM システムのライセンス URL が含まれているため、Web の Shaka Player と Android の ExoPlayer は以下のコードで再生できます。Apple デバイスには FairPlay が必要ですが、これらの例はまだ対応していません。',
+  'This video is protected, and no enabled DRM provider licenses this output yet.':
+    'この動画は保護されていますが、この出力のライセンスを発行する有効な DRM プロバイダーはまだありません。',
+  'Too many license requests for this video. Wait a minute and try again.':
+    'この動画へのライセンスリクエストが多すぎます。1 分待ってから、もう一度お試しください。',
+  'Turning protection off deletes the encryption keys of this video.':
+    '保護をオフにすると、この動画の暗号鍵が削除されます。',
+  "Use Google's test service": 'Google のテストサービスを使用',
+  'Use a recent Chrome, Edge or Firefox, and check that protected content is allowed in its settings.':
+    '最新の Chrome、Edge、Firefox を使い、ブラウザの設定で保護されたコンテンツが許可されていることを確認してください。',
+  'Use at most 128 characters.': '128 文字以内で入力してください。',
+  'Use between 32 and 256 characters.': '32〜256 文字で入力してください。',
+  'Use only the placeholders {kid}, {kid:base64}, {key:base64}, {key:hex} and {type}.':
+    'プレースホルダーは {kid}、{kid:base64}、{key:base64}、{key:hex}、{type} のみ使えます。',
+  'Video protected with DRM': '動画を DRM で保護しました',
+  "What a player's DRM module needs to decrypt a protected video. Appwrite checks that the viewer may watch, then asks your DRM provider for it.":
+    'プレーヤーの DRM モジュールが保護された動画を復号するために必要なものです。Appwrite は視聴者に視聴権限があることを確認してから、DRM プロバイダーにライセンスを要求します。',
+  "You don't have permission to manage DRM providers.":
+    'DRM プロバイダーを管理する権限がありません。',
+  'Your FairPlay Streaming application certificate from Apple. Apple devices fetch it before they ask for a license.':
+    'Apple から発行された FairPlay Streaming のアプリケーション証明書です。Apple デバイスはライセンスを要求する前にこれを取得します。',
+  'Your FairPlay key server. Appwrite posts each license request to it, signed with the shared secret.':
+    'FairPlay のキーサーバーです。Appwrite は各ライセンスリクエストを共有シークレットで署名して送信します。',
+  'Protected with DRM': 'DRM で保護',
+  'Protected with {system}': '{system} で保護',
+  'Waiting for a license': 'ライセンス待ち',
 }

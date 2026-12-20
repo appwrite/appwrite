@@ -33,6 +33,9 @@ params! { spec GetMockPhoneParams {
 params! { spec GetVideoProfileParams {
     param!("profileId", Field::Uid, "Video profile unique ID."),
 } }
+params! { spec GetVideoProviderParams {
+    param!("providerId", Field::Uid, "Video provider unique ID."),
+} }
 
 pub mod auth_methods;
 pub mod delete;
@@ -124,6 +127,17 @@ pub(crate) const ROUTES: &[Route] = &[
     videos::profiles::get::ROUTE,
     videos::profiles::update::ROUTE,
     videos::profiles::delete::ROUTE,
+    videos::providers::widevine::create::ROUTE,
+    videos::providers::widevine::update::ROUTE,
+    videos::providers::playready::create::ROUTE,
+    videos::providers::playready::update::ROUTE,
+    videos::providers::fairplay::create::ROUTE,
+    videos::providers::fairplay::update::ROUTE,
+    videos::providers::clearkey::create::ROUTE,
+    videos::providers::clearkey::update::ROUTE,
+    videos::providers::list::ROUTE,
+    videos::providers::get::ROUTE,
+    videos::providers::delete::ROUTE,
     auth_methods::update::ROUTE,
     oauth2::list::ROUTE,
     oauth2::get::ROUTE,

@@ -1,5 +1,6 @@
 import {
   VideoOutput,
+  VideoProtection,
   VideoRenditionStatus,
   type Models,
   type VideoCodecId,
@@ -13,6 +14,7 @@ import {
  * the embed player still starts from the HLS master playlist. That route is
  * authorized by the video's own read permission and names every ready HLS
  * rendition with its resolution: enough for the player to start a public video.
+ * A protected video has no HLS output, so what this builds is always clear.
  */
 export interface PublicHlsPlayback {
   video: Models.Video
@@ -105,6 +107,7 @@ export function publicHlsPlayback(
     output: VideoOutput.Hls,
     codec: '' as VideoCodecId,
     size: 0,
+    encryption: '',
   }))
 
   const video: Models.Video = {
@@ -134,6 +137,7 @@ export function publicHlsPlayback(
     // Unknown for a public manifest; the timeline state reads empty as unknown.
     timelineStatus: '' as VideoTimelineStatus,
     timelineError: '',
+    protection: VideoProtection.None,
     // The model lists them lowest resolution first
     renditions: [...renditions].reverse(),
   }

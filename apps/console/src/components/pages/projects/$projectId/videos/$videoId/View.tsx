@@ -16,10 +16,14 @@ import {
 } from '@/components/ui/popover'
 import {
   isVideoMetadataReady,
+  useOrganizationScopes,
+  useProject,
   useProjectVideo,
   useVideoRenditions,
   videoSourceHasAudio,
 } from '@/lib/react-query/hooks'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { canManageVideoProviders } from '@/lib/console-access-checks'
 import {
   formatBitrate,
   formatResolution,
@@ -47,6 +51,9 @@ export function View({ initialData }: ViewProps = {}) {
   const video = videoFromHook ?? initialData?.video
   const renditions =
     renditionsFromHook?.renditions ?? initialData?.renditions.renditions ?? []
+  const { project } = useProject(projectId)
+  const { features } = useConsoleProfile()
+  const { access } = useOrganizationScopes(project?.teamId)
 
   if (!video) return null
 
@@ -71,6 +78,7 @@ export function View({ initialData }: ViewProps = {}) {
         video={video}
         renditions={renditions}
         variant="featured"
+        drmLinks={canManageVideoProviders(access, features)}
       />
     </VideoPage>
   )
