@@ -3,6 +3,7 @@
 
 mod account;
 mod component;
+mod compute;
 mod database;
 mod lists;
 mod operation;
@@ -10,6 +11,7 @@ mod request;
 mod response;
 
 pub use account::register_account_models;
+pub use compute::register_compute_models;
 pub use database::register_database_models;
 pub use lists::general_and_list_models;
 pub use operation::{Operation, Selection};
