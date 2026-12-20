@@ -1,6 +1,9 @@
 //! OpenAPI 3 document assembly shared by the SDK variants.
 //! Map insertion order, empty PHP arrays and JSON escaping are part of the published format.
 
+mod operation;
+pub use operation::Operation;
+
 use std::collections::{HashMap, HashSet};
 
 use php_std::json::{DEFAULT_DEPTH, Error, Flags, encode};
