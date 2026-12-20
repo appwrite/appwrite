@@ -136,6 +136,12 @@ pub struct Operations {
 }
 
 impl Operations {
+    /// Extract ordered operations for an edition that overrides routes before
+    /// resolving the final set of referenced response models.
+    pub fn into_routes(self) -> Vec<Operation> {
+        self.routes
+    }
+
     pub fn insert(&mut self, operation: Operation) -> std::io::Result<()> {
         if !self.registered.insert((operation.method.clone(), operation.path.clone())) {
             return Err(std::io::Error::new(
