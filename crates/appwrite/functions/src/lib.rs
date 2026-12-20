@@ -79,6 +79,7 @@ mod tests {
             ("GET", "/v1/functions/:functionId", "getFunction", "get"),
             ("GET", "/v1/functions", "listFunctions", "list"),
             ("DELETE", "/v1/functions/:functionId", "deleteFunction", "delete"),
+            ("POST", "/v1/functions/:functionId/deployments", "createDeployment", "createDeployment"),
             ("GET", "/v1/functions/:functionId/deployments/:deploymentId", "getDeployment", "getDeployment"),
             ("PATCH", "/v1/functions/:functionId/deployment", "updateFunctionDeployment", "updateFunctionDeployment"),
             ("GET", "/v1/functions/:functionId/deployments", "listDeployments", "listDeployments"),
@@ -161,6 +162,19 @@ mod tests {
                 };
                 assert_eq!(spec["responses"][0]["code"], code);
                 assert_eq!(spec["responses"][0]["model"], model);
+                continue;
+            }
+            if route.name() == "createDeployment" {
+                assert!(!route.is_rust());
+                let spec = route.spec().expect("deployment upload SDK contract");
+                assert_eq!(spec["requestType"], "multipart/form-data");
+                assert_eq!(spec["packaging"], true);
+                assert_eq!(spec["responses"][0]["code"], 202);
+                assert_eq!(spec["responses"][0]["model"], "deployment");
+                let fields = spec["params"].as_array().unwrap();
+                assert_eq!(fields[fields.len() - 2]["skipValidation"], true);
+                assert_eq!(fields[0]["nullable"], true);
+                assert!(fields.last().unwrap().get("optional").is_none());
                 continue;
             }
             if route.name() == "getDeploymentDownload" {

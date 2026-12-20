@@ -35,6 +35,7 @@ fn every_route_is_its_php_action() {
         ("Functions/Get.php", vec!["functionId"]),
         ("Functions/XList.php", vec!["queries", "search", "total"]),
         ("Functions/Delete.php", vec!["functionId"]),
+        ("Deployments/Create.php", vec!["functionId", "entrypoint", "commands", "code", "activate"]),
         ("Deployments/Get.php", vec!["functionId", "deploymentId"]),
         ("Functions/Deployment/Update.php", vec!["functionId", "deploymentId"]),
         ("Deployments/XList.php", vec!["functionId", "queries", "search", "total"]),

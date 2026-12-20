@@ -1,5 +1,6 @@
 //! `Modules/Functions/Http/Deployments`.
 
+pub mod create;
 pub mod delete;
 pub mod download;
 pub mod duplicate;

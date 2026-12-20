@@ -354,6 +354,8 @@ final class Declaration
             deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
             requestExamples: $definition['requestExamples'] ?? [],
             contentType: isset($definition['contentType']) ? ContentType::from($definition['contentType']) : ContentType::JSON,
+            packaging: $definition['packaging'] ?? false,
+            requestType: isset($definition['requestType']) ? ContentType::from($definition['requestType']) : ContentType::JSON,
             locationAuth: $definition['locationAuth'] ?? [],
             type: isset($definition['type']) ? MethodType::from($definition['type']) : null,
             hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : $hide,

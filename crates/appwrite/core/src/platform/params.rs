@@ -636,6 +636,8 @@ pub struct SdkMethod {
 
 #[derive(Clone, Copy, Debug)]
 pub enum SdkOptions {
+    /// The SDK packages the supplied directory before uploading the deployment.
+    PackageUpload,
     /// Ordered security schemes for SDK location URLs.
     LocationAuth(&'static [&'static str]),
     /// The main method uses the route's metadata and a subset of its inputs.
@@ -772,6 +774,12 @@ impl Route {
         spec["group"] = contract.group.into();
         if let Some(method_type) = contract.method_type {
             spec["type"] = method_type.into();
+            if method_type == "upload" {
+                spec["requestType"] = "multipart/form-data".into();
+                if matches!(contract.options, SdkOptions::PackageUpload) {
+                    spec["packaging"] = true.into();
+                }
+            }
         }
         if let Some(content_type) = contract.content_type {
             spec["contentType"] = content_type.into();

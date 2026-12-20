@@ -221,6 +221,7 @@ final class SpecParityTest extends TestCase
             $names = \array_column($routes[\strtolower($module)], 'name');
             $expected = [
                 "update{$resources[0]}Deployment" => "{$module}\\Deployment\\Update",
+                'createDeployment' => 'Deployments\\Create',
                 'createTemplateDeployment' => 'Deployments\\Template\\Create',
                 'createVcsDeployment' => 'Deployments\\Vcs\\Create',
                 'getDeploymentDownload' => 'Deployments\\Download\\Get',
@@ -428,7 +429,12 @@ final class SpecParityTest extends TestCase
     {
         $methods = [];
         foreach (\is_array($sdk) ? $sdk : [$sdk] as $method) {
-            $metadata = ['contentType' => $method->getContentType(), 'locationAuth' => $method->getLocationAuth()];
+            $metadata = [
+                'contentType' => $method->getContentType(),
+                'locationAuth' => $method->getLocationAuth(),
+                'requestType' => $method->getRequestType(),
+                'packaging' => $method->isPackaging(),
+            ];
             // A shared route can expose different required inputs and auth for each SDK method.
             if ($method->getParameters() !== []) {
                 $metadata['summary'] = $method->getSummary();
