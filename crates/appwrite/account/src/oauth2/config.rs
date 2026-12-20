@@ -29,6 +29,7 @@ pub(crate) const PROVIDERS: &[Definition] = &[
     Definition { key: "bitbucket", name: "BitBucket", mock: false, class: "Bitbucket" },
     Definition { key: "bitly", name: "Bitly", mock: false, class: "Bitly" },
     Definition { key: "box", name: "Box", mock: false, class: "Box" },
+    Definition { key: "chatgpt", name: "ChatGPT", mock: false, class: "ChatGPT" },
     Definition { key: "clerk", name: "Clerk", mock: false, class: "Clerk" },
     Definition { key: "cloudflare", name: "Cloudflare", mock: false, class: "Cloudflare" },
     Definition { key: "dailymotion", name: "Dailymotion", mock: false, class: "Dailymotion" },
