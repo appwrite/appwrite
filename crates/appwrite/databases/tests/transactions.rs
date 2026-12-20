@@ -387,11 +387,14 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
     .await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    let cases: [(&[&str], &[&str], i64); 8] = [
+    let cases: [(&[&str], &[&str], i64); 10] = [
         // No order: `orders()` (`:442-459`) adds `$sequence` ascending; `sortKey()` (`:523-538`)
         // puts the pending `n1` ([2, 0, 0]) after every stored row ([1, sequence, 0]). Total
         // (`:259`): 3 counted - 2 stored staged rows (b1, b2) + 2 matching (n1, b1) = 3.
         (&[], &["b1", "b3", "n1"], 3),
+        // A stored update and pending create survive the ID filter. The staged delete does not.
+        (&[r#"{"method":"equal","attribute":"$id","values":["b1","n1","b2"]}"#], &["b1", "n1"], 2),
+        (&[r#"{"method":"equal","attribute":"$id","values":["b2"]}"#], &[], 0),
         // By pages: n1 7, b3 249, b1 412 + 100.
         (&[r#"{"method":"orderAsc","attribute":"pages"}"#], &["n1", "b3", "b1"], 3),
         // `array_slice($rows, 1, 1)` (`:374`) of the same order; the total ignores the window.
@@ -1516,7 +1519,7 @@ async fn operation_upserts_keep_literal_ids_and_merge_partial_writes() {
     let added = write(&stack, "POST", &target, &keyed, batch).await;
     assert_eq!(added.status, 201);
     assert_eq!(staged(&stack, "open").await, (3, 3));
-    // Staged lists filter on schema attributes. Check the literal ID in the response.
+    // Check the literal ID in the response as well as the partial update.
     let filter = urlencode(r#"{"method":"equal","attribute":"title","values":["Changed"]}"#);
     let list = format!("{BOOKS}?queries[]={filter}");
     let check_row = |rows: Answer| {

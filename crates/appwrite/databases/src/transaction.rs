@@ -247,11 +247,7 @@ impl BulkChange {
             if attribute.is_empty() || attribute.contains('.') || !scalar_filter(&query) {
                 return None;
             }
-            if attribute.starts_with('$')
-                && (attribute != "$id"
-                    || query.method() != Method::Equal
-                    || !query.values().values().all(|v| matches!(v, QValue::Str(_))))
-            {
+            if attribute.starts_with('$') && !id_filter(&query) {
                 return None;
             }
             if !matches!(query.method(), Method::IsNull | Method::IsNotNull) && query.values().is_empty() {
@@ -556,6 +552,14 @@ const SCALAR_TYPES: [&str; 8] = ["string", "varchar", "text", "mediumtext", "lon
 /// without a timestamp the pending treatment, and ranks it by its place in the transaction.
 const ORDER_INTERNALS: [&str; 4] = ["", "$sequence", "$createdAt", "$updatedAt"];
 
+/// Internal IDs are absent from schema attributes. Match only equality with string IDs.
+fn id_filter(query: &Query) -> bool {
+    query.attribute() == "$id"
+        && query.method() == Method::Equal
+        && !query.values().is_empty()
+        && query.values().values().all(|value| matches!(value, QValue::Str(_)))
+}
+
 /// Whether a list over staged rows with `queries` is served here: only limits, offsets, orders
 /// (`orderAsc`, `orderDesc`) by a scalar attribute of `collection` or by `$createdAt`,
 /// `$updatedAt` or `$sequence`, and the filters [`matches()`] evaluates as
@@ -575,7 +579,7 @@ pub(crate) fn listable(queries: &[Query], collection: &Document) -> bool {
         Method::OrderAsc | Method::OrderDesc => {
             ORDER_INTERNALS.contains(&query.attribute()) || scalar(query.attribute())
         }
-        _ => scalar_filter(query) && scalar(query.attribute()),
+        _ => id_filter(query) || (scalar_filter(query) && scalar(query.attribute())),
     })
 }
 
