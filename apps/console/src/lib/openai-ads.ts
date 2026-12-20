@@ -32,6 +32,13 @@ const LEAD_CHECK_INTERVAL_MS = 2 * 60 * 1000
  * the Console stamped this soon is that default.
  */
 const DEFAULT_PLATFORM_WINDOW_MS = 60 * 1000
+/**
+ * Projects created from this time on start with no platform, so a web
+ * platform added right after one of them is the developer's own. Once every
+ * account in its first week registered after this, the default can't reach
+ * the lead check and both constants can go.
+ */
+const DEFAULT_PLATFORM_SEEDED_UNTIL = Date.parse('2026-12-21T00:00:00.000Z')
 
 type OpenAiAdsQueue = ((...args: unknown[]) => void) & {
   q: unknown[][]
@@ -468,6 +475,7 @@ export function isOpenAiAdsLead(
       if (
         stage === 'project.createWebPlatform' &&
         progress.actorType === 'admin' &&
+        created < DEFAULT_PLATFORM_SEEDED_UNTIL &&
         at - created < DEFAULT_PLATFORM_WINDOW_MS
       ) {
         continue
