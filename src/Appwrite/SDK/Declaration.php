@@ -8,6 +8,8 @@ use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Event\Validator\Event;
+use Appwrite\Network\Validator\Fingerprint;
+use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
@@ -33,8 +35,11 @@ use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
 use Appwrite\Utopia\Database\Validator\Queries\Migrations;
 use Appwrite\Utopia\Database\Validator\Queries\Notifications;
+use Appwrite\Utopia\Database\Validator\Queries\OAuth2Providers;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Phones;
+use Appwrite\Utopia\Database\Validator\Queries\Platforms;
+use Appwrite\Utopia\Database\Validator\Queries\Policies;
 use Appwrite\Utopia\Database\Validator\Queries\Projects;
 use Appwrite\Utopia\Database\Validator\Queries\Providers;
 use Appwrite\Utopia\Database\Validator\Queries\Reports;
@@ -47,7 +52,9 @@ use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Transactions;
 use Appwrite\Utopia\Database\Validator\Queries\Transfers;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Appwrite\Utopia\Database\Validator\Queries\Variables;
 use Appwrite\Utopia\Database\Validator\Queries\VcsRepositories;
+use Appwrite\Utopia\Database\Validator\Queries\VideoProfiles;
 use Appwrite\Utopia\Database\Validator\Queries\Webhooks;
 use Appwrite\Vcs\Validator\Directory;
 use Utopia\Config\Config;
@@ -69,6 +76,7 @@ use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Domain;
+use Utopia\Validator\Hostname;
 use Utopia\Validator\Identifier;
 use Utopia\Validator\Integer;
 use Utopia\Validator\IP;
@@ -139,7 +147,7 @@ final class Declaration
             },
             'Integer' => new Integer(),
             'IP' => new IP(),
-            'URL' => new URL(),
+            'URL' => new URL(allowEmpty: $param['allowEmpty'] ?? false),
             'Numeric' => new Numeric(),
             'JSONObject' => new ObjectValidator(),
             'EmbeddingTexts' => static fn (array $plan) => new ArrayList(new Text(0, requireNonBlank: true), $plan['databasesMaxEmbeddingTexts'] ?? APP_LIMIT_DATABASE_BATCH),
@@ -147,14 +155,24 @@ final class Declaration
             'DocumentBatch' => static fn (array $plan) => new ArrayList(new ObjectValidator(), $plan['databasesBatchSize'] ?? APP_LIMIT_DATABASE_BATCH),
             'FCM' => new FCM(),
             'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
-            'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
+            'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false, normalize: $param['normalize'] ?? false),
             'SubscriptionRoles' => new Roles($param['max']),
             'Datetime' => new Datetime(requireDateInFuture: $param['future'] ?? false),
-            'Domain' => new Domain(),
+            'Domain' => new Domain(allowEmpty: $param['allowEmpty'] ?? false),
             'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
             'Redirect' => static fn ($redirectValidator) => $redirectValidator,
             'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
-            'Text' => new Text($param['max'], $param['min'] ?? 1),
+            'Text' => new Text(
+                $param['max'],
+                $param['min'] ?? 1,
+                allowList: match ($param['alphabet'] ?? null) {
+                    'digits' => Text::NUMBERS,
+                    'alphanumeric' => [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER],
+                    null => [],
+                    default => throw new \LogicException('Unknown SDK parameter alphabet'),
+                },
+                requireNonBlank: $param['requireNonBlank'] ?? false,
+            ),
             'LocaleCodes' => static fn ($localeCodes) => new WhiteList($localeCodes),
             'Notifications' => new Notifications(),
             'Boolean' => new Boolean($param['loose'] ?? true),
@@ -189,6 +207,19 @@ final class Declaration
             'Directory' => new Directory($param['max']),
             'ProjectId' => new ProjectId(),
             'Region' => new WhiteList(array_keys(array_filter(Config::getParam('regions'), static fn ($region) => !$region['disabled']))),
+            'Hostname' => new Hostname(),
+            'Fingerprint' => new Fingerprint(),
+            'VariableKey' => new VariableKey($param['max']),
+            'Platforms' => new Platforms(),
+            'Variables' => new Variables(),
+            'VideoProfiles' => new VideoProfiles(),
+            'Protocols' => new WhiteList(array_keys(Config::getParam('protocols')), $param['strict']),
+            'OptionalServices' => new WhiteList(array_keys(array_filter(Config::getParam('services'), static fn ($service) => $service['optional'])), $param['strict']),
+            'EmailTemplates' => new WhiteList(Config::getParam('locale-templates')['email'] ?? [], $param['strict']),
+            'AuthMethods' => new WhiteList(array_keys(Config::getParam('auth')), $param['strict']),
+            'OAuthProviders' => new WhiteList(array_keys(Config::getParam('oAuthProviders', [])), $param['strict']),
+            'OAuth2ProvidersQueries' => new OAuth2Providers(),
+            'PoliciesQueries' => new Policies(),
             'ProjectScopes' => new WhiteList(array_keys(Config::getParam('projectScopes')), $param['strict']),
             'Projects' => new Projects(),
             'Keys' => new Keys(),

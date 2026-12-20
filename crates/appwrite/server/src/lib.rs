@@ -60,7 +60,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&PhpService("webhooks", http::webhooks::ROUTES), Routing::Php),
     (&PhpService("migrations", http::migrations::ROUTES), Routing::Php),
     (&PhpService("organization", http::organization::ROUTES), Routing::Php),
-    (&PhpService("project", &[]), Routing::Php),
+    (&PhpService("project", http::project::ROUTES), Routing::Php),
     (&PhpService("advisor", http::advisor::ROUTES), Routing::Php),
     (&PhpService("reviews", &[]), Routing::Php),
     (&PhpService("videos", &[]), Routing::Php),
