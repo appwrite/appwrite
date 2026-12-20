@@ -207,7 +207,7 @@ class Create extends Action
                         'email' => $email,
                         'emailVerification' => false,
                         ...$emailMetadata,
-                        'search' => implode(' ', [$user->getId(), $email]),
+                        'search' => implode(' ', \array_filter([$user->getId(), $email, $user->getAttribute('name')])),
                     ])));
                 } catch (Duplicate) {
                     throw new Exception(Exception::USER_ALREADY_EXISTS);
