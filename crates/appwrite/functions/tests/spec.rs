@@ -100,6 +100,7 @@ fn every_route_is_its_php_action() {
             "listFunctions" => Some("functionList"),
             "listVariables" => Some("variableList"),
             "getVariable" => Some("variable"),
+            "listDeployments" => Some("deploymentList"),
             "getDeployment" => Some("deployment"),
             _ => None,
         };

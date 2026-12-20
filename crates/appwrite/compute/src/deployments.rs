@@ -1,6 +1,11 @@
-//! SDK inputs for Functions and Sites deployments.
-use appwrite_core::platform::params::Parameter;
+//! Deployments shared by Functions and Sites.
+use appwrite_core::Result;
+use appwrite_core::database::LIMIT_COUNT;
+use appwrite_core::database::cursor::resolve_cursor;
+use appwrite_core::database::documents::{query_text, resource_internal_id};
+use appwrite_core::platform::params::{Parameter, Queries};
 use serde_json::{Value, json};
+use utopia_database::{Database, Document, PermissionType, Query};
 
 pub enum Field {
     TemplateText,
@@ -39,4 +44,24 @@ impl Parameter for Field {
             Self::Activate => json!({"validator":"Boolean","default":false,"optional":true,"loose":false}),
         }
     }
+}
+
+/// Preserve the selected attributes for the response model after pagination.
+pub async fn list(
+    db: &Database,
+    owner: &Document,
+    resource_type: &str,
+    mut queries: Queries,
+    total: bool,
+) -> Result<(Vec<Document>, i64, Vec<String>)> {
+    queries.push(resource_internal_id(owner));
+    queries.push(Query::equal("resourceType", [resource_type]));
+    let mut queries = queries.into_inner();
+    resolve_cursor(db, "deployments", &mut queries, "Deployment").await?;
+
+    let grouped = Query::group_by_type(&queries)?;
+    let selected = grouped.selections.iter().flat_map(|query| query.values().values().map(query_text)).collect();
+    let deployments = db.find("deployments", queries, PermissionType::Read).await?;
+    let count = if total { db.count("deployments", grouped.filters, Some(LIMIT_COUNT)).await? } else { 0 };
+    Ok((deployments, count, selected))
 }
