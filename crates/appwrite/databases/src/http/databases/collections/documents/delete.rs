@@ -94,7 +94,16 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
     let timestamp = write::request_timestamp(context)?;
     let delete =
         databases_db.with_request_timestamp(timestamp, databases_db.delete_document(&parents.table, &document_id));
-    let deleted = crate::receipt::record(context, &parents, &databases_db, delete, |_| None).await;
+    let deleted = crate::receipt::record_with_commit(
+        context,
+        &parents,
+        &databases_db,
+        delete,
+        |_| None,
+        Some(document.id()),
+        |_| {},
+    )
+    .await;
     databases_db.remove_hook(&hook);
     let related = recorder.take();
     if let Err(error) = deleted {

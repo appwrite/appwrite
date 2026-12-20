@@ -145,7 +145,8 @@ pub(crate) async fn change(context: &mut Context, api: Api, change: Change) -> R
         &store,
         mutation,
         |doc| Some(doc),
-        commit.observer(context),
+        None,
+        commit.observer(context, slot.is_ok()),
     );
     let (result, snapshot) = if slot.is_ok() {
         utopia_database::database::readback::capture_update(write).await
