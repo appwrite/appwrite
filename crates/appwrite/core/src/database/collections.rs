@@ -51,6 +51,19 @@ pub const USERS: Schema = Schema {
 /// project's `teams`).
 pub const TEAMS: Schema = Schema { attributes: &[("name", STRING, false), ("total", INTEGER, false)] };
 
+/// `Queries\Rules` on the platform database.
+pub const RULES: Schema = Schema {
+    attributes: &[
+        ("domain", STRING, false),
+        ("type", STRING, false),
+        ("trigger", STRING, false),
+        ("deploymentResourceType", STRING, false),
+        ("deploymentResourceId", STRING, false),
+        ("deploymentId", STRING, false),
+        ("deploymentVcsProviderBranch", STRING, false),
+    ],
+};
+
 /// `Queries\Buckets`.
 pub const BUCKETS: Schema = Schema {
     attributes: &[

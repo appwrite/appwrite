@@ -1,5 +1,5 @@
-//! PHP-served proxy rule SDK declarations, in service registration order.
-use appwrite_core::platform::params::{Bool, Parameter, ProjectUid};
+//! Proxy rule routes, in service registration order.
+use appwrite_core::platform::params::{Parameter, ProjectUid};
 use appwrite_core::platform::{Group, Labels, Limit, Part, Route};
 use appwrite_core::{param, params, route};
 use serde_json::{Value, json};
@@ -11,8 +11,6 @@ enum Field {
     Url,
     StatusCode,
     ResourceType,
-    Queries,
-    Search,
 }
 
 impl Parameter for Field {
@@ -27,8 +25,6 @@ impl Parameter for Field {
             Self::ResourceType => json!({
                 "validator":"WhiteList","strict":false,"values":["site","function"],"default":"","enum":{"name":"ProxyResourceType","map":{"site":"Site","function":"Function"}}
             }),
-            Self::Queries => json!({"validator":"Rules","default":[],"optional":true}),
-            Self::Search => json!({"validator":"Text","max":256,"default":"","optional":true,"deprecated":true}),
         }
     }
 }
@@ -39,12 +35,6 @@ params! { spec CreateApi {
 params! { spec ById {
     param!("ruleId", ProjectUid, "Rule ID."),
 } }
-params! { spec List {
-    param!("queries", Field::Queries, "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/databases#querying-documents). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: domain, type, trigger, deploymentResourceType, deploymentResourceId, deploymentId, deploymentVcsProviderBranch"),
-    param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
-    param!("search", Field::Search, "Search term to filter your list results. Max length: 256 chars."),
-} }
-
 // Creation selects the domain. Updates select the existing rule by ID.
 macro_rules! rule_params {
     ($create:ident, $update:ident, $($field:expr),+ $(,)?) => {
