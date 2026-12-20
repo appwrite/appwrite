@@ -300,6 +300,50 @@ final class ReadsRustCustomServerTest extends Scope
         }
     }
 
+    public function testStageCreateWithoutChangingRelationships(): void
+    {
+        $key = $this->headers + $this->getHeaders();
+        $database = Id::unique();
+        $rows = $this->rows([['key' => 'position', 'type' => 'integer', 'required' => true]], $database);
+        $collections = "/databases/$database/collections";
+        $authors = $this->php->call(Client::METHOD_POST, $collections, $key, ['collectionId' => 'authors', 'name' => 'Authors']);
+        $this->assertSame(201, $authors['headers']['status-code']);
+        $attributes = "$collections/books/attributes";
+        $link = $this->php->call(Client::METHOD_POST, "$attributes/relationship", $key, [
+            'relatedCollectionId' => 'authors',
+            'type' => 'manyToOne',
+            'key' => 'author',
+        ]);
+        $this->assertSame(202, $link['headers']['status-code']);
+        $this->assertEventually(function () use ($key, $attributes) {
+            $attribute = $this->php->call(Client::METHOD_GET, "$attributes/author", $key);
+            $this->assertSame('available', $attribute['body']['status'] ?? null);
+        }, 360000, 500);
+
+        foreach (["$collections/books/documents" => 'documentId', $rows => 'rowId'] as $path => $param) {
+            $id = Id::unique();
+            $responses = [];
+            foreach ([$this->php, $this->rust] as $writer) {
+                $tx = $this->startTransaction($key);
+                try {
+                    $headers = $writer === $this->rust ? $key + ['x-appwrite-fallback' => '1'] : $key;
+                    $payload = [$param => $id, 'data' => ['position' => 3], 'transactionId' => $tx];
+                    $created = $writer->call(Client::METHOD_POST, $path, $headers, $payload, followRedirects: false);
+                    $this->assertSame(201, $created['headers']['status-code']);
+                    $responses[] = $created['body'];
+                    $this->assertRowView("$rows/$id", $key, [], null);
+                    $staged = $this->php->call(Client::METHOD_GET, "$rows/$id", $key, ['transactionId' => $tx]);
+                    $this->assertSame(200, $staged['headers']['status-code']);
+                    $this->assertSame(3, $staged['body']['position']);
+                } finally {
+                    $rolledBack = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/$tx", $key, ['rollback' => true]);
+                    $this->assertSame(200, $rolledBack['headers']['status-code']);
+                }
+            }
+            $this->assertEquals($responses[0], $responses[1]);
+        }
+    }
+
     public function testGetItemsAcrossBothApis(): void
     {
         $key = $this->headers + $this->getHeaders();
