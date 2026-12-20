@@ -117,8 +117,9 @@ class OpenSRS extends Adapter
             'action' => 'ADVANCED_UPDATE_NAMESERVERS',
             'domain' => $domain,
             'attributes' => [
-                'add_ns' => $nameservers,
-                'op_type' => 'add_remove',
+                // Assign replaces the whole set; add_remove would keep the previous registrar's nameservers.
+                'assign_ns' => $nameservers,
+                'op_type' => 'assign',
             ],
         ];
 
@@ -169,6 +170,11 @@ class OpenSRS extends Adapter
         }
 
         if ($hasNameservers !== 0) {
+            // Transfers ignore custom_nameservers and keep the losing registrar's nameservers unless told otherwise.
+            if ($regType === Registrar::REG_TYPE_TRANSFER) {
+                $message['attributes']['custom_transfer_nameservers'] = 1;
+            }
+
             $message['attributes']['nameserver_list'] = $nameservers;
         }
 
@@ -218,7 +224,7 @@ class OpenSRS extends Adapter
         $regType = Registrar::REG_TYPE_TRANSFER;
 
         try {
-            $result = $this->register($domain, $regType, $this->user, [], [], 1, $authCode, $purchasePrice);
+            $result = $this->register($domain, $regType, $this->user, [], $this->defaultNameservers, 1, $authCode, $purchasePrice);
             $result = $this->response($result);
             return $result['id'];
 
@@ -1050,10 +1056,10 @@ class OpenSRS extends Adapter
         return implode(PHP_EOL, $result);
     }
 
-    private function createNamespaceAssign(array $nameservers): string
+    private function createNamespaceAssign(array $nameservers, string $key): string
     {
         $result = [
-            '<item key="add_ns">',
+            "<item key=\"{$key}\">",
             '<dt_array>',
         ];
         $counter = \count($nameservers);
@@ -1096,7 +1102,7 @@ class OpenSRS extends Adapter
             $result[] = match ($key) {
                 'contact_set' => $this->createContactSet($value),
                 'nameserver_list' => $this->createNameserverList($value),
-                'assign_ns', 'add_ns', 'remove_ns' => $this->createNamespaceAssign($value),
+                'assign_ns', 'add_ns', 'remove_ns' => $this->createNamespaceAssign($value, $key),
                 'service_override' => $this->createServiceOverride($value),
                 default => \is_array($value)
                 ? $this->createArray($key, $value)
