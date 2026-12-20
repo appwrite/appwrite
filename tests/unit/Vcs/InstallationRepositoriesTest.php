@@ -73,7 +73,7 @@ final class InstallationRepositoriesTest extends TestCase
     {
         $adapter = $this->createMock(Git::class);
         $adapter->expects($this->never())->method('getOwnerName');
-        $adapter->method('getRepositoryName')->with('other-workspace%2Frepo')->willReturn('repo');
+        $adapter->expects($this->once())->method('getRepositoryName')->with('other-workspace%2Frepo')->willReturn('repo');
         $adapter->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_REPOSITORY]);
         $installation = new Document(['provider' => 'bitbucket', 'providerInstallationId' => 'installation-1']);
 
