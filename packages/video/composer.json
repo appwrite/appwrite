@@ -51,6 +51,8 @@
         "swoole/ide-helper": "6.*"
     },
     "suggest": {
-        "ext-swoole": "Needed to run the library inside Swoole coroutines."
+        "ext-swoole": "Needed to run the library inside Swoole coroutines.",
+        "ext-curl": "Needed by Transport\\Curl, the default way a DRM provider reaches its licence server.",
+        "ext-openssl": "Needed to sign Widevine licence requests."
     }
 }

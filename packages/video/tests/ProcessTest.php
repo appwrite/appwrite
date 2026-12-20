@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Utopia\Video\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Video\Exception\Runtime;
 use Utopia\Video\Process;
@@ -249,5 +250,63 @@ final class ProcessTest extends TestCase
     public function testReportsWhetherABinaryIsUsable(): void
     {
         $this->assertFalse(Process::exists('utopia-streaming-does-not-exist'));
+    }
+
+    /**
+     * A backend that writes nothing while it works still has to be looked in
+     * on, or its finished segments would wait for the end of the run.
+     */
+    public function testTicksWhileACommandSaysNothing(): void
+    {
+        $ticks = 0;
+
+        Process::run(['sleep', '1'], tick: function () use (&$ticks): void {
+            $ticks++;
+        });
+
+        $this->assertGreaterThanOrEqual(3, $ticks);
+    }
+
+    public function testATickThatThrowsStopsTheCommand(): void
+    {
+        $started = \microtime(true);
+
+        try {
+            Process::run(['sleep', '10'], tick: function (): void {
+                throw new \RuntimeException('enough');
+            });
+            $this->fail('the tick should have stopped the run');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('enough', $e->getMessage());
+        }
+
+        $this->assertLessThan(5, \microtime(true) - $started);
+    }
+
+    /**
+     * @return array<string, array{list<string>}>
+     */
+    public static function secrets(): array
+    {
+        return [
+            'value after the flag' => [['sh', '-c', 'exit 3', '--keys', 'label=:key_id=aa:key=SECRET']],
+            'value joined to the flag' => [['sh', '-c', 'exit 3', '--keys=label=:key_id=aa:key=SECRET']],
+            'an iv' => [['sh', '-c', 'exit 3', '--iv=SECRET']],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $command
+     */
+    #[DataProvider('secrets')]
+    public function testKeyMaterialIsLeftOutOfAFailure(array $command): void
+    {
+        try {
+            Process::run($command);
+            $this->fail('the command should have failed');
+        } catch (Runtime $e) {
+            $this->assertStringNotContainsString('SECRET', \implode(' ', $e->command()));
+            $this->assertContains('sh', $e->command());
+        }
     }
 }

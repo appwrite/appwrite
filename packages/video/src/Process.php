@@ -44,6 +44,16 @@ final class Process
      */
     public const string HEADERS = '-headers';
 
+    /**
+     * Flags whose value is key material. Keys are handed to a backend through a
+     * file rather than its command line, so none of these should ever appear;
+     * they are masked anyway, so a caller passing one through Output::params()
+     * cannot have it repeated in an exception.
+     *
+     * @var list<string>
+     */
+    private const array SECRETS = ['--keys', '--key', '--iv'];
+
     private const string MASK = '***';
 
     /**
@@ -51,6 +61,12 @@ final class Process
      * @param  callable(string):void|null  $stdout  Called once per line written to stdout.
      * @param  callable(string):void|null  $stderr  Called once per line written to stderr.
      * @param  int  $timeout  Seconds to allow the command to run; 0 disables the limit.
+     * @param  callable():void|null  $tick  Called after every wait, about five times a
+     *                                      second, whether or not the command said
+     *                                      anything. This is how a backend that reports
+     *                                      no progress still has its finished segments
+     *                                      noticed while it runs. A tick that throws
+     *                                      stops the command like a listener does.
      * @return string The tail of stderr, which is where ffmpeg reports failures.
      *
      * @throws Runtime
@@ -60,6 +76,7 @@ final class Process
         ?callable $stdout = null,
         ?callable $stderr = null,
         int $timeout = 0,
+        ?callable $tick = null,
     ): string {
         if ($command === []) {
             throw new Runtime('Cannot run an empty command');
@@ -183,6 +200,10 @@ final class Process
                         self::emit($key, $buffers[$key], $stdout, $stderr);
                         $buffers[$key] = '';
                     }
+                }
+
+                if ($tick !== null) {
+                    $tick();
                 }
             }
 
@@ -331,9 +352,10 @@ final class Process
     }
 
     /**
-     * The command as a failure may report it: without its request headers, and
-     * with each URL named as Source::name() names it, so a presigned link loses
-     * the query string that is its credential.
+     * The command as a failure may report it: without its request headers or
+     * any key material, whether the value follows its flag or is joined to it
+     * with an equals sign, and with each URL named as Source::name() names it,
+     * so a presigned link loses the query string that is its credential.
      *
      * @param  list<string>  $command
      * @return list<string>
@@ -345,8 +367,16 @@ final class Process
         }
 
         foreach ($command as $index => $argument) {
-            if ($argument === self::HEADERS && isset($command[$index + 1])) {
+            if (($argument === self::HEADERS || \in_array($argument, self::SECRETS, true)) && isset($command[$index + 1])) {
                 $command[$index + 1] = self::MASK;
+
+                continue;
+            }
+
+            foreach (self::SECRETS as $flag) {
+                if (\str_starts_with($argument, $flag.'=')) {
+                    $command[$index] = $flag.'='.self::MASK;
+                }
             }
         }
 

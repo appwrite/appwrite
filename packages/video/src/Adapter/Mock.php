@@ -13,6 +13,8 @@ use Utopia\Video\Manifest;
 use Utopia\Video\Output;
 use Utopia\Video\Package;
 use Utopia\Video\Progress;
+use Utopia\Video\Protection;
+use Utopia\Video\Pssh;
 use Utopia\Video\Segment;
 use Utopia\Video\Source;
 use Utopia\Video\Spritesheet;
@@ -32,8 +34,12 @@ use Utopia\Video\Written;
  *
  * Because it encodes as well as packages, a Packager given only a Mock always
  * takes the single-pass route.
+ *
+ * A protected output comes back described as encrypted with the key it was
+ * given, with placeholder signalling for each system, so code that handles a
+ * protected package can be proved without a packager that really encrypts.
  */
-class Mock extends Adapter implements Encoder, Packager, Probe
+class Mock extends Adapter implements Encoder, Protector, Probe
 {
     use Job;
 
@@ -159,6 +165,7 @@ class Mock extends Adapter implements Encoder, Packager, Probe
     {
         $this->progress();
 
+        $protection = $output->protection();
         $variants = [];
 
         foreach ($this->reps as $position => $rep) {
@@ -192,6 +199,7 @@ class Mock extends Adapter implements Encoder, Packager, Probe
                 height: $rep->height,
                 target: $output->duration(),
                 segments: $segments,
+                kid: $protection?->key->id,
             );
         }
 
@@ -210,6 +218,15 @@ class Mock extends Adapter implements Encoder, Packager, Probe
             manifests: $manifests,
             metadata: ['duration' => $this->duration],
             duration: $this->duration,
+            scheme: $protection?->scheme,
+            pssh: $protection === null ? [] : \array_map(
+                static fn (string $system): Pssh => new Pssh(
+                    system: $system,
+                    box: \base64_encode('mock pssh for '.$system),
+                    header: $system === Protection::PLAYREADY ? \base64_encode('mock header') : '',
+                ),
+                $protection->systems,
+            ),
         );
     }
 

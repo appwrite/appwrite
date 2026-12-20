@@ -8,10 +8,12 @@ use PHPUnit\Framework\Attributes\TestDox;
 use PHPUnit\Framework\TestCase;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Exception\Unsupported;
+use Utopia\Video\Key;
 use Utopia\Video\Output;
 use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Output\Dash;
 use Utopia\Video\Output\Hls;
+use Utopia\Video\Protection;
 use Utopia\Video\Thumb;
 
 final class OutputTest extends TestCase
@@ -313,5 +315,24 @@ final class OutputTest extends TestCase
         $this->assertEqualsWithDelta(12.5, $thumb->at(), PHP_FLOAT_EPSILON);
         $this->assertSame(640, $thumb->size());
         $this->assertSame(4, $thumb->scale());
+    }
+
+    public function testProtectingReturnsACopy(): void
+    {
+        $plain = new Cmaf();
+        $protection = new Protection(Protection::CBCS, Key::random(iv: true));
+        $protected = $plain->protect($protection);
+
+        $this->assertNull($plain->protection());
+        $this->assertSame($protection, $protected->protection());
+        $this->assertSame($protection, (new Dash())->protect($protection)->protection());
+    }
+
+    public function testHlsCannotBeProtected(): void
+    {
+        $this->expectException(Unsupported::class);
+        $this->expectExceptionMessage('package CMAF for encrypted HLS');
+
+        (new Hls())->protect(new Protection(Protection::CBCS, Key::random(iv: true)));
     }
 }

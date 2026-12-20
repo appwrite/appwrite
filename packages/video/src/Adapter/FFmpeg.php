@@ -186,6 +186,12 @@ class FFmpeg extends Adapter implements Encoder, Packager
             throw new Unsupported(self::NAME.': at least one representation is required');
         }
 
+        // ffmpeg's muxers write cenc at most, and never cbcs, so encryption is
+        // left to a packager that does both rather than half-supported here.
+        if ($this->target->protection() !== null) {
+            throw new Unsupported(self::NAME.': cannot encrypt a package; protect it with a packager that can, such as shaka');
+        }
+
         $output = $this->target;
         $dir = $this->directory($dir);
 

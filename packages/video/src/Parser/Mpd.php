@@ -7,6 +7,8 @@ namespace Utopia\Video\Parser;
 use DOMDocument;
 use DOMElement;
 use Utopia\Video\Exception\Runtime;
+use Utopia\Video\Protection;
+use Utopia\Video\Pssh;
 use Utopia\Video\Segment;
 use Utopia\Video\Track;
 use Utopia\Video\Variant;
@@ -23,10 +25,19 @@ use Utopia\Video\Variant;
  */
 final class Mpd
 {
+    /** The generic Common Encryption descriptor, whose value is the scheme. */
+    private const MP4PROTECTION = 'urn:mpeg:dash:mp4protection:2011';
+
+    private const CENC = 'urn:mpeg:cenc:2013';
+
     /**
      * @param  array<string, int>  $shipped  Bytes of segments already moved off
      *                                       this disk, by name. See M3u8::read().
-     * @return array{variants: list<Variant>, metadata: array<string, mixed>}
+     * @return array{
+     *     variants: list<Variant>,
+     *     metadata: array<string, mixed>,
+     *     protection: array{scheme: ?string, pssh: list<Pssh>}
+     * }
      */
     public static function read(string $path, string $dir, array $shipped = []): array
     {
@@ -55,9 +66,21 @@ final class Mpd
         ];
 
         $variants = [];
+        $scheme = null;
+        $pssh = [];
 
         foreach ($root->getElementsByTagName('AdaptationSet') as $index => $set) {
             foreach ($set->getElementsByTagName('Representation') as $representation) {
+                $protection = self::protection($representation, $set);
+
+                // One key serves the whole package, so the first track that
+                // names a scheme and systems speaks for all of them.
+                $scheme ??= $protection['scheme'];
+
+                if ($pssh === []) {
+                    $pssh = $protection['pssh'];
+                }
+
                 $variants[] = self::variant(
                     $set,
                     $representation,
@@ -66,11 +89,101 @@ final class Mpd
                     $duration,
                     $target,
                     $shipped,
+                    $protection['kid'],
                 );
             }
         }
 
-        return ['variants' => $variants, 'metadata' => $metadata];
+        return [
+            'variants' => $variants,
+            'metadata' => $metadata,
+            'protection' => ['scheme' => $scheme, 'pssh' => $pssh],
+        ];
+    }
+
+    /**
+     * What a track says about its encryption.
+     *
+     * A Representation that carries ContentProtection speaks for itself;
+     * otherwise its AdaptationSet does. The generic Common Encryption element
+     * names the scheme and the key ID, and each system's own element carries
+     * that system's PSSH box and, for PlayReady, its header.
+     *
+     * @return array{scheme: ?string, kid: ?string, pssh: list<Pssh>}
+     */
+    private static function protection(DOMElement ...$elements): array
+    {
+        foreach ($elements as $element) {
+            $found = false;
+            $scheme = null;
+            $kid = null;
+            $pssh = [];
+
+            foreach ($element->childNodes as $node) {
+                if (! $node instanceof DOMElement || $node->localName !== 'ContentProtection') {
+                    continue;
+                }
+
+                $found = true;
+                $uri = \strtolower($node->getAttribute('schemeIdUri'));
+
+                if ($uri === self::MP4PROTECTION) {
+                    $value = \strtolower($node->getAttribute('value'));
+                    $scheme = $value !== '' ? $value : $scheme;
+                    $default = $node->getAttributeNS(self::CENC, 'default_KID');
+                    $default = $default !== '' ? $default : $node->getAttribute('cenc:default_KID');
+                    $kid = self::kid($default) ?? $kid;
+
+                    continue;
+                }
+
+                if (! \str_starts_with($uri, 'urn:uuid:')) {
+                    continue;
+                }
+
+                $system = Protection::system(\substr($uri, \strlen('urn:uuid:')));
+
+                if ($system === null) {
+                    continue;
+                }
+
+                $pssh[] = new Pssh(
+                    system: $system,
+                    box: self::content($node, 'pssh'),
+                    header: self::content($node, 'pro'),
+                );
+            }
+
+            if ($found) {
+                return ['scheme' => $scheme, 'kid' => $kid, 'pssh' => $pssh];
+            }
+        }
+
+        return ['scheme' => null, 'kid' => null, 'pssh' => []];
+    }
+
+    /**
+     * A key ID as 32 lowercase hex characters, from the UUID form a manifest uses.
+     */
+    private static function kid(string $value): ?string
+    {
+        $hex = \strtolower(\str_replace('-', '', \trim($value)));
+
+        return \strlen($hex) === 32 && \ctype_xdigit($hex) ? $hex : null;
+    }
+
+    /**
+     * Text of the first child element with this local name, whatever its prefix.
+     */
+    private static function content(DOMElement $element, string $name): string
+    {
+        foreach ($element->childNodes as $node) {
+            if ($node instanceof DOMElement && $node->localName === $name) {
+                return \trim($node->textContent);
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -84,6 +197,7 @@ final class Mpd
         float $duration,
         float $target,
         array $shipped,
+        ?string $kid = null,
     ): Variant {
         $id = $representation->getAttribute('id');
         $id = $id !== '' ? $id : $group;
@@ -138,6 +252,7 @@ final class Mpd
             startNumber: $start,
             target: $target > 0.0 ? $target : self::longest($segments),
             segments: $segments,
+            kid: $kid,
         );
     }
 
