@@ -32,7 +32,14 @@ use PHPUnit\Framework\TestCase;
 use Tests\Unit\SDK\ParametersTest;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
+use Utopia\Database\PermissionType;
+use Utopia\Database\Validator\Permissions;
 use Utopia\Platform\Service;
+use Utopia\Validator\Boolean;
+use Utopia\Validator\Nullable;
+use Utopia\Validator\Range;
+use Utopia\Validator\Text;
+use Utopia\Validator\WhiteList;
 
 final class SpecParityTest extends TestCase
 {
@@ -198,6 +205,10 @@ final class SpecParityTest extends TestCase
                 $params += $method->getAdditionalParameters();
             }
             $this->assertSame(\array_keys($params), \array_column($definition['params'], 'name'), $name);
+            $fields = \array_column($definition['params'], null, 'name');
+            foreach ($action->getParams() as $key => $param) {
+                $this->assertParameterContract("$module.$name.$key", $param, $fields[$key]);
+            }
             $this->assertSame($action->getHttpPath(), $definition['path'], $name);
             $this->assertSame($action->getHttpMethods()[0], $definition['method'], $name);
             $this->assertSame(
@@ -205,6 +216,66 @@ final class SpecParityTest extends TestCase
                 $this->methodMetadata(Declaration::sdk($definition)),
                 $name,
             );
+        }
+    }
+
+    /**
+     * Compare live PHP validators with exported metadata without rebuilding the PHP spec platform.
+     *
+     * @param array<string, mixed> $param
+     * @param array<string, mixed> $field
+     */
+    private function assertParameterContract(string $name, array $param, array $field): void
+    {
+        $this->assertSame($param['optional'] ?? false, $field['optional'] ?? false, "$name.optional");
+        $validator = $param['validator'];
+        if ($validator instanceof \Closure) {
+            // Build and runtime sizes may differ even when their default catalogs match.
+            if ($field['validator'] === 'ComputeSpecification') {
+                foreach (['buildSpecifications', 'runtimeSpecifications'] as $allowed) {
+                    $plan = ['buildSpecifications' => [], 'runtimeSpecifications' => []];
+                    $plan[$allowed] = ['s-1vcpu-512mb'];
+                    $this->assertSame($allowed === $field['planKey'], $validator($plan)->isValid('s-1vcpu-512mb'), "$name.$allowed");
+                }
+            }
+            return;
+        }
+
+        $this->assertSame($validator instanceof Nullable, $field['nullable'] ?? false, "$name.nullable");
+        if ($validator instanceof Nullable) {
+            $validator = $validator->getValidator();
+        }
+        if ($validator::class === Text::class) {
+            $this->assertContains($field['validator'], ['Text', 'PasswordFormat'], $name);
+            // Bound fixture allocations even for unbounded and multi-megabyte inputs.
+            $max = $field['max'];
+            if ($max > 0 && $max <= 65536) {
+                $this->assertTrue($validator->isValid(\str_repeat('1', $max)), "$name.max");
+                $this->assertFalse($validator->isValid(\str_repeat('1', $max + 1)), "$name.max");
+            }
+        } elseif ($validator instanceof Range && !\in_array($field['validator'], ['FunctionTimeout', 'SiteTimeout'], true)) {
+            $this->assertSame($validator->getFormat() === Range::TYPE_FLOAT ? 'FloatRange' : 'Range', $field['validator'], $name);
+            $this->assertSame($validator->getMin(), $field['min'], "$name.min");
+            $this->assertSame($validator->getMax(), $field['max'], "$name.max");
+        } elseif ($validator instanceof WhiteList && isset($field['values'])) {
+            $this->assertSame($validator->getList(), $field['values'], "$name.values");
+        } elseif ($validator instanceof Boolean) {
+            $this->assertSame('Boolean', $field['validator'], $name);
+            $declared = new Boolean($field['loose'] ?? true);
+            foreach ([true, false, 'true', 'false', 0, 1] as $value) {
+                $this->assertSame($validator->isValid($value), $declared->isValid($value), $name);
+            }
+        } elseif ($validator instanceof Permissions) {
+            $this->assertSame('Permissions', $field['validator'], $name);
+            $declared = new Permissions($field['max'], array_map(PermissionType::from(...), $field['allowed']));
+            foreach (['create', 'read', 'update', 'delete', 'write'] as $permission) {
+                $value = [$permission . '("any")'];
+                $this->assertSame($validator->isValid($value), $declared->isValid($value), "$name.$permission");
+            }
+            foreach ([$field['max'], $field['max'] + 1] as $count) {
+                $value = \array_fill(0, $count, 'read("any")');
+                $this->assertSame($validator->isValid($value), $declared->isValid($value), "$name.$count");
+            }
         }
     }
 
