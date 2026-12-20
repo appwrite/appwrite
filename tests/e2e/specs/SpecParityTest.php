@@ -30,12 +30,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\SDK\ParametersTest;
-use Utopia\Config\Config;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
-use Utopia\Http\Http;
 use Utopia\Platform\Service;
-use Utopia\Validator\Nullable;
 
 final class SpecParityTest extends TestCase
 {
@@ -194,6 +191,13 @@ final class SpecParityTest extends TestCase
         $definitions = \array_column($routes[\strtolower($module)], null, 'name');
         foreach ($actions as $name => $action) {
             $definition = $definitions[$name];
+            // GraphQL declares its request body on the SDK method itself.
+            $params = $action->getParams();
+            $sdk = $action->getLabels()['sdk'];
+            foreach (\is_array($sdk) ? $sdk : [$sdk] as $method) {
+                $params += $method->getAdditionalParameters();
+            }
+            $this->assertSame(\array_keys($params), \array_column($definition['params'], 'name'), $name);
             $this->assertSame($action->getHttpPath(), $definition['path'], $name);
             $this->assertSame($action->getHttpMethods()[0], $definition['method'], $name);
             $this->assertSame(
