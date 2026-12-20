@@ -46,7 +46,7 @@ Give the application a name, such as `Appwrite`, and set its redirect URI to:
 https://<APPWRITE_DOMAIN>/v1/vcs/gitea/callback
 ```
 
-`<APPWRITE_DOMAIN>` is your `_APP_CONSOLE_DOMAIN`, or `_APP_DOMAIN` when that is not set. Use `http://` only if `_APP_OPTIONS_FORCE_HTTPS` is `disabled`. Appwrite exchanges the authorization code with the client secret, so keep the application a confidential client.
+`<APPWRITE_DOMAIN>` is your `_APP_CONSOLE_DOMAIN`, or `_APP_DOMAIN` when that is not set. Use `http://` unless `_APP_OPTIONS_FORCE_HTTPS` is `enabled`. Appwrite exchanges the authorization code with the client secret, so keep the application a confidential client.
 
 Copy the **Client ID** and **Client Secret**. Gitea shows the secret only once.
 

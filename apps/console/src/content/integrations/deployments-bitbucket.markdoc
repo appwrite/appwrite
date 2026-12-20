@@ -71,7 +71,7 @@ A project can hold Bitbucket and GitHub or GitLab connections at the same time, 
 Self-hosted Appwrite needs its own Bitbucket OAuth consumer before it can connect to Bitbucket. To add one:
 
 1. In Bitbucket, open your workspace, select the **Settings** cog, then **Workspace settings**. Under **Apps and features**, select **OAuth consumers** and click **Add consumer**.
-2. Set the **Callback URL** to `https://<APPWRITE_DOMAIN>/v1/vcs/bitbucket/callback`, where `<APPWRITE_DOMAIN>` is your `_APP_CONSOLE_DOMAIN`, or `_APP_DOMAIN` when that is not set. Use `http://` only if `_APP_OPTIONS_FORCE_HTTPS` is `disabled`.
+2. Set the **Callback URL** to `https://<APPWRITE_DOMAIN>/v1/vcs/bitbucket/callback`, where `<APPWRITE_DOMAIN>` is your `_APP_CONSOLE_DOMAIN`, or `_APP_DOMAIN` when that is not set. Use `http://` unless `_APP_OPTIONS_FORCE_HTTPS` is `enabled`.
 3. Grant the permissions behind the scopes Appwrite requests: `account`, `repository:write`, `pullrequest:write`, and `webhook`. Save the consumer and copy its **Key** and **Secret**.
 4. Add the credentials to your Appwrite `.env` file:
 

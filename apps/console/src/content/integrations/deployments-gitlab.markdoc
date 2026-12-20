@@ -71,7 +71,7 @@ Deployment details link back to the commit, branch, and merge request on GitLab,
 Self-hosted Appwrite needs its own GitLab OAuth application before it can connect to GitLab. To add one:
 
 1. Create an OAuth application in GitLab. For one you own, select your avatar, then **Edit profile** > **Access** > **Applications** > **Add new application**. Group-owned and instance-wide applications work too.
-2. Set the **Redirect URI** to `https://<APPWRITE_DOMAIN>/v1/vcs/gitlab/callback`, where `<APPWRITE_DOMAIN>` is your `_APP_CONSOLE_DOMAIN`, or `_APP_DOMAIN` when that is not set. Use `http://` only if `_APP_OPTIONS_FORCE_HTTPS` is `disabled`.
+2. Set the **Redirect URI** to `https://<APPWRITE_DOMAIN>/v1/vcs/gitlab/callback`, where `<APPWRITE_DOMAIN>` is your `_APP_CONSOLE_DOMAIN`, or `_APP_DOMAIN` when that is not set. Use `http://` unless `_APP_OPTIONS_FORCE_HTTPS` is `enabled`.
 3. Select the `api` and `read_user` scopes, which Appwrite requests to read repositories, register webhooks, and comment on merge requests. Save the application and copy its **Application ID** and **Secret**.
 4. Add the credentials to your Appwrite `.env` file:
 
