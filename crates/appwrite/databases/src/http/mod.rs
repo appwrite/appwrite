@@ -207,4 +207,10 @@ pub const ROUTES: &[Route] = &[
     databases::collections::attributes::relationship::update::ROUTE,
     tablesdb::tables::columns::relationship::create::ROUTE,
     tablesdb::tables::columns::relationship::update::ROUTE,
+    databases::collections::documents::bulk::update::ROUTE,
+    databases::collections::documents::bulk::upsert::ROUTE,
+    databases::collections::documents::bulk::delete::ROUTE,
+    tablesdb::tables::rows::bulk::update::ROUTE,
+    tablesdb::tables::rows::bulk::upsert::ROUTE,
+    tablesdb::tables::rows::bulk::delete::ROUTE,
 ];

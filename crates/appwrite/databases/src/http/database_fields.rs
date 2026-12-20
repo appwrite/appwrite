@@ -60,6 +60,8 @@ pub(super) enum Field {
     AttributeValue,
     AttributeBound(&'static str),
     TransactionId,
+    ProjectTransactionId,
+    RowQueries,
     ProjectKey,
     NewKey,
     RequiredFlag,
@@ -164,6 +166,15 @@ impl Parameter for Field {
             Self::AttributeValue => json!({"default": 1, "validator": "Numeric", "optional": true, "example": "1"}),
             Self::AttributeBound(example) => {
                 json!({"default": null, "validator": "Numeric", "optional": true, "example": example})
+            }
+            Self::ProjectTransactionId => json!({
+                "default":null,"validator":"UID","optional":true,"nullable":true,"injections":["dbForProject"]
+            }),
+            Self::RowQueries => {
+                let mut field = Self::DocumentQueries { example: false }.metadata();
+                field["example"] =
+                    json!(r#"["{\"method\":\"equal\",\"attribute\":\"$id\",\"values\":[\"<ROW_ID>\"]}"]"#);
+                field
             }
             Self::TransactionId => json!({"default": null, "validator": "UID", "optional": true}),
             Self::KeyWithEmptyDefault => json!({"default": "", "validator": "Key"}),

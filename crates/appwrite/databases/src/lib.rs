@@ -1195,6 +1195,30 @@ mod tests {
                 "tablesDB",
                 "updateRelationshipColumn",
             ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/documents",
+                "updateDocuments",
+                "databases",
+                "updateDocuments",
+            ),
+            (
+                "PUT",
+                "/v1/databases/:databaseId/collections/:collectionId/documents",
+                "upsertDocuments",
+                "databases",
+                "upsertDocuments",
+            ),
+            (
+                "DELETE",
+                "/v1/databases/:databaseId/collections/:collectionId/documents",
+                "deleteDocuments",
+                "databases",
+                "deleteDocuments",
+            ),
+            ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "updateRows", "tablesDB", "updateRows"),
+            ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "upsertRows", "tablesDB", "upsertRows"),
+            ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "deleteRows", "tablesDB", "deleteRows"),
         ];
         assert_eq!(routes, expected);
     }
@@ -1218,6 +1242,7 @@ mod tests {
                     && (route.is_rust()
                         || transaction
                         || embeddings
+                        || route.scopes().contains(&"documents.write")
                         || route.scopes().iter().any(|scope| scope.ends_with(".documents.write"))),
                 "{}",
                 route.path()
