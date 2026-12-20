@@ -8,8 +8,8 @@ use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::collections::Schema;
 use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
 use appwrite_core::database::documents::{Attributes, sequence_text};
-use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::response::rules::{self, Content, Plain};
 use appwrite_core::unported::refuse;
 use appwrite_core::{Error, ErrorType, Result};
@@ -104,6 +104,58 @@ pub(super) async fn get_index(db: &Database, api: Api, id: &str, group: &str, ke
     rules::json(&model::index(api, &index)?)
 }
 
+pub(super) struct AttributeKey;
+
+impl Parameter for AttributeKey {
+    fn metadata(&self) -> serde_json::Value {
+        Field::ProjectKey.metadata()
+    }
+}
+
+impl Input for AttributeKey {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        IndexKey.read(context, name)
+    }
+}
+
+pub(super) async fn get_collection(
+    context: &mut ActionContext<'_>,
+    db: &Database,
+    api: Api,
+    id: &str,
+    group: &str,
+) -> Result<Response> {
+    let parent = database(db, id, true).await?;
+    let doc = collection(db, api, &parent, group).await?;
+    rules::json(&model::collection(context, db, api, &doc)?)
+}
+
+pub(super) async fn get_attribute(
+    context: &mut ActionContext<'_>,
+    db: &Database,
+    api: Api,
+    id: &str,
+    group: &str,
+    key: &str,
+) -> Result<Response> {
+    let parent = database(db, id, true).await?;
+    let doc = collection(db, api, &parent, group).await?;
+    let attribute_id = format!("{}_{}_{key}", sequence_text(&parent), sequence_text(&doc));
+    let attribute = db.get_document("attributes", &attribute_id, vec![], false).await?;
+    if attribute.is_empty() {
+        return Err(Error::with_params(
+            match api {
+                Api::Collections => ErrorType::AttributeNotFound,
+                Api::Tables => ErrorType::ColumnNotFound,
+            },
+            &[key],
+        ));
+    }
+    rules::json(&model::attribute(context, api, attribute)?)
+}
+
 impl Resource {
     fn label(self, api: Api) -> &'static str {
         match (self, api) {
@@ -143,33 +195,6 @@ impl Resource {
                 ],
             },
         }
-    }
-
-    pub(super) async fn get(self, context: &mut Context, api: Api) -> Result<Response> {
-        let db = context.db()?;
-        let uid = uid(&db);
-        let id = context.required_str("databaseId", &uid)?;
-        let group = context.required_str(api.group_param(), &uid)?;
-        if self == Self::Collection {
-            let parent = database(&db, &id, true).await?;
-            let doc = collection(&db, api, &parent, &group).await?;
-            return rules::json(&model::collection(context, &db, api, &doc)?);
-        }
-        let key = read_key(context, &db, "key")?;
-        let parent = database(&db, &id, true).await?;
-        let doc = collection(&db, api, &parent, &group).await?;
-        let attribute_id = format!("{}_{}_{key}", sequence_text(&parent), sequence_text(&doc));
-        let attribute = db.get_document("attributes", &attribute_id, vec![], false).await?;
-        if attribute.is_empty() {
-            return Err(Error::with_params(
-                match api {
-                    Api::Collections => ErrorType::AttributeNotFound,
-                    Api::Tables => ErrorType::ColumnNotFound,
-                },
-                &[&key],
-            ));
-        }
-        rules::json(&model::attribute(context, api, attribute)?)
     }
 
     pub(super) async fn list(self, context: &mut Context, api: Api) -> Result<Response> {
@@ -219,11 +244,12 @@ impl Resource {
             (find.await.map_err(failed)?, count.await.map_err(failed)?)
         };
         let mut items = Vec::with_capacity(docs.len());
+        let mut action = ActionContext::new(context);
         for doc in docs {
             let item = match self {
                 Self::Database => model::database(&doc)?,
-                Self::Collection => model::collection(context, &db, api, &doc)?,
-                Self::Attribute => model::attribute(context, api, doc)?,
+                Self::Collection => model::collection(&mut action, &db, api, &doc)?,
+                Self::Attribute => model::attribute(&mut action, api, doc)?,
                 Self::Index => model::index(api, &doc)?,
             };
             items.push(Plain::Array(item));

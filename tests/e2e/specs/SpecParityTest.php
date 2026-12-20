@@ -128,6 +128,7 @@ final class SpecParityTest extends TestCase
                 }
             }
             if ($api === 'Databases') {
+                $contracts['Collections\\Attributes\\Get'] = 'getAttribute';
                 $contracts['Collections\\Attributes\\Delete'] = 'deleteAttribute';
                 $contracts['Collections\\Attributes\\Boolean\\Create'] = 'createBooleanAttribute';
                 $contracts['Collections\\Attributes\\Boolean\\Update'] = 'updateBooleanAttribute';
@@ -136,6 +137,8 @@ final class SpecParityTest extends TestCase
                 $contracts['Tables\\Columns\\Delete'] = 'deleteColumn';
                 $contracts['Tables\\Columns\\Boolean\\Create'] = 'createBooleanColumn';
                 $contracts['Tables\\Columns\\Boolean\\Update'] = 'updateBooleanColumn';
+                $contracts['Tables\\Get'] = 'getTable';
+                $contracts['Tables\\Columns\\Get'] = 'getColumn';
                 $contracts['Tables\\Delete'] = 'deleteTable';
                 $contracts['Tables\\Update'] = 'updateTable';
                 $contracts['Tables\\Create'] = 'createTable';
@@ -145,6 +148,7 @@ final class SpecParityTest extends TestCase
             } else {
                 $contracts['Collections\\Delete'] = "delete{$database}Collection";
                 $contracts['Collections\\Update'] = "update{$database}Collection";
+                $contracts['Collections\\Get'] = "get{$database}Collection";
                 $contracts['Collections\\Create'] = "create{$database}Collection";
                 $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
                 $contracts['Collections\\Indexes\\Create'] = "create{$database}Index";
@@ -155,7 +159,6 @@ final class SpecParityTest extends TestCase
                 $contracts['Transactions\\Delete'] = "delete{$database}Transaction";
                 $contracts['Transactions\\Operations\\Create'] = "create{$database}Operations";
                 $contracts['XList'] = "list{$database}Databases";
-                $contracts['Collections\\Get'] = "get{$database}Collection";
                 $contracts['Collections\\XList'] = "list{$database}Collections";
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
                 $contracts['Collections\\Documents\\Create'] = "create{$database}Document";
