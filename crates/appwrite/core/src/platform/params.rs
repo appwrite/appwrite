@@ -360,6 +360,14 @@ impl<'a> ActionContext<'a> {
         self.0.state.locale_languages.as_deref()
     }
 
+    pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {
+        self.0.state.organization_scopes.as_deref()
+    }
+
+    pub fn project_scopes(&self) -> Option<&[crate::console::Scope]> {
+        self.0.state.project_scopes.as_deref()
+    }
+
     pub fn locale_codes(&self) -> Option<&[crate::locale::codes::Code]> {
         self.0.state.locale_codes.as_deref()
     }

@@ -1,12 +1,9 @@
-//! PHP-served Console SDK operations in service order.
-use appwrite_core::database::collections;
-use appwrite_core::platform::params::{Bool, Parameter, StaticQueryList};
+//! Console SDK operations in service order.
+use appwrite_core::platform::params::{Bool, Parameter, StaticQueries};
 use appwrite_core::platform::{Group, Labels, Limit, Part, Route};
 use appwrite_core::{ok, param, params, route};
 use serde_json::{Value, json};
 use utopia_http::Method;
-
-use crate::http::StaticQueries;
 
 enum Field {
     Template,
@@ -42,10 +39,6 @@ params! { spec Template {
 params! { spec ListOAuth2Providers {
     param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
     param!("queries", StaticQueries("ConsoleOAuth2ProvidersQueries"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: $id"),
-} }
-params! { spec ListScopes {
-    param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
-    param!("queries", StaticQueryList(&collections::CONSOLE_SCOPES, "ScopesQueries"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: description, category, deprecated"),
 } }
 params! { spec Resource {
     param!("value", Field::Resource, "Resource value."),

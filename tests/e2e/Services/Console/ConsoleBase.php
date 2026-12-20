@@ -26,10 +26,14 @@ trait ConsoleBase
 
         foreach (['project', 'organization'] as $kind) {
             $path = '/console/scopes/' . $kind;
+            $all = $this->client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertSame(200, $all['headers']['status-code']);
+            $this->assertCount($all['body']['total'], $all['body']['scopes']);
+
             $queries = [Query::orderAsc('$id')->toString(), Query::limit(2)->toString()];
             $first = $this->client->call(Client::METHOD_GET, $path, $headers, ['queries' => $queries]);
             $this->assertSame(200, $first['headers']['status-code']);
-            $this->assertGreaterThan(2, $first['body']['total']);
+            $this->assertSame($all['body']['total'], $first['body']['total']);
             $this->assertCount(2, $first['body']['scopes']);
             [$start, $next] = $first['body']['scopes'];
 

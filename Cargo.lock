@@ -140,6 +140,7 @@ name = "appwrite"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-console",
  "appwrite-core",
  "appwrite-databases",
  "appwrite-functions",
@@ -223,6 +224,16 @@ dependencies = [
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+]
+
+[[package]]
+name = "appwrite-console"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-http",
 ]
 
 [[package]]
@@ -432,6 +443,7 @@ name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-console",
  "appwrite-core",
  "appwrite-databases",
  "appwrite-functions",

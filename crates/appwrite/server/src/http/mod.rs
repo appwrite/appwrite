@@ -10,7 +10,6 @@ pub mod ping;
 pub mod advisor;
 pub mod alerts;
 pub mod avatars;
-pub mod console;
 pub mod graphql;
 pub mod migrations;
 pub mod notifications;

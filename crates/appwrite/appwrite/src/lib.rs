@@ -5,6 +5,8 @@
 
 #[cfg(feature = "account")]
 pub use appwrite_account as account;
+#[cfg(feature = "console")]
+pub use appwrite_console as console;
 #[cfg(feature = "core")]
 pub use appwrite_core as core;
 #[cfg(feature = "databases")]

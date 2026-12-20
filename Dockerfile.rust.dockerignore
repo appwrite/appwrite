@@ -30,6 +30,7 @@
 !app/config/locale/languages.json
 !app/config/locale/templates.json
 !app/config/scopes/project.json
+!app/config/scopes/organization.json
 !app/config/storage/outputs.json
 !app/config/avatars/browsers.json
 !app/config/avatars/credit-cards.json
