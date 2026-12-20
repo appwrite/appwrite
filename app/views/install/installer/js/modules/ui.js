@@ -1,6 +1,6 @@
 (() => {
     const { TIMINGS } = window.InstallerStepsContext || {};
-    const { formState } = window.InstallerStepsState || {};
+    const { formState, isForceHttpsAutomatic } = window.InstallerStepsState || {};
 
     const clearFieldErrors = (root) => {
         if (!root) return;
@@ -281,8 +281,9 @@
 
         const httpsBadge = root.querySelector('[data-review-https-badge]');
         if (httpsBadge) {
-            const forceHttps = formState?.forceHttps === true;
-            httpsBadge.textContent = forceHttps ? 'HTTPS' : 'HTTP';
+            const automatic = Boolean(isForceHttpsAutomatic?.());
+            const forceHttps = !automatic && formState?.forceHttps === true;
+            httpsBadge.textContent = automatic ? 'Automatic' : (forceHttps ? 'HTTPS' : 'HTTP');
             httpsBadge.classList.remove('badge-success', 'badge-neutral');
             httpsBadge.classList.add(forceHttps ? 'badge-success' : 'badge-neutral');
         }

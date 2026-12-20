@@ -17,6 +17,7 @@
     const {
         formState,
         dispatchStateChange,
+        isForceHttpsAutomatic,
         applyBodyDefaults,
         applyLockPayload,
         clearInstallLock,
@@ -116,18 +117,29 @@
         });
     };
 
-    // A hostname that no public certificate authority will issue for: loopback names,
-    // .local/.internal names, and bare IP literals. Those are served over plain HTTP, so
-    // the toggle follows the hostname instead of making the operator know this.
+    const PRIVATE_SUFFIXES = [
+        '.localhost',
+        '.local',
+        '.internal',
+        '.test',
+        '.lan',
+        '.home',
+        '.arpa',
+        '.corp',
+        '.intranet',
+        '.example',
+        '.invalid'
+    ];
+
     const servedOverPlainHttp = (value) => {
         const host = (value || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
 
         if (host === '') return true;
-        if (host === 'localhost' || host.endsWith('.localhost')) return true;
-        if (host.endsWith('.local') || host.endsWith('.internal')) return true;
         if (host === '::1' || host === '0.0.0.0') return true;
         if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
         if (host.includes(':') && /^[0-9a-f:]+$/.test(host)) return true;
+        if (!host.includes('.')) return true;
+        if (PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix))) return true;
 
         return false;
     };
@@ -220,23 +232,17 @@
 
         bindInputToState(hostname, 'appDomain');
 
-        // Follow the hostname until the operator sets the toggle themselves, after which
-        // their choice stands however the hostname changes. An upgrade keeps the setting
-        // the installation already has.
-        if (forceHttps && isUpgradeMode?.()) {
-            forceHttps.dataset.touched = 'true';
-        }
-
         if (hostname && forceHttps) {
             const followHostname = () => {
-                if (forceHttps.dataset.touched === 'true') return;
+                if (!isForceHttpsAutomatic?.()) return;
                 const https = !servedOverPlainHttp(hostname.value);
                 forceHttps.checked = https;
                 formState.forceHttps = https;
             };
 
             forceHttps.addEventListener('change', () => {
-                forceHttps.dataset.touched = 'true';
+                formState.forceHttpsTouched = true;
+                dispatchStateChange?.('forceHttpsTouched');
             });
             hostname.addEventListener('input', followHostname);
             followHostname();

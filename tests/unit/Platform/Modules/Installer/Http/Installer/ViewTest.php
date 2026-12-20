@@ -147,6 +147,44 @@ final class ViewTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/name="topology" value="combined"[^>]*checked/', $html);
     }
 
+    public function testReviewShowsAutomaticHttpsForFreshInstall(): void
+    {
+        $html = $this->render([
+            'step' => 4,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'enabled'],
+            ],
+        ]);
+
+        $this->assertMatchesRegularExpression('/<span class="badge badge-neutral [^"]*" data-review-https-badge>Automatic<\/span>/', $html);
+    }
+
+    public function testReviewShowsHttpsForUpgradeWithHttpsEnabled(): void
+    {
+        $html = $this->render([
+            'step' => 4,
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'enabled'],
+            ],
+        ]);
+
+        $this->assertMatchesRegularExpression('/<span class="badge badge-success [^"]*" data-review-https-badge>HTTPS<\/span>/', $html);
+    }
+
+    public function testReviewShowsHttpForUpgradeWithHttpsDisabled(): void
+    {
+        $html = $this->render([
+            'step' => 4,
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'disabled'],
+            ],
+        ]);
+
+        $this->assertMatchesRegularExpression('/<span class="badge badge-neutral [^"]*" data-review-https-badge>HTTP<\/span>/', $html);
+    }
+
     private function render(array $values = []): string
     {
         $step = 1;

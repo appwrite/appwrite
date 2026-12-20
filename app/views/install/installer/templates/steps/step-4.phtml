@@ -17,6 +17,12 @@ $defaultDatabaseLabel = match ($selectedDatabase) {
 };
 $badgeLabel = $defaultSecretKey !== '' ? 'Generated' : 'Missing';
 $badgeClass = $defaultSecretKey !== '' ? 'badge-success' : 'badge-warning';
+$httpsBadgeLabel = match (true) {
+    !$isUpgrade => 'Automatic',
+    (bool) $defaultForceHttps => 'HTTPS',
+    default => 'HTTP',
+};
+$httpsBadgeClass = $isUpgrade && $defaultForceHttps ? 'badge-success' : 'badge-neutral';
 ?>
 <div class="step-layout" data-step="4">
     <div class="stack-xl">
@@ -43,7 +49,7 @@ $badgeClass = $defaultSecretKey !== '' ? 'badge-success' : 'badge-warning';
                         <div class="review-label typography-text-xs-400 text-neutral-tertiary">Database</div>
                     </div>
                     <div class="review-row">
-                        <span class="badge <?php echo $defaultForceHttps ? 'badge-success' : 'badge-neutral'; ?> typography-text-xs-400" data-review-https-badge><?php echo $defaultForceHttps ? 'HTTPS' : 'HTTP'; ?></span>
+                        <span class="badge <?php echo $httpsBadgeClass; ?> typography-text-xs-400" data-review-https-badge><?php echo $httpsBadgeLabel; ?></span>
                         <div class="review-label typography-text-xs-400 text-neutral-tertiary">Public API protocol</div>
                     </div>
                     <div class="review-row">
