@@ -203,6 +203,56 @@ final class ChatGPTTest extends TestCase
         $chatgpt->getAccessToken('authorization-code');
     }
 
+    /**
+     * Session refresh rebuilds the adapter without the login nonce. OpenAI
+     * refresh responses that include an ID token omit that nonce, so refresh
+     * must still accept a signature-, issuer-, audience- and expiry-valid token.
+     */
+    public function testRefreshAcceptsIdTokenWithoutNonce(): void
+    {
+        $this->tokenBody = \json_encode([
+            'id_token' => $this->mint([
+                'email' => 'ada@example.com',
+                'email_verified' => true,
+                'name' => 'Ada Lovelace',
+            ]),
+            'refresh_token' => 'refresh-token',
+            'token_type' => 'Bearer',
+        ], JSON_THROW_ON_ERROR);
+
+        $chatgpt = $this->provider();
+        $tokens = $chatgpt->refreshTokens('refresh-token');
+
+        $this->assertSame('refresh-token', $tokens['refresh_token']);
+        $this->assertSame('', $chatgpt->getAccessToken(''));
+        $this->assertSame('user-1', $chatgpt->getUserID(''));
+        $this->assertSame('ada@example.com', $chatgpt->getUserEmail(''));
+        $this->assertTrue($chatgpt->isEmailVerified(''));
+        $this->assertSame('Ada Lovelace', $chatgpt->getUserName(''));
+
+        $tokenRequest = $this->requestTo('https://auth.openai.com/api/accounts/oauth/token');
+        $this->assertInstanceOf(\Psr\Http\Message\RequestInterface::class, $tokenRequest);
+        \parse_str((string) $tokenRequest->getBody(), $body);
+        $this->assertSame('refresh_token', $body['grant_type']);
+        $this->assertSame('refresh-token', $body['refresh_token']);
+        $this->assertInstanceOf(\Psr\Http\Message\RequestInterface::class, $this->requestTo('https://auth.openai.com/.well-known/jwks.json'));
+    }
+
+    public function testRefreshRejectsIdTokenWithWrongIssuer(): void
+    {
+        $this->tokenBody = \json_encode([
+            'id_token' => $this->mint([
+                'iss' => 'https://evil.example',
+            ]),
+            'refresh_token' => 'refresh-token',
+        ], JSON_THROW_ON_ERROR);
+
+        $chatgpt = $this->provider();
+
+        $this->expectException(Exception::class);
+        $chatgpt->refreshTokens('refresh-token');
+    }
+
     public function testMissingIdTokenIsRejected(): void
     {
         $login = $this->startLogin();

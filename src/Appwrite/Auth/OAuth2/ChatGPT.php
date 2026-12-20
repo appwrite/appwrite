@@ -132,7 +132,9 @@ class ChatGPT extends OAuth2
         }
 
         if (!empty($this->tokens['id_token'])) {
-            $this->claims = $this->verifyIdToken($this->tokens['id_token']);
+            // OIDC Core §12.2: a refresh response may omit `nonce`, and the
+            // original login nonce is gone by the time the session is extended.
+            $this->claims = $this->verifyIdToken($this->tokens['id_token'], nonceRequired: false);
         }
 
         return $this->tokens;
@@ -230,7 +232,7 @@ class ChatGPT extends OAuth2
     /**
      * @return array<string, mixed>
      */
-    private function verifyIdToken(mixed $idToken): array
+    private function verifyIdToken(mixed $idToken, bool $nonceRequired = true): array
     {
         if (!\is_string($idToken) || $idToken === '') {
             throw new Exception('OpenAI did not return an ID token.', 400);
@@ -241,11 +243,11 @@ class ChatGPT extends OAuth2
                 new Document([
                     'issuers' => [self::ISSUER],
                     'jwksUrl' => self::JWKS_URL,
-                    'nonceRequired' => true,
+                    'nonceRequired' => $nonceRequired,
                 ]),
                 $idToken,
                 [$this->appID],
-                $this->nonce !== '' ? $this->nonce : null,
+                $nonceRequired && $this->nonce !== '' ? $this->nonce : null,
             );
         } catch (AppwriteException $exception) {
             throw new Exception($exception->getMessage(), 401, $exception);
