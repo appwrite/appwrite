@@ -1,6 +1,6 @@
 //! `POST /v1/databases/transactions/:transactionId/operations`:
 //! `Modules/Databases/Http/Databases/Transactions/Operations/Create.php`, which TablesDB's
-//! `createOperations` extends ([`create`]). Stages creates, updates, deletes and counter changes.
+//! `createOperations` extends ([`create`]). Stages single-document operations, including upserts.
 //! Unsupported actions go to PHP before anything is staged.
 
 use std::collections::HashMap;
@@ -180,7 +180,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
                 ));
             }
             let document = staging::document(context, databases_db, &known, &parents.table, document_id).await?;
-            if document.is_empty() {
+            if document.is_empty() && action != "upsert" {
                 return Err(api.not_found(document_id));
             }
             document
@@ -230,7 +230,7 @@ async fn authorize(
     document: &Document,
     data: &Array,
 ) -> utopia_database::Result<()> {
-    if action == "create" {
+    if action == "create" || (action == "upsert" && document.is_empty()) {
         let mut data = data.clone();
         data.set(key("$id"), Value::from(document_id));
         return databases_db.authorize_create(&parents.table, &Document::new(data)?, None).await;
@@ -280,7 +280,6 @@ fn unported(operations: &Json) -> Option<Unported> {
     };
     actions.into_iter().find_map(|action| match action {
         "bulkCreate" | "bulkUpdate" | "bulkUpsert" | "bulkDelete" => Some(Unported::Bulk),
-        "upsert" => Some(Unported::Transaction),
         _ => None,
     })
 }
@@ -316,7 +315,7 @@ impl Operation {
         match fields.get(document) {
             None => return Some(format!("Key '{document}' is required for action '{action}'")),
             Some(id) if blank(id) => return Some(format!("Key '{document}' must be a non-empty string")),
-            // `unique()` is only for creating. A document may be stored under that text.
+            // Upserts use the literal ID `unique()`. Only creates generate an ID.
             Some(Json::String(id))
                 if matches!(action, "update" | "delete" | "increment" | "decrement") && id == "unique()" =>
             {

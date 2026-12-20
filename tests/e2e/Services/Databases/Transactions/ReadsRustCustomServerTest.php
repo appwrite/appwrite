@@ -475,6 +475,51 @@ final class ReadsRustCustomServerTest extends Scope
         }
     }
 
+    public function testStageUpsertsAcrossBothApis(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $database = Id::unique();
+        $rows = $this->rows([
+            ['key' => 'balance', 'type' => 'integer', 'required' => true],
+            ['key' => 'position', 'type' => 'integer', 'required' => true],
+        ], $database);
+
+        foreach ([
+            ['databases', 'collectionId', 'documentId'],
+            ['tablesdb', 'tableId', 'rowId'],
+        ] as [$api, $container, $item]) {
+            foreach ([$this->php, $this->rust] as $writer) {
+                $id = $this->startTransaction($headers);
+                $transaction = "/$api/transactions/$id";
+                $fresh = Id::unique();
+                $stored = Id::unique();
+                $original = ['balance' => 10, 'position' => 1];
+                $seed = $this->php->call(Client::METHOD_POST, $rows, $headers, ['rowId' => $stored, 'data' => $original]);
+                $this->assertSame(201, $seed['headers']['status-code']);
+                $base = ['databaseId' => $database, $container => 'books', 'action' => 'upsert'];
+                $operations = [
+                    $base + [$item => $fresh, 'data' => ['balance' => 7, 'position' => 2]],
+                    $base + [$item => $fresh, 'data' => ['balance' => 8]],
+                    $base + [$item => $stored, 'data' => ['balance' => 11]],
+                ];
+                $staged = $writer->call(Client::METHOD_POST, "$transaction/operations", $headers + ['x-appwrite-fallback' => '1'], ['operations' => $operations], followRedirects: false);
+                $this->assertSame(201, $staged['headers']['status-code']);
+                $this->assertSame(3, $staged['body']['operations']);
+                $this->assertRowView("$rows/$fresh", $headers, [], null);
+                $this->assertRowView("$rows/$stored", $headers, [], $original);
+                $expected = [$fresh => ['balance' => 8, 'position' => 2], $stored => ['balance' => 11, 'position' => 1]];
+                foreach ($expected as $row => $values) {
+                    $this->assertRowView("$rows/$row", $headers, ['transactionId' => $id], $values);
+                }
+                $finished = $this->php->call(Client::METHOD_PATCH, $transaction, $headers, ['commit' => true]);
+                $this->assertSame(200, $finished['headers']['status-code']);
+                foreach ($expected as $row => $values) {
+                    $this->assertRowView("$rows/$row", $headers, [], $values);
+                }
+            }
+        }
+    }
+
     public function testMixedBatchFallsBackBeforeStagingAcrossBothApis(): void
     {
         $headers = $this->headers + $this->getHeaders();
@@ -494,14 +539,14 @@ final class ReadsRustCustomServerTest extends Scope
             $tx = ['transactionId' => $id];
             $target = ['databaseId' => $database, $container => 'books'];
             $batch = ['operations' => [
-                $target + ['action' => 'create', $item => $record, 'data' => ['balance' => 1]],
                 $target + ['action' => 'upsert', $item => $counter, 'data' => ['balance' => 13]],
+                $target + ['action' => 'bulkCreate', 'data' => [['$id' => $record, 'balance' => 1]]],
             ]];
 
-            // Block forwarding first. Even the supported create must remain unstaged.
+            // Block forwarding first. Even the supported upsert must remain unstaged.
             $refused = $this->rust->call(Client::METHOD_POST, "$transaction/operations", $headers + ['x-appwrite-fallback' => '1'], $batch, followRedirects: false);
             $this->assertSame(405, $refused['headers']['status-code']);
-            $this->assertSame('transaction', $refused['headers']['x-appwrite-unported-reason'] ?? null);
+            $this->assertSame('bulk', $refused['headers']['x-appwrite-unported-reason'] ?? null);
             $empty = $this->php->call(Client::METHOD_GET, $transaction, $headers);
             $this->assertSame(200, $empty['headers']['status-code']);
             $this->assertSame(0, $empty['body']['operations']);
