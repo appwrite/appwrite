@@ -12,6 +12,7 @@ publish = false
 async-trait.workspace = true
 appwrite-core.workspace = true
 futures-util.workspace = true
+php-std.workspace = true
 serde_json.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
@@ -19,7 +20,6 @@ utopia-http.workspace = true
 [dev-dependencies]
 bytes.workspace = true
 http-body-util.workspace = true
-php-std.workspace = true
 tower.workspace = true
 utopia-async.workspace = true
 utopia-cache.workspace = true

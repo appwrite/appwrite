@@ -7,6 +7,7 @@ use appwrite_core::platform::params::{RequiredText, Uid};
 use appwrite_core::platform::{ActionContext, Audit, Limit, Part, Route};
 use appwrite_core::response::MembershipModel;
 use appwrite_core::{Error, ErrorType, Result, ok, params};
+use futures_util::FutureExt;
 use utopia_database::{Database, Document, Kind, Role, Value, datetime::Timestamp};
 use utopia_http::Response;
 
@@ -191,7 +192,7 @@ async fn accept(
             if let Some((attribute, provider, address, verified)) = proof {
                 if session.is_some() && verified != Some(true) {
                     let proven = if provider == "phone" { "sms" } else { "email" };
-                    auth.skip(locked.revoke_credentials(db, console, proven))
+                    auth.skip(locked.revoke_credentials(db, console, proven).boxed())
                         .await
                         .map_err(|_| utopia_database::Error::new(Kind::Exception, "Credential revocation failed"))?;
                     claimed = true;

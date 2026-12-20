@@ -6,7 +6,7 @@ use appwrite_core::response::TeamModel;
 use appwrite_core::{Error, ErrorType, Result, params};
 use async_trait::async_trait;
 use utopia_database::database::{BATCH_SIZE, Callback};
-use utopia_database::{Database, Document, Query, Value};
+use utopia_database::{Database, Document, Query};
 use utopia_http::Response;
 
 use crate::WRITE;
@@ -37,7 +37,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let db = context.db()?;
 
     let queries = vec![Membership::for_team(&team), Query::order_asc("", None)];
-    let payload = Value::Array(team.document.plain_copy())
+    let payload = php_std::Value::Array(team.document.plain_copy())
         .try_to_json()
         .ok_or_else(|| Error::new(ErrorType::GeneralServerError))?;
 
