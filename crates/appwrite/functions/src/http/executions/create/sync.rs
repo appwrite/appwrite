@@ -175,7 +175,11 @@ pub(super) async fn run(
         cpus: spec.cpus,
         memory: spec.memory,
         logging: function.get("logging").is_none_or(|v| utopia_database::value::to_plain(v).truthy()),
-        runtime_entrypoint: runtime_entrypoint(function, deployment, runtime.start_command),
+        runtime_entrypoint: runtime_entrypoint(
+            function,
+            deployment,
+            runtime.function_start_command(&function.string_or_empty("framework")),
+        ),
         request_timeout: Some(REQUEST_TIMEOUT),
     };
 

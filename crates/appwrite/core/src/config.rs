@@ -574,7 +574,11 @@ impl Config {
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
-            functions_runtimes: list(env("_APP_FUNCTIONS_RUNTIMES")),
+            // Only an unset, empty or "0" setting means unrestricted. Preserve empty
+            // entries and whitespace in a configured list, just like PHP explode().
+            functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
+                .map(|raw| raw.split(',').map(str::to_owned).collect())
+                .unwrap_or_default(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
             queue_usage: env_or("_APP_STATS_USAGE_QUEUE_NAME", "v1-stats-usage").into_owned(),

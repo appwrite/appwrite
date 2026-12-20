@@ -17,6 +17,18 @@ pub struct RuntimeInfo {
     pub start_command: &'static str,
 }
 
+impl RuntimeInfo {
+    /// Deployments::defaultStartCommand for functions (app/config/function-frameworks.php).
+    pub fn function_start_command(&self, framework: &str) -> &'static str {
+        match framework {
+            "express" | "nestjs" => "bash helpers/express/server.sh",
+            "flask" => "bash helpers/flask/server.sh",
+            "django" => "bash helpers/django/server.sh",
+            _ => self.start_command,
+        }
+    }
+}
+
 struct RuntimeSpec {
     family: &'static str,
     name: &'static str,

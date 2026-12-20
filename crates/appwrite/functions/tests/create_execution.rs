@@ -13,6 +13,7 @@ use support::{
     ADA, Commands, OPENSSL_KEY, all_rows, bearer, document, fake_redis, key, platform_with, pools, remove_databases,
     seed, send_body, strings,
 };
+use utopia_database::Attribute;
 use utopia_telemetry::NoTelemetry;
 
 #[derive(Default)]
@@ -643,7 +644,17 @@ fn executor(answer: &'static str) -> (String, Arc<std::sync::Mutex<String>>) {
 #[utopia_async::test]
 async fn sync_executions_run_on_the_executor() {
     let pools = pools("sync").await;
-    let _seeded = seed(&pools).await;
+    let seeded = seed(&pools).await;
+    let db = &seeded.project;
+    db.create_attribute("functions", Attribute::string("version", 16)).await.unwrap();
+    db.create_attribute("functions", Attribute::string("framework", 64)).await.unwrap();
+    db.create_attribute("deployments", Attribute::string("startCommand", 256)).await.unwrap();
+    let function = document("fn1", &[], &[("version", "v5".into()), ("framework", "nestjs".into())]);
+    db.update_document("functions", "fn1", function).await.unwrap();
+    // Console persists the framework default. It runs from the server root, not the source directory.
+    let deployment = document("d1", &[], &[("startCommand", "bash helpers/express/server.sh".into())]);
+    db.update_document("deployments", "d1", deployment).await.unwrap();
+
     let (url, seen) = executor(
         r#"{"statusCode":201,"body":"hello","headers":{"content-type":"text/plain","x-private":"1"},"logs":"log","errors":""}"#,
     );
@@ -691,6 +702,7 @@ async fn sync_executions_run_on_the_executor() {
     assert_eq!(names, ["content-type", "x-private", "x-appwrite-execution-id"]);
     let request = seen.lock().unwrap().clone();
     assert!(request.contains("APPWRITE_FUNCTION_ID") && request.contains("ping"));
+    assert!(request.contains(r#"nohup helpers/start.sh "bash helpers/express/server.sh""#));
     utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
         .await
         .expect("execution shutdown did not finish");
