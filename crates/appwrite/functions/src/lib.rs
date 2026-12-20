@@ -78,13 +78,17 @@ mod tests {
         let expected = [
             ("GET", "/v1/functions/:functionId", "getFunction", "get"),
             ("GET", "/v1/functions", "listFunctions", "list"),
+            ("DELETE", "/v1/functions/:functionId", "deleteFunction", "delete"),
             ("GET", "/v1/functions/:functionId/deployments/:deploymentId", "getDeployment", "getDeployment"),
             ("GET", "/v1/functions/:functionId/deployments", "listDeployments", "listDeployments"),
+            ("DELETE", "/v1/functions/:functionId/deployments/:deploymentId", "deleteDeployment", "deleteDeployment"),
             ("POST", "/v1/functions/:functionId/executions", "createExecution", "createExecution"),
             ("GET", "/v1/functions/:functionId/executions/:executionId", "getExecution", "getExecution"),
             ("GET", "/v1/functions/:functionId/executions", "listExecutions", "listExecutions"),
+            ("DELETE", "/v1/functions/:functionId/executions/:executionId", "deleteExecution", "deleteExecution"),
             ("GET", "/v1/functions/:functionId/variables/:variableId", "getVariable", "getVariable"),
             ("GET", "/v1/functions/:functionId/variables", "listVariables", "listVariables"),
+            ("DELETE", "/v1/functions/:functionId/variables/:variableId", "deleteVariable", "deleteVariable"),
         ];
         assert_eq!(routes, expected);
     }
@@ -108,6 +112,14 @@ mod tests {
                 assert_eq!(params[2]["default"], false);
                 assert_eq!(spec["responses"][0]["model"], "execution");
                 assert_eq!(spec["responses"][0]["code"], 201);
+                continue;
+            }
+            if route.method() == Method::DELETE {
+                assert!(!route.is_rust(), "{}", route.path());
+                let spec = route.spec().expect("PHP deletes have SDK contracts");
+                assert_eq!(spec["responses"][0]["code"], 204);
+                assert_eq!(spec["responses"][0]["model"], "none");
+                assert!(!route.labels().dry_run && !route.labels().cache && route.labels().abuse.is_empty());
                 continue;
             }
             assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());

@@ -14,15 +14,19 @@ pub const ROUTES: &[Route] = &[
     // Sites
     sites::get::ROUTE,
     sites::list::ROUTE,
+    sites::delete::ROUTE,
     // Deployments
     deployments::get::ROUTE,
     deployments::list::ROUTE,
+    deployments::delete::ROUTE,
     // Logs
     logs::get::ROUTE,
     logs::list::ROUTE,
+    logs::delete::ROUTE,
     // Variables
     variables::get::ROUTE,
     variables::list::ROUTE,
+    variables::delete::ROUTE,
 ];
 
 /// `$dbForProject->getDocument('sites', $siteId)`, or `site_not_found`.

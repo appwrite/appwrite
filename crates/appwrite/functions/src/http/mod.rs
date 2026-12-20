@@ -14,16 +14,20 @@ pub const ROUTES: &[Route] = &[
     // Functions
     functions::get::ROUTE,
     functions::list::ROUTE,
+    functions::delete::ROUTE,
     // Deployments
     deployments::get::ROUTE,
     deployments::list::ROUTE,
+    deployments::delete::ROUTE,
     // Executions
     executions::create::ROUTE,
     executions::get::ROUTE,
     executions::list::ROUTE,
+    executions::delete::ROUTE,
     // Variables
     variables::get::ROUTE,
     variables::list::ROUTE,
+    variables::delete::ROUTE,
 ];
 
 /// The `functionId` parameter and its function (`$dbForProject->getDocument('functions', $functionId)`),

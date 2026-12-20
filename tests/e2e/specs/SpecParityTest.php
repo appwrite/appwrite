@@ -8,6 +8,7 @@ use Appwrite\Platform\Modules\Advisor\Services\Http as AdvisorService;
 use Appwrite\Platform\Modules\Alerts\Services\Http as AlertsService;
 use Appwrite\Platform\Modules\Avatars\Services\Http as AvatarsService;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
+use Appwrite\Platform\Modules\Functions\Services\Http as FunctionsService;
 use Appwrite\Platform\Modules\GraphQL\Services\Http as GraphQLService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Migrations\Services\Http as MigrationsService;
@@ -16,6 +17,7 @@ use Appwrite\Platform\Modules\Presences\Services\Http as PresencesService;
 use Appwrite\Platform\Modules\Project\Services\Http as ProjectService;
 use Appwrite\Platform\Modules\Projects\Services\Http as ProjectsService;
 use Appwrite\Platform\Modules\Reviews\Services\Http as ReviewsService;
+use Appwrite\Platform\Modules\Sites\Services\Http as SitesService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\VCS\Services\Http as VCSService;
 use Appwrite\Platform\Modules\Videos\Services\Http as VideosService;
@@ -208,6 +210,26 @@ final class SpecParityTest extends TestCase
         $actions = \array_intersect_key((new DatabasesService())->getActions(), \array_flip($names));
         $this->assertCount(\count($names), $actions);
         $this->assertSdkMetadata($actions);
+    }
+
+    #[RunInSeparateProcess]
+    public function testComputeDeletesDoNotLoadPhpActions(): void
+    {
+        $routes = $this->loadRustDeclarations();
+        foreach (['Functions' => ['Function', 'Execution'], 'Sites' => ['Site', 'Log']] as $module => $resources) {
+            $names = \array_column($routes[\strtolower($module)], 'name');
+            $expected = [];
+            foreach ([...$resources, 'Deployment', 'Variable'] as $resource) {
+                $name = "delete{$resource}";
+                $expected[] = $name;
+                $this->assertContains($name, $names);
+                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\{$module}\\Http\\{$resource}s\\Delete", false), $name);
+            }
+            $service = $module === 'Functions' ? new FunctionsService() : new SitesService();
+            $actions = \array_intersect_key($service->getActions(), \array_flip($expected));
+            $this->assertCount(\count($expected), $actions);
+            $this->assertSdkMetadata($actions);
+        }
     }
 
     public static function completeServices(): \Generator

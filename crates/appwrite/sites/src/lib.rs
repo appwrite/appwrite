@@ -64,7 +64,7 @@ impl Module for Sites {
 mod tests {
     use super::*;
 
-    /// `Modules/Sites/Services/Http.php`: the reads, in the order it adds them.
+    /// `Modules/Sites/Services/Http.php`: the declared actions, in the order it adds them.
     #[test]
     fn routes_keep_their_order() {
         let routes = Sites.routes();
@@ -75,17 +75,21 @@ mod tests {
         let expected = [
             ("GET", "/v1/sites/:siteId", "getSite", "get"),
             ("GET", "/v1/sites", "listSites", "list"),
+            ("DELETE", "/v1/sites/:siteId", "deleteSite", "delete"),
             ("GET", "/v1/sites/:siteId/deployments/:deploymentId", "getDeployment", "getDeployment"),
             ("GET", "/v1/sites/:siteId/deployments", "listDeployments", "listDeployments"),
+            ("DELETE", "/v1/sites/:siteId/deployments/:deploymentId", "deleteDeployment", "deleteDeployment"),
             ("GET", "/v1/sites/:siteId/logs/:logId", "getLog", "getLog"),
             ("GET", "/v1/sites/:siteId/logs", "listLogs", "listLogs"),
+            ("DELETE", "/v1/sites/:siteId/logs/:logId", "deleteLog", "deleteLog"),
             ("GET", "/v1/sites/:siteId/variables/:variableId", "getVariable", "getVariable"),
             ("GET", "/v1/sites/:siteId/variables", "listVariables", "listVariables"),
+            ("DELETE", "/v1/sites/:siteId/variables/:variableId", "deleteVariable", "deleteVariable"),
         ];
         assert_eq!(routes, expected);
     }
 
-    /// Every route is in the `api` and `sites` groups, acts on a site and names no event, audit,
+    /// Every route is in the `api` and `sites` groups, acts on a site and each read names no event, audit,
     /// alias, cache or abuse limit.
     #[test]
     fn routes_carry_the_php_labels() {
@@ -93,6 +97,14 @@ mod tests {
             assert_eq!(route.groups(), [Group::Api, Group::Sites], "{}", route.path());
             assert_eq!(route.namespace(), "sites", "{}", route.path());
             assert_eq!(route.labels().resource_type, Some("sites"), "{}", route.path());
+            if route.method() == Method::DELETE {
+                assert!(!route.is_rust(), "{}", route.path());
+                let spec = route.spec().expect("PHP deletes have SDK contracts");
+                assert_eq!(spec["responses"][0]["code"], 204);
+                assert_eq!(spec["responses"][0]["model"], "none");
+                assert!(!route.labels().dry_run && !route.labels().cache && route.labels().abuse.is_empty());
+                continue;
+            }
             assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
             assert!(route.aliases().is_empty(), "{}", route.path());
             assert!(

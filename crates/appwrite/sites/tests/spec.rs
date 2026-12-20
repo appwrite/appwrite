@@ -34,19 +34,26 @@ fn every_route_is_its_php_action() {
     let files = [
         ("Sites/Get.php", vec!["siteId"]),
         ("Sites/XList.php", vec!["queries", "search", "total"]),
+        ("Sites/Delete.php", vec!["siteId"]),
         ("Deployments/Get.php", vec!["siteId", "deploymentId"]),
         ("Deployments/XList.php", vec!["siteId", "queries", "search", "total"]),
+        ("Deployments/Delete.php", vec!["siteId", "deploymentId"]),
         ("Logs/Get.php", vec!["siteId", "logId"]),
         ("Logs/XList.php", vec!["siteId", "queries", "total"]),
+        ("Logs/Delete.php", vec!["siteId", "logId"]),
         ("Variables/Get.php", vec!["siteId", "variableId"]),
         ("Variables/XList.php", vec!["siteId", "queries", "total"]),
+        ("Variables/Delete.php", vec!["siteId", "variableId"]),
     ];
     let routes = Sites.routes();
     assert_eq!(routes.len(), files.len());
     for (route, (file, params)) in routes.iter().zip(files) {
         let source = php(file);
         assert_eq!(quoted(&source, "->setHttpPath('"), [route.path()], "{file}");
-        assert!(source.contains("setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)"), "{file}");
+        assert!(
+            source.contains(&format!("setHttpMethod(Action::HTTP_REQUEST_METHOD_{})", route.method().as_str())),
+            "{file}"
+        );
         let name = source.split_once("function getName()").map(|(_, rest)| quoted(rest, "return '")[0].clone());
         assert_eq!(name.as_deref(), Some(route.name()), "{file}");
         let sdk = source.split_once("new Method(").map(|(_, rest)| quoted(rest, "name: '")[0].clone());
@@ -57,6 +64,19 @@ fn every_route_is_its_php_action() {
         assert_eq!(usage, route.labels().usage_resource, "{file}");
         assert!(source.contains("->groups(['api', 'sites'])"), "{file}");
         assert_eq!(quoted(&source, "->param('"), params, "{file}");
+        if !route.is_rust() {
+            assert_eq!(route.event(), label(&source, "event").first().map(String::as_str), "{file}");
+            let audit = route.audit().expect("deletes are audited");
+            assert_eq!(label(&source, "audits.event"), [audit.event], "{file}");
+            assert_eq!(label(&source, "audits.resource"), [audit.resource], "{file}");
+            let spec = route.spec().unwrap();
+            let fields = spec["params"].as_array().unwrap();
+            assert_eq!(fields.len(), params.len(), "{file}");
+            for (field, name) in fields.iter().zip(params) {
+                assert_eq!(field["name"], name, "{file}");
+                assert_eq!(field["injections"][0], "dbForProject", "{file}");
+            }
+        }
     }
 }
 

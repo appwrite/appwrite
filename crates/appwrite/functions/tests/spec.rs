@@ -34,13 +34,17 @@ fn every_route_is_its_php_action() {
     let files = [
         ("Functions/Get.php", vec!["functionId"]),
         ("Functions/XList.php", vec!["queries", "search", "total"]),
+        ("Functions/Delete.php", vec!["functionId"]),
         ("Deployments/Get.php", vec!["functionId", "deploymentId"]),
         ("Deployments/XList.php", vec!["functionId", "queries", "search", "total"]),
+        ("Deployments/Delete.php", vec!["functionId", "deploymentId"]),
         ("Executions/Create.php", vec!["functionId", "body", "async", "path", "method", "headers", "scheduledAt"]),
         ("Executions/Get.php", vec!["functionId", "executionId"]),
         ("Executions/XList.php", vec!["functionId", "queries", "total"]),
+        ("Executions/Delete.php", vec!["functionId", "executionId"]),
         ("Variables/Get.php", vec!["functionId", "variableId"]),
         ("Variables/XList.php", vec!["functionId", "queries", "total"]),
+        ("Variables/Delete.php", vec!["functionId", "variableId"]),
     ];
     let routes = Functions.routes();
     assert_eq!(routes.len(), files.len());
@@ -62,5 +66,18 @@ fn every_route_is_its_php_action() {
         assert_eq!(usage, route.labels().usage_resource, "{file}");
         assert!(source.contains("->groups(['api', 'functions'])"), "{file}");
         assert_eq!(quoted(&source, "->param('"), params, "{file}");
+        if !route.is_rust() {
+            assert_eq!(route.event(), label(&source, "event").first().map(String::as_str), "{file}");
+            let audit = route.audit().expect("deletes are audited");
+            assert_eq!(label(&source, "audits.event"), [audit.event], "{file}");
+            assert_eq!(label(&source, "audits.resource"), [audit.resource], "{file}");
+            let spec = route.spec().unwrap();
+            let fields = spec["params"].as_array().unwrap();
+            assert_eq!(fields.len(), params.len(), "{file}");
+            for (field, name) in fields.iter().zip(params) {
+                assert_eq!(field["name"], name, "{file}");
+                assert_eq!(field["injections"][0], "dbForProject", "{file}");
+            }
+        }
     }
 }
