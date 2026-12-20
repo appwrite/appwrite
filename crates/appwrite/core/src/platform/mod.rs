@@ -135,6 +135,7 @@ pub struct Route {
 pub enum Group {
     /// `api`: authentication, scopes, abuse and events.
     Api,
+    General,
     /// `auth`: the project's authentication methods apply.
     Auth,
     /// `session`: the route creates a session.

@@ -4,6 +4,7 @@ namespace Appwrite\SDK\Specification;
 
 use Appwrite\Abuse\Limit;
 use Appwrite\Platform\Appwrite;
+use Appwrite\Platform\Modules\Core;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Tokens\Module as TokensModule;
 use Appwrite\SDK\Declaration;
@@ -32,7 +33,9 @@ final class SpecPlatform extends Appwrite
     {
         parent::__construct();
 
-        foreach (self::RUST_ONLY as $name => $after) {
+        // The PHP reference registers ping in general.php before the first HTTP module.
+        $slots = $reference ? self::RUST_ONLY : ['ping' => Core::class] + self::RUST_ONLY;
+        foreach ($slots as $name => $after) {
             if (empty($this->routes[$name])) {
                 throw new \LogicException("Missing Rust $name declarations");
             }

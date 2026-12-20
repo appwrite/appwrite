@@ -12,6 +12,9 @@ impl Parameter for StaticQueries {
     }
 }
 
+// Ping is registered before HTTP services by the general controller.
+pub mod ping;
+
 pub mod advisor;
 pub mod console;
 pub mod locale;
