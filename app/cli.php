@@ -5,6 +5,7 @@ require_once __DIR__ . '/init.php';
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Runtimes\Runtimes;
+use Appwrite\SDK\Method;
 use Appwrite\SDK\Specification\SpecPlatform;
 use Appwrite\Usage\Context as UsageContext;
 use Swoole\Runtime;
@@ -42,10 +43,14 @@ if (($_SERVER['argv'][1] ?? '') === 'specs') {
         throw new RuntimeException('Rust route export failed.');
     }
     $specPlatform = new SpecPlatform(json_decode($routes, true, flags: JSON_THROW_ON_ERROR));
+    // Match general.php's validation order. HTTP modules can register SDK overloads.
+    if (!empty(Method::getErrors())) {
+        throw new RuntimeException('Errors found during SDK initialization:' . PHP_EOL . implode(PHP_EOL, Method::getErrors()));
+    }
+    $specPlatform->init(Service::TYPE_HTTP);
+} else {
+    require_once __DIR__ . '/controllers/general.php';
 }
-
-// require controllers after overwriting runtimes
-require_once __DIR__ . '/controllers/general.php';
 
 global $register;
 global $container;

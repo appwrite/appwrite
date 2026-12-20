@@ -78,6 +78,7 @@ final class SpecParityTest extends TestCase
 
         if ($mode === 'normal') {
             $spec = \json_decode(\file_get_contents("$directory/rust/open-api3-$version.json"), true, flags: JSON_THROW_ON_ERROR);
+            $this->assertSame('pingGet', $spec['paths']['/ping']['get']['operationId']);
             $this->assertNullableParameterSchemas($spec['paths']);
         }
     }
