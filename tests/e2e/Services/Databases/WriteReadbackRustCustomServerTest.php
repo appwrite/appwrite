@@ -155,18 +155,21 @@ final class WriteReadbackRustCustomServerTest extends Scope
         $db = $this->writer();
         $waiting = $db->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST
             WHERE ID <> CONNECTION_ID() AND LOCATE(?, INFO) > 0 AND INFO LIKE '%FOR UPDATE%'");
+        // A secondary-index lock can also block the earlier insert on MariaDB.
+        // Lock just the target's primary key so replay reaches the delete recheck.
+        $sequence = $this->sequence($db, $table, 'target');
         $db->beginTransaction();
         try {
-            $this->assertIsInt($db->query("SELECT _id FROM $table WHERE _uid = 'target' FOR UPDATE")->fetchColumn());
+            $this->assertSame($sequence, $db->query("SELECT _id FROM $table WHERE _id = $sequence FOR UPDATE")->fetchColumn());
             $deadline = microtime(true) + 10;
             $request = ['PATCH', $transaction, $this->headers + ['x-appwrite-fallback' => '1'], ['commit' => true], $rust->getEndpoint()];
-            [$response] = $this->client->callConcurrently([$request], followRedirects: false, onProgress: function () use ($db, $waiting, $table, $deadline): void {
+            [$response] = $this->client->callConcurrently([$request], followRedirects: false, onProgress: function () use ($db, $waiting, $table, $sequence, $deadline): void {
                 if (!$db->inTransaction()) {
                     return;
                 }
                 $waiting->execute([$table]);
                 if ($waiting->fetchColumn() > 0) {
-                    $this->assertSame(1, $db->exec("UPDATE $table SET label = 'newer', _updatedAt = UTC_TIMESTAMP(3) WHERE _uid = 'target'"));
+                    $this->assertSame(1, $db->exec("UPDATE $table SET label = 'newer', _updatedAt = UTC_TIMESTAMP(3) WHERE _id = $sequence"));
                     $db->commit();
                 } elseif (microtime(true) >= $deadline) {
                     $this->fail('The commit did not lock the bulk write target');
