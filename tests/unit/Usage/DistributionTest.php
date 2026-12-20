@@ -56,6 +56,24 @@ final class DistributionTest extends TestCase
         $this->assertTrue($this->usage->isEmpty(), 'the context is reset after publishing');
     }
 
+    /**
+     * The worker stores the VM occupancy a runner reports as an iOS build's duration.
+     */
+    public function testPoolBuildComputeIsItsDuration(): void
+    {
+        $build = $this->build(BuildStatus::Ready)
+            ->setAttribute('platform', 'ios')
+            ->setAttribute('runner', 'pool')
+            ->setAttribute('duration', 42);
+
+        Distribution::publishBuild($this->usage, $this->app, $build, $this->project, $this->publisherForUsage);
+
+        $values = $this->values($this->published());
+        $this->assertSame(42_000, $values['distribution.builds.ios.compute'] ?? null);
+        $this->assertSame(8192 * 42 * 4, $values['distribution.builds.ios.mbSeconds'] ?? null);
+        $this->assertArrayNotHasKey('distribution.builds.android.compute', $values);
+    }
+
     public function testFailedBuildCountsFailure(): void
     {
         Distribution::publishBuild($this->usage, $this->app, $this->build(BuildStatus::Failed), $this->project, $this->publisherForUsage);

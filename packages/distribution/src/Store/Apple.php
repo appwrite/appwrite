@@ -28,6 +28,7 @@ use Utopia\Distribution\Store;
 use Utopia\Distribution\Store\Apple\Bundle;
 use Utopia\Distribution\Store\Apple\Certificate;
 use Utopia\Distribution\Store\Apple\Profile;
+use Utopia\Distribution\Store\Apple\Specifications;
 use Utopia\Distribution\Store\Apple\Webhook;
 use Utopia\Distribution\Upload;
 use Utopia\Psr7\ContentType;
@@ -320,6 +321,12 @@ class Apple extends Store
     private const string PATH_PLACEMENTS = '/v1/appAssetLibraryPlacements';
 
     private const string PATH_PLACEMENT_ORDERING_REQUESTS = '/v1/appAssetLibraryPlacementOrderingRequests';
+
+    private const string PATH_REF_DATA = '/v1/appAssetLibraryRefData';
+
+    private const string TYPE_REF_DATA = 'appAssetLibraryRefData';
+
+    private const string FIELDS_REF_DATA = 'imageSpecs,placementTypes,placementProfileGroups,features';
 
     private const string RELATIONSHIP_ASSET_LIBRARY = 'assetLibrary';
 
@@ -999,6 +1006,46 @@ class Apple extends Store
         $this->listingPlacements($localizationId, $listing->screenshots, $images['assets']);
 
         return [...$external, 'complete' => true];
+    }
+
+    public function specifications(): Specifications
+    {
+        $body = $this->request(Method::GET, self::PATH_REF_DATA, [
+            'fields' => [self::TYPE_REF_DATA => self::FIELDS_REF_DATA],
+        ]);
+
+        $groups = [];
+
+        foreach ($this->resources($body) as $resource) {
+            $attributes = \is_array($resource['attributes'] ?? null) ? $resource['attributes'] : [];
+            $images = $this->specificationImages($attributes['imageSpecs'] ?? null);
+
+            foreach ($this->objects($attributes['placementTypes'] ?? null) as $placementType) {
+                if ($this->text($placementType, 'placementTypeId') !== self::PLACEMENT_TYPE) {
+                    continue;
+                }
+
+                foreach ($this->objects($placementType['specMappings'] ?? null) as $mapping) {
+                    $group = $this->text($mapping, 'placementGroupId');
+
+                    if ($group === null) {
+                        continue;
+                    }
+
+                    $groups[$group] ??= [];
+
+                    foreach (\is_array($mapping['specs'] ?? null) ? $mapping['specs'] : [] as $specId) {
+                        $dimensions = \is_string($specId) ? ($images[$specId] ?? null) : null;
+
+                        if ($dimensions !== null && !\in_array($dimensions, $groups[$group], true)) {
+                            $groups[$group][] = $dimensions;
+                        }
+                    }
+                }
+            }
+        }
+
+        return new Specifications($groups);
     }
 
     protected function now(): int
@@ -2897,5 +2944,28 @@ class Apple extends Store
                 ],
             ],
         ])));
+    }
+
+    /**
+     * @return array<string, array{width: int, height: int}>
+     */
+    private function specificationImages(mixed $specs): array
+    {
+        $images = [];
+
+        foreach ($this->objects($specs) as $spec) {
+            $specId = $this->text($spec, 'specId');
+            $dimensions = \is_array($spec['dimensions'] ?? null) ? $spec['dimensions'] : [];
+            $width = $dimensions['minWidth'] ?? null;
+            $height = $dimensions['minHeight'] ?? null;
+
+            if ($specId === null || !\is_int($width) || !\is_int($height) || $width !== ($dimensions['maxWidth'] ?? null) || $height !== ($dimensions['maxHeight'] ?? null)) {
+                continue;
+            }
+
+            $images[$specId] = ['width' => $width, 'height' => $height];
+        }
+
+        return $images;
     }
 }

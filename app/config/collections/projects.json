@@ -3891,6 +3891,11 @@
                 "size": 64
             },
             {
+                "key": "versionPending",
+                "type": "boolean",
+                "default": false
+            },
+            {
                 "key": "toolchain",
                 "type": "string",
                 "size": 16384,

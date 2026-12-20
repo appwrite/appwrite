@@ -39,4 +39,9 @@ readonly class ExposedBuilds extends Builds
     {
         return static::assignment($this->project, $app, $target, $build, $lease, $signingIdentity, $variables, $token, $timeout);
     }
+
+    public function targetTimeout(Document $target): int
+    {
+        return $this->timeout($target);
+    }
 }

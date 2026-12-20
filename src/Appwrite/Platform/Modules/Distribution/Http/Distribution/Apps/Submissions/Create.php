@@ -59,7 +59,11 @@ class Create extends Action
                     new SDKResponse(
                         code: Response::STATUS_CODE_CREATED,
                         model: Response::MODEL_DISTRIBUTION_SUBMISSION,
-                    )
+                    ),
+                    new SDKResponse(
+                        code: Response::STATUS_CODE_OK,
+                        model: Response::MODEL_DISTRIBUTION_SUBMISSION,
+                    ),
                 ],
                 // Hidden until Distribution is generally available; preview SDK builds show it.
                 hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',

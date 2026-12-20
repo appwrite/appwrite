@@ -96,14 +96,24 @@ abstract class Base extends Action
             return null;
         }
 
-        $email = $cache->load($this->key(self::RESOURCE_TOKEN, \substr($header, \strlen('Bearer '))), self::TOKEN_LIFETIME);
+        $token = $cache->load($this->key(self::RESOURCE_TOKEN, \substr($header, \strlen('Bearer '))), self::TOKEN_LIFETIME);
+        $email = \is_array($token) ? (string) ($token['email'] ?? '') : '';
+        $account = $email === '' ? false : $cache->load($this->key(self::RESOURCE_ACCOUNT, $email), self::TTL);
 
-        if (!\is_string($email) || $email === '') {
+        if (!\is_array($account) || ($token['fingerprint'] ?? '') !== $this->fingerprint((string) $account['publicKey'])) {
             $this->unauthenticated($response);
             return null;
         }
 
         return $email;
+    }
+
+    /**
+     * An access token is bound to the key that signed its assertion, so seeding the account with another key revokes it.
+     */
+    protected function fingerprint(string $publicKey): string
+    {
+        return \hash('sha256', $publicKey);
     }
 
     protected function origin(Request $request): string

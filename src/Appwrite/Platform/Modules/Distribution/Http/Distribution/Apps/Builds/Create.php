@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Distribution\Http\Distribution\Apps\Builds;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Distribution\Approval;
 use Appwrite\Distribution\Build\ReferenceType;
 use Appwrite\Distribution\Build\Trigger;
 use Appwrite\Distribution\Builds;
@@ -16,6 +17,7 @@ use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationRepositories;
@@ -28,6 +30,7 @@ use Utopia\Database\Validator\UID;
 use Utopia\Lock\Exception\Contention;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Pools\Group;
 use Utopia\System\System;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
@@ -73,14 +76,18 @@ class Create extends Action
                 group: 'builds',
                 name: 'createBuild',
                 description: <<<EOT
-                Start a build of a target from the app's repository. The reference is resolved to a commit before the build is queued: the latest commit of a branch, a commit hash, or a tag. The build runs in the background, and its status moves from waiting through building and signing to ready. Sending the same key again returns the existing build instead of starting a second one.
+                Start a build of a target from the app's repository. The reference is resolved to a commit before the build is queued: the latest commit of a branch, a commit hash, or a tag. The build runs in the background, and its status moves from waiting through building and signing to ready. Sending the same key again returns the existing build instead of starting a second one. Building a target that submits to the production track automatically needs the `distribution.submissions.write` scope.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
                     new SDKResponse(
                         code: Response::STATUS_CODE_ACCEPTED,
                         model: Response::MODEL_DISTRIBUTION_BUILD,
-                    )
+                    ),
+                    new SDKResponse(
+                        code: Response::STATUS_CODE_OK,
+                        model: Response::MODEL_DISTRIBUTION_BUILD,
+                    ),
                 ],
                 // Hidden until Distribution is generally available; preview SDK builds show it.
                 hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
@@ -93,6 +100,7 @@ class Create extends Action
             ->param('versionCode', null, new Nullable(new Range(1, Builds::MAX_VERSION_CODE)), 'Version code, or build number on iOS. Required when the target uses the manual version strategy; ignored otherwise.', true)
             ->param('releaseId', '', fn (Database $dbForProject) => new Text($dbForProject->getMaxUidLength(), 0), 'ID of the release the build belongs to.', true, ['dbForProject'])
             ->param('key', '', new Text(128, 0), 'Idempotency key. A second request with the same key for the same target returns the existing build. Max length: 128 chars.', true)
+            ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
             ->inject('dbForPlatform')
@@ -104,6 +112,7 @@ class Create extends Action
             ->inject('installationTokens')
             ->inject('installationRepositories')
             ->inject('locks')
+            ->inject('pools')
             ->callback($this->action(...));
     }
 
@@ -116,6 +125,7 @@ class Create extends Action
         ?int $versionCode,
         string $releaseId,
         string $key,
+        Request $request,
         Response $response,
         Database $dbForProject,
         Database $dbForPlatform,
@@ -127,6 +137,7 @@ class Create extends Action
         InstallationTokens $installationTokens,
         InstallationRepositories $installationRepositories,
         callable $locks,
+        Group $pools,
     ): void {
         $app = $dbForProject->getDocument('distributionApps', $appId);
 
@@ -143,6 +154,10 @@ class Create extends Action
         }
 
         $target = $this->getChild($dbForProject, 'distributionTargets', $targetId, $app, Exception::DISTRIBUTION_TARGET_NOT_FOUND);
+
+        if (Approval::isTargetApproved($target)) {
+            Approval::assert($request->getScopes(), 'Building a target that submits to the production track automatically');
+        }
         $release = $releaseId === '' ? new Document() : $this->getChild($dbForProject, 'distributionReleases', $releaseId, $app, Exception::DISTRIBUTION_RELEASE_NOT_FOUND);
 
         $manual = $target->getAttribute('versionStrategy', VersionStrategy::Automatic->value) === VersionStrategy::Manual->value;
@@ -193,11 +208,11 @@ class Create extends Action
             ...($release->isEmpty() ? [] : ['releaseId' => $release->getId(), 'releaseInternalId' => (string) $release->getSequence()]),
         ]);
 
-        $checks = new Checks($dbForProject, $distributionStores);
+        $checks = new Checks($dbForProject, $distributionStores, $dbForPlatform, $project);
         $create = fn (?int $latest): Document => $distributionBuilds->create($app, $target, $build, $vcs, $owner, $repository, $latest, $checks);
 
         try {
-            $build = $manual ? $create(null) : $this->create($locks, $distributionStores, $dbForProject, $target, $create);
+            $build = $manual ? $create(null) : $this->create($locks, $pools, $distributionStores, $dbForProject, $target, $create);
         } catch (Duplicate) {
             $queueForEvents->reset();
             $response->dynamic($this->getExisting($dbForProject, $app, $buildId), Response::MODEL_DISTRIBUTION_BUILD);
@@ -281,17 +296,16 @@ class Create extends Action
 
     /**
      * Holds the lock submissions take until the build has its version code, so no upload lands a code above the store's latest before the counter passes it.
-     * Opening a Google edit invalidates the others, so a contended store is not read.
      *
      * @param callable(?int): Document $create
      */
-    private function create(callable $locks, Stores $stores, Database $dbForProject, Document $target, callable $create): Document
+    private function create(callable $locks, Group $pools, Stores $stores, Database $dbForProject, Document $target, callable $create): Document
     {
         $connectionId = (string) $target->getAttribute('connectionId', '');
         $connection = $connectionId === '' ? new Document() : $dbForProject->getDocument('distributionConnections', $connectionId);
         $identifier = (string) $target->getAttribute('identifier', '');
 
-        if ($connection->isEmpty() || Submissions::isContended($dbForProject, $connection, $identifier)) {
+        if ($connection->isEmpty()) {
             return $create(null);
         }
 
@@ -299,7 +313,7 @@ class Create extends Action
             return $locks(
                 Submissions::storeLock($connection, $identifier),
                 self::LOCK_TTL,
-                fn (): Document => $create($this->latest($stores, $connection, $identifier)),
+                fn (): Document => $create($this->latest($dbForProject, $pools, $stores, $connection, $identifier)),
                 self::LOCK_TIMEOUT,
             );
         } catch (Contention) {
@@ -307,10 +321,15 @@ class Create extends Action
         }
     }
 
-    private function latest(Stores $stores, Document $connection, string $identifier): ?int
+    /**
+     * The store's latest version code, so an automatic code never repeats one the store already has. Opening a Google
+     * edit invalidates the others, so while another project's upload holds the claim there is no version code, and the
+     * build reads it before it is dispatched.
+     */
+    private function latest(Database $dbForProject, Group $pools, Stores $stores, Document $connection, string $identifier): ?int
     {
         try {
-            return $stores->connection($connection)->latestVersionCode($identifier);
+            return Submissions::guard($dbForProject, $pools, $connection, $identifier, fn (): int => $stores->connection($connection)->latestVersionCode($identifier));
         } catch (\Throwable) {
             return null;
         }

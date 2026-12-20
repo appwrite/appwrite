@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Distribution\Http\Distribution\Apps\Variables;
 
+use Appwrite\Distribution\Approval;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -11,6 +12,7 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -49,7 +51,7 @@ class Create extends Action
                 group: 'variables',
                 name: 'createVariable',
                 description: <<<EOT
-                Create a new app variable. Variables are passed to the app's builds as environment variables.
+                Create a new app variable. Variables are passed to the app's builds as environment variables. While the app has a target that submits to the production track automatically, this needs the `distribution.submissions.write` scope.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -67,6 +69,7 @@ class Create extends Action
             ->param('value', null, new Text(8192, 0), 'Variable value. Max length: 8192 chars.')
             ->param('secret', true, new Boolean(), 'Secret variables can be updated or deleted, but only builds can read them.', true)
             ->param('description', '', new Text(1024, 0), 'Optional description for the variable.', true)
+            ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
             ->inject('queueForEvents')
@@ -81,6 +84,7 @@ class Create extends Action
         string $value,
         bool $secret,
         string $description,
+        Request $request,
         Response $response,
         Database $dbForProject,
         Event $queueForEvents,
@@ -90,6 +94,10 @@ class Create extends Action
 
         if ($app->isEmpty()) {
             throw new Exception(Exception::DISTRIBUTION_APP_NOT_FOUND);
+        }
+
+        if (Approval::hasApprovedTarget($dbForProject, $app)) {
+            Approval::assert($request->getScopes(), 'Changing the variables of an app with a target that submits to the production track automatically');
         }
 
         $variableId = $variableId === 'unique()' ? Id::unique() : $variableId;

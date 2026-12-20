@@ -177,6 +177,6 @@ class Update extends Action
     {
         return $submission->getAttribute('provider') === Provider::Apple->value
             && \in_array($submission->getAttribute('track'), self::TESTFLIGHT, true)
-            && \in_array($submission->getAttribute('step'), self::RELEASED, true);
+            && (\in_array($submission->getAttribute('step'), self::RELEASED, true) || Submissions::isReleasing($submission));
     }
 }

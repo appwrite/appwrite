@@ -10,6 +10,7 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Distribution\Progress;
 use Utopia\Lock\Exception\Contention;
+use Utopia\Pools\Group;
 
 /**
  * The resumable session URL is a bearer capability for the upload, so it is stored encrypted.
@@ -22,6 +23,7 @@ readonly class Checkpoint implements Progress
         private Database $dbForProject,
         private string $submissionId,
         private string $claim,
+        private ?Group $pools = null,
     ) {
     }
 
@@ -36,6 +38,10 @@ readonly class Checkpoint implements Progress
 
         if (!\is_array($external) || ($external['claim']['id'] ?? null) !== $this->claim) {
             throw new Contention("The upload claim of submission '{$this->submissionId}' was taken over.");
+        }
+
+        if (!$this->refresh($external)) {
+            throw new Contention("The Google edit claim of submission '{$this->submissionId}' was lost.");
         }
 
         $session = $checkpoint[self::SESSION] ?? null;
@@ -119,5 +125,19 @@ readonly class Checkpoint implements Progress
         $decrypted = OpenSSL::decrypt($data, $method, EncryptionKey::get((string) ($value['version'] ?? '')), 0, $iv, $tag);
 
         return \is_string($decrypted) && $decrypted !== '' ? $decrypted : null;
+    }
+
+    /**
+     * @param array<string, mixed> $external
+     */
+    private function refresh(array $external): bool
+    {
+        $lock = Submissions::lockOf($external);
+
+        if ($this->pools === null || $lock === null) {
+            return true;
+        }
+
+        return Submissions::refresh($this->pools, $lock['key'], $lock['token']);
     }
 }

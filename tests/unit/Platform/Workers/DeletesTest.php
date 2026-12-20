@@ -6,8 +6,10 @@ namespace Tests\Unit\Platform\Workers;
 
 use Appwrite\Deployment\Retention;
 use Appwrite\Distribution\Builds;
+use Appwrite\Distribution\Leases;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
+use Appwrite\Event\Publisher\DistributionBuild as DistributionBuildPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Execution\Store as ExecutionStore;
@@ -15,10 +17,15 @@ use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Workers\Deletes;
 use Appwrite\Schedule\Source\Functions as FunctionSchedules;
 use Executor\Executor;
+use OpenRuntimes\Orchestrator\Jobs;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
 use Tests\Unit\Appwrite\Messaging\Adapter\Fakes\RecordingPubSub;
+use Tests\Unit\Distribution\Fakes\LeaseRedis;
+use Tests\Unit\Distribution\Fakes\Orchestrator;
+use Tests\Unit\Distribution\Fakes\RecordingBroker;
 use Tests\Unit\Platform\Workers\Fakes\RecordingBuilds;
 use Utopia\Bus\Bus;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
@@ -33,7 +40,11 @@ use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Lock\Distributed;
+use Utopia\Pools\Adapter\Stack;
+use Utopia\Pools\Group;
+use Utopia\Pools\Pool;
 use Utopia\Queue\Message;
+use Utopia\Queue\Queue;
 use Utopia\Schedule\Clock\Test as TestClock;
 use Utopia\Schedule\Scheduler;
 use Utopia\Storage\Device;
@@ -57,6 +68,20 @@ final class DeletesTest extends TestCase
      */
     private \ArrayObject $canceled;
 
+    private LeaseRedis $redis;
+
+    /**
+     * The doomed project's own database, which its deletion drops.
+     */
+    private Database $dbForProject;
+
+    /**
+     * @var array<string, array<string, string>> Job path => build statuses when that job was deleted
+     */
+    private array $statusesAtKill = [];
+
+    private Group $pools;
+
     protected function setUp(): void
     {
         // Projects default smtp and oAuthProviders through the encrypt filter on every write and read.
@@ -75,6 +100,8 @@ final class DeletesTest extends TestCase
         $this->database->create();
 
         $this->canceled = new \ArrayObject();
+        $this->redis = new LeaseRedis();
+        $this->pools = (new Group())->add(new Pool(new Stack(), 'lock', 1, fn (): \Redis => $this->redis, 1.0));
 
         $collections = Config::getParam('collections', []);
         foreach (['projects' => $collections['console']['projects'], 'schedules' => $collections['console']['schedules'], 'functions' => $collections['projects']['functions']] as $id => $collection) {
@@ -449,6 +476,8 @@ final class DeletesTest extends TestCase
         $this->addDistributionSchedule(SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'artifact');
         $this->addDistributionSchedule(SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, 'submission');
         $this->addDistributionSchedule(SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, 'other-submission');
+        $this->claimSubmission('submission');
+        $this->claimSubmission('other-submission');
 
         $image = Config::getParam('distribution')['images']['android'];
         $project = new Document(['$id' => 'project']);
@@ -491,6 +520,7 @@ final class DeletesTest extends TestCase
             $this->assertSame([false], $this->scheduleStates(SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'artifact'));
             $this->assertSame([false], $this->scheduleStates(SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, 'submission'));
             $this->assertSame([true], $this->scheduleStates(SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, 'other-submission'), 'another app keeps reconciling');
+            $this->assertSame(['claim:other-submission'], \array_keys($this->redis->values), 'the deleted app\'s Google claim is freed, another app keeps its own');
 
             foreach (['artifact.aab', 'builds/build', 'signed/artifact', 'listings/listing'] as $path) {
                 $this->assertFileDoesNotExist($directory . '/' . $path);
@@ -504,6 +534,52 @@ final class DeletesTest extends TestCase
         }
     }
 
+    /**
+     * The message carries the deleted project, which the worker can no longer load, so the injected
+     * builds are bound to an empty project: the cancel needs builds of the project being deleted.
+     */
+    public function testProjectDeleteCancelsActiveDistributionBuilds(): void
+    {
+        $this->seedActiveBuilds();
+        $this->createCollections(['distributionSubmissions'], $this->dbForProject);
+        $this->createSubmission('uploading', '5', 'artifact', 'uploading', 1.0, $this->dbForProject);
+        $this->claimSubmission('uploading', $this->dbForProject);
+        [$buildPlane, $signingPlane] = $this->planes();
+
+        $this->deleteProjects(new DeleteMessage(
+            type: DELETE_TYPE_DOCUMENT,
+            document: new Document(['$id' => 'doomed', '$sequence' => '9', '$collection' => DELETE_TYPE_PROJECTS, 'region' => System::getEnv('_APP_REGION', 'default')]),
+        ), $buildPlane, $signingPlane);
+
+        $this->assertActiveBuildsCanceled($buildPlane, $signingPlane);
+        $this->assertSame([], $this->redis->values, 'the project\'s Google claim is freed for other projects of the service account');
+    }
+
+    public function testTeamDeleteCancelsActiveDistributionBuilds(): void
+    {
+        $this->createCollections(['platforms', 'webhooks', 'keys']);
+        $this->database->setValidation(false);
+        $this->database->skipFilters(fn () => $this->database->createDocument('projects', new Document([
+            '$id' => 'doomed',
+            '$sequence' => '9',
+            'name' => 'doomed',
+            'region' => System::getEnv('_APP_REGION', 'default'),
+            'teamId' => 'team',
+            'teamInternalId' => '3',
+        ])));
+        $this->database->setValidation(true);
+        $this->seedActiveBuilds();
+        [$buildPlane, $signingPlane] = $this->planes();
+
+        $this->deleteProjects(new DeleteMessage(
+            type: DELETE_TYPE_TEAM_PROJECTS,
+            document: new Document(['$id' => 'team', '$sequence' => '3', '$collection' => 'teams']),
+        ), $buildPlane, $signingPlane);
+
+        $this->assertActiveBuildsCanceled($buildPlane, $signingPlane);
+        $this->assertTrue($this->database->getDocument('projects', 'doomed')->isEmpty(), 'the team\'s project is deleted after its builds are canceled');
+    }
+
     public function testReleaseDeleteKeepsSubmissionsStillInFlight(): void
     {
         $this->createCollections(['distributionSubmissions']);
@@ -511,6 +587,8 @@ final class DeletesTest extends TestCase
             $this->createSubmission($submissionId, '5', 'artifact', $status, $rollout);
             $this->addDistributionSchedule(SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $submissionId);
         }
+        $this->claimSubmission('failed');
+        $this->claimSubmission('reviewing');
 
         $this->deleteDocument(new Document([
             '$id' => 'release',
@@ -523,6 +601,7 @@ final class DeletesTest extends TestCase
         $this->assertSame(['reviewing', 'rolling'], $remaining, 'only finished submissions go with their release');
         $this->assertSame([false], $this->scheduleStates(SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, 'failed'));
         $this->assertSame([true], $this->scheduleStates(SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, 'rolling'), 'a staged rollout keeps reconciling');
+        $this->assertSame(['claim:reviewing'], \array_keys($this->redis->values), 'a deleted submission frees its Google claim, a kept one holds it');
     }
 
     /**
@@ -700,14 +779,137 @@ final class DeletesTest extends TestCase
     }
 
     /**
+     * Builds of the doomed project in every active stage, plus a finished one.
+     */
+    private function seedActiveBuilds(): void
+    {
+        $this->dbForProject = (new Database(new Memory(), new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('_9')
+            ->setAuthorization($this->database->getAuthorization());
+        $this->dbForProject->create();
+        $this->createCollections(['distributionBuilds', 'distributionArtifacts', 'databases'], $this->dbForProject);
+        $this->createCollections(['distributionLeases']);
+        $builds = [
+            'compiling' => ['status' => 'building', 'stage' => 'build', 'runner' => 'orchestrator', 'jobId' => 'dist-build-job'],
+            'signing' => ['status' => 'signing', 'stage' => 'sign', 'runner' => 'orchestrator', 'jobId' => 'dist-sign-job'],
+            'leased' => ['status' => 'processing', 'stage' => 'build', 'runner' => 'pool', 'jobId' => 'lease-job'],
+            'finished' => ['status' => 'ready', 'stage' => 'build', 'runner' => 'orchestrator', 'jobId' => 'dist-finished-job'],
+        ];
+        foreach ($builds as $buildId => $attributes) {
+            $this->dbForProject->createDocument('distributionBuilds', new Document([
+                '$id' => $buildId,
+                'appId' => 'app',
+                'appInternalId' => '5',
+                'targetId' => 'target',
+                'targetInternalId' => '1',
+                'platform' => $attributes['runner'] === 'pool' ? 'ios' : 'android',
+                'type' => 'release',
+                'providerCommitHash' => 'commit',
+                'attempt' => 1,
+                ...$attributes,
+            ]));
+        }
+        $this->database->createDocument('distributionLeases', new Document([
+            '$id' => 'lease-job',
+            'projectId' => 'doomed',
+            'projectInternalId' => '9',
+            'buildId' => 'leased',
+            'platform' => 'ios',
+            'runnerPlatform' => 'macos',
+            'region' => System::getEnv('_APP_REGION', 'default'),
+            'endpoint' => 'https://runner.test',
+            'status' => 'leased',
+        ]));
+        $this->dbForProject->createDocument('distributionArtifacts', new Document([
+            '$id' => Leases::artifact('lease-job'),
+            'appId' => 'app',
+            'appInternalId' => '5',
+            'type' => 'ipa',
+            'source' => 'build',
+            'status' => 'uploading',
+        ]));
+    }
+
+    /**
+     * Job planes that note every build's status when a job is deleted.
+     *
+     * @return array{Orchestrator, Orchestrator}
+     */
+    private function planes(): array
+    {
+        $observe = function (RequestInterface $request): void {
+            if ($request->getMethod() !== 'DELETE') {
+                return;
+            }
+            $statuses = [];
+            foreach ($this->dbForProject->find('distributionBuilds') as $build) {
+                $statuses[$build->getId()] = $build->getAttribute('status');
+            }
+            $this->statusesAtKill[$request->getUri()->getPath()] = $statuses;
+        };
+
+        return [new Orchestrator(observer: $observe), new Orchestrator(observer: $observe)];
+    }
+
+    private function assertActiveBuildsCanceled(Orchestrator $buildPlane, Orchestrator $signingPlane): void
+    {
+        $deletes = fn (Orchestrator $plane): array => \array_map(fn ($request): string => $request->getMethod() . ' ' . $request->getUri()->getPath(), $plane->requests);
+        $this->assertSame(['DELETE /v1/jobs/dist-build-job'], $deletes($buildPlane), 'the running build job is deleted, the finished one is left alone');
+        $this->assertSame(['DELETE /v1/jobs/dist-sign-job'], $deletes($signingPlane), 'the running sign job is deleted');
+        $this->assertSame('canceled', $this->statusesAtKill['/v1/jobs/dist-build-job']['compiling'], 'a killed build job\'s exit must not start another attempt');
+        $this->assertSame('canceled', $this->statusesAtKill['/v1/jobs/dist-sign-job']['signing'], 'a killed sign job\'s exit must not start another attempt');
+        $this->assertSame('ready', $this->statusesAtKill['/v1/jobs/dist-sign-job']['finished'], 'a finished build is left alone');
+        $this->assertSame(0, $this->database->count('distributionLeases'), 'the runner\'s lease goes with the project');
+        $this->assertFalse($this->dbForProject->collectionExists('distributionBuilds'), 'the project database is dropped once its builds are canceled');
+        $this->assertSame([], $this->canceled->getArrayCopy(), 'the builds bound to the message project are not used');
+    }
+
+    private function deleteProjects(DeleteMessage $message, Orchestrator $buildPlane, Orchestrator $signingPlane): void
+    {
+        (new Deletes())->action(
+            message: (new Message())->setPayload($message->toArray()),
+            project: new Document(),
+            dbForPlatform: $this->database,
+            getProjectDB: fn () => $this->dbForProject,
+            getDatabasesDB: fn () => $this->dbForProject,
+            deviceForFiles: $this->createStub(Device::class),
+            deviceForFunctions: $this->createStub(Device::class),
+            deviceForSites: $this->createStub(Device::class),
+            deviceForBuilds: $this->createStub(Device::class),
+            deviceForVideos: $this->createStub(Device::class),
+            deviceForDistribution: $this->createStub(Device::class),
+            telemetry: new NoTelemetry(),
+            mqtt: $this->mqtt(),
+            certificates: $this->createStub(Certificates::class),
+            executor: $this->createStub(Executor::class),
+            executionRetention: '',
+            executionsRetentionCount: 0,
+            deploymentRetention: new Retention(),
+            publisherForDeletes: $this->createStub(DeletePublisher::class),
+            publisherForUsage: $this->createStub(UsagePublisher::class),
+            bus: new Bus(),
+            executionStore: $this->createStub(ExecutionStore::class),
+            queueForRealtime: $this->createStub(Realtime::class),
+            distributionBuilds: new RecordingBuilds($this->canceled),
+            jobsForDistribution: new Jobs($buildPlane),
+            jobsForDistributionSigning: new Jobs($signingPlane),
+            platform: ['apiHostname' => 'appwrite', 'consoleUrl' => 'https://console.example.test'],
+            publisherForDistributionBuilds: new DistributionBuildPublisher(new RecordingBroker(), new Queue('v1-distribution-builds')),
+            cache: new Cache(new MemoryCache()),
+            pools: $this->pools,
+        );
+    }
+
+    /**
      * @param list<string> $ids
      */
-    private function createCollections(array $ids): void
+    private function createCollections(array $ids, ?Database $database = null): void
     {
         $collections = Config::getParam('collections', []);
         foreach ($ids as $id) {
             $schema = $collections['console'][$id] ?? $collections['projects'][$id];
-            $this->database->createCollection(Collection::create(id: $id, attributes: $schema['attributes'], indexes: $schema['indexes']));
+            ($database ?? $this->database)->createCollection(Collection::create(id: $id, attributes: $schema['attributes'], indexes: $schema['indexes']));
         }
     }
 
@@ -789,9 +991,9 @@ final class DeletesTest extends TestCase
         ]));
     }
 
-    private function createSubmission(string $submissionId, string $appInternalId, string $artifactInternalId, string $status, float $rollout): void
+    private function createSubmission(string $submissionId, string $appInternalId, string $artifactInternalId, string $status, float $rollout, ?Database $database = null): void
     {
-        $this->database->createDocument('distributionSubmissions', new Document([
+        ($database ?? $this->database)->createDocument('distributionSubmissions', new Document([
             '$id' => $submissionId,
             'appId' => 'app',
             'appInternalId' => $appInternalId,
@@ -807,6 +1009,19 @@ final class DeletesTest extends TestCase
             'rollout' => $rollout,
             'status' => $status,
             'key' => $submissionId,
+        ]));
+    }
+
+    /**
+     * Gives the submission the Google claim a worker takes, held in Redis under its own token.
+     */
+    private function claimSubmission(string $submissionId, ?Database $database = null): void
+    {
+        $key = 'claim:' . $submissionId;
+        $token = 'token-' . $submissionId;
+        $this->redis->values[$key] = $token;
+        ($database ?? $this->database)->updateDocument('distributionSubmissions', $submissionId, new Document([
+            'external' => ['lock' => ['key' => $key, 'token' => $token]],
         ]));
     }
 
@@ -871,6 +1086,7 @@ final class DeletesTest extends TestCase
             executionStore: $this->createStub(ExecutionStore::class),
             queueForRealtime: $this->createStub(Realtime::class),
             distributionBuilds: new RecordingBuilds($this->canceled),
+            pools: $this->pools,
         );
     }
 

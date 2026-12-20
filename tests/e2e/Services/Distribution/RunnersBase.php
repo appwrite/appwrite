@@ -17,6 +17,11 @@ trait RunnersBase
 
     private const string RUNNER_VERSION = '1.0.0';
 
+    /**
+     * The version in the fixture project's files, which an IPA built without a version name keeps.
+     */
+    private const string PROJECT_VERSION = '1.0.0';
+
     private const string RUNNER_IMAGE = 'macos-15-xcode-16';
 
     private const string RUNNER_SOURCES = "name: fixture\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\n";
@@ -26,8 +31,6 @@ trait RunnersBase
     private const int PROFILE_DAYS = 200;
 
     private const int CLAIM_TIMEOUT = 180_000;
-
-    private const int QUIET_WINDOW = 20_000;
 
     /**
      * Every build this test created through createIosBuild().
@@ -92,7 +95,7 @@ trait RunnersBase
     }
 
     /**
-     * Every build carries a version name, which the agent requires until it can keep the project's.
+     * Names a random version unless `versionName` is passed; an empty one keeps the project's.
      *
      * @param array{appId: string, targetId: string} $prepared
      * @param array<string, mixed> $params
@@ -257,6 +260,27 @@ trait RunnersBase
     }
 
     /**
+     * Revokes the runner as its operator does: with the enrolment secret unless $authorization
+     * is given, and without the project header. An empty $authorization sends none.
+     *
+     * @param array{runnerId: string} $runner
+     * @return array<string, mixed>
+     */
+    protected function revoke(array $runner, ?string $authorization = null): array
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'accept' => 'application/json',
+        ];
+        $authorization ??= 'Bearer ' . $this->runnerSecret();
+        if ($authorization !== '') {
+            $headers['authorization'] = $authorization;
+        }
+
+        return $this->client->call(Client::METHOD_DELETE, '/distribution/runners/' . $runner['runnerId'], $headers);
+    }
+
+    /**
      * @param array{runnerId: string, token: string, labels: list<string>} $runner
      * @return array<string, mixed>
      */
@@ -391,6 +415,8 @@ trait RunnersBase
     }
 
     /**
+     * An event as the agent encodes it, which sends empty data as `{}`, not `[]`.
+     *
      * @param array<string, mixed> $lease
      * @param array<string, mixed> $data
      * @return array<string, mixed>
@@ -401,7 +427,7 @@ trait RunnersBase
             'id' => $lease['leaseId'] . '-' . \hrtime(true),
             'type' => $type,
             'time' => \gmdate('Y-m-d\TH:i:s\Z'),
-            'data' => $data,
+            'data' => $data === [] ? new \stdClass() : $data,
         ];
     }
 
@@ -423,13 +449,17 @@ trait RunnersBase
     /**
      * @return array<string, mixed>
      */
-    protected function exitData(int $exitCode, ?string $reason = null, ?string $error = null): array
+    protected function exitData(int $exitCode, ?string $reason = null, ?string $error = null, ?float $occupancy = null): array
     {
         $data = [
             'exitCode' => $exitCode,
             'image' => self::RUNNER_IMAGE,
             'durationSeconds' => $exitCode === -1 ? 0.0 : 42.0,
         ];
+
+        if ($occupancy !== null) {
+            $data['occupancySeconds'] = $occupancy;
+        }
 
         if ($reason !== null) {
             $data['reason'] = $reason;
@@ -472,7 +502,7 @@ trait RunnersBase
             'digest' => \hash('sha256', $ipa),
             'size' => \strlen($ipa),
             'identifier' => $prepared['identifier'],
-            'versionName' => $build['versionName'],
+            'versionName' => $build['versionName'] ?: self::PROJECT_VERSION,
             'versionCode' => (int) $build['buildNumber'],
             'buildNumber' => $build['buildNumber'],
             'teamId' => self::RUNNER_TEAM,
@@ -495,10 +525,10 @@ trait RunnersBase
      * @param array<string, mixed> $content
      * @return list<array<string, mixed>>
      */
-    protected function closing(array $lease, array $content): array
+    protected function closing(array $lease, array $content, ?float $occupancy = null): array
     {
         return [
-            $this->leaseEvent($lease, 'exit', $this->exitData(0)),
+            $this->leaseEvent($lease, 'exit', $this->exitData(0, occupancy: $occupancy)),
             $this->leaseEvent($lease, 'artifact', [
                 'artifactId' => 'result',
                 'artifactType' => 'read',
