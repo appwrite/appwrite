@@ -25,6 +25,7 @@ use super::hook::{join as join_hook, permission, tenant};
 use super::{Engine, Sql};
 use crate::adapter::{Adapter, Find};
 use crate::builder::SqlBuilder;
+use crate::capability::Capability;
 use crate::collection::Collection;
 use crate::database;
 use crate::document::{self, Document};
@@ -306,8 +307,16 @@ impl Sql {
             }
         }
 
-        let Find { limit, offset, mut order_attributes, order_types, mut cursor, cursor_direction, for_permission } =
-            options;
+        let Find {
+            limit,
+            offset,
+            mut order_attributes,
+            order_types,
+            mut cursor,
+            cursor_direction,
+            for_permission,
+            for_update,
+        } = options;
         let name = self.filter(collection.id());
         let authorization = self.authorization();
         let authorize = authorization.status();
@@ -315,7 +324,8 @@ impl Sql {
         let alias = DEFAULT_ALIAS;
 
         // Fast path: a plain list ordered by `$sequence`.
-        if queries.is_empty()
+        if !for_update
+            && queries.is_empty()
             && cursor.is_empty()
             && !authorize
             && !self.shared_tables()
@@ -340,6 +350,9 @@ impl Sql {
             emulates_full_outer_join,
         } = self.plan(collection, queries)?;
 
+        if for_update && (has_joins || has_aggregation || has_distinct) {
+            return Err(Error::query("Cannot lock joined, aggregate or distinct results for update"));
+        }
         if !joins.is_empty() {
             (order_attributes, cursor) = self.qualify_joined_orders(order_attributes, cursor, collection, &joins)?;
         }
@@ -537,7 +550,11 @@ impl Sql {
                 false,
                 &join_aliases,
             )?;
-            let deferred = vector_queries.is_empty()
+            if for_update && self.supports(Capability::UpdateLock) {
+                crate::each_builder!(&mut builder, b => { b.for_update(); });
+            }
+            let deferred = !for_update
+                && vector_queries.is_empty()
                 && adapter_filter_queries.is_empty()
                 && self.defers_page(&queries, &order_attributes, &order_types, limit, offset);
             if deferred {
