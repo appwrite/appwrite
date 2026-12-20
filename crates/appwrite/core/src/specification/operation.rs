@@ -109,9 +109,9 @@ struct Method {
 }
 
 impl Method {
-    fn platforms(&self, preview: bool) -> Vec<&'static str> {
+    fn platforms(&self, selection: &Selection<'_>) -> Vec<&'static str> {
         let mut result = Vec::new();
-        if !preview && self.preview_only {
+        if !selection.preview && self.preview_only {
             return result;
         }
         for auth in &self.auth {
@@ -119,9 +119,12 @@ impl Method {
                 "Admin" => "console",
                 "Session" => "client",
                 "JWT" | "Key" => "server",
+                "manager" if selection.spec.platforms.iter().any(|p| p.name == "manager") => "manager",
                 _ => continue,
             };
-            if !result.contains(&platform) && (preview || !self.preview_only_platforms.iter().any(|p| p == platform)) {
+            if !result.contains(&platform)
+                && (selection.preview || !self.preview_only_platforms.iter().any(|p| p == platform))
+            {
                 result.push(platform);
             }
         }
@@ -274,7 +277,7 @@ impl Selection<'_> {
     }
 
     fn overload(&self, route: &Declaration, method: &Method) -> io::Result<Option<Value>> {
-        let platforms = method.platforms(self.preview);
+        let platforms = method.platforms(self);
         if !self.visible(&platforms) {
             return Ok(None);
         }
@@ -331,7 +334,7 @@ impl Selection<'_> {
             methods.insert(position, serde_json::from_value(definition.clone())?);
         }
         let mut platforms = Vec::new();
-        for platform in methods.iter().flat_map(|m| m.platforms(self.preview)) {
+        for platform in methods.iter().flat_map(|m| m.platforms(self)) {
             if !platforms.contains(&platform) {
                 platforms.push(platform);
             }
@@ -359,7 +362,11 @@ impl Selection<'_> {
                 "rate-limit":first.map_or(0,|limit|limit.limit),
                 "rate-time":first.map_or(3600,|limit|limit.seconds),
                 "rate-key":route.rate_key(),
-                "scope":if route.scopes.len()==1 {json!(route.scopes[0])} else {json!(route.scopes)},
+                "scope":match route.scopes.as_slice() {
+                    [] => json!(""),
+                    [scope] => json!(scope),
+                    scopes => json!(scopes),
+                },
                 "platforms":platforms,
                 "packaging":method.packaging,
                 "public":method.public.unwrap_or(true),
@@ -453,6 +460,30 @@ mod tests {
             assert!(
                 selection.append_module(&mut Operations::default(), &definitions, &Models::new(), &Map::new()).is_err()
             );
+        }
+    }
+
+    #[test]
+    fn manager_operations_require_the_configured_platform_and_keep_empty_scope() {
+        let definition = json!({
+            "method":"GET", "path":"/v1/manager/status", "namespace":"manager", "sdk":"getStatus",
+            "summary":"Status", "description":"Read status", "auth":["manager"],
+            "scopes":[], "limits":[], "params":[], "responses":[{"code":204,"model":"none"}]
+        });
+        let mut spec =
+            Specification::from_config("test", "1", "", "", b"{}", br#"{"keys":{},"platforms":{"server":[]}}"#)
+                .unwrap();
+        let models = Models::new();
+        let root = Path::new(".");
+        assert!(spec.select(root, None, false).operation(&definition, &models).unwrap().is_none());
+        spec.extend_config(b"{}", br#"{"keys":{},"platforms":{"manager":[]}}"#).unwrap();
+        assert!(spec.select(root, Some("server"), false).operation(&definition, &models).unwrap().is_none());
+        for target in [None, Some("manager")] {
+            let item = spec.select(root, target, false).operation(&definition, &models).unwrap().unwrap();
+            assert_eq!(item.metadata["x-appwrite"]["platforms"], json!(["manager"]));
+            assert_eq!(item.metadata["x-appwrite"]["scope"], "");
+            assert!(item.metadata.get("security").is_none());
+            assert!(item.metadata["x-appwrite"].get("auth").is_none());
         }
     }
 }

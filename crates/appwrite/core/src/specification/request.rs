@@ -90,6 +90,10 @@ fn choices(p: &Value, values: &[Value]) -> Value {
             item = json!({"title":title,"type":"string"});
         }
         item["oneOf"] = Value::Array(branches);
+        // Cloud Usage accepts known metric names and custom strings in the same list.
+        if metadata["open"] == true {
+            item = json!({"type":"string","anyOf":[item,{"type":"string"}]});
+        }
     }
     if p.get("arrayMax").is_some() {
         json!({"type":"array","items":item})
@@ -119,6 +123,9 @@ fn spatial(validator: &str) -> Value {
 
 fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Value> {
     let validator = p["validator"].as_str().unwrap_or_default();
+    let registered = |kind: &str| {
+        catalogs.get(kind).and_then(Value::as_array).is_some_and(|names| names.iter().any(|name| name == validator))
+    };
     let mut schema = if let Some(values) = p["values"]
         .as_array()
         .filter(|_| validator == "WhiteList")
@@ -138,10 +145,11 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
         }
     } else if p.get("arrayMax").is_some() {
         let items = match validator {
+            "Float" => json!({"type":"number","format":"double"}),
             "JSONObject" | "JSON" => json!({"type":"object"}),
             "IndexLength" | "Integer" => json!({"type":"integer"}),
-            "Text" | "UID" | "Email" | "CompoundUID" | "IndexAttribute" | "Event" | "FunctionEvent" | "AlertRoles"
-            | "Fingerprint" => json!({"type":"string"}),
+            "Domain" | "Text" | "UID" | "Email" | "CompoundUID" | "IndexAttribute" | "Event" | "FunctionEvent"
+            | "AlertRoles" | "Fingerprint" => json!({"type":"string"}),
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::Unsupported,
@@ -157,6 +165,7 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
             }
             "Boolean" => json!({"type":"boolean","example":false}),
             "Range" | "FileSize" => json!({"type":"integer","format":"int32","example":p["min"]}),
+            "Integer" if p["unsigned"] == true => json!({"type":"integer","format":"uint32"}),
             "Integer" => json!({"type":"integer","format":"int32"}),
             "Int64" => json!({"type":"integer","format":"int64"}),
             "Numeric" | "Float" => json!({"type":"number","format":"float"}),
@@ -205,6 +214,9 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
             "Label" | "IP" | "IdentifierOrLabel" | "KeywordId" | "EscalationReference" | "PhotoUserId" => {
                 json!({"type":"string"})
             }
+            // Only recognize validators explicitly declared by the edition.
+            _ if registered("StringValidators") => json!({"type":"string"}),
+            _ if registered("QueryLists") => json!({"type":"array","items":{"type":"string"}}),
             "Buckets"
             | "Files"
             | "AlertsQueries"
@@ -523,4 +535,64 @@ fn validator_catalogs_preserve_config_order_and_filter_unavailable_choices() -> 
     assert_eq!(catalogs["LocaleCodes"], json!(["fr", "en"]));
     assert_eq!(catalogs["Flag"].to_string(), r#"{"z":"Zulu","a":"Alpha"}"#);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edition_validators_require_explicit_registration() {
+        let mut catalogs = Map::new();
+        let name = json!({"validator":"Name"});
+        let queries = json!({"validator":"DNSRecords"});
+        assert_eq!(schema("name", &name, &catalogs).unwrap_err().kind(), io::ErrorKind::Unsupported);
+        catalogs.insert("StringValidators".into(), json!(["Name", "CAA"]));
+        catalogs.insert("QueryLists".into(), json!(["DNSRecords"]));
+        assert_eq!(schema("name", &name, &catalogs).unwrap(), json!({"type":"string"}));
+        assert_eq!(schema("queries", &queries, &catalogs).unwrap(), json!({"type":"array","items":{"type":"string"}}));
+        assert!(schema("name", &json!({"validator":"Unknown"}), &catalogs).is_err());
+    }
+
+    #[test]
+    fn open_metric_lists_keep_known_choices_and_accept_custom_strings() {
+        let mut field = json!({
+            "validator":"WhiteList", "arrayMax":100, "values":["requests", "bytes"],
+            "enum":{"name":"UsageEventMetric", "open":true}
+        });
+        let known = json!({
+            "title":"UsageEventMetric", "type":"string", "oneOf":[
+                {"type":"string", "enum":["requests"], "title":"requests"},
+                {"type":"string", "enum":["bytes"], "title":"bytes"}
+            ]
+        });
+        let catalogs = Map::new();
+        assert_eq!(
+            schema("metrics", &field, &catalogs).unwrap(),
+            json!({"type":"array", "items":{"type":"string", "anyOf":[known, {"type":"string"}]}})
+        );
+
+        field["enum"]["open"] = false.into();
+        assert_eq!(schema("metrics", &field, &catalogs).unwrap(), json!({"type":"array", "items":known}));
+    }
+
+    #[test]
+    fn metric_arrays_use_double_precision() {
+        let field = json!({"validator":"Float","arrayMax":1000});
+        assert_eq!(
+            schema("cpuPercents", &field, &Map::new()).unwrap(),
+            json!({"type":"array","items":{"type":"number","format":"double"}})
+        );
+    }
+
+    #[test]
+    fn request_formats_distinguish_domain_lists_and_unsigned_periods() {
+        let catalogs = Map::new();
+        let list = json!({"validator":"Domain","arrayMax":50});
+        assert_eq!(schema("domains", &list, &catalogs).unwrap(), json!({"type":"array","items":{"type":"string"}}));
+        for (unsigned, format) in [(false, "int32"), (true, "uint32")] {
+            let period = json!({"validator":"Integer","unsigned":unsigned});
+            assert_eq!(schema("periodYears", &period, &catalogs).unwrap()["format"], format);
+        }
+    }
 }

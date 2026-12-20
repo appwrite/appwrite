@@ -41,6 +41,9 @@ fn normalized(value: &Value, kind: &str) -> io::Result<Value> {
         ("object", Value::Array(items)) if items.is_empty() => Ok(json!({})),
         ("object", Value::Object(_) | Value::String(_)) => example(value, kind),
         ("object", _) => Err(invalid("Expected an object example")),
+        // PHP casts an array to zero or one for a numeric property example.
+        // The enclosing model example retains the original array.
+        ("integer" | "number", Value::Array(items)) => Ok(json!(u8::from(!items.is_empty()))),
         ("string", Value::Number(n)) => Ok(n.to_string().into()),
         ("string", Value::Bool(b)) => Ok(if *b { "1" } else { "" }.into()),
         _ => example(value, kind),

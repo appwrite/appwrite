@@ -104,6 +104,27 @@ impl<'a> Specification<'a> {
         }
         Ok(Self { name, version, home, team_email, platforms, services })
     }
+
+    /// Apply edition-specific services and security schemes in declaration order.
+    /// A shared key name may describe a different credential on another platform.
+    pub fn extend_config(&mut self, services: &[u8], security: &[u8]) -> Result<(), serde_json::Error> {
+        let extension = Self::from_config(self.name, self.version, self.home, self.team_email, services, security)?;
+        for service in extension.services {
+            if let Some(base) = self.services.iter_mut().find(|base| base.key == service.key) {
+                *base = service;
+            } else {
+                self.services.push(service);
+            }
+        }
+        for platform in extension.platforms {
+            if let Some(base) = self.platforms.iter_mut().find(|base| base.name == platform.name) {
+                base.keys.extend(platform.keys);
+            } else {
+                self.platforms.push(platform);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Keep platform registration order inside each HTTP method group, as in Http::getRoutes.
@@ -115,6 +136,12 @@ pub struct Operations {
 }
 
 impl Operations {
+    /// Extract ordered operations for an edition that overrides routes before
+    /// resolving the final set of referenced response models.
+    pub fn into_routes(self) -> Vec<Operation> {
+        self.routes
+    }
+
     pub fn insert(&mut self, operation: Operation) -> std::io::Result<()> {
         if !self.registered.insert((operation.method.clone(), operation.path.clone())) {
             return Err(std::io::Error::new(
