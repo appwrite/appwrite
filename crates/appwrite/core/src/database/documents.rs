@@ -731,6 +731,19 @@ pub struct Membership {
 }
 
 impl Membership {
+    pub fn is_confirmed_owner(&self) -> bool {
+        self.confirm == Some(true) && self.roles.iter().any(|role| role == "owner")
+    }
+
+    /// The caller holds the team lock while checking the remaining owners.
+    pub fn confirmed_owners(team: &Team) -> Vec<utopia_database::Query> {
+        vec![
+            Self::for_team(team),
+            utopia_database::Query::equal("confirm", [true]),
+            utopia_database::Query::contains_any("roles", ["owner"]),
+        ]
+    }
+
     pub fn for_user(user: &User) -> utopia_database::Query {
         utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])
     }

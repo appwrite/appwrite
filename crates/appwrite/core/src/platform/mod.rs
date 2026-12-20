@@ -853,6 +853,27 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Synchronous edition listeners for the PHP EmailVerified event. Invitation
+    /// acceptance invokes them after the transaction commits and before the response.
+    fn email_verified<'a>(&'a self, _project: &'a Project, _user: &'a User) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Self-hosted installations allow one console organization.
+    fn single_organization(&self) -> bool {
+        true
+    }
+
+    /// Editions may protect a membership that owns a billing resource.
+    fn validate_membership_delete<'a>(
+        &'a self,
+        _db: &'a Database,
+        _team: &'a Team,
+        _profile: &'a User,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Runs after a successful `api` request's shutdown work, in the same background task: the
     /// `shutdown` hooks an edition registers for its groups. Never called in shadow mode, which
     /// has no shutdown work.

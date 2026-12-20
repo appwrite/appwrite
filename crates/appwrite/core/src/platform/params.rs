@@ -76,8 +76,37 @@ impl<'a> ActionContext<'a> {
         hooks.user_created(&*self.0, db, user).await
     }
 
-    /// The request's scoped platform database. It stays read-only in shadow mode
-    /// and never uses the project database's dry-run overlay.
+    /// Dry-run invites must not notify external listeners.
+    pub async fn email_verified(&self, user: &User) -> Result<()> {
+        if self.is_shadow() {
+            return Ok(());
+        }
+        self.0.state.hooks.email_verified(self.project(), user).await
+    }
+
+    pub fn single_organization(&self) -> bool {
+        self.project().is_console() && self.0.state.hooks.single_organization()
+    }
+
+    /// Share the PHP lease across all callers. A failed acquisition must
+    /// never run the critical section unlocked. Dry runs use only the overlay.
+    pub async fn with_organization_lock<T: Send>(&self, section: impl Future<Output = Result<T>> + Send) -> Result<T> {
+        use utopia_lock::{Distributed, Lock, Wait};
+        if self.is_shadow() || !self.single_organization() {
+            return section.await;
+        }
+        let lock = Distributed::new(self.0.state.lock.redis().clone(), "console:organizations:create", 600);
+        match lock.with_lock(Wait::For(std::time::Duration::from_secs(3)), section).await {
+            Ok(result) => result,
+            Err(utopia_lock::Error::Contention(_)) => Err(crate::Error::new(crate::ErrorType::GeneralResourceLocked)),
+            Err(_) => Err(crate::Error::new(crate::ErrorType::GeneralServerError)),
+        }
+    }
+
+    pub async fn validate_membership_delete(&self, db: &Database, team: &Team, profile: &User) -> Result<()> {
+        self.0.state.hooks.validate_membership_delete(db, team, profile).await
+    }
+
     /// The database a document write of `database` goes to (`$getDatabasesDB($database)`), `None`
     /// for one on another server that the edition does not open.
     pub async fn databases_db(&mut self, database: &Document) -> Result<Option<Database>> {
@@ -94,6 +123,8 @@ impl<'a> ActionContext<'a> {
         self.0.resource_metric(key, value, kind, id, internal_id);
     }
 
+    /// The request's scoped platform database. It stays read-only in shadow mode
+    /// and never uses the project database's dry-run overlay.
     pub fn platform_db(&self) -> Result<Database> {
         self.0.platform_db()
     }
@@ -340,6 +371,19 @@ impl Input for CustomId {
 impl Parameter for CustomId {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "CustomId"})
+    }
+}
+
+pub struct OptionalEmail;
+impl Input for OptionalEmail {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &utopia_emails::EmailValidator::default())?.unwrap_or_default())
+    }
+}
+impl Parameter for OptionalEmail {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Email", "optional": true})
     }
 }
 

@@ -100,6 +100,8 @@ trait TeamsBase
                 $this->markTestSkipped('Could not retrieve membership for owner downgrade test');
             }
 
+            $before = $response['body']['memberships'][0];
+
             // Step 2: Attempt to downgrade the member's role to 'developer'
             $response = $this->client->call(Client::METHOD_PATCH, '/teams/' . $teamUid . '/memberships/' . $membershipID, array_merge([
                 'content-type' => 'application/json',
@@ -112,6 +114,15 @@ trait TeamsBase
             $this->assertEquals(400, $response['headers']['status-code']);
             $this->assertEquals('membership_downgrade_prohibited', $response['body']['type']);
             $this->assertEquals('There must be at least one owner in the organization.', $response['body']['message']);
+
+            $stored = $this->client->call(Client::METHOD_GET, '/teams/' . $teamUid . '/memberships/' . $membershipID, array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()));
+            $this->assertSame(200, $stored['headers']['status-code']);
+            $this->assertSame($before['roles'], $stored['body']['roles']);
+            $this->assertSame($before['confirm'], $stored['body']['confirm']);
+            $this->assertSame($before['$updatedAt'], $stored['body']['$updatedAt']);
         }
 
         $teamId = Id::unique();
@@ -212,6 +223,22 @@ trait TeamsBase
 
         $this->assertEquals(409, $response['headers']['status-code']);
         $this->assertEquals('team_already_exists', $response['body']['type']);
+
+        // A conflicting retry must leave the original team and its creator membership intact.
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $stored = $this->client->call(Client::METHOD_GET, '/teams/' . $teamId, $headers);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        foreach (['$id', 'name', 'total', '$createdAt', '$updatedAt'] as $field) {
+            $this->assertSame($response2['body'][$field], $stored['body'][$field]);
+        }
+
+        $memberships = $this->client->call(Client::METHOD_GET, '/teams/' . $teamId . '/memberships', $headers);
+        $this->assertSame(200, $memberships['headers']['status-code']);
+        $this->assertSame($response2['body']['total'], $memberships['body']['total']);
+        $this->assertCount($response2['body']['total'], $memberships['body']['memberships']);
     }
 
     public function testGetTeam(): void
@@ -475,6 +502,12 @@ trait TeamsBase
         $this->assertEquals(true, (new DatetimeValidator())->isValid($response['body']['$createdAt']));
         $this->assertArrayHasKey('prefs', $response['body']);
 
+        $saved = $this->client->call(Client::METHOD_GET, '/teams/' . $response['body']['$id'], array_merge([
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertSame(200, $saved['headers']['status-code']);
+        $this->assertSame('Demo New', $saved['body']['name']);
+
         /**
          * Test for FAILURE
          */
@@ -600,6 +633,25 @@ trait TeamsBase
             'funcKey1' => 'funcValue1',
             'funcKey2' => 'funcValue2',
         ]);
+
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $path = '/teams/' . $id . '/prefs';
+        $replacement = ['flags' => [true, false]];
+        foreach ([$replacement, $replacement, []] as $prefs) {
+            $updated = $this->client->call(Client::METHOD_PUT, $path, $headers, ['prefs' => $prefs]);
+            $this->assertSame(200, $updated['headers']['status-code']);
+            $this->assertSame($prefs, $updated['body']);
+            $saved = $this->client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertSame(200, $saved['headers']['status-code']);
+            $this->assertSame($prefs, $saved['body']);
+        }
+
+        $invalid = $this->client->call(Client::METHOD_PUT, $path, $headers, ['prefs' => ['$id' => 42]]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertSame('document_invalid_structure', $invalid['body']['type']);
 
         /**
          * Test for FAILURE
