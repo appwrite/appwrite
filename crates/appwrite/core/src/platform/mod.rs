@@ -34,7 +34,7 @@ use tower::{Service, ServiceBuilder};
 use utopia_database::{Authorization, Database};
 use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Router};
 
-pub use context::{Context, EventState, Mode, Store};
+pub use context::{Context, Emission, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
 pub use params::ActionContext;
 pub use read_ahead::remember;

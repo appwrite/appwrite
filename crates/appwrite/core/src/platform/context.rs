@@ -59,6 +59,9 @@ pub struct Store {
 /// Event state filled by actions (`$queueForEvents`).
 #[derive(Debug, Default)]
 pub struct EventState {
+    /// Events beyond the route's own, in order: one per document a transaction's commit wrote,
+    /// each published as its own (`$queueForEvents` set and triggered once per document).
+    pub batch: Vec<Emission>,
     /// `setEvent()`: replaces the route's event pattern (empty after
     /// `reset()`: no event).
     pub event: Option<String>,
@@ -84,6 +87,17 @@ pub struct EventState {
     /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
     /// route whose `audits.resource` label has none to render.
     pub audit_resource: Option<String>,
+}
+
+/// One event of a [`EventState::batch`]: what `setEvent()`, `setParam()`, `setPayload()` and the
+/// database context set before a `trigger()`.
+#[derive(Debug, Clone)]
+pub struct Emission {
+    pub event: String,
+    pub params: Vec<(String, String)>,
+    pub payload: Bytes,
+    pub sensitive: Vec<String>,
+    pub database: Option<Box<crate::event::DatabaseContext>>,
 }
 
 /// Request context.

@@ -75,6 +75,17 @@ impl<'a> ActionContext<'a> {
 
     /// The request's scoped platform database. It stays read-only in shadow mode
     /// and never uses the project database's dry-run overlay.
+    /// The database a document write of `database` goes to (`$getDatabasesDB($database)`), `None`
+    /// for one on another server that the edition does not open.
+    pub async fn databases_db(&mut self, database: &Document) -> Result<Option<Database>> {
+        self.0.databases_db(database).await
+    }
+
+    /// A usage metric counted against a resource of the project.
+    pub fn resource_metric(&mut self, key: &str, value: i64, kind: &str, id: &str, internal_id: &str) {
+        self.0.resource_metric(key, value, kind, id, internal_id);
+    }
+
     pub fn platform_db(&self) -> Result<Database> {
         self.0.platform_db()
     }

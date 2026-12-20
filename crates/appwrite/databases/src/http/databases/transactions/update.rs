@@ -2,8 +2,8 @@
 //! `Modules/Databases/Http/Databases/Transactions/Update.php`, which TablesDB's `updateTransaction`
 //! extends ([`update`]).
 //!
-//! A rollback, and a commit of a transaction that staged nothing, are served here. A commit that
-//! replays staged operations is left to PHP until [`crate::transaction`] can replay them.
+//! A rollback, a commit of a transaction that staged nothing, and a commit of plain staged creates,
+//! updates and deletes ([`crate::commit`]) are served here. Any other commit is left to PHP.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -21,7 +21,7 @@ use super::GROUPS;
 use crate::http::database_fields::StrictFlag;
 use crate::unported::Unported;
 use crate::write::WRITE_LIMITS;
-use crate::{staging, transaction};
+use crate::{Api, commit as replay, staging, transaction, write};
 
 params! { Params {
     transaction_id: param!("transactionId", ProjectUid, "Transaction ID."),
@@ -50,14 +50,14 @@ pub const ROUTE: Route = appwrite_core::route!(
 
 /// `PATCH /v1/databases/transactions/:transactionId`.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    update(context, &params.transaction_id, params.commit, params.rollback).await
+    update(context, Api::Collections, &params.transaction_id, params.commit, params.rollback).await
 }
 
 /// What the claim under the transaction's lock found.
 enum Claim {
     /// Not pending when the lock was taken, or not readable.
     Settled,
-    /// Operations are staged: the commit has to replay them.
+    /// The operations staged are not the ones the commit planned for.
     Staged,
     /// Now `status`.
     Taken(Document),
@@ -66,6 +66,7 @@ enum Claim {
 /// `Transactions\Update::action()`.
 pub(crate) async fn update(
     context: &mut ActionContext<'_>,
+    api: Api,
     id: &str,
     commit: bool,
     rollback: bool,
@@ -92,15 +93,29 @@ pub(crate) async fn update(
     }
 
     // `Context::commit()` marks the request as past PHP's replay: it is called once the claim has
-    // written, and not before, so a commit that finds operations staged under the lock can still be
-    // declined to PHP.
+    // written, and not before, so a commit that finds other operations staged under the lock can
+    // still be declined to PHP.
     let writing = AtomicBool::new(false);
+    let mut replayed = None;
     let claimed = if commit {
-        // Operations staged: PHP replays them. Nothing is written yet, so it may serve the request.
-        if transaction::staged_any(&db, &found).await? {
-            return Err(context.refuse(Unported::Transaction));
-        }
-        let outcome = claim(&db, trusted, id, "committing", true, &writing).await;
+        // What is staged is read first: nothing is written until the commit is known to be served.
+        let logs = transaction::logs(&db, &found).await?;
+        let plan = if logs.is_empty() {
+            None
+        } else {
+            match replay::plan(&db, &logs).await? {
+                Some(plan) => Some(plan),
+                None => return Err(context.refuse(Unported::Transaction)),
+            }
+        };
+        let target = match &plan {
+            Some(plan) => match context.databases_db(&plan.database).await? {
+                Some(target) => Some(target),
+                None => return Err(context.refuse(Unported::DedicatedDatabase)),
+            },
+            None => None,
+        };
+        let outcome = claim(&db, trusted, id, "committing", Some(logs.len()), &writing).await;
         if writing.load(Ordering::SeqCst) {
             context.commit();
         }
@@ -110,19 +125,54 @@ pub(crate) async fn update(
             // Staging took the lock first: nothing was written, so PHP replays what it staged.
             Claim::Staged => return Err(context.refuse(Unported::Transaction)),
         }
-        // Nothing to replay: committed, whoever asked. A failure settles the claimed transaction as
-        // failed, as `Update.php` does, rather than leave it `committing`.
-        let finished = db.authorization().skip(db.update_document("transactions", id, status("committed"))).await;
-        match finished {
-            Ok(done) if done.is_empty() => found,
-            Ok(done) => done,
-            Err(error) => {
-                let _ = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
-                return Err(error.into());
+        if let (Some(plan), Some(target)) = (plan, target) {
+            {
+                let outcome = replay::replay(&target, &plan).await;
+                match outcome {
+                    Ok(done) => {
+                        context.events().batch = replay::emissions(&target, api, &plan, done).await;
+                        let (database, operations) = replay::usage(&plan);
+                        let sequence = appwrite_core::database::documents::sequence_text(&database);
+                        context.resource_metric(write::METRIC_WRITES, operations, "database", database.id(), &sequence);
+                        replayed = Some(());
+                    }
+                    Err(failure) => {
+                        let _ = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
+                        return Err(replay::refusal(api, failure));
+                    }
+                }
+            }
+        }
+        // Committed, whoever asked. With nothing replayed, a failure settles the claimed transaction as
+        // failed, as `Update.php` does; after a replay the writes stand, so the status is retried.
+        let mut stored = None;
+        for attempt in 1..=3u64 {
+            let finished = db.authorization().skip(db.update_document("transactions", id, status("committed"))).await;
+            match finished {
+                Ok(done) => {
+                    stored = Some(done);
+                    break;
+                }
+                Err(error) if replayed.is_none() => {
+                    let _ = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
+                    return Err(error.into());
+                }
+                Err(_) if attempt == 3 => {
+                    tracing::error!("a transaction committed, but its status could not be stored");
+                }
+                Err(_) => utopia_async::sleep(std::time::Duration::from_millis(100 * attempt)).await,
+            }
+        }
+        match stored {
+            Some(done) if !done.is_empty() => done,
+            _ => {
+                let mut committed = found;
+                committed.put("status", Value::from("committed"));
+                committed
             }
         }
     } else {
-        let outcome = claim(&db, trusted, id, "rolled_back", false, &writing).await;
+        let outcome = claim(&db, trusted, id, "rolled_back", None, &writing).await;
         if writing.load(Ordering::SeqCst) {
             context.commit();
         }
@@ -151,8 +201,16 @@ fn status(status: &str) -> Document {
 /// `$claim()`: the transaction read again under a lock and marked `status`, so a concurrent
 /// commit cannot apply its operations twice, a rollback cannot follow a commit, and staging,
 /// which takes the same lock, cannot add operations after they are read. A commit passes
-/// `empty` to claim only a transaction with nothing staged. `writing` is set before the write.
-async fn claim(db: &Database, trusted: bool, id: &str, new: &str, empty: bool, writing: &AtomicBool) -> Result<Claim> {
+/// `expected`, the operations it read, and claims only a transaction that still holds that many.
+/// `writing` is set before the write.
+async fn claim(
+    db: &Database,
+    trusted: bool,
+    id: &str,
+    new: &str,
+    expected: Option<usize>,
+    writing: &AtomicBool,
+) -> Result<Claim> {
     let work = db.with_transaction(|| async move {
         // A retry starts over: a failed attempt rolled its write back.
         writing.store(false, Ordering::SeqCst);
@@ -160,7 +218,9 @@ async fn claim(db: &Database, trusted: bool, id: &str, new: &str, empty: bool, w
         if !staging::pending(&current) {
             return Ok(Claim::Settled);
         }
-        if empty && transaction::staged_any(db, &current).await? {
+        if let Some(expected) = expected
+            && transaction::staged_count(db, &current, expected as i64 + 1).await? != expected
+        {
             return Ok(Claim::Staged);
         }
         writing.store(true, Ordering::SeqCst);

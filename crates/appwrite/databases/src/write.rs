@@ -307,7 +307,7 @@ fn single_write(context: &Context) -> bool {
 
 /// Before the schema is available, conservatively include nested and relationship values.
 /// Operators can arrive as objects or JSON strings.
-fn has_operator(value: &Json) -> bool {
+pub(crate) fn has_operator(value: &Json) -> bool {
     match value {
         Json::Object(map) => {
             map.get("method").and_then(Json::as_str).is_some_and(Operator::is_method) || map.values().any(has_operator)
