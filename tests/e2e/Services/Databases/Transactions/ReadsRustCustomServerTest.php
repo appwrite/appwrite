@@ -342,6 +342,30 @@ final class ReadsRustCustomServerTest extends Scope
             ['databases', 'collectionId', 'documentId'],
             ['tablesdb', 'tableId', 'rowId'],
         ] as [$api, $container, $item]) {
+            // PHP stages the bulk operation. Each runtime commits directly with fallback disabled.
+            foreach ([$this->php, $this->rust] as $finisher) {
+                $id = $this->startTransaction($headers);
+                $transaction = "/$api/transactions/$id";
+                $batch = [['$id' => Id::unique(), 'position' => 5], ['$id' => Id::unique(), 'position' => 6]];
+                $staged = $this->php->call(Client::METHOD_POST, "$transaction/operations", $headers, [
+                    'operations' => [
+                        ['databaseId' => $database, $container => 'books', 'action' => 'bulkCreate', 'data' => $batch],
+                    ],
+                ]);
+                $this->assertSame(201, $staged['headers']['status-code']);
+                $this->assertSame(1, $staged['body']['operations']);
+                foreach ($batch as $row) {
+                    $this->assertRowView($rows . '/' . $row['$id'], $headers, [], null);
+                }
+                $finished = $finisher->call(Client::METHOD_PATCH, $transaction, $headers + ['x-appwrite-fallback' => '1'], ['commit' => true], followRedirects: false);
+                $this->assertSame(200, $finished['headers']['status-code']);
+                $this->assertSame('committed', $finished['body']['status']);
+                $this->assertSame(1, $finished['body']['operations']);
+                foreach ($batch as $row) {
+                    $this->assertRowView($rows . '/' . $row['$id'], $headers, [], ['position' => $row['position']]);
+                }
+            }
+
             foreach (['rollback', 'commit'] as $finish) {
                 foreach ([$this->php, $this->rust] as $writer) {
                     $id = $this->startTransaction($headers);

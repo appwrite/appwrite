@@ -1767,3 +1767,75 @@ async fn a_missing_counter_does_not_reveal_an_unreadable_document() {
     assert_eq!(stack.get(target, &[ADA]).await.body["text"], "Ada's");
     remove_databases("tx-private-counter");
 }
+
+/// PHP keeps each bulk create's original payload, even when a later operation
+/// updates the same row. Two staged operations here account for three writes.
+#[utopia_async::test]
+async fn bulk_create_commit_keeps_snapshots_and_counts_rows() {
+    let stack = serving("tx-commit-bulk").await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    stage(
+        &stack,
+        "batch",
+        "pending",
+        &[],
+        &[
+            (
+                "bulkCreate",
+                None,
+                json!([{"$id":"b3","title":"First","pages":7},{"$id":"b4","title":"Second","pages":8}]),
+            ),
+            ("upsert", Some("b3"), json!({"title":"Edited"})),
+        ],
+    )
+    .await;
+    let path = format!("{}/batch", TRANSACTIONS[0]);
+    let committed = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+    assert_eq!(committed.body["status"], "committed");
+    assert_eq!(committed.body["operations"], 2);
+    let writes: Vec<_> =
+        stack.usage().await.into_iter().filter(|m| m.0 == "databases.operations.writes").map(|m| m.1).collect();
+    assert_eq!(writes, [3]);
+    let published = messages(&stack.sent, "PUBLISH", "realtime");
+    assert_eq!(published.len(), 3);
+    for (event, (suffix, title)) in
+        published.iter().zip([("b3.create", "First"), ("b4.create", "Second"), ("b3.update", "Edited")])
+    {
+        assert_eq!(event["data"]["events"][0], format!("databases.legacy.collections.books.documents.{suffix}"));
+        assert_eq!(event["data"]["payload"]["title"], title);
+    }
+    let edited = stack.get(&format!("{BOOKS}/b3"), &keyed).await;
+    assert_eq!(edited.body["title"], "Edited");
+    assert_eq!(edited.body["pages"], 7);
+    assert_eq!(stack.get(&format!("{BOOKS}/b4"), &keyed).await.body["title"], "Second");
+    remove_databases("tx-commit-bulk");
+}
+
+#[utopia_async::test]
+async fn failure_after_bulk_create_rolls_back_every_row_and_event() {
+    let stack = serving("tx-bulk-rollback").await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    stage(
+        &stack,
+        "batch",
+        "pending",
+        &[],
+        &[
+            ("bulkCreate", None, json!([{"$id":"b3","title":"First"},{"$id":"b4","title":"Second"}])),
+            ("delete", Some("absent"), json!({})),
+        ],
+    )
+    .await;
+    let path = format!("{}/batch", TRANSACTIONS[1]);
+    let refused = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+    assert_eq!(refused.kind(), "row_not_found");
+    assert_eq!(stack.get(&path, &keyed).await.body["status"], "failed");
+    for id in ["b3", "b4"] {
+        assert_eq!(stack.get(&format!("{BOOKS}/{id}"), &keyed).await.status, 404);
+    }
+    assert!(!stack.usage().await.iter().any(|m| m.0 == "databases.operations.writes"));
+    assert!(messages(&stack.sent, "PUBLISH", "realtime").is_empty());
+    remove_databases("tx-bulk-rollback");
+}
