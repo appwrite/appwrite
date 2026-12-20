@@ -8,13 +8,6 @@ import { canAccessTopicSettings } from '@/lib/console-rbac-loader'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/messaging/topics/$topicId/settings',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.topic?.name ?? 'Topic', 'Messaging'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
 
@@ -37,6 +30,13 @@ export const Route = createFileRoute(
     const topic = queryClient.getQueryData<Models.Topic>(topicOpts.queryKey)
     return { topic }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.topic?.name ?? 'Topic', 'Messaging'),
+      },
+    ],
+  }),
   component: TopicSettingsPage,
 })
 

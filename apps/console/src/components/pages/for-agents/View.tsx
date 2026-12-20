@@ -56,7 +56,8 @@ export function View() {
           </Button>
           <Button asChild variant="outline" size="lg" className="h-10 text-[14px]">
             <Link
-              to="/docs/tooling/ai/mcp-servers"
+              to="/docs/$"
+              params={{ _splat: 'tooling/ai/mcp-servers' }}
               {...analyticsAttrs('for-agents-view-docs')}
             >
               {t('MCP docs')}
@@ -136,7 +137,8 @@ export function View() {
             </Button>
             <Button asChild variant="outline" size="sm" className="h-9 text-[13px]">
               <Link
-                to="/docs/tooling/ai/mcp-servers"
+                to="/docs/$"
+                params={{ _splat: 'tooling/ai/mcp-servers' }}
                 {...analyticsAttrs('for-agents-connect-mcp')}
               >
                 {t('Connect MCP')}

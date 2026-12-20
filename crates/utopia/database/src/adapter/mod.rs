@@ -636,8 +636,6 @@ pub trait Adapter: Send + Sync + 'static {
     /// adapter they built instead).
     fn as_any(&self) -> &dyn Any;
 
-    // ---- What the adapter offers -------------------------------------
-
     /// The capabilities the adapter supports (`capabilities()`): by default
     /// key, array and unique indexes.
     fn capabilities(&self) -> Capabilities {
@@ -723,8 +721,6 @@ pub trait Adapter: Send + Sync + 'static {
     fn upserts(&self) -> Option<&dyn Upserts> {
         None
     }
-
-    // ---- Settings ------------------------------------------------------
 
     /// `setAuthorization()`.
     fn set_authorization(&self, authorization: Arc<Authorization>) {
@@ -908,8 +904,6 @@ pub trait Adapter: Send + Sync + 'static {
         hooks.iter().fold(row, |row, hook| hook.decorate_row(row, &metadata))
     }
 
-    // ---- Transactions --------------------------------------------------
-
     /// Starts a transaction, or a savepoint inside one.
     async fn start_transaction(&self) -> Result<bool>;
 
@@ -931,12 +925,31 @@ pub trait Adapter: Send + Sync + 'static {
         self.state().lock().in_transaction > 0
     }
 
+    /// Whether a read for update now keeps its row until the transaction
+    /// ends, so no other write can delete it first. `false` when unknown.
+    /// No PHP counterpart.
+    fn locks_rows(&self) -> bool {
+        false
+    }
+
+    /// The engine behind this adapter, for diagnostics only: `postgres`, `mariadb`, `mysql`,
+    /// `sqlite`, `mongodb` or `memory`, and `unknown` for one that does not say. No PHP counterpart.
+    fn engine_name(&self) -> &'static str {
+        "unknown"
+    }
+
     /// The connections a read could be lent right now without waiting, of how many the pool
     /// holds: `None` for an adapter that is no pool (it has the one connection), none to spare
     /// inside a transaction (its calls share the pinned one). A caller that would run reads at
     /// once asks first, so it does not wait on a busy pool for a second connection. No PHP
     /// counterpart: PHP never reads at once.
     fn spare_connections(&self) -> Option<Spare> {
+        None
+    }
+
+    /// How long the adapter makes a call wait for a connection before it fails: `None` for an
+    /// adapter that is no pool. No PHP counterpart.
+    fn connection_timeout(&self) -> Option<std::time::Duration> {
         None
     }
 
@@ -980,8 +993,6 @@ pub trait Adapter: Send + Sync + 'static {
         crate::connection::is_lost(error)
     }
 
-    // ---- Databases -----------------------------------------------------
-
     /// Creates a database (`create()`).
     async fn create(&self, name: &str) -> Result<bool>;
 
@@ -999,8 +1010,6 @@ pub trait Adapter: Send + Sync + 'static {
 
     /// Deletes a database (`delete()`).
     async fn delete(&self, name: &str) -> Result<bool>;
-
-    // ---- Collections ---------------------------------------------------
 
     /// Creates a collection's storage (`createCollection()`).
     async fn create_collection(&self, collection: &str, attributes: &[Attribute], indexes: &[Index]) -> Result<bool>;
@@ -1036,8 +1045,6 @@ pub trait Adapter: Send + Sync + 'static {
     fn count_of_indexes(&self, collection: &Collection) -> Result<i64> {
         Ok(collection.indexes()?.len() as i64 + self.limits().default_indexes)
     }
-
-    // ---- Attributes ----------------------------------------------------
 
     /// Adds an attribute's column (`createAttribute()`).
     async fn create_attribute(&self, collection: &str, attribute: &Attribute) -> Result<bool>;
@@ -1078,8 +1085,6 @@ pub trait Adapter: Send + Sync + 'static {
     /// (`getColumnType()`).
     fn column_type(&self, attribute: &Attribute) -> Result<Option<String>>;
 
-    // ---- Indexes -------------------------------------------------------
-
     /// Creates an index (`createIndex()`): `attribute_types` maps each
     /// attribute to its type, `collation` each to its collation.
     async fn create_index(
@@ -1093,10 +1098,17 @@ pub trait Adapter: Send + Sync + 'static {
     /// Drops an index (`deleteIndex()`).
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool>;
 
+    /// The lowercased keys of the indexes listed by the definitions of the
+    /// collection a tenant other than `owner` holds, under shared tables on
+    /// an adapter that names an index by its key alone, so the one physical
+    /// index of each key serves those tenants too (`getSharedIndexes()`).
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        let _ = (collection, owner);
+        Ok(Vec::new())
+    }
+
     /// Renames an index (`renameIndex()`).
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool>;
-
-    // ---- Documents -----------------------------------------------------
 
     /// Stores a new document (`createDocument()`).
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document>;
@@ -1123,6 +1135,21 @@ pub trait Adapter: Send + Sync + 'static {
         skip_permissions: bool,
     ) -> Result<Document>;
 
+    /// Update a validated document with the keys the caller supplied and
+    /// any generated update timestamp. Adapters that require the complete
+    /// row retain the ordinary update path.
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        let _ = requested;
+        self.update_document(collection, id, document, skip_permissions).await
+    }
+
     /// Applies `updates` to `documents` (`updateDocuments()`);
     /// `skip_permissions` are the ids whose permissions the update keeps.
     async fn update_documents(
@@ -1135,7 +1162,10 @@ pub trait Adapter: Send + Sync + 'static {
 
     /// Adds `value` to an attribute, within `min` and `max`
     /// (`increaseDocumentAttribute()`); numbers may be numeric strings.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn increase_document_attribute(
         &self,
         collection: &Collection,
@@ -1285,6 +1315,22 @@ where
     Fut: Future<Output = Result<T>> + Send,
     T: Send,
 {
+    with_commit_observer(adapter, &|_| {}, callback).await
+}
+
+/// Report an outer commit or an uncertain outcome before a retry
+/// can replace its result. The observer never controls the retry decision.
+pub(crate) async fn with_commit_observer<A, T, F, Fut>(
+    adapter: &A,
+    observer: &(dyn Fn(bool) + Sync),
+    callback: F,
+) -> Result<T>
+where
+    A: Adapter + ?Sized,
+    F: FnMut() -> Fut + Send,
+    Fut: Future<Output = Result<T>> + Send,
+    T: Send,
+{
     let mut slot: Option<Result<T>> = None;
     let mut callback = Some(callback);
     let scope = {
@@ -1292,7 +1338,7 @@ where
         let body: TransactionBody<'_> = Box::new(move |inner: Arc<dyn Adapter>| {
             Box::pin(async move {
                 let Some(callback) = callback.take() else { return false };
-                let result = attempts(&*inner, callback).await;
+                let result = attempts(&*inner, observer, callback).await;
                 let succeeded = result.is_ok();
                 *slot = Some(result);
                 succeeded
@@ -1309,14 +1355,46 @@ where
             slot.unwrap_or_else(|| Err(Error::transaction("Failed to execute transaction")))
         }
         None => match callback.take() {
-            Some(callback) => attempts(adapter, callback).await,
+            Some(callback) => attempts(adapter, observer, callback).await,
             None => Err(Error::transaction("Failed to execute transaction")),
         },
     }
 }
 
+/// `adapter.start_transaction()`, its time counted as [`crate::phase::SQL_BEGIN`]: no
+/// delegated call times it.
+async fn begin<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
+    let started = std::time::Instant::now();
+    let begun = adapter.start_transaction().await;
+    crate::phase::record(crate::phase::SQL_BEGIN, started.elapsed());
+    begun
+}
+
+/// `adapter.commit_transaction()`, its time counted as [`crate::phase::SQL_COMMIT`].
+async fn commit<A: Adapter + ?Sized>(adapter: &A, observer: Option<&(dyn Fn(bool) + Sync)>) -> Result<bool> {
+    let started = std::time::Instant::now();
+    let committed = adapter.commit_transaction().await;
+    crate::phase::record(crate::phase::SQL_COMMIT, started.elapsed());
+    if let Some(observer) = observer {
+        match &committed {
+            Err(error) if commit_rolled_back(error) => {}
+            Ok(true) => observer(true),
+            Ok(false) | Err(_) => observer(false),
+        }
+    }
+    committed
+}
+
+/// A MySQL or MariaDB deadlock rolls back the transaction. Contention
+/// alone is insufficient: it also covers statement lock wait timeouts.
+fn commit_rolled_back(error: &Error) -> bool {
+    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
+        cause.kind() == Kind::Driver && cause.state() == Some("40001") && cause.driver_code() == Some(1213)
+    })
+}
+
 /// The attempts of [`with_transaction`] on `adapter`.
-async fn attempts<A, T, F, Fut>(adapter: &A, mut callback: F) -> Result<T>
+async fn attempts<A, T, F, Fut>(adapter: &A, observer: &(dyn Fn(bool) + Sync), mut callback: F) -> Result<T>
 where
     A: Adapter + ?Sized,
     F: FnMut() -> Fut,
@@ -1327,7 +1405,15 @@ where
         TransactionStrategy::Savepoints => {}
         TransactionStrategy::Direct => return callback().await,
         TransactionStrategy::Sessions { conflict_code, conflict_retries, conflict_wait } => {
-            return with_session_transaction(adapter, callback, conflict_code, conflict_retries, conflict_wait).await;
+            return with_session_transaction(
+                adapter,
+                observer,
+                callback,
+                conflict_code,
+                conflict_retries,
+                conflict_wait,
+            )
+            .await;
         }
     }
     let (depth, enclosed) = {
@@ -1350,7 +1436,7 @@ where
     for attempt in 0..=RETRIES {
         let mut started = false;
         let result: Result<T> = async {
-            adapter.start_transaction().await?;
+            begin(adapter).await?;
             started = true;
             let value = callback().await?;
             if in_transaction() <= depth {
@@ -1358,7 +1444,7 @@ where
                     "Failed to commit transaction: the transaction was lost before the callback returned",
                 ));
             }
-            adapter.commit_transaction().await?;
+            commit(adapter, outermost.then_some(observer)).await?;
             Ok(value)
         }
         .await;
@@ -1404,6 +1490,7 @@ where
 /// [`TransactionStrategy::Sessions`]: PHP's `Mongo::withTransaction()` loop.
 async fn with_session_transaction<A, T, F, Fut>(
     adapter: &A,
+    observer: &(dyn Fn(bool) + Sync),
     mut callback: F,
     conflict_code: i64,
     conflict_retries: u32,
@@ -1428,9 +1515,10 @@ where
     let mut attempt: u32 = 0;
     loop {
         let result: Result<T> = async {
-            adapter.start_transaction().await?;
+            begin(adapter).await?;
             let value = callback().await?;
-            adapter.commit_transaction().await?;
+            // Nested session writes use TransactionStrategy::Direct.
+            commit(adapter, Some(observer)).await?;
             Ok(value)
         }
         .await;
@@ -1669,6 +1757,39 @@ pub(crate) fn regex_matched(
         Ok(r) => Ok(matches!(r.value, php_std::pcre::Value::Int(1))),
         Err(_) => Ok(false),
     }
+}
+
+/// The lowercased `$id` of each index a stored index list holds, given as
+/// its JSON text or as an array (`indexKeys()`).
+#[cfg(any(feature = "memory", feature = "mariadb", feature = "mongo", feature = "redis"))]
+pub(crate) fn index_keys(indexes: &Value) -> Vec<String> {
+    let decoded;
+    let indexes = match indexes {
+        Value::Str(text) => {
+            decoded = php_std::json::decode_ext::<crate::value::Ext>(
+                text.as_bytes(),
+                Some(true),
+                php_std::json::DEFAULT_DEPTH,
+                php_std::json::Flags::NONE,
+            )
+            .unwrap_or(Value::Null);
+            &decoded
+        }
+        other => other,
+    };
+    let Value::Array(indexes) = indexes else {
+        return Vec::new();
+    };
+    indexes
+        .values()
+        .filter_map(|index| match index {
+            Value::Array(index) => match index.get_str(crate::document::ID) {
+                Some(Value::Str(key)) => Some(String::from_utf8_lossy(key.as_bytes()).to_ascii_lowercase()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 /// The sum of the numeric values of a Memory or Redis read (`sum()`): the

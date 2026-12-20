@@ -7,9 +7,9 @@
 //! Executions are read from the executions store ([`appwrite_core::executions`]), as PHP reads
 //! them.
 //!
-//! The writes, the downloads, the builds and everything that calls an executor stay on PHP. What
-//! a ported route serves that this port does not is refused as not implemented, naming one of
-//! [`unported::Unported`]'s reasons.
+//! Immediate JSON executions run on the executor or queue work when async is true.
+//! Scheduled and multipart executions stay on PHP. Unsupported requests name a reason from [`unported::Unported`].
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
@@ -19,6 +19,7 @@ pub struct Functions;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Functions];
 const READ: &[&str] = &["functions.read"];
+const EXECUTIONS_WRITE: &[&str] = &["executions.write", "execution.write"];
 const EXECUTIONS_READ: &[&str] = &["executions.read", "execution.read"];
 
 /// `resourceType` = `RESOURCE_TYPE_FUNCTIONS`.
@@ -66,17 +67,20 @@ impl Module for Functions {
 mod tests {
     use super::*;
 
-    /// `Modules/Functions/Services/Http.php`: the reads, in the order it adds them.
+    /// `Modules/Functions/Services/Http.php`: the actions, in the order it adds them.
     #[test]
     fn routes_keep_their_order() {
         let routes = Functions.routes();
-        let routes: Vec<(&str, &str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name, route.sdk_method)).collect();
+        let routes: Vec<(&str, &str, &str, &str)> = routes
+            .iter()
+            .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
+            .collect();
         let expected = [
             ("GET", "/v1/functions/:functionId", "getFunction", "get"),
             ("GET", "/v1/functions", "listFunctions", "list"),
             ("GET", "/v1/functions/:functionId/deployments/:deploymentId", "getDeployment", "getDeployment"),
             ("GET", "/v1/functions/:functionId/deployments", "listDeployments", "listDeployments"),
+            ("POST", "/v1/functions/:functionId/executions", "createExecution", "createExecution"),
             ("GET", "/v1/functions/:functionId/executions/:executionId", "getExecution", "getExecution"),
             ("GET", "/v1/functions/:functionId/executions", "listExecutions", "listExecutions"),
             ("GET", "/v1/functions/:functionId/variables/:variableId", "getVariable", "getVariable"),
@@ -85,19 +89,36 @@ mod tests {
         assert_eq!(routes, expected);
     }
 
-    /// Every route is in the `api` and `functions` groups, acts on a function and names no
+    /// Every route is in the `api` and `functions` groups, acts on a function and each read names no
     /// event, audit, alias, cache or abuse limit.
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Functions.routes() {
-            assert_eq!(route.groups, [Group::Api, Group::Functions], "{}", route.path);
-            assert_eq!(route.namespace, "functions", "{}", route.path);
-            assert_eq!(route.labels.resource_type, Some("functions"), "{}", route.path);
-            assert!(route.event.is_none() && route.audit.is_none(), "{}", route.path);
-            assert!(route.aliases.is_empty(), "{}", route.path);
-            assert!(!route.labels.dry_run && !route.labels.cache && route.labels.abuse.is_empty(), "{}", route.path);
-            let scopes: &[&str] = if route.path.contains("/executions") { EXECUTIONS_READ } else { READ };
-            assert_eq!(route.scopes, scopes, "{}", route.path);
+            assert_eq!(route.groups(), [Group::Api, Group::Functions], "{}", route.path());
+            assert_eq!(route.namespace(), "functions", "{}", route.path());
+            assert_eq!(route.labels().resource_type, Some("functions"), "{}", route.path());
+            if route.method() == Method::POST {
+                assert_eq!(route.event(), Some("functions.[functionId].executions.[executionId].create"));
+                assert!(route.labels().dry_run && route.labels().before_auth.is_some());
+                assert_eq!(route.scopes(), EXECUTIONS_WRITE);
+                let spec = route.spec().expect("createExecution SDK declaration");
+                let params = spec["params"].as_array().unwrap();
+                let names: Vec<_> = params.iter().map(|param| param["name"].as_str().unwrap()).collect();
+                assert_eq!(names, ["functionId", "body", "async", "path", "method", "headers", "scheduledAt"]);
+                assert_eq!(params[2]["default"], false);
+                assert_eq!(spec["responses"][0]["model"], "execution");
+                assert_eq!(spec["responses"][0]["code"], 201);
+                continue;
+            }
+            assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
+            assert!(route.aliases().is_empty(), "{}", route.path());
+            assert!(
+                !route.labels().dry_run && !route.labels().cache && route.labels().abuse.is_empty(),
+                "{}",
+                route.path()
+            );
+            let scopes: &[&str] = if route.path().contains("/executions") { EXECUTIONS_READ } else { READ };
+            assert_eq!(route.scopes(), scopes, "{}", route.path());
         }
     }
 }

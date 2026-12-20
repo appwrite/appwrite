@@ -41,43 +41,43 @@ class Http extends Service
     {
         $this->type = Service::TYPE_HTTP;
 
-        $this->addAction(Init::getName(), new Init());
+        $this->addAction('init', Init::class);
 
         // Videos
-        $this->addAction(CreateVideo::getName(), new CreateVideo());
-        $this->addAction(GetVideo::getName(), new GetVideo());
-        $this->addAction(ListVideos::getName(), new ListVideos());
-        $this->addAction(UpdateVideo::getName(), new UpdateVideo());
-        $this->addAction(DeleteVideo::getName(), new DeleteVideo());
+        $this->addAction('createVideo', CreateVideo::class);
+        $this->addAction('getVideo', GetVideo::class);
+        $this->addAction('listVideos', ListVideos::class);
+        $this->addAction('updateVideo', UpdateVideo::class);
+        $this->addAction('deleteVideo', DeleteVideo::class);
 
         // Timelines and thumbnails
-        $this->addAction(GetTimelines::getName(), new GetTimelines());
-        $this->addAction(GetThumbnail::getName(), new GetThumbnail());
+        $this->addAction('getTimeline', GetTimelines::class);
+        $this->addAction('getThumbnail', GetThumbnail::class);
 
         // Captions
-        $this->addAction(CreateCaption::getName(), new CreateCaption());
-        $this->addAction(ListCaptions::getName(), new ListCaptions());
-        $this->addAction(UpdateCaption::getName(), new UpdateCaption());
-        $this->addAction(DeleteCaption::getName(), new DeleteCaption());
+        $this->addAction('createCaption', CreateCaption::class);
+        $this->addAction('listCaptions', ListCaptions::class);
+        $this->addAction('updateCaption', UpdateCaption::class);
+        $this->addAction('deleteCaption', DeleteCaption::class);
 
         // Renditions
-        $this->addAction(CreateRendition::getName(), new CreateRendition());
-        $this->addAction(GetRendition::getName(), new GetRendition());
-        $this->addAction(ListRenditions::getName(), new ListRenditions());
-        $this->addAction(DeleteRendition::getName(), new DeleteRendition());
+        $this->addAction('createRendition', CreateRendition::class);
+        $this->addAction('getRendition', GetRendition::class);
+        $this->addAction('listRenditions', ListRenditions::class);
+        $this->addAction('deleteRendition', DeleteRendition::class);
 
         // Playback. HLS, DASH, and CMAF master manifests get separate routes so the
         // URL keeps its .m3u8/.mpd extension for players that infer the container
         // from it (ExoPlayer, AVURLAsset).
-        $this->addAction(GetHlsManifest::getName(), new GetHlsManifest());
-        $this->addAction(GetDashManifest::getName(), new GetDashManifest());
-        $this->addAction(GetCmafHlsManifest::getName(), new GetCmafHlsManifest());
-        $this->addAction(GetCmafDashManifest::getName(), new GetCmafDashManifest());
-        $this->addAction(GetStreamManifest::getName(), new GetStreamManifest());
-        $this->addAction(GetCmafStreamManifest::getName(), new GetCmafStreamManifest());
-        $this->addAction(GetSegment::getName(), new GetSegment());
-        $this->addAction(GetCaptionManifest::getName(), new GetCaptionManifest());
-        $this->addAction(GetCaptionSegment::getName(), new GetCaptionSegment());
+        $this->addAction('getHlsManifest', GetHlsManifest::class);
+        $this->addAction('getDashManifest', GetDashManifest::class);
+        $this->addAction('getCmafHlsManifest', GetCmafHlsManifest::class);
+        $this->addAction('getCmafDashManifest', GetCmafDashManifest::class);
+        $this->addAction('getStreamManifest', GetStreamManifest::class);
+        $this->addAction('getCmafStreamManifest', GetCmafStreamManifest::class);
+        $this->addAction('getSegment', GetSegment::class);
+        $this->addAction('getCaptionManifest', GetCaptionManifest::class);
+        $this->addAction('getCaptionSegment', GetCaptionSegment::class);
 
         // Licences for protected videos
         $this->addAction(CreateWidevineLicense::getName(), new CreateWidevineLicense());
@@ -87,6 +87,6 @@ class Http extends Service
         $this->addAction(CreateClearKeyLicense::getName(), new CreateClearKeyLicense());
 
         // Codecs
-        $this->addAction(ListCodecs::getName(), new ListCodecs());
+        $this->addAction('listCodecs', ListCodecs::class);
     }
 }

@@ -41,8 +41,9 @@ utopia-auth = { workspace = true, features = ["service"] }
 utopia-cache.workspace = true
 utopia-clickhouse = { workspace = true, default-features = false }
 utopia-client = { workspace = true, default-features = false }
-utopia-database = { workspace = true, default-features = false, features = ["mariadb-tls", "mysql", "overlay", "pool", "postgres", "postgres-tls"] }
-utopia-domains.workspace = true
+utopia-config.workspace = true
+utopia-database = { workspace = true, default-features = false, features = ["mariadb-tls", "mongo", "mysql", "overlay", "pool", "postgres", "postgres-tls"] }
+utopia-domains = { workspace = true, features = ["validators"] }
 utopia-dsn.workspace = true
 utopia-emails = { workspace = true, features = ["service"] }
 # `client`: the geo service is asked over HTTP.
@@ -50,9 +51,10 @@ utopia-geo = { workspace = true, features = ["client"] }
 utopia-http.workspace = true
 utopia-locale.workspace = true
 utopia-pools.workspace = true
-utopia-abuse.workspace = true
+utopia-abuse = { workspace = true, features = ["redis", "recaptcha"] }
 utopia-lock.workspace = true
 utopia-query.workspace = true
+utopia-mongo.workspace = true
 utopia-span.workspace = true
 utopia-system.workspace = true
 utopia-telemetry = { workspace = true, features = ["otlp"] }
@@ -69,3 +71,6 @@ backtrace = { workspace = true }
 flate2.workspace = true
 libc.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
+
+[lints]
+workspace = true

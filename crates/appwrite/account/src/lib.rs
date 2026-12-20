@@ -14,6 +14,7 @@
 //! OAuth2 sign-ins and session extensions are served for the providers
 //! [`oauth2`] has ported (the others are refused, so PHP serves them). ID token
 //! sign-ins, MFA challenges and passkey sign-ins stay on PHP.
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Limit, Module, Part, Route};
 use utopia_http::Method;
@@ -60,11 +61,25 @@ macro_rules! route {
         $(groups: $groups:expr,)?
         $(labels: $labels:expr,)?
         $(dry_run: $dry_run:literal,)?
-        action: $action:path
+        $(
+            summary: $summary:literal,
+            description: $description:literal,
+            group: $group:literal,
+            auth: $auth:expr,
+            $(preview_only_platforms: $preview_only_platforms:expr,)?
+            $(method_type: $method_type:expr,)?
+            $(content_type: $content_type:expr,)?
+            params: $params:ident,
+            responses: $responses:expr,
+            $(sdk_options: $options:expr,)?
+            $(sdk_current: $sdk_current:literal,)?
+            $(sdk_aliases: $sdk_aliases:expr,)?
+        )?
+        serve: $serve:ident $(($handler:path))?
     ) => {
         appwrite_core::route! {
             $crate::Method::$method, $path,
-            namespace: "account",
+            namespace: if $sdk.is_empty() { "" } else { "account" },
             aliases: route!(@aliases $($aliases)?),
             name: $name,
             sdk: $sdk,
@@ -73,7 +88,21 @@ macro_rules! route {
             audit: route!(@audit $($audit)?),
             groups: route!(@groups $($groups)?),
             labels: route!(@labels [$($labels)?] [$($dry_run)?]),
-            action: $action,
+            $(
+                summary: $summary,
+                description: $description,
+                group: $group,
+                auth: $auth,
+                $(preview_only_platforms: $preview_only_platforms,)?
+                $(method_type: $method_type,)?
+                $(content_type: $content_type,)?
+                params: $params,
+                responses: $responses,
+                $(sdk_options: $options,)?
+                $(sdk_current: $sdk_current,)?
+                $(sdk_aliases: $sdk_aliases,)?
+            )?
+            serve: $serve $(($handler))?,
         }
     };
     (@aliases) => { &[] };
@@ -107,7 +136,13 @@ impl Module for Account {
     }
 
     fn routes(&self) -> Vec<Route> {
-        http::ROUTES.to_vec()
+        http::ROUTES.iter().map(|(route, _)| route.clone()).collect()
+    }
+
+    fn rust_routes(&self) -> std::vec::IntoIter<Route> {
+        let mut routes: Vec<_> = http::ROUTES.iter().filter(|(route, _)| route.is_rust()).collect();
+        routes.sort_unstable_by_key(|(_, order)| *order);
+        routes.into_iter().map(|(route, _)| route.clone()).collect::<Vec<_>>().into_iter()
     }
 }
 
@@ -117,17 +152,17 @@ mod tests {
 
     #[test]
     fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
-        for route in Account.routes() {
-            let write = route.method.as_str() != "GET";
-            assert_eq!(route.labels.dry_run, write, "{} {}", route.method.as_str(), route.path);
+        for route in Account.rust_routes() {
+            let write = route.method().as_str() != "GET";
+            assert_eq!(route.labels().dry_run, write, "{} {}", route.method().as_str(), route.path());
         }
     }
 
     #[test]
     fn routes_keep_their_order() {
-        let routes = Account.routes();
+        let routes: Vec<_> = Account.rust_routes().collect();
         let routes: Vec<(&str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name)).collect();
+            routes.iter().map(|route| (route.method().as_str(), route.path(), route.name())).collect();
         let expected = [
             ("GET", "/v1/account", "get"),
             ("GET", "/v1/account/prefs", "getPrefs"),

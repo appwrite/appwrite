@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 use serde_json::Value;
-use utopia_cache::{Cache, Codec, Error as CacheError, None as NoCache, Redis as RedisCache};
+use utopia_cache::{AnyCodec, Cache, Codec, Error as CacheError, None as NoCache, Redis as RedisCache};
 use utopia_database::datetime::Timestamp;
 use utopia_queue::{self as queue, Consume, Delivery, Worker};
 use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
@@ -24,7 +24,7 @@ use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
 use crate::browser::{
     BrowserClient, BrowserError, HttpBrowserClient, build_capture_headers, framework_screenshot_sleep,
 };
-use crate::config::{Config, OpenSslKeys};
+use crate::config::{Config, SigningKeys};
 use crate::db::{BucketRow, Databases, NewFileRow, ProjectContext, ScreenshotStore};
 use crate::realtime::{RealtimePublisher, RedisRealtimePublisher};
 use crate::storage::{ScreenshotStorage, UtopiaScreenshotStorage};
@@ -94,7 +94,7 @@ pub struct ScreenshotRunner {
     storage: Arc<dyn ScreenshotStorage>,
     browser: Arc<dyn BrowserClient>,
     realtime: Arc<dyn RealtimePublisher>,
-    openssl_keys: OpenSslKeys,
+    signing_keys: SigningKeys,
     router_override: String,
     force_https: bool,
     is_cloud: bool,
@@ -109,7 +109,7 @@ impl ScreenshotRunner {
         storage: Arc<dyn ScreenshotStorage>,
         browser: Arc<dyn BrowserClient>,
         realtime: Arc<dyn RealtimePublisher>,
-        openssl_keys: OpenSslKeys,
+        signing_keys: SigningKeys,
         router_override: String,
         force_https: bool,
         is_cloud: bool,
@@ -122,7 +122,7 @@ impl ScreenshotRunner {
             storage,
             browser,
             realtime,
-            openssl_keys,
+            signing_keys,
             router_override,
             force_https,
             is_cloud,
@@ -373,7 +373,7 @@ impl ScreenshotRunner {
         rule_domain: &str,
         rule_deployment_id: &str,
     ) -> Result<BTreeMap<String, String>, CaptureError> {
-        let signing_key = self.openssl_keys.current_key().map_err(CaptureError::Transient)?;
+        let signing_key = self.signing_keys.signing_key().map_err(CaptureError::Transient)?;
         let zero_secret = if self.is_cloud {
             self.resolve_zero_secret(project).await.map_err(CaptureError::Transient)?
         } else {
@@ -563,26 +563,37 @@ fn main() -> ExitCode {
     code
 }
 
-/// Igbinary cache codec without `utopia-cache`'s process-wide decoded LRU.
+/// The shared cache's codec without `utopia-cache`'s process-wide decoded LRU: writes the
+/// format `_APP_CACHE_CODEC` names (igbinary when unset) and reads entries by their leading
+/// bytes, as `utopia_cache::Compat` does (igbinary, MessagePack, JSON).
 ///
 /// `utopia_cache::Igbinary` keeps up to 3 MiB of raw igbinary payloads (~45–65 MiB once expanded
 /// to `php_std::Value`) permanently in static caches tuned for the API server. This worker mounts
 /// Redis primarily to invalidate keys on document updates and reads deployments once (each with
 /// potentially large `buildLogs`), so retaining decoded payloads in process RAM only bloats RSS.
-#[derive(Debug, Clone, Copy, Default)]
-struct DirectIgbinary;
+#[derive(Debug, Clone, Copy)]
+struct DirectCompat {
+    writer: AnyCodec,
+}
 
-impl Codec for DirectIgbinary {
+impl Codec for DirectCompat {
     fn encode(&self, value: &php_std::Value) -> utopia_cache::Result<Vec<u8>> {
-        Ok(php_std::igbinary::serialize(value))
+        match self.writer {
+            AnyCodec::Igbinary => Ok(php_std::igbinary::serialize(value)),
+            other => other.encode(value),
+        }
     }
 
     fn decode(&self, bytes: &[u8]) -> utopia_cache::Result<php_std::Value> {
-        if bytes.is_empty() {
-            return Err(CacheError::Runtime("Value is not an igbinary payload.".into()));
+        match utopia_cache::Compat::format(bytes) {
+            "igbinary" => {
+                let owned = bytes::Bytes::copy_from_slice(bytes);
+                php_std::igbinary::unserialize(&owned).map_err(|e| CacheError::Runtime(e.to_string()))
+            }
+            "msgpack" => utopia_cache::MessagePack.decode_uncached(bytes),
+            "json" => utopia_cache::Json.decode(bytes),
+            _ => Err(CacheError::Runtime("Value carries an unsupported igbinary format version.".into())),
         }
-        let owned = bytes::Bytes::copy_from_slice(bytes);
-        php_std::igbinary::unserialize(&owned).map_err(|e| CacheError::Runtime(e.to_string()))
     }
 }
 
@@ -602,7 +613,8 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
                 .get_connection_manager()
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
-            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectIgbinary))), &config)
+            let writer = AnyCodec::named(config.redis.cache_codec.as_deref().unwrap_or_default()).map_err(start_err)?;
+            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectCompat { writer }))), &config)
         }
         None => Arc::new(Cache::from_dyn(Arc::new(NoCache))),
     };
@@ -616,7 +628,8 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
         config.screenshots.browser_host.clone(),
         Duration::from_secs(config.screenshots.timeout),
     ));
-    let openssl_keys = OpenSslKeys::from_env(&config.screenshots.openssl_key_current);
+    let signing_keys = SigningKeys::from_env(&config.screenshots.signing_key_current);
+    signing_keys.signing_key().map_err(|e| start_err(e.to_owned()))?;
 
     let queue_name = config.queue_name().to_owned();
     let queue_dsn = config.screenshots_queue_dsn();
@@ -627,7 +640,7 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
         storage,
         browser,
         realtime,
-        openssl_keys,
+        signing_keys,
         config.screenshots.router.clone(),
         config.screenshots.force_https != "disabled",
         config.is_cloud(),
@@ -895,8 +908,8 @@ mod tests {
         })
     }
 
-    fn test_keys() -> OpenSslKeys {
-        OpenSslKeys {
+    fn test_keys() -> SigningKeys {
+        SigningKeys {
             versions: HashMap::from([("1".to_owned(), "test-secret-key".to_owned())]),
             current: "1".to_owned(),
         }
@@ -1084,16 +1097,25 @@ mod tests {
     }
 
     #[test]
-    fn direct_igbinary_codec_matches_utopia_igbinary_wire_format() {
+    fn direct_codec_writes_its_writer_s_bytes_and_reads_every_shared_format() {
         let mut arr = php_std::Array::new();
         arr.set(php_std::ArrayKey::from("time"), php_std::Value::Int(1_700_000_000));
         arr.set(php_std::ArrayKey::from("data"), php_std::Value::from("screenshot"));
         let val = php_std::Value::Array(arr);
+        let entries = [
+            utopia_cache::Igbinary.encode(&val).unwrap(),
+            utopia_cache::MessagePack.encode(&val).unwrap(),
+            utopia_cache::Json.encode(&val).unwrap(),
+        ];
 
-        let expected_bytes = utopia_cache::Igbinary.encode(&val).unwrap();
-        let actual_bytes = DirectIgbinary.encode(&val).unwrap();
-        assert_eq!(actual_bytes, expected_bytes);
-        assert_eq!(DirectIgbinary.decode(&expected_bytes).unwrap(), val);
-        assert!(DirectIgbinary.decode(b"").is_err());
+        for writer in [AnyCodec::Igbinary, AnyCodec::MessagePack, AnyCodec::Json] {
+            let codec = DirectCompat { writer };
+            assert_eq!(codec.encode(&val).unwrap(), writer.encode(&val).unwrap(), "{writer:?}");
+            for entry in &entries {
+                assert_eq!(codec.decode(entry).unwrap(), val, "{writer:?}");
+            }
+            assert!(codec.decode(b"").is_err());
+            assert!(codec.decode(b"\0\0\0\x09anything").is_err());
+        }
     }
 }

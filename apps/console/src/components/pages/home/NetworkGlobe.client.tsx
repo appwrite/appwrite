@@ -21,13 +21,15 @@ export function NetworkGlobe({
   className?: string
 }) {
   const { config: globeConfig, themeKey } = useGlobeThemeConfig()
-  const segmentColors = useMemo(() => getNetworkSegmentColors(), [themeKey])
   const globePresence = useMemo(
-    () => buildCombinedNetworkGlobeData(segmentColors),
-    [segmentColors],
+    () =>
+      globeConfig
+        ? buildCombinedNetworkGlobeData(getNetworkSegmentColors())
+        : null,
+    [globeConfig],
   )
 
-  if (!globeConfig) {
+  if (!globeConfig || !globePresence) {
     return null
   }
 

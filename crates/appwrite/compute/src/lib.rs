@@ -2,5 +2,6 @@
 //! `Deployment`, `Execution`, `Variable`, `Headers`), their response format filters and the
 //! list `select`, rendered through [`appwrite_core::response::rules`]. Both services depend on
 //! this crate, and neither depends on the other.
+#![forbid(unsafe_code)]
 
 pub mod model;

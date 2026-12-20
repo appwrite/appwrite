@@ -18,6 +18,7 @@ import { PROBE_TYPES } from '@/lib/alerts/probes'
 import { useT } from '@/lib/i18n/translate'
 import {
   useEscalations,
+  useMarkAlertNotificationsRead,
   useProject,
   useUpdateAlert,
 } from '@/lib/react-query/hooks'
@@ -272,6 +273,7 @@ export function AlertDrawer({
   onAlertChange,
 }: AlertDrawerProps) {
   const t = useT()
+  useMarkAlertNotificationsRead(open ? alert?.$id : undefined)
   const firing = alert?.status === 'firing'
   const ratio = alert ? alertRatio(alert) : null
   const probe = PROBE_TYPES.find((entry) => entry.value === alert?.type)

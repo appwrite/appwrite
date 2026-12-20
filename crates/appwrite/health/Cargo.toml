@@ -10,5 +10,11 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
-serde_json.workspace = true
+serde.workspace = true
 utopia-http.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

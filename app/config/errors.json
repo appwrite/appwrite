@@ -1,0 +1,1825 @@
+{
+    "general_unknown": {
+        "name": "general_unknown",
+        "description": "An unknown error has occurred. Please check the logs for more information.",
+        "code": 500
+    },
+    "general_mock": {
+        "name": "general_mock",
+        "description": "General errors thrown by the mock controller used for testing.",
+        "code": 400
+    },
+    "general_access_forbidden": {
+        "name": "general_access_forbidden",
+        "description": "Access to this API is forbidden.",
+        "code": 401
+    },
+    "general_resource_blocked": {
+        "name": "general_resource_blocked",
+        "description": "Access to this resource is blocked.",
+        "code": 403
+    },
+    "general_unknown_origin": {
+        "name": "general_unknown_origin",
+        "description": "The request originated from an unknown origin. If you trust this domain, please list it as a trusted platform in the Appwrite console.",
+        "code": 403
+    },
+    "general_api_disabled": {
+        "name": "general_api_disabled",
+        "description": "The requested API is disabled. You can enable the API from the Appwrite console.",
+        "code": 403
+    },
+    "general_service_disabled": {
+        "name": "general_service_disabled",
+        "description": "The requested service is disabled. You can enable the service from the Appwrite console.",
+        "code": 403
+    },
+    "general_unauthorized_scope": {
+        "name": "general_unauthorized_scope",
+        "description": "The current user or API key does not have the required scopes to access the requested resource.",
+        "code": 401
+    },
+    "general_rate_limit_exceeded": {
+        "name": "general_rate_limit_exceeded",
+        "description": "Rate limit for the current endpoint has been exceeded. Please try again after some time.",
+        "code": 429
+    },
+    "general_resource_locked": {
+        "name": "general_resource_locked",
+        "description": "The requested resource is currently being modified by another request. Please retry after a brief delay.",
+        "code": 409
+    },
+    "general_smtp_disabled": {
+        "name": "general_smtp_disabled",
+        "description": "SMTP is disabled on your Appwrite instance. You can <a href=\"/docs/email-delivery\">learn more about setting up SMTP</a> in our docs.",
+        "code": 503
+    },
+    "general_phone_disabled": {
+        "name": "general_phone_disabled",
+        "description": "Phone provider is not configured. Please check the _APP_SMS_PROVIDER environment variable of your Appwrite server.",
+        "code": 503
+    },
+    "general_pwned_passwords_unavailable": {
+        "name": "general_pwned_passwords_unavailable",
+        "description": "The breached password service could not be reached, so the password could not be verified. Please try again later.",
+        "code": 503
+    },
+    "general_cache_unavailable": {
+        "name": "general_cache_unavailable",
+        "description": "The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying.",
+        "code": 503
+    },
+    "general_embedding_unavailable": {
+        "name": "general_embedding_unavailable",
+        "description": "The embedding service could not generate embeddings for this request. Please try again later.",
+        "code": 503
+    },
+    "general_embedding_text_too_long": {
+        "name": "general_embedding_text_too_long",
+        "description": "A text is longer than the selected embedding model can process. Split it into smaller chunks and try again.",
+        "code": 400
+    },
+    "general_argument_invalid": {
+        "name": "general_argument_invalid",
+        "description": "The request contains one or more invalid arguments. Please refer to the endpoint documentation.",
+        "code": 400
+    },
+    "general_attribute_query_limit_exceeded": {
+        "name": "general_attribute_query_limit_exceeded",
+        "description": "Query limit exceeded for the current attribute.",
+        "code": 400
+    },
+    "general_column_query_limit_exceeded": {
+        "name": "general_column_query_limit_exceeded",
+        "description": "Query limit exceeded for the current column.",
+        "code": 400
+    },
+    "general_query_invalid": {
+        "name": "general_query_invalid",
+        "description": "The query's syntax is invalid. Please check the query and try again.",
+        "code": 400
+    },
+    "general_route_not_found": {
+        "name": "general_route_not_found",
+        "description": "Route not found. Please ensure the endpoint is configured correctly and that the API route is valid for this SDK version. Refer to the API docs for more details.",
+        "code": 404
+    },
+    "general_cursor_not_found": {
+        "name": "general_cursor_not_found",
+        "description": "The cursor is invalid. This can happen if the item represented by the cursor has been deleted.",
+        "code": 400
+    },
+    "general_server_error": {
+        "name": "general_server_error",
+        "description": "An internal server error occurred.",
+        "code": 500
+    },
+    "general_protocol_unsupported": {
+        "name": "general_protocol_unsupported",
+        "description": "The request cannot be fulfilled with the current protocol. Please check the value of the _APP_OPTIONS_FORCE_HTTPS environment variable.",
+        "code": 426
+    },
+    "general_codes_disabled": {
+        "name": "general_codes_disabled",
+        "description": "Invitation codes are disabled on this server. Please contact the server administrator.",
+        "code": 500
+    },
+    "general_usage_disabled": {
+        "name": "general_usage_disabled",
+        "description": "Usage stats are disabled. You can enable them by setting the _APP_USAGE_STATS environment variable of your Appwrite server.",
+        "code": 403
+    },
+    "general_usage_not_ready": {
+        "name": "general_usage_not_ready",
+        "description": "Usage storage is not ready. Please retry after the usage schema has been initialized.",
+        "code": 503
+    },
+    "general_not_implemented": {
+        "name": "general_not_implemented",
+        "description": "This method was not fully implemented yet. If you believe this is a mistake, please upgrade your Appwrite server version.",
+        "code": 405
+    },
+    "general_invalid_email": {
+        "name": "general_invalid_email",
+        "description": "Value must be a valid email address.",
+        "code": 400
+    },
+    "general_invalid_phone": {
+        "name": "general_invalid_phone",
+        "description": "Value must be a valid phone number. Format this number with a leading '+' and a country code, e.g., +16175551212.",
+        "code": 400
+    },
+    "general_region_access_denied": {
+        "name": "general_region_access_denied",
+        "description": "Your location is not supported due to legal requirements.",
+        "code": 451
+    },
+    "general_bad_request": {
+        "name": "general_bad_request",
+        "description": "There was an error processing your request. Please check the inputs and try again.",
+        "code": 400
+    },
+    "general_feature_unsupported": {
+        "name": "general_feature_unsupported",
+        "description": "This feature is not supported with your current configuration.",
+        "code": 400
+    },
+    "user_count_exceeded": {
+        "name": "user_count_exceeded",
+        "description": "The current project has exceeded the maximum number of users. Please check your user limit in the Appwrite console.",
+        "code": 400
+    },
+    "user_console_count_exceeded": {
+        "name": "user_console_count_exceeded",
+        "description": "Sign up to the console is restricted. You can contact an administrator to update console sign up restrictions by setting _APP_CONSOLE_WHITELIST_ROOT to \"disabled\".",
+        "code": 501
+    },
+    "user_jwt_invalid": {
+        "name": "user_jwt_invalid",
+        "description": "The JWT token is invalid. Please check the value of the X-Appwrite-JWT header to ensure the correct token is being used.",
+        "code": 401
+    },
+    "user_already_exists": {
+        "name": "user_already_exists",
+        "description": "A user with the same id, email, or phone already exists in this project.",
+        "code": 409
+    },
+    "user_blocked": {
+        "name": "user_blocked",
+        "description": "The current user has been blocked.",
+        "code": 403
+    },
+    "user_invalid_token": {
+        "name": "user_invalid_token",
+        "description": "Invalid token passed in the request.",
+        "code": 401
+    },
+    "user_password_reset_required": {
+        "name": "user_password_reset_required",
+        "description": "The current user requires a password reset.",
+        "code": 412
+    },
+    "user_email_not_whitelisted": {
+        "name": "user_email_not_whitelisted",
+        "description": "Console registration is restricted to specific emails. Contact your administrator for more information.",
+        "code": 401
+    },
+    "user_invalid_code": {
+        "name": "user_invalid_code",
+        "description": "The specified code is not valid. Contact your administrator for more information.",
+        "code": 401
+    },
+    "user_ip_not_whitelisted": {
+        "name": "user_ip_not_whitelisted",
+        "description": "Console registration is restricted to specific IPs. Contact your administrator for more information.",
+        "code": 401
+    },
+    "user_invalid_credentials": {
+        "name": "user_invalid_credentials",
+        "description": "Invalid credentials. Please check the email and password.",
+        "code": 401
+    },
+    "user_anonymous_console_prohibited": {
+        "name": "user_anonymous_console_prohibited",
+        "description": "Anonymous users cannot be created for the console project.",
+        "code": 401
+    },
+    "user_session_already_exists": {
+        "name": "user_session_already_exists",
+        "description": "Creation of a session is prohibited when a session is active.",
+        "code": 401
+    },
+    "user_not_found": {
+        "name": "user_not_found",
+        "description": "User with the requested ID could not be found.",
+        "code": 404
+    },
+    "user_email_not_found": {
+        "name": "user_email_not_found",
+        "description": "User email could not be found.",
+        "code": 400
+    },
+    "user_email_already_exists": {
+        "name": "user_email_already_exists",
+        "description": "A user with the same email already exists in the current project.",
+        "code": 409
+    },
+    "user_email_disposable": {
+        "name": "user_email_disposable",
+        "description": "Disposable email addresses are not allowed. Please use a permanent email address.",
+        "code": 400
+    },
+    "user_email_free": {
+        "name": "user_email_free",
+        "description": "Free email addresses are not allowed. Please use a business or custom-domain email address.",
+        "code": 400
+    },
+    "user_email_not_canonical": {
+        "name": "user_email_not_canonical",
+        "description": "This email address must already be in its canonical form. Please remove aliases, tags, or provider-specific variations and try again.",
+        "code": 400
+    },
+    "user_email_not_corporate": {
+        "name": "user_email_not_corporate",
+        "description": "Only corporate email addresses are allowed. Please use a work email address and try again.",
+        "code": 400
+    },
+    "user_password_mismatch": {
+        "name": "user_password_mismatch",
+        "description": "Passwords do not match. Please check the password and confirm password.",
+        "code": 400
+    },
+    "password_recently_used": {
+        "name": "password_recently_used",
+        "description": "The password you are trying to use is similar to your previous password. For your security, please choose a different password and try again.",
+        "code": 400
+    },
+    "password_personal_data": {
+        "name": "password_personal_data",
+        "description": "The password you are trying to use contains references to your name, email, phone or userID. For your security, please choose a different password and try again.",
+        "code": 400
+    },
+    "password_pwned": {
+        "name": "password_pwned",
+        "description": "The password you are trying to use has been exposed in a known data breach. For your security, please choose a different password and try again.",
+        "code": 400
+    },
+    "user_session_not_found": {
+        "name": "user_session_not_found",
+        "description": "The current user session could not be found.",
+        "code": 404
+    },
+    "user_device_not_found": {
+        "name": "user_device_not_found",
+        "description": "The requested account switching device could not be found. Create one with the create device endpoint first.",
+        "code": 404
+    },
+    "user_device_session_not_found": {
+        "name": "user_device_session_not_found",
+        "description": "The requested session is not held by this account switching device.",
+        "code": 404
+    },
+    "user_identity_not_found": {
+        "name": "user_identity_not_found",
+        "description": "The identity could not be found. Please sign in with OAuth provider to create identity first.",
+        "code": 404
+    },
+    "user_unauthorized": {
+        "name": "user_unauthorized",
+        "description": "The current user is not authorized to perform the requested action.",
+        "code": 401
+    },
+    "user_auth_method_unsupported": {
+        "name": "user_auth_method_unsupported",
+        "description": "The requested authentication method is either disabled or unsupported. Please check the supported authentication methods in the Appwrite console.",
+        "code": 501,
+        "publish": false
+    },
+    "user_phone_already_exists": {
+        "name": "user_phone_already_exists",
+        "description": "A user with the same phone number already exists in the current project.",
+        "code": 409
+    },
+    "user_recovery_codes_already_exists": {
+        "name": "user_recovery_codes_already_exists",
+        "description": "The current user already generated recovery codes and they can only be read once for security reasons.",
+        "code": 409
+    },
+    "user_authenticator_not_found": {
+        "name": "user_authenticator_not_found",
+        "description": "Authenticator could not be found on the current user.",
+        "code": 404
+    },
+    "user_reauthentication_required": {
+        "name": "user_reauthentication_required",
+        "description": "This action requires a recent sign-in. Sign in again or complete an MFA challenge, then retry.",
+        "code": 401
+    },
+    "user_passkey_not_found": {
+        "name": "user_passkey_not_found",
+        "description": "Passkey with the requested ID could not be found on the current user.",
+        "code": 404
+    },
+    "user_passkey_already_exists": {
+        "name": "user_passkey_already_exists",
+        "description": "This passkey is already registered in the project.",
+        "code": 409
+    },
+    "user_passkey_limit_exceeded": {
+        "name": "user_passkey_limit_exceeded",
+        "description": "The maximum number of passkeys for this user has been reached. Delete an existing passkey to add a new one.",
+        "code": 400
+    },
+    "user_passkey_invalid": {
+        "name": "user_passkey_invalid",
+        "description": "The passkey credential could not be verified. Please restart the ceremony and try again.",
+        "code": 401
+    },
+    "user_recovery_codes_not_found": {
+        "name": "user_recovery_codes_not_found",
+        "description": "Recovery codes could not be found on the current user.",
+        "code": 404
+    },
+    "user_authenticator_already_verified": {
+        "name": "user_authenticator_already_verified",
+        "description": "This authenticator is already verified on the current user.",
+        "code": 409
+    },
+    "user_authenticator_last_factor": {
+        "name": "user_authenticator_last_factor",
+        "description": "This authenticator is the last verified factor of a user with MFA enabled. Disable MFA before deleting it.",
+        "code": 400
+    },
+    "user_phone_not_found": {
+        "name": "user_phone_not_found",
+        "description": "The current user does not have a phone number associated with their account.",
+        "code": 400
+    },
+    "user_missing_id": {
+        "name": "user_missing_id",
+        "description": "Missing ID from OAuth2 provider.",
+        "code": 400
+    },
+    "user_more_factors_required": {
+        "name": "user_more_factors_required",
+        "description": "More factors are required to complete the sign in process.",
+        "code": 401
+    },
+    "user_challenge_required": {
+        "name": "user_challenge_required",
+        "description": "A recently successful challenge is required to complete this action. A challenge is considered recent for 5 minutes.",
+        "code": 401
+    },
+    "user_oauth2_bad_request": {
+        "name": "user_oauth2_bad_request",
+        "description": "OAuth2 provider rejected the bad request.",
+        "code": 400
+    },
+    "user_oauth2_unauthorized": {
+        "name": "user_oauth2_unauthorized",
+        "description": "OAuth2 provider rejected the unauthorized request.",
+        "code": 401
+    },
+    "user_oauth2_token_invalid": {
+        "name": "user_oauth2_token_invalid",
+        "description": "The provided ID token is invalid, expired, or failed verification.",
+        "code": 401
+    },
+    "user_oauth2_state_invalid": {
+        "name": "user_oauth2_state_invalid",
+        "description": "The OAuth2 sign-in was not started from this browser, or it took too long to complete. Please start the sign-in again.",
+        "code": 401
+    },
+    "user_oauth2_provider_error": {
+        "name": "user_oauth2_provider_error",
+        "description": "OAuth2 provider returned some error.",
+        "code": 424
+    },
+    "user_oauth2_provider_failure": {
+        "name": "user_oauth2_provider_failure",
+        "description": "%s couldn't complete sign-in (%s). Please try again.",
+        "code": 424
+    },
+    "user_email_not_verified": {
+        "name": "user_email_not_verified",
+        "description": "User email is not verified",
+        "code": 400
+    },
+    "user_email_already_verified": {
+        "name": "user_email_already_verified",
+        "description": "User email is already verified",
+        "code": 409
+    },
+    "user_phone_not_verified": {
+        "name": "user_phone_not_verified",
+        "description": "User phone is not verified",
+        "code": 400
+    },
+    "user_phone_already_verified": {
+        "name": "user_phone_already_verified",
+        "description": "User phone is already verified",
+        "code": 409
+    },
+    "user_deletion_prohibited": {
+        "name": "user_deletion_prohibited",
+        "description": "User deletion is not allowed for users with active memberships. Please delete all confirmed memberships before deleting the account.",
+        "code": 400
+    },
+    "user_target_not_found": {
+        "name": "user_target_not_found",
+        "description": "The target could not be found.",
+        "code": 404
+    },
+    "user_target_already_exists": {
+        "name": "user_target_already_exists",
+        "description": "A target with the same ID already exists.",
+        "code": 409
+    },
+    "user_api_key_and_session_set": {
+        "name": "user_api_key_and_session_set",
+        "description": "API key and session used in the same request. Use either `setSession` or `setKey`. Learn about which authentication method to use in the SSR docs: https://appwrite.io/docs/products/auth/server-side-rendering",
+        "code": 403
+    },
+    "user_jwt_and_cookie_set": {
+        "name": "user_jwt_and_cookie_set",
+        "description": "JWT and cookie used in the same request. Use either `setJWT` or `setCookie`. Learn about which authentication method to use in the SSR docs: https://appwrite.io/docs/products/auth/server-side-rendering",
+        "code": 403
+    },
+    "user_jwt_creation_denied": {
+        "name": "user_jwt_creation_denied",
+        "description": "A JWT cannot be created from a request authorized with a JWT. Authenticate with a session cookie or session header instead.",
+        "code": 403
+    },
+    "user_impersonation_read_only": {
+        "name": "user_impersonation_read_only",
+        "description": "This account action is not allowed while impersonating a user.",
+        "code": 403
+    },
+    "api_key_expired": {
+        "name": "api_key_expired",
+        "description": "The ephemeral API key has expired. Please don't use ephemeral API keys for more than duration of the execution.",
+        "code": 401
+    },
+    "team_not_found": {
+        "name": "team_not_found",
+        "description": "Team with the requested ID could not be found.",
+        "code": 404
+    },
+    "team_invite_not_found": {
+        "name": "team_invite_not_found",
+        "description": "The requested team invitation could not be found.",
+        "code": 404
+    },
+    "team_invalid_secret": {
+        "name": "team_invalid_secret",
+        "description": "The team invitation secret is invalid. Please request a new invitation and try again.",
+        "code": 401
+    },
+    "team_membership_mismatch": {
+        "name": "team_membership_mismatch",
+        "description": "The membership ID does not belong to the team ID.",
+        "code": 404
+    },
+    "team_invite_mismatch": {
+        "name": "team_invite_mismatch",
+        "description": "The invite does not belong to the current user.",
+        "code": 401
+    },
+    "team_already_exists": {
+        "name": "team_already_exists",
+        "description": "Team with requested ID already exists. Please choose a different ID and try again.",
+        "code": 409
+    },
+    "resource_already_exists": {
+        "name": "resource_already_exists",
+        "description": "Resource with the requested ID already exists. Please choose a different ID and try again.",
+        "code": 409
+    },
+    "membership_not_found": {
+        "name": "membership_not_found",
+        "description": "Membership with the requested ID could not be found.",
+        "code": 404
+    },
+    "membership_already_exists": {
+        "name": "membership_already_exists",
+        "description": "Membership with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "membership_already_confirmed": {
+        "name": "membership_already_confirmed",
+        "description": "Membership is already confirmed.",
+        "code": 409
+    },
+    "membership_deletion_prohibited": {
+        "name": "membership_deletion_prohibited",
+        "description": "Membership deletion is prohibited.",
+        "code": 400
+    },
+    "membership_downgrade_prohibited": {
+        "name": "membership_downgrade_prohibited",
+        "description": "Membership role downgrade is prohibited.",
+        "code": 400
+    },
+    "avatar_set_not_found": {
+        "name": "avatar_set_not_found",
+        "description": "The requested avatar set could not be found.",
+        "code": 404
+    },
+    "avatar_not_found": {
+        "name": "avatar_not_found",
+        "description": "The request avatar could not be found.",
+        "code": 404
+    },
+    "avatar_image_not_found": {
+        "name": "avatar_image_not_found",
+        "description": "The requested image was not found at the URL.",
+        "code": 404
+    },
+    "avatar_remote_url_failed": {
+        "name": "avatar_remote_url_failed",
+        "description": "Failed to fetch favicon from the requested URL.",
+        "code": 404
+    },
+    "avatar_icon_not_found": {
+        "name": "avatar_icon_not_found",
+        "description": "The requested favicon could not be found.",
+        "code": 404
+    },
+    "avatar_svg_sanitization_failed": {
+        "name": "avatar_svg_sanitization_failed",
+        "description": "SVG sanitization failed.",
+        "code": 400
+    },
+    "storage_file_already_exists": {
+        "name": "storage_file_already_exists",
+        "description": "A storage file with the requested ID already exists.",
+        "code": 409
+    },
+    "storage_file_not_found": {
+        "name": "storage_file_not_found",
+        "description": "The requested file could not be found.",
+        "code": 404
+    },
+    "storage_device_not_found": {
+        "name": "storage_device_not_found",
+        "description": "The requested storage device could not be found.",
+        "code": 400
+    },
+    "storage_file_empty": {
+        "name": "storage_file_empty",
+        "description": "Empty file passed to the endpoint.",
+        "code": 400
+    },
+    "storage_file_type_unsupported": {
+        "name": "storage_file_type_unsupported",
+        "description": "The given file extension is not supported.",
+        "code": 400
+    },
+    "storage_image_resolution_exceeded": {
+        "name": "storage_image_resolution_exceeded",
+        "description": "The image resolution exceeds the maximum allowed for processing.",
+        "code": 400
+    },
+    "storage_invalid_file_size": {
+        "name": "storage_invalid_file_size",
+        "description": "The file size is either not valid or exceeds the maximum allowed size. Please check the file or the value of the _APP_STORAGE_LIMIT environment variable.",
+        "code": 400
+    },
+    "storage_invalid_file": {
+        "name": "storage_invalid_file",
+        "description": "The uploaded file is invalid. Please check the file and try again.",
+        "code": 403
+    },
+    "storage_bucket_already_exists": {
+        "name": "storage_bucket_already_exists",
+        "description": "A storage bucket with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "storage_bucket_not_found": {
+        "name": "storage_bucket_not_found",
+        "description": "Storage bucket with the requested ID could not be found.",
+        "code": 404
+    },
+    "storage_invalid_content_range": {
+        "name": "storage_invalid_content_range",
+        "description": "The content range is invalid. Please check the value of the Content-Range header.",
+        "code": 400
+    },
+    "storage_invalid_range": {
+        "name": "storage_invalid_range",
+        "description": "The requested range is not satisfiable. Please check the value of the Range header.",
+        "code": 416
+    },
+    "storage_invalid_appwrite_id": {
+        "name": "storage_invalid_appwrite_id",
+        "description": "The value for x-appwrite-id header is invalid. Please check the value of the x-appwrite-id header is a valid id and not unique().",
+        "code": 400
+    },
+    "storage_file_not_public": {
+        "name": "storage_file_not_public",
+        "description": "The requested file is not publicly readable.",
+        "code": 403
+    },
+    "storage_bucket_transformations_disabled": {
+        "name": "storage_bucket_transformations_disabled",
+        "description": "Image transformations are disabled for the requested bucket.",
+        "code": 403
+    },
+    "token_not_found": {
+        "name": "token_not_found",
+        "description": "The requested file token could not be found.",
+        "code": 404
+    },
+    "token_expired": {
+        "name": "token_expired",
+        "description": "The requested file token has expired.",
+        "code": 401
+    },
+    "token_resource_type_invalid": {
+        "name": "token_resource_type_invalid",
+        "description": "The resource type for the token is invalid.",
+        "code": 400
+    },
+    "installation_not_found": {
+        "name": "installation_not_found",
+        "description": "Installation with the requested ID could not be found. Check to see if the ID is correct, or create the installation.",
+        "code": 404
+    },
+    "provider_repository_not_found": {
+        "name": "provider_repository_not_found",
+        "description": "VCS (Version Control System) repository with the requested ID could not be found. Check to see if the ID is correct, and if the installation you provided still has access to it.",
+        "code": 404
+    },
+    "repository_not_found": {
+        "name": "repository_not_found",
+        "description": "Repository with the requested ID could not be found. Check to see if the ID is correct, or create the repository.",
+        "code": 404
+    },
+    "provider_contribution_conflict": {
+        "name": "provider_contribution_conflict",
+        "description": "External contribution is already authorized.",
+        "code": 409
+    },
+    "general_provider_failure": {
+        "name": "general_provider_failure",
+        "description": "VCS (Version Control System) provider failed to process the request. We believe this is an error with the VCS provider. Try again, or contact support for more information.",
+        "code": 400
+    },
+    "function_not_found": {
+        "name": "function_not_found",
+        "description": "Function with the requested ID could not be found.",
+        "code": 404
+    },
+    "function_runtime_unsupported": {
+        "name": "function_runtime_unsupported",
+        "description": "The requested runtime is either inactive or unsupported. Please check the value of the _APP_FUNCTIONS_RUNTIMES environment variable.",
+        "code": 404
+    },
+    "function_already_exists": {
+        "name": "function_already_exists",
+        "description": "Function with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "function_entrypoint_missing": {
+        "name": "function_entrypoint_missing",
+        "description": "Entrypoint for your Appwrite Function is missing. Please specify it when making deployment or update the entrypoint under your function's \"Settings\" > \"Configuration\" > \"Entrypoint\".",
+        "code": 404
+    },
+    "function_synchronous_timeout": {
+        "name": "function_synchronous_timeout",
+        "description": "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds.",
+        "code": 408
+    },
+    "function_asynchronous_timeout": {
+        "name": "function_asynchronous_timeout",
+        "description": "Asynchronous function execution timed out. Ensure the execution duration doesn't exceed the configured function timeout.",
+        "code": 408
+    },
+    "function_template_not_found": {
+        "name": "function_template_not_found",
+        "description": "Function Template with the requested ID could not be found.",
+        "code": 404
+    },
+    "function_runtime_not_detected": {
+        "name": "function_runtime_not_detected",
+        "description": "Function runtime could not be detected.",
+        "code": 400
+    },
+    "function_execute_permission_missing": {
+        "name": "function_execute_permission_missing",
+        "description": "To execute function using domain, execute permissions must include \"any\" or \"guests\".",
+        "code": 401
+    },
+    "site_not_found": {
+        "name": "site_not_found",
+        "description": "Site with the requested ID could not be found.",
+        "code": 404
+    },
+    "site_already_exists": {
+        "name": "site_already_exists",
+        "description": "Site with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "site_template_not_found": {
+        "name": "site_template_not_found",
+        "description": "Site Template with the requested ID could not be found.",
+        "code": 404
+    },
+    "build_not_found": {
+        "name": "build_not_found",
+        "description": "Build with the requested ID could not be found.",
+        "code": 404
+    },
+    "build_not_ready": {
+        "name": "build_not_ready",
+        "description": "Build with the requested ID is building and not ready for execution.",
+        "code": 400
+    },
+    "build_in_progress": {
+        "name": "build_in_progress",
+        "description": "Build with the requested ID is already in progress. Please wait before you can retry.",
+        "code": 400
+    },
+    "build_already_completed": {
+        "name": "build_already_completed",
+        "description": "Build with the requested ID is already completed and cannot be canceled.",
+        "code": 400
+    },
+    "build_canceled": {
+        "name": "build_canceled",
+        "description": "Build with the requested ID has been canceled.",
+        "code": 400
+    },
+    "build_failed": {
+        "name": "build_failed",
+        "description": "Build with the requested ID failed. Please check the logs for more information.",
+        "code": 400
+    },
+    "build_timeout": {
+        "name": "build_timeout",
+        "description": "Build timed out. Increase the build timeout via the `_APP_COMPUTE_BUILD_TIMEOUT` environment variable, or simplify the build to complete within the limit.",
+        "code": 408
+    },
+    "deployment_not_found": {
+        "name": "deployment_not_found",
+        "description": "Deployment with the requested ID could not be found.",
+        "code": 404
+    },
+    "deployment_invalid_file_size": {
+        "name": "deployment_invalid_file_size",
+        "description": "The deployment file size is either not valid or exceeds the maximum allowed size. Please check the file or the value of the _APP_COMPUTE_SIZE_LIMIT environment variable.",
+        "code": 400
+    },
+    "execution_not_found": {
+        "name": "execution_not_found",
+        "description": "Execution with the requested ID could not be found.",
+        "code": 404
+    },
+    "execution_in_progress": {
+        "name": "execution_in_progress",
+        "description": "Can't delete ongoing execution. Please wait for execution to finish before deleting it.",
+        "code": 400
+    },
+    "log_not_found": {
+        "name": "log_not_found",
+        "description": "Log with the requested ID could not be found.",
+        "code": 404
+    },
+    "presence_not_found": {
+        "name": "presence_not_found",
+        "description": "Presence with the requested ID could not be found.",
+        "code": 404
+    },
+    "presence_already_exists": {
+        "name": "presence_already_exists",
+        "description": "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "database_not_found": {
+        "name": "database_not_found",
+        "description": "Database with the requested ID '%s' could not be found.",
+        "code": 404
+    },
+    "database_already_exists": {
+        "name": "database_already_exists",
+        "description": "Database with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "database_timeout": {
+        "name": "database_timeout",
+        "description": "Database timed out. Try adjusting your queries or adding an index.",
+        "code": 408
+    },
+    "database_query_order_null": {
+        "name": "database_query_order_null",
+        "description": "The order attribute/column had a null value. Cursor pagination requires all documents/rows order attribute/column values are non-null.",
+        "code": 400
+    },
+    "database_query_out_of_range": {
+        "name": "database_query_out_of_range",
+        "description": "The query computed a value outside the range the database can represent. Try narrowing the query or aggregating a different attribute/column.",
+        "code": 400
+    },
+    "collection_not_found": {
+        "name": "collection_not_found",
+        "description": "Collection with the requested ID '%s' could not be found.",
+        "code": 404
+    },
+    "collection_already_exists": {
+        "name": "collection_already_exists",
+        "description": "A collection with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "table_not_found": {
+        "name": "table_not_found",
+        "description": "Table with the requested ID '%s' could not be found.",
+        "code": 404
+    },
+    "table_already_exists": {
+        "name": "table_already_exists",
+        "description": "A table with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "document_not_found": {
+        "name": "document_not_found",
+        "description": "Document with the requested ID '%s' could not be found.",
+        "code": 404
+    },
+    "document_invalid_structure": {
+        "name": "document_invalid_structure",
+        "description": "The document structure is invalid. Please ensure the attributes match the collection definition.",
+        "code": 400
+    },
+    "document_missing_data": {
+        "name": "document_missing_data",
+        "description": "The document data is missing. Try again with document data populated",
+        "code": 400
+    },
+    "document_missing_payload": {
+        "name": "document_missing_payload",
+        "description": "The document data and permissions are missing. You must provide either document data or permissions to be updated.",
+        "code": 400
+    },
+    "document_already_exists": {
+        "name": "document_already_exists",
+        "description": "Document with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "document_unique_constraint_violation": {
+        "name": "document_unique_constraint_violation",
+        "description": "Document violates a unique attribute constraint. Try again with different value(s).",
+        "code": 409
+    },
+    "document_update_conflict": {
+        "name": "document_update_conflict",
+        "description": "Remote document is newer than local.",
+        "code": 409
+    },
+    "document_delete_restricted": {
+        "name": "document_delete_restricted",
+        "description": "Document cannot be deleted because it is referenced by another document.",
+        "code": 403
+    },
+    "row_not_found": {
+        "name": "row_not_found",
+        "description": "Row with the requested ID '%s' could not be found.",
+        "code": 404
+    },
+    "row_invalid_structure": {
+        "name": "row_invalid_structure",
+        "description": "The row structure is invalid. Please ensure the columns match the table definition.",
+        "code": 400
+    },
+    "row_missing_data": {
+        "name": "row_missing_data",
+        "description": "The row data is missing. Try again with row data populated.",
+        "code": 400
+    },
+    "row_missing_payload": {
+        "name": "row_missing_payload",
+        "description": "The row data and permissions are missing. You must provide either row data or permissions to be updated.",
+        "code": 400
+    },
+    "row_already_exists": {
+        "name": "row_already_exists",
+        "description": "Row with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "row_unique_constraint_violation": {
+        "name": "row_unique_constraint_violation",
+        "description": "Row violates a unique column constraint. Try again with different value(s).",
+        "code": 409
+    },
+    "row_update_conflict": {
+        "name": "row_update_conflict",
+        "description": "Remote row is newer than local.",
+        "code": 409
+    },
+    "row_delete_restricted": {
+        "name": "row_delete_restricted",
+        "description": "Row cannot be deleted because it is referenced by another row.",
+        "code": 403
+    },
+    "attribute_not_found": {
+        "name": "attribute_not_found",
+        "description": "Attribute with the requested key '%s' could not be found.",
+        "code": 404
+    },
+    "attribute_unknown": {
+        "name": "attribute_unknown",
+        "description": "The attribute '%s' required for the index could not be found. Please confirm all your attributes are in the available state.",
+        "code": 400
+    },
+    "attribute_not_available": {
+        "name": "attribute_not_available",
+        "description": "The requested attribute '%s' is not yet available. Please try again later.",
+        "code": 400
+    },
+    "attribute_format_unsupported": {
+        "name": "attribute_format_unsupported",
+        "description": "The requested attribute format is not supported.",
+        "code": 400
+    },
+    "attribute_default_unsupported": {
+        "name": "attribute_default_unsupported",
+        "description": "Default values cannot be set for array or required attributes.",
+        "code": 400
+    },
+    "attribute_already_exists": {
+        "name": "attribute_already_exists",
+        "description": "Attribute with the requested key '%s' already exists. Attribute keys must be unique, try again with a different key.",
+        "code": 409
+    },
+    "attribute_limit_exceeded": {
+        "name": "attribute_limit_exceeded",
+        "description": "The maximum number or size of attributes for collection '%s' has been reached.",
+        "code": 400
+    },
+    "attribute_value_invalid": {
+        "name": "attribute_value_invalid",
+        "description": "The attribute value is invalid. Please check the type, range and value of the attribute.",
+        "code": 400
+    },
+    "attribute_type_invalid": {
+        "name": "attribute_type_invalid",
+        "description": "The attribute '%s' type is invalid.",
+        "code": 400
+    },
+    "attribute_invalid_resize": {
+        "name": "attribute_invalid_resize",
+        "description": "Existing data is too large for new size, truncate your existing data then try again.",
+        "code": 400
+    },
+    "ATTRIBUTE_TYPE_NOT_SUPPORTED": {
+        "name": "ATTRIBUTE_TYPE_NOT_SUPPORTED",
+        "description": "Attribute type '%s' is not supported.",
+        "code": 400
+    },
+    "relationship_value_invalid": {
+        "name": "relationship_value_invalid",
+        "description": "The relationship value is invalid.",
+        "code": 400
+    },
+    "column_not_found": {
+        "name": "column_not_found",
+        "description": "Column with the requested key '%s' could not be found.",
+        "code": 404
+    },
+    "column_unknown": {
+        "name": "column_unknown",
+        "description": "The column '%s' required for the index could not be found. Please confirm all your columns are in the available state.",
+        "code": 400
+    },
+    "column_not_available": {
+        "name": "column_not_available",
+        "description": "The requested column '%s' is not yet available. Please try again later.",
+        "code": 400
+    },
+    "column_format_unsupported": {
+        "name": "column_format_unsupported",
+        "description": "The requested column format is not supported.",
+        "code": 400
+    },
+    "column_default_unsupported": {
+        "name": "column_default_unsupported",
+        "description": "Default values cannot be set for array or required columns.",
+        "code": 400
+    },
+    "column_already_exists": {
+        "name": "column_already_exists",
+        "description": "Column with the requested key '%s' already exists. Column keys must be unique, try again with a different key.",
+        "code": 409
+    },
+    "column_limit_exceeded": {
+        "name": "column_limit_exceeded",
+        "description": "The maximum number or size of columns for table '%s' has been reached.",
+        "code": 400
+    },
+    "column_value_invalid": {
+        "name": "column_value_invalid",
+        "description": "The column value is invalid. Please check the type, range and value of the column.",
+        "code": 400
+    },
+    "column_type_invalid": {
+        "name": "column_type_invalid",
+        "description": "The column '%s' type is invalid.",
+        "code": 400
+    },
+    "column_invalid_resize": {
+        "name": "column_invalid_resize",
+        "description": "Existing data is too large for new size, truncate your existing data then try again.",
+        "code": 400
+    },
+    "COLUMN_TYPE_NOT_SUPPORTED": {
+        "name": "COLUMN_TYPE_NOT_SUPPORTED",
+        "description": "Column type '%s' is not supported.",
+        "code": 400
+    },
+    "index_not_found": {
+        "name": "index_not_found",
+        "description": "Index with the requested key '%s' could not be found.",
+        "code": 404
+    },
+    "index_limit_exceeded": {
+        "name": "index_limit_exceeded",
+        "description": "The maximum number of indexes for collection '%s' has been reached.",
+        "code": 400
+    },
+    "index_already_exists": {
+        "name": "index_already_exists",
+        "description": "Index with the requested key '%s' already exists. Try again with a different key.",
+        "code": 409
+    },
+    "index_invalid": {
+        "name": "index_invalid",
+        "description": "Index invalid.",
+        "code": 400
+    },
+    "index_dependency": {
+        "name": "index_dependency",
+        "description": "Attribute '%s' cannot be renamed or deleted. Please remove the associated index first.",
+        "code": 409
+    },
+    "column_index_not_found": {
+        "name": "column_index_not_found",
+        "description": "Index with the requested key '%s' could not be found.",
+        "code": 404
+    },
+    "column_index_limit_exceeded": {
+        "name": "column_index_limit_exceeded",
+        "description": "The maximum number of indexes for table '%s' has been reached.",
+        "code": 400
+    },
+    "column_index_already_exists": {
+        "name": "column_index_already_exists",
+        "description": "Index with the requested key '%s' already exists. Try again with a different key.",
+        "code": 409
+    },
+    "column_index_invalid": {
+        "name": "column_index_invalid",
+        "description": "Index invalid.",
+        "code": 400
+    },
+    "column_index_dependency": {
+        "name": "column_index_dependency",
+        "description": "Column '%s' cannot be renamed or deleted. Please remove the associated index first.",
+        "code": 409
+    },
+    "transaction_not_found": {
+        "name": "transaction_not_found",
+        "description": "Transaction with the requested ID '%s' could not be found.",
+        "code": 404
+    },
+    "transaction_already_exists": {
+        "name": "transaction_already_exists",
+        "description": "Transaction with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "transaction_invalid": {
+        "name": "transaction_invalid",
+        "description": "The transaction is invalid. Please check the transaction state and try again.",
+        "code": 400
+    },
+    "transaction_failed": {
+        "name": "transaction_failed",
+        "description": "The transaction has errored. Please check the transaction data and try again.",
+        "code": 400
+    },
+    "transaction_expired": {
+        "name": "transaction_expired",
+        "description": "The transaction has expired. Please create a new transaction and try again.",
+        "code": 410
+    },
+    "transaction_conflict": {
+        "name": "transaction_conflict",
+        "description": "The transaction has a conflict. Please resolve the conflict and try again.",
+        "code": 409
+    },
+    "transaction_limit_exceeded": {
+        "name": "transaction_limit_exceeded",
+        "description": "The maximum number of operations per transaction has been exceeded.",
+        "code": 400
+    },
+    "transaction_not_ready": {
+        "name": "transaction_not_ready",
+        "description": "The transaction is not ready yet. Please try again later.",
+        "code": 400
+    },
+    "project_not_found": {
+        "name": "project_not_found",
+        "description": "Project with the requested ID could not be found. Please check the value of the X-Appwrite-Project header to ensure the correct project ID is being used.",
+        "code": 404
+    },
+    "transfer_not_found": {
+        "name": "transfer_not_found",
+        "description": "Transfer with the requested ID could not be found.",
+        "code": 404
+    },
+    "transfer_invalid_secret": {
+        "name": "transfer_invalid_secret",
+        "description": "The transfer secret is invalid. Please ask the sender for a new transfer link.",
+        "code": 401
+    },
+    "transfer_expired": {
+        "name": "transfer_expired",
+        "description": "The transfer has expired. Please ask the sender for a new transfer link.",
+        "code": 410
+    },
+    "transfer_recipient_mismatch": {
+        "name": "transfer_recipient_mismatch",
+        "description": "The transfer can only be claimed by its recipient.",
+        "code": 403
+    },
+    "transfer_already_owned": {
+        "name": "transfer_already_owned",
+        "description": "The resource already belongs to this recipient.",
+        "code": 400
+    },
+    "transfer_already_accepted": {
+        "name": "transfer_already_accepted",
+        "description": "This transfer has already been accepted and cannot be used again.",
+        "code": 409
+    },
+    "project_already_exists": {
+        "name": "project_already_exists",
+        "description": "Project with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "project_provider_disabled": {
+        "name": "project_provider_disabled",
+        "description": "The chosen OAuth provider is disabled. You can enable the OAuth provider using the Appwrite console.",
+        "code": 412
+    },
+    "project_provider_unsupported": {
+        "name": "project_provider_unsupported",
+        "description": "The chosen OAuth provider is unsupported. Please check the <a href=\"/docs/client/account?sdk=web-default#accountCreateOAuth2Session\">Create OAuth2 Session docs</a> for the complete list of supported OAuth providers.",
+        "code": 400
+    },
+    "project_invalid_success_url": {
+        "name": "project_invalid_success_url",
+        "description": "Invalid redirect URL for OAuth success.",
+        "code": 400
+    },
+    "project_invalid_failure_url": {
+        "name": "project_invalid_failure_url",
+        "description": "Invalid redirect URL for OAuth failure.",
+        "code": 400
+    },
+    "project_reserved_project": {
+        "name": "project_reserved_project",
+        "description": "The project ID is reserved. Please choose another project ID.",
+        "code": 400
+    },
+    "project_key_expired": {
+        "name": "project_key_expired",
+        "description": "The project key has expired. Please generate a new key using the Appwrite console.",
+        "code": 401
+    },
+    "account_key_expired": {
+        "name": "account_key_expired",
+        "description": "The account API key has expired. Please generate a new key using the Appwrite console.",
+        "code": 401
+    },
+    "router_host_not_found": {
+        "name": "router_host_not_found",
+        "description": "Host is not trusted. This could occur because you have not configured a custom domain. Add a custom domain to your project first and try again.",
+        "code": 404
+    },
+    "router_domain_not_configured": {
+        "name": "router_domain_not_configured",
+        "description": "_APP_DOMAIN, _APP_DOMAIN_TARGET, and _APP_DOMAIN_FUNCTIONS environment variables have not been configured. Please configure the domain environment variables before accessing the Appwrite Console via any IP address or hostname other than localhost. This value could be an IP like 203.0.113.0 or a hostname like example.com.",
+        "code": 500
+    },
+    "rule_resource_not_found": {
+        "name": "rule_resource_not_found",
+        "description": "Resource could not be found. Please check if the resourceId and resourceType are correct, or if the resource actually exists.",
+        "code": 404
+    },
+    "rule_not_found": {
+        "name": "rule_not_found",
+        "description": "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists.",
+        "code": 404
+    },
+    "rule_already_exists": {
+        "name": "rule_already_exists",
+        "description": "Domain is already used. Please try again with a different domain.",
+        "code": 409
+    },
+    "rule_claim_required": {
+        "name": "rule_claim_required",
+        "description": "Domain is already used by another project. Add a TXT record _appwrite.<domain> with your project ID as the value, to claim the domain.",
+        "code": 409
+    },
+    "rule_verification_failed": {
+        "name": "rule_verification_failed",
+        "description": "Domain verification failed. Please check if your DNS records are correct and try again.",
+        "code": 400
+    },
+    "project_smtp_config_invalid": {
+        "name": "project_smtp_config_invalid",
+        "description": "Provided SMTP config is invalid. Please check the configured values and try again.",
+        "code": 400
+    },
+    "project_template_default_deletion": {
+        "name": "project_template_default_deletion",
+        "description": "You can't delete default template. If you are trying to reset your template changes, you can ignore this error as it's already been reset.",
+        "code": 401
+    },
+    "project_region_unsupported": {
+        "name": "project_region_unsupported",
+        "description": "The requested region is either inactive or unsupported. Please check the value of the _APP_REGIONS environment variable.",
+        "code": 400
+    },
+    "webhook_not_found": {
+        "name": "webhook_not_found",
+        "description": "Webhook with the requested ID could not be found.",
+        "code": 404
+    },
+    "webhook_already_exists": {
+        "name": "webhook_already_exists",
+        "description": "Webhook with the same ID already exists. Try again with a different ID.",
+        "code": 409
+    },
+    "webhook_delivery_failed": {
+        "name": "webhook_delivery_failed",
+        "description": "One or more webhook deliveries failed.",
+        "code": 502,
+        "publish": false
+    },
+    "monitor_not_found": {
+        "name": "monitor_not_found",
+        "description": "Monitor with the requested ID could not be found.",
+        "code": 404
+    },
+    "monitor_already_exists": {
+        "name": "monitor_already_exists",
+        "description": "Monitor with the same ID already exists. Try again with a different ID.",
+        "code": 409
+    },
+    "monitor_rules_invalid": {
+        "name": "monitor_rules_invalid",
+        "description": "The monitor's rules are invalid. A usage monitor takes one rule comparing a metric with a threshold, optionally scoped with equal('resourceType') and equal('resourceId') rules.",
+        "code": 400
+    },
+    "monitor_type_mismatch": {
+        "name": "monitor_type_mismatch",
+        "description": "The monitor is of a different type. Update it with the route for its type.",
+        "code": 400
+    },
+    "monitor_resource_not_found": {
+        "name": "monitor_resource_not_found",
+        "description": "The resource the monitor watches could not be found in this project.",
+        "code": 400
+    },
+    "alert_not_found": {
+        "name": "alert_not_found",
+        "description": "Alert with the requested ID could not be found.",
+        "code": 404
+    },
+    "alert_resolved": {
+        "name": "alert_resolved",
+        "description": "The alert has resolved. Only a firing alert can be acknowledged.",
+        "code": 400
+    },
+    "escalation_not_found": {
+        "name": "escalation_not_found",
+        "description": "Escalation with the requested ID could not be found in this organization.",
+        "code": 404
+    },
+    "escalation_already_exists": {
+        "name": "escalation_already_exists",
+        "description": "Escalation with the same ID already exists. Try again with a different ID.",
+        "code": 409
+    },
+    "escalation_in_use": {
+        "name": "escalation_in_use",
+        "description": "The escalation is used by a monitor. Move its monitors to another escalation or to `notify` roles first.",
+        "code": 409
+    },
+    "escalation_member_not_found": {
+        "name": "escalation_member_not_found",
+        "description": "A step names a user who is not a member of the organization.",
+        "code": 400
+    },
+    "key_not_found": {
+        "name": "key_not_found",
+        "description": "Key with the requested ID could not be found.",
+        "code": 404
+    },
+    "key_already_exists": {
+        "name": "key_already_exists",
+        "description": "Key with the same ID already exists. Try again with a different ID.",
+        "code": 409
+    },
+    "key_creation_denied": {
+        "name": "key_creation_denied",
+        "description": "This request cannot create or change the key. A JWT cannot create or change keys, an API key cannot create another stored API key, and a key never gives out scopes it does not hold or an expiry later than its own. Authenticate with a session instead, or use the ephemeral key endpoint for a short-lived key within your key's grant.",
+        "code": 403
+    },
+    "platform_not_found": {
+        "name": "platform_not_found",
+        "description": "Platform with the requested ID could not be found.",
+        "code": 404
+    },
+    "platform_method_unsupported": {
+        "name": "platform_method_unsupported",
+        "description": "The requested platform has invalid type. Please use corresponding update method for the platform type.",
+        "code": 400
+    },
+    "platform_already_exists": {
+        "name": "platform_already_exists",
+        "description": "This platform ID is already in use. Platform IDs must be unique across projects on the same Appwrite instance. Try a different ID.",
+        "code": 409
+    },
+    "variable_not_found": {
+        "name": "variable_not_found",
+        "description": "Variable with the requested ID could not be found.",
+        "code": 404
+    },
+    "variable_already_exists": {
+        "name": "variable_already_exists",
+        "description": "Variable with the same ID already exists in this project. Try again with a different ID.",
+        "code": 409
+    },
+    "variable_cannot_unset_secret": {
+        "name": "variable_cannot_unset_secret",
+        "description": "Secret variables cannot be marked as non-secret. Please re-create the variable if this is your intention.",
+        "code": 400
+    },
+    "variable_invalid_key": {
+        "name": "variable_invalid_key",
+        "description": "Variable key is not a valid environment variable name. Update or delete the variable, then retry the deployment.",
+        "code": 400
+    },
+    "graphql_no_query": {
+        "name": "graphql_no_query",
+        "description": "Param \"query\" is not optional.",
+        "code": 400
+    },
+    "graphql_too_many_queries": {
+        "name": "graphql_too_many_queries",
+        "description": "Too many queries.",
+        "code": 400
+    },
+    "graphql_method_unsupported": {
+        "name": "graphql_method_unsupported",
+        "description": "GET requests only support GraphQL query operations.",
+        "code": 405
+    },
+    "migration_not_found": {
+        "name": "migration_not_found",
+        "description": "Migration with the requested ID could not be found. Please verify that the provided ID is correct and try again.",
+        "code": 404
+    },
+    "migration_already_exists": {
+        "name": "migration_already_exists",
+        "description": "Migration with the requested ID already exists. Try again with a different ID.",
+        "code": 409
+    },
+    "migration_in_progress": {
+        "name": "migration_in_progress",
+        "description": "Migration is already in progress. You can check the status of the migration in your Appwrite Console's \"Settings\" > \"Migrations\".",
+        "code": 409
+    },
+    "migration_database_type_unsupported": {
+        "name": "migration_database_type_unsupported",
+        "description": "The specified database type is not supported for CSV import or export operations.",
+        "code": 400
+    },
+    "migration_source_project_id_required": {
+        "name": "migration_source_project_id_required",
+        "description": "A source projectId is required for Appwrite migrations. Provide it in the migration credentials.",
+        "code": 400
+    },
+    "migration_source_project_not_found": {
+        "name": "migration_source_project_not_found",
+        "description": "The source project for the provided projectId was not found. Verify the projectId and the API key has access to it.",
+        "code": 404
+    },
+    "migration_source_unauthorized": {
+        "name": "migration_source_unauthorized",
+        "description": "The source API key cannot read the requested resources of the source project. Verify the projectId, the API key, and that the key has read scopes for every resource you are migrating.",
+        "code": 401
+    },
+    "migration_source_type_invalid": {
+        "name": "migration_source_type_invalid",
+        "description": "The migration source type is invalid. Use one of the supported source types.",
+        "code": 400
+    },
+    "migration_destination_type_invalid": {
+        "name": "migration_destination_type_invalid",
+        "description": "The migration destination type is invalid. Use one of the supported destination types.",
+        "code": 400
+    },
+    "realtime_message_format_invalid": {
+        "name": "realtime_message_format_invalid",
+        "description": "Message format is not valid.",
+        "code": 1003
+    },
+    "realtime_policy_violation": {
+        "name": "realtime_policy_violation",
+        "description": "Policy violation.",
+        "code": 1008
+    },
+    "realtime_too_many_messages": {
+        "name": "realtime_too_many_messages",
+        "description": "Too many messages.",
+        "code": 1013
+    },
+    "realtime_too_many_connections": {
+        "name": "realtime_too_many_connections",
+        "description": "Too many open connections. Close an existing connection and try again.",
+        "code": 1013
+    },
+    "migration_provider_error": {
+        "name": "migration_provider_error",
+        "description": "An error occurred on the provider's side. Please try again later.",
+        "code": 400
+    },
+    "health_queue_size_exceeded": {
+        "name": "health_queue_size_exceeded",
+        "description": "Queue size threshold hit.",
+        "code": 503,
+        "publish": false
+    },
+    "health_certificate_expired": {
+        "name": "health_certificate_expired",
+        "description": "The SSL certificate for the specified domain has expired and is no longer valid.",
+        "code": 404
+    },
+    "health_invalid_host": {
+        "name": "health_invalid_host",
+        "description": "Failed to establish a connection to the specified domain. Please verify the domain name and ensure that the server is running and accessible.",
+        "code": 404
+    },
+    "provider_not_found": {
+        "name": "provider_not_found",
+        "description": "Provider with the requested ID could not be found.",
+        "code": 404
+    },
+    "provider_already_exists": {
+        "name": "provider_already_exists",
+        "description": "Provider with the requested ID already exists.",
+        "code": 409
+    },
+    "provider_incorrect_type": {
+        "name": "provider_incorrect_type",
+        "description": "Provider with the requested ID is of the incorrect type.",
+        "code": 400
+    },
+    "provider_missing_credentials": {
+        "name": "provider_missing_credentials",
+        "description": "Provider with the requested ID is missing credentials.",
+        "code": 400
+    },
+    "topic_not_found": {
+        "name": "topic_not_found",
+        "description": "Topic with the request ID could not be found.",
+        "code": 404
+    },
+    "topic_already_exists": {
+        "name": "topic_already_exists",
+        "description": "Topic with the request ID already exists.",
+        "code": 409
+    },
+    "subscriber_not_found": {
+        "name": "subscriber_not_found",
+        "description": "Subscriber with the request ID could not be found.",
+        "code": 404
+    },
+    "subscriber_already_exists": {
+        "name": "subscriber_already_exists",
+        "description": "Subscriber with the request ID already exists.",
+        "code": 409
+    },
+    "message_not_found": {
+        "name": "message_not_found",
+        "description": "Message with the requested ID could not be found.",
+        "code": 404
+    },
+    "message_already_exists": {
+        "name": "message_already_exists",
+        "description": "Message with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "message_missing_target": {
+        "name": "message_missing_target",
+        "description": "Message with the requested ID has no recipients (topics, users, targets, or emails).",
+        "code": 400
+    },
+    "message_already_sent": {
+        "name": "message_already_sent",
+        "description": "Message with the requested ID has already been sent.",
+        "code": 400
+    },
+    "message_already_processing": {
+        "name": "message_already_processing",
+        "description": "Message with the requested ID is already being processed.",
+        "code": 400
+    },
+    "message_already_failed": {
+        "name": "message_already_failed",
+        "description": "Message with the requested ID has already failed.",
+        "code": 400
+    },
+    "message_already_scheduled": {
+        "name": "message_already_scheduled",
+        "description": "Message with the requested ID has already been scheduled for delivery.",
+        "code": 400
+    },
+    "message_target_not_email": {
+        "name": "message_target_not_email",
+        "description": "Message with the target ID is not an email target.",
+        "code": 400
+    },
+    "message_target_not_sms": {
+        "name": "message_target_not_sms",
+        "description": "Message with the target ID is not an SMS target.",
+        "code": 400
+    },
+    "message_target_not_push": {
+        "name": "message_target_not_push",
+        "description": "Message with the target ID is not a push target.",
+        "code": 400
+    },
+    "message_missing_schedule": {
+        "name": "message_missing_schedule",
+        "description": "Message can not have status scheduled without a schedule.",
+        "code": 400
+    },
+    "schedule_not_found": {
+        "name": "schedule_not_found",
+        "description": "Schedule with the requested ID could not be found.",
+        "code": 404
+    },
+    "target_provider_invalid_type": {
+        "name": "target_provider_invalid_type",
+        "description": "Target has an invalid provider type.",
+        "code": 400
+    },
+    "user_id_missing": {
+        "name": "user_id_missing",
+        "description": "When using account API key, make sure to pass x-appwrite-user header with your user ID.",
+        "code": 403
+    },
+    "organization_id_missing": {
+        "name": "organization_id_missing",
+        "description": "When using organization API key, make sure to pass x-appwrite-organization header with your organization ID.",
+        "code": 403
+    },
+    "organization_creation_prohibited": {
+        "name": "organization_creation_prohibited",
+        "description": "This self-hosted instance already has an organization. Ask an organization owner to invite you instead.",
+        "code": 403
+    },
+    "project_id_missing": {
+        "name": "project_id_missing",
+        "description": "When using project API key, make sure to pass x-appwrite-project header with your project ID.",
+        "code": 403
+    },
+    "mock_number_already_exists": {
+        "name": "mock_number_already_exists",
+        "description": "Mock number with the requested number already exists. Try again with a different number. or update OTP of existing mock number.",
+        "code": 409
+    },
+    "mock_number_not_found": {
+        "name": "mock_number_not_found",
+        "description": "Mock number with the requested number could not be found.",
+        "code": 404
+    },
+    "mock_number_limit_exceeded": {
+        "name": "mock_number_limit_exceeded",
+        "description": "The maximum number of mock phones for this project has been reached.",
+        "code": 400
+    },
+    "insight_not_found": {
+        "name": "insight_not_found",
+        "description": "Insight with the requested ID could not be found.",
+        "code": 404
+    },
+    "insight_already_exists": {
+        "name": "insight_already_exists",
+        "description": "Insight with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "report_not_found": {
+        "name": "report_not_found",
+        "description": "Report with the requested ID could not be found.",
+        "code": 404
+    },
+    "report_already_exists": {
+        "name": "report_already_exists",
+        "description": "Report with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
+    "video_not_found": {
+        "name": "video_not_found",
+        "description": "Video with the requested ID could not be found.",
+        "code": 404
+    },
+    "video_already_exists": {
+        "name": "video_already_exists",
+        "description": "A video with the same ID already exists in this project.",
+        "code": 409
+    },
+    "video_not_valid": {
+        "name": "video_not_valid",
+        "description": "The requested file is not a valid video or audio file.",
+        "code": 400
+    },
+    "video_profile_not_found": {
+        "name": "video_profile_not_found",
+        "description": "Video profile with the requested ID could not be found.",
+        "code": 404
+    },
+    "video_profile_already_exists": {
+        "name": "video_profile_already_exists",
+        "description": "A video profile with the same ID, or the same width, height, bitrates, and codec, already exists.",
+        "code": 409
+    },
+    "video_codec_disabled": {
+        "name": "video_codec_disabled",
+        "description": "The requested video codec is not enabled on this instance.",
+        "code": 400
+    },
+    "video_codec_output_unsupported": {
+        "name": "video_codec_output_unsupported",
+        "description": "The requested output format is not supported for this video codec.",
+        "code": 400
+    },
+    "video_rendition_not_found": {
+        "name": "video_rendition_not_found",
+        "description": "Video rendition with the requested ID could not be found.",
+        "code": 404
+    },
+    "video_rendition_already_exists": {
+        "name": "video_rendition_already_exists",
+        "description": "A rendition with the same profile and output already exists for this video. Delete it before creating again.",
+        "code": 409
+    },
+    "video_rendition_in_progress": {
+        "name": "video_rendition_in_progress",
+        "description": "Cannot delete a video or rendition while a rendition is still being encoded. Wait for the job to finish, or wait until a stuck rendition is older than the retention window.",
+        "code": 409
+    },
+    "video_rendition_segment_not_found": {
+        "name": "video_rendition_segment_not_found",
+        "description": "Video rendition segment with the requested ID could not be found.",
+        "code": 404
+    },
+    "video_caption_not_found": {
+        "name": "video_caption_not_found",
+        "description": "Video caption with the requested ID could not be found.",
+        "code": 404
+    },
+    "video_caption_not_valid": {
+        "name": "video_caption_not_valid",
+        "description": "The requested file is not a valid caption file.",
+        "code": 400
+    },
+    "video_caption_in_progress": {
+        "name": "video_caption_in_progress",
+        "description": "Cannot delete a caption while it is processing. Wait for the job to finish, or wait until a stuck caption is older than the retention window.",
+        "code": 409
+    },
+    "video_caption_segment_not_found": {
+        "name": "video_caption_segment_not_found",
+        "description": "Video caption segment with the requested ID could not be found.",
+        "code": 404
+    },
+    "video_thumbnail_not_found": {
+        "name": "video_thumbnail_not_found",
+        "description": "Video thumbnail with the requested ID could not be found.",
+        "code": 404
+    },
+    "video_timelines_not_found": {
+        "name": "video_timelines_not_found",
+        "description": "Video timeline could not be found. The video may still be processing.",
+        "code": 404
+    },
+    "video_timeline_in_progress": {
+        "name": "video_timeline_in_progress",
+        "description": "Cannot delete a video while its timeline is being generated. Wait for the job to finish, or wait until a stuck timeline is older than the retention window.",
+        "code": 409
+    },
+    "video_provider_not_found": {
+        "name": "video_provider_not_found",
+        "description": "Video provider with the requested ID could not be found.",
+        "code": 404
+    },
+    "video_provider_already_exists": {
+        "name": "video_provider_already_exists",
+        "description": "A video provider with the same ID, or of the same type, already exists. A project connects one account per DRM provider type.",
+        "code": 409
+    },
+    "video_provider_incorrect_type": {
+        "name": "video_provider_incorrect_type",
+        "description": "The video provider is of another type than the one in the path. Update it through the route of its own type.",
+        "code": 400
+    },
+    "video_provider_missing_credentials": {
+        "name": "video_provider_missing_credentials",
+        "description": "The video provider cannot be enabled until every credential its type needs is set.",
+        "code": 400
+    },
+    "video_provider_conflict": {
+        "name": "video_provider_conflict",
+        "description": "The video provider cannot be enabled together with the providers already enabled: only one may license each DRM system.",
+        "code": 409
+    },
+    "video_protection_output_unsupported": {
+        "name": "video_protection_output_unsupported",
+        "description": "A protected video cannot be packaged as HLS, whose segments are MPEG-TS. Create a CMAF rendition instead; HLS players read it too.",
+        "code": 400
+    },
+    "video_protection_unavailable": {
+        "name": "video_protection_unavailable",
+        "description": "No enabled video provider can license this video for the requested DRM system. Connect and enable a provider in the project settings.",
+        "code": 409
+    },
+    "video_protection_in_use": {
+        "name": "video_protection_in_use",
+        "description": "The protection of a video cannot change while it has renditions. Delete its renditions first, then change the protection and create them again.",
+        "code": 409
+    },
+    "video_key_not_found": {
+        "name": "video_key_not_found",
+        "description": "The video has no encryption key for this output yet. Licences can be requested once a rendition of the output is ready.",
+        "code": 404
+    },
+    "video_license_not_valid": {
+        "name": "video_license_not_valid",
+        "description": "The licence request is not valid. Send the request body exactly as the device's DRM module wrote it.",
+        "code": 400
+    },
+    "video_license_failed": {
+        "name": "video_license_failed",
+        "description": "The DRM provider refused or failed the licence request. Check the provider's credentials and endpoint.",
+        "code": 424
+    },
+    "review_not_found": {
+        "name": "review_not_found",
+        "description": "Review with the requested ID could not be found.",
+        "code": 404
+    },
+    "review_learning_not_found": {
+        "name": "review_learning_not_found",
+        "description": "Learning with the requested ID could not be found.",
+        "code": 404
+    },
+    "review_chat_not_found": {
+        "name": "review_chat_not_found",
+        "description": "No answer was queued for the requested comment on this repository and pull request.",
+        "code": 404
+    },
+    "review_status_invalid": {
+        "name": "review_status_invalid",
+        "description": "The review has already ended and its status can no longer change.",
+        "code": 409
+    },
+    "review_repository_already_exists": {
+        "name": "review_repository_already_exists",
+        "description": "Code review is already on for this repository in this project.",
+        "code": 409
+    }
+}

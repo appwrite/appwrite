@@ -521,8 +521,27 @@ impl Sql {
             let table = self.table(&name);
             let alias = self.quote(alias);
             let uid = self.quote(storage::UID);
+            // Include the access grants in the same writer snapshot as the inline permissions.
+            let projection;
+            let fields = if database::readback::WRITER_READBACK.try_with(|patch| *patch).unwrap_or(false) {
+                let grants = self.table(&storage::permissions_table(&name));
+                let aggregate = match self.engine {
+                    Engine::Postgres => "json_agg(json_build_array(p._type, p._permission))::text",
+                    Engine::Sqlite => "json_group_array(json_array(p._type, p._permission))",
+                    Engine::MySql | Engine::MariaDb => "JSON_ARRAYAGG(JSON_ARRAY(p._type, p._permission))",
+                };
+                let tenant =
+                    if self.shared_tables() { format!(" AND p._tenant = {alias}._tenant") } else { String::new() };
+                projection = format!(
+                    "*, (SELECT {aggregate} FROM {grants} AS p WHERE p._document = {alias}.{uid}{tenant}) AS {}",
+                    self.quote("$readbackGrants")
+                );
+                &projection
+            } else {
+                "*"
+            };
             let mut sql = format!(
-                "SELECT * FROM {table} AS {alias} WHERE {} = :{}",
+                "SELECT {fields} FROM {table} AS {alias} WHERE {} = :{}",
                 self.collate_document_id(&uid),
                 storage::UID
             );
@@ -726,7 +745,10 @@ impl Sql {
 
     /// `increaseDocumentAttribute()`: `col = COALESCE(col, 0) + ?` within
     /// the bounds given.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn increase_document_attribute(
         &self,
         collection: &Collection,

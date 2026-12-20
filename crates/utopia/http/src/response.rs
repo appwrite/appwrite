@@ -12,7 +12,6 @@ mod aborted;
 /// PHP: `Response::CONTENT_TYPE_*`.
 pub mod content_type;
 mod cookie;
-mod head;
 mod reason;
 /// The `SameSite` values of a cookie.
 ///
@@ -35,7 +34,6 @@ use crate::headers::Headers;
 
 pub use aborted::Aborted;
 pub use cookie::Cookie;
-pub(crate) use head::Head;
 pub use reason::reason;
 pub(crate) use stream::Stream;
 pub use wire::Wire;
@@ -479,12 +477,13 @@ impl Response {
     fn stream_head(&mut self, body: Option<Bytes>) {
         let Some(stream) = self.stream.as_mut() else { return };
         if let Some(tx) = stream.head.take() {
-            let head = Head {
-                status: self.wire.status.unwrap_or(200),
-                headers: self.wire.headers.clone(),
-                cookies: self.wire.cookies.clone(),
-                body,
+            // Build the HTTP response from the borrowed wire state. Hooks
+            // can still inspect it after sending, without a second snapshot.
+            let body = match body {
+                Some(bytes) => full_body(bytes),
+                None => stream.chunks(),
             };
+            let head = head_response(self.wire.status.unwrap_or(200), &self.wire.headers, &self.wire.cookies, body);
             let _ = tx.send(head);
         }
     }
@@ -911,13 +910,15 @@ impl Response {
 
     /// The hyper response for what was sent (sends the staged body first).
     pub fn into_http(mut self) -> http::Response<Body> {
-        use http_body_util::BodyExt;
         self.flush();
         let streamed = self.staged_body.take();
+        if streamed.is_some() {
+            self.extensions.remove::<crate::server::after_send::AfterSend>();
+        }
         let wire = self.wire;
         let body = match streamed {
             Some((body, _)) => body,
-            None => http_body_util::Full::new(Bytes::from(wire.body)).map_err(|never| match never {}).boxed(),
+            None => full_body(Bytes::from(wire.body)),
         };
         let mut response = head_response(wire.status.unwrap_or(200), &wire.headers, &wire.cookies, body);
         *response.extensions_mut() = self.extensions;
@@ -951,8 +952,13 @@ impl futures_util::Stream for Exclusive {
     }
 }
 
+fn full_body(bytes: Bytes) -> Body {
+    use http_body_util::BodyExt;
+    http_body_util::Full::new(bytes).map_err(|never| match never {}).boxed()
+}
+
 /// A hyper response from a head and a body.
-pub(crate) fn head_response(
+fn head_response(
     status: u16,
     headers: &[(String, Vec<String>)],
     cookies: &[Cookie],
@@ -966,7 +972,9 @@ pub(crate) fn head_response(
             for (name, values) in headers {
                 let Ok(name) = HeaderName::from_bytes(name.as_bytes()) else { continue };
                 for v in values {
-                    if let Ok(v) = HeaderValue::from_str(v) {
+                    // From the bytes: http 1.6 refuses non-ASCII text from a `&str` (obs-text,
+                    // e.g. a UTF-8 file name), which PHP sends as it is.
+                    if let Ok(v) = HeaderValue::from_bytes(v.as_bytes()) {
                         headers_out.append(name.clone(), v);
                     }
                 }
@@ -992,6 +1000,15 @@ pub(crate) fn head_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_ascii_header_values_are_sent() {
+        let mut r = Response::with_body(StatusCode::OK, "text/plain", "");
+        r.add_header("content-disposition", "attachment; filename=\"café.txt\"");
+        let http = r.into_http();
+        let value = http.headers().get("content-disposition").expect("header kept");
+        assert_eq!(value.as_bytes(), "attachment; filename=\"café.txt\"".as_bytes());
+    }
 
     #[test]
     fn staged_stream() {

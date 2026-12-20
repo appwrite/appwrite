@@ -395,16 +395,19 @@ pub fn project_global_collections() -> Vec<String> {
 mod tests {
 
     /// `DEPLOYMENTS_SELECTABLE` is every attribute of the `deployments` collection, in the order
-    /// `app/config/collections/projects.php` declares them.
+    /// `app/config/collections/projects.json` declares them.
     #[test]
     fn deployments_selectable_is_the_collection_s_attributes() {
         let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/collections/projects.php");
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/collections/projects.json");
         let source = std::fs::read_to_string(path).unwrap();
-        let (_, rest) = source.split_once("'$id' => Id::custom('deployments'),").unwrap();
-        let (attributes, _) = rest.split_once("'indexes' =>").unwrap();
-        let keys: Vec<&str> =
-            attributes.split("(key: '").skip(1).map(|rest| rest.split_once('\'').unwrap().0).collect();
+        let collections: serde_json::Value = serde_json::from_str(&source).unwrap();
+        let keys: Vec<&str> = collections["deployments"]["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|attr| attr["key"].as_str().unwrap())
+            .collect();
         assert_eq!(keys, DEPLOYMENTS_SELECTABLE);
     }
 
@@ -413,20 +416,15 @@ mod tests {
     /// The top-level keys of a collections config file.
     fn keys(path: &str) -> Option<Vec<String>> {
         let source = std::fs::read_to_string(path).ok()?;
-        Some(
-            source
-                .lines()
-                .filter_map(|l| l.strip_prefix("    '"))
-                .filter_map(|l| l.split_once("' => ["))
-                .map(|(k, _)| k.to_owned())
-                .collect(),
-        )
+        let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&source).ok()?;
+        Some(map.into_iter().map(|(k, _)| k).collect())
     }
 
     #[test]
     fn project_collections_match_the_config() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/collections");
-        let (Some(projects), Some(common)) = (keys(&format!("{dir}/projects.php")), keys(&format!("{dir}/common.php")))
+        let (Some(projects), Some(common)) =
+            (keys(&format!("{dir}/projects.json")), keys(&format!("{dir}/common.json")))
         else {
             return;
         };
@@ -434,7 +432,7 @@ mod tests {
         assert_eq!(PROJECT_COLLECTIONS, config);
     }
 
-    /// The attributes of `Queries\<class>`: those of `collection` in `common.php` that its
+    /// The attributes of `Queries\<class>`: those of `collection` in `common.json` that its
     /// `ALLOWED_ATTRIBUTES` names, in the collection's order, as `(key, type, array)`.
     fn php_schema(class: &str, collection: &str) -> Vec<(String, String, bool)> {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
@@ -450,17 +448,17 @@ mod tests {
             .map(|name| name.trim().trim_matches('\''))
             .filter(|name| !name.is_empty())
             .collect();
-        let config = std::fs::read_to_string(format!("{root}/app/config/collections/common.php")).unwrap();
-        let (_, rest) = config.split_once(&format!("'$id' => Id::custom('{collection}'),")).unwrap();
-        let (attributes, _) = rest.split_once("'indexes' =>").unwrap();
-        attributes
-            .split("Attribute::")
-            .skip(1)
-            .filter_map(|rest| {
-                let (kind, rest) = rest.split_once("(key: '")?;
-                let (key, rest) = rest.split_once('\'')?;
-                let line = rest.split_once('\n').map_or(rest, |(line, _)| line);
-                allowed.contains(&key).then(|| (key.to_owned(), kind.to_owned(), line.contains("array: true")))
+        let config = std::fs::read_to_string(format!("{root}/app/config/collections/common.json")).unwrap();
+        let collections: serde_json::Value = serde_json::from_str(&config).unwrap();
+        collections[collection]["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|attr| {
+                let key = attr["key"].as_str()?;
+                let kind = attr["type"].as_str()?;
+                let array = attr["array"].as_bool().unwrap_or(false);
+                allowed.contains(&key).then(|| (key.to_owned(), kind.to_owned(), array))
             })
             .collect()
     }

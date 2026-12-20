@@ -3,6 +3,7 @@
 namespace Appwrite\Utopia\Messaging\Adapter;
 
 use Appwrite\Alert\Change;
+use Appwrite\Notification\Events;
 use Appwrite\Utopia\Messaging\Messages\Console as ConsoleMessage;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -25,7 +26,7 @@ class Console extends Adapter
      */
     private const PROGRESS = [Change::Firing->value, Change::Acknowledged->value, Change::Resolved->value];
 
-    public function __construct(protected Database $database)
+    public function __construct(protected Database $database, protected ?Events $events = null)
     {
         parent::__construct();
     }
@@ -91,6 +92,7 @@ class Console extends Adapter
                     'projectId' => $message->getProjectId(),
                     'projectInternalId' => $message->getProjectInternalId(),
                     'teamId' => $message->getTeamId(),
+                    'teamInternalId' => $message->getTeamInternalId(),
                     'resourceType' => $resourceType,
                     'resourceId' => $resourceId,
                     'resourceInternalId' => $recipient['resourceInternalId'],
@@ -104,9 +106,10 @@ class Console extends Adapter
                     'status' => $message->getStatus(),
                 ]);
 
-                $this->database->createDocument('notifications', $document);
+                $created = $this->database->createDocument('notifications', $document);
                 $delivered++;
                 $response->addResult($key);
+                $this->events?->created($created);
             } catch (DuplicateException) {
                 if ($subject) {
                     try {
@@ -150,15 +153,18 @@ class Console extends Adapter
         }
 
         // The recipient may change the notification, so the platform updates it as itself.
-        $this->database->getAuthorization()->skip(fn () => $this->database->updateDocument('notifications', $documentId, new Document([
+        $updated = $this->database->getAuthorization()->skip(fn () => $this->database->updateDocument('notifications', $documentId, new Document([
             'messageId' => $message->getMessageId(),
             'type' => $message->getType(),
             'teamId' => $message->getTeamId(),
+            'teamInternalId' => $message->getTeamInternalId(),
             'title' => $message->getTitle(),
             'body' => $message->getBody(),
             'status' => $message->getStatus(),
             'read' => false,
         ])));
+
+        $this->events?->updated([$updated]);
     }
 
     /**

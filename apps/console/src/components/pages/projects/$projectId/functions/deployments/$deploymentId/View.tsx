@@ -9,7 +9,6 @@ import { sdk } from '@/lib/appwrite/sdk'
 import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { DeploymentDownloadType } from '@appwrite.io/console'
 import { DeploymentDetailView } from '@/components/global/shared/DeploymentDetailView'
-import { RuntimeIcon } from '@/components/global/shared/RuntimeIcon'
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
 
@@ -124,8 +123,7 @@ export function View() {
         runtime: func?.runtime,
       }}
       deployments={[]}
-      deploymentDetailRoute="/projects/$projectId/functions/$functionId/deployments/$deploymentId"
-      listRoute="/projects/$projectId/functions/$functionId/deployments"
+      resourceType="functions"
       onDelete={handleDelete}
       onCancelBuild={handleCancelBuild}
       onDownloadSource={handleDownloadSource}
@@ -133,7 +131,6 @@ export function View() {
       onRedeploy={handleRedeploy}
       onActivate={handleActivate}
       showRuntime={true}
-      RuntimeIcon={RuntimeIcon as unknown}
       invalidateQueries={[
         ['deployments', 'function', projectId!, functionId!],
         ['function', 'project', projectId!, functionId!],

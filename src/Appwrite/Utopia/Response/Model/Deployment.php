@@ -113,6 +113,13 @@ class Deployment extends Model
                 'default' => 0,
                 'example' => 128,
             ])
+            ->addRule('buildStartedAt', [
+                'type' => self::TYPE_DATETIME,
+                'description' => 'Date the build was submitted in ISO 8601 format. Build time counts from here. Null while the deployment waits to be built.',
+                'default' => null,
+                'required' => false,
+                'example' => self::TYPE_DATETIME_EXAMPLE,
+            ])
             ->addRule('providerRepositoryName', [
                 'type' => self::TYPE_STRING,
                 'description' => 'The name of the vcs provider repository',

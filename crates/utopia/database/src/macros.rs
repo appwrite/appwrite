@@ -67,3 +67,24 @@ macro_rules! backed_enum {
 }
 
 pub(crate) use backed_enum;
+
+/// One unit of work in a loop whose growth a test checks (`steps()`); nothing outside tests.
+macro_rules! step {
+    () => {
+        #[cfg(test)]
+        $crate::macros::STEPS.with(|steps| steps.set(steps.get() + 1));
+    };
+}
+
+pub(crate) use step;
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The steps counted on this thread since the last call.
+#[cfg(test)]
+pub(crate) fn steps() -> u64 {
+    STEPS.with(|steps| steps.replace(0))
+}

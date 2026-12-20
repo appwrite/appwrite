@@ -191,6 +191,7 @@ pub static DEPLOYMENT: Model = Model {
         rule("status", "enum", Default::Str("")),
         string("buildLogs", ""),
         integer("buildDuration", 0),
+        optional(rule("buildStartedAt", "datetime", Default::Null)),
         string("providerRepositoryName", ""),
         string("providerRepositoryOwner", ""),
         string("providerRepositoryUrl", ""),
@@ -357,7 +358,17 @@ pub fn format(render: Render, kind: Kind, list: bool, content: &mut Content) {
                 content.set(key("size"), size);
                 let build_time = or(content, "buildDuration", Plain::from(""));
                 content.set(key("buildTime"), build_time);
-                unset(content, &["sourceSize", "buildDuration", "totalSize", "screenshotLight", "screenshotDark"]);
+                unset(
+                    content,
+                    &[
+                        "sourceSize",
+                        "buildDuration",
+                        "buildStartedAt",
+                        "totalSize",
+                        "screenshotLight",
+                        "screenshotDark",
+                    ],
+                );
             }
             Kind::Variable => unset(content, &["secret"]),
             Kind::Site | Kind::Execution | Kind::Headers => {}
@@ -429,7 +440,16 @@ pub fn select(selected: &[String], items: &mut [Plain]) {
 
 /// `$response->dynamic($document, $model)`: the model, through the client's format filters.
 pub fn one(context: &Context, model: &Model, document: &Document, attributes: &[ModelAttribute]) -> Result<Response> {
-    let render = context.render();
+    render_one(context.render(), model, document, attributes)
+}
+
+/// Render one model with the filters available to a typed action.
+pub fn render_one(
+    render: Render,
+    model: &Model,
+    document: &Document,
+    attributes: &[ModelAttribute],
+) -> Result<Response> {
     let mut content = output(model, document, render.sensitive, attributes)?;
     format(render, model.kind, false, &mut content);
     json(&content)

@@ -2,18 +2,14 @@
 
 namespace Appwrite\Platform\Modules\Project\Http\Project\OAuth2;
 
-use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\StaticList;
+use Appwrite\Utopia\Database\Validator\Queries\OAuth2Providers;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
-use Utopia\Database\Exception\Query as QueryException;
-use Utopia\Database\Query;
-use Utopia\Database\Validator\Queries\Base as Queries;
-use Utopia\Database\Validator\Query\Limit;
-use Utopia\Database\Validator\Query\Offset;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Validator\Boolean;
@@ -50,7 +46,7 @@ class XList extends Action
                     )
                 ]
             ))
-            ->param('queries', [], new Queries([new Limit(), new Offset()]), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Only supported methods are limit and offset', true)
+            ->param('queries', [], new OAuth2Providers(), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries are allowed, each ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long. You may filter on the following attributes: ' . \implode(', ', OAuth2Providers::ALLOWED_ATTRIBUTES), true)
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
             ->inject('response')
             ->inject('project')
@@ -66,12 +62,6 @@ class XList extends Action
         Response $response,
         Document $project,
     ): void {
-        try {
-            $queries = Query::parseQueries($queries);
-        } catch (QueryException $e) {
-            throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
-        }
-
         $providers = Config::getParam('oAuthProviders', []);
         $actions = Base::getProviderActions();
 
@@ -88,16 +78,21 @@ class XList extends Action
             }
 
             $action = new $updateClass();
-            $documents[] = $action->buildReadResponse($project);
+            $provider = $action->buildReadResponse($project);
+            $documents[$provider->getId()] = $provider;
         }
 
-        $total = $includeTotal ? \count($documents) : 0;
+        // Providers have different credential fields, so the list holds the shared ones and the matches map back to the full provider.
+        $list = new StaticList('providers', OAuth2Providers::attributes(), \array_map(
+            fn (Document $provider) => new Document([
+                '$id' => $provider->getId(),
+                'enabled' => (bool) $provider->getAttribute('enabled'),
+            ]),
+            \array_values($documents),
+        ));
+        ['documents' => $matches, 'total' => $total] = $list->find($queries, $includeTotal);
 
-        $grouped = Query::groupByType($queries);
-        $offset = $grouped->offset ?? 0;
-        $limit = $grouped->limit ?? null;
-
-        $documents = \array_slice($documents, $offset, $limit);
+        $documents = \array_map(fn (Document $match) => $documents[$match->getId()], $matches);
 
         $response->dynamic(new Document([
             'total' => $total,

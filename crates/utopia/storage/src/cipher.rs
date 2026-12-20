@@ -4,8 +4,8 @@
 use std::io;
 
 use async_trait::async_trait;
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use bytes::Bytes;
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use sha2::{Digest, Sha256};
 
 use crate::device::{Device, Metadata, Sink};
@@ -217,7 +217,10 @@ impl Cipher {
     /// `target` on `to` as plaintext, uploading `chunk` bytes at a time.
     ///
     /// PHP: `copy($from, $path, $size, $to, $target, $contentType, $chunk)`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub async fn copy(
         &self,
         from: &dyn Device,

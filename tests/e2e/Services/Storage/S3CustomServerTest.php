@@ -407,6 +407,36 @@ final class S3CustomServerTest extends Scope
         $this->assertSame($part, $object['body']);
     }
 
+    #[Group('s3')]
+    public function testUploadPartInheritedLimit(): void
+    {
+        // A bucket set to 0 inherits the server's per-file limit instead of taking writes of any size
+        $bucketId = $this->setupBucket(['maximumFileSize' => 0]);
+        $key = 'limits/' . Id::unique() . '.bin';
+        $uploadId = $this->createMultipartUpload($bucketId, $key);
+        $part = \str_repeat('a', self::PART_SIZE);
+        $parts = \intdiv((int) System::getEnv('_APP_STORAGE_LIMIT', '0'), self::PART_SIZE);
+
+        try {
+            /**
+             * Test for SUCCESS
+             */
+            for ($partNumber = 1; $partNumber <= $parts; $partNumber++) {
+                $this->uploadPart($bucketId, $key, $uploadId, $partNumber, $part);
+            }
+
+            /**
+             * Test for FAILURE
+             */
+            $tooLarge = $this->call(Client::METHOD_PUT, '/' . $bucketId . '/' . $key, ['partNumber' => (string) ($parts + 1), 'uploadId' => $uploadId], $part);
+            $this->assertSame(400, $tooLarge['headers']['status-code'], $tooLarge['body']);
+        } finally {
+            // The parts fill the server limit, so drop them instead of leaving them to expire
+            $abort = $this->call(Client::METHOD_DELETE, '/' . $bucketId . '/' . $key, ['uploadId' => $uploadId]);
+            $this->assertSame(204, $abort['headers']['status-code'], $abort['body']);
+        }
+    }
+
     public function testPutObjectRejectsDisallowedContent(): void
     {
         $bucketId = $this->setupBucket(['allowedFileExtensions' => ['png']]);

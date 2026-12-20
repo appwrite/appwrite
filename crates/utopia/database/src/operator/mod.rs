@@ -413,7 +413,6 @@ impl Operator {
     /// when a value cannot be encoded.
     ///
     /// PHP: `Operator::toString()`.
-    #[allow(clippy::inherent_to_string_shadow_display)]
     pub fn to_string(&self) -> Result<String> {
         php_std::json::encode(
             &json_value(&Value::Array(self.to_array())),

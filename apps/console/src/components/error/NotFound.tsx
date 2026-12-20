@@ -33,6 +33,7 @@ const CONSOLE_AREA_PREFIXES = new Set([
   'agent',
   'upgrade',
   'onboarding',
+  'compliance',
 ])
 
 function isConsoleAreaPath(pathname: string): boolean {
@@ -258,7 +259,7 @@ function NotFoundBody({ unmatched }: { unmatched: boolean }) {
         const hashIndex = target.indexOf('#')
         const pathname = hashIndex === -1 ? target : target.slice(0, hashIndex)
         const hash = hashIndex === -1 ? undefined : target.slice(hashIndex + 1)
-        void router.navigate({ to: pathname as never, hash, replace: true })
+        void router.navigate({ to: pathname, hash, replace: true })
       },
     )
     return () => {

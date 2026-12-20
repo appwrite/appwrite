@@ -1,0 +1,2654 @@
+{
+    "cache": {
+        "$collection": "_metadata",
+        "$id": "cache",
+        "name": "Cache",
+        "attributes": [
+            {
+                "key": "resource",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "mimeType",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "accessedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "signature",
+                "type": "string",
+                "size": 255
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_accessedAt",
+                "type": "key",
+                "attributes": [
+                    "accessedAt"
+                ]
+            },
+            {
+                "key": "_key_resource",
+                "type": "key",
+                "attributes": [
+                    "resource"
+                ]
+            }
+        ]
+    },
+    "users": {
+        "$collection": "_metadata",
+        "$id": "users",
+        "name": "Users",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "email",
+                "type": "string",
+                "size": 320
+            },
+            {
+                "key": "phone",
+                "type": "string",
+                "size": 16
+            },
+            {
+                "key": "status",
+                "type": "boolean"
+            },
+            {
+                "key": "labels",
+                "type": "string",
+                "size": 128,
+                "array": true
+            },
+            {
+                "key": "passwordHistory",
+                "type": "string",
+                "size": 16384,
+                "array": true
+            },
+            {
+                "key": "password",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "hash",
+                "type": "string",
+                "size": 256,
+                "default": {
+                    "$argon2": "name"
+                }
+            },
+            {
+                "key": "hashOptions",
+                "type": "string",
+                "size": 65535,
+                "default": {
+                    "$argon2": "options"
+                },
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "passwordUpdate",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "prefs",
+                "type": "string",
+                "size": 65535,
+                "default": {
+                    "$type": "object"
+                },
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "registration",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "emailVerification",
+                "type": "boolean"
+            },
+            {
+                "key": "phoneVerification",
+                "type": "boolean"
+            },
+            {
+                "key": "reset",
+                "type": "boolean"
+            },
+            {
+                "key": "mfa",
+                "type": "boolean"
+            },
+            {
+                "key": "mfaRecoveryCodes",
+                "type": "string",
+                "size": 256,
+                "default": [],
+                "array": true,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "authenticators",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryAuthenticators"
+                ]
+            },
+            {
+                "key": "sessions",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQuerySessions"
+                ]
+            },
+            {
+                "key": "tokens",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryTokens"
+                ]
+            },
+            {
+                "key": "challenges",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryChallenges"
+                ]
+            },
+            {
+                "key": "memberships",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryMemberships"
+                ]
+            },
+            {
+                "key": "targets",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryTargets"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "userSearch"
+                ]
+            },
+            {
+                "key": "accessedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "emailCanonical",
+                "type": "string",
+                "size": 320
+            },
+            {
+                "key": "emailIsFree",
+                "type": "boolean"
+            },
+            {
+                "key": "emailIsDisposable",
+                "type": "boolean"
+            },
+            {
+                "key": "passwordPwned",
+                "type": "boolean"
+            },
+            {
+                "key": "emailIsCorporate",
+                "type": "boolean"
+            },
+            {
+                "key": "emailIsCanonical",
+                "type": "boolean"
+            },
+            {
+                "key": "impersonator",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "photoId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "photoSize",
+                "type": "integer",
+                "size": 8,
+                "default": 0
+            },
+            {
+                "key": "alertsUnsubscribed",
+                "type": "string",
+                "size": 255,
+                "default": [],
+                "array": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_name",
+                "type": "key",
+                "attributes": [
+                    "name"
+                ],
+                "lengths": [
+                    256
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_email",
+                "type": "unique",
+                "attributes": [
+                    "email"
+                ],
+                "lengths": [
+                    256
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_phone",
+                "type": "unique",
+                "attributes": [
+                    "phone"
+                ],
+                "lengths": [
+                    16
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_passwordUpdate",
+                "type": "key",
+                "attributes": [
+                    "passwordUpdate"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_registration",
+                "type": "key",
+                "attributes": [
+                    "registration"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_emailVerification",
+                "type": "key",
+                "attributes": [
+                    "emailVerification"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_phoneVerification",
+                "type": "key",
+                "attributes": [
+                    "phoneVerification"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_passwordPwned",
+                "type": "key",
+                "attributes": [
+                    "passwordPwned"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_accessedAt",
+                "type": "key",
+                "attributes": [
+                    "accessedAt"
+                ]
+            },
+            {
+                "key": "impersonator",
+                "type": "key",
+                "attributes": [
+                    "impersonator"
+                ]
+            }
+        ]
+    },
+    "tokens": {
+        "$collection": "_metadata",
+        "$id": "tokens",
+        "name": "Tokens",
+        "attributes": [
+            {
+                "key": "userInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "userId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "type",
+                "type": "integer",
+                "required": true
+            },
+            {
+                "key": "secret",
+                "type": "string",
+                "size": 512,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "expire",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "userAgent",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "ip",
+                "type": "string",
+                "size": 45
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_user",
+                "type": "key",
+                "attributes": [
+                    "userInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_type_expire",
+                "type": "key",
+                "attributes": [
+                    "type",
+                    "expire"
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_expire",
+                "type": "key",
+                "attributes": [
+                    "expire"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "authenticators": {
+        "$collection": "_metadata",
+        "$id": "authenticators",
+        "name": "Authenticators",
+        "attributes": [
+            {
+                "key": "userInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "userId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "verified",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "data",
+                "type": "string",
+                "size": 65535,
+                "default": [],
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "identifier",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "accessedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "algorithm",
+                "type": "integer"
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_userInternalId",
+                "type": "key",
+                "attributes": [
+                    "userInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_identifier",
+                "type": "unique",
+                "attributes": [
+                    "identifier"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_accessedAt",
+                "type": "key",
+                "attributes": [
+                    "accessedAt"
+                ]
+            }
+        ]
+    },
+    "challenges": {
+        "$collection": "_metadata",
+        "$id": "challenges",
+        "name": "Challenges",
+        "attributes": [
+            {
+                "key": "userInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "userId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "token",
+                "type": "string",
+                "size": 512,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "code",
+                "type": "string",
+                "size": 512,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "expire",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "passkey",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "qr",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_user",
+                "type": "key",
+                "attributes": [
+                    "userInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_expire",
+                "type": "key",
+                "attributes": [
+                    "expire"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "sessions": {
+        "$collection": "_metadata",
+        "$id": "sessions",
+        "name": "Sessions",
+        "attributes": [
+            {
+                "key": "userInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "userId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "deviceInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "deviceId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "provider",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "providerUid",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "providerAccessToken",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "providerAccessTokenExpiry",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "providerRefreshToken",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "secret",
+                "type": "string",
+                "size": 512,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "userAgent",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "ip",
+                "type": "string",
+                "size": 45
+            },
+            {
+                "key": "countryCode",
+                "type": "string",
+                "size": 2
+            },
+            {
+                "key": "continentCode",
+                "type": "string",
+                "size": 2
+            },
+            {
+                "key": "latitude",
+                "type": "double"
+            },
+            {
+                "key": "longitude",
+                "type": "double"
+            },
+            {
+                "key": "timeZone",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "weatherCode",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "postalCode",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "autonomousSystemNumber",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "autonomousSystemOrganization",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "connectionType",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "connectionUsageType",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "connectionOrganization",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "isp",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "osCode",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "osName",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "osVersion",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientType",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientCode",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientName",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientVersion",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientEngine",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientEngineVersion",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "deviceName",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "deviceBrand",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "deviceModel",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "factors",
+                "type": "string",
+                "size": 256,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "expire",
+                "type": "datetime",
+                "required": true,
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "mfaUpdatedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_provider_providerUid",
+                "type": "key",
+                "attributes": [
+                    "provider",
+                    "providerUid"
+                ],
+                "lengths": [
+                    128,
+                    128
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_user",
+                "type": "key",
+                "attributes": [
+                    "userInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_device",
+                "type": "key",
+                "attributes": [
+                    "deviceInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "devices": {
+        "$collection": "_metadata",
+        "$id": "devices",
+        "name": "Devices",
+        "attributes": [
+            {
+                "key": "secret",
+                "type": "string",
+                "size": 512,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "activeSessionInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "activeSessionId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "sessions",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryDeviceSessions"
+                ]
+            },
+            {
+                "key": "userAgent",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "ip",
+                "type": "string",
+                "size": 45
+            },
+            {
+                "key": "osCode",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "osName",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "osVersion",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientType",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientCode",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientName",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientVersion",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientEngine",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "clientEngineVersion",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "deviceName",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "deviceBrand",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "deviceModel",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "countryCode",
+                "type": "string",
+                "size": 2
+            },
+            {
+                "key": "expire",
+                "type": "datetime",
+                "required": true,
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_expire",
+                "type": "key",
+                "attributes": [
+                    "expire"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "identities": {
+        "$collection": "_metadata",
+        "$id": "identities",
+        "name": "Identities",
+        "attributes": [
+            {
+                "key": "userInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "userId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "provider",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "providerUid",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "providerEmail",
+                "type": "string",
+                "size": 320
+            },
+            {
+                "key": "photo",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "providerAccessToken",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "providerAccessTokenExpiry",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "providerRefreshToken",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "providerIdToken",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "secrets",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "scopes",
+                "type": "string",
+                "size": 255,
+                "array": true
+            },
+            {
+                "key": "expire",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_userInternalId_provider_providerUid",
+                "type": "unique",
+                "attributes": [
+                    "userInternalId",
+                    "provider",
+                    "providerUid"
+                ],
+                "lengths": [
+                    11,
+                    128,
+                    128
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_provider_providerUid",
+                "type": "unique",
+                "attributes": [
+                    "provider",
+                    "providerUid"
+                ],
+                "lengths": [
+                    128,
+                    128
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_userId",
+                "type": "key",
+                "attributes": [
+                    "userId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_userInternalId",
+                "type": "key",
+                "attributes": [
+                    "userInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_provider",
+                "type": "key",
+                "attributes": [
+                    "provider"
+                ],
+                "lengths": [
+                    128
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerUid",
+                "type": "key",
+                "attributes": [
+                    "providerUid"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerEmail",
+                "type": "key",
+                "attributes": [
+                    "providerEmail"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerAccessTokenExpiry",
+                "type": "key",
+                "attributes": [
+                    "providerAccessTokenExpiry"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "teams": {
+        "$collection": "_metadata",
+        "$id": "teams",
+        "name": "Teams",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "total",
+                "type": "integer"
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "prefs",
+                "type": "string",
+                "size": 65535,
+                "default": {
+                    "$type": "object"
+                },
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "labels",
+                "type": "string",
+                "size": 128,
+                "array": true
+            },
+            {
+                "key": "photoId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "photoSize",
+                "type": "integer",
+                "size": 8,
+                "default": 0
+            },
+            {
+                "key": "accessedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_name",
+                "type": "key",
+                "attributes": [
+                    "name"
+                ],
+                "lengths": [
+                    128
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_total",
+                "type": "key",
+                "attributes": [
+                    "total"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_accessedAt",
+                "type": "key",
+                "attributes": [
+                    "accessedAt"
+                ]
+            }
+        ]
+    },
+    "memberships": {
+        "$collection": "_metadata",
+        "$id": "memberships",
+        "name": "Memberships",
+        "attributes": [
+            {
+                "key": "userInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "userId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "teamInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "teamId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "roles",
+                "type": "string",
+                "size": 128,
+                "array": true
+            },
+            {
+                "key": "invited",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "joined",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "confirm",
+                "type": "boolean"
+            },
+            {
+                "key": "secret",
+                "type": "string",
+                "size": 256,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_unique",
+                "type": "unique",
+                "attributes": [
+                    "teamInternalId",
+                    "userInternalId"
+                ],
+                "lengths": [
+                    255,
+                    255
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_user",
+                "type": "key",
+                "attributes": [
+                    "userInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_team",
+                "type": "key",
+                "attributes": [
+                    "teamInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_userId",
+                "type": "key",
+                "attributes": [
+                    "userId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_teamId",
+                "type": "key",
+                "attributes": [
+                    "teamId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_invited",
+                "type": "key",
+                "attributes": [
+                    "invited"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_joined",
+                "type": "key",
+                "attributes": [
+                    "joined"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_confirm",
+                "type": "key",
+                "attributes": [
+                    "confirm"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_team_confirm",
+                "type": "key",
+                "attributes": [
+                    "teamInternalId",
+                    "confirm"
+                ]
+            }
+        ]
+    },
+    "buckets": {
+        "$collection": "_metadata",
+        "$id": "buckets",
+        "name": "Buckets",
+        "attributes": [
+            {
+                "key": "enabled",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "fileSecurity",
+                "type": "boolean"
+            },
+            {
+                "key": "maximumFileSize",
+                "type": "integer",
+                "size": 8,
+                "required": true,
+                "signed": false
+            },
+            {
+                "key": "allowedFileExtensions",
+                "type": "string",
+                "size": 64,
+                "required": true,
+                "array": true
+            },
+            {
+                "key": "compression",
+                "type": "string",
+                "size": 10,
+                "required": true
+            },
+            {
+                "key": "encryption",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "antivirus",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "transformations",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "stripMetadata",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_enabled",
+                "type": "key",
+                "attributes": [
+                    "enabled"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_name",
+                "type": "key",
+                "attributes": [
+                    "name"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_fileSecurity",
+                "type": "key",
+                "attributes": [
+                    "fileSecurity"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_maximumFileSize",
+                "type": "key",
+                "attributes": [
+                    "maximumFileSize"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_encryption",
+                "type": "key",
+                "attributes": [
+                    "encryption"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_antivirus",
+                "type": "key",
+                "attributes": [
+                    "antivirus"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "providers": {
+        "$collection": "_metadata",
+        "$id": "providers",
+        "name": "Providers",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "provider",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "enabled",
+                "type": "boolean",
+                "required": true,
+                "default": true
+            },
+            {
+                "key": "credentials",
+                "type": "string",
+                "size": 16384,
+                "required": true,
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "options",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 65535,
+                "default": "",
+                "filters": [
+                    "providerSearch"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_provider",
+                "type": "key",
+                "attributes": [
+                    "provider"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_type",
+                "type": "key",
+                "attributes": [
+                    "type"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_enabled_type",
+                "type": "key",
+                "attributes": [
+                    "enabled",
+                    "type"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "messages": {
+        "$collection": "_metadata",
+        "$id": "messages",
+        "name": "Messages",
+        "attributes": [
+            {
+                "key": "providerType",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "default": "processing"
+            },
+            {
+                "key": "data",
+                "type": "string",
+                "size": 65535,
+                "required": true,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "topics",
+                "type": "string",
+                "size": 21845,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "users",
+                "type": "string",
+                "size": 21845,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "targets",
+                "type": "string",
+                "size": 21845,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "scheduledAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "scheduleInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "scheduleId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "deliveredAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "deliveryErrors",
+                "type": "string",
+                "size": 65535,
+                "array": true
+            },
+            {
+                "key": "deliveredTotal",
+                "type": "integer",
+                "default": 0
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384,
+                "default": "",
+                "filters": [
+                    "messageSearch"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "pushLedger": {
+        "$collection": "_metadata",
+        "$id": "pushLedger",
+        "name": "MQTT Messages",
+        "attributes": [
+            {
+                "key": "topic",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "topicInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "data",
+                "type": "string",
+                "size": 65535,
+                "required": true,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "messageId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "messageInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "sequence",
+                "type": "integer",
+                "required": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_topicInternalId_sequence",
+                "type": "key",
+                "attributes": [
+                    "topicInternalId",
+                    "sequence"
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_messageInternalId",
+                "type": "key",
+                "attributes": [
+                    "messageInternalId"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_message_topicInternalId",
+                "type": "unique",
+                "attributes": [
+                    "messageId",
+                    "topicInternalId"
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "topics": {
+        "$collection": "_metadata",
+        "$id": "topics",
+        "name": "Topics",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "subscribe",
+                "type": "string",
+                "size": 128,
+                "array": true
+            },
+            {
+                "key": "emailTotal",
+                "type": "integer",
+                "default": 0
+            },
+            {
+                "key": "smsTotal",
+                "type": "integer",
+                "default": 0
+            },
+            {
+                "key": "pushTotal",
+                "type": "integer",
+                "default": 0
+            },
+            {
+                "key": "targets",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryTopicTargets"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384,
+                "default": "",
+                "filters": [
+                    "topicSearch"
+                ]
+            },
+            {
+                "key": "sequence",
+                "type": "integer",
+                "default": 0
+            },
+            {
+                "key": "qos",
+                "type": "integer"
+            },
+            {
+                "key": "expiry",
+                "type": "integer",
+                "signed": false
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "subscribers": {
+        "$collection": "_metadata",
+        "$id": "subscribers",
+        "name": "Subscribers",
+        "attributes": [
+            {
+                "key": "targetId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "targetInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "userId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "userInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "topicId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "topicInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerType",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_targetId",
+                "type": "key",
+                "attributes": [
+                    "targetId"
+                ]
+            },
+            {
+                "key": "_key_targetInternalId",
+                "type": "key",
+                "attributes": [
+                    "targetInternalId"
+                ]
+            },
+            {
+                "key": "_key_userId",
+                "type": "key",
+                "attributes": [
+                    "userId"
+                ]
+            },
+            {
+                "key": "_key_userInternalId",
+                "type": "key",
+                "attributes": [
+                    "userInternalId"
+                ]
+            },
+            {
+                "key": "_key_topicId",
+                "type": "key",
+                "attributes": [
+                    "topicId"
+                ]
+            },
+            {
+                "key": "_key_topicInternalId",
+                "type": "key",
+                "attributes": [
+                    "topicInternalId"
+                ]
+            },
+            {
+                "key": "_unique_target_topic",
+                "type": "unique",
+                "attributes": [
+                    "targetInternalId",
+                    "topicInternalId"
+                ]
+            },
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "targets": {
+        "$collection": "_metadata",
+        "$id": "targets",
+        "name": "Targets",
+        "attributes": [
+            {
+                "key": "userId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "userInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "sessionId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "sessionInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerType",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "identifier",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "expired",
+                "type": "boolean",
+                "default": false
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_userId",
+                "type": "key",
+                "attributes": [
+                    "userId"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_userInternalId",
+                "type": "key",
+                "attributes": [
+                    "userInternalId"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerId",
+                "type": "key",
+                "attributes": [
+                    "providerId"
+                ]
+            },
+            {
+                "key": "_key_providerInternalId",
+                "type": "key",
+                "attributes": [
+                    "providerInternalId"
+                ]
+            },
+            {
+                "key": "_key_identifier",
+                "type": "unique",
+                "attributes": [
+                    "identifier"
+                ]
+            },
+            {
+                "key": "_key_expired",
+                "type": "key",
+                "attributes": [
+                    "expired"
+                ]
+            },
+            {
+                "key": "_key_session_internal_id",
+                "type": "key",
+                "attributes": [
+                    "sessionInternalId"
+                ]
+            }
+        ]
+    },
+    "files": {
+        "$collection": "buckets",
+        "$id": "files",
+        "$name": "Files",
+        "attributes": [
+            {
+                "key": "bucketId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "bucketInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "path",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "folder",
+                "type": "string",
+                "size": 2048,
+                "default": ""
+            },
+            {
+                "key": "signature",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "mimeType",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "metadata",
+                "type": "string",
+                "size": 75000,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "sizeOriginal",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "sizeActual",
+                "type": "integer",
+                "size": 8,
+                "signed": false
+            },
+            {
+                "key": "algorithm",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "comment",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "openSSLVersion",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "openSSLCipher",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "openSSLTag",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "openSSLIV",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "chunksTotal",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "chunksUploaded",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "transformedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_bucket",
+                "type": "key",
+                "attributes": [
+                    "bucketId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_name",
+                "type": "key",
+                "attributes": [
+                    "name"
+                ],
+                "lengths": [
+                    256
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_folder",
+                "type": "key",
+                "attributes": [
+                    "folder"
+                ],
+                "lengths": [
+                    256
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_signature",
+                "type": "key",
+                "attributes": [
+                    "signature"
+                ],
+                "lengths": [
+                    256
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_mimeType",
+                "type": "key",
+                "attributes": [
+                    "mimeType"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_sizeOriginal",
+                "type": "key",
+                "attributes": [
+                    "sizeOriginal"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_chunksTotal",
+                "type": "key",
+                "attributes": [
+                    "chunksTotal"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_chunksUploaded",
+                "type": "key",
+                "attributes": [
+                    "chunksUploaded"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_transformedAt",
+                "type": "key",
+                "attributes": [
+                    "transformedAt"
+                ]
+            }
+        ]
+    },
+    "presenceLogs": {
+        "$collection": "_metadata",
+        "$id": "presenceLogs",
+        "name": "Presence Logs",
+        "attributes": [
+            {
+                "key": "userInternalId",
+                "type": "id",
+                "required": true
+            },
+            {
+                "key": "userId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "connections",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "expiresAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "source",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "hostname",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "metadata",
+                "type": "text",
+                "size": 65535,
+                "default": {
+                    "$type": "object"
+                },
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "permissionsHash",
+                "type": "string",
+                "size": 32
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_unique_userId",
+                "type": "unique",
+                "attributes": [
+                    "userId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_userInternal",
+                "type": "key",
+                "attributes": [
+                    "userInternalId"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_expiresAt",
+                "type": "key",
+                "attributes": [
+                    "expiresAt"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_source",
+                "type": "key",
+                "attributes": [
+                    "source"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_source_status",
+                "type": "key",
+                "attributes": [
+                    "source",
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_permissionsHash",
+                "type": "key",
+                "attributes": [
+                    "permissionsHash"
+                ]
+            }
+        ]
+    }
+}

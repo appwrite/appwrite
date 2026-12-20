@@ -3,8 +3,8 @@
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
 use Appwrite\Auth\AuthDevice;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Auth\Validator\PasswordPwned\Appwrite as PasswordPwnedAppwrite;
 use Appwrite\Auth\Validator\PasswordPwned\HIBP as PasswordPwnedHIBP;
 use Appwrite\Auth\Validator\PasswordPwned\Mock as PasswordPwnedMock;
@@ -236,15 +236,15 @@ return function (Container $context): void {
         $authorization
     ), ['register', 'pools', 'cache', 'authorization']);
 
-    $context->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(
+    $context->set('dbForPlatform', fn (DatabaseFactory $databaseFactory, Request $request) => $databaseFactory->platform(
         APP_DATABASE_TIMEOUT_MILLISECONDS_API,
         APP_DATABASE_QUERY_MAX_VALUES,
-        ['host' => \gethostname(), 'project' => 'console']
-    ), ['databaseFactory']);
+        ['host' => \gethostname(), 'project' => 'console', 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
+    ), ['databaseFactory', 'request']);
 
-    $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
+    $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Request $request) {
 
-        return function (Document $project) use ($databaseFactory, $dbForPlatform) {
+        return function (Document $project) use ($databaseFactory, $dbForPlatform, $request) {
             if ($project->isEmpty() || $project->getId() === 'console') {
                 return $dbForPlatform;
             }
@@ -258,10 +258,10 @@ return function (Container $context): void {
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
-                ['host' => \gethostname(), 'project' => $project->getId()]
+                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
             );
         };
-    }, ['databaseFactory', 'dbForPlatform']);
+    }, ['databaseFactory', 'dbForPlatform', 'request']);
 
     /**
      * List of allowed request hostnames for the request: where it may come from and redirect to.
@@ -548,7 +548,7 @@ return function (Container $context): void {
             }
 
             try {
-                $payload = EncryptionKey::decode($authJWT);
+                $payload = SigningKey::decode($authJWT);
             } catch (JWTException $error) {
                 throw new Exception(Exception::USER_JWT_INVALID, 'Failed to verify JWT. ' . $error->getMessage());
             }
@@ -703,7 +703,7 @@ return function (Container $context): void {
         $authJWT = $request->getHeaderLine('x-appwrite-jwt', '');
         if (! $sessionId && ! empty($authJWT)) {
             try {
-                $payload = EncryptionKey::decode($authJWT);
+                $payload = SigningKey::decode($authJWT);
             } catch (JWTException) {
                 return;
             }
@@ -837,7 +837,7 @@ return function (Container $context): void {
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_API,
             APP_DATABASE_QUERY_MAX_VALUES,
-            ['host' => \gethostname(), 'project' => $project->getId()]
+            ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
         );
 
         $queueForEventsClone = new Event($publisher);
@@ -1104,13 +1104,30 @@ return function (Container $context): void {
         if (! empty($tokenJWT) && ! $project->isEmpty()) { // JWT authentication
             // Use a large but reasonable maxAge to avoid auto-exp when token has no expiry
             try {
-                $payload = EncryptionKey::decode($tokenJWT, RESOURCE_TOKEN_ALGORITHM, RESOURCE_TOKEN_MAX_AGE, RESOURCE_TOKEN_LEEWAY);
+                $payload = SigningKey::decode($tokenJWT, RESOURCE_TOKEN_ALGORITHM, RESOURCE_TOKEN_MAX_AGE, RESOURCE_TOKEN_LEEWAY);
             } catch (JWTException $error) {
                 return new Document([]);
             }
 
             $tokenId = $payload['tokenId'] ?? '';
             if (empty($tokenId)) {
+                if (
+                    ($payload['resourceType'] ?? null) === TOKENS_RESOURCE_TYPE_FILES
+                    && ($payload['projectId'] ?? null) === $project->getId()
+                    && \is_int($payload['exp'] ?? null)
+                    && \is_string($payload['bucketId'] ?? null) && $payload['bucketId'] !== ''
+                    && \is_string($payload['fileId'] ?? null) && $payload['fileId'] !== ''
+                    && \is_string($payload['bucketInternalId'] ?? null) && $payload['bucketInternalId'] !== ''
+                    && \is_string($payload['fileInternalId'] ?? null) && $payload['fileInternalId'] !== ''
+                ) {
+                    return new Document([
+                        'bucketId' => $payload['bucketId'],
+                        'fileId' => $payload['fileId'],
+                        'bucketInternalId' => $payload['bucketInternalId'],
+                        'fileInternalId' => $payload['fileInternalId'],
+                    ]);
+                }
+
                 return new Document([]);
             }
 
@@ -1183,7 +1200,7 @@ return function (Container $context): void {
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
-                ['host' => \gethostname(), 'project' => $project->getId()]
+                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
             );
 
             $timeout = \intval($request->getHeaderLine('x-appwrite-timeout'));

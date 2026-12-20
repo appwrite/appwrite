@@ -217,6 +217,7 @@ final class NotificationsTest extends TestCase
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'firstSeen'));
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'lastSeen'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'teamId'));
+        $this->database->createAttribute('notifications', Attribute::id(key: 'teamInternalId'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'subjectType', size: 64, default: ''));
         $this->database->createAttribute('notifications', Attribute::string(key: 'subjectId', default: ''));
         $this->database->createAttribute('notifications', Attribute::string(key: 'status', size: 16, default: ''));
@@ -775,6 +776,8 @@ final class NotificationsTest extends TestCase
                 'subject' => 'Heads up',
                 'body' => 'b',
                 'deduplicationKey' => 'persist-email',
+                // A message that names no type still carries the key.
+                'type' => null,
             ];
 
             $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
@@ -793,6 +796,7 @@ final class NotificationsTest extends TestCase
         $this->assertSame('user-7-internal', $row->getAttribute('resourceInternalId'));
         $this->assertFalse($row->getAttribute('read'), 'new alerts default to unread');
         $this->assertSame(\md5('persist-email'), $row->getAttribute('messageId'));
+        $this->assertSame('info', $row->getAttribute('type'));
     }
 
     /**
@@ -1355,6 +1359,62 @@ final class NotificationsTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame(NOTIFICATION_TYPE_WEBHOOK, $rows[0]->getAttribute('channel'));
         $this->assertFalse($rows[0]->getAttribute('read'));
+    }
+
+    public function testConsoleChannelFilesAnOrganizationNotificationUnderItsTeam(): void
+    {
+        $worker = new CountingPersistAlertNotifications();
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $payload = [
+            'project' => ['$id' => 'console'],
+            'recipients' => [[
+                'address' => 'user-billing',
+                'channel' => NOTIFICATION_TYPE_CONSOLE,
+                'resourceInternalId' => '7',
+                'parentResourceType' => RESOURCE_TYPE_TEAMS,
+                'parentResourceId' => 'team-1',
+                'parentResourceInternalId' => '42',
+            ]],
+            'type' => 'error',
+            'subject' => 'Payment failed for Acme',
+            'preview' => 'Update your payment method.',
+            'deduplicationKey' => 'billing-payment-failed',
+            'push' => ['data' => ['type' => 'billing', 'organizationId' => 'team-1']],
+        ];
+
+        $worker->action($this->buildMessage($payload), $console, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications');
+        $this->assertCount(1, $rows);
+        $this->assertSame('error', $rows[0]->getAttribute('type'));
+        $this->assertSame('team-1', $rows[0]->getAttribute('teamId'));
+        $this->assertSame('42', (string) $rows[0]->getAttribute('teamInternalId'));
+        $this->assertSame('console', $rows[0]->getAttribute('projectId'));
+        // The console project is not stored, so its sequence is 'console', which the BIGINT column refuses.
+        $this->assertSame('0', (string) $rows[0]->getAttribute('projectInternalId'));
+        $this->assertSame('', $rows[0]->getAttribute('subjectType'));
+    }
+
+    public function testConsoleChannelTypeOutranksAlertSeverity(): void
+    {
+        $worker = new CountingPersistAlertNotifications();
+
+        $payload = [
+            'project' => ['$id' => 'project-x'],
+            'recipients' => [$this->userRecipient('user-typed', NOTIFICATION_TYPE_CONSOLE, 'user-typed')],
+            'type' => 'warning',
+            'subject' => 'Budget',
+            'deduplicationKey' => 'typed-alert',
+            'push' => ['data' => ['type' => 'alert', 'severity' => 'critical', 'organizationId' => 'team-1']],
+        ];
+
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications');
+        $this->assertCount(1, $rows);
+        $this->assertSame('warning', $rows[0]->getAttribute('type'));
+        $this->assertSame('team-1', $rows[0]->getAttribute('teamId'), 'the alert\'s organization still names the team');
     }
 
     public function testSnoozeHoldsBackPushesUntilItEnds(): void

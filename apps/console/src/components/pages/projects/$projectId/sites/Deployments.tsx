@@ -88,11 +88,7 @@ import {
   DEFAULT_PAGE_SIZE,
 } from '@/lib/react-query/hooks'
 import { sdk } from '@/lib/appwrite/sdk'
-import {
-  getVcsProvider,
-  isEntireRepositoryUrl,
-  isRepositoryHost,
-} from '@/lib/vcs/providers'
+import { getDeploymentProvider } from '@/lib/vcs/providers'
 import { DeploymentDownloadType } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { Query } from '@appwrite.io/console'
@@ -138,44 +134,6 @@ function formatDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60)
   const secs = seconds % 60
   return `${minutes}m ${secs}s`
-}
-
-// Detect VCS provider from deployment
-function detectVcsProvider(
-  deployment: unknown,
-): { name: string; icon: React.ReactNode } | null {
-  if (deployment.providerRepositoryUrl) {
-    const url = deployment.providerRepositoryUrl.toLowerCase()
-    if (isRepositoryHost(url, 'github.com')) {
-      const { label, Icon } = getVcsProvider('github')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-    if (isRepositoryHost(url, 'gitlab.com')) {
-      const { label, Icon } = getVcsProvider('gitlab')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-    if (isRepositoryHost(url, 'bitbucket.org', 'bitbucket.com')) {
-      const { label, Icon } = getVcsProvider('bitbucket')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-    if (isRepositoryHost(url, 'cursor.com')) {
-      const { label, Icon } = getVcsProvider('origin')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-    if (isEntireRepositoryUrl(url)) {
-      const { label, Icon } = getVcsProvider('entire')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-  }
-  if (deployment.type === 'git' || deployment.type === 'vcs') {
-    if (deployment.providerRepositoryUrl || deployment.providerRepositoryId) {
-      return {
-        name: 'Git',
-        icon: <GitBranch className="h-4 w-4" />,
-      }
-    }
-  }
-  return null
 }
 
 export function View() {
@@ -724,7 +682,7 @@ export function View() {
                             <TableCell className="px-4 py-3">
                               {(() => {
                                 const vcsProvider =
-                                  detectVcsProvider(deploymentData)
+                                  getDeploymentProvider(deploymentData)
                                 if (vcsProvider) {
                                   const repositoryOwner =
                                     deploymentData.providerRepositoryOwner
@@ -744,7 +702,7 @@ export function View() {
                                         variant="outline"
                                         className="text-[11px] h-6 px-2.5 gap-1.5 max-w-full"
                                       >
-                                        {vcsProvider.icon}
+                                        <vcsProvider.Icon className="h-4 w-4" />
                                         {repoUrl ? (
                                           <a
                                             href={repoUrl}
@@ -765,8 +723,8 @@ export function View() {
                                   }
                                   return (
                                     <div className="flex items-center gap-1.5 text-[12px] text-foreground">
-                                      {vcsProvider.icon}
-                                      <span>{vcsProvider.name}</span>
+                                      <vcsProvider.Icon className="h-4 w-4" />
+                                      <span>{vcsProvider.label}</span>
                                     </div>
                                   )
                                 }
@@ -789,7 +747,7 @@ export function View() {
                             <TableCell className="px-4 py-3">
                               {(() => {
                                 const vcsProvider =
-                                  detectVcsProvider(deploymentData)
+                                  getDeploymentProvider(deploymentData)
                                 if (!vcsProvider) {
                                   return (
                                     <span className="text-[12px] text-muted-foreground">

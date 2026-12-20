@@ -572,25 +572,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createSubscriber": [
             "topicId",
@@ -1023,7 +1030,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
@@ -1442,13 +1452,16 @@
             "type"
         ],
         "console.listOAuth2Providers": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.listOrganizationScopes": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.listProjectScopes": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.variables": [],
         "databases.create": [
@@ -2350,17 +2363,15 @@
             "total"
         ],
         "functions.listRuntimes": [
-            "total"
+            "total",
+            "queries"
         ],
         "functions.listSpecifications": [
             "type",
             "total"
         ],
         "functions.listTemplates": [
-            "runtimes",
-            "useCases",
-            "limit",
-            "offset",
+            "queries",
             "total"
         ],
         "functions.listVariables": [
@@ -2427,25 +2438,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createAPNSProvider": [
             "providerId",
@@ -2655,6 +2673,13 @@
             "name",
             "from",
             "customerId",
+            "apiKey",
+            "enabled"
+        ],
+        "messaging.createTelnyxProvider": [
+            "providerId",
+            "name",
+            "from",
             "apiKey",
             "enabled"
         ],
@@ -2948,6 +2973,13 @@
             "apiKey",
             "from"
         ],
+        "messaging.updateTelnyxProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "from"
+        ],
         "messaging.updateTextmagicProvider": [
             "providerId",
             "name",
@@ -3128,6 +3160,10 @@
         "notifications.update": [
             "notificationId",
             "read"
+        ],
+        "notifications.updateMany": [
+            "read",
+            "queries"
         ],
         "organization.createEphemeralProjectKey": [
             "projectId",
@@ -4245,7 +4281,8 @@
             "total"
         ],
         "sites.listFrameworks": [
-            "total"
+            "total",
+            "queries"
         ],
         "sites.listLogs": [
             "siteId",
@@ -4257,10 +4294,7 @@
             "total"
         ],
         "sites.listTemplates": [
-            "frameworks",
-            "useCases",
-            "limit",
-            "offset",
+            "queries",
             "total"
         ],
         "sites.listVariables": [
@@ -5705,7 +5739,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
@@ -7039,7 +7076,8 @@
             "total"
         ],
         "functions.listRuntimes": [
-            "total"
+            "total",
+            "queries"
         ],
         "functions.listSpecifications": [
             "type",
@@ -7109,25 +7147,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createAPNSProvider": [
             "providerId",
@@ -7337,6 +7382,13 @@
             "name",
             "from",
             "customerId",
+            "apiKey",
+            "enabled"
+        ],
+        "messaging.createTelnyxProvider": [
+            "providerId",
+            "name",
+            "from",
             "apiKey",
             "enabled"
         ],
@@ -7627,6 +7679,13 @@
             "name",
             "enabled",
             "customerId",
+            "apiKey",
+            "from"
+        ],
+        "messaging.updateTelnyxProvider": [
+            "providerId",
+            "name",
+            "enabled",
             "apiKey",
             "from"
         ],
@@ -8851,7 +8910,8 @@
             "total"
         ],
         "sites.listFrameworks": [
-            "total"
+            "total",
+            "queries"
         ],
         "sites.listLogs": [
             "siteId",
@@ -10218,7 +10278,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",

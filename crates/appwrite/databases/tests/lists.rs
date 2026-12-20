@@ -97,6 +97,25 @@ async fn queries_shape_the_list() {
     assert_eq!((answer.status, answer.kind()), (400, "general_query_invalid"), "{}", answer.raw);
     let answer = keyed(&stack, &format!("{BOOKS}?queries[]=nope")).await;
     assert_eq!((answer.status, answer.kind()), (400, "general_query_invalid"), "{}", answer.raw);
+
+    let token = key(&["documents.read", "rows.read"]);
+    let headers = [("x-appwrite-key", token.as_str())];
+    // Keep the predicate identical across the GET limit and the longer POST body.
+    let limit = Query::limit(1).to_json().unwrap();
+    let boundary = limit.replacen('{', &format!("{{{}", " ".repeat(4096 - limit.len())), 1);
+    let long = boundary.replacen('{', "{ ", 1);
+    assert_eq!((boundary.len(), long.len()), (4096, 4097));
+    for (path, group) in [(BOOKS, "documents"), (PEOPLE, "rows")] {
+        let allowed = stack.get(&with_json(path, &[&boundary]), &headers).await;
+        assert_eq!(allowed.status, 200, "{path}");
+        assert_eq!(ids(&allowed, group).len(), 1);
+        let get = stack.get(&with_json(path, &[&long]), &headers).await;
+        assert_eq!((get.status, get.kind()), (400, "general_argument_invalid"), "{path}");
+        let body = json!({"queries": [long]});
+        let posted = support::send_json(&stack.platform, "POST", &format!("{path}/query"), &headers, Some(&body)).await;
+        assert_eq!(posted.status, 200, "{path}");
+        assert_eq!(posted.body, allowed.body);
+    }
     remove_databases("queries");
 }
 
@@ -240,6 +259,37 @@ async fn a_ttl_serves_the_list_from_the_cache() {
 
     // Without a ttl, nothing is cached and nothing said.
     assert_eq!(cached(&keyed(&stack, BOOKS).await), None);
+
+    // GET and POST share the query cache, including when only the reader skips the count.
+    let token = support::key(&["documents.read", "rows.read"]);
+    let headers = [("x-appwrite-key", token.as_str())];
+    let limit = Query::limit(1).to_json().unwrap();
+    for (path, group) in [(BOOKS, "documents"), (PEOPLE, "rows")] {
+        let get = format!("{}&ttl=86400", with_json(path, &[&limit]));
+        let post = format!("{path}/query");
+        let body = json!({"queries": [limit], "ttl": 86400});
+        let written = support::send_json(&stack.platform, "POST", &post, &headers, Some(&body)).await;
+        assert_eq!(written.status, 200, "{path}");
+        assert_eq!(cached(&written).as_deref(), Some("miss"));
+        assert_eq!(ids(&written, group).len(), 1);
+        let served = stack.get(&get, &headers).await;
+        assert_eq!(cached(&served).as_deref(), Some("hit"));
+        assert_eq!(served.raw, written.raw);
+
+        let other = Query::limit(2).to_json().unwrap();
+        let other_get = format!("{}&ttl=86400", with_json(path, &[&other]));
+        let counted = stack.get(&other_get, &headers).await;
+        assert_eq!(cached(&counted).as_deref(), Some("miss"));
+        assert!(counted.body["total"].as_i64().unwrap() > 0);
+        let body = json!({"queries": [other], "ttl": 86400, "total": false});
+        let uncounted = support::send_json(&stack.platform, "POST", &post, &headers, Some(&body)).await;
+        assert_eq!(cached(&uncounted).as_deref(), Some("hit"));
+        assert_eq!(uncounted.body["total"], 0);
+        assert_eq!(uncounted.body[group], counted.body[group]);
+        let again = stack.get(&other_get, &headers).await;
+        assert_eq!(cached(&again).as_deref(), Some("hit"));
+        assert_eq!(again.raw, counted.raw);
+    }
     remove_databases("cached");
 }
 
@@ -361,38 +411,6 @@ async fn an_edition_may_refuse_a_database_before_it_is_opened() {
     remove_databases("elsewhere");
 }
 
-/// A PHP API that answers every request with a `200` of its own and keeps what it was sent.
-/// Returns its endpoint.
-fn fake_php(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
-    use std::io::{BufRead, BufReader, Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut head = String::new();
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                    break;
-                }
-                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-                head.push_str(&line);
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            sent.lock().unwrap().push(format!("{head}\r\n{}", String::from_utf8_lossy(&body)));
-            let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-debug-speed: 9\r\n\
-                set-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 12\r\nconnection: close\r\n\r\n{\"php\":true}";
-            let _ = (&stream).write_all(answer.as_bytes());
-        }
-    });
-    endpoint
-}
-
 /// `_APP_RUST_FALLBACK_ENDPOINT`: what Rust declines, refused by its action or switched off with
 /// `_APP_RUST_ROUTES_DISABLED`, PHP answers, sent the request as it arrived.
 #[utopia_async::test]
@@ -401,15 +419,17 @@ async fn php_serves_what_rust_declines() {
     support::seed(&pools).await;
     let redis = support::fake_redis(support::Commands::default());
     let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let php = fake_php(sent.clone());
-    let platform = |fallback: Option<String>, disabled: &[&str]| {
+    let php = support::fake_php(sent.clone());
+    let platform = |fallback: Option<String>, disabled: &[&str], retired: &[&str]| {
         let cache = std::sync::Arc::new(utopia_cache::Memory::new());
         let disabled: Vec<String> = disabled.iter().map(|entry| (*entry).to_owned()).collect();
+        let retired: Vec<String> = retired.iter().map(|entry| (*entry).to_owned()).collect();
         let pools = pools.clone();
         async move {
             let configure = |config: &mut appwrite_core::config::Config| {
                 config.fallback = fallback;
                 config.routes_disabled = disabled;
+                config.fallback_retired = retired;
             };
             let hooks = std::sync::Arc::new(Elsewhere);
             support::platform_configured(&pools, cache, redis, None, "self-hosted", hooks, configure)
@@ -429,7 +449,7 @@ async fn php_serves_what_rust_declines() {
     let body = json!({"sent": "as is"});
 
     // Test for SUCCESS
-    let live = platform(Some(php.clone()), &[]).await;
+    let live = platform(Some(php.clone()), &[], &[]).await;
     let answer = support::send_json(&live, "GET", &target, &headers, Some(&body)).await;
     assert_eq!((answer.status, answer.raw.as_str()), (200, r#"{"php":true}"#));
     assert_eq!(answer.headers.get("set-cookie").map(String::as_str), Some("a=1, b=2"));
@@ -455,19 +475,90 @@ async fn php_serves_what_rust_declines() {
     assert_eq!(served.body["$id"], "r1", "a read Rust serves stays on Rust");
 
     let route = "GET /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId";
-    let switched = platform(Some(php.clone()), &[route]).await;
+    let switched = platform(Some(php.clone()), &[route], &[]).await;
     let answer = support::get(&switched, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
     assert_eq!(answer.raw, r#"{"php":true}"#);
     assert!(sent.lock().unwrap().pop().unwrap().starts_with("GET /v1/tablesdb/tables/tables/people/rows/r1 "));
 
+    // A module rollback sends transaction creates and operation batches to PHP once on both APIs.
+    let rollback = platform(Some(php.clone()), &["databases"], &[]).await;
+    let batch_route = "POST /v1/databases/transactions/:transactionId/operations";
+    let partial = platform(Some(php.clone()), &["databases"], &[batch_route]).await;
+    let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let silent = platform(Some(support::silent_php(received.clone())), &["databases"], &[]).await;
+    let writer = support::key(&["documents.write", "rows.write"]);
+    let auth = ("x-appwrite-key", writer.as_str());
+    for (path, body) in [
+        ("/v1/databases/transactions", json!({"ttl": 120})),
+        ("/v1/tablesdb/transactions", json!({"ttl": 120})),
+        (
+            "/v1/databases/transactions/t1/operations",
+            json!({"operations": [{
+                "action": "create", "databaseId": "legacy", "collectionId": "books",
+                "documentId": "unique()", "data": {"title": "New"}
+            }]}),
+        ),
+        (
+            "/v1/tablesdb/transactions/t1/operations",
+            json!({"operations": [{
+                "action": "create", "databaseId": "tables", "tableId": "people",
+                "rowId": "unique()", "data": {"name": "New"}
+            }]}),
+        ),
+    ] {
+        let assert_forwarded_once = |requests: &mut Vec<String>| {
+            assert_eq!(requests.len(), 1, "{path}");
+            let request = requests.pop().unwrap();
+            let (head, payload) = request.split_once("\r\n\r\n").unwrap();
+            assert!(head.starts_with(&format!("POST {path} HTTP/1.1\r\n")));
+            for header in ["x-appwrite-fallback: 1", "x-appwrite-project: p1", "content-type: application/json"] {
+                assert_eq!(head.lines().filter(|line| *line == header).count(), 1, "{path}: {header}");
+            }
+            assert_eq!(payload, body.to_string(), "{path}");
+        };
+        let reply = support::send_json(&rollback, "POST", path, &[auth], Some(&body)).await;
+        assert_eq!(reply.body, json!({"php":true}));
+        assert_forwarded_once(&mut sent.lock().unwrap());
+
+        let marked = [auth, ("x-appwrite-fallback", "1")];
+        let refused = support::send_json(&rollback, "POST", path, &marked, Some(&body)).await;
+        assert_eq!((refused.status, refused.kind()), (405, "general_not_implemented"));
+        assert_eq!(refused.headers["x-appwrite-unported-reason"], "disabled");
+        assert!(sent.lock().unwrap().is_empty());
+
+        // PHP may have committed before the connection closed. Never send the write twice.
+        let lost = support::send_json(&silent, "POST", path, &[auth], Some(&body)).await;
+        assert_eq!((lost.status, lost.kind()), (405, "general_not_implemented"));
+        assert_eq!(lost.headers["x-appwrite-unported-reason"], "disabled");
+        assert_forwarded_once(&mut received.lock().unwrap());
+
+        // Retiring one batch route leaves the TablesDB route and both creates on PHP during rollback.
+        let answer = support::send_json(&partial, "POST", path, &[auth], Some(&body)).await;
+        if path == "/v1/databases/transactions/t1/operations" {
+            assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"));
+            assert_eq!(answer.headers["x-appwrite-unported-reason"], "disabled");
+            assert!(sent.lock().unwrap().is_empty(), "{path}");
+        } else {
+            assert_eq!(answer.body, json!({"php":true}));
+            assert_forwarded_once(&mut sent.lock().unwrap());
+        }
+    }
+
     // Test for FAILURE
     for (fallback, disabled) in [(None, "databases"), (None, route), (Some("http://127.0.0.1:1".to_owned()), route)] {
-        let declining = platform(fallback, &[disabled]).await;
+        let declining = platform(fallback, &[disabled], &[]).await;
         let answer = support::get(&declining, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
         assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{disabled}: {}", answer.raw);
         assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
     }
-    let refused = platform(None, &[]).await;
+    // `_APP_RUST_FALLBACK_RETIRED`: the route's own refusal answers, though PHP would.
+    for retired in ["databases", route] {
+        let retiring = platform(Some(php.clone()), &[route], &[retired]).await;
+        let answer = support::get(&retiring, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{retired}: {}", answer.raw);
+        assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
+    }
+    let refused = platform(None, &[], &[]).await;
     let answer = support::get(&refused, BOOKS, &headers[..1]).await;
     assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("dedicatedDatabase"));
     assert!(sent.lock().unwrap().is_empty(), "PHP got a request it was not sent");
@@ -475,15 +566,18 @@ async fn php_serves_what_rust_declines() {
 }
 
 /// A path PHP serves that Rust has no route for, under a prefix Rust serves: with a fallback,
-/// PHP answers a `GET` or `HEAD` of it; a write, and any request without a fallback, gets the
-/// 404 it always did.
+/// PHP answers any method. Without one, the wildcard still answers 404.
 #[utopia_async::test]
-async fn php_serves_a_read_rust_has_no_route_for() {
+async fn php_serves_requests_rust_has_no_route_for() {
     let pools = support::pools("unrouted").await;
-    support::seed(&pools).await;
+    let seeded = support::seed(&pools).await;
+    let mut patch = utopia_database::Document::default();
+    patch.put("mfa", utopia_database::Value::Bool(true));
+    patch.put("emailVerification", utopia_database::Value::Bool(true));
+    seeded.db.update_document("users", "u1", patch).await.unwrap();
     let redis = support::fake_redis(support::Commands::default());
     let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let php = fake_php(sent.clone());
+    let php = support::fake_php(sent.clone());
     let platform = |fallback: Option<String>| {
         let cache = std::sync::Arc::new(utopia_cache::Memory::new());
         let pools = pools.clone();
@@ -506,26 +600,64 @@ async fn php_serves_a_read_rust_has_no_route_for() {
         assert_eq!(answer.status, 200, "{method}: {}", answer.raw);
         assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "{method}");
         let request = sent.lock().unwrap().pop().unwrap();
-        assert!(request.starts_with(&format!("{method} {unrouted} HTTP/1.1\r\n")), "{request}");
+        assert!(request.starts_with(&format!("{method} {unrouted} HTTP/1.1\r\n")));
     }
     assert_eq!(support::get(&live, unrouted, &headers).await.raw, r#"{"php":true}"#);
     sent.lock().unwrap().clear();
 
+    let target = format!("{unrouted}?limit=2&offset=1");
+    let body = br#"{ "data": { "n": 42 } }"#;
+    for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        let answer = support::send_raw(&live, method, &target, &headers, "application/json", body).await;
+        assert_eq!(answer.status, 200, "{method}");
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"));
+        let request = sent.lock().unwrap().pop().unwrap();
+        let (head, received) = request.split_once("\r\n\r\n").unwrap();
+        assert!(head.starts_with(&format!("{method} {target} HTTP/1.1\r\n")));
+        for header in ["x-appwrite-fallback: 1", "x-appwrite-project: p1", "content-type: application/json"] {
+            assert!(head.lines().any(|line| line.eq_ignore_ascii_case(header)));
+        }
+        assert!(head.lines().any(|line| line.strip_prefix("x-appwrite-key: ") == Some(key.as_str())));
+        assert!(received.as_bytes() == body);
+    }
+
+    // PHP owns the authentication response for a route Rust does not serve.
+    // The same session still owes a second factor on a Rust route.
+    let known = support::get(&live, BOOKS, &[ADA]).await;
+    assert_eq!(known.status, 401);
+    assert_eq!(known.body["type"], "user_more_factors_required");
+    assert!(sent.lock().unwrap().is_empty());
+    let qr = "/v1/account/tokens/qr/pending/status";
+    let answer = support::send_json(&live, "PATCH", qr, &[ADA], Some(&json!({"status":"approved"}))).await;
+    assert_eq!(answer.status, 200);
+    let request = sent.lock().unwrap().pop().unwrap();
+    assert!(request.starts_with(&format!("PATCH {qr} HTTP/1.1\r\n")));
+
     // Test for FAILURE
     let before = platform(None).await;
     let unchanged = support::get(&before, unrouted, &headers).await;
-    assert_eq!((unchanged.status, unchanged.kind()), (404, "general_route_not_found"), "{}", unchanged.raw);
+    assert_eq!(unchanged.status, 404, "{}", unchanged.raw);
+    assert_eq!(unchanged.headers.get("content-type").map(String::as_str), Some("text/html; charset=UTF-8"));
+    assert!(unchanged.raw.contains("<span class='type'>general_route_not_found</span>"), "{}", unchanged.raw);
     assert!(!unchanged.headers.contains_key("x-appwrite-unported-reason"), "{:?}", unchanged.headers);
+    let unknown = support::get(&before, unrouted, &[("x-appwrite-project", "missing")]).await;
+    assert_eq!(unknown.status, 404, "{}", unknown.raw);
+    assert_eq!(unknown.headers.get("content-type").map(String::as_str), Some("text/html; charset=UTF-8"));
+    assert!(unknown.raw.contains("<span class='type'>project_not_found</span>"), "{}", unknown.raw);
 
     for method in ["POST", "PUT", "PATCH", "DELETE"] {
-        let answer = support::send_json(&live, method, unrouted, &headers, Some(&json!({}))).await;
+        let answer = support::send_json(&before, method, unrouted, &headers, Some(&json!({}))).await;
+        assert_eq!(answer.status, 404);
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"));
+        let marked = [headers[0], ("x-appwrite-fallback", "1")];
+        let answer = support::send_json(&live, method, unrouted, &marked, Some(&json!({}))).await;
         assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()), "{method}");
         assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("notFound"));
     }
     let unreachable = platform(Some("http://127.0.0.1:1".to_owned())).await;
-    let answer = support::get(&unreachable, unrouted, &headers).await;
+    let answer = support::send_json(&unreachable, "PATCH", unrouted, &headers, Some(&json!({}))).await;
     assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()));
-    assert!(sent.lock().unwrap().is_empty(), "PHP was sent a write or a request without a fallback");
+    assert!(sent.lock().unwrap().is_empty(), "unexpected extra request to PHP");
     remove_databases("unrouted");
 }
 

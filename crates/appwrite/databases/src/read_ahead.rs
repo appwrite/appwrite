@@ -5,6 +5,7 @@
 //! that found them ([`appwrite_core::platform::remember`]): a database or collection made again
 //! under the same ID has a new sequence, and the loads started under the old one are not served.
 
+use appwrite_core::database::Databases;
 use appwrite_core::platform::{BoxFuture, ReadAhead};
 
 /// [`appwrite_core::platform::ReadAheadFn`] of every Databases route: the database, then the
@@ -26,6 +27,7 @@ pub(crate) fn read_ahead<'a>(ahead: &'a ReadAhead<'a>) -> BoxFuture<'a, ()> {
         else {
             return;
         };
+        Databases::scope(&databases_db, ahead.scope);
         match ahead.param("documentId").or_else(|| ahead.param("rowId")) {
             // A read without queries skips relationships.
             Some(document_id) => {

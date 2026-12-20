@@ -7,12 +7,19 @@
 #
 # The build context is filtered by Dockerfile.rust.dockerignore.
 
-# Matches rust-toolchain.toml and the workspace rust-version.
-ARG RUST_VERSION=1.100
+ARG RUST_VERSION=1.100.0
+
+# Empty unless CI supplies kache (https://github.com/kunobi-ninja/kache) as the named contexts of the
+# same names, with its environment as the kache-env secret; the build is then a plain cargo build.
+FROM scratch AS kache
+FROM scratch AS kache-config
 
 FROM rust:${RUST_VERSION}-slim-bookworm AS builder
 
 WORKDIR /usr/src/appwrite
+
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
 
 # OpenSSL headers for utopia-auth's RSA keys; the runtime image ships libssl3.
 RUN apt-get update \
@@ -22,11 +29,21 @@ RUN apt-get update \
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
+# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
+COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+
+ARG CARGO_PROFILE_RELEASE_LTO
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/usr/src/appwrite/target \
-    cargo build --release --locked -p appwrite-server \
+    --mount=type=bind,from=kache,target=/opt/kache \
+    --mount=type=bind,from=kache-config,target=/opt/kache-config \
+    --mount=type=secret,id=kache-env,required=false \
+    envfile=/run/secrets/kache-env; [ -f "$envfile" ] || envfile=/dev/null; \
+    xargs -d '\n' -a "$envfile" sh -c 'exec env "$@" cargo build --release --locked -p appwrite-server' sh \
     && cp target/release/appwrite-rust /usr/local/bin/appwrite-rust
 
 FROM gcr.io/distroless/cc-debian12:nonroot AS production

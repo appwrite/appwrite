@@ -63,10 +63,14 @@ export const jaSandboxesDictionary: Record<string, string> = {
 
   // Ports
   Ports: 'ポート',
-  'Servers you start in the sandbox show up here with a public preview URL.':
-    'サンドボックスで起動したサーバーは、公開プレビューURLとともにここに表示されます。',
-  'Previews are not available in this region.':
-    'このリージョンではプレビューを利用できません。',
+  'Servers you start in the sandbox show up here. Ports are private until you make them public, which gives them a URL anyone can open.':
+    'サンドボックスで起動したサーバーはここに表示されます。ポートは公開するまで非公開で、公開すると誰でも開けるURLが付与されます。',
+  'Make public': '公開する',
+  'Make private': '非公開にする',
+  'Port is public': 'ポートを公開しました',
+  'Port is private': 'ポートを非公開にしました',
+  'Nothing listens on this port right now.':
+    '現在このポートで待ち受けているものはありません。',
   'Nothing listens on a port yet. Start a server in the terminal, for example npm run dev, and it appears here.':
     'まだどのポートでも待ち受けていません。ターミナルでサーバー（例: npm run dev）を起動すると、ここに表示されます。',
 
@@ -103,8 +107,6 @@ export const jaSandboxesDictionary: Record<string, string> = {
   'New preview available': '新しいプレビューを利用できます',
   'Stops when idle for': 'アイドル時に停止するまで',
   'Search sizes': 'サイズを検索',
-  'Comes with Node.js, Bun, Deno, Python, Go and Rust, managed with mise, plus git and the Appwrite CLI.':
-    'Node.js、Bun、Deno、Python、Go、Rust（mise で管理）に加え、git と Appwrite CLI がプリインストールされています。',
   'No sizes found': 'サイズが見つかりません',
   'Environment variables and ID': '環境変数と ID',
   'No sandboxes match this filter':
@@ -112,4 +114,13 @@ export const jaSandboxesDictionary: Record<string, string> = {
   'Pick another status to see the rest.':
     '別のステータスを選ぶと、ほかのサンドボックスを表示できます。',
   Sandbox: 'サンドボックス',
+
+  // Fork
+  Fork: 'フォーク',
+  'Fork sandbox': 'サンドボックスをフォーク',
+  'Sandbox forked': 'サンドボックスをフォークしました',
+  'A new sandbox starts with every file this one has now, and the same size, timeouts and variables. From then on the two are independent. Running processes are not copied.':
+    '新しいサンドボックスが、このサンドボックスの現在のすべてのファイルと、同じサイズ、タイムアウト、変数で起動します。以降、2 つは互いに独立します。実行中のプロセスはコピーされません。',
+  'Its files are saved first, which pauses new requests to it for a moment.':
+    '先にファイルが保存されるため、このサンドボックスへの新しいリクエストが一時的に止まります。',
 }

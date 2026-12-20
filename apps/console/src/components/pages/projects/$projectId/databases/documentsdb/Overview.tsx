@@ -351,6 +351,7 @@ export function Overview({
   const { project } = useProject(projectId)
   const { plan: organizationPlan } = useOrganizationPlan(project?.teamId)
   const standaloneMonitorFilters = useDatabaseMonitorChartFilters(organizationPlan)
+  const { reset: resetMonitorFilters } = standaloneMonitorFilters
   const monitorDateRange =
     monitorEmbed?.dateRange ?? standaloneMonitorFilters.dateRange
   const monitorChartInterval =
@@ -379,7 +380,7 @@ export function Overview({
       (activeTab === 'backups' && !features.databaseBackups)
     ) {
       navigate({
-        to: '/projects/$projectId/databases/$dbKind/$databaseId/',
+        to: '/projects/$projectId/databases/$dbKind/$databaseId',
         params: { projectId, dbKind: DB_KIND, databaseId },
         replace: true,
       })
@@ -390,7 +391,6 @@ export function Overview({
     features.databaseBackups,
     projectId,
     databaseId,
-    DB_KIND,
     navigate,
   ])
 
@@ -401,7 +401,7 @@ export function Overview({
       (activeTab === 'settings')
     ) {
       navigate({
-        to: '/projects/$projectId/databases/$dbKind/$databaseId/',
+        to: '/projects/$projectId/databases/$dbKind/$databaseId',
         params: { projectId, dbKind: DB_KIND, databaseId },
         replace: true,
       })
@@ -411,15 +411,14 @@ export function Overview({
     activeTab,
     projectId,
     databaseId,
-    DB_KIND,
     navigate,
   ])
 
   useEffect(() => {
     if (monitorEmbed) return
-    standaloneMonitorFilters.reset()
+    resetMonitorFilters()
     setLocalMonitorChartTick(0)
-  }, [databaseId, monitorEmbed, standaloneMonitorFilters.reset])
+  }, [databaseId, monitorEmbed, resetMonitorFilters])
 
   const databaseTabs: Tab[] = useMemo(
     () =>
@@ -476,7 +475,6 @@ export function Overview({
     [
       projectId,
       databaseId,
-      DB_KIND,
       dbLabels.databaseOverviewTabLabel,
       features.usageStats,
       features.databaseBackups,

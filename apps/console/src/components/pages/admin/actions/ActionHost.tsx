@@ -1,8 +1,11 @@
 import { Fragment, type ReactNode } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { useAdminSearch } from '../_components/use-admin-search'
+import { AccountAction, VerificationAction } from './AccountActions'
 import { CreditAction, PlanAction, RefundAction } from './BillingActions'
 import {
+  BlockAllAction,
+  namesBlockList,
   OrganizationStatusAction,
   ResourceBlockAction,
   ResourceUnblockAction,
@@ -17,7 +20,8 @@ import { ThreatAction } from './ThreatAction'
 /**
  * Opens the action named in the URL (`?action=`) for the page's entity. On a
  * user page `block` blocks the user, on an organization page the
- * organization, and anywhere else a project or its resources.
+ * organization, and anywhere else a project or its resources. A `block` link
+ * that lists `organizations`, `projects` or `users` opens Block all on any page.
  */
 export function AdminActionHost() {
   const { search, closeAction } = useAdminSearch()
@@ -52,6 +56,8 @@ export function AdminActionHost() {
 
     switch (search.action) {
       case 'block':
+        if (namesBlockList(search))
+          return <BlockAllAction search={search} page={params} onClose={closeAction} />
         if (onUser) return <UserStatusAction {...props} status={false} />
         if (onOrganization)
           return <OrganizationStatusAction {...props} status={false} />
@@ -84,6 +90,12 @@ export function AdminActionHost() {
         return <MemberRolesAction {...props} />
       case 'notification':
         return <NotificationAction {...props} />
+      case 'password':
+      case 'sessions':
+      case 'mfa':
+        return <AccountAction {...props} action={search.action} />
+      case 'verification':
+        return <VerificationAction {...props} />
       default:
         return null
     }

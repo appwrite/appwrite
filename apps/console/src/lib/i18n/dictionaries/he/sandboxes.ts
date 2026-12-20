@@ -61,10 +61,13 @@ export const heSandboxesDictionary: Record<string, string> = {
 
   // Ports
   Ports: 'פורטים',
-  'Servers you start in the sandbox show up here with a public preview URL.':
-    'שרתים שתפעילו ב-Sandbox יופיעו כאן עם כתובת תצוגה מקדימה ציבורית.',
-  'Previews are not available in this region.':
-    'תצוגות מקדימות אינן זמינות באזור הזה.',
+  'Servers you start in the sandbox show up here. Ports are private until you make them public, which gives them a URL anyone can open.':
+    'שרתים שתפעילו ב-Sandbox יופיעו כאן. פורטים פרטיים עד שתהפכו אותם לציבוריים, ואז הם מקבלים כתובת שכל אחד יכול לפתוח.',
+  'Make public': 'הפיכה לציבורי',
+  'Make private': 'הפיכה לפרטי',
+  'Port is public': 'הפורט ציבורי',
+  'Port is private': 'הפורט פרטי',
+  'Nothing listens on this port right now.': 'כרגע שום דבר לא מאזין לפורט הזה.',
   'Nothing listens on a port yet. Start a server in the terminal, for example npm run dev, and it appears here.':
     'עדיין שום דבר לא מאזין לפורט. הפעילו שרת בטרמינל, למשל npm run dev, והוא יופיע כאן.',
 
@@ -100,11 +103,18 @@ export const heSandboxesDictionary: Record<string, string> = {
   'New preview available': 'תצוגה מקדימה חדשה זמינה',
   'Stops when idle for': 'נעצר אחרי חוסר פעילות של',
   'Search sizes': 'חיפוש גדלים',
-  'Comes with Node.js, Bun, Deno, Python, Go and Rust, managed with mise, plus git and the Appwrite CLI.':
-    'כולל Node.js, Bun, Deno, Python, Go ו-Rust בניהול mise, וגם git ו-Appwrite CLI.',
   'No sizes found': 'לא נמצאו גדלים',
   'Environment variables and ID': 'משתני סביבה ומזהה',
   'No sandboxes match this filter': 'אין Sandboxes שתואמים לסינון הזה',
   'Pick another status to see the rest.': 'בחרו סטטוס אחר כדי לראות את השאר.',
   Sandbox: 'Sandbox',
+
+  // Fork
+  Fork: 'פורק',
+  'Fork sandbox': 'יצירת פורק של Sandbox',
+  'Sandbox forked': 'נוצר פורק של ה-Sandbox',
+  'A new sandbox starts with every file this one has now, and the same size, timeouts and variables. From then on the two are independent. Running processes are not copied.':
+    'Sandbox חדש יתחיל עם כל הקבצים שיש ב-Sandbox הזה עכשיו, ועם אותם גודל, Timeouts ומשתנים. מאותו רגע השניים עצמאיים. תהליכים שרצים לא מועתקים.',
+  'Its files are saved first, which pauses new requests to it for a moment.':
+    'הקבצים שלו נשמרים קודם, ולכן בקשות חדשות אליו מושהות לרגע.',
 }

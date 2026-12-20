@@ -62,6 +62,16 @@ pub enum Declined {
     PreviewHostname,
 }
 
+impl Declined {
+    const ALL: [Declined; 4] =
+        [Declined::Deployment, Declined::Redirect, Declined::RuleType, Declined::PreviewHostname];
+
+    /// Whether `reason` is the name of one of these.
+    pub fn names(reason: &str) -> bool {
+        Self::ALL.into_iter().any(|declined| declined.name() == reason)
+    }
+}
+
 impl Reason for Declined {
     fn name(self) -> &'static str {
         match self {
@@ -176,7 +186,7 @@ pub(in crate::platform) async fn route(context: &mut Context, platform_db: &Data
 
     let project = rule_project(&state, platform_db, &rule.string_or_empty("projectId")).await?;
     if let Some(project) = &project {
-        stamp_project(&state, project, Timestamp::now());
+        stamp_project(&state, project, Timestamp::now(), context.scope());
         if proxy_disabled(&project.services) {
             context.error_view = Some(Vec::new());
             return Err(Error::new(ErrorType::GeneralServiceDisabled));

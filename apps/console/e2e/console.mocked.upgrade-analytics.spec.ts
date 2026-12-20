@@ -470,3 +470,92 @@ test.describe('upgrade page close', () => {
     await page.waitForURL(leftUpgrade)
   })
 })
+
+type XAdsCall = [string, string, Record<string, unknown> | undefined]
+
+/**
+ * Cloud profile with the X pixel stubbed: `twq` calls are kept in
+ * sessionStorage. The fixture already serves the ad scripts as empty files.
+ */
+async function captureXAds(page: Page, consent: boolean) {
+  await page.addInitScript((analytics) => {
+    window.localStorage.setItem(
+      'debug:consoleProfile',
+      JSON.stringify({ id: 'cloud', features: { analytics: true } }),
+    )
+    window.localStorage.setItem(
+      'console.cookieConsent',
+      JSON.stringify({
+        version: 3,
+        analytics,
+        updatedAt: new Date().toISOString(),
+      }),
+    )
+    Object.assign(window, {
+      twq: (...args: unknown[]) => {
+        const calls = JSON.parse(
+          sessionStorage.getItem('__twq') ?? '[]',
+        ) as unknown[]
+        calls.push(args)
+        sessionStorage.setItem('__twq', JSON.stringify(calls))
+      },
+    })
+  }, consent)
+}
+
+async function xAdsCalls(page: Page): Promise<XAdsCall[]> {
+  return page.evaluate(
+    () => JSON.parse(sessionStorage.getItem('__twq') ?? '[]') as XAdsCall[],
+  )
+}
+
+async function upgradeToPro(page: Page) {
+  await page.goto(`/upgrade?orgId=${ORG_ID}`)
+  await waitForEvent(page, 'Upgrade Page Viewed')
+  await page.locator('[data-analytics="upgrade-select-pro"]').click()
+  await waitForEvent(page, 'Upgrade Page Estimate Failed')
+  await page.locator('[data-analytics="upgrade-submit"]').click()
+  await waitForEvent(page, 'Upgrade Page Completed')
+}
+
+test.describe('upgrade X pixel', () => {
+  test.beforeEach(async ({ page }) => {
+    await captureAnalytics(page)
+    await mockAppwriteApi(page)
+  })
+
+  test('a completed upgrade is one checkout and one purchase, with the plan price', async ({
+    page,
+  }) => {
+    await captureXAds(page, true)
+    await upgradeToPro(page)
+
+    // Test for SUCCESS: the pixel is configured and each event sent once.
+    await expect
+      .poll(async () =>
+        (await xAdsCalls(page)).filter(([kind]) => kind === 'event'),
+      )
+      .toEqual([
+        [
+          'event',
+          'tw-o798a-rnd5i',
+          { conversion_id: 'checkout_user-owner', value: 25, currency: 'USD' },
+        ],
+        [
+          'event',
+          'tw-o798a-rnd2m',
+          { conversion_id: `purchase_${ORG_ID}`, value: 25, currency: 'USD' },
+        ],
+      ])
+    expect(await xAdsCalls(page)).toContainEqual(['config', 'o798a'])
+  })
+
+  test('nothing reaches X without cookie consent', async ({ page }) => {
+    await captureXAds(page, false)
+    await upgradeToPro(page)
+    await page.waitForTimeout(1_000)
+
+    // Test for FAILURE: no config and no purchase.
+    expect(await xAdsCalls(page)).toEqual([])
+  })
+})

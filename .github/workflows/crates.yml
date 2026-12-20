@@ -30,13 +30,18 @@ jobs:
     permissions:
       contents: read
       id-token: write # crates.io trusted publishing exchanges the OIDC token for a short-lived one
+    env:
+      USER_AGENT: 'appwrite/appwrite crates.yml (https://github.com/appwrite/appwrite)'
+    outputs:
+      attest: ${{ steps.artifact.outputs.attest }}
+      file: ${{ steps.artifact.outputs.file }}
+      sha256: ${{ steps.artifact.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
 
-      # rs/query/0.2.0 is crates/utopia/query, the package utopia-query, at 0.2.0.
       - name: Resolve the crate
         id: crate
         env:
@@ -46,12 +51,11 @@ jobs:
           name="${TAG#rs/}"
           version="${name##*/}"
           name="${name%/*}"
-          directory="crates/utopia/$name"
-          [ -f "$directory/Cargo.toml" ] || { echo "no crate named $name" >&2; exit 1; }
-          package=$(cargo metadata --no-deps --format-version 1 |
-            jq -r --arg manifest "$PWD/$directory/Cargo.toml" '.packages[] | select(.manifest_path == $manifest) | .name')
-          stated=$(cargo metadata --no-deps --format-version 1 |
-            jq -r --arg manifest "$PWD/$directory/Cargo.toml" '.packages[] | select(.manifest_path == $manifest) | .version')
+          package="utopia-$name"
+          read -r manifest stated < <(cargo metadata --no-deps --format-version 1 |
+            jq -r --arg package "$package" '.packages[] | select(.name == $package) | "\(.manifest_path) \(.version)"')
+          case "$manifest" in "$PWD"/crates/utopia/*) ;; *) echo "no crate named $name" >&2; exit 1 ;; esac
+          directory="$(dirname "${manifest#"$PWD"/}")"
           [ "$stated" = "$version" ] || { echo "$directory/Cargo.toml is at $stated, not $version" >&2; exit 1; }
           {
             echo "commit=$(git rev-parse HEAD)"
@@ -71,24 +75,65 @@ jobs:
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: crates-io
 
-      # A run after a publish that succeeded skips to packaging instead of failing on "already
-      # exists", so the mirror step still runs. The crate is packaged again either way: the
-      # publish leaves no .crate behind, and packaging the same commit gives the same files.
+      # A run after a publish that succeeded skips the publish instead of failing on "already
+      # exists", so the mirror step still runs.
       - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
           PACKAGE: ${{ steps.crate.outputs.package }}
           VERSION: ${{ steps.crate.outputs.version }}
         run: |
-          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            --user-agent 'appwrite/appwrite crates.yml' "https://crates.io/api/v1/crates/$PACKAGE/$VERSION")
-          if [ "$status" = "200" ]; then
-            echo "$PACKAGE $VERSION is already on crates.io"
-          else
-            cargo publish --package "$PACKAGE" --locked
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --retry 5 --retry-all-errors --user-agent "$USER_AGENT" \
+            "https://crates.io/api/v1/crates/$PACKAGE/$VERSION")
+          case "$status" in
+            200) echo "$PACKAGE $VERSION is already on crates.io" ;;
+            404) cargo publish --package "$PACKAGE" --locked ;;
+            *) echo "crates.io answered $status for $PACKAGE $VERSION" >&2; exit 1 ;;
+          esac
+
+      # The registry's copy is what users install, so attest and mirror that file rather than a
+      # local repackage. static.crates.io can cache a 404 briefly, and cargo's wait for the index
+      # can time out with only a warning, hence the retries.
+      # Only the push run that crates.io records as the publisher attests: a re-run of it keeps
+      # its run id and commit, while a dispatch or a hand publish did not build this file.
+      - name: Download the published crate
+        id: artifact
+        env:
+          PACKAGE: ${{ steps.crate.outputs.package }}
+          VERSION: ${{ steps.crate.outputs.version }}
+          COMMIT: ${{ steps.crate.outputs.commit }}
+        run: |
+          directory="$RUNNER_TEMP/crate"
+          file="$PACKAGE-$VERSION.crate"
+          path="$directory/$file"
+          mkdir -p "$directory"
+          curl --fail --silent --show-error --location --retry 10 --retry-delay 10 --retry-all-errors \
+            --user-agent "$USER_AGENT" --output "$path" \
+            "https://static.crates.io/crates/$PACKAGE/$file"
+          record=$(curl --fail --silent --show-error --location --retry 10 --retry-delay 10 --retry-all-errors \
+            --user-agent "$USER_AGENT" "https://crates.io/api/v1/crates/$PACKAGE/$VERSION")
+          expected=$(jq -r '.version.checksum // empty' <<< "$record")
+          [ -n "$expected" ] || { echo "crates.io gave no checksum for $PACKAGE $VERSION" >&2; exit 1; }
+          actual=$(sha256sum "$path" | cut -d ' ' -f 1)
+          if [ "$actual" != "$expected" ]; then
+            echo "$file from static.crates.io has sha256 $actual, but crates.io records $expected" >&2
+            exit 1
           fi
-          cargo package --package "$PACKAGE" --locked --no-verify
-          test -f "target/package/$PACKAGE-$VERSION.crate"
+          attest=false
+          if [ "$GITHUB_EVENT_NAME" = push ] && jq --exit-status \
+            --arg repository "$GITHUB_REPOSITORY" --arg run "$GITHUB_RUN_ID" --arg commit "$COMMIT" \
+            '.version.trustpub_data | .repository == $repository and (.run_id | tostring) == $run and .sha == $commit' \
+            <<< "$record" > /dev/null; then
+            attest=true
+          fi
+          echo "attest $file: $attest"
+          {
+            echo "path=$path"
+            echo "file=$file"
+            echo "sha256=$actual"
+            echo "attest=$attest"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         id: app-token
@@ -100,9 +145,9 @@ jobs:
           permission-contents: write
           permission-workflows: write
 
-      # The mirror's tree is the .crate Cargo built: one commit and one tag per release. --force
-      # adds what the crate's own .gitignore names too, the Cargo.lock that packaging generates,
-      # so the mirror is the published crate file for file.
+      # The mirror's tree is the verified .crate from crates.io: one commit and one tag per
+      # release. --force adds what the crate's own .gitignore names too, the Cargo.lock that
+      # packaging generates, so the mirror is the published crate file for file.
       - name: Push the release to the mirror
         env:
           TOKEN: ${{ steps.app-token.outputs.token }}
@@ -111,6 +156,8 @@ jobs:
           VERSION: ${{ steps.crate.outputs.version }}
           DIRECTORY: ${{ steps.crate.outputs.directory }}
           COMMIT: ${{ steps.crate.outputs.commit }}
+          CRATE: ${{ steps.artifact.outputs.path }}
+          SHA256: ${{ steps.artifact.outputs.sha256 }}
         run: |
           mirror=$(mktemp -d)
           git clone --quiet "https://x-access-token:$TOKEN@github.com/utopia-rs/$NAME.git" "$mirror"
@@ -119,11 +166,27 @@ jobs:
             exit 0
           fi
           git -C "$mirror" rm --quiet -r --ignore-unmatch .
-          tar --extract --gzip --file "target/package/$PACKAGE-$VERSION.crate" --strip-components 1 --directory "$mirror"
+          tar --extract --gzip --file "$CRATE" --strip-components 1 --directory "$mirror"
           git -C "$mirror" add --all --force
           git -C "$mirror" \
             -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit --quiet --message "$VERSION" \
-            --message "Published to crates.io as $PACKAGE $VERSION from $GITHUB_REPOSITORY@$COMMIT ($DIRECTORY)."
+            --message "Published to crates.io as $PACKAGE $VERSION from $GITHUB_REPOSITORY@$COMMIT ($DIRECTORY)." \
+            --message "sha256:$SHA256"
           git -C "$mirror" tag "$VERSION"
           git -C "$mirror" push --quiet origin HEAD "refs/tags/$VERSION"
+
+  # The crate is live once the artifact step has run, so a later failure in publish, such as
+  # the mirror push, must not skip its attestation: a dispatch to recover never attests.
+  attest:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.outputs.attest == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ needs.publish.outputs.file }}
+          subject-digest: sha256:${{ needs.publish.outputs.sha256 }}

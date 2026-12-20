@@ -26,6 +26,7 @@ use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
 use Utopia\Http\Adapter\FPM\Server;
 use Utopia\Http\Http;
+use Utopia\Queue\Message;
 
 /**
  * The HTTP `getDatabasesDB` resource wires the Metadata hook of every tenant database it hands out: the hook must
@@ -144,9 +145,11 @@ final class MetadataResourceTest extends TestCase
     public function testWorkerResourceTakesTheProjectByName(): void
     {
         $projects = [];
+        $scopes = [];
         $factory = $this->createStub(DatabaseFactory::class);
-        $factory->method('tenant')->willReturnCallback(function (Document $database, Document $project) use (&$projects): Database {
+        $factory->method('tenant')->willReturnCallback(function (Document $database, Document $project, int $timeout = 0, int $maxQueryValues = 0, array $metadata = []) use (&$projects, &$scopes): Database {
             $projects[] = $project->getId();
+            $scopes[] = $metadata['scope'] ?? null;
 
             return $this->createStub(Database::class);
         });
@@ -157,6 +160,7 @@ final class MetadataResourceTest extends TestCase
         $container->set('databaseFactory', static fn (): DatabaseFactory => $factory);
         $container->set('project', static fn (): Document => new Document(['$id' => 'message', 'database' => 'mariadb://shared']));
         $container->set('usage', static fn (): Context => new Context());
+        $container->set('message', static fn (): Message => new Message(['pid' => 'pid', 'queue' => 'v1-databases', 'timestamp' => 0]));
 
         $getDatabasesDB = $container->get('getDatabasesDB');
         $database = new Document(['$id' => 'cinema', 'database' => 'mariadb://dedicated']);
@@ -164,6 +168,7 @@ final class MetadataResourceTest extends TestCase
         $getDatabasesDB($database, project: new Document(['$id' => 'source', 'database' => 'mariadb://source']));
 
         $this->assertSame(['message', 'source'], $projects);
+        $this->assertSame(['worker.v1-databases', 'worker.v1-databases'], $scopes);
     }
 
     private function tenant(): Database
