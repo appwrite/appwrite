@@ -1371,6 +1371,69 @@ async fn users_stage_what_they_may_write() {
     remove_databases("tx-stage-users");
 }
 
+/// An upsert after an insert needs update permission even if the row is still pending.
+#[utopia_async::test]
+async fn staged_upserts_authorize_against_the_current_transaction_view() {
+    let stack = serving("tx-stage-upsert").await;
+    grant(&stack.seeded, "notes", &["create(\"users\")"]).await;
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    let id = created.body["$id"].as_str().unwrap();
+    let target = format!("{}/{id}/operations", TRANSACTIONS[0]);
+    let upsert = |id: &str| json!({"action":"upsert","databaseId":"legacy","collectionId":"notes","documentId":id,"data":{"text":"New"}});
+    for existing in ["n2", "fresh"] {
+        let batch = json!({"operations":[upsert("fresh"),upsert(existing)]});
+        let denied = write(&stack, "POST", &target, &[ADA], batch).await;
+        assert_eq!((denied.status, denied.kind()), (401, "user_unauthorized"));
+        assert_eq!(staged(&stack, id).await, (0, 0));
+    }
+    let accepted = write(&stack, "POST", &target, &[ADA], json!({"operations":[upsert("fresh")]})).await;
+    assert_eq!(accepted.status, 201);
+    assert_eq!(staged(&stack, id).await, (1, 1));
+    let denied = write(&stack, "POST", &target, &[ADA], json!({"operations":[upsert("fresh")]})).await;
+    assert_eq!((denied.status, denied.kind()), (401, "user_unauthorized"));
+    assert_eq!(staged(&stack, id).await, (1, 1));
+    remove_databases("tx-stage-upsert");
+}
+
+#[utopia_async::test]
+async fn operation_upserts_keep_literal_ids_and_merge_partial_writes() {
+    let stack = serving("tx-stage-upsert-id").await;
+    stage(&stack, "open", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let path = format!("{}/open", TRANSACTIONS[0]);
+    let target = format!("{path}/operations");
+    let upsert = |id: &str, data: serde_json::Value| json!({"action":"upsert","databaseId":"legacy","collectionId":"books","documentId":id,"data":data});
+    let zero =
+        write(&stack, "POST", &target, &keyed, json!({"operations":[upsert("0",json!({"title":"None"}))]})).await;
+    assert_eq!(zero.body["message"], "Document ID is required for upsert operations");
+    let batch = json!({"operations":[
+        upsert("unique()",json!({"title":"Initial","pages":7})),
+        upsert("unique()",json!({"title":"Changed"})),
+        upsert("b1",json!({"pages":413}))
+    ]});
+    let added = write(&stack, "POST", &target, &keyed, batch).await;
+    assert_eq!(added.status, 201);
+    assert_eq!(staged(&stack, "open").await, (3, 3));
+    // Staged lists filter on schema attributes. Check the literal ID in the response.
+    let filter = urlencode(r#"{"method":"equal","attribute":"title","values":["Changed"]}"#);
+    let list = format!("{BOOKS}?queries[]={filter}");
+    let check_row = |rows: Answer| {
+        assert_eq!(rows.status, 200, "{}", rows.raw);
+        assert_eq!(ids(&rows), (owned(&["unique()"]), 1));
+        assert_eq!(rows.body["documents"][0]["title"], "Changed");
+        assert_eq!(rows.body["documents"][0]["pages"], 7);
+    };
+    check_row(stack.get(&format!("{list}&transactionId=open"), &keyed).await);
+    let committed = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+    assert_eq!(committed.body["status"], "committed", "{}", committed.raw);
+    check_row(stack.get(&list, &keyed).await);
+    let stored = stack.get(&format!("{BOOKS}/b1"), &keyed).await;
+    assert_eq!(stored.body["title"], "Dune");
+    assert_eq!(stored.body["pages"], 413);
+    remove_databases("tx-stage-upsert-id");
+}
+
 /// What is not ported is refused before anything is staged: other actions, wherever they stand
 /// in the request, and collections with relationships.
 #[utopia_async::test]
@@ -1381,7 +1444,6 @@ async fn unported_operations_go_to_php() {
     let keyed = [("x-appwrite-key", key.as_str())];
     let first = json!({"action": "delete", "databaseId": "legacy", "collectionId": "books", "documentId": "b1"});
     for (second, reason) in [
-        (json!({"action": "upsert"}), "transaction"),
         (json!({"action": "bulkDelete"}), "bulk"),
         (
             json!({"action": "delete", "databaseId": "legacy", "collectionId": "posts", "documentId": "p1"}),
