@@ -7,7 +7,7 @@ import { createElement, type ReactNode } from 'react'
 import { join } from 'node:path'
 
 registerDom()
-const { cleanup, render, screen } = await import('@testing-library/react')
+const { cleanup, render } = await import('@testing-library/react')
 
 const realRouter = { ...actualRouter }
 
@@ -68,8 +68,8 @@ function dialog(open: boolean, targets: Models.DistributionTarget[]) {
   )
 }
 
-function createButton() {
-  return screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement
+function createButton(view: ReturnType<typeof render>) {
+  return view.getByRole('button', { name: 'Create' }) as HTMLButtonElement
 }
 
 afterEach(() => {
@@ -89,15 +89,15 @@ describe('creating a distribution build', () => {
     view.rerender(dialog(false, [target]))
     view.rerender(dialog(true, [target]))
 
-    expect(createButton().disabled).toBe(false)
+    expect(createButton(view).disabled).toBe(false)
   })
 
   test('targets that arrive while the dialog is open select the first one', () => {
     const view = render(dialog(true, []))
-    expect(createButton().disabled).toBe(true)
+    expect(createButton(view).disabled).toBe(true)
 
     view.rerender(dialog(true, [target]))
 
-    expect(createButton().disabled).toBe(false)
+    expect(createButton(view).disabled).toBe(false)
   })
 })
