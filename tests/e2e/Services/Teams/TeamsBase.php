@@ -3,10 +3,12 @@
 namespace Tests\E2E\Services\Teams;
 
 use Tests\E2E\Client;
+use Utopia\Audit\Query as AuditQuery;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
+use Utopia\System\System;
 
 trait TeamsBase
 {
@@ -549,6 +551,33 @@ trait TeamsBase
         $this->assertEquals($team['headers']['status-code'], 200);
         $this->assertEquals($team['body']['funcKey1'], 'funcValue1');
         $this->assertEquals($team['body']['funcKey2'], 'funcValue2');
+
+        // A project user made the update. Read its asynchronous audit as a console admin.
+        if (System::getEnv('_APP_EDITION', 'self-hosted') !== 'self-hosted' && $this->getProject()['$id'] !== 'console' && $this->getSide() === 'client') {
+            $actor = $this->getUser()['$id'];
+            $headers = [
+                'content-type' => 'application/json',
+                'origin' => 'http://localhost',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-mode' => 'admin',
+                'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            ];
+            $this->assertEventually(function () use ($headers, $id, $actor) {
+                $events = $this->client->call(Client::METHOD_GET, '/activities/events', $headers, [
+                    'queries' => [
+                        AuditQuery::equal('event', 'team.update')->toString(),
+                        AuditQuery::equal('resource', 'team/' . $id)->toString(),
+                    ],
+                ]);
+
+                $this->assertSame(200, $events['headers']['status-code']);
+                $this->assertCount(1, $events['body']['events']);
+                $event = $events['body']['events'][0];
+                $this->assertSame('team.update', $event['event']);
+                $this->assertSame('team/' . $id, $event['resource']);
+                $this->assertSame($actor, $event['actorId']);
+            }, timeoutMs: 60000, waitMs: 500);
+        }
 
         $team = $this->client->call(Client::METHOD_GET, '/teams/' . $id . '/prefs', array_merge([
             'content-type' => 'application/json',
