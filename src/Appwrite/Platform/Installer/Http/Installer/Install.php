@@ -356,7 +356,7 @@ class Install extends Action
                     'database' => $lockedDatabase ?? ($database ?: 'postgresql'),
                     'appDomain' => $appDomain ?: 'localhost',
                     'emailCertificates' => $emailCertificates,
-                    'forceHttps' => ($envVars[Scheme::VARIABLE] ?? '') === Scheme::ENABLED,
+                    'forceHttps' => isset($payloadInput[Scheme::VARIABLE]) ? $payloadInput[Scheme::VARIABLE] === Scheme::ENABLED : null,
                     'opensslKeyHash' => $state->hashSensitiveValue($opensslKey),
                     'databasePasswordHash' => $state->hashSensitiveValue($databasePassword),
                     'clickhousePasswordHash' => $state->hashSensitiveValue($clickhousePassword),

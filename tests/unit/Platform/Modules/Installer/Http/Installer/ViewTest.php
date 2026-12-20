@@ -28,6 +28,7 @@ final class ViewTest extends TestCase
         $html = $this->render();
 
         $this->assertStringContainsString('data-default-force-https="false"', $html);
+        $this->assertStringContainsString('data-force-https-pending="true"', $html);
         $this->assertAutomatic($html);
     }
 
@@ -79,6 +80,7 @@ final class ViewTest extends TestCase
         ]);
 
         $this->assertStringContainsString('data-default-force-https="true"', $html);
+        $this->assertStringContainsString('data-force-https-pending="false"', $html);
         $this->assertCarriedOver($html, true);
     }
 
@@ -93,7 +95,36 @@ final class ViewTest extends TestCase
         ]);
 
         $this->assertStringContainsString('data-default-force-https="false"', $html);
+        $this->assertStringContainsString('data-force-https-pending="false"', $html);
         $this->assertCarriedOver($html, false);
+    }
+
+    public function testHttpsUpgradeKeepsLegacyValuePending(): void
+    {
+        $html = $this->render([
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'true'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-force-https-pending="true"', $html);
+        $this->assertPending($html);
+        $this->assertSame('Keep current value (true)', $this->hintText($html));
+    }
+
+    public function testHttpsUpgradeEscapesLegacyValue(): void
+    {
+        $html = $this->render([
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => '<b>"yes"</b>'],
+            ],
+        ]);
+
+        $this->assertStringNotContainsString('<b>"yes"</b>', $html);
+        $this->assertSame('Keep current value (&lt;b&gt;&quot;yes&quot;&lt;/b&gt;)', $this->hintText($html));
     }
 
     public function testHttpsDescriptionSteersTlsProxiesToHttpsPort(): void
@@ -167,6 +198,19 @@ final class ViewTest extends TestCase
         $this->assertMatchesRegularExpression('/<span class="badge badge-neutral [^"]*" data-review-https-badge>Automatic<\/span>/', $html);
     }
 
+    public function testReviewShowsKeepCurrentForUpgradeWithLegacyValue(): void
+    {
+        $html = $this->render([
+            'step' => 4,
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'true'],
+            ],
+        ]);
+
+        $this->assertMatchesRegularExpression('/<span class="badge badge-neutral [^"]*" data-review-https-badge>Keep current<\/span>/', $html);
+    }
+
     public function testReviewShowsHttpsForUpgradeWithHttpsEnabled(): void
     {
         $html = $this->render([
@@ -195,11 +239,17 @@ final class ViewTest extends TestCase
 
     private function assertAutomatic(string $html): void
     {
+        $this->assertPending($html);
+        $this->assertStringStartsWith('Automatic: ', $this->hintText($html));
+    }
+
+    private function assertPending(string $html): void
+    {
         $toggle = $this->toggle($html);
 
-        $this->assertStringContainsString(' data-automatic', $toggle);
+        $this->assertStringContainsString(' data-pending', $toggle);
         $this->assertStringNotContainsString(' checked', $toggle);
-        $this->assertStringContainsString('aria-describedby="force-https-description force-https-automatic"', $toggle);
+        $this->assertStringContainsString('aria-describedby="force-https-description force-https-pending"', $toggle);
         $this->assertStringNotContainsString('is-hidden', $this->hint($html));
     }
 
@@ -207,7 +257,7 @@ final class ViewTest extends TestCase
     {
         $toggle = $this->toggle($html);
 
-        $this->assertStringNotContainsString(' data-automatic', $toggle);
+        $this->assertStringNotContainsString(' data-pending', $toggle);
         $this->assertSame($enabled, str_contains($toggle, ' checked'));
         $this->assertStringContainsString('aria-describedby="force-https-description"', $toggle);
         $this->assertStringContainsString('is-hidden', $this->hint($html));
@@ -222,9 +272,22 @@ final class ViewTest extends TestCase
 
     private function hint(string $html): string
     {
-        $this->assertSame(1, preg_match('/<span id="force-https-automatic"[^>]*>Automatic: [^<]*<\/span>/', $html, $matches), 'Step 1 renders the automatic HTTPS hint');
+        return $this->hintMatch($html)[0];
+    }
 
-        return $matches[0];
+    private function hintText(string $html): string
+    {
+        return $this->hintMatch($html)[1];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function hintMatch(string $html): array
+    {
+        $this->assertSame(1, preg_match('/<span id="force-https-pending"[^>]*>([^<]*)<\/span>/', $html, $matches), 'Step 1 renders the pending HTTPS hint');
+
+        return $matches;
     }
 
     private function render(array $values = []): string

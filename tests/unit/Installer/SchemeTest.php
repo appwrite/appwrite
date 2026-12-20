@@ -82,6 +82,26 @@ final class SchemeTest extends TestCase
         yield 'legacy true' => ['true', 'true'];
     }
 
+    #[DataProvider('keptValues')]
+    public function testKept(bool $upgrade, ?string $value, ?string $expected): void
+    {
+        $this->assertSame($expected, Scheme::kept($upgrade, $value));
+    }
+
+    /**
+     * @return \Iterator<string, array{0: bool, 1: ?string, 2: ?string}>
+     */
+    public static function keptValues(): \Iterator
+    {
+        yield 'upgrade missing' => [true, null, null];
+        yield 'upgrade empty' => [true, '', null];
+        yield 'upgrade enabled' => [true, Scheme::ENABLED, null];
+        yield 'upgrade disabled' => [true, Scheme::DISABLED, null];
+        yield 'upgrade legacy true' => [true, 'true', 'true'];
+        yield 'upgrade legacy false' => [true, 'false', 'false'];
+        yield 'fresh legacy true' => [false, 'true', null];
+    }
+
     #[DataProvider('presets')]
     public function testPreset(bool $upgrade, string $hostname, string $value, bool $expected): void
     {

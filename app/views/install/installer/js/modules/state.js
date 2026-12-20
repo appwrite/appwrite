@@ -43,7 +43,7 @@
         }
     };
 
-    const isForceHttpsAutomatic = () => !isUpgradeMode?.() && !formState.forceHttpsTouched;
+    const isForceHttpsPending = () => getBodyDataset?.()?.forceHttpsPending === 'true' && !formState.forceHttpsTouched;
 
     const applyBodyDefaults = () => {
         const data = getBodyDataset?.() ?? {};
@@ -186,7 +186,7 @@
         formState,
         dispatchStateChange,
         setStateIfEmpty,
-        isForceHttpsAutomatic,
+        isForceHttpsPending,
         applyBodyDefaults,
         applyLockPayload,
         getInstallLock,

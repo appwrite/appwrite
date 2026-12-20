@@ -51,6 +51,7 @@ class View extends Action
 
         $defaultEmailCertificates = $vars['_APP_EMAIL_CERTIFICATES']['default'] ?? '';
         $defaultForceHttps = Scheme::preset($isUpgrade, (string) ($vars['_APP_DOMAIN']['default'] ?? 'localhost'), (string) ($vars[Scheme::VARIABLE]['default'] ?? Scheme::DISABLED));
+        $keptForceHttps = Scheme::kept($isUpgrade, (string) ($vars[Scheme::VARIABLE]['default'] ?? ''));
         if ($isLocalInstall && empty($defaultEmailCertificates)) {
             $defaultEmailCertificates = 'walterobrien@example.com';
         }

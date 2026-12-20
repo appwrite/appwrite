@@ -1,6 +1,6 @@
 (() => {
-    const { TIMINGS } = window.InstallerStepsContext || {};
-    const { formState, isForceHttpsAutomatic } = window.InstallerStepsState || {};
+    const { TIMINGS, isUpgradeMode } = window.InstallerStepsContext || {};
+    const { formState, isForceHttpsPending } = window.InstallerStepsState || {};
 
     const clearFieldErrors = (root) => {
         if (!root) return;
@@ -281,9 +281,10 @@
 
         const httpsBadge = root.querySelector('[data-review-https-badge]');
         if (httpsBadge) {
-            const automatic = Boolean(isForceHttpsAutomatic?.());
-            const forceHttps = !automatic && formState?.forceHttps === true;
-            httpsBadge.textContent = automatic ? 'Automatic' : (forceHttps ? 'HTTPS' : 'HTTP');
+            const pending = Boolean(isForceHttpsPending?.());
+            const forceHttps = !pending && formState?.forceHttps === true;
+            const pendingLabel = isUpgradeMode?.() ? 'Keep current' : 'Automatic';
+            httpsBadge.textContent = pending ? pendingLabel : (forceHttps ? 'HTTPS' : 'HTTP');
             httpsBadge.classList.remove('badge-success', 'badge-neutral');
             httpsBadge.classList.add(forceHttps ? 'badge-success' : 'badge-neutral');
         }

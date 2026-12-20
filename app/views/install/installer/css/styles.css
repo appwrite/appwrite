@@ -1877,7 +1877,7 @@ body {
 }
 
 .toggle-switch input:indeterminate ~ .toggle-switch-track .toggle-switch-thumb,
-.toggle-switch input[data-automatic] ~ .toggle-switch-track .toggle-switch-thumb {
+.toggle-switch input[data-pending] ~ .toggle-switch-track .toggle-switch-thumb {
     transform: translateX(6px);
 }
 

@@ -17,7 +17,7 @@
     const {
         formState,
         dispatchStateChange,
-        isForceHttpsAutomatic,
+        isForceHttpsPending,
         applyBodyDefaults,
         applyLockPayload,
         clearInstallLock,
@@ -120,20 +120,20 @@
     const applyForceHttpsState = (root) => {
         const toggle = root.querySelector('#force-https');
         if (!toggle) return;
-        const automatic = Boolean(isForceHttpsAutomatic?.());
+        const pending = Boolean(isForceHttpsPending?.());
         const description = root.querySelector('#force-https-description');
-        const hint = root.querySelector('[data-force-https-automatic]');
+        const hint = root.querySelector('[data-force-https-pending]');
 
-        toggle.indeterminate = automatic;
-        toggle.toggleAttribute('data-automatic', automatic);
-        if (automatic) {
+        toggle.indeterminate = pending;
+        toggle.toggleAttribute('data-pending', pending);
+        if (pending) {
             toggle.checked = false;
         } else if (typeof formState.forceHttps === 'boolean') {
             toggle.checked = formState.forceHttps;
         }
 
-        hint?.classList.toggle('is-hidden', !automatic);
-        const describedBy = [description?.id, automatic ? hint?.id : null].filter(Boolean).join(' ');
+        hint?.classList.toggle('is-hidden', !pending);
+        const describedBy = [description?.id, pending ? hint?.id : null].filter(Boolean).join(' ');
         if (describedBy) {
             toggle.setAttribute('aria-describedby', describedBy);
         }

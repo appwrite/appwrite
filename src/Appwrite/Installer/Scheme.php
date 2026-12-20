@@ -48,6 +48,13 @@ final readonly class Scheme
         return $value === null || $value === '' ? self::DISABLED : $value;
     }
 
+    public static function kept(bool $upgrade, ?string $value): ?string
+    {
+        $carried = self::carried($value);
+
+        return $upgrade && !\in_array($carried, [self::ENABLED, self::DISABLED], true) ? $carried : null;
+    }
+
     public static function preset(bool $upgrade, string $hostname, string $value): bool
     {
         return $upgrade ? self::fromExisting($value) : self::defaultFor($hostname);
