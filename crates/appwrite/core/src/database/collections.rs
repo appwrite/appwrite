@@ -333,6 +333,11 @@ pub struct StaticSchema {
     pub attributes: fn() -> Vec<Attribute>,
 }
 
+pub const CONTINENTS: StaticSchema = StaticSchema {
+    collection: "continents",
+    attributes: || vec![Attribute::string("name", 128), Attribute::string("code", 8)],
+};
+
 pub const LOCALE_CODES: StaticSchema = StaticSchema {
     collection: "localeCodes",
     attributes: || vec![Attribute::string("code", 16), Attribute::string("name", 128)],

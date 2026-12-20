@@ -5,6 +5,7 @@
 //! else `en`, falling back to `en` for missing keys.
 
 pub mod codes;
+pub mod continents;
 
 use std::path::Path;
 

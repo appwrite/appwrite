@@ -135,6 +135,29 @@ trait LocaleBase
         return [];
     }
 
+    public function testListContinentsByTranslatedName(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-locale' => 'es',
+        ], $this->getHeaders());
+
+        foreach (['NA', 'SA'] as $offset => $code) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/continents', $headers, [
+                'queries' => [
+                    Query::startsWith('name', 'América')->toString(),
+                    Query::offset($offset)->toString(),
+                    Query::limit(1)->toString(),
+                ],
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(2, $response['body']['total']);
+            $this->assertSame([$code], \array_column($response['body']['continents'], 'code'));
+        }
+    }
+
     public function testGetContinents(): array
     {
         /**

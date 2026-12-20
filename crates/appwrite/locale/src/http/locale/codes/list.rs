@@ -1,8 +1,9 @@
+use crate::http::locale::MissingCatalog;
 use appwrite_core::database::collections::LOCALE_CODES;
 use appwrite_core::locale::codes;
 use appwrite_core::platform::params::{Bool, StaticQueryList};
 use appwrite_core::platform::{ActionContext, Group, Labels, Reply, Route};
-use appwrite_core::{Result, ok, params, route, unported};
+use appwrite_core::{Result, ok, params, route};
 use utopia_http::Method;
 
 params! { Params {
@@ -20,19 +21,6 @@ pub const ROUTE: Route = route!(
     params: Params, responses: &[ok!("localeCodeList")],
     serve: Rust(action),
 );
-
-#[derive(Clone, Copy)]
-struct MissingCatalog;
-
-impl unported::Reason for MissingCatalog {
-    fn name(self) -> &'static str {
-        "locale-codes-unavailable"
-    }
-
-    fn message(self) -> &'static str {
-        "The locale code catalog is unavailable."
-    }
-}
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     #[rustfmt::skip]

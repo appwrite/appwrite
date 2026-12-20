@@ -283,6 +283,10 @@ impl<'a> ActionContext<'a> {
         self.0.no_content()
     }
 
+    pub fn continent_codes(&self) -> Option<&[String]> {
+        self.0.state.continent_codes.as_deref()
+    }
+
     pub fn locale_codes(&self) -> Option<&[crate::locale::codes::Code]> {
         self.0.state.locale_codes.as_deref()
     }
