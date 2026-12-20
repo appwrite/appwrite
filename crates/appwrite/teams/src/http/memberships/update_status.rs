@@ -54,8 +54,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         .await?
         .ok_or_else(|| Error::new(ErrorType::TeamNotFound))?;
     check_invitation(&invitation, &team, &user_id, &secret)?;
-    let signed_in = context.user().is_some_and(|user| !user.id.is_empty());
-    let user = match context.user().filter(|_| signed_in) {
+    let target = context.roles_user().filter(|user| !user.id.is_empty());
+    let signed_in = target.is_some();
+    let user = match target {
         Some(user) => user.clone(),
         None => documents::get::<User>(&db, "users", &user_id)
             .await?
@@ -97,6 +98,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if let Some(session) = session {
         context.fallback_session(&mut response, &session.encoded);
         context.set_cookies(&mut response, &context.store().key, &session.encoded, session.expire.unix());
+        // PHP populates targetUser for the audit and event at shutdown.
+        // Leave an existing session and its impersonator intact.
+        context.set_user(user);
     }
     Ok(response)
 }
