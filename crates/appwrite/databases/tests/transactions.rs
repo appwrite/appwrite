@@ -458,6 +458,14 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
     assert_eq!(ids(&ada), (owned(&["b1", "b3", "n1"]), 3), "{}", ada.raw);
     let bob = stack.get(&listing("t1", &[]), &[BOB]).await;
     assert_eq!(ids(&bob), (owned(&["b1", "b2", "b3"]), 3), "{}", bob.raw);
+    // The same filter selects a pending create for the owner and the stored row
+    // hidden by the pending delete for another reader.
+    let filter = Query::equal("$id", ["n1", "b2"]).to_json().unwrap();
+    let target = listing("t1", &[&filter]);
+    for (reader, expected) in [(ADA, "n1"), (BOB, "b2")] {
+        let listed = stack.get(&target, &[reader]).await;
+        assert_eq!(ids(&listed), (owned(&[expected]), 1), "{}", listed.raw);
+    }
     remove_databases("tx-staged-lists");
 }
 
