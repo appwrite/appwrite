@@ -6,6 +6,8 @@ use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\StaticList;
+use Appwrite\Utopia\Database\Validator\Queries\Countries;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
@@ -44,29 +46,32 @@ class XList extends Action
                 ]
             ))
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
+            ->param('queries', [], new Countries(), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries are allowed, each ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long. You may filter on the following attributes: ' . \implode(', ', Countries::ALLOWED_ATTRIBUTES), true)
             ->inject('response')
             ->inject('locale')
             ->callback($this->action(...));
     }
 
-    public function action(bool $includeTotal, Response $response, Locale $locale): void
+    public function action(bool $includeTotal, array $queries, Response $response, Locale $locale): void
     {
-        $eu = Config::getParam('locale-eu');
-        $output = [];
-
-        foreach ($eu as $code) {
-            if ($locale->getText('countries.' . strtolower($code), false) !== false) {
-                $output[] = new Document([
-                    'name' => $locale->getText('countries.' . strtolower($code)),
-                    'code' => $code,
-                ]);
+        $countries = [];
+        foreach (Config::getParam('locale-eu') as $code) {
+            if ($locale->getText('countries.' . \strtolower($code), false) === false) {
+                continue;
             }
+
+            $countries[] = new Document([
+                '$id' => $code,
+                'name' => $locale->getText('countries.' . \strtolower($code)),
+                'code' => $code,
+            ]);
         }
 
-        usort($output, function ($a, $b) {
-            return strcmp($a->getAttribute('name'), $b->getAttribute('name'));
-        });
+        \usort($countries, fn (Document $a, Document $b) => \strcmp($a->getAttribute('name'), $b->getAttribute('name')));
 
-        $response->dynamic(new Document(['countries' => $output, 'total' => $includeTotal ? \count($output) : 0]), Response::MODEL_COUNTRY_LIST);
+        $list = new StaticList('countries', Countries::attributes(), $countries);
+        ['documents' => $documents, 'total' => $total] = $list->find($queries, $includeTotal);
+
+        $response->dynamic(new Document(['countries' => $documents, 'total' => $total]), Response::MODEL_COUNTRY_LIST);
     }
 }

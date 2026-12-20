@@ -141,6 +141,9 @@ class TransactionState
         if ($parsed->joins === [] && !$parsed->distinct) {
             return $this->listPlainDocuments($dbForDatabases, $collectionId, $staged, $queries, $parsed);
         }
+        if ($parsed->joins === [] && !$this->readsIds($parsed)) {
+            return $this->listDistinctDocuments($dbForDatabases, $collectionId, $staged, $queries, $parsed);
+        }
 
         $documents = [];
         $committed = [];
@@ -257,6 +260,11 @@ class TransactionState
             $view = $this->resolveStaged($dbForDatabases, $collectionId, $state[$collectionId], $parsed->filters);
 
             return \max(0, $baseCount - \count($view->storedMatches) + \count(\array_filter($view->matches)));
+        }
+        if ($parsed->joins === [] && !$this->readsIds($parsed)) {
+            [$removed, $added] = $this->stagedDistinct($dbForDatabases, $collectionId, $state[$collectionId], $queries, $parsed);
+
+            return \max(0, $baseCount - \count($removed) + \count($added));
         }
         $committedRows = [];
         foreach ($dbForDatabases->find($collectionId, $queries) as $row) {
@@ -378,6 +386,186 @@ class TransactionState
     }
 
     /**
+     * A distinct read whose rows carry no ID, so a stored row cannot be matched to its staged writes: the distinct
+     * rows of the stored documents, without the values only the staged documents held, and the values the staged
+     * documents add, ordered and paged together.
+     *
+     * @param array<string, array<string, mixed>> $staged
+     * @param array<Query> $queries
+     * @return array<Document>
+     * @throws Exception\Query
+     */
+    private function listDistinctDocuments(Database $dbForDatabases, string $collectionId, array $staged, array $queries, ParsedQuery $parsed): array
+    {
+        $limit = $parsed->limit ?? self::DEFAULT_LIMIT;
+        $offset = $parsed->offset ?? 0;
+        if ($offset + $limit > APP_LIMIT_COUNT) {
+            throw new Exception\Query('Offset and limit together cannot exceed ' . APP_LIMIT_COUNT . " when reading a transaction's uncommitted changes.");
+        }
+        if ($parsed->cursor !== null) {
+            throw new Exception\Query("Cursor pagination is not supported for a distinct read of a transaction's uncommitted changes. Use offset pagination instead.");
+        }
+
+        $selected = $this->selected($parsed);
+        $orders = [];
+        foreach ($parsed->orderAttributes as $position => $attribute) {
+            if ($attribute === '' || $parsed->orderTypes[$position] === OrderDirection::Random) {
+                continue;
+            }
+            // A distinct row holds only the selected values, so there is nothing else to order it by.
+            if (!\in_array($attribute, $selected, true)) {
+                throw new Exception\Query("A distinct read of a transaction's uncommitted changes can only be ordered by a selected attribute.");
+            }
+            $orders[] = [$attribute, $parsed->orderTypes[$position]];
+        }
+
+        [$removed, $added] = $this->stagedDistinct($dbForDatabases, $collectionId, $staged, $queries, $parsed);
+
+        $window = \array_values(\array_filter(
+            $queries,
+            static fn (Query $query): bool => !\in_array($query->getMethod(), [Method::Limit, Method::Offset], true),
+        ));
+        $window[] = Query::limit($offset + $limit + \count($removed));
+
+        $rows = [];
+        foreach ($dbForDatabases->find($collectionId, $window) as $row) {
+            if (!isset($removed[$this->valuesKey($row, $selected)])) {
+                $rows[] = $row;
+            }
+        }
+        \array_push($rows, ...\array_values($added));
+
+        if ($orders !== []) {
+            $keys = \array_map(fn (Document $row): array => $this->sortKey($row, $orders, null), $rows);
+            \uksort($rows, fn (int $a, int $b): int => $this->compareKeys($keys[$a], $keys[$b]) ?: $a <=> $b);
+        }
+
+        return \array_slice(\array_values($rows), $offset, $limit);
+    }
+
+    /**
+     * How the staged documents change a distinct read without IDs, as two sets keyed by the selected values: the
+     * values only staged documents held as stored and no longer hold, and the values they hold that no stored document
+     * does. One grouped count tells how many stored documents hold each value.
+     *
+     * @param array<string, array<string, mixed>> $staged
+     * @param array<Query> $queries
+     * @return array{array<string, true>, array<string, Document>}
+     * @throws Exception\Query
+     */
+    private function stagedDistinct(Database $dbForDatabases, string $collectionId, array $staged, array $queries, ParsedQuery $parsed): array
+    {
+        $selected = $this->selected($parsed);
+        $ids = \array_map(\strval(...), \array_keys($staged));
+        $view = $this->resolveStaged($dbForDatabases, $collectionId, $staged, $parsed->filters);
+
+        $chunk = \max(1, $dbForDatabases->getMaxQueryValues());
+
+        $candidates = $previous = $current = [];
+        foreach (\array_chunk($ids, $chunk) as $batch) {
+            foreach ($dbForDatabases->find($collectionId, [...$parsed->filters, Query::equal('$id', $batch), Query::select($selected), Query::limit(\count($batch))]) as $row) {
+                $key = $this->valuesKey($row, $selected);
+                $previous[$key] = ($previous[$key] ?? 0) + 1;
+                $candidates[$key] = $row;
+            }
+        }
+        foreach ($view->documents as $id => $document) {
+            if ($view->matches[$id]) {
+                $row = $this->applyProjection($document, $queries);
+                $key = $this->valuesKey($row, $selected);
+                $current[$key] ??= $row;
+                $candidates[$key] ??= $row;
+            }
+        }
+        if ($candidates === []) {
+            return [[], []];
+        }
+
+        // A group a batch's conditions reach holds every stored row with its values, so batches agree on its count.
+        $held = [];
+        foreach (\array_chunk($candidates, $chunk) as $batch) {
+            $conditions = [];
+            foreach ($selected as $attribute) {
+                $values = [];
+                $null = false;
+                foreach ($batch as $row) {
+                    $value = $row->getAttribute($attribute);
+                    if (\is_array($value)) {
+                        throw new Exception\Query("A distinct read of an array attribute is not supported over a transaction's uncommitted changes.");
+                    }
+                    if ($value === null) {
+                        $null = true;
+                    } else {
+                        $values[] = $value;
+                    }
+                }
+                $options = $values === [] ? [] : [Query::equal($attribute, \array_values(\array_unique($values, SORT_REGULAR)))];
+                if ($null) {
+                    $options[] = Query::isNull($attribute);
+                }
+                $conditions[] = \count($options) === 1 ? $options[0] : Query::or($options);
+            }
+
+            foreach ($dbForDatabases->aggregate($collectionId, [...$parsed->filters, ...$conditions, Query::count('*', 'held'), Query::groupBy($selected), Query::limit(PHP_INT_MAX)]) as $group) {
+                $held[$this->valuesKey(new Document($group), $selected)] = (int) $group['held'];
+            }
+        }
+
+        $removed = $added = [];
+        foreach ($previous as $key => $count) {
+            if (!isset($current[$key]) && ($held[$key] ?? 0) <= $count) {
+                $removed[$key] = true;
+            }
+        }
+        foreach ($current as $key => $row) {
+            if (($held[$key] ?? 0) === 0) {
+                $added[$key] = $row;
+            }
+        }
+
+        return [$removed, $added];
+    }
+
+    /**
+     * Whether a read returns each row's ID: one selecting `$id`, every attribute, or nothing in particular.
+     */
+    private function readsIds(ParsedQuery $parsed): bool
+    {
+        $selected = $this->selected($parsed);
+
+        return $selected === [] || \array_intersect(['$id', '*'], $selected) !== [];
+    }
+
+    /**
+     * The attributes a read selects, in order.
+     *
+     * @return list<string>
+     */
+    private function selected(ParsedQuery $parsed): array
+    {
+        $selected = [];
+        foreach ($parsed->selections as $selection) {
+            \array_push($selected, ...$selection->getValues());
+        }
+
+        return $selected;
+    }
+
+    /**
+     * A row's values of $attributes as one key, numbers compared by value whatever their type.
+     *
+     * @param list<string> $attributes
+     */
+    private function valuesKey(Document $row, array $attributes): string
+    {
+        return \serialize(\array_map(static function (string $attribute) use ($row): mixed {
+            $value = $row->getAttribute($attribute);
+
+            return \is_int($value) ? (float) $value : $value;
+        }, $attributes));
+    }
+
+    /**
      * The staged documents of one collection as a plain read sees them: a staged update laid over the stored row the
      * caller can read, a staged create or upsert of a new row as staged. Whether each matches the filters is decided by
      * the database for a stored row whose staged changes leave the filtered attributes alone, and by
@@ -390,15 +578,18 @@ class TransactionState
     {
         $ids = \array_map(\strval(...), \array_keys($staged));
 
+        $chunk = \max(1, $dbForDatabases->getMaxQueryValues());
+
         $stored = [];
-        foreach ($dbForDatabases->find($collectionId, [Query::equal('$id', $ids), Query::limit(\count($ids))]) as $row) {
-            $stored[$row->getId()] = $row;
+        foreach (\array_chunk($ids, $chunk) as $batch) {
+            foreach ($dbForDatabases->find($collectionId, [Query::equal('$id', $batch), Query::limit(\count($batch))]) as $row) {
+                $stored[$row->getId()] = $row;
+            }
         }
 
         $storedMatches = [];
-        if ($stored !== []) {
-            $storedIds = \array_map(\strval(...), \array_keys($stored));
-            foreach ($dbForDatabases->find($collectionId, [...$filters, Query::equal('$id', $storedIds), Query::limit(\count($storedIds))]) as $row) {
+        foreach (\array_chunk(\array_map(\strval(...), \array_keys($stored)), $chunk) as $batch) {
+            foreach ($dbForDatabases->find($collectionId, [...$filters, Query::equal('$id', $batch), Query::limit(\count($batch))]) as $row) {
                 $storedMatches[$row->getId()] = true;
             }
         }

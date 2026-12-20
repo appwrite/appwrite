@@ -8,7 +8,7 @@ const root = getRouteApi('__root__')
 
 export const Route = createFileRoute('/map')({
   loader: () => loadGraph(),
-  head: () => ({ meta: share({ title: 'Map', description: 'Every Utopia library and Appwrite, and how they depend on each other.' }) }),
+  head: () => ({ meta: share({ title: 'Map', description: 'Every Utopia crate and Appwrite, and how they depend on each other.' }) }),
   component: MapPage,
 })
 
@@ -20,7 +20,7 @@ function MapPage() {
     // their height and the map the rest (the main column's 9.5rem is the top
     // bar, its top padding and its bottom padding).
     <div className="grid gap-6 md:flex md:h-[calc(100dvh-9.5rem)] md:min-h-[520px] md:flex-col md:gap-4">
-      <PageHeader title="Map">Ribbon width is how libraries depend on each other.</PageHeader>
+      <PageHeader title="Map">Ribbon width is how crates depend on each other.</PageHeader>
       {graph && index ? (
         <MapView graph={graph} index={index} />
       ) : (

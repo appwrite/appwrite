@@ -107,35 +107,22 @@ pub(crate) fn keys() -> Vec<&'static str> {
 mod tests {
     use super::*;
 
-    /// The value of `'field' => ...` in a provider's entry: a quoted string, or a bare word.
-    fn field(body: &str, field: &str) -> String {
-        let marker = format!("'{field}' => ");
-        let rest = body.split_once(&marker).map(|(_, rest)| rest).unwrap_or_else(|| panic!("{field} in {body}"));
-        match rest.strip_prefix('\'') {
-            Some(quoted) => quoted.split_once('\'').unwrap().0.replace("\\\\", "\\"),
-            None => rest.split_once(',').unwrap().0.trim().to_owned(),
-        }
-    }
-
     #[test]
     fn the_providers_are_php_s() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/oAuthProviders.php");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/oAuthProviders.json");
         let source = std::fs::read_to_string(path).unwrap();
-        let body = source.split_once("return [").unwrap().1;
-        let mut php = Vec::new();
-        // Each entry opens at four spaces of indentation: `    'key' => [`.
-        for entry in body.split("\n    '").skip(1) {
-            let (key, rest) = entry.split_once("' => [").unwrap();
-            let entry = rest.split_once("\n    ],").unwrap().0;
-            let class = field(entry, "class");
-            php.push(Definition {
-                key: Box::leak(key.to_owned().into_boxed_str()),
-                name: Box::leak(field(entry, "name").into_boxed_str()),
-                mock: field(entry, "mock") == "true",
+        let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&source).unwrap();
+        let mut config = Vec::new();
+        for (key, entry) in map {
+            let class = entry["class"].as_str().unwrap();
+            config.push(Definition {
+                key: Box::leak(key.into_boxed_str()),
+                name: Box::leak(entry["name"].as_str().unwrap().to_owned().into_boxed_str()),
+                mock: entry["mock"].as_bool().unwrap(),
                 class: Box::leak(class.rsplit('\\').next().unwrap().to_owned().into_boxed_str()),
             });
         }
-        assert_eq!(PROVIDERS, php.as_slice());
+        assert_eq!(PROVIDERS, config.as_slice());
     }
 
     #[test]

@@ -60,6 +60,26 @@ trait MockPhonesBase
         $this->deleteMockPhone($number);
     }
 
+    public function testCreateMockPhoneLimitExceeded(): void
+    {
+        self::$project = $this->getProject(true);
+
+        $numbers = [];
+        for ($i = 0; $i < APP_LIMIT_MOCK_PHONES; $i++) {
+            $numbers[] = $number = $this->uniquePhoneNumber();
+            $this->assertSame(201, $this->createMockPhone($number, '123456')['headers']['status-code']);
+        }
+
+        $response = $this->createMockPhone($this->uniquePhoneNumber(), '123456');
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('mock_number_limit_exceeded', $response['body']['type']);
+
+        foreach ($numbers as $number) {
+            $this->deleteMockPhone($number);
+        }
+    }
+
     public function testCreateMockPhoneInvalidNumber(): void
     {
         // Missing `+` prefix — Phone validator rejects.

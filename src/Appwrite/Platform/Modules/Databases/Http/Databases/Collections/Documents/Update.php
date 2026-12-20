@@ -178,12 +178,12 @@ class Update extends Action
             }
         }
 
-        if (\is_null($permissions)) {
-            $permissions = $document->getPermissions() ?? [];
-        }
-
         $data['$id'] = $documentId;
-        $data['$permissions'] = $permissions;
+        // Permissions the caller did not send stay out of the write, which then keeps the ones the row it locks holds
+        unset($data['$permissions']);
+        if ($callerProvidedPermissions) {
+            $data['$permissions'] = $permissions;
+        }
         $data = $this->prepareRelationships($data, $collection, $dbForProject, $database, $isAPIKey || $isPrivilegedUser, $transactionId !== null);
         $data = $this->removeReadonlyAttributes($data, $isAPIKey || $isPrivilegedUser);
         $newDocument = new Document($data);

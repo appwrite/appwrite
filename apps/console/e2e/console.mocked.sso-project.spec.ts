@@ -1038,12 +1038,12 @@ test.describe("setting up a team's single sign-on", () => {
     ])
     await expect(app).toContainText(`export const ENDPOINT = '${endpoint}'`)
     await expect(app).toContainText(`export const PROJECT_ID = '${PROJECT.$id}'`)
-    await expect(app).toContainText('/account/sessions/sso/providers')
+    await expect(app).toContainText('account.listSSOProviders({ email })')
 
     // A step on the left opens its code, and the code tabs follow
     await app.getByRole('button', { name: /Send the browser to the chosen one/ }).click()
     await expect(steps.getByRole('tab', { name: '2. Redirect' })).toHaveAttribute('aria-selected', 'true')
-    await expect(app).toContainText('/account/tokens/sso')
+    await expect(app).toContainText('account.createSSOToken({')
     await expect(app).toContainText("sessionStorage.setItem('sso-state', state)")
     await steps.getByRole('tab', { name: '3. Create session' }).click()
     await expect(app).toContainText('src/pages/sso-callback.ts')
@@ -1066,7 +1066,7 @@ test.describe("setting up a team's single sign-on", () => {
     // A mobile app returns to the project's callback scheme
     await platforms.getByRole('tab', { name: 'Flutter' }).click()
     await expect(app).toContainText(
-      'flutter pub add appwrite && flutter pub add flutter_web_auth_2 http',
+      'flutter pub add appwrite && flutter pub add flutter_web_auth_2',
     )
     await expect(steps.getByRole('tab')).toHaveCount(5)
     await steps.getByRole('tab', { name: '4. Callback scheme' }).click()
@@ -1116,7 +1116,7 @@ test.describe("setting up a team's single sign-on", () => {
     // Only the providers people can sign in through
     expect(web).toContain('- Identity providers: Okta (provider-okta).')
     expect(web).not.toContain('Old login')
-    expect(web).toContain('do not invent SDK methods such as listSSOProviders or createSSOToken')
+    expect(web).toContain('Use the Appwrite SDK for every step')
     expect(web).toContain('npm install appwrite')
     expect(web).toContain('(src/pages/sso-callback.ts):')
 
@@ -1129,7 +1129,7 @@ test.describe("setting up a team's single sign-on", () => {
     await expect.poll(async () => (await copied()).length).toBe(2)
     const python = (await copied())[1]
     expect(python).toContain('Python web app (Flask')
-    expect(python).toContain('pip install appwrite flask requests')
+    expect(python).toContain('pip install appwrite flask')
     expect(python).toContain('only the sessions.write scope')
   })
 })
