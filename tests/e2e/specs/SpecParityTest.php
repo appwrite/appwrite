@@ -43,6 +43,7 @@ use Utopia\Http\Router;
 use Utopia\Platform\Service;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Nullable;
+use Utopia\Validator\WhiteList;
 
 final class SpecParityTest extends TestCase
 {
@@ -220,6 +221,8 @@ final class SpecParityTest extends TestCase
             $names = \array_column($routes[\strtolower($module)], 'name');
             $expected = [
                 "update{$resources[0]}Deployment" => "{$module}\\Deployment\\Update",
+                'createTemplateDeployment' => 'Deployments\\Template\\Create',
+                'createVcsDeployment' => 'Deployments\\Vcs\\Create',
                 'createDuplicateDeployment' => 'Deployments\\Duplicate\\Create',
                 'updateDeploymentStatus' => 'Deployments\\Status\\Update',
                 'getDeployment' => 'Deployments\\Get',
@@ -353,6 +356,12 @@ final class SpecParityTest extends TestCase
                     }
                 }
                 $actual = $route->getParams()[$key]['validator'] ?? null;
+                // The two services share enum names but support different reference types and ordering.
+                if ($key === 'type' && \in_array($name, ['createTemplateDeployment', 'createVcsDeployment'], true)) {
+                    $this->assertInstanceOf(WhiteList::class, $expected);
+                    $this->assertInstanceOf(WhiteList::class, $actual);
+                    $this->assertSame($expected->getList(), $actual->getList(), "$name.$key");
+                }
                 if ($key === 'expiresAt' && \in_array($name, ['upsertPresence', 'updatePresence'], true)) {
                     $this->assertIsCallable($actual);
                     $reference = $expected();

@@ -39,6 +39,11 @@ fn every_route_is_its_php_action() {
         ("Functions/Deployment/Update.php", vec!["functionId", "deploymentId"]),
         ("Deployments/XList.php", vec!["functionId", "queries", "search", "total"]),
         ("Deployments/Delete.php", vec!["functionId", "deploymentId"]),
+        (
+            "Deployments/Template/Create.php",
+            vec!["functionId", "repository", "owner", "rootDirectory", "type", "reference", "activate"],
+        ),
+        ("Deployments/Vcs/Create.php", vec!["functionId", "type", "reference", "activate"]),
         ("Deployments/Duplicate/Create.php", vec!["functionId", "deploymentId", "buildId"]),
         ("Deployments/Status/Update.php", vec!["functionId", "deploymentId"]),
         ("Executions/Create.php", vec!["functionId", "body", "async", "path", "method", "headers", "scheduledAt"]),

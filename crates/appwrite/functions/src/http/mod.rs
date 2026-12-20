@@ -20,6 +20,8 @@ pub const ROUTES: &[Route] = &[
     functions::deployment::update::ROUTE,
     deployments::list::ROUTE,
     deployments::delete::ROUTE,
+    deployments::template::create::ROUTE,
+    deployments::vcs::create::ROUTE,
     deployments::duplicate::create::ROUTE,
     deployments::status::update::ROUTE,
     // Executions

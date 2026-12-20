@@ -35,6 +35,11 @@ fn every_route_is_its_php_action() {
         ("Sites/Get.php", vec!["siteId"]),
         ("Sites/XList.php", vec!["queries", "search", "total"]),
         ("Sites/Delete.php", vec!["siteId"]),
+        (
+            "Deployments/Template/Create.php",
+            vec!["siteId", "repository", "owner", "rootDirectory", "type", "reference", "activate"],
+        ),
+        ("Deployments/Vcs/Create.php", vec!["siteId", "type", "reference", "activate"]),
         ("Deployments/Get.php", vec!["siteId", "deploymentId"]),
         ("Deployments/XList.php", vec!["siteId", "queries", "search", "total"]),
         ("Sites/Deployment/Update.php", vec!["siteId", "deploymentId"]),

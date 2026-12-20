@@ -85,6 +85,13 @@ mod tests {
             ("DELETE", "/v1/functions/:functionId/deployments/:deploymentId", "deleteDeployment", "deleteDeployment"),
             (
                 "POST",
+                "/v1/functions/:functionId/deployments/template",
+                "createTemplateDeployment",
+                "createTemplateDeployment",
+            ),
+            ("POST", "/v1/functions/:functionId/deployments/vcs", "createVcsDeployment", "createVcsDeployment"),
+            (
+                "POST",
                 "/v1/functions/:functionId/deployments/duplicate",
                 "createDuplicateDeployment",
                 "createDuplicateDeployment",
@@ -131,13 +138,19 @@ mod tests {
             }
             if matches!(
                 route.name(),
-                "updateFunctionDeployment" | "createDuplicateDeployment" | "updateDeploymentStatus"
+                "updateFunctionDeployment"
+                    | "createDuplicateDeployment"
+                    | "createTemplateDeployment"
+                    | "createVcsDeployment"
+                    | "updateDeploymentStatus"
             ) {
                 assert!(!route.is_rust());
                 let spec = route.spec().expect("deployment SDK contract");
                 let (code, model) = match route.name() {
                     "updateFunctionDeployment" => (200, "function"),
-                    "createDuplicateDeployment" => (202, "deployment"),
+                    "createDuplicateDeployment" | "createTemplateDeployment" | "createVcsDeployment" => {
+                        (202, "deployment")
+                    }
                     _ => (200, "deployment"),
                 };
                 assert_eq!(spec["responses"][0]["code"], code);

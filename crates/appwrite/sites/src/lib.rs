@@ -76,6 +76,8 @@ mod tests {
             ("GET", "/v1/sites/:siteId", "getSite", "get"),
             ("GET", "/v1/sites", "listSites", "list"),
             ("DELETE", "/v1/sites/:siteId", "deleteSite", "delete"),
+            ("POST", "/v1/sites/:siteId/deployments/template", "createTemplateDeployment", "createTemplateDeployment"),
+            ("POST", "/v1/sites/:siteId/deployments/vcs", "createVcsDeployment", "createVcsDeployment"),
             ("GET", "/v1/sites/:siteId/deployments/:deploymentId", "getDeployment", "getDeployment"),
             ("GET", "/v1/sites/:siteId/deployments", "listDeployments", "listDeployments"),
             ("PATCH", "/v1/sites/:siteId/deployment", "updateSiteDeployment", "updateSiteDeployment"),
@@ -116,12 +118,21 @@ mod tests {
                 _ => Some("sites"),
             };
             assert_eq!(route.labels().resource_type, resource_type, "{}", route.path());
-            if matches!(route.name(), "updateSiteDeployment" | "createDuplicateDeployment" | "updateDeploymentStatus") {
+            if matches!(
+                route.name(),
+                "updateSiteDeployment"
+                    | "createDuplicateDeployment"
+                    | "createTemplateDeployment"
+                    | "createVcsDeployment"
+                    | "updateDeploymentStatus"
+            ) {
                 assert!(!route.is_rust());
                 let spec = route.spec().expect("deployment SDK contract");
                 let (code, model) = match route.name() {
                     "updateSiteDeployment" => (200, "site"),
-                    "createDuplicateDeployment" => (202, "deployment"),
+                    "createDuplicateDeployment" | "createTemplateDeployment" | "createVcsDeployment" => {
+                        (202, "deployment")
+                    }
                     _ => (200, "deployment"),
                 };
                 assert_eq!(spec["responses"][0]["code"], code);
