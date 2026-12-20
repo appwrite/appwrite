@@ -23,42 +23,15 @@ final class ViewTest extends TestCase
         $this->assertLessThan($mongo, $maria);
     }
 
-    public function testHttpsDefaultsToDisabled(): void
+    public function testHttpsFreshInstallStartsAutomatic(): void
     {
         $html = $this->render();
 
         $this->assertStringContainsString('data-default-force-https="false"', $html);
-        $this->assertDoesNotMatchRegularExpression('/id="force-https"[^>]*checked/', $html);
+        $this->assertAutomatic($html);
     }
 
-    public function testHttpsUsesExistingInstallerSetting(): void
-    {
-        $html = $this->render([
-            'isUpgrade' => true,
-            'vars' => [
-                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'enabled'],
-            ],
-        ]);
-
-        $this->assertStringContainsString('data-default-force-https="true"', $html);
-        $this->assertMatchesRegularExpression('/id="force-https"[^>]*checked/', $html);
-    }
-
-    public function testHttpsUpgradeKeepsCarriedOverDisabled(): void
-    {
-        $html = $this->render([
-            'isUpgrade' => true,
-            'vars' => [
-                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
-                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'disabled'],
-            ],
-        ]);
-
-        $this->assertStringContainsString('data-default-force-https="false"', $html);
-        $this->assertDoesNotMatchRegularExpression('/id="force-https"[^>]*checked/', $html);
-    }
-
-    public function testHttpsFreshInstallEnabledForPublicHostname(): void
+    public function testHttpsFreshInstallStartsAutomaticForPublicHostname(): void
     {
         $html = $this->render([
             'vars' => [
@@ -68,10 +41,10 @@ final class ViewTest extends TestCase
         ]);
 
         $this->assertStringContainsString('data-default-force-https="true"', $html);
-        $this->assertMatchesRegularExpression('/id="force-https"[^>]*checked/', $html);
+        $this->assertAutomatic($html);
     }
 
-    public function testHttpsFreshInstallFollowsPublicHostnameOverStoredDisabled(): void
+    public function testHttpsFreshInstallStartsAutomaticOverStoredDisabled(): void
     {
         $html = $this->render([
             'vars' => [
@@ -81,10 +54,10 @@ final class ViewTest extends TestCase
         ]);
 
         $this->assertStringContainsString('data-default-force-https="true"', $html);
-        $this->assertMatchesRegularExpression('/id="force-https"[^>]*checked/', $html);
+        $this->assertAutomatic($html);
     }
 
-    public function testHttpsFreshInstallDisabledForPrivateHostname(): void
+    public function testHttpsFreshInstallStartsAutomaticForPrivateHostname(): void
     {
         $html = $this->render([
             'vars' => [
@@ -93,7 +66,34 @@ final class ViewTest extends TestCase
         ]);
 
         $this->assertStringContainsString('data-default-force-https="false"', $html);
-        $this->assertDoesNotMatchRegularExpression('/id="force-https"[^>]*checked/', $html);
+        $this->assertAutomatic($html);
+    }
+
+    public function testHttpsUpgradeShowsCarriedOverEnabled(): void
+    {
+        $html = $this->render([
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'enabled'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-default-force-https="true"', $html);
+        $this->assertCarriedOver($html, true);
+    }
+
+    public function testHttpsUpgradeShowsCarriedOverDisabled(): void
+    {
+        $html = $this->render([
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'disabled'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-default-force-https="false"', $html);
+        $this->assertCarriedOver($html, false);
     }
 
     public function testPortsAcceptHostBinding(): void
@@ -183,6 +183,40 @@ final class ViewTest extends TestCase
         ]);
 
         $this->assertMatchesRegularExpression('/<span class="badge badge-neutral [^"]*" data-review-https-badge>HTTP<\/span>/', $html);
+    }
+
+    private function assertAutomatic(string $html): void
+    {
+        $toggle = $this->toggle($html);
+
+        $this->assertStringContainsString(' data-automatic', $toggle);
+        $this->assertStringNotContainsString(' checked', $toggle);
+        $this->assertStringContainsString('aria-describedby="force-https-description force-https-automatic"', $toggle);
+        $this->assertStringNotContainsString('is-hidden', $this->hint($html));
+    }
+
+    private function assertCarriedOver(string $html, bool $enabled): void
+    {
+        $toggle = $this->toggle($html);
+
+        $this->assertStringNotContainsString(' data-automatic', $toggle);
+        $this->assertSame($enabled, str_contains($toggle, ' checked'));
+        $this->assertStringContainsString('aria-describedby="force-https-description"', $toggle);
+        $this->assertStringContainsString('is-hidden', $this->hint($html));
+    }
+
+    private function toggle(string $html): string
+    {
+        $this->assertSame(1, preg_match('/<input type="checkbox" id="force-https"[^>]*>/', $html, $matches), 'Step 1 renders the HTTPS toggle');
+
+        return $matches[0];
+    }
+
+    private function hint(string $html): string
+    {
+        $this->assertSame(1, preg_match('/<span id="force-https-automatic"[^>]*>Automatic: [^<]*<\/span>/', $html, $matches), 'Step 1 renders the automatic HTTPS hint');
+
+        return $matches[0];
     }
 
     private function render(array $values = []): string

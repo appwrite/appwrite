@@ -117,31 +117,26 @@
         });
     };
 
-    const PRIVATE_SUFFIXES = [
-        '.localhost',
-        '.local',
-        '.internal',
-        '.test',
-        '.lan',
-        '.home',
-        '.arpa',
-        '.corp',
-        '.intranet',
-        '.example',
-        '.invalid'
-    ];
+    const applyForceHttpsState = (root) => {
+        const toggle = root.querySelector('#force-https');
+        if (!toggle) return;
+        const automatic = Boolean(isForceHttpsAutomatic?.());
+        const description = root.querySelector('#force-https-description');
+        const hint = root.querySelector('[data-force-https-automatic]');
 
-    const servedOverPlainHttp = (value) => {
-        const host = (value || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+        toggle.indeterminate = automatic;
+        toggle.toggleAttribute('data-automatic', automatic);
+        if (automatic) {
+            toggle.checked = false;
+        } else if (typeof formState.forceHttps === 'boolean') {
+            toggle.checked = formState.forceHttps;
+        }
 
-        if (host === '') return true;
-        if (host === '::1' || host === '0.0.0.0') return true;
-        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
-        if (host.includes(':') && /^[0-9a-f:]+$/.test(host)) return true;
-        if (!host.includes('.')) return true;
-        if (PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix))) return true;
-
-        return false;
+        hint?.classList.toggle('is-hidden', !automatic);
+        const describedBy = [description?.id, automatic ? hint?.id : null].filter(Boolean).join(' ');
+        if (describedBy) {
+            toggle.setAttribute('aria-describedby', describedBy);
+        }
     };
 
     const hydrateStep1State = (root) => {
@@ -167,10 +162,7 @@
         const sslEmail = root.querySelector('#ssl-email');
         if (sslEmail && formState.emailCertificates) sslEmail.value = formState.emailCertificates;
 
-        const forceHttps = root.querySelector('#force-https');
-        if (forceHttps && typeof formState.forceHttps === 'boolean') {
-            forceHttps.checked = formState.forceHttps;
-        }
+        applyForceHttpsState(root);
 
         if (formState.database) {
             const radio = root.querySelector(`input[name="database"][value="${formState.database}"]`);
@@ -232,26 +224,15 @@
 
         bindInputToState(hostname, 'appDomain');
 
-        if (hostname && forceHttps) {
-            const followHostname = () => {
-                if (!isForceHttpsAutomatic?.()) return;
-                const https = !servedOverPlainHttp(hostname.value);
-                forceHttps.checked = https;
-                formState.forceHttps = https;
-            };
-
-            forceHttps.addEventListener('change', () => {
-                formState.forceHttpsTouched = true;
-                dispatchStateChange?.('forceHttpsTouched');
-            });
-            hostname.addEventListener('input', followHostname);
-            followHostname();
-        }
-
         bindInputToState(httpPort, 'httpPort');
         bindInputToState(httpsPort, 'httpsPort');
         bindInputToState(sslEmail, 'emailCertificates');
         bindCheckboxToState(forceHttps, 'forceHttps');
+        forceHttps?.addEventListener('change', () => {
+            formState.forceHttpsTouched = true;
+            dispatchStateChange?.('forceHttpsTouched');
+            applyForceHttpsState(root);
+        });
 
         bindErrorClear?.(hostname);
         bindErrorClear?.(httpPort);

@@ -8,6 +8,8 @@ $defaultHttpPort ??= '80';
 $defaultHttpsPort ??= '443';
 $defaultEmailCertificates ??= '';
 $defaultForceHttps ??= false;
+$forceHttpsAutomatic = !$isUpgrade;
+$forceHttpsChecked = !$forceHttpsAutomatic && $defaultForceHttps;
 $defaultDatabase ??= 'postgresql';
 $enabledDatabases ??= ['postgresql', 'mariadb', 'mongodb'];
 $selectedDatabase = $lockedDatabase ?: $defaultDatabase;
@@ -54,9 +56,10 @@ $sslEmailValue = htmlspecialchars((string) $defaultEmailCertificates, ENT_QUOTES
                 <span class="toggle-option-content">
                     <span class="typography-text-m-500 text-neutral-primary">Use HTTPS</span>
                     <span id="force-https-description" class="typography-text-xs-400 text-neutral-tertiary">Turn this on when your Appwrite domain is served over HTTPS, including through a reverse proxy.</span>
+                    <span id="force-https-automatic" class="typography-text-xs-400 text-neutral-tertiary<?php echo $forceHttpsAutomatic ? '' : ' is-hidden'; ?>" data-force-https-automatic>Automatic: on for public domains, off for localhost, IPs and local names.</span>
                 </span>
                 <span class="toggle-switch">
-                    <input type="checkbox" id="force-https" name="forceHttps" class="sr-only" aria-describedby="force-https-description" <?php echo $defaultForceHttps ? 'checked' : ''; ?>>
+                    <input type="checkbox" id="force-https" name="forceHttps" class="sr-only" aria-describedby="force-https-description<?php echo $forceHttpsAutomatic ? ' force-https-automatic' : ''; ?>"<?php echo $forceHttpsAutomatic ? ' data-automatic' : ''; ?><?php echo $forceHttpsChecked ? ' checked' : ''; ?>>
                     <span class="toggle-switch-track" aria-hidden="true">
                         <span class="toggle-switch-thumb"></span>
                     </span>
