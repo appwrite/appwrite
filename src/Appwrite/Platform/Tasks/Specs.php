@@ -76,6 +76,12 @@ class Specs extends Action
             ->argument('--mode=examples');
     }
 
+    /** Cloud supplies its own renderer while sharing mode, platform and publication handling. */
+    protected function getSpecsCommand(): Command
+    {
+        return (new Command('/usr/local/bin/appwrite-rust'))->argument('specs');
+    }
+
     /** @return \Generator<int, array{?string, string}> */
     private function renderDocuments(bool $mocks): \Generator
     {
@@ -88,7 +94,7 @@ class Specs extends Action
     {
         $preview = System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled';
         $mode = $mocks ? 'mocks' : ($preview ? 'preview' : 'normal');
-        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('specs')->argument("--mode=$mode");
+        $command = $this->getSpecsCommand()->argument("--mode=$mode");
         if ($platform !== null) {
             $command->argument("--platform=$platform");
         }
