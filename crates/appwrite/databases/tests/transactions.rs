@@ -365,7 +365,7 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
     .await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    let cases: [(&[&str], &[&str], i64); 6] = [
+    let cases: [(&[&str], &[&str], i64); 8] = [
         // No order: `orders()` (`:442-459`) adds `$sequence` ascending; `sortKey()` (`:523-538`)
         // puts the pending `n1` ([2, 0, 0]) after every stored row ([1, sequence, 0]). Total
         // (`:259`): 3 counted - 2 stored staged rows (b1, b2) + 2 matching (n1, b1) = 3.
@@ -386,6 +386,9 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
         // (`:428-432`), so 512 > 300 matches in memory. Stored: b1 and b2 count and match:
         // 2 - 2 + 1 = 1.
         (&[r#"{"method":"greaterThan","attribute":"pages","values":[300]}"#], &["b1"], 1),
+        // A pending and a stored row sit exactly on the two inclusive endpoints.
+        (&[r#"{"method":"between","attribute":"pages","values":[7,249]}"#], &["b3", "n1"], 2),
+        (&[r#"{"method":"notBetween","attribute":"pages","values":[7,249]}"#], &["b1"], 1),
         // `title == "Dune"`: b1's staged title touches the filter and no longer matches:
         // 1 counted (b1) - 1 stored match (b1) + 0 = 0.
         (&[r#"{"method":"equal","attribute":"title","values":["Dune"]}"#], &[], 0),
@@ -517,6 +520,13 @@ async fn lists_lay_bulk_staged_rows_over_the_stored_ones() {
     assert_eq!(edited.body["title"], "Edited", "{}", edited.raw);
     let deleted = stack.get(&format!("{BOOKS}/k2?transactionId=filtered"), &keyed).await;
     assert_eq!(deleted.status, 404, "{}", deleted.raw);
+    // The pending row has no page count. Neither range predicate matches it.
+    for method in ["between", "notBetween"] {
+        let filter = json!({"method":method,"attribute":"pages","values":[7,249]}).to_string();
+        let listed = stack.get(&listing("filtered", &[&filter]), &keyed).await;
+        assert_eq!(listed.status, 200, "{}", listed.raw);
+        assert!(!ids(&listed).0.iter().any(|id| id == "k1"), "{}", listed.raw);
+    }
     let minimum = Query::greater_than_equal("pages", 2).to_json().unwrap();
     let maximum = Query::less_than("pages", 3).to_json().unwrap();
     let edited = Query::equal("title", ["Edited"]).to_json().unwrap();

@@ -576,7 +576,10 @@ pub(crate) fn listable(queries: &[Query], collection: &Document) -> bool {
 /// by `matches()` because operations can precede schema validation.
 fn scalar_filter(query: &Query) -> bool {
     match query.method() {
-        Method::Equal
+        Method::Between | Method::NotBetween if query.values().len() != 2 => false,
+        Method::Between
+        | Method::NotBetween
+        | Method::Equal
         | Method::NotEqual
         | Method::LessThan
         | Method::LessThanEqual
@@ -672,6 +675,12 @@ pub(crate) fn matches(document: &Document, filters: &[Query]) -> Option<bool> {
             // `$docValue > $values[0]` is `$values[0] < $docValue` to PHP.
             Method::GreaterThan => !null && first.compare(&value) < 0,
             Method::GreaterThanEqual => !null && first.compare(&value) <= 0,
+            Method::Between | Method::NotBetween => {
+                // Both predicates reject missing fields. PHP includes both endpoints.
+                let last = values.get(&ArrayKey::Int(1))?;
+                let inside = first.compare(&value) <= 0 && value.compare(last) <= 0;
+                !null && inside == (filter.method() == Method::Between)
+            }
             Method::IsNull => null,
             Method::IsNotNull => !null,
             _ => return None,
