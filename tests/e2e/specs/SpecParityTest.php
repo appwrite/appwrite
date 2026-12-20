@@ -172,8 +172,6 @@ final class SpecParityTest extends TestCase
                 $contracts['Collections\\Indexes\\Delete'] = "delete{$database}Index";
             }
             if (\in_array($api, ['DocumentsDB', 'VectorsDB'], true)) {
-                $contracts['Transactions\\Create'] = "create{$database}Transaction";
-                $contracts['Transactions\\Delete'] = "delete{$database}Transaction";
                 $contracts['Transactions\\Operations\\Create'] = "create{$database}Operations";
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
                 $contracts['Collections\\Documents\\Get'] = "get{$database}Document";
@@ -197,7 +195,13 @@ final class SpecParityTest extends TestCase
             }
 
             $prefix = $api === 'TablesDB' ? '' : $api;
-            foreach (['Get' => "get{$prefix}Transaction", 'XList' => "list{$prefix}Transactions", 'Update' => "update{$prefix}Transaction"] as $class => $name) {
+            foreach ([
+                'Create' => "create{$prefix}Transaction",
+                'Delete' => "delete{$prefix}Transaction",
+                'Get' => "get{$prefix}Transaction",
+                'XList' => "list{$prefix}Transactions",
+                'Update' => "update{$prefix}Transaction",
+            ] as $class => $name) {
                 $this->assertContains($name, $names);
                 $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\Transactions\\$class", false), $name);
             }

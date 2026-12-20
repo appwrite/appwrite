@@ -450,7 +450,20 @@ fn every_route_is_its_php_action() {
                 }
                 spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
-            "POST" if route.path().ends_with("/transactions") => vec!["ttl"],
+            "DELETE" if sdk == "deleteTransaction" => {
+                let spec = spec.as_ref().expect("transaction deletion declares its project identifier");
+                assert_eq!(spec["params"][0]["injections"][0], "dbForProject", "{at}");
+                assert_eq!(spec["responses"][0]["code"], 204, "{at}");
+                spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
+            "POST" if route.path().ends_with("/transactions") => {
+                let spec = spec.as_ref().expect("transaction creation declares TTL");
+                assert_eq!(spec["params"][0]["default"], 300, "{at}");
+                assert_eq!(spec["params"][0]["min"], 60, "{at}");
+                assert_eq!(spec["params"][0]["max"], 3600, "{at}");
+                assert_eq!(spec["responses"][0]["code"], 201, "{at}");
+                vec!["ttl"]
+            }
             "POST" if route.path().ends_with("/operations") => vec!["transactionId", "operations"],
             "PATCH" if route.path().ends_with("/transactions/:transactionId") => {
                 vec!["transactionId", "commit", "rollback"]
