@@ -6,7 +6,7 @@
 //! a snapshot across them, and so does this: the same reads, in the same order.
 //!
 //! Rust serves the staged state only where it rebuilds it exactly as PHP does. Where an
-//! operation needs PHP's in-memory query matching (`bulkUpdate`, `bulkDelete`) or a value PHP
+//! operation needs an unsupported filter or a value PHP
 //! would add with its own type juggling, [`Staged::Unported`] hands the request to PHP.
 
 use std::cmp::Ordering;
@@ -124,34 +124,40 @@ pub(crate) fn replay(operations: &[Document], table: &str, document_id: &str) ->
 /// The state `operations` leave every document of collection `table` in (`replay()`'s
 /// `$state[$collectionId]`), in the order PHP's array holds them: by the first operation that
 /// stages each. A document no operation stages has no entry. `None` where [`replay()`] would be
-/// [`Staged::Unported`] for any document of the table, and for `bulkUpdate` and `bulkDelete`
-/// whatever they match. Each entry is the state [`replay()`] gives that document alone.
+/// [`Staged::Unported`] for any document of the table.
 pub(crate) fn replay_table(operations: &[Document], table: &str) -> Option<Vec<(String, Staged)>> {
     let mut entries: Vec<(String, Staged)> = Vec::new();
     let mut positions: HashMap<String, usize> = HashMap::new();
-    // A state PHP fails to reach (an update after a delete) fails its whole read.
-    let mut apply = |id: String, next: &mut dyn FnMut(Staged) -> Option<Staged>| -> Option<()> {
-        let reached = |staged: Staged| Some(staged).filter(|staged| !matches!(staged, Staged::Unported));
-        match positions.get(&id) {
-            Some(&position) => {
-                let entry = &mut entries[position].1;
-                *entry = reached(next(std::mem::replace(entry, Staged::None))?)?;
-            }
-            None => {
-                let staged = reached(next(Staged::None)?)?;
-                if !matches!(staged, Staged::None) {
-                    positions.insert(id.clone(), entries.len());
-                    entries.push((id, staged));
-                }
-            }
-        }
-        Some(())
-    };
     for operation in operations {
         if collection_of(operation) != table {
             continue;
         }
         let action = text(operation.get("action"));
+        if matches!(action.as_str(), "bulkUpdate" | "bulkDelete") {
+            let change = BulkChange::parse(&action, operation.get("data")?)?;
+            for (_, entry) in &mut entries {
+                *entry = change.apply(std::mem::replace(entry, Staged::None))?;
+            }
+            continue;
+        }
+        // A state PHP fails to reach (an update after a delete) fails its whole read.
+        let mut apply = |id: String, next: &mut dyn FnMut(Staged) -> Option<Staged>| -> Option<()> {
+            let reached = |staged: Staged| Some(staged).filter(|staged| !matches!(staged, Staged::Unported));
+            match positions.get(&id) {
+                Some(&position) => {
+                    let entry = &mut entries[position].1;
+                    *entry = reached(next(std::mem::replace(entry, Staged::None))?)?;
+                }
+                None => {
+                    let staged = reached(next(Staged::None)?)?;
+                    if !matches!(staged, Staged::None) {
+                        positions.insert(id.clone(), entries.len());
+                        entries.push((id, staged));
+                    }
+                }
+            }
+            Some(())
+        };
         let named = operation.get("documentId").map(|id| text(Some(id)));
         let data = operation.get("data").cloned().unwrap_or(Value::Null);
         // The document each operation stages, as `step()` names it: any other is left as it is.
@@ -168,7 +174,6 @@ pub(crate) fn replay_table(operations: &[Document], table: &str) -> Option<Vec<(
                 }
                 continue;
             }
-            "bulkUpdate" | "bulkDelete" => return None,
             _ => continue,
         };
         if let Some(id) = id {
@@ -217,10 +222,55 @@ fn step(state: Staged, operation: &Document, document_id: &str) -> Option<Staged
             }
             next
         }
-        // In-memory query matching over the staged documents: PHP's alone for now.
-        "bulkUpdate" | "bulkDelete" => return None,
+        "bulkUpdate" | "bulkDelete" => BulkChange::parse(&action, &data)?.apply(state)?,
         _ => state,
     })
+}
+
+/// PHP filters only documents already in the log, before merging them with stored rows.
+/// Parse once per operation for list reads. Other query shapes still need PHP.
+struct BulkChange {
+    filters: Vec<Query>,
+    patch: Option<Array>,
+}
+
+impl BulkChange {
+    fn parse(action: &str, data: &Value) -> Option<Self> {
+        let data = fields(data)?;
+        let Value::Array(queries) = data.get_str("queries")? else { return None };
+        if queries.is_empty() {
+            return None;
+        }
+        let mut filters = Vec::new();
+        for raw in queries.values() {
+            let Value::Str(raw) = raw else { return None };
+            let query = Query::parse_bytes(raw.as_bytes(), false).ok()?;
+            if query.method() != Method::Equal
+                || query.attribute() != "$id"
+                || query.values().is_empty()
+                || !query.values().values().all(|v| matches!(v, QValue::Str(_)))
+            {
+                return None;
+            }
+            filters.push(query);
+        }
+        let patch = if action == "bulkUpdate" { Some(fields(data.get_str("data")?)?) } else { None };
+        Some(Self { filters, patch })
+    }
+
+    fn apply(&self, state: Staged) -> Option<Staged> {
+        let document = match &state {
+            Staged::Created(document) | Staged::Changed { document, .. } => document,
+            _ => return Some(state),
+        };
+        if !matches(document, &self.filters)? {
+            return Some(state);
+        }
+        Some(match &self.patch {
+            Some(patch) => assign(state, patch),
+            None => Staged::Deleted,
+        })
+    }
 }
 
 /// The document a `create` or `upsert` stages: `$documentId ?? $data['$id']`, an operation
@@ -251,7 +301,7 @@ fn upsert(state: Staged, fields: Array, document_id: &str) -> Option<Staged> {
         document
     };
     Some(match state {
-        staged @ (Staged::Created(_) | Staged::Changed { .. }) => assign(staged, fields, false),
+        staged @ (Staged::Created(_) | Staged::Changed { .. }) => assign(staged, &fields),
         Staged::Deleted => Staged::Created(fresh(fields)),
         Staged::None => Staged::Changed { upsert: true, document: fresh(fields), increments: Vec::new() },
         Staged::Unported => return None,
@@ -262,7 +312,7 @@ fn upsert(state: Staged, fields: Array, document_id: &str) -> Option<Staged> {
 /// the same attributes, or a new `update` entry.
 fn update(state: Staged, fields: Array) -> Staged {
     match state {
-        staged @ (Staged::Created(_) | Staged::Changed { .. }) => assign(staged, fields, false),
+        staged @ (Staged::Created(_) | Staged::Changed { .. }) => assign(staged, &fields),
         // `$state[...][$id]` exists with `exists => false` after a delete: PHP's `isset()` is true
         // for it, and `setAttribute()` on its missing `document` throws. PHP alone handles it.
         Staged::Deleted | Staged::Unported => Staged::Unported,
@@ -272,14 +322,13 @@ fn update(state: Staged, fields: Array) -> Staged {
     }
 }
 
-/// `fields` set on a staged entry, `$id` skipped unless `with_id` (`bulkUpsert` sets it too), each
-/// cancelling a pending increment of the same attribute. The action stays what it was.
-fn assign(staged: Staged, fields: Array, with_id: bool) -> Staged {
+/// Preserve the staged ID and action. Each assignment cancels a pending increment of that field.
+fn assign(staged: Staged, fields: &Array) -> Staged {
     let set = |document: &mut Document, increments: Option<&mut Vec<(String, Number)>>| {
         let mut increments = increments;
         for (key, value) in fields.iter() {
             let key = key_text(key);
-            if key == "$id" && !with_id {
+            if key == "$id" {
                 continue;
             }
             if let Some(increments) = increments.as_deref_mut() {

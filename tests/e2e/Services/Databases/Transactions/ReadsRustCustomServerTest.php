@@ -546,6 +546,10 @@ final class ReadsRustCustomServerTest extends Scope
                 foreach ([$first, $second, $third] as $row) {
                     $this->assertRowView("$rows/$row", $headers, [], null);
                 }
+                $tx = ['transactionId' => $id];
+                $this->assertRowView("$rows/$first", $headers, $tx, ['balance' => 5]);
+                $this->assertRowView("$rows/$second", $headers, $tx, ['balance' => 3]);
+                $this->assertRowView("$rows/$third", $headers, $tx, null);
                 $finished = $this->php->call(Client::METHOD_PATCH, $transaction, $headers, ['commit' => true]);
                 $this->assertSame(200, $finished['headers']['status-code']);
                 $this->assertRowView("$rows/$first", $headers, [], ['balance' => 5]);
@@ -576,7 +580,7 @@ final class ReadsRustCustomServerTest extends Scope
             $batch = ['operations' => [
                 $target + ['action' => 'bulkCreate', 'data' => [['$id' => $record, 'balance' => 1]]],
                 $target + ['action' => 'bulkUpdate', 'data' => [
-                    'queries' => [Query::equal('$id', [$record])->toString()],
+                    'queries' => [Query::equal('balance', [1])->toString()],
                     'data' => ['balance' => 2],
                 ]],
                 $target + ['action' => 'upsert', $item => $counter, 'data' => ['balance' => 13]],

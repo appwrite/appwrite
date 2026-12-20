@@ -487,6 +487,27 @@ async fn lists_lay_bulk_staged_rows_over_the_stored_ones() {
         (json!("Dune"), json!(900), json!(9.5))
     );
     assert_eq!(listed.body["documents"][4]["title"], "K2", "{}", listed.raw);
+    let by_id = |ids: &[&str]| json!({"method":"equal","attribute":"$id","values":ids}).to_string();
+    stage(
+        &stack,
+        "filtered",
+        "pending",
+        &[],
+        &[
+            ("bulkCreate", None, json!([{"$id":"k1","title":"K1"},{"$id":"k2","title":"K2"}])),
+            ("bulkUpdate", None, json!({"queries":[by_id(&["k1","k2","b1"])],"data":{"title":"Edited"}})),
+            ("bulkDelete", None, json!({"queries":[by_id(&["k2"])]})),
+        ],
+    )
+    .await;
+    let listed = stack.get(&listing("filtered", &[]), &keyed).await;
+    assert_eq!(ids(&listed), (owned(&["b1", "b2", "b3", "k1"]), 4), "{}", listed.raw);
+    assert_eq!(listed.body["documents"][0]["title"], "Dune");
+    assert_eq!(listed.body["documents"][3]["title"], "Edited");
+    let edited = stack.get(&format!("{BOOKS}/k1?transactionId=filtered"), &keyed).await;
+    assert_eq!(edited.body["title"], "Edited", "{}", edited.raw);
+    let deleted = stack.get(&format!("{BOOKS}/k2?transactionId=filtered"), &keyed).await;
+    assert_eq!(deleted.status, 404, "{}", deleted.raw);
     remove_databases("tx-bulk-lists");
 }
 
