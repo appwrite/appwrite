@@ -1387,6 +1387,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+          sparse-checkout: |
+            .cargo
+            crates
+            apps/task-stats-resources
+            app/assets/security
+            app/config/locale
+            app/config/storage/logos
 
       - name: Choose the Rust profile
         id: rust
@@ -1405,7 +1412,7 @@ jobs:
 
       - name: Set up kache
         id: kache
-        uses: ./.github/actions/kache
+        uses: $/.github/actions/kache
         with:
           bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
           repository: kache-rust
