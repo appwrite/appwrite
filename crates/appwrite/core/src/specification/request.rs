@@ -384,15 +384,20 @@ impl Operation {
 /// Resolve validator choices from the same ordered configuration as the CE services.
 /// The first choice also supplies the SDK example for parameters without an override.
 pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Value>> {
+    fn read<T: serde::de::DeserializeOwned>(path: std::path::PathBuf) -> io::Result<T> {
+        serde_json::from_slice(&std::fs::read(&path)?)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {error}", path.display())))
+    }
     let mut catalogs = Map::new();
     for (validator, file) in [
         ("SiteFramework", "frameworks.json"),
         ("OAuthProviders", "oAuthProviders.json"),
         ("Protocols", "protocols.json"),
+        ("ProjectScopes", "scopes/project.json"),
         ("Region", "regions.json"),
         ("OptionalServices", "services.json"),
     ] {
-        let entries: Map<String, Value> = serde_json::from_slice(&std::fs::read(config.join(file))?)?;
+        let entries: Map<String, Value> = read(config.join(file))?;
         let values = entries
             .into_iter()
             .filter(|(_, entry)| match validator {
@@ -403,6 +408,50 @@ pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Va
             .map(|(key, _)| Value::String(key))
             .collect();
         catalogs.insert(validator.to_owned(), Value::Array(values));
+    }
+    #[derive(serde::Deserialize)]
+    struct Locale {
+        code: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Language {
+        code2: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Templates {
+        email: Vec<String>,
+    }
+
+    let locales: Vec<Locale> = read(config.join("locale/codes.json"))?;
+    let languages: Vec<Language> = read(config.join("locale/languages.json"))?;
+    let templates: Templates = read(config.join("locale/templates.json"))?;
+    catalogs.insert("LocaleCodes".into(), locales.into_iter().map(|locale| Value::String(locale.code)).collect());
+    catalogs.insert(
+        "CaptionLanguage".into(),
+        languages.into_iter().map(|language| Value::String(language.code2)).collect(),
+    );
+    catalogs.insert("EmailTemplates".into(), templates.email.into());
+
+    let outputs: Map<String, Value> = read(config.join("storage/outputs.json"))?;
+    let mut formats: Vec<_> = outputs.into_iter().map(|(key, _)| Value::String(key)).collect();
+    catalogs.insert("ThumbnailFormat".into(), Value::Array(formats.clone()));
+    formats.push("auto".into());
+    catalogs.insert("ImageFormat".into(), Value::Array(formats));
+
+    for (validator, file) in [
+        ("Browser", "avatars/browsers.json"),
+        ("CreditCard", "avatars/credit-cards.json"),
+        ("Flag", "avatars/flags.json"),
+    ] {
+        let entries: Map<String, Value> = read(config.join(file))?;
+        let mut names = Map::new();
+        for (code, entry) in entries {
+            let name = entry["name"].as_str().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, format!("Missing name for {validator} {code}"))
+            })?;
+            names.insert(code, name.into());
+        }
+        catalogs.insert(validator.into(), Value::Object(names));
     }
     Ok(catalogs)
 }

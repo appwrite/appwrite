@@ -15,6 +15,14 @@
 !app/config/regions.json
 !app/config/protocols.json
 !app/config/oAuthProviders.json
+!app/config/locale/codes.json
+!app/config/locale/languages.json
+!app/config/locale/templates.json
+!app/config/scopes/project.json
+!app/config/storage/outputs.json
+!app/config/avatars/browsers.json
+!app/config/avatars/credit-cards.json
+!app/config/avatars/flags.json
 !app/config/storage/logos
 !app/assets/security/10k-common-passwords
 **/target
