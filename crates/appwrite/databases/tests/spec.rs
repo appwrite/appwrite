@@ -582,7 +582,17 @@ fn every_route_is_its_php_action() {
                 assert_eq!(fields[6]["nullable"], true, "{at}");
                 fields.iter().map(|field| field["name"].as_str().unwrap()).collect()
             }
-            "PATCH" | "PUT" => vec!["databaseId", group, resource, "data", "permissions", "transactionId"],
+            "PATCH" | "PUT" => {
+                let spec = spec.as_ref().expect("single updates and upserts declare SDK contracts");
+                let fields = spec["params"].as_array().unwrap();
+                let upsert = route.method().as_str() == "PUT";
+                let custom = upsert && api == Api::Collections;
+                assert_eq!(fields[2]["validator"], if custom { "CustomId" } else { "UID" }, "{at}");
+                assert_eq!(fields[4]["nullable"], true, "{at}");
+                assert_eq!(fields[5]["nullable"], true, "{at}");
+                assert_eq!(spec["responses"][0]["code"], if upsert { 201 } else { 200 }, "{at}");
+                fields.iter().map(|field| field["name"].as_str().unwrap()).collect()
+            }
             "DELETE" => {
                 let spec = spec.as_ref().expect("single deletes declare SDK contracts");
                 assert_eq!(spec["contentType"], "", "{at}");
