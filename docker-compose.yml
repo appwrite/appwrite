@@ -255,6 +255,7 @@ services:
       - _APP_GRAPHQL_MAX_COMPLEXITY
       - _APP_GRAPHQL_MAX_DEPTH
       - _APP_RUST_GRAPHQL_ENDPOINT
+      - _APP_RUST_STORAGE_ENDPOINT
       - _APP_VCS_GITHUB_APP_NAME
       - _APP_VCS_GITHUB_PRIVATE_KEY
       - _APP_VCS_GITHUB_APP_ID
@@ -337,12 +338,12 @@ services:
       # Marks requests routed through Rust, including those Rust forwards to PHP.
       - traefik.http.middlewares.appwrite_rust_backend.headers.customresponseheaders.X-Appwrite-Backend=rust
       - traefik.http.routers.appwrite_rust_http.entrypoints=appwrite_web
-      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/storage`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_http.priority=1000
       - traefik.http.routers.appwrite_rust_http.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_http.middlewares=appwrite_rust_backend
       - traefik.http.routers.appwrite_rust_https.entrypoints=appwrite_websecure
-      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/storage`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_https.priority=1000
       - traefik.http.routers.appwrite_rust_https.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_https.middlewares=appwrite_rust_backend
@@ -431,6 +432,8 @@ services:
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
       - _APP_CONNECTIONS_STORAGE
+      - _APP_CONNECTIONS_STORAGE_CACHE
+      - _APP_STORAGE_CACHE_PERCENT
       - _APP_IMAGES_RESOURCE_LIMIT_MEMORY
       - _APP_AUTOGRAVITY_HOST
       - _APP_DOMAIN

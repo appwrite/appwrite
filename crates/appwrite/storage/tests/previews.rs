@@ -445,6 +445,25 @@ async fn php_errors() {
     cleanup("previews-errors");
 }
 
+#[utopia_async::test]
+async fn image_resolution_exceeded_reports_declared_dimensions() {
+    let test = "previews-resolution-exceeded";
+    let (platform, db) = serving(test).await;
+    let bomb = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/resources/disk-a/image-bomb.png"),
+    )
+    .unwrap();
+    put(&db, &directory(test), "bomb", "image-bomb.png", "image/png", &bomb).await;
+
+    let answer = preview(&platform, "bomb", "", &[ADA]).await;
+    assert_eq!((answer.status, answer.kind().as_str()), (400, "storage_image_resolution_exceeded"));
+    let body: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    let message = body["message"].as_str().unwrap_or_default();
+    assert!(message.contains("60000x1"), "unexpected message: {message}");
+
+    cleanup(test);
+}
+
 /// `Get.php:156-158`: a bucket without transformations refuses all but a key or a privileged user.
 #[utopia_async::test]
 async fn a_bucket_without_transformations() {

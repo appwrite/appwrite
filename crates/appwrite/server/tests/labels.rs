@@ -16,14 +16,7 @@ use appwrite_core::platform::{Limit, Route};
 use appwrite_server::{MODULES, RETIRED};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
-const DIFFERENCES: &[(&str, &str, &str)] = &[
-    // The preview loads and writes its own response cache, which reads the storage device tier
-    // (`_APP_CONNECTIONS_STORAGE_CACHE`) that core's filesystem-only cache hooks lack; the
-    // `cache` labels stay off so those hooks do not run on it too.
-    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache"),
-    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache.resource"),
-    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache.resourceType"),
-];
+const DIFFERENCES: &[(&str, &str, &str)] = &[];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")

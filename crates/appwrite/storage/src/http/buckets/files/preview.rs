@@ -304,8 +304,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
 
     let canvas = match Canvas::decode(&source, limits()) {
         Ok(canvas) => canvas,
-        // PHP names the source's declared size in its message: left to PHP.
-        Err(utopia_image::Error::LimitExceeded) => return Err(refuse(context, Unported::Resolution)),
+        Err(utopia_image::Error::LimitExceeded) => return Err(resolution_exceeded(&source)),
         Err(error) => return Err(Error::with_message(ErrorType::StorageFileTypeUnsupported, error.to_string())),
     };
 
@@ -359,8 +358,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
             histogram.record(rendering.elapsed().as_secs_f64(), &[]);
             Bytes::from(data)
         }
-        // PHP names the source's declared size in its message: left to PHP.
-        Err(utopia_image::Error::LimitExceeded) => return Err(refuse(context, Unported::Resolution)),
+        Err(utopia_image::Error::LimitExceeded) => return Err(resolution_exceeded(&source)),
         Err(error) => return Err(Error::with_message(ErrorType::StorageFileTypeUnsupported, error.to_string())),
     };
     let content_type = OUTPUTS.iter().find(|(name, _)| *name == output).map_or("image/jpeg", |(_, mime)| mime);
@@ -511,6 +509,14 @@ fn extension(path: &str) -> String {
 
 /// `storage-image-limits`: `_APP_IMAGES_LIMIT_WIDTH`, `_HEIGHT` and `_MEMORY`, each its
 /// default when unset or not positive.
+fn resolution_exceeded(source: &[u8]) -> Error {
+    let (width, height) = Canvas::dimensions(source).unwrap_or((0, 0));
+    Error::with_message(
+        ErrorType::StorageImageResolutionExceeded,
+        format!("Image resolution {width}x{height} exceeds the maximum allowed for processing"),
+    )
+}
+
 fn limits() -> Limits {
     let limit = |name: &str, default: u64| {
         utopia_system::env(name)

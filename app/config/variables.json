@@ -2372,9 +2372,18 @@
             },
             {
                 "name": "_APP_RUST_GRAPHQL_ENDPOINT",
-                "description": "Internal URL of the Rust API. The PHP API sends it the GraphQL Users fields and every request it receives for a module that has no PHP code left (Users). Leaving it empty removes those fields and routes from the PHP API.",
+                "description": "Internal URL of the Rust API. The PHP API sends it the GraphQL fields and every request it receives for a module that has no PHP code left (Users, Storage). Leaving it empty removes those fields and routes from the PHP API.",
                 "introduction": "",
                 "default": "http://appwrite-rust",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_RUST_STORAGE_ENDPOINT",
+                "description": "Optional internal URL of a dedicated Rust Storage API service. When set, Storage GraphQL fields and retired Storage requests are forwarded here instead of _APP_RUST_GRAPHQL_ENDPOINT.",
+                "introduction": "",
+                "default": "",
                 "required": false,
                 "question": "",
                 "filter": ""

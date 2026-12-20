@@ -19,7 +19,6 @@ use Appwrite\Platform\Modules\Project\Services\Http as ProjectService;
 use Appwrite\Platform\Modules\Projects\Services\Http as ProjectsService;
 use Appwrite\Platform\Modules\Reviews\Services\Http as ReviewsService;
 use Appwrite\Platform\Modules\Sites\Services\Http as SitesService;
-use Appwrite\Platform\Modules\Storage\Services\Http as StorageService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\VCS\Services\Http as VCSService;
 use Appwrite\Platform\Modules\Videos\Services\Http as VideosService;
@@ -135,7 +134,6 @@ final class SpecParityTest extends TestCase
         yield 'Functions' => ['Functions', FunctionsService::class];
         yield 'Sites' => ['Sites', SitesService::class];
         yield 'Databases' => ['Databases', DatabasesService::class];
-        yield 'Storage' => ['Storage', StorageService::class];
         yield 'Teams' => ['Teams', TeamsService::class];
         yield 'VCS' => ['VCS', VCSService::class];
         yield 'Videos' => ['Videos', VideosService::class];
@@ -162,7 +160,7 @@ final class SpecParityTest extends TestCase
     {
         $rustOnly = static fn (array $methods) => \array_filter($methods, ParametersTest::rustOnly(...), ARRAY_FILTER_USE_KEY);
 
-        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users()])));
+        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage()])));
         $locked = \array_filter(\array_map($rustOnly, ParametersTest::locked()));
 
         $this->assertNotEmpty($declared);
@@ -184,14 +182,14 @@ final class SpecParityTest extends TestCase
         new \Appwrite\Platform\Appwrite();
         $actions = (new $service())->getActions();
         $names = \array_column($routes[\strtolower($module)], 'name');
-        if (\in_array($module, ['Storage', 'Databases', 'Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Projects', 'GraphQL', 'Reviews', 'Videos', 'Functions'], true)) {
+        if (\in_array($module, ['Databases', 'Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Projects', 'GraphQL', 'Reviews', 'Videos', 'Functions'], true)) {
             // Callback and other internal actions have no SDK method.
             $actions = \array_filter($actions, static fn ($action) => !empty($action->getLabels()['sdk']));
         }
-        if (!\in_array($module, ['Storage', 'Teams', 'Databases'], true)) {
+        if (!\in_array($module, ['Teams', 'Databases'], true)) {
             $this->assertSame(\array_keys($actions), $names);
         } else {
-            // Storage, Teams and Databases retain their HTTP dispatch order.
+            // Teams and Databases retain their HTTP dispatch order.
             $this->assertEqualsCanonicalizing(\array_keys($actions), $names);
         }
 

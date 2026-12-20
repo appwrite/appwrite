@@ -8,18 +8,28 @@ use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Database\Validator\Filename;
+use Appwrite\Utopia\Database\Validator\Folder;
 use Appwrite\Utopia\Database\Validator\KeywordId;
+use Appwrite\Utopia\Database\Validator\Queries\Buckets;
+use Appwrite\Utopia\Database\Validator\Queries\Files;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Appwrite\Utopia\Request;
+use Appwrite\Utopia\Request\Validator\File;
+use Utopia\Config\Config;
+use Utopia\Database\PermissionType;
+use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\System\System;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\HexColor;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
@@ -55,13 +65,17 @@ final class Declaration
         return $sdk;
     }
 
-    /** Rebuild validators for the Users routes loaded by GraphQL.
+    /**
+     * Rebuild validators for retired Rust routes loaded by GraphQL (Users, Storage).
+     *
      * @param array<string, mixed> $param
+     * @return Validator|\Closure
      */
-    public static function validator(array $param): Validator
+    public static function validator(array $param): Validator|\Closure
     {
         $validator = match ($param['validator']) {
             'Range' => new Range($param['min'], $param['max']),
+            'FloatRange' => new Range($param['min'], $param['max'], Range::TYPE_FLOAT),
             'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
             'KeywordId' => new KeywordId($param['keyword']),
             'UID' => new UID(),
@@ -80,10 +94,26 @@ final class Declaration
             'Targets' => new Targets(),
             'Identities' => new Identities(),
             'Memberships' => new Memberships(),
+            'Buckets' => new Buckets(),
+            'Files' => new Files(),
+            'Extensions' => new ArrayList(new Text(64), APP_LIMIT_ARRAY_PARAMS_SIZE),
+            'Filename' => new Filename(128),
+            'Folder' => new Folder(),
+            'FileSize' => static fn (array $plan) => new Range(0, empty($plan['fileSize']) ? (int) System::getEnv('_APP_STORAGE_LIMIT', 0) : $plan['fileSize'] * 1000 * 1000),
+            'File' => new File(),
+            'HexColor' => new HexColor(),
+            'ImageFormat' => new WhiteList([...\array_keys(Config::getParam('storage-outputs')), Request::NEGOTIATE_AUTO], true),
+            'Permissions' => new Permissions($param['max'], \array_map(PermissionType::from(...), $param['allowed'])),
             'Text' => new Text($param['max'], $param['min'] ?? 1),
-            default => throw new \LogicException('Unknown GraphQL user parameter validator'),
+            default => throw new \LogicException('Unknown GraphQL parameter validator: ' . (string) $param['validator']),
         };
-        return ($param['nullable'] ?? false) ? new Nullable($validator) : $validator;
+        if ($param['nullable'] ?? false) {
+            return $validator instanceof \Closure
+                ? static fn (...$resources) => new Nullable($validator(...$resources))
+                : new Nullable($validator);
+        }
+
+        return $validator;
     }
 
     /** @param array<string, mixed> $definition */

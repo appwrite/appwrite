@@ -273,7 +273,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         let (Some(range_end), Some(range_size)) = (range.end, range.size) else {
             return Err(Error::new(ErrorType::StorageInvalidContentRange));
         };
-        if range_end > range_size {
+        // Bounds past PHP_INT_MAX saturate to it in `content_range()`, and `end + 1` must stay an i64.
+        if range_size == i64::MAX || range_end > range_size {
             return Err(Error::new(ErrorType::StorageInvalidContentRange));
         }
         file_size = Some(range_size);
@@ -283,7 +284,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         if !Validator::is_valid(&uid(), &Json::String(file_id.clone())) {
             return Err(Error::new(ErrorType::StorageInvalidAppwriteId));
         }
-        chunks = if range_size <= 0 { 0 } else { (range_size + UPLOAD_CHUNK_SIZE - 1) / UPLOAD_CHUNK_SIZE };
+        chunks = if range_size <= 0 { 0 } else { range_size.saturating_add(UPLOAD_CHUNK_SIZE - 1) / UPLOAD_CHUNK_SIZE };
         chunk = (range.start / UPLOAD_CHUNK_SIZE) + 1;
         if range.start >= range_size {
             return Err(Error::new(ErrorType::StorageInvalidContentRange));

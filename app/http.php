@@ -475,7 +475,7 @@ $swoole->onRequest(function ($utopiaRequest, $utopiaResponse) use ($files, $swoo
     }
 
     // A retired module has no routes here: the Rust API answers for it.
-    $rust = System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
+    $rust = Retired::endpoint($request);
     if ($rust !== '' && Retired::serves($request)) {
         $status = (new Retired($rust))->forward($request, $utopiaResponse->getSwooleResponse());
         Span::add('http.forwarded', 'rust');
