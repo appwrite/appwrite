@@ -11066,6 +11066,38 @@ trait DatabasesBase
         $this->assertEquals('album1', $artist['body']['albums'][0]['$id']);
         $this->assertEquals('Album 1', $artist['body']['albums'][0]['name']);
         $this->assertEquals($permissions, $artist['body']['albums'][0]['$permissions']);
+
+        // Assign a separate one-way link by ID and verify it on a fresh read.
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $albumsId = $albums['body']['$id'];
+        $artistsId = $artists['body']['$id'];
+        $link = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $albumsId) . '/relationship', $headers, [
+            $this->getRelatedIdParam() => $artistsId,
+            'type' => RelationshipType::ManyToOne->value,
+            'twoWay' => false,
+            'key' => 'producer',
+            'twoWayKey' => 'productions',
+        ]);
+        $this->assertSame(202, $link['headers']['status-code']);
+        $this->waitForAttribute($databaseId, $albumsId, 'producer');
+
+        $url = $this->getRecordUrl($databaseId, $albumsId, 'album1');
+        $artistId = $artist['body']['$id'];
+        $updated = $this->client->call(Client::METHOD_PATCH, $url, $headers, [
+            'data' => ['producer' => $artistId],
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame($artistId, $updated['body']['producer']['$id']);
+        $stored = $this->client->call(Client::METHOD_GET, $url, $headers, [
+            'queries' => [Query::select(['*', 'producer.$id', 'artist.$id'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($artistId, $stored['body']['producer']['$id']);
+        $this->assertSame($artistId, $stored['body']['artist']['$id']);
     }
 
     public function testManyToManyRelationship(): void
