@@ -391,6 +391,8 @@ async fn excluded_writes_reach_php_before_effects() {
             ("/v1/tablesdb/legacy/tables/players/rows", "/v1/tablesdb/legacy/tables/teams/rows")
         };
         cases.extend([
+            ("POST", players.to_owned(), json!({singular:"p4","data":{"team":{"name":"New"}}}), "relationshipWrite"),
+            ("POST", players.to_owned(), json!({singular:"p4","data":{"team":null}}), "relationshipWrite"),
             ("PATCH", format!("{players}/p1"), json!({"data":{"team":null}}), "relationshipWrite"),
             ("PATCH", format!("{players}/p1"), json!({"data":{"team":{"$id":"t2"}}}), "relationshipWrite"),
             ("PATCH", format!("{players}/p1"), json!({"data":{"team":"t2"},"transactionId":"tx"}), "relationshipWrite"),
@@ -463,6 +465,18 @@ async fn excluded_writes_reach_php_before_effects() {
         assert_eq!(answer.body["team"]["$id"], id);
         let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
         assert_eq!(stored.get("team"), Some(&Value::from(id)));
+        assert!(sent.lock().unwrap().is_empty());
+    }
+    for (path, param, id) in [
+        ("/v1/databases/legacy/collections/players/documents", "documentId", "p2"),
+        ("/v1/tablesdb/legacy/tables/players/rows", "rowId", "p3"),
+    ] {
+        let body = json!({param:id,"data":{"team":"t2"}});
+        let answer = send_json(&platform, "POST", path, &headers, Some(&body)).await;
+        assert_eq!(answer.status, 201);
+        assert_eq!(answer.body["team"]["$id"], "t2");
+        let stored = db.adapter().get_document(&player_table, id, Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("team"), Some(&Value::from("t2")));
         assert!(sent.lock().unwrap().is_empty());
     }
     drop(db);

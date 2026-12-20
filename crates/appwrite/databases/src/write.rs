@@ -167,29 +167,44 @@ pub(crate) async fn write_database(context: &mut Context, database: &Document) -
 // Only the owning row changes when a one-way many-to-one link is assigned
 // by ID. Nested writes, clears and edits of the inverse side stay with PHP.
 async fn direct_link(context: &mut Context, parents: &Parents) -> Result<bool> {
-    if !matches!(context.route.name(), "updateDocument" | "updateRow")
+    let create = matches!(context.route.name(), "createDocument" | "createRow");
+    if (!create && !matches!(context.route.name(), "updateDocument" | "updateRow"))
         || context.param("transactionId").is_some()
         || context.param("permissions").is_some()
     {
         return Ok(false);
     }
     let uid = api::uid(&context.db()?);
-    let Some(fields) = context.param("data").and_then(Json::as_object).filter(|data| data.len() == 1) else {
+    let Some(fields) = context.param("data").and_then(Json::as_object) else {
         return Ok(false);
     };
-    let Some((key, Json::String(id))) = fields.iter().next() else {
-        return Ok(false);
-    };
-    if id == "0" || !uid.is_valid(&Value::from(id.as_str())) {
+    // A create may need ordinary required fields alongside the link.
+    if !create && fields.len() != 1 {
         return Ok(false);
     }
-    let key = key.clone();
+    let mut links = relationships(&parents.collection).into_iter().filter(|(key, _)| fields.contains_key(key));
+    let Some((key, _)) = links.next() else {
+        return Ok(false);
+    };
+    let Some(Json::String(id)) = fields.get(&key) else {
+        return Ok(false);
+    };
+    if links.next().is_some() || id == "0" || !uid.is_valid(&Value::from(id.as_str())) {
+        return Ok(false);
+    }
+    let names: Vec<_> = fields.keys().cloned().collect();
     let db = write_database(context, &parents.database).await?;
     let table = db.get_collection(&parents.table).await?;
     context.extensions.insert(CheckedWriteDatabase(db));
-    Ok(table.attributes()?.iter().any(|a| {
-        a.key == key
-            && a.side == Some(RelationshipSide::Parent)
+    let attributes = table.attributes()?;
+    Ok(names.iter().all(|name| {
+        let Some(a) = attributes.iter().find(|a| a.key == *name) else {
+            return false;
+        };
+        if *name != key {
+            return a.relationship.is_none();
+        }
+        a.side == Some(RelationshipSide::Parent)
             && a.relationship.as_ref().is_some_and(|link| link.kind == RelationshipType::ManyToOne && !link.two_way)
     }))
 }
