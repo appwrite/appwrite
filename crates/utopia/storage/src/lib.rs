@@ -8,7 +8,12 @@
 //! call on the worker (see its docs), [`S3`] sends signed requests over
 //! HTTP(S). Bodies are [`Body`] streams.
 //!
-//! PHP: ports `utopia-php/storage`.
+//! Features: `s3` (S3 and the providers) and `telemetry` (the [`Telemetry`]
+//! decorator), both on by default.
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/storage`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -30,9 +35,6 @@
 //! | `Validator\FileExt`, `FileName`, `FileSize`, `FileType`, `Upload` | [`validator::FileExt`], [`validator::FileName`], [`validator::FileSize`], [`validator::FileType`], [`validator::Upload`] |
 //! | `Exception\StorageException` and its subclasses | [`Error`] |
 //! | `mime_content_type()` | [`mime::detect`] |
-//!
-//! Features: `s3` (S3 and the providers) and `telemetry` (the [`Telemetry`]
-//! decorator), both on by default.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

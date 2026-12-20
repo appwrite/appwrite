@@ -95,77 +95,8 @@ export function extractHashedAssetUrl(
 }
 
 /**
- * Thrown when a named export is missing because the hashed chunk resolved to
- * `undefined` (stale deploy) instead of rejecting the import.
- */
-export const MISSING_HASHED_MODULE_EXPORT_PREFIX =
-  'Failed to load hashed module export:'
-
-const LAZY_ROUTE_EXPORT_NAMES = 'component|errorComponent'
-
-/** Named React.lazy / dynamic-import exports that fail the same way after deploys. */
-const HASHED_LAZY_EXPORT_NAMES =
-  'NetworkGlobe|InitCommunityGlobe|View|Terminal|FitAddon|SearchAddon'
-
-function isUndefinedExportRead(message: string, exportNames: string): boolean {
-  return (
-    new RegExp(
-      `Cannot read propert(?:y|ies) of undefined \\(reading ['"](?:${exportNames})['"]\\)`,
-      'i',
-    ).test(message) ||
-    new RegExp(`can't access property ['"](?:${exportNames})['"]`, 'i').test(
-      message,
-    ) ||
-    new RegExp(
-      `undefined is not an object \\(evaluating ['"][^'"]*(?:${exportNames})['"]\\)`,
-      'i',
-    ).test(message)
-  )
-}
-
-/**
- * Load a named export as a React.lazy default. Missing exports throw a
- * classified stale-chunk error instead of `reading 'X' of undefined`.
- */
-export async function importNamedDefault<T, K extends keyof T & string>(
-  loader: () => Promise<T>,
-  exportName: K,
-): Promise<{ default: T[K] }> {
-  const mod = await loader()
-  const value = mod?.[exportName]
-  if (value == null) {
-    throw new Error(`${MISSING_HASHED_MODULE_EXPORT_PREFIX} ${exportName}`)
-  }
-  return { default: value }
-}
-
-/**
- * TanStack `lazyRouteComponent` loads `importer().then(mod => mod[exportName])`
- * with `exportName` typically `'component'`. After a deploy, a 404'd chunk can
- * fulfill as `undefined` instead of rejecting, which throws:
- * `Cannot read properties of undefined (reading 'component')`.
- * That message has no hashed `/assets/` URL, so MIME/URL heuristics miss it.
- */
-export function isLazyRouteComponentLoadError(error: unknown): boolean {
-  const message = errorMessage(error)
-  if (!isUndefinedExportRead(message, LAZY_ROUTE_EXPORT_NAMES)) return false
-
-  const stack = error instanceof Error ? (error.stack ?? '') : ''
-  if (!stack) return true
-  return /lazyRouteComponent/i.test(stack)
-}
-
-/** React.lazy `.then(m => ({ default: m.X }))` when the chunk is missing. */
-export function isFailedHashedLazyExportError(error: unknown): boolean {
-  const message = errorMessage(error)
-  if (message.startsWith(MISSING_HASHED_MODULE_EXPORT_PREFIX)) return true
-  return isUndefinedExportRead(message, HASHED_LAZY_EXPORT_NAMES)
-}
-
-/**
- * Sync classification for UI / Sentry: confirmed MIME mismatch, a failure
- * that names a hashed `/assets/` URL (likely deploy skew), or TanStack's
- * follow-on TypeError when a lazy route module is missing. Does not treat
+ * Sync classification for UI / Sentry: confirmed MIME mismatch, or a failure
+ * that names a hashed `/assets/` URL (likely deploy skew). Does not treat
  * bare "module script failed" / "failed to fetch dynamically imported module"
  * messages as stale — those are common Firefox cancel/abort noise.
  *
@@ -176,9 +107,6 @@ export function isStaleChunkLoadError(
   error: unknown,
   context?: { event?: Event; fromVitePreload?: boolean },
 ): boolean {
-  if (isLazyRouteComponentLoadError(error)) return true
-  if (isFailedHashedLazyExportError(error)) return true
-
   const message = errorMessage(error)
   if (messageIndicatesHtmlMimeForScript(message)) return true
 
@@ -194,6 +122,28 @@ export function isStaleChunkLoadError(
   }
 
   return false
+}
+
+const reportedAssetFailures = new Set<string>()
+
+/**
+ * A chunk that is still deployed but fails to load (CDN 5xx, 403) is an asset
+ * outage, not deploy skew or the visitor's connection. Report it once per URL.
+ * The message must not name the /assets/ URL, or shouldSkipSentryError drops it.
+ */
+function reportAssetFetchFailure(assetUrl: string, status: number): void {
+  if (reportedAssetFailures.has(assetUrl)) return
+  reportedAssetFailures.add(assetUrl)
+  void import('@/lib/sentry/report-error').then(
+    ({ captureExceptionWithContext }) => {
+      captureExceptionWithContext(
+        new Error(`Console asset fetch returned ${status}`),
+        { source: 'asset-fetch', status, assetUrl },
+      )
+    },
+    // The reporter is a chunk too, and the same outage can fail it.
+    () => reportedAssetFailures.delete(assetUrl),
+  )
 }
 
 /**
@@ -215,6 +165,7 @@ export async function confirmStaleHashedAsset(
     if (response.status === 404) return true
     const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
     if (contentType.includes('text/html')) return true
+    if (!response.ok) reportAssetFetchFailure(assetUrl, response.status)
     return false
   } catch {
     // Offline / aborted / CORS — do not hard-reload.
@@ -346,10 +297,9 @@ export const STALE_CHUNK_BOOT_SCRIPT = `(function(){
       if(event.preventDefault) event.preventDefault();
     }
   }, true);
+  // No preventDefault: Vite would resolve the failed import to undefined.
   window.addEventListener("vite:preloadError",function(event){
-    if(tryReload(event&&event.payload, event)){
-      if(event.preventDefault) event.preventDefault();
-    }
+    tryReload(event&&event.payload, event);
   });
 })()`
 
@@ -480,9 +430,8 @@ function beginGuardedReload(): boolean {
 /**
  * Reload once per recovery window when a confirmed stale JS chunk is detected.
  *
- * Confirmed = HTML MIME for a module request, a hashed `/assets/` URL that
- * re-fetches as 404 / text/html, or TanStack lazyRouteComponent's undefined
- * `component` export after a failed chunk load. Returns true when the error
+ * Confirmed = HTML MIME for a module request, or a hashed `/assets/` URL that
+ * re-fetches as 404 / text/html. Returns true when the error
  * was claimed (reload started, or async verification started) so callers can
  * preventDefault.
  */
@@ -492,12 +441,7 @@ export function tryReloadForStaleChunk(
 ): boolean {
   if (!getWindow()) return false
 
-  const message = errorMessage(error)
-  if (
-    messageIndicatesHtmlMimeForScript(message) ||
-    isLazyRouteComponentLoadError(error) ||
-    isFailedHashedLazyExportError(error)
-  ) {
+  if (messageIndicatesHtmlMimeForScript(errorMessage(error))) {
     return beginGuardedReload()
   }
 

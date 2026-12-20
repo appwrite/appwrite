@@ -164,6 +164,14 @@ export const METRICS: Partial<Record<AlertMetric, MetricDefinition>> = {
     category: 'compute',
     resourceTypes: ['project'],
   },
+  'sandboxes.mbSeconds': {
+    label: 'Sandbox GB-hours',
+    unit: 'gbHours',
+    counter: true,
+    category: 'compute',
+    resourceTypes: ['project'],
+    cloud: true,
+  },
   'realtime.connections': {
     label: 'Concurrent connections',
     unit: 'count',

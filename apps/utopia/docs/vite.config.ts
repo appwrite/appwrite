@@ -22,6 +22,9 @@ export default defineConfig({
         enabled: true,
         crawlLinks: true,
         failOnError: true,
+        // Query-string filter links (such as `/changelog?package=...`) would prerender into
+        // the same `index.html` as the unfiltered route and overwrite it.
+        filter: ({ path }) => !path.includes('?'),
       },
       pages: [{ path: '/changelog' }],
     }),

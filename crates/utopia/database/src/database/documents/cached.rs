@@ -9,9 +9,9 @@
 //! `Trait\Documents`. The entries are PHP's
 //! arrays, byte for byte once the cache's codec writes them.
 
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Mutex, OnceLock};
 
-use super::super::memo::Memo;
+use super::super::memo::{self, Memo};
 use super::super::{Database, METADATA, TTL};
 use crate::cache::{Epoch, Mutation};
 use crate::capability::Capability;
@@ -81,24 +81,46 @@ pub(crate) fn plain_array(array: &php_std::Array) -> Array {
     array.assign_map(from_plain_ref)
 }
 
+type BuiltDocuments = Memo<(php_std::WeakArray, Option<String>, Document)>;
+type DefinitionModels = Memo<(Array, Option<String>, Document)>;
+
+static CONVERTED: OnceLock<Mutex<Memo<(php_std::Array, Array)>>> = OnceLock::new();
+static BUILT: OnceLock<Mutex<BuiltDocuments>> = OnceLock::new();
+static MODELS: OnceLock<Mutex<DefinitionModels>> = OnceLock::new();
+
+/// Drops any entries kept in this module's in-memory document and definition memos.
+pub(crate) fn clear_memos() {
+    if let Some(converted) = CONVERTED.get() {
+        converted.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+    if let Some(built) = BUILT.get() {
+        built.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+    if let Some(models) = MODELS.get() {
+        models.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
 /// A definition slot's cached array as a database array: the one converted
 /// the last time the slot held the same array.
 fn definition_array(document_key: &str, cached: &php_std::Array) -> Array {
-    static CONVERTED: LazyLock<Mutex<Memo<(php_std::Array, Array)>>> =
-        LazyLock::new(|| Mutex::new(Memo::new(DEFINITION_MODELS_LIMIT)));
-    let kept = CONVERTED.lock().unwrap_or_else(|e| e.into_inner()).get(document_key).cloned();
+    if !memo::is_enabled() {
+        return plain_array(cached);
+    }
+    let memo = CONVERTED.get_or_init(|| Mutex::new(Memo::new(DEFINITION_MODELS_LIMIT)));
+    let kept = memo.lock().unwrap_or_else(|e| e.into_inner()).get(document_key).cloned();
     if let Some((source, converted)) = kept {
         if source.shares(cached) {
             return converted;
         }
         if source.same_as(cached) {
-            let mut kept = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
+            let mut kept = memo.lock().unwrap_or_else(|e| e.into_inner());
             kept.insert(document_key.to_owned(), (cached.clone(), converted.clone()));
             return converted;
         }
     }
     let converted = plain_array(cached);
-    let mut kept = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut kept = memo.lock().unwrap_or_else(|e| e.into_inner());
     kept.insert(document_key.to_owned(), (cached.clone(), converted.clone()));
     converted
 }
@@ -169,11 +191,13 @@ impl Database {
     /// last time this slot served the same kept copy for the same document
     /// type (`newDocument()`).
     pub(crate) fn cached_document(&self, document_key: &str, collection: &str, copy: &CachedCopy) -> Result<Document> {
-        type Built = Memo<(php_std::WeakArray, Option<String>, Document)>;
-        static BUILT: LazyLock<Mutex<Built>> = LazyLock::new(|| Mutex::new(Memo::new(DOCUMENT_MODELS_LIMIT)));
+        if !memo::is_enabled() {
+            return self.new_document(collection, plain_array(&copy.document));
+        }
         let class = self.document_type(collection);
         if copy.kept {
-            let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
+            let memo = BUILT.get_or_init(|| Mutex::new(Memo::new(DOCUMENT_MODELS_LIMIT)));
+            let mut built = memo.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((source, source_class, document)) = built.get(document_key)
                 && *source_class == class
                 && source.is(&copy.document)
@@ -183,7 +207,8 @@ impl Database {
         }
         let document = self.new_document(collection, plain_array(&copy.document))?;
         if copy.kept {
-            let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
+            let memo = BUILT.get_or_init(|| Mutex::new(Memo::new(DOCUMENT_MODELS_LIMIT)));
+            let mut built = memo.lock().unwrap_or_else(|e| e.into_inner());
             // A document whose copy the cache no longer keeps is never served
             // again, and may be large: it goes, so the documents built stay
             // within what the cache keeps.
@@ -212,10 +237,12 @@ impl Database {
     /// time this copy was read when the copy and the metadata's document
     /// type are the same (`createDefinitionInstance()`).
     pub(crate) fn create_definition_instance(&self, document_key: &str, cached: Array) -> Result<Document> {
-        type Models = Memo<(Array, Option<String>, Document)>;
-        static MODELS: LazyLock<Mutex<Models>> = LazyLock::new(|| Mutex::new(Memo::new(DEFINITION_MODELS_LIMIT)));
+        if !memo::is_enabled() {
+            return self.new_document(METADATA, cached);
+        }
+        let memo = MODELS.get_or_init(|| Mutex::new(Memo::new(DEFINITION_MODELS_LIMIT)));
         let class = self.document_type(METADATA);
-        let mut models = MODELS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut models = memo.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((source, built, model)) = models.get(document_key)
             && *built == class
             && source.same_as(&cached)
