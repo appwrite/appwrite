@@ -190,14 +190,18 @@ fn property(rule: &Value, required: bool, models: &Models) -> io::Result<Value> 
 
 /// Render visible fields in declaration order. Model examples preserve the original
 /// sample values even where individual properties need typed OpenAPI examples.
-fn component_schema(definition: &Value, models: &Models) -> io::Result<Value> {
-    let rules = definition["rules"].as_object().ok_or_else(|| invalid("Missing model rules"))?;
-    let required = definition["required"].as_array().ok_or_else(|| invalid("Missing required fields"))?;
-    let mut schema = json!({"description":definition["name"],"type":"object"});
+fn component_schema(definition: &super::Model, models: &Models) -> io::Result<Value> {
+    let rules = &definition.rules;
+    let required: Vec<_> = rules
+        .iter()
+        .filter(|(_, rule)| rule["hidden"] != true && rule["required"] == true)
+        .map(|(key, _)| key)
+        .collect();
+    let mut schema = json!({"description":definition.name,"type":"object"});
     if !rules.is_empty() {
         schema["properties"] = json!({});
     }
-    if definition["any"] == true {
+    if definition.additional_properties {
         schema["additionalProperties"] = true.into();
     }
     if !required.is_empty() {
@@ -209,13 +213,11 @@ fn component_schema(definition: &Value, models: &Models) -> io::Result<Value> {
             continue;
         }
         samples.insert(name.clone(), rule["example"].clone());
-        schema["properties"][name] = property(rule, required.iter().any(|key| key == name), models)
-            .map_err(|e| invalid(format!("{}.{name}: {e}", definition["name"])))?;
+        schema["properties"][name] = property(rule, rule["required"] == true, models)
+            .map_err(|e| invalid(format!("{}.{name}: {e}", definition.name)))?;
     }
-    if definition["any"] == true
-        && let Some(extra) = definition["sample"].as_object()
-    {
-        samples.extend(extra.clone());
+    if definition.additional_properties {
+        samples.extend(definition.sample.clone());
     }
     schema["example"] = Value::Object(samples);
     Ok(schema)
@@ -252,7 +254,7 @@ fn response_refs(value: &Value, pending: &mut Vec<String>) {
 
 impl super::Operations {
     /// Resolve transitive model references once, then emit schemas in registry order.
-    pub fn build_schemas(&mut self, definitions: &Map<String, Value>, models: &Models) -> io::Result<()> {
+    pub fn build_schemas(&mut self, models: &Models) -> io::Result<()> {
         let mut pending = Vec::new();
         for operation in &self.routes {
             response_refs(&operation.metadata["responses"], &mut pending);
@@ -267,21 +269,21 @@ impl super::Operations {
             if used.contains(&key) {
                 continue;
             }
-            let model = definitions.get(&key).ok_or_else(|| invalid(format!("Unknown component {key}")))?;
+            let model = models.get(&key).ok_or_else(|| invalid(format!("Unknown component {key}")))?;
             used.insert(key);
-            let rules = model["rules"].as_object().ok_or_else(|| invalid("Invalid model rules"))?;
+            let rules = &model.rules;
             for rule in rules.values().filter(|rule| rule["hidden"] != true) {
                 let kind = &rule["type"];
                 let types = kind.as_array().map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(kind));
                 for name in types.iter().filter_map(Value::as_str) {
-                    if definitions.contains_key(name) || models.contains_key(name) {
+                    if models.contains_key(name) {
                         pending.push(name.to_owned());
                     }
                 }
             }
         }
         let mut schemas = Map::new();
-        for (key, definition) in definitions {
+        for (key, definition) in models {
             if used.contains(key) {
                 schemas.insert(key.clone(), component_schema(definition, models)?);
             }
@@ -310,20 +312,20 @@ mod tests {
                 }),
             })
             .unwrap();
-        let models = ["child", "parent"]
-            .into_iter()
-            .map(|name| (name.into(), Model { name: name.into(), conditions: vec![] }))
-            .collect();
-        let mut definitions = json!({
-            "child":{"name":"Child","rules":{"back":{"type":"parent"}},"required":[]},
-            "unused":{"name":"Unused","rules":{},"required":[]},
-            "parent":{"name":"Parent","rules":{"nested":{"type":"child"},"secret":{"type":"unused","hidden":true}},"required":[]}
-        });
-        operations.build_schemas(definitions.as_object().unwrap(), &models).unwrap();
+        let mut models = Models::new();
+        let mut child = Model { name: "Child".into(), ..Model::default() };
+        child.rules.insert("back".into(), json!({"type":"parent"}));
+        models.insert("child".into(), child);
+        models.insert("unused".into(), Model::default());
+        let mut parent = Model { name: "Parent".into(), ..Model::default() };
+        parent.rules.insert("nested".into(), json!({"type":"child"}));
+        parent.rules.insert("secret".into(), json!({"type":"unused","hidden":true}));
+        models.insert("parent".into(), parent);
+        operations.build_schemas(&models).unwrap();
         assert_eq!(operations.schemas.keys().map(String::as_str).collect::<Vec<_>>(), ["child", "parent"]);
         let previous = operations.schemas.clone();
-        definitions["parent"]["rules"]["nested"]["type"] = json!("missing");
-        let error = operations.build_schemas(definitions.as_object().unwrap(), &models).unwrap_err();
+        models["parent"].rules["nested"]["type"] = json!("missing");
+        let error = operations.build_schemas(&models).unwrap_err();
         assert!(error.to_string().contains("Unknown model missing"));
         assert_eq!(operations.schemas, previous);
     }

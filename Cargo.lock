@@ -243,6 +243,7 @@ dependencies = [
  "hyper",
  "hyper-rustls",
  "hyper-util",
+ "indexmap",
  "libc",
  "lru 0.19.2",
  "md-5 0.10.6",
