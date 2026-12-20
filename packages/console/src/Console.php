@@ -146,7 +146,7 @@ class Console
 
             $outputContents = $stdoutContents;
 
-            if (isset($onProgress) && ($outputContents !== '' && $outputContents !== '0')) {
+            if (isset($onProgress) && $outputContents !== '') {
                 $onProgress($outputContents, $process);
             }
 

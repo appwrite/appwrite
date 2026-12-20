@@ -14,25 +14,8 @@
 //! task scope, the process's otherwise), chosen once with
 //! [`Span::set_storage`].
 //!
-//! PHP: ports `utopia-php/span`.
-//!
-//! | PHP | Rust |
-//! |---|---|
-//! | `Span` (`new Span($action)`) | [`Span`] ([`Span::new`]) |
-//! | `Span::setStorage()`, `Span::setExporters()` | [`Span::set_storage`], [`Span::set_exporters`] |
-//! | `Span::init()`, `Span::current()`, `Span::add()`, `Span::traceparent()` | [`Span::init`], [`Span::current`], [`Span::add`], [`Span::current_traceparent`] |
-//! | `set()`, `get()`, `getAttributes()`, `getAction()`, `getTraceparent()` | [`Span::set`], [`Span::get`], [`Span::attributes`], [`Span::action`], [`Span::traceparent`] |
-//! | `setError()`, `getError()`, `finish()` | [`Span::set_error`], [`Span::error`], [`Span::finish`] / [`Span::finish_with`] |
-//! | `string\|int\|float\|bool\|null` attribute values | [`Value`] |
-//! | `\Throwable` | [`Failure`] |
-//! | `Level` | [`Level`] |
-//! | `Storage\Storage`, `Memory`, `Coroutine`, `Auto` | [`Storage`], [`Memory`], [`Task`], [`Auto`] |
-//! | `Exporter\Exporter`, `None`, `Stdout`, `Pretty` | [`Exporter`], [`exporter::None`], [`Stdout`], [`Pretty`] |
-//! | `Exporter\Sentry`, `SentryField`, `Sentry\Level` | [`Sentry`], [`exporter::SentryField`], [`exporter::SentryLevel`] |
-//!
-//! PHP: storage and exporters are static properties of `Span`; here they are
-//! process-wide too. A [`Span`] is a shared handle, as a PHP object is: every
-//! clone is the same span ([`Span::ptr_eq`]).
+//! Storage and exporters are process-wide. A [`Span`] is a shared handle:
+//! every clone is the same span ([`Span::ptr_eq`]).
 //!
 //! ```
 //! use utopia_span::{Memory, Span};
@@ -65,6 +48,27 @@
 //! $span->finish();
 //! var_dump(Span::current());                           // NULL
 //! ```
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/span`.
+//!
+//! | PHP | Rust |
+//! |---|---|
+//! | `Span` (`new Span($action)`) | [`Span`] ([`Span::new`]) |
+//! | `Span::setStorage()`, `Span::setExporters()` | [`Span::set_storage`], [`Span::set_exporters`] |
+//! | `Span::init()`, `Span::current()`, `Span::add()`, `Span::traceparent()` | [`Span::init`], [`Span::current`], [`Span::add`], [`Span::current_traceparent`] |
+//! | `set()`, `get()`, `getAttributes()`, `getAction()`, `getTraceparent()` | [`Span::set`], [`Span::get`], [`Span::attributes`], [`Span::action`], [`Span::traceparent`] |
+//! | `setError()`, `getError()`, `finish()` | [`Span::set_error`], [`Span::error`], [`Span::finish`] / [`Span::finish_with`] |
+//! | `string\|int\|float\|bool\|null` attribute values | [`Value`] |
+//! | `\Throwable` | [`Failure`] |
+//! | `Level` | [`Level`] |
+//! | `Storage\Storage`, `Memory`, `Coroutine`, `Auto` | [`Storage`], [`Memory`], [`Task`], [`Auto`] |
+//! | `Exporter\Exporter`, `None`, `Stdout`, `Pretty` | [`Exporter`], [`exporter::None`], [`Stdout`], [`Pretty`] |
+//! | `Exporter\Sentry`, `SentryField`, `Sentry\Level` | [`Sentry`], [`exporter::SentryField`], [`exporter::SentryLevel`] |
+//!
+//! In PHP, storage and exporters are static properties of `Span`; here they are
+//! process-wide too. A [`Span`] is a shared handle, as a PHP object is.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

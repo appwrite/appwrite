@@ -1798,6 +1798,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
+                'AI',
+                'Show the AI product (generations and their log, model providers with your own keys, and the AI data policy) in projects. Cloud only.',
+                'ai',
+                profileId,
+                features.ai,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
                 'Function frameworks',
                 'Show the framework picker (Express, NestJS, Flask, Django) when creating a function, the Framework settings card, and framework badges.',
                 'functionFrameworks',
@@ -2101,6 +2109,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     faviconStatus,
     profileId,
     features.sandboxes,
+    features.ai,
     features.functionFrameworks,
     features.uptime,
     features.runtimeLogs,

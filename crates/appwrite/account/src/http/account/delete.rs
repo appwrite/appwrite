@@ -5,11 +5,14 @@ use utopia_database::Query;
 use utopia_http::Response;
 
 use appwrite_core::database::{filters, targets};
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::params;
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::UserModel;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::{ACCOUNT, audit};
+
+params! { Params {} }
 
 pub const ROUTE: Route = route!(
     DELETE "/v1/account",
@@ -18,13 +21,19 @@ pub const ROUTE: Route = route!(
     scopes: ACCOUNT,
     audit: audit("user.delete", "user/{user.$id}"),
     dry_run: true,
-    action: action
+    summary: "Delete account",
+    description: "/docs/references/account/delete.md",
+    group: "account",
+    auth: &["Admin"],
+    params: Params,
+    responses: &[(204, "none")],
+    serve: Rust(action)
 );
 
 /// `DELETE /v1/account`: the caller, with its identities, targets and
 /// sessions, in one transaction. Its MQTT connections are revoked, its
 /// presences deleted and the rest of what it owns left to the deletes worker.
-pub async fn action(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<Response> {
     let Some(user) = context.roles_user().cloned() else {
         return Err(Error::new(ErrorType::UserNotFound));
     };
@@ -59,8 +68,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         "phone": user.phone,
         "name": user.name,
     });
-    let message = appwrite_core::event::delete_message(&context.project.message_payload(), "document", document);
-    context.events.deletes.push(message);
+    let message = appwrite_core::event::delete_message(&context.project().message_payload(), "document", document);
+    context.events().deletes.push(message);
     context.event_param("userId", user.id.clone());
     context.event_payload(&UserModel { user: &user, render: context.render() });
     Ok(context.no_content())

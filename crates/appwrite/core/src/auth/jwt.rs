@@ -82,7 +82,7 @@ pub fn decode_with_leeway(key: &str, token: &str, max_age: i64, leeway: i64) -> 
     Ok(claims)
 }
 
-/// `EncryptionKey::decode($token, 'HS256', $maxAge, $leeway)`: the token
+/// `SigningKey::decode($token, 'HS256', $maxAge, $leeway)`: the token
 /// verified against each accepted key in turn. Only a failed signature moves
 /// on to the next key; past the signature the key is right, so any other
 /// error is the token's.
