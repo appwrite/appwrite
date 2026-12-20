@@ -8,7 +8,6 @@ use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Functions\Services\Http as FunctionsService;
 use Appwrite\Platform\Modules\Tokens\Module as TokensModule;
 use Appwrite\SDK\Declaration;
-use Utopia\Database\Database;
 use Utopia\Platform;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
