@@ -1742,6 +1742,153 @@
         "description": "Cannot delete a video while its timeline is being generated. Wait for the job to finish, or wait until a stuck timeline is older than the retention window.",
         "code": 409
     },
+    "distribution_app_not_found": {
+        "name": "distribution_app_not_found",
+        "description": "Distribution app with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_target_not_found": {
+        "name": "distribution_target_not_found",
+        "description": "Distribution target with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_connection_not_found": {
+        "name": "distribution_connection_not_found",
+        "description": "Store connection with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_signing_identity_not_found": {
+        "name": "distribution_signing_identity_not_found",
+        "description": "Signing identity with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_build_not_found": {
+        "name": "distribution_build_not_found",
+        "description": "Build with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_artifact_not_found": {
+        "name": "distribution_artifact_not_found",
+        "description": "Artifact with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_release_not_found": {
+        "name": "distribution_release_not_found",
+        "description": "Release with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_submission_not_found": {
+        "name": "distribution_submission_not_found",
+        "description": "Submission with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_listing_not_found": {
+        "name": "distribution_listing_not_found",
+        "description": "Store listing with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_runner_not_found": {
+        "name": "distribution_runner_not_found",
+        "description": "Build runner with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_lease_not_found": {
+        "name": "distribution_lease_not_found",
+        "description": "Build lease with the requested ID could not be found.",
+        "code": 404
+    },
+    "distribution_app_already_exists": {
+        "name": "distribution_app_already_exists",
+        "description": "Distribution app with the same ID already exists. Try again with a different ID.",
+        "code": 409
+    },
+    "distribution_target_already_exists": {
+        "name": "distribution_target_already_exists",
+        "description": "The app already has a target for this platform, or a target with the same ID already exists.",
+        "code": 409
+    },
+    "distribution_release_already_exists": {
+        "name": "distribution_release_already_exists",
+        "description": "A release with the same version or ID already exists for this app.",
+        "code": 409
+    },
+    "distribution_connection_in_use": {
+        "name": "distribution_connection_in_use",
+        "description": "The store connection is used by one or more targets. Remove it from those targets before deleting it.",
+        "code": 409
+    },
+    "distribution_signing_identity_in_use": {
+        "name": "distribution_signing_identity_in_use",
+        "description": "The signing identity is used by one or more targets. Remove it from those targets before deleting it.",
+        "code": 409
+    },
+    "distribution_connection_invalid": {
+        "name": "distribution_connection_invalid",
+        "description": "The store connection credentials are invalid or were rejected by the store.",
+        "code": 400
+    },
+    "distribution_signing_identity_invalid": {
+        "name": "distribution_signing_identity_invalid",
+        "description": "The signing identity is invalid. Check the certificate, key, profile or password and try again.",
+        "code": 400
+    },
+    "distribution_artifact_invalid": {
+        "name": "distribution_artifact_invalid",
+        "description": "The uploaded artifact is not a valid IPA or AAB for this target.",
+        "code": 400
+    },
+    "distribution_repository_missing": {
+        "name": "distribution_repository_missing",
+        "description": "The app has no connected repository, or the repository provider is not supported for builds.",
+        "code": 400
+    },
+    "distribution_reference_not_found": {
+        "name": "distribution_reference_not_found",
+        "description": "The requested branch, commit or tag could not be found in the connected repository.",
+        "code": 400
+    },
+    "distribution_version_invalid": {
+        "name": "distribution_version_invalid",
+        "description": "The version is invalid, or its version code has already been used on this target or track.",
+        "code": 400
+    },
+    "distribution_track_invalid": {
+        "name": "distribution_track_invalid",
+        "description": "The requested track is not valid for the target store.",
+        "code": 400
+    },
+    "distribution_build_transition_invalid": {
+        "name": "distribution_build_transition_invalid",
+        "description": "The build cannot move to the requested status from its current status.",
+        "code": 409
+    },
+    "distribution_submission_transition_invalid": {
+        "name": "distribution_submission_transition_invalid",
+        "description": "The submission cannot move to the requested status from its current status.",
+        "code": 409
+    },
+    "distribution_artifact_not_ready": {
+        "name": "distribution_artifact_not_ready",
+        "description": "The artifact is not ready. Wait for processing to finish and try again.",
+        "code": 409
+    },
+    "distribution_check_failed": {
+        "name": "distribution_check_failed",
+        "description": "Preflight checks found blocking issues. Resolve the reported issues and try again.",
+        "code": 409
+    },
+    "distribution_runner_unavailable": {
+        "name": "distribution_runner_unavailable",
+        "description": "No build runner is available for this platform. Connect a runner and try again.",
+        "code": 503,
+        "publish": false
+    },
+    "distribution_store_unavailable": {
+        "name": "distribution_store_unavailable",
+        "description": "The app store could not be reached or did not respond. Please try again later.",
+        "code": 502,
+        "publish": false
+    },
     "review_not_found": {
         "name": "review_not_found",
         "description": "Review with the requested ID could not be found.",

@@ -6,6 +6,8 @@ namespace Tests\Unit\Docker;
 
 use Appwrite\Docker\Compose;
 use Exception;
+use Iterator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Spyc;
 
@@ -80,6 +82,47 @@ final class ComposeTest extends TestCase
         }
 
         $this->assertSame([], $missing);
+    }
+
+    #[DataProvider('forwardedVariables')]
+    public function testServiceReceivesVariable(string $service, string $variable): void
+    {
+        $data = \file_get_contents(__DIR__ . '/../../../docker-compose.yml');
+        $this->assertIsString($data);
+
+        $services = (\function_exists('yaml_parse') ? \yaml_parse($data) : Spyc::YAMLLoadString($data))['services'];
+
+        $this->assertContains($variable, $services[$service]['environment'] ?? []);
+    }
+
+    public function testAppReceivesEveryDistributionVariable(): void
+    {
+        $data = \file_get_contents(__DIR__ . '/../../../docker-compose.yml');
+        $this->assertIsString($data);
+        $services = (\function_exists('yaml_parse') ? \yaml_parse($data) : Spyc::YAMLLoadString($data))['services'];
+
+        $catalog = \json_decode((string) \file_get_contents(__DIR__ . '/../../../app/config/variables.json'), true);
+        $this->assertIsArray($catalog);
+
+        $declared = [];
+        foreach ($catalog as $category) {
+            foreach ($category['variables'] as $variable) {
+                if (\str_starts_with($variable['name'], '_APP_DISTRIBUTION')) {
+                    $declared[] = $variable['name'];
+                }
+            }
+        }
+
+        $this->assertNotSame([], $declared);
+        $this->assertSame([], \array_values(\array_diff($declared, $services['appwrite']['environment'] ?? [])));
+    }
+
+    /**
+     * @return Iterator<string, array{string, string}>
+     */
+    public static function forwardedVariables(): Iterator
+    {
+        yield 'distribution switch' => ['appwrite', '_APP_DISTRIBUTION'];
     }
 
     /**

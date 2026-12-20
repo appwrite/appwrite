@@ -66,6 +66,7 @@ Config::setParam('storage-outputs', $json('storage/outputs.json'));
 Config::setParam('storage-outputs-auto', $json('storage/outputs-auto.json'));
 Config::setParam('storage-formats', $json('storage/formats.json'));
 Config::setParam('videos-codecs', $json('videos-codecs.json'));
+Config::setParam('distribution', include __DIR__ . '/../config/distribution.php');
 Config::setParam('specifications', include __DIR__ . '/../config/specifications.php');
 Config::setParam('templates-function', include __DIR__ . '/../config/templates/function.php');
 Config::setParam('templates-site', include __DIR__ . '/../config/templates/site.php');
