@@ -6,6 +6,8 @@ namespace Tests\Unit\Network;
 
 use Appwrite\Network\InternalHosts;
 use Appwrite\Network\PlatformHosts;
+use Appwrite\Network\Validator\Origin;
+use Appwrite\Network\Validator\Redirect;
 use PHPUnit\Framework\TestCase;
 
 final class PlatformHostsTest extends TestCase
@@ -19,6 +21,7 @@ final class PlatformHostsTest extends TestCase
     private const string JOBS_ENDPOINT = 'http://appwrite-jobs';
     private const string JOBS_HOST = 'appwrite-jobs';
     private const string PREVIEW = 'custom.example.com';
+    private const string CALLBACK_PATH = '/v1/account/sessions/oauth2/callback/mock/console';
     private const string PLATFORM = __DIR__ . '/../../../app/config/platform.php';
 
     public function testMigrationHostIsNotAPlatformHostname(): void
@@ -101,6 +104,20 @@ final class PlatformHostsTest extends TestCase
             $this->assertContains(self::MIGRATION_HOST, $reserved, 'The migration host stays reserved as a rule domain');
             $this->assertContains(self::JOBS_HOST, $reserved, 'The jobs endpoint host is reserved as a rule domain');
             $this->assertSame(\array_values(\array_unique($reserved)), $reserved, 'Reserved hosts are a unique list');
+        });
+    }
+
+    public function testInternalHostsAreAllowedOriginsAndRedirects(): void
+    {
+        $this->withHosts(function (PlatformHosts $hosts): void {
+            $origin = new Origin($hosts->reserved(), []);
+            $redirect = new Redirect($hosts->reserved(), []);
+
+            $this->assertTrue($redirect->isValid('http://' . self::MIGRATION_HOST . self::CALLBACK_PATH), 'An OAuth2 callback on the migration host is an allowed redirect');
+            $this->assertTrue($redirect->isValid('http://' . self::JOBS_HOST . self::CALLBACK_PATH), 'An OAuth2 callback on the jobs host is an allowed redirect');
+            $this->assertTrue($origin->isValid('http://' . self::MIGRATION_HOST), 'The migration host is an allowed origin');
+            $this->assertTrue($origin->isValid('http://' . self::JOBS_HOST), 'The jobs host is an allowed origin');
+            $this->assertTrue($redirect->isValid('https://' . self::DOMAIN . self::CALLBACK_PATH), 'The public domain is an allowed redirect');
         });
     }
 

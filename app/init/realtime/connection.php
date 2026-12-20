@@ -5,6 +5,7 @@ use Appwrite\Auth\Key;
 use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Network\Platform;
+use Appwrite\Network\PlatformHosts;
 use Appwrite\Network\Validator\Origin;
 use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
@@ -124,7 +125,7 @@ return function (Container $container): void {
     }, ['request', 'console', 'authorization']);
 
     $container->set('originValidator', function (array $platform, Request $request, Project $project, Authorization $authorization, string $mode) use ($findRule) {
-        $allowedHostnames = [...($platform['hostnames'] ?? [])];
+        $allowedHostnames = PlatformHosts::fromPlatform($platform)->reserved();
 
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
 

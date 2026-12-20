@@ -32,7 +32,7 @@ pub(in crate::platform) fn allowed_hostnames(
     rule: Option<&Rule>,
     admin: bool,
 ) -> Vec<String> {
-    let mut allowed = ctx_state.platform_hostnames().into_owned();
+    let mut allowed = reserved(&ctx_state.platform_hostnames(), &ctx_state.config.internal_hosts);
     let console_host = network::url_host(&ctx_state.config.console_url);
     // The console session reaches loopback pages only when the console itself runs there.
     if project.is_console() || admin {
@@ -61,6 +61,17 @@ pub(in crate::platform) fn allowed_hostnames(
         }
     }
     unique
+}
+
+/// PHP's `PlatformHosts::reserved()`: the platform's hostnames and its internal hosts, unique.
+fn reserved(platform: &[String], internal_hosts: &[String]) -> Vec<String> {
+    let mut hosts: Vec<String> = Vec::with_capacity(platform.len() + internal_hosts.len());
+    for host in platform.iter().chain(internal_hosts) {
+        if !hosts.contains(host) {
+            hosts.push(host.clone());
+        }
+    }
+    hosts
 }
 
 /// The `allowedSchemes` resource: the console's schemes, and for a project
@@ -126,4 +137,20 @@ pub(in crate::platform) fn rule_for(state: &State, project: &Project, rule: &Doc
         return None;
     }
     Some(Rule { domain: rule.string_or_empty("domain"), trusted })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reserved;
+
+    #[test]
+    fn the_internal_hosts_are_reserved() {
+        let platform = ["appwrite.example.com".to_owned(), "localhost".to_owned()];
+        let internal_hosts = ["appwrite".to_owned(), "appwrite-jobs".to_owned(), "localhost".to_owned()];
+        assert_eq!(
+            reserved(&platform, &internal_hosts),
+            ["appwrite.example.com", "localhost", "appwrite", "appwrite-jobs"],
+            "the migration and jobs hosts stay allowed origins and redirects, once each"
+        );
+    }
 }
