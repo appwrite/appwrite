@@ -33,6 +33,18 @@ export const TOPOLOGY_SERVICES = {
 
 export const AUTOGRAVITY_SERVICE = 'appwrite-autogravity'
 
+export const HTTPS_REDIRECT_SERVICE = 'appwrite'
+
+export const HTTPS_REDIRECT_LABELS: readonly string[] = [
+  'traefik.http.routers.appwrite_https_redirect.entrypoints=appwrite_web',
+  'traefik.http.routers.appwrite_https_redirect.rule=(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !Host(`localhost`) && !PathPrefix(`/.well-known/acme-challenge`)',
+  'traefik.http.routers.appwrite_https_redirect.priority=2000',
+  'traefik.http.routers.appwrite_https_redirect.middlewares=appwrite_https_redirect',
+  'traefik.http.routers.appwrite_https_redirect.service=noop@internal',
+  'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.scheme=https',
+  'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.permanent=true',
+]
+
 export const DATABASE_VOLUMES: Record<string, string[]> = {
   postgresql: ['appwrite-postgresql'],
   mariadb: ['appwrite-mariadb'],

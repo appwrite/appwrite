@@ -1,15 +1,23 @@
 /**
  * Generates the docs compose-generator data from the enclosing appwrite repo.
  * Reads docker-compose.yml, .env, and the MongoDB helper files at its root,
- * strips Compose profiles, pins the appwrite image version, and writes
- * src/lib/docs/compose-generator/composeData.ts.
+ * strips Compose profiles, pins the appwrite image version, evaluates the
+ * installer's HTTPS redirect labels from src/Appwrite/Docker/Compose/Generator.php,
+ * and writes src/lib/docs/compose-generator/composeData.ts.
  * Run: bun run scripts/generate-compose-data.ts
  */
+import { existsSync, readFileSync } from 'node:fs'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { load as loadYaml } from 'js-yaml'
 import { format, resolveConfig } from 'prettier'
+import {
+  PhpConstants,
+  phpArray,
+  phpString,
+  type ClassSource,
+} from './lib/php-constants'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const VIBES_ROOT = join(__dirname, '..')
@@ -40,6 +48,7 @@ const KEPT_PROFILES = ['embedding', 'reviews']
 const KNOWN_PROFILES = [SEPARATE_TOPOLOGY_PROFILE, ...KEPT_PROFILES]
 const DATABASE_SERVICES = ['postgresql', 'mariadb', 'mongodb']
 const AUTOGRAVITY_SERVICE = 'appwrite-autogravity'
+const INSTALLER_GENERATOR = 'Appwrite\\Docker\\Compose\\Generator'
 
 // The appwrite repo's .env is a development file. These keys are dropped from the
 // .env the docs hand to a self-hoster:
@@ -123,6 +132,48 @@ function filterEnv(env: string): string {
 
 async function readRepoFile(relativePath: string): Promise<string> {
   return readFile(join(APPWRITE_REPO, relativePath), 'utf-8')
+}
+
+type Composer = { autoload?: { 'psr-4'?: Record<string, string | string[]> } }
+
+function composerClassSource(): ClassSource {
+  const composer = JSON.parse(
+    readFileSync(join(APPWRITE_REPO, 'composer.json'), 'utf-8'),
+  ) as Composer
+  const prefixes = Object.entries(composer.autoload?.['psr-4'] ?? {}).sort(
+    ([left], [right]) => right.length - left.length,
+  )
+  return (name) => {
+    for (const [prefix, directories] of prefixes) {
+      if (!name.startsWith(prefix)) continue
+      const relative = `${name.slice(prefix.length).replaceAll('\\', '/')}.php`
+      for (const directory of [directories].flat()) {
+        const path = join(APPWRITE_REPO, directory, relative)
+        if (existsSync(path)) return readFileSync(path, 'utf-8')
+      }
+    }
+    throw new Error(`Class ${name} is not autoloaded by composer.json`)
+  }
+}
+
+/**
+ * The labels Generator::addHttpsRedirect() appends at the default HTTPS port,
+ * rendered as `key=value` in the installer's order.
+ */
+function installerHttpsRedirect(): { service: string; labels: string[] } {
+  const installer = new PhpConstants(composerClassSource())
+  const constant = (name: string) => ({
+    label: `${INSTALLER_GENERATOR}::${name}`,
+    value: installer.get(INSTALLER_GENERATOR, name),
+  })
+  const service = constant('HTTPS_REDIRECT_SERVICE')
+  const labels = constant('HTTPS_REDIRECT_LABELS')
+  return {
+    service: phpString(service.value, service.label),
+    labels: [...phpArray(labels.value, labels.label)].map(
+      ([key, value]) => `${key}=${phpString(value, labels.label)}`,
+    ),
+  }
 }
 
 type ServiceDefinition = Record<string, unknown>
@@ -379,11 +430,17 @@ async function main() {
   })
   const volumes = splitBlocks(volumesSection, '  ', true)
 
+  const httpsRedirect = installerHttpsRedirect()
+  if (httpsRedirect.labels.length === 0) {
+    throw new Error(`${INSTALLER_GENERATOR} renders no HTTPS redirect labels`)
+  }
+
   const knownNames = new Set(services.map((s) => s.name))
   const expected = [
     ...DATABASE_SERVICES,
     ...TOPOLOGY_SERVICES.combined,
     AUTOGRAVITY_SERVICE,
+    httpsRedirect.service,
   ]
   for (const name of expected) {
     if (!knownNames.has(name)) {
@@ -405,6 +462,10 @@ export const DATABASE_SERVICES = ${JSON.stringify(DATABASE_SERVICES)} as const
 export const TOPOLOGY_SERVICES = ${JSON.stringify(TOPOLOGY_SERVICES)}
 
 export const AUTOGRAVITY_SERVICE = ${literal(AUTOGRAVITY_SERVICE)}
+
+export const HTTPS_REDIRECT_SERVICE = ${literal(httpsRedirect.service)}
+
+export const HTTPS_REDIRECT_LABELS: readonly string[] = ${JSON.stringify(httpsRedirect.labels)}
 
 export const DATABASE_VOLUMES: Record<string, string[]> = ${JSON.stringify({
     postgresql: ['appwrite-postgresql'],

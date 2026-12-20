@@ -10,6 +10,8 @@ import {
   DATABASE_SERVICES,
   DATABASE_VOLUMES,
   ENV_TEMPLATE,
+  HTTPS_REDIRECT_LABELS,
+  HTTPS_REDIRECT_SERVICE,
   MONGO_ENTRYPOINT_SH,
   MONGO_INIT_JS,
   TOPOLOGY_SERVICES,
@@ -26,18 +28,6 @@ export type ComposeOptions = {
 }
 
 const AUTOGRAVITY_HOST = `http://${AUTOGRAVITY_SERVICE}:8080`
-
-const HTTPS_REDIRECT_SERVICE = 'appwrite'
-
-export const HTTPS_REDIRECT_LABELS: readonly string[] = [
-  'traefik.http.routers.appwrite_https_redirect.entrypoints=appwrite_web',
-  'traefik.http.routers.appwrite_https_redirect.rule=(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !Host(`localhost`) && !PathPrefix(`/.well-known/acme-challenge`)',
-  'traefik.http.routers.appwrite_https_redirect.priority=2000',
-  'traefik.http.routers.appwrite_https_redirect.middlewares=appwrite_https_redirect',
-  'traefik.http.routers.appwrite_https_redirect.service=noop@internal',
-  'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.scheme=https',
-  'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.permanent=true',
-]
 
 const LABELS_PATTERN = /^ {4}labels:(?:\n {6}- .*)+/m
 

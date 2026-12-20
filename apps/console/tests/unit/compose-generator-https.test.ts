@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { load } from 'js-yaml'
+import { HTTPS_REDIRECT_LABELS } from '@/lib/docs/compose-generator/composeData'
 import {
-  HTTPS_REDIRECT_LABELS,
   generateCompose,
   generateEnv,
   type ComposeDatabase,
@@ -16,15 +16,9 @@ const ROUTER = 'appwrite_https_redirect'
 const DATABASES: ComposeDatabase[] = ['postgresql', 'mariadb', 'mongodb']
 const TOPOLOGIES: ComposeTopology[] = ['combined', 'separate']
 
-const EXPECTED_LABELS = [
-  'traefik.http.routers.appwrite_https_redirect.entrypoints=appwrite_web',
-  'traefik.http.routers.appwrite_https_redirect.rule=(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !Host(`localhost`) && !PathPrefix(`/.well-known/acme-challenge`)',
-  'traefik.http.routers.appwrite_https_redirect.priority=2000',
-  'traefik.http.routers.appwrite_https_redirect.middlewares=appwrite_https_redirect',
-  'traefik.http.routers.appwrite_https_redirect.service=noop@internal',
-  'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.scheme=https',
-  'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.permanent=true',
-]
+const ROUTER_LABEL = `traefik.http.routers.${ROUTER}`
+const MIDDLEWARE_LABEL = `traefik.http.middlewares.${ROUTER}.redirectscheme`
+const FORCE_HTTPS = '_APP_OPTIONS_FORCE_HTTPS='
 
 function optionsFor(https: boolean): ComposeOptions[] {
   return DATABASES.flatMap((database) =>
@@ -44,12 +38,29 @@ function describeOptions(options: ComposeOptions): string {
 }
 
 function forceHttps(options: ComposeOptions): string | undefined {
-  return generateEnv(options).match(/^_APP_OPTIONS_FORCE_HTTPS=(.*)$/m)?.[1]
+  return generateEnv(options)
+    .split('\n')
+    .find((line) => line.startsWith(FORCE_HTTPS))
+    ?.slice(FORCE_HTTPS.length)
+}
+
+function label(key: string): string | undefined {
+  return HTTPS_REDIRECT_LABELS.find((line) =>
+    line.startsWith(`${key}=`),
+  )?.slice(key.length + 1)
 }
 
 describe('compose generator with https enabled', () => {
-  test('matches the labels the installer renders', () => {
-    expect([...HTTPS_REDIRECT_LABELS]).toEqual(EXPECTED_LABELS)
+  test('permanently redirects the web entrypoint except localhost and acme challenges', () => {
+    expect(label(`${ROUTER_LABEL}.entrypoints`)).toBe('appwrite_web')
+    expect(label(`${ROUTER_LABEL}.middlewares`)).toBe(ROUTER)
+    expect(label(`${MIDDLEWARE_LABEL}.scheme`)).toBe('https')
+    expect(label(`${MIDDLEWARE_LABEL}.permanent`)).toBe('true')
+    expect(label(`${MIDDLEWARE_LABEL}.port`)).toBeUndefined()
+
+    const rule = label(`${ROUTER_LABEL}.rule`)
+    expect(rule).toContain('!Host(`localhost`)')
+    expect(rule).toContain('!PathPrefix(`/.well-known/acme-challenge`)')
   })
 
   for (const options of optionsFor(true)) {
@@ -62,7 +73,7 @@ describe('compose generator with https enabled', () => {
 
       expect(compose.services.appwrite?.labels).toEqual([
         ...(plain.services.appwrite?.labels ?? []),
-        ...EXPECTED_LABELS,
+        ...HTTPS_REDIRECT_LABELS,
       ])
 
       const others = Object.entries(compose.services)
