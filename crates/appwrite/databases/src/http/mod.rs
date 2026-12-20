@@ -213,4 +213,10 @@ pub const ROUTES: &[Route] = &[
     tablesdb::tables::rows::bulk::update::ROUTE,
     tablesdb::tables::rows::bulk::upsert::ROUTE,
     tablesdb::tables::rows::bulk::delete::ROUTE,
+    documentsdb::collections::documents::get::ROUTE,
+    documentsdb::collections::documents::list::ROUTE,
+    documentsdb::collections::documents::query::ROUTE,
+    vectorsdb::collections::documents::get::ROUTE,
+    vectorsdb::collections::documents::list::ROUTE,
+    vectorsdb::collections::documents::query::ROUTE,
 ];

@@ -316,6 +316,10 @@ fn every_route_is_its_php_action() {
                         assert_eq!(params[3]["enum"]["name"], "RelationshipType", "{at}");
                         assert_eq!(params[4]["loose"], false, "{at}");
                     }
+                } else if sdk == "createQuery" {
+                    assert_eq!(spec["params"][2]["max"], 0, "{at}");
+                    assert_eq!(spec["params"][5]["max"], 86_400, "{at}");
+                    assert_eq!(spec["responses"][0]["model"], "documentList", "{at}");
                 } else if sdk == "createTextEmbeddings" {
                     assert_eq!(spec["params"][0]["injections"][0], "plan", "{at}");
                     assert_eq!(spec["params"][1]["default"], "nomic-embed-text", "{at}");

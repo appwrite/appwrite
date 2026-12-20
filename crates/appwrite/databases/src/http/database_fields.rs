@@ -62,6 +62,8 @@ pub(super) enum Field {
     TransactionId,
     ProjectTransactionId,
     RowQueries,
+    ReadQueries(usize),
+    CacheTtl,
     ProjectKey,
     NewKey,
     RequiredFlag,
@@ -170,6 +172,10 @@ impl Parameter for Field {
             Self::ProjectTransactionId => json!({
                 "default":null,"validator":"UID","optional":true,"nullable":true,"injections":["dbForProject"]
             }),
+            Self::ReadQueries(max) => json!({
+                "default":[],"validator":"Text","max":max,"arrayMax":LIMIT_ARRAY_PARAMS_SIZE,"optional":true,
+            }),
+            Self::CacheTtl => json!({"default":0,"validator":"Range","min":0,"max":86_400,"optional":true}),
             Self::RowQueries => {
                 let mut field = Self::DocumentQueries { example: false }.metadata();
                 field["example"] =

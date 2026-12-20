@@ -1219,6 +1219,48 @@ mod tests {
             ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "updateRows", "tablesDB", "updateRows"),
             ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "upsertRows", "tablesDB", "upsertRows"),
             ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "deleteRows", "tablesDB", "deleteRows"),
+            (
+                "GET",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId",
+                "getDocumentsDBDocument",
+                "documentsDB",
+                "getDocument",
+            ),
+            (
+                "GET",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents",
+                "listDocumentsDBDocuments",
+                "documentsDB",
+                "listDocuments",
+            ),
+            (
+                "POST",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents/query",
+                "createDocumentsDBDocumentsQuery",
+                "documentsDB",
+                "createQuery",
+            ),
+            (
+                "GET",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId",
+                "getVectorsDBDocument",
+                "vectorsDB",
+                "getDocument",
+            ),
+            (
+                "GET",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents",
+                "listVectorsDBDocuments",
+                "vectorsDB",
+                "listDocuments",
+            ),
+            (
+                "POST",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents/query",
+                "createVectorsDBDocumentsQuery",
+                "vectorsDB",
+                "createQuery",
+            ),
         ];
         assert_eq!(routes, expected);
     }
@@ -1241,6 +1283,7 @@ mod tests {
                 (write || post_query)
                     && (route.is_rust()
                         || transaction
+                        || (post_query && route.namespace() == "documentsDB")
                         || embeddings
                         || route.scopes().contains(&"documents.write")
                         || route.scopes().iter().any(|scope| scope.ends_with(".documents.write"))),
