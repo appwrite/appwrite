@@ -1,5 +1,10 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
+import {
+  DistributionConnectionStatus,
+  DistributionSigningIdentityStatus,
+} from '@appwrite.io/console'
+import type { DistributionPlatform, Models } from '@appwrite.io/console'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -8,11 +13,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import type {
-  DistributionConnection,
-  DistributionPlatform,
-  DistributionSigningIdentity,
-} from '@/lib/appwrite/distribution'
 import {
   useAllDistributionConnections,
   useAllDistributionSigningIdentities,
@@ -126,7 +126,7 @@ export function ConnectionField({
   onChange,
   disabled,
   initialOptions,
-}: ReferenceFieldProps<DistributionConnection>) {
+}: ReferenceFieldProps<Models.DistributionConnection>) {
   const t = useT()
   const provider = PLATFORM_PROVIDERS[platform]
   const { connections, isLoading } = useAllDistributionConnections(
@@ -140,7 +140,8 @@ export function ConnectionField({
       id: connection.$id,
       label: connection.name,
       badge:
-        connection.status === 'active' ? undefined : (
+        connection.status ===
+        DistributionConnectionStatus.Active ? undefined : (
           <ConnectionStatusBadge status={connection.status} />
         ),
     }))
@@ -168,7 +169,7 @@ export function SigningIdentityField({
   onChange,
   disabled,
   initialOptions,
-}: ReferenceFieldProps<DistributionSigningIdentity>) {
+}: ReferenceFieldProps<Models.DistributionSigningIdentity>) {
   const t = useT()
   const { signingIdentities, isLoading } = useAllDistributionSigningIdentities(
     projectId,
@@ -182,7 +183,8 @@ export function SigningIdentityField({
       id: identity.$id,
       label: identity.name,
       badge:
-        identity.status === 'active' ? undefined : (
+        identity.status ===
+        DistributionSigningIdentityStatus.Active ? undefined : (
           <SigningIdentityStatusBadge status={identity.status} />
         ),
     }))

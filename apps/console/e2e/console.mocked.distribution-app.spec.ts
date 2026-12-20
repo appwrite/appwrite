@@ -1,5 +1,9 @@
 import type { Page } from '@playwright/test'
 import {
+  DistributionCheckSeverity,
+  DistributionPlatform,
+} from '@appwrite.io/console'
+import {
   appsFixtures,
   checkFixture,
   DISTRIBUTION_IDS,
@@ -127,7 +131,7 @@ test.describe('distribution app shell and targets', () => {
     const { requests, store } = await mockDistributionApi(page)
     await page.goto(targetsPath(SHOP.$id))
     const android = page.getByTestId('target-android-card')
-    const [target] = targetsFixtures(SHOP.$id, ['android'])
+    const [target] = targetsFixtures(SHOP.$id, [DistributionPlatform.Android])
 
     await choose(page, '#target-android-track', 'Open testing')
     await android.getByLabel('Gradle task').fill('bundleRelease')
@@ -154,10 +158,15 @@ test.describe('distribution app shell and targets', () => {
   test('edits a target whose stored identifier the console would reject', async ({
     page,
   }) => {
-    const [stored] = targetsFixtures(SHOP.$id, ['android'])
+    const [stored] = targetsFixtures(SHOP.$id, [DistributionPlatform.Android])
     const target = { ...stored, identifier: 'com.acme-shop' }
     const { requests } = await mockDistributionApi(page, {
-      seed: { targets: [target, ...targetsFixtures(SHOP.$id, ['ios'])] },
+      seed: {
+        targets: [
+          target,
+          ...targetsFixtures(SHOP.$id, [DistributionPlatform.Ios]),
+        ],
+      },
     })
     await page.goto(targetsPath(SHOP.$id))
     const android = page.getByTestId('target-android-card')
@@ -207,7 +216,9 @@ test.describe('distribution app shell and targets', () => {
 
   test('adds the missing platform target', async ({ page }) => {
     const { requests } = await mockDistributionApi(page, {
-      seed: { targets: targetsFixtures(SHOP.$id, ['android']) },
+      seed: {
+        targets: targetsFixtures(SHOP.$id, [DistributionPlatform.Android]),
+      },
     })
     await page.goto(targetsPath(SHOP.$id))
 
@@ -423,7 +434,7 @@ test.describe('distribution app shell and targets', () => {
     await mockDistributionApi(page, {
       role: 'readonly',
       seed: {
-        targets: targetsFixtures(SHOP.$id, ['ios']),
+        targets: targetsFixtures(SHOP.$id, [DistributionPlatform.Ios]),
       },
     })
     await page.goto(targetsPath(SHOP.$id))
@@ -472,7 +483,7 @@ test.describe('distribution app overview', () => {
   const androidBlocked = checkFixture([
     {
       code: 'store_app_missing',
-      severity: 'error',
+      severity: DistributionCheckSeverity.Error,
       platform: 'android',
       field: 'identifier',
       message: 'Google Play has no app with the package name com.acme.shop.',
@@ -482,7 +493,7 @@ test.describe('distribution app overview', () => {
     },
     {
       code: 'privacy_labels_missing',
-      severity: 'warning',
+      severity: DistributionCheckSeverity.Warning,
       platform: 'android',
       field: '',
       message: 'The data safety form of the app is incomplete.',

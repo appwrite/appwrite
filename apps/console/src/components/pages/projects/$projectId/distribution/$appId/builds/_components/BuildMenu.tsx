@@ -12,6 +12,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react'
+import type { Models } from '@appwrite.io/console'
 import { ContextMenuIcon } from '@/components/global/shared/ContextMenuIcon'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import {
@@ -25,10 +26,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import type {
-  DistributionBuild,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import {
   cancelBlocker,
   deleteBlocker,
@@ -58,20 +55,20 @@ import {
 } from '../../../_components/action-menu'
 
 export type BuildActionHandlers = {
-  onCancel: (build: DistributionBuild) => void
-  onRetry: (build: DistributionBuild) => void
-  onDelete: (build: DistributionBuild) => void
+  onCancel: (build: Models.DistributionBuild) => void
+  onRetry: (build: Models.DistributionBuild) => void
+  onDelete: (build: Models.DistributionBuild) => void
 }
 
 export function useRetryBuild(
   projectId: string,
-  targets: DistributionTarget[],
+  targets: Models.DistributionTarget[],
 ) {
   const t = useT()
   const navigate = useNavigate()
   const createBuild = useCreateDistributionBuild(projectId)
 
-  const retry = (build: DistributionBuild) => {
+  const retry = (build: Models.DistributionBuild) => {
     const target = targets.find((item) => item.$id === build.targetId)
     const params = retryBuildParams(build, target)
     if (!params || createBuild.isPending) return
@@ -94,7 +91,7 @@ export function useRetryBuild(
 type BuildMenuProps = BuildActionHandlers & {
   projectId: string
   appId: string
-  build: DistributionBuild
+  build: Models.DistributionBuild
   permissions: BuildPermissions
 }
 

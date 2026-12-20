@@ -1,20 +1,18 @@
 import { describe, expect, test } from 'bun:test'
-import type {
-  DistributionApp,
-  UpdateDistributionAppParams,
-} from '@/lib/appwrite/distribution'
+import { DistributionFramework, type Models } from '@appwrite.io/console'
+import type { UpdateDistributionAppParams } from '@/lib/react-query/hooks'
 import {
   isRepositorySaved,
   unsavedRepositoryFields,
 } from '@/lib/distribution/repository'
 
-const APP: DistributionApp = {
+const APP: Models.DistributionApp = {
   $id: 'shop',
   $createdAt: '2026-11-20T12:00:00.000+00:00',
   $updatedAt: '2026-11-20T12:00:00.000+00:00',
   name: 'Acme Shop',
   enabled: true,
-  framework: 'flutter',
+  framework: DistributionFramework.Flutter,
   installationId: '',
   providerRepositoryId: '',
   repositoryId: '',
@@ -29,7 +27,6 @@ const APP: DistributionApp = {
   providerStatuses: true,
   latestBuildId: '',
   latestBuildStatus: '',
-  latestBuildCreatedAt: '',
 }
 
 describe('unsavedRepositoryFields', () => {

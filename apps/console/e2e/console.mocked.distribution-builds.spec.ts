@@ -1,5 +1,5 @@
 import type { Page, Request, Route } from '@playwright/test'
-import type { DistributionBuild } from '@/lib/appwrite/distribution'
+import { DistributionBuildStatus, type Models } from '@appwrite.io/console'
 import {
   DISTRIBUTION_IDS,
   NOW,
@@ -44,12 +44,12 @@ function logRequests(mock: DistributionMock, appId: string, buildId: string) {
   ).length
 }
 
-function olderBuilds(count: number): DistributionBuild[] {
+function olderBuilds(count: number): Models.DistributionBuild[] {
   const template = buildsFixtures().find((build) => build.$id === shopReady)!
-  const statuses: DistributionBuild['status'][] = [
-    'ready',
-    'failed',
-    'canceled',
+  const statuses: DistributionBuildStatus[] = [
+    DistributionBuildStatus.Ready,
+    DistributionBuildStatus.Failed,
+    DistributionBuildStatus.Canceled,
   ]
   return Array.from({ length: count }, (_, index) => ({
     ...template,
@@ -220,7 +220,9 @@ test.describe('distribution builds', () => {
     await expect(active).toContainText('Building')
     await mock.realtime.connected()
 
-    mock.change('builds', shopActive, { status: 'signing' })
+    mock.change('builds', shopActive, {
+      status: DistributionBuildStatus.Signing,
+    })
 
     await expect(active).toContainText('Signing')
   })
@@ -308,7 +310,7 @@ test.describe('distribution builds', () => {
     const before = logRequests(mock, SHOP.$id, shopActive)
 
     mock.change('builds', shopActive, {
-      status: 'ready',
+      status: DistributionBuildStatus.Ready,
       endedAt: new Date().toISOString(),
       duration: 312,
     })

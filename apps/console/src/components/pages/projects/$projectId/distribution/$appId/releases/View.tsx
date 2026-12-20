@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
+import type { Models } from '@appwrite.io/console'
 import { AlertCircle, Loader2, Plus, Rocket, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import type { DistributionRelease } from '@/lib/appwrite/distribution'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { canWriteDistributionApp } from '@/lib/console-access-checks'
 import { pageAfterEmptyResult } from '@/lib/distribution/paging'
@@ -40,8 +40,12 @@ export function View() {
   const [displayedPage, setDisplayedPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [creating, setCreating] = useState(false)
-  const [updating, setUpdating] = useState<DistributionRelease | null>(null)
-  const [deleting, setDeleting] = useState<DistributionRelease | null>(null)
+  const [updating, setUpdating] = useState<Models.DistributionRelease | null>(
+    null,
+  )
+  const [deleting, setDeleting] = useState<Models.DistributionRelease | null>(
+    null,
+  )
 
   useEffect(() => {
     const term = searchInput.trim()

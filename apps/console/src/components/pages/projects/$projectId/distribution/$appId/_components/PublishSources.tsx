@@ -1,3 +1,4 @@
+import { DistributionVersionStrategy, type Models } from '@appwrite.io/console'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -14,10 +15,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import type {
-  DistributionArtifact,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import {
   artifactVersion,
   targetTrack,
@@ -33,14 +30,14 @@ import {
 import { TRACKS, trackLabel } from '../../_components/target-options'
 
 export type TargetArtifacts = {
-  artifacts: DistributionArtifact[]
+  artifacts: Models.DistributionArtifact[]
   isLoading: boolean
 }
 
 type PublishSourcesProps = {
   branch: string
   buildReason: string | null
-  targets: DistributionTarget[]
+  targets: Models.DistributionTarget[]
   sources: Record<string, TargetSource>
   artifacts: Record<string, TargetArtifacts>
   onChange: (targetId: string, changes: Partial<TargetSource>) => void
@@ -67,7 +64,8 @@ export function PublishSources({
         const id = `publish-source-${target.platform}`
         const provider = PLATFORM_PROVIDERS[target.platform]
         const tracks = TRACKS[provider]
-        const manualVersion = target.versionStrategy === 'manual'
+        const manualVersion =
+          target.versionStrategy === DistributionVersionStrategy.Manual
         const buildLabel =
           buildReason === null
             ? t('Build from {branch}').replace('{branch}', branch)

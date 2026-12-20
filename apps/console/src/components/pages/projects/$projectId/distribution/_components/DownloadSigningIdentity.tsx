@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Download, FileKey, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -10,12 +11,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { CopyableId } from '@/components/global/shared/CopyableId'
-import type {
-  DistributionSigningIdentity,
-  DistributionSigningIdentityDownload,
-  DistributionSigningIdentityFile,
-  DistributionSigningIdentityPasswords,
-} from '@/lib/appwrite/distribution'
 import { fetchDistributionSigningIdentityDownload } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -26,18 +21,19 @@ const UPLOAD_CERTIFICATE = 'upload-certificate.pem'
 
 const OBJECT_URL_LIFETIME = 1000
 
-const PASSWORD_LABELS: Record<
-  keyof DistributionSigningIdentityPasswords,
-  string
-> = {
+type Passwords = {
+  certificate?: string
+  storePassword?: string
+  keyPassword?: string
+}
+
+const PASSWORD_LABELS: Record<keyof Passwords, string> = {
   certificate: 'Certificate password',
   storePassword: 'Keystore password',
   keyPassword: 'Key password',
 }
 
-const PASSWORD_KEYS = Object.keys(
-  PASSWORD_LABELS,
-) as (keyof DistributionSigningIdentityPasswords)[]
+const PASSWORD_KEYS = Object.keys(PASSWORD_LABELS) as (keyof Passwords)[]
 
 function decode(content: string): Uint8Array<ArrayBuffer> {
   const binary = atob(content)
@@ -48,7 +44,7 @@ function decode(content: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-function saveFile(file: DistributionSigningIdentityFile) {
+function saveFile(file: Models.DistributionSigningIdentityFile) {
   const url = URL.createObjectURL(
     new Blob([decode(file.content)], { type: 'application/octet-stream' }),
   )
@@ -68,7 +64,7 @@ function formatSize(content: string): string {
 
 interface DownloadSigningIdentityProps {
   projectId: string
-  signingIdentity: DistributionSigningIdentity | null
+  signingIdentity: Models.DistributionSigningIdentity | null
   onOpenChange: (open: boolean) => void
 }
 
@@ -109,12 +105,12 @@ function Files({
   onClose,
 }: {
   projectId: string
-  signingIdentity: DistributionSigningIdentity
+  signingIdentity: Models.DistributionSigningIdentity
   onClose: () => void
 }) {
   const t = useT()
   const [download, setDownload] =
-    useState<DistributionSigningIdentityDownload | null>(null)
+    useState<Models.DistributionSigningIdentityDownload | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [isLoading, setIsLoading] = useState(false)
 
@@ -140,7 +136,7 @@ function Files({
     onClose()
   }
 
-  const save = (file: DistributionSigningIdentityFile) => {
+  const save = (file: Models.DistributionSigningIdentityFile) => {
     try {
       saveFile(file)
     } catch {
@@ -191,15 +187,16 @@ function Contents({
   download,
   onSave,
 }: {
-  download: DistributionSigningIdentityDownload
-  onSave: (file: DistributionSigningIdentityFile) => void
+  download: Models.DistributionSigningIdentityDownload
+  onSave: (file: Models.DistributionSigningIdentityFile) => void
 }) {
   const t = useT()
+  const files = download.files ?? []
   const passwords = PASSWORD_KEYS.flatMap((key) => {
-    const value = download.passwords[key]
+    const value = (download.passwords as Passwords)[key]
     return value ? [{ key, label: t(PASSWORD_LABELS[key]), value }] : []
   })
-  const uploadCertificate = download.files.some(
+  const uploadCertificate = files.some(
     (file) => file.name === UPLOAD_CERTIFICATE,
   )
 
@@ -210,7 +207,7 @@ function Contents({
           {t('Files')}
         </h3>
         <ul className="space-y-2">
-          {download.files.map((file) => (
+          {files.map((file) => (
             <li
               key={file.name}
               className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5"

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from '@tanstack/react-router'
 import { AlertCircle, Package } from 'lucide-react'
+import type { Models } from '@appwrite.io/console'
 import { ServiceHeader } from '../shared/ServiceHeader'
 import { ServiceListViewToggle } from '../shared/ServiceListViewToggle'
 import { EmptyState } from '@/components/global/shared/EmptyState'
@@ -8,7 +9,6 @@ import { Pagination } from '@/components/global/shared/Pagination'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useServiceListViewMode } from '@/hooks/use-service-list-view-mode'
-import type { DistributionAppList } from '@/lib/appwrite/distribution'
 import { canCreateDistributionApp } from '@/lib/console-access-checks'
 import { useT } from '@/lib/i18n/translate'
 import {
@@ -26,7 +26,11 @@ import { useTabs } from './_components/tabs'
 
 const SEARCH_DEBOUNCE_MS = 300
 
-export function View({ initialData }: { initialData?: DistributionAppList }) {
+export function View({
+  initialData,
+}: {
+  initialData?: Models.DistributionAppList
+}) {
   const t = useT()
   const { projectId = '' } = useParams({ strict: false })
   const navigate = useNavigate()

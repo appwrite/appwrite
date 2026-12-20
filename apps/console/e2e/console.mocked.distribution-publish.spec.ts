@@ -1,4 +1,5 @@
 import type { Locator, Page, Route } from '@playwright/test'
+import { DistributionCheckSeverity } from '@appwrite.io/console'
 import {
   DISTRIBUTION_IDS,
   appsFixtures,
@@ -22,7 +23,7 @@ const {
 const ANDROID_BLOCKED = checkFixture([
   {
     code: 'store_app_missing',
-    severity: 'error',
+    severity: DistributionCheckSeverity.Error,
     platform: 'android',
     field: 'identifier',
     message: 'Google Play has no app with the package com.acme.shop.',
@@ -34,7 +35,7 @@ const ANDROID_BLOCKED = checkFixture([
 const IOS_BLOCKED = checkFixture([
   {
     code: 'store_testers_missing',
-    severity: 'error',
+    severity: DistributionCheckSeverity.Error,
     platform: 'ios',
     field: 'track',
     message: 'TestFlight has no external testing group for this app.',
@@ -46,7 +47,7 @@ const IOS_BLOCKED = checkFixture([
 const IOS_WARNING = checkFixture([
   {
     code: 'store_review_in_progress',
-    severity: 'warning',
+    severity: DistributionCheckSeverity.Warning,
     platform: 'ios',
     field: '',
     message: 'Another version of the app is in review.',

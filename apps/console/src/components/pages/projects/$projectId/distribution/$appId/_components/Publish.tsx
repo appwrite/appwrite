@@ -1,5 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
-import { ID } from '@appwrite.io/console'
+import {
+  DistributionReferenceType,
+  DistributionVersionStrategy,
+  ID,
+  type Models,
+} from '@appwrite.io/console'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Check, ChevronRight } from 'lucide-react'
@@ -12,11 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type {
-  DistributionApp,
-  DistributionArtifact,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import {
   PUBLISH_STEPS,
   PUBLISH_STEP_LABELS,
@@ -67,15 +67,15 @@ type PublishProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   projectId: string
-  app: DistributionApp
-  targets: DistributionTarget[]
+  app: Models.DistributionApp
+  targets: Models.DistributionTarget[]
 }
 
-function defaultTrack(target: DistributionTarget): string {
+function defaultTrack(target: Models.DistributionTarget): string {
   return targetTrack(target.track, TRACKS[PLATFORM_PROVIDERS[target.platform]])
 }
 
-function buildUnavailableReason(app: DistributionApp): string | null {
+function buildUnavailableReason(app: Models.DistributionApp): string | null {
   if (!hasRepository(app)) {
     return 'Connect a repository in the app settings to build from Git.'
   }
@@ -86,7 +86,7 @@ function buildUnavailableReason(app: DistributionApp): string | null {
 }
 
 function initialSelections(
-  targets: DistributionTarget[],
+  targets: Models.DistributionTarget[],
 ): Record<string, TargetSelection> {
   return Object.fromEntries(
     targets.map((target) => [
@@ -97,7 +97,7 @@ function initialSelections(
 }
 
 function initialSources(
-  targets: DistributionTarget[],
+  targets: Models.DistributionTarget[],
   buildable: boolean,
 ): Record<string, TargetSource> {
   return Object.fromEntries(
@@ -166,12 +166,12 @@ export function Publish({
       ),
     [targets],
   )
-  const trackOf = (target: DistributionTarget) =>
+  const trackOf = (target: Models.DistributionTarget) =>
     publishTrack(sources[target.$id], defaultTracks[target.$id])
   const tracks = Object.fromEntries(
     targets.map((target) => [target.$id, trackOf(target)]),
   )
-  const checkEntries = (queue: DistributionTarget[]) =>
+  const checkEntries = (queue: Models.DistributionTarget[]) =>
     queue.map((target) => ({ targetId: target.$id, track: trackOf(target) }))
   const state = targetsState(checkEntries(selected), checks)
 
@@ -188,7 +188,7 @@ export function Publish({
   })
   const artifacts = useMemo(() => {
     const byTarget: Record<string, TargetArtifacts> = {}
-    const byId: Record<string, DistributionArtifact> = {}
+    const byId: Record<string, Models.DistributionArtifact> = {}
     selected.forEach((target, index) => {
       const query = artifactQueries[index]
       const ready = query?.data ?? []
@@ -223,7 +223,7 @@ export function Publish({
   const sourcesValid = selected.every((target) =>
     isSourceValid(
       effectiveSources[target.$id],
-      target.versionStrategy === 'manual',
+      target.versionStrategy === DistributionVersionStrategy.Manual,
       app.providerBranch,
     ),
   )
@@ -274,7 +274,7 @@ export function Publish({
     setProgress((current) => ({ ...current, [targetId]: next }))
 
   const runChecks = async (
-    queue: DistributionTarget[],
+    queue: Models.DistributionTarget[],
   ): Promise<Record<string, TargetCheck>> => {
     const pending = checkEntries(queue)
     setChecks((current) => ({
@@ -333,7 +333,7 @@ export function Publish({
   }
 
   const publishTarget = async (
-    target: DistributionTarget,
+    target: Models.DistributionTarget,
     releaseId: string,
   ) => {
     const source = effectiveSources[target.$id]
@@ -352,14 +352,14 @@ export function Publish({
         })
       } else {
         const versionCode =
-          target.versionStrategy === 'manual'
+          target.versionStrategy === DistributionVersionStrategy.Manual
             ? parseVersionCode(source.versionCode)
             : null
         await createBuild.mutateAsync({
           appId,
           targetId: target.$id,
           releaseId,
-          type: 'branch',
+          type: DistributionReferenceType.Branch,
           reference: app.providerBranch,
           ...(versionCode === null ? {} : { versionCode }),
         })
@@ -374,7 +374,7 @@ export function Publish({
     }
   }
 
-  const execute = async (queue: DistributionTarget[]) => {
+  const execute = async (queue: Models.DistributionTarget[]) => {
     setRunning(true)
     const results = await runChecks(queue)
     if (targetsState(checkEntries(queue), results) !== 'ready') {

@@ -1,20 +1,20 @@
 import { CircleCheck, GitCommitHorizontal, MessageSquare } from 'lucide-react'
 import { toast } from 'sonner'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
-import type {
-  DistributionApp,
-  UpdateDistributionAppParams,
-} from '@/lib/appwrite/distribution'
 import { isRepositorySaved } from '@/lib/distribution/repository'
-import { useUpdateDistributionApp } from '@/lib/react-query/hooks'
+import {
+  type UpdateDistributionAppParams,
+  useUpdateDistributionApp,
+} from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 interface GitAutomationCardProps {
   projectId: string
-  app: DistributionApp
+  app: Models.DistributionApp
 }
 
 type AutomationKey = 'deployments' | 'statuses' | 'comments'
@@ -25,7 +25,7 @@ const PROVIDER_FLAGS = {
   deployments: 'providerDeployments',
   statuses: 'providerStatuses',
   comments: 'providerComments',
-} as const satisfies Record<AutomationKey, keyof DistributionApp>
+} as const satisfies Record<AutomationKey, keyof Models.DistributionApp>
 
 export function GitAutomationCard({ projectId, app }: GitAutomationCardProps) {
   const t = useT()

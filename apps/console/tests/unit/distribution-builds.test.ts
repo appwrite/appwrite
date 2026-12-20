@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import type {
-  DistributionApp,
-  DistributionBuild,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
+import {
+  DistributionBuildStatus,
+  DistributionBuildTrigger,
+  DistributionFramework,
+  DistributionPlatform,
+  DistributionReferenceType,
+  DistributionVersionStrategy,
+} from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import {
   GOOGLE_PLAY_VERSION_CODE_MAX,
   buildDuration,
@@ -25,16 +29,18 @@ import {
 
 const HASH = '9f1c2e7a4b3d5c6e8f0a1b2c3d4e5f60718293a4'
 
-function build(overrides: Partial<DistributionBuild> = {}): DistributionBuild {
+function build(
+  overrides: Partial<Models.DistributionBuild> = {},
+): Models.DistributionBuild {
   return {
     $id: 'build0000000000000000001',
     $createdAt: '2026-11-20T12:00:00.000+00:00',
     $updatedAt: '2026-11-20T12:00:00.000+00:00',
     appId: 'app00000000000000000001',
     targetId: '00000001android',
-    platform: 'android',
-    type: 'manual',
-    status: 'building',
+    platform: DistributionPlatform.Android,
+    type: DistributionBuildTrigger.Manual,
+    status: DistributionBuildStatus.Building,
     stage: 'build',
     attempt: 1,
     providerCommitHash: HASH,
@@ -71,14 +77,14 @@ function build(overrides: Partial<DistributionBuild> = {}): DistributionBuild {
 }
 
 function target(
-  versionStrategy: DistributionTarget['versionStrategy'],
-): DistributionTarget {
+  versionStrategy: DistributionVersionStrategy,
+): Models.DistributionTarget {
   return {
     $id: '00000001android',
     $createdAt: '',
     $updatedAt: '',
     appId: 'app00000000000000000001',
-    platform: 'android',
+    platform: DistributionPlatform.Android,
     identifier: 'com.acme.shop',
     connectionId: '',
     signingIdentityId: '',
@@ -96,14 +102,14 @@ function target(
   }
 }
 
-function app(): DistributionApp {
+function app(): Models.DistributionApp {
   return {
     $id: 'app00000000000000000001',
     $createdAt: '',
     $updatedAt: '',
     name: 'Shop',
     enabled: true,
-    framework: 'flutter',
+    framework: DistributionFramework.Flutter,
     installationId: 'installation',
     providerRepositoryId: '1001',
     repositoryId: 'repository',
@@ -133,7 +139,7 @@ const NO_PERMISSION = "You don't have permission to perform this action."
 describe('buildSource', () => {
   test('prefers the tag over the branch', () => {
     expect(buildSource(build({ providerTag: 'v1.5.0' }))).toEqual({
-      type: 'tag',
+      type: DistributionReferenceType.Tag,
       name: 'v1.5.0',
       url: '',
     })
@@ -141,7 +147,7 @@ describe('buildSource', () => {
 
   test('uses the branch and its URL', () => {
     expect(buildSource(build())).toEqual({
-      type: 'branch',
+      type: DistributionReferenceType.Branch,
       name: 'main',
       url: 'https://github.com/acme/shop/tree/main',
     })
@@ -149,7 +155,7 @@ describe('buildSource', () => {
 
   test('falls back to the short commit', () => {
     expect(buildSource(build({ providerBranch: '' }))).toEqual({
-      type: 'commit',
+      type: DistributionReferenceType.Commit,
       name: '9f1c2e7',
       url: `https://github.com/acme/shop/commit/${HASH}`,
     })
@@ -222,10 +228,12 @@ describe('formatDuration', () => {
 
 describe('retryBuildParams', () => {
   test('rebuilds the same commit', () => {
-    expect(retryBuildParams(build(), target('automatic'))).toEqual({
+    expect(
+      retryBuildParams(build(), target(DistributionVersionStrategy.Automatic)),
+    ).toEqual({
       appId: 'app00000000000000000001',
       targetId: '00000001android',
-      type: 'commit',
+      type: DistributionReferenceType.Commit,
       reference: HASH,
     })
   })
@@ -234,12 +242,12 @@ describe('retryBuildParams', () => {
     expect(
       retryBuildParams(
         build({ releaseId: 'release0000000000000001' }),
-        target('manual'),
+        target(DistributionVersionStrategy.Manual),
       ),
     ).toEqual({
       appId: 'app00000000000000000001',
       targetId: '00000001android',
-      type: 'commit',
+      type: DistributionReferenceType.Commit,
       reference: HASH,
       versionCode: 18,
       releaseId: 'release0000000000000001',
@@ -248,7 +256,10 @@ describe('retryBuildParams', () => {
 
   test('cannot retry a build without a commit', () => {
     expect(
-      retryBuildParams(build({ providerCommitHash: '' }), target('manual')),
+      retryBuildParams(
+        build({ providerCommitHash: '' }),
+        target(DistributionVersionStrategy.Manual),
+      ),
     ).toBeNull()
   })
 })
@@ -274,9 +285,9 @@ describe('parseVersionCode', () => {
 
 describe('labels', () => {
   test('names known triggers and stages and leaves others unnamed', () => {
-    expect(triggerLabel('vcs')).toBe('Git push')
-    expect(triggerLabel('manual')).toBe('Manual')
-    expect(triggerLabel('schedule')).toBeNull()
+    expect(triggerLabel(DistributionBuildTrigger.Vcs)).toBe('Git push')
+    expect(triggerLabel(DistributionBuildTrigger.Manual)).toBe('Manual')
+    expect(triggerLabel('schedule' as DistributionBuildTrigger)).toBeNull()
     expect(stageLabel('sign')).toBe('Signing')
     expect(stageLabel('custom')).toBeNull()
     expect(shortCommit(HASH)).toBe('9f1c2e7')
@@ -299,15 +310,29 @@ describe('hasRepository', () => {
 
 describe('blockers', () => {
   test('creating a build needs write access, a repository and a target', () => {
-    expect(createBlocker(app(), [target('automatic')], WRITER)).toBeNull()
-    expect(createBlocker(app(), [target('automatic')], READER)).toBe(
-      NO_PERMISSION,
-    )
+    expect(
+      createBlocker(
+        app(),
+        [target(DistributionVersionStrategy.Automatic)],
+        WRITER,
+      ),
+    ).toBeNull()
+    expect(
+      createBlocker(
+        app(),
+        [target(DistributionVersionStrategy.Automatic)],
+        READER,
+      ),
+    ).toBe(NO_PERMISSION)
     expect(createBlocker(undefined, [], READER)).toBe(NO_PERMISSION)
     expect(createBlocker(undefined, [], WRITER)).toBeNull()
-    expect(createBlocker(app(), [target('automatic')], UNLINKED)).toBe(
-      'Connect a repository to the app to start builds.',
-    )
+    expect(
+      createBlocker(
+        app(),
+        [target(DistributionVersionStrategy.Automatic)],
+        UNLINKED,
+      ),
+    ).toBe('Connect a repository to the app to start builds.')
     expect(createBlocker(app(), [], WRITER)).toBe(
       'Add a target to the app to start builds.',
     )
@@ -325,13 +350,18 @@ describe('blockers', () => {
   })
 
   test('deleting a build needs write access and a finished build', () => {
-    expect(deleteBlocker(build({ status: 'ready' }), WRITER)).toBeNull()
-    expect(deleteBlocker(build({ status: 'ready' }), READER)).toBe(
-      NO_PERMISSION,
-    )
-    expect(deleteBlocker(build({ status: 'building' }), WRITER)).toBe(
-      'Cancel the build before you delete it.',
-    )
+    expect(
+      deleteBlocker(build({ status: DistributionBuildStatus.Ready }), WRITER),
+    ).toBeNull()
+    expect(
+      deleteBlocker(build({ status: DistributionBuildStatus.Ready }), READER),
+    ).toBe(NO_PERMISSION)
+    expect(
+      deleteBlocker(
+        build({ status: DistributionBuildStatus.Building }),
+        WRITER,
+      ),
+    ).toBe('Cancel the build before you delete it.')
   })
 
   test('canceling a build needs write access only', () => {

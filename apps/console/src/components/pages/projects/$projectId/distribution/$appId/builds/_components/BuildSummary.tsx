@@ -1,11 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
+import type { Models } from '@appwrite.io/console'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
-import type {
-  DistributionBuild,
-  DistributionRelease,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import {
   buildDuration,
   buildVersion,
@@ -26,9 +22,9 @@ import { BuildSource } from './BuildSource'
 
 type BuildSummaryProps = {
   projectId: string
-  build: DistributionBuild
-  target: DistributionTarget | undefined
-  release: DistributionRelease | undefined
+  build: Models.DistributionBuild
+  target: Models.DistributionTarget | undefined
+  release: Models.DistributionRelease | undefined
   now: number
 }
 
@@ -50,7 +46,7 @@ function Empty() {
   return <span className="text-muted-foreground">-</span>
 }
 
-function Timestamp({ date }: { date: string | null }) {
+function Timestamp({ date }: { date?: string | null }) {
   return date ? (
     <DateTooltip date={date} className="text-[13px] text-foreground" />
   ) : (

@@ -1,4 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
+import type { Models } from '@appwrite.io/console'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import {
   Table,
@@ -8,7 +9,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { DistributionBuild } from '@/lib/appwrite/distribution'
 import {
   buildDuration,
   buildVersion,
@@ -31,7 +31,7 @@ const HEAD_CLASSNAME =
 type BuildsTableProps = BuildActionHandlers & {
   projectId: string
   appId: string
-  builds: DistributionBuild[]
+  builds: Models.DistributionBuild[]
   permissions: BuildPermissions
 }
 

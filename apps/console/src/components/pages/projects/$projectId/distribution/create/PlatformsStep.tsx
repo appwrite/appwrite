@@ -1,10 +1,10 @@
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import type {
   DistributionFramework,
   DistributionPlatform,
-} from '@/lib/appwrite/distribution'
+} from '@appwrite.io/console'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { useT } from '@/lib/i18n/translate'
 import {
   identifierHint,

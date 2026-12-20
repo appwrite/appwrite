@@ -1,13 +1,14 @@
 import { toast } from 'sonner'
+import { DistributionBuildTransition } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
-import type { DistributionBuild } from '@/lib/appwrite/distribution'
 import { useT } from '@/lib/i18n/translate'
 import { useUpdateDistributionBuildStatus } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 type CancelBuildProps = {
   projectId: string
-  build: DistributionBuild | null
+  build: Models.DistributionBuild | null
   onOpenChange: (open: boolean) => void
 }
 
@@ -22,7 +23,11 @@ export function CancelBuild({
   const handleConfirm = () => {
     if (!build) return
     cancelBuild.mutate(
-      { appId: build.appId, buildId: build.$id, status: 'canceled' },
+      {
+        appId: build.appId,
+        buildId: build.$id,
+        status: DistributionBuildTransition.Canceled,
+      },
       {
         onSuccess: () => {
           toast.success(t('Build canceled'))

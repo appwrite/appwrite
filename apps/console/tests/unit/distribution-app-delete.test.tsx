@@ -11,8 +11,8 @@ import { registerDom, unregisterDom } from './dom.ts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { createElement, useState } from 'react'
-import { Distribution } from '@/lib/appwrite/distribution'
-import type { DistributionApp } from '@/lib/appwrite/distribution'
+import { Distribution } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import {
   useDeleteDistributionApp,
   useDistributionApp,
@@ -21,7 +21,7 @@ import {
 const PROJECT_ID = 'project'
 const APP_ID = 'app'
 
-const app = { $id: APP_ID, name: 'Acme Shop' } as DistributionApp
+const app = { $id: APP_ID, name: 'Acme Shop' } as Models.DistributionApp
 
 describe('deleting a distribution app', () => {
   let getApp: ReturnType<typeof spyOn>
@@ -57,9 +57,9 @@ describe('deleting a distribution app', () => {
     let rerender: (() => void) | undefined
     let remove: (appId: string) => Promise<unknown>
     const unmount = { current: () => {} }
-    let cachedWhileLeaving: DistributionApp | undefined
+    let cachedWhileLeaving: Models.DistributionApp | undefined
     const onDeleted = async () => {
-      cachedWhileLeaving = queryClient.getQueryData<DistributionApp>([
+      cachedWhileLeaving = queryClient.getQueryData<Models.DistributionApp>([
         'distribution-app',
         PROJECT_ID,
         APP_ID,
@@ -86,7 +86,7 @@ describe('deleting a distribution app', () => {
     unmount.current = view.unmount
     await waitFor(() =>
       expect(
-        queryClient.getQueryData<DistributionApp>([
+        queryClient.getQueryData<Models.DistributionApp>([
           'distribution-app',
           PROJECT_ID,
           APP_ID,

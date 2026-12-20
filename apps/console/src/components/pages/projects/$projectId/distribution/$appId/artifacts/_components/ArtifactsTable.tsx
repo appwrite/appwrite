@@ -1,3 +1,8 @@
+import {
+  DistributionArtifactSource,
+  DistributionArtifactStatus,
+  type Models,
+} from '@appwrite.io/console'
 import { Link } from '@tanstack/react-router'
 import { Copy, Download, FileJson, Hammer, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
@@ -28,7 +33,6 @@ import {
 } from '@/components/ui/table'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
-import type { DistributionArtifact } from '@/lib/appwrite/distribution'
 import { sdk } from '@/lib/appwrite/sdk'
 import { artifactVersion } from '@/lib/distribution/publish'
 import { isArtifactPending } from '@/lib/distribution/status'
@@ -51,9 +55,9 @@ const HEAD_CLASS =
 type ArtifactsTableProps = {
   projectId: string
   appId: string
-  artifacts: DistributionArtifact[]
+  artifacts: Models.DistributionArtifact[]
   canEdit: boolean
-  onDelete: (artifact: DistributionArtifact) => void
+  onDelete: (artifact: Models.DistributionArtifact) => void
 }
 
 export function ArtifactsTable({
@@ -65,7 +69,7 @@ export function ArtifactsTable({
 }: ArtifactsTableProps) {
   const t = useT()
 
-  const download = (artifact: DistributionArtifact) => {
+  const download = (artifact: Models.DistributionArtifact) => {
     const url = withAdminMode(
       sdk.forProject(projectId).distribution.getArtifactDownload({
         appId,
@@ -76,9 +80,12 @@ export function ArtifactsTable({
     toast.success(t('Download started'))
   }
 
-  const actions = (artifact: DistributionArtifact, parts: ActionMenuParts) => {
+  const actions = (
+    artifact: Models.DistributionArtifact,
+    parts: ActionMenuParts,
+  ) => {
     const { Item, Separator, Sub, SubTrigger, SubContent } = parts
-    const ready = artifact.status === 'ready'
+    const ready = artifact.status === DistributionArtifactStatus.Ready
     return (
       <>
         <Item
@@ -205,7 +212,7 @@ export function ArtifactsTable({
                   <TableCell className="px-4 py-3">
                     <div className="space-y-1">
                       <ArtifactStatusBadge status={artifact.status} />
-                      {artifact.status === 'invalid' &&
+                      {artifact.status === DistributionArtifactStatus.Invalid &&
                       artifact.errorMessage ? (
                         <p
                           className="max-w-[260px] whitespace-normal text-[12px] text-muted-foreground"
@@ -217,7 +224,8 @@ export function ArtifactsTable({
                     </div>
                   </TableCell>
                   <TableCell className="px-4 py-3">
-                    {artifact.source === 'build' && artifact.buildId ? (
+                    {artifact.source === DistributionArtifactSource.Build &&
+                    artifact.buildId ? (
                       <Link
                         to="/projects/$projectId/distribution/$appId/builds/$buildId"
                         params={{ projectId, appId, buildId: artifact.buildId }}
@@ -285,7 +293,11 @@ export function ArtifactsTable({
   )
 }
 
-function ArtifactVersion({ artifact }: { artifact: DistributionArtifact }) {
+function ArtifactVersion({
+  artifact,
+}: {
+  artifact: Models.DistributionArtifact
+}) {
   const version = artifactVersion(artifact)
   if (!version) {
     return <span className="text-[13px] text-muted-foreground">-</span>
@@ -297,7 +309,11 @@ function ArtifactVersion({ artifact }: { artifact: DistributionArtifact }) {
   )
 }
 
-function ArtifactSigned({ artifact }: { artifact: DistributionArtifact }) {
+function ArtifactSigned({
+  artifact,
+}: {
+  artifact: Models.DistributionArtifact
+}) {
   const t = useT()
   if (isArtifactPending(artifact.status)) {
     return <span className="text-[13px] text-muted-foreground">-</span>

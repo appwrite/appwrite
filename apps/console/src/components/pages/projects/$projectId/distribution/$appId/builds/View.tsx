@@ -1,16 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { AlertCircle, Hammer, Plus } from 'lucide-react'
+import type { Models } from '@appwrite.io/console'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import type {
-  DistributionBuild,
-  DistributionBuildList,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import { canWriteDistributionApp } from '@/lib/console-access-checks'
 import {
   createBlocker,
@@ -36,8 +32,8 @@ import { CreateBuild } from './_components/CreateBuild'
 import { DeleteBuild } from './_components/DeleteBuild'
 
 export type BuildsInitialData = {
-  builds: DistributionBuildList
-  targets: DistributionTarget[]
+  builds: Models.DistributionBuildList
+  targets: Models.DistributionTarget[]
 }
 
 type ViewProps = {
@@ -103,8 +99,12 @@ export function View({ initialData }: ViewProps = {}) {
     !showsLoading && !showsError && builds.length === 0 && total === 0
 
   const [createOpen, setCreateOpen] = useState(false)
-  const [canceling, setCanceling] = useState<DistributionBuild | null>(null)
-  const [deleting, setDeleting] = useState<DistributionBuild | null>(null)
+  const [canceling, setCanceling] = useState<Models.DistributionBuild | null>(
+    null,
+  )
+  const [deleting, setDeleting] = useState<Models.DistributionBuild | null>(
+    null,
+  )
   const { retry } = useRetryBuild(projectId, targets)
 
   const blocker = createBlocker(app, targets, permissions)

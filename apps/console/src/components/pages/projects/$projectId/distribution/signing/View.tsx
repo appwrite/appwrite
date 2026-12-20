@@ -13,6 +13,8 @@ import {
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { DistributionSigningMode } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -42,7 +44,6 @@ import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import type { DistributionSigningIdentity } from '@/lib/appwrite/distribution'
 import { canManageDistributionCredentials } from '@/lib/console-access-checks'
 import { useT } from '@/lib/i18n/translate'
 import {
@@ -78,9 +79,9 @@ const FINGERPRINT_PREFIX_LENGTH = 16
 
 type Creation = 'ios' | 'android' | 'generate'
 
-const MODE_LABELS: Record<string, string> = {
-  imported: 'Imported',
-  managed: 'Managed',
+const MODE_LABELS: Record<DistributionSigningMode, string> = {
+  [DistributionSigningMode.Imported]: 'Imported',
+  [DistributionSigningMode.Managed]: 'Managed',
 }
 
 function Identifiers({ identifiers }: { identifiers: string[] }) {
@@ -122,10 +123,9 @@ export function View() {
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [dialog, setDialog] = useState<Creation | null>(null)
   const [downloading, setDownloading] =
-    useState<DistributionSigningIdentity | null>(null)
-  const [deleting, setDeleting] = useState<DistributionSigningIdentity | null>(
-    null,
-  )
+    useState<Models.DistributionSigningIdentity | null>(null)
+  const [deleting, setDeleting] =
+    useState<Models.DistributionSigningIdentity | null>(null)
 
   const { signingIdentities, total, isLoading, error, refetch } =
     useDistributionSigningIdentities(projectId, page - 1, pageSize)

@@ -1,6 +1,6 @@
+import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
-import type { DistributionArtifact } from '@/lib/appwrite/distribution'
 import { useT } from '@/lib/i18n/translate'
 import { useDeleteDistributionArtifact } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -9,7 +9,7 @@ import { closeDialogBeforeOverlayUnmount } from '@/lib/utils/overlay-lock'
 type DeleteArtifactProps = {
   projectId: string
   appId: string
-  artifact: DistributionArtifact | null
+  artifact: Models.DistributionArtifact | null
   onOpenChange: (open: boolean) => void
 }
 

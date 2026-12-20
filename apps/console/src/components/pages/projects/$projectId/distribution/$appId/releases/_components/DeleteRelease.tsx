@@ -1,13 +1,13 @@
+import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
-import type { DistributionRelease } from '@/lib/appwrite/distribution'
 import { useT } from '@/lib/i18n/translate'
 import { useDeleteDistributionRelease } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 type DeleteReleaseProps = {
   projectId: string
-  release: DistributionRelease | null
+  release: Models.DistributionRelease | null
   onOpenChange: (open: boolean) => void
   onDeleted?: () => void
 }

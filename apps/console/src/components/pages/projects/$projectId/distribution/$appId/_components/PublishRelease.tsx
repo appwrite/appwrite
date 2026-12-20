@@ -1,3 +1,4 @@
+import type { Models } from '@appwrite.io/console'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -9,7 +10,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import type { DistributionRelease } from '@/lib/appwrite/distribution'
 import type { ReleaseDraft, ReleaseMode } from '@/lib/distribution/publish'
 import {
   RELEASE_NOTES_LOCALE,
@@ -20,7 +20,7 @@ import { ReleaseStatusBadge } from '../../_components/status-badges'
 
 type PublishReleaseProps = {
   release: ReleaseDraft
-  releases: DistributionRelease[]
+  releases: Models.DistributionRelease[]
   onChange: (changes: Partial<ReleaseDraft>) => void
 }
 

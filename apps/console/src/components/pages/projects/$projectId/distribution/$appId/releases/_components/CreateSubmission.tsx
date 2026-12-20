@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { DistributionProvider } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -21,11 +23,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import type {
-  CreateDistributionSubmissionParams,
-  DistributionProvider,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import { artifactVersion } from '@/lib/distribution/publish'
 import {
   MAX_ROLLOUT_PERCENT,
@@ -39,6 +36,7 @@ import { useT } from '@/lib/i18n/translate'
 import {
   readyDistributionArtifactsQueryOptions,
   useCreateDistributionSubmission,
+  type CreateDistributionSubmissionParams,
 } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -50,8 +48,8 @@ import {
 } from '../../../_components/target-options'
 
 const SUBMIT_TITLES: Record<DistributionProvider, string> = {
-  apple: 'Submit to the App Store',
-  google: 'Submit to Google Play',
+  [DistributionProvider.Apple]: 'Submit to the App Store',
+  [DistributionProvider.Google]: 'Submit to Google Play',
 }
 
 type CreateSubmissionProps = {
@@ -60,7 +58,7 @@ type CreateSubmissionProps = {
   projectId: string
   appId: string
   releaseId: string
-  target: DistributionTarget | null
+  target: Models.DistributionTarget | null
   initialArtifactId?: string
 }
 
@@ -106,7 +104,7 @@ function CreateSubmissionContent({
   projectId: string
   appId: string
   releaseId: string
-  target: DistributionTarget
+  target: Models.DistributionTarget
   initialArtifactId?: string
   onClose: () => void
 }) {
@@ -137,7 +135,8 @@ function CreateSubmissionContent({
   const artifactsLoading =
     !isFetchedAfterMount &&
     (artifacts.length === 0 || selectedArtifactId !== '')
-  const rolloutValid = provider !== 'google' || isRolloutPercent(rollout)
+  const rolloutValid =
+    provider !== DistributionProvider.Google || isRolloutPercent(rollout)
   const valid = isFetchedAfterMount && artifactId !== '' && rolloutValid
   const prefix = 'create-submission'
 
@@ -150,7 +149,7 @@ function CreateSubmissionContent({
       targetId: target.$id,
       artifactId,
       track,
-      ...(provider === 'apple'
+      ...(provider === DistributionProvider.Apple
         ? { automatic }
         : { rollout: Number(rollout) / 100 }),
     }
@@ -298,7 +297,7 @@ function CreateSubmissionContent({
               </SelectContent>
             </Select>
           </div>
-          {provider === 'apple' ? (
+          {provider === DistributionProvider.Apple ? (
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
                 <Label htmlFor={`${prefix}-automatic`} className="text-[13px]">

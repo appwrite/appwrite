@@ -1,16 +1,16 @@
 import { toast } from 'sonner'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
-import type { DistributionApp } from '@/lib/appwrite/distribution'
 import { useUpdateDistributionApp } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 interface StatusCardProps {
   projectId: string
-  app: DistributionApp
+  app: Models.DistributionApp
 }
 
 export function StatusCard({ projectId, app }: StatusCardProps) {

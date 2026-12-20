@@ -1,5 +1,5 @@
 import type { Page, Route } from '@playwright/test'
-import type { DistributionConnection } from '@/lib/appwrite/distribution'
+import type { Models } from '@appwrite.io/console'
 import {
   connectionsFixtures,
   distributionPath,
@@ -820,7 +820,7 @@ test.describe('Distribution credentials copy', () => {
     page,
   }) => {
     const apple = connectionsFixtures()[0]
-    const teams: DistributionConnection[] = Array.from(
+    const teams: Models.DistributionConnection[] = Array.from(
       { length: 120 },
       (_, index) => ({
         ...apple,

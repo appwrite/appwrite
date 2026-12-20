@@ -1,21 +1,37 @@
-import type {
+import {
   DistributionPlatform,
   DistributionProvider,
-  DistributionTargetConfiguration,
   DistributionVersionStrategy,
-} from '@/lib/appwrite/distribution'
+} from '@appwrite.io/console'
 import { PLATFORM_PROVIDERS } from './platform'
+
+export type TargetConfiguration = {
+  scheme?: string
+  workspace?: string
+  project?: string
+  configuration?: string
+  flavor?: string
+  gradleTask?: string
+  xcode?: string
+  flutter?: string
+  node?: string
+  java?: string
+}
 
 export const NONE = 'none'
 
 export const TARGET_TITLES: Record<DistributionPlatform, string> = {
-  ios: 'iOS target',
-  android: 'Android target',
+  [DistributionPlatform.Ios]: 'iOS target',
+  [DistributionPlatform.Android]: 'Android target',
 }
 
 export const TRACKS: Record<DistributionProvider, readonly string[]> = {
-  apple: ['testflight', 'testflight-external', 'production'],
-  google: ['internal', 'alpha', 'beta', 'production'],
+  [DistributionProvider.Apple]: [
+    'testflight',
+    'testflight-external',
+    'production',
+  ],
+  [DistributionProvider.Google]: ['internal', 'alpha', 'beta', 'production'],
 }
 
 const TRACK_LABELS: Record<string, string> = {
@@ -47,19 +63,19 @@ export function specificationLabel(specification: string): string {
 }
 
 export const VERSION_STRATEGIES: readonly DistributionVersionStrategy[] = [
-  'automatic',
-  'manual',
+  DistributionVersionStrategy.Automatic,
+  DistributionVersionStrategy.Manual,
 ]
 
 export const VERSION_STRATEGY_LABELS: Record<
   DistributionVersionStrategy,
   string
 > = {
-  automatic: 'Automatic',
-  manual: 'Manual',
+  [DistributionVersionStrategy.Automatic]: 'Automatic',
+  [DistributionVersionStrategy.Manual]: 'Manual',
 }
 
-export type ConfigurationKey = keyof DistributionTargetConfiguration
+export type ConfigurationKey = keyof TargetConfiguration
 
 export type ConfigurationField = {
   key: ConfigurationKey
@@ -71,7 +87,7 @@ export const CONFIGURATION_FIELDS: Record<
   DistributionPlatform,
   readonly ConfigurationField[]
 > = {
-  ios: [
+  [DistributionPlatform.Ios]: [
     { key: 'scheme', label: 'Scheme', placeholder: 'Runner' },
     {
       key: 'workspace',
@@ -89,7 +105,7 @@ export const CONFIGURATION_FIELDS: Record<
       placeholder: 'Release',
     },
   ],
-  android: [
+  [DistributionPlatform.Android]: [
     { key: 'flavor', label: 'Flavor', placeholder: 'production' },
     {
       key: 'gradleTask',

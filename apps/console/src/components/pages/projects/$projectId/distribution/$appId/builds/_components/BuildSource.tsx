@@ -1,16 +1,14 @@
 import { GitBranch, GitCommitHorizontal, Tag } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type {
-  DistributionBuild,
-  DistributionBuildReferenceType,
-} from '@/lib/appwrite/distribution'
+import { DistributionReferenceType } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { buildSource, shortCommit } from '@/lib/distribution/builds'
 import { cn } from '@/lib/utils'
 
-const SOURCE_ICONS: Record<DistributionBuildReferenceType, LucideIcon> = {
-  branch: GitBranch,
-  tag: Tag,
-  commit: GitCommitHorizontal,
+const SOURCE_ICONS: Record<DistributionReferenceType, LucideIcon> = {
+  [DistributionReferenceType.Branch]: GitBranch,
+  [DistributionReferenceType.Tag]: Tag,
+  [DistributionReferenceType.Commit]: GitCommitHorizontal,
 }
 
 export function BuildSource({
@@ -18,7 +16,7 @@ export function BuildSource({
   linked = false,
   className,
 }: {
-  build: DistributionBuild
+  build: Models.DistributionBuild
   linked?: boolean
   className?: string
 }) {
@@ -28,7 +26,7 @@ export function BuildSource({
   }
   const Icon = SOURCE_ICONS[source.type]
   const commit =
-    source.type !== 'commit' && build.providerCommitHash
+    source.type !== DistributionReferenceType.Commit && build.providerCommitHash
       ? shortCommit(build.providerCommitHash)
       : ''
   const name =
