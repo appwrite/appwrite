@@ -1576,6 +1576,12 @@ async fn staged_writes_are_committed_in_order() {
     let db = &stack.seeded.db;
     let stored = db.authorization().skip(db.get_document("transactions", "t2", Vec::new(), false)).await.unwrap();
     assert_eq!(stored.get("status").map(utopia_database::value::to_text).as_deref(), Some("failed"));
+
+    // A delete clears the prior state. The second delete must fail and roll back the first.
+    stage(&stack, "t3", "pending", &[], &[("delete", Some("b1"), json!({})), ("delete", Some("b1"), json!({}))]).await;
+    let failed = write(&stack, "PATCH", &format!("{}/t3", TRANSACTIONS[0]), &keyed, json!({"commit": true})).await;
+    assert_eq!((failed.status, failed.kind()), (404, "document_not_found"));
+    assert_eq!(stack.get(&books("b1"), &keyed).await.body["title"], "Dune Messiah");
     remove_databases("tx-commit");
 }
 

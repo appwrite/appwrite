@@ -176,7 +176,11 @@ pub(crate) async fn replay(db: &Database, plan: &Plan) -> std::result::Result<Re
                     let id = &operation.document_id;
                     *current.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.clone());
                     // A document an earlier operation of the commit wrote is written again now.
-                    let dependent = !touched.insert((operation.collection, id.clone()));
+                    let key = (operation.collection, id.clone());
+                    let dependent = match operation.action {
+                        Action::Delete => touched.remove(&key),
+                        Action::Create | Action::Update => !touched.insert(key),
+                    };
                     let stamp = || Some(operation.created_at.clone());
                     let mut data = operation.data.clone();
                     for key in METADATA {
