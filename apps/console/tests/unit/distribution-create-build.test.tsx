@@ -3,7 +3,7 @@ import { registerDom, unregisterDom } from './dom.ts'
 import type { Models } from '@appwrite.io/console'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import * as actualRouter from '@tanstack/react-router'
-import { createElement } from 'react'
+import { createElement, type ReactNode } from 'react'
 import { join } from 'node:path'
 
 registerDom()
@@ -17,6 +17,21 @@ mock.module('@tanstack/react-router', () => ({
 }))
 
 const consoleRoot = join(import.meta.dir, '../..')
+
+// Radix mounts a dialog's portal only if a DOM existed when it first loaded, so render it in place.
+const dialogPath = join(consoleRoot, 'src/components/ui/dialog.tsx')
+const realDialog = { ...(await import(dialogPath)) }
+const part = ({ children }: { children?: ReactNode }) =>
+  createElement('div', null, children)
+mock.module(dialogPath, () => ({
+  ...realDialog,
+  Dialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
+    open ? createElement('div', null, children) : null,
+  DialogContent: part,
+  DialogHeader: part,
+  DialogTitle: part,
+  DialogDescription: part,
+}))
 const { CreateBuild } = await import(
   join(
     consoleRoot,
@@ -64,6 +79,7 @@ afterEach(() => {
 afterAll(async () => {
   mock.restore()
   mock.module('@tanstack/react-router', () => realRouter)
+  mock.module(dialogPath, () => realDialog)
   await unregisterDom()
 })
 
