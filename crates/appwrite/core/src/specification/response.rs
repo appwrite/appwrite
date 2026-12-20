@@ -193,11 +193,11 @@ pub(super) fn union(members: &[(&str, &Model)], inclusive: bool) -> Value {
 }
 
 impl Model {
-    pub(super) fn named(name: &str) -> Self {
+    pub fn named(name: &str) -> Self {
         Self { name: name.into(), ..Self::default() }
     }
 
-    pub(super) fn required(
+    pub fn required(
         &mut self,
         field: &str,
         kind: impl Into<Value>,
