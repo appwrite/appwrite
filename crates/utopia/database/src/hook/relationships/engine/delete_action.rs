@@ -264,6 +264,10 @@ fn linking_a_patched_child_through_its_parent_reads_back_as_changed() {
     block_on(async {
         let db = dates_database().await;
         let authorization = db.authorization();
+        let book = doc(&[("$id", s("book6")), ("name", s("new")), ("author", s("author3"))]);
+        let insert = db.create_documents("books", vec![book], 1, None);
+        let (created, inserted) = authorization.skip(crate::database::readback::capture(insert)).await;
+        assert_eq!(created.unwrap(), 1);
         // A direct assignment must match the requested ID, even though
         // the locked row had no link and the response expands the author.
         let direct = db.update_document("books", "book5", doc(&[("author", s("author3"))]));
@@ -282,6 +286,8 @@ fn linking_a_patched_child_through_its_parent_reads_back_as_changed() {
         assert_eq!(book.updated_at(), response.updated_at());
         let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
         assert_eq!(verdict, Verdict::Changed);
+        // Replacing the list also removed book6 from the parent.
+        assert_eq!(inserted.unwrap().verify().await.unwrap(), Verdict::Changed);
         assert!(detail.is_none());
     });
 }

@@ -363,13 +363,20 @@ impl Snapshot {
             // SQL returns NULL for omitted nullable columns. Check both directions.
             let left = expected.attributes();
             let right = actual.attributes();
-            let attributes: std::collections::HashMap<_, _> = self
-                .collection
-                .attributes()?
-                .iter()
-                .filter(|a| a.is_numeric() || a.is_spatial())
-                .map(|a| (a.key.as_str(), a))
-                .collect();
+            let schema = self.collection.attributes()?;
+            let attributes: std::collections::HashMap<_, _> =
+                schema.iter().filter(|a| a.is_numeric() || a.is_spatial()).map(|a| (a.key.as_str(), a)).collect();
+            // The other side can move a stored link without changing the
+            // owner's timestamp after an insert as well as after a PATCH.
+            let difference = |name: String, kind: &'static str| {
+                let link = schema.iter().any(|a| {
+                    a.key == name
+                        && a.relationship
+                            .as_ref()
+                            .is_some_and(|r| r.has_column(a.side.unwrap_or(RelationshipSide::Parent)))
+                });
+                (if link { "relationship" } else { kind }, name)
+            };
             for (key, value) in left.iter() {
                 let stored = right.get(&key.to_owned()).unwrap_or(&Value::Null);
                 let name = key_text(&key);
@@ -397,18 +404,18 @@ impl Snapshot {
                     _ => values_equal(stored, value),
                 };
                 if !same {
-                    fields.push(("attribute", name));
+                    fields.push(difference(name, "attribute"));
                 }
             }
             for (key, value) in right.iter() {
                 if !matches!(value, Value::Null) && !left.contains_key(&key.to_owned()) {
-                    fields.push(("unexpected_attribute", key_text(&key)));
+                    fields.push(difference(key_text(&key), "unexpected_attribute"));
                 }
             }
         }
         Ok(if fields.is_empty() {
             Verdict::Match
-        } else if self.patch.is_some() && fields.iter().all(|(kind, _)| *kind == "relationship") {
+        } else if fields.iter().all(|(kind, _)| *kind == "relationship") {
             Verdict::Changed
         } else {
             Verdict::Mismatch

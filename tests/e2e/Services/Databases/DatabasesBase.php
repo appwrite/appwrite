@@ -11098,6 +11098,19 @@ trait DatabasesBase
         $this->assertSame(200, $stored['headers']['status-code']);
         $this->assertSame($artistId, $stored['body']['producer']['$id']);
         $this->assertSame($artistId, $stored['body']['artist']['$id']);
+
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $albumsId), $headers, [
+            $this->getRecordIdParam() => 'album2',
+            'data' => ['name' => 'Album 2', 'producer' => $artistId],
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame($artistId, $created['body']['producer']['$id']);
+        $stored = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $albumsId, 'album2'), $headers, [
+            'queries' => [Query::select(['*', 'producer.$id'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame('Album 2', $stored['body']['name']);
+        $this->assertSame($artistId, $stored['body']['producer']['$id']);
     }
 
     public function testManyToManyRelationship(): void
