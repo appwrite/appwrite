@@ -17,6 +17,7 @@
         httpsPort: null,
         emailCertificates: null,
         forceHttps: null,
+        forceHttpsTouched: false,
         opensslKey: null,
         databasePassword: null,
         clickhousePassword: null,
@@ -41,6 +42,8 @@
             formState[key] = value;
         }
     };
+
+    const isForceHttpsPending = () => getBodyDataset?.()?.forceHttpsPending === 'true' && !formState.forceHttpsTouched;
 
     const applyBodyDefaults = () => {
         const data = getBodyDataset?.() ?? {};
@@ -144,6 +147,9 @@
         setStateIfEmpty('httpsPort', payload.httpsPort);
         setStateIfEmpty('emailCertificates', payload.emailCertificates);
         setStateIfEmpty('forceHttps', payload.forceHttps);
+        if (typeof payload.forceHttps === 'boolean') {
+            formState.forceHttpsTouched = true;
+        }
         setStateIfEmpty('accountEmail', payload.accountEmail);
     };
 
@@ -180,6 +186,7 @@
         formState,
         dispatchStateChange,
         setStateIfEmpty,
+        isForceHttpsPending,
         applyBodyDefaults,
         applyLockPayload,
         getInstallLock,

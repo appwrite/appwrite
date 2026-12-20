@@ -29,4 +29,41 @@ final class ServiceTest extends TestCase
             '9000' => '',
         ], $service->getPorts());
     }
+
+    public function testLabelsFromTheListForm(): void
+    {
+        $service = new Service([
+            'labels' => [
+                'traefik.enable=true',
+                'traefik.http.routers.api.rule=Host(`a`) || Host(`b`)',
+                'traefik.http.middlewares.api.headers.customrequestheaders.X-Empty=',
+            ],
+        ]);
+
+        $this->assertSame([
+            'traefik.enable' => 'true',
+            'traefik.http.routers.api.rule' => 'Host(`a`) || Host(`b`)',
+            'traefik.http.middlewares.api.headers.customrequestheaders.X-Empty' => '',
+        ], $service->getLabels());
+    }
+
+    public function testLabelsFromTheMapForm(): void
+    {
+        $service = new Service([
+            'labels' => [
+                'traefik.enable' => true,
+                'traefik.http.routers.api.priority' => 10,
+            ],
+        ]);
+
+        $this->assertSame([
+            'traefik.enable' => 'true',
+            'traefik.http.routers.api.priority' => '10',
+        ], $service->getLabels());
+    }
+
+    public function testLabelsWhenMissing(): void
+    {
+        $this->assertSame([], (new Service([]))->getLabels());
+    }
 }

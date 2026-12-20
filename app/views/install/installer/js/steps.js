@@ -17,6 +17,7 @@
     const {
         formState,
         dispatchStateChange,
+        isForceHttpsPending,
         applyBodyDefaults,
         applyLockPayload,
         clearInstallLock,
@@ -116,20 +117,26 @@
         });
     };
 
-    // A hostname that no public certificate authority will issue for: loopback names,
-    // .local/.internal names, and bare IP literals. Those are served over plain HTTP, so
-    // the toggle follows the hostname instead of making the operator know this.
-    const servedOverPlainHttp = (value) => {
-        const host = (value || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+    const applyForceHttpsState = (root) => {
+        const toggle = root.querySelector('#force-https');
+        if (!toggle) return;
+        const pending = Boolean(isForceHttpsPending?.());
+        const description = root.querySelector('#force-https-description');
+        const hint = root.querySelector('[data-force-https-pending]');
 
-        if (host === '') return true;
-        if (host === 'localhost' || host.endsWith('.localhost')) return true;
-        if (host.endsWith('.local') || host.endsWith('.internal')) return true;
-        if (host === '::1' || host === '0.0.0.0') return true;
-        if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
-        if (host.includes(':') && /^[0-9a-f:]+$/.test(host)) return true;
+        toggle.indeterminate = pending;
+        toggle.toggleAttribute('data-pending', pending);
+        if (pending) {
+            toggle.checked = false;
+        } else if (typeof formState.forceHttps === 'boolean') {
+            toggle.checked = formState.forceHttps;
+        }
 
-        return false;
+        hint?.classList.toggle('is-hidden', !pending);
+        const describedBy = [description?.id, pending ? hint?.id : null].filter(Boolean).join(' ');
+        if (describedBy) {
+            toggle.setAttribute('aria-describedby', describedBy);
+        }
     };
 
     const hydrateStep1State = (root) => {
@@ -155,10 +162,7 @@
         const sslEmail = root.querySelector('#ssl-email');
         if (sslEmail && formState.emailCertificates) sslEmail.value = formState.emailCertificates;
 
-        const forceHttps = root.querySelector('#force-https');
-        if (forceHttps && typeof formState.forceHttps === 'boolean') {
-            forceHttps.checked = formState.forceHttps;
-        }
+        applyForceHttpsState(root);
 
         if (formState.database) {
             const radio = root.querySelector(`input[name="database"][value="${formState.database}"]`);
@@ -220,32 +224,15 @@
 
         bindInputToState(hostname, 'appDomain');
 
-        // Follow the hostname until the operator sets the toggle themselves, after which
-        // their choice stands however the hostname changes. An upgrade keeps the setting
-        // the installation already has.
-        if (forceHttps && isUpgradeMode?.()) {
-            forceHttps.dataset.touched = 'true';
-        }
-
-        if (hostname && forceHttps) {
-            const followHostname = () => {
-                if (forceHttps.dataset.touched === 'true') return;
-                const https = !servedOverPlainHttp(hostname.value);
-                forceHttps.checked = https;
-                formState.forceHttps = https;
-            };
-
-            forceHttps.addEventListener('change', () => {
-                forceHttps.dataset.touched = 'true';
-            });
-            hostname.addEventListener('input', followHostname);
-            followHostname();
-        }
-
         bindInputToState(httpPort, 'httpPort');
         bindInputToState(httpsPort, 'httpsPort');
         bindInputToState(sslEmail, 'emailCertificates');
         bindCheckboxToState(forceHttps, 'forceHttps');
+        forceHttps?.addEventListener('change', () => {
+            formState.forceHttpsTouched = true;
+            dispatchStateChange?.('forceHttpsTouched');
+            applyForceHttpsState(root);
+        });
 
         bindErrorClear?.(hostname);
         bindErrorClear?.(httpPort);

@@ -23,24 +23,116 @@ final class ViewTest extends TestCase
         $this->assertLessThan($mongo, $maria);
     }
 
-    public function testHttpsDefaultsToDisabled(): void
+    public function testHttpsFreshInstallStartsAutomatic(): void
     {
         $html = $this->render();
 
         $this->assertStringContainsString('data-default-force-https="false"', $html);
-        $this->assertDoesNotMatchRegularExpression('/id="force-https"[^>]*checked/', $html);
+        $this->assertStringContainsString('data-force-https-pending="true"', $html);
+        $this->assertAutomatic($html);
     }
 
-    public function testHttpsUsesExistingInstallerSetting(): void
+    public function testHttpsFreshInstallStartsAutomaticForPublicHostname(): void
     {
         $html = $this->render([
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'enabled'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-default-force-https="true"', $html);
+        $this->assertAutomatic($html);
+    }
+
+    public function testHttpsFreshInstallStartsAutomaticOverStoredDisabled(): void
+    {
+        $html = $this->render([
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'disabled'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-default-force-https="true"', $html);
+        $this->assertAutomatic($html);
+    }
+
+    public function testHttpsFreshInstallStartsAutomaticForPrivateHostname(): void
+    {
+        $html = $this->render([
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'nas.lan'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-default-force-https="false"', $html);
+        $this->assertAutomatic($html);
+    }
+
+    public function testHttpsUpgradeShowsCarriedOverEnabled(): void
+    {
+        $html = $this->render([
+            'isUpgrade' => true,
             'vars' => [
                 '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'enabled'],
             ],
         ]);
 
         $this->assertStringContainsString('data-default-force-https="true"', $html);
-        $this->assertMatchesRegularExpression('/id="force-https"[^>]*checked/', $html);
+        $this->assertStringContainsString('data-force-https-pending="false"', $html);
+        $this->assertCarriedOver($html, true);
+    }
+
+    public function testHttpsUpgradeShowsCarriedOverDisabled(): void
+    {
+        $html = $this->render([
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'disabled'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-default-force-https="false"', $html);
+        $this->assertStringContainsString('data-force-https-pending="false"', $html);
+        $this->assertCarriedOver($html, false);
+    }
+
+    public function testHttpsUpgradeKeepsLegacyValuePending(): void
+    {
+        $html = $this->render([
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'true'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-force-https-pending="true"', $html);
+        $this->assertPending($html);
+        $this->assertSame('Keep current value (true)', $this->hintText($html));
+    }
+
+    public function testHttpsUpgradeEscapesLegacyValue(): void
+    {
+        $html = $this->render([
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => '<b>"yes"</b>'],
+            ],
+        ]);
+
+        $this->assertStringNotContainsString('<b>"yes"</b>', $html);
+        $this->assertSame('Keep current value (&lt;b&gt;&quot;yes&quot;&lt;/b&gt;)', $this->hintText($html));
+    }
+
+    public function testHttpsDescriptionSteersTlsProxiesToHttpsPort(): void
+    {
+        $html = $this->render();
+
+        $this->assertStringContainsString('forward it to the HTTPS port or turn this off', $html);
+        $this->assertStringNotContainsString('including through a reverse proxy', $html);
     }
 
     public function testPortsAcceptHostBinding(): void
@@ -92,6 +184,125 @@ final class ViewTest extends TestCase
         $this->assertStringContainsString('data-topology="separate"', $html);
         $this->assertMatchesRegularExpression('/name="topology" value="separate"[^>]*checked/', $html);
         $this->assertDoesNotMatchRegularExpression('/name="topology" value="combined"[^>]*checked/', $html);
+    }
+
+    public function testReviewShowsAutomaticHttpsForFreshInstall(): void
+    {
+        $html = $this->render([
+            'step' => 4,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'enabled'],
+            ],
+        ]);
+
+        $this->assertReviewBadge($html, 'badge-neutral', 'Automatic');
+    }
+
+    public function testReviewShowsKeepCurrentForUpgradeWithLegacyValue(): void
+    {
+        $html = $this->render([
+            'step' => 4,
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'true'],
+            ],
+        ]);
+
+        $this->assertReviewBadge($html, 'badge-neutral', 'Keep current');
+    }
+
+    public function testReviewShowsHttpsForUpgradeWithHttpsEnabled(): void
+    {
+        $html = $this->render([
+            'step' => 4,
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'enabled'],
+            ],
+        ]);
+
+        $this->assertReviewBadge($html, 'badge-success', 'HTTPS');
+    }
+
+    public function testReviewShowsHttpForUpgradeWithHttpsDisabled(): void
+    {
+        $html = $this->render([
+            'step' => 4,
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'disabled'],
+            ],
+        ]);
+
+        $this->assertReviewBadge($html, 'badge-neutral', 'HTTP');
+    }
+
+    private function assertAutomatic(string $html): void
+    {
+        $this->assertPending($html);
+        $this->assertStringStartsWith('Automatic: ', $this->hintText($html));
+    }
+
+    private function assertPending(string $html): void
+    {
+        $toggle = $this->toggle($html);
+
+        $this->assertStringContainsString(' data-pending', $toggle);
+        $this->assertStringNotContainsString(' checked', $toggle);
+        $this->assertStringContainsString('aria-describedby="force-https-description force-https-pending"', $toggle);
+        $this->assertStringNotContainsString('is-hidden', $this->hint($html));
+    }
+
+    private function assertCarriedOver(string $html, bool $enabled): void
+    {
+        $toggle = $this->toggle($html);
+
+        $this->assertStringNotContainsString(' data-pending', $toggle);
+        $this->assertSame($enabled, str_contains($toggle, ' checked'));
+        $this->assertStringContainsString('aria-describedby="force-https-description"', $toggle);
+        $this->assertStringContainsString('is-hidden', $this->hint($html));
+    }
+
+    private function assertReviewBadge(string $html, string $variant, string $label): void
+    {
+        $marker = strpos($html, ' data-review-https-badge>');
+        $this->assertNotFalse($marker, 'Step 4 renders the HTTPS badge');
+
+        $start = strrpos(substr($html, 0, $marker), '<span ');
+        $this->assertNotFalse($start, 'The HTTPS badge is a span');
+
+        $badge = $this->element(substr($html, $start), '<span ', '</span>', 'The HTTPS badge is closed');
+
+        $this->assertStringStartsWith('<span class="badge ' . $variant . ' ', $badge);
+        $this->assertStringEndsWith('" data-review-https-badge>' . $label . '</span>', $badge);
+    }
+
+    private function toggle(string $html): string
+    {
+        return $this->element($html, '<input type="checkbox" id="force-https"', '>', 'Step 1 renders the HTTPS toggle');
+    }
+
+    private function hint(string $html): string
+    {
+        return $this->element($html, '<span id="force-https-pending"', '</span>', 'Step 1 renders the pending HTTPS hint');
+    }
+
+    private function hintText(string $html): string
+    {
+        $hint = $this->hint($html);
+
+        return substr($hint, strpos($hint, '>') + 1, -strlen('</span>'));
+    }
+
+    private function element(string $html, string $opening, string $closing, string $message): string
+    {
+        $start = strpos($html, $opening);
+        $this->assertNotFalse($start, $message);
+
+        $end = strpos($html, $closing, $start + strlen($opening));
+        $this->assertNotFalse($end, $message);
+
+        return substr($html, $start, $end + strlen($closing) - $start);
     }
 
     private function render(array $values = []): string

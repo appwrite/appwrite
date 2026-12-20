@@ -1876,6 +1876,11 @@ body {
     transform: translateX(12px);
 }
 
+.toggle-switch input:indeterminate ~ .toggle-switch-track .toggle-switch-thumb,
+.toggle-switch input[data-pending] ~ .toggle-switch-track .toggle-switch-thumb {
+    transform: translateX(6px);
+}
+
 .toggle-switch input:focus-visible ~ .toggle-switch-track {
     box-shadow: 0 0 0 var(--border-width-l) var(--border-focus);
 }

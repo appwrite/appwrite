@@ -10,6 +10,7 @@
     } = window.InstallerStepsContext;
     const {
         formState,
+        isForceHttpsPending,
         applyLockPayload,
         applyBodyDefaults,
         setInstallLock,
@@ -409,7 +410,7 @@
             topology: formState?.topology || 'combined',
             appDomain: normalizedDomain,
             emailCertificates: normalizedEmail,
-            forceHttps: formState?.forceHttps === true,
+            forceHttps: isForceHttpsPending?.() ? null : formState?.forceHttps === true,
             opensslKey: (formState?.opensslKey || '').trim(),
             databasePassword: isUpgradeMode?.() ? '' : (formState?.databasePassword || ''),
             clickhousePassword: isUpgradeMode?.() ? '' : (formState?.clickhousePassword || ''),

@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Installer\Http\Installer;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Installer\Report;
+use Appwrite\Installer\Scheme;
 use Appwrite\Platform\Installer\Runtime\Config;
 use Appwrite\Platform\Installer\Runtime\State;
 use Appwrite\Platform\Installer\Server;
@@ -15,6 +16,7 @@ use Utopia\Emails\Validator\Email;
 use Utopia\Http\Adapter\Swoole\Request;
 use Utopia\Http\Adapter\Swoole\Response;
 use Utopia\Platform\Action;
+use Utopia\Validator\Boolean;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Port;
 use Utopia\Validator\Text;
@@ -38,7 +40,7 @@ class Install extends Action
             ->param('appDomain', '', new AppDomain(), 'Application domain (hostname, IP, or bracket IPv6 with optional port)')
             ->param('httpPort', '80', new Port(), 'HTTP port, optionally bound to a host IP (127.0.0.1:80)')
             ->param('httpsPort', '443', new Port(), 'HTTPS port, optionally bound to a host IP (127.0.0.1:443)')
-            ->param('forceHttps', false, new \Utopia\Validator\Boolean(true), 'Generate HTTPS API URLs and enforce HTTPS', true)
+            ->param('forceHttps', null, new Nullable(new Boolean(true)), 'Generate HTTPS API URLs and enforce HTTPS; null follows the hostname default', true)
             ->param('emailCertificates', '', new Email(allowEmpty: true), 'Email for SSL certificates', true)
             ->param('opensslKey', '', new Text(64, 0), 'Secret API key', true)
             ->param('databasePassword', '', new ServicePassword(), 'Password of the bundled database user; empty generates one', true)
@@ -57,7 +59,7 @@ class Install extends Action
                 Server::STEP_ACCOUNT_SETUP,
                 Server::STEP_MIGRATION,
             ], true)), 'Retry from step', true)
-            ->param('migrate', false, new \Utopia\Validator\Boolean(true), 'Run database migration after upgrade', true)
+            ->param('migrate', false, new Boolean(true), 'Run database migration after upgrade', true)
             ->inject('request')
             ->inject('response')
             ->inject('swooleResponse')
@@ -71,7 +73,7 @@ class Install extends Action
         string $appDomain,
         string $httpPort,
         string $httpsPort,
-        bool $forceHttps,
+        ?bool $forceHttps,
         string $emailCertificates,
         string $opensslKey,
         string $databasePassword,
@@ -253,10 +255,12 @@ class Install extends Action
                 '_APP_USAGE_PASS' => $clickhousePassword,
                 '_APP_DOMAIN' => $appDomain ?: 'localhost',
                 '_APP_DOMAIN_TARGET' => $appDomain ?: 'localhost',
-                '_APP_OPTIONS_FORCE_HTTPS' => $forceHttps ? 'enabled' : 'disabled',
                 '_APP_EMAIL_CERTIFICATES' => $emailCertificates,
                 '_APP_DB_ADAPTER' => $lockedDatabase ?? ($database ?: 'postgresql'),
             ];
+            if ($forceHttps !== null) {
+                $payloadInput[Scheme::VARIABLE] = Scheme::value($forceHttps);
+            }
 
             $previousHadError = is_array($existing) && isset($existing['error']);
             if ($this->hasPayload($existing) && !$previousHadError) {
@@ -274,7 +278,7 @@ class Install extends Action
                         continue;
                     }
                     if ($field === 'forceHttps') {
-                        if ((bool) $stored[$field] !== $inputValue) {
+                        if ($inputValue !== null && (bool) $stored[$field] !== $inputValue) {
                             $state->updateGlobalLock($installId, Server::STATUS_ERROR);
                             $this->sendBadRequest($response, $swooleResponse, $wantsStream, 'Installation payload mismatch');
                             return;
@@ -326,8 +330,9 @@ class Install extends Action
                 $payloadInput['_APP_DOMAIN_TARGET'] = $stored['appDomain'] ?? $payloadInput['_APP_DOMAIN_TARGET'];
                 $payloadInput['_APP_EMAIL_CERTIFICATES'] = $stored['emailCertificates'] ?? $payloadInput['_APP_EMAIL_CERTIFICATES'];
                 $payloadInput['_APP_DB_ADAPTER'] = $lockedDatabase ?? ($stored['database'] ?? $payloadInput['_APP_DB_ADAPTER']);
-                $forceHttps = (bool) ($stored['forceHttps'] ?? $forceHttps);
-                $payloadInput['_APP_OPTIONS_FORCE_HTTPS'] = $forceHttps ? 'enabled' : 'disabled';
+                if (isset($stored['forceHttps'])) {
+                    $payloadInput[Scheme::VARIABLE] = Scheme::value((bool) $stored['forceHttps']);
+                }
                 $httpPort = (string) ($stored['httpPort'] ?? $httpPort ?: $config->getDefaultHttpPort());
                 $httpsPort = (string) ($stored['httpsPort'] ?? $httpsPort ?: $config->getDefaultHttpsPort());
             }
@@ -351,7 +356,7 @@ class Install extends Action
                     'database' => $lockedDatabase ?? ($database ?: 'postgresql'),
                     'appDomain' => $appDomain ?: 'localhost',
                     'emailCertificates' => $emailCertificates,
-                    'forceHttps' => $forceHttps,
+                    'forceHttps' => isset($payloadInput[Scheme::VARIABLE]) ? $payloadInput[Scheme::VARIABLE] === Scheme::ENABLED : null,
                     'opensslKeyHash' => $state->hashSensitiveValue($opensslKey),
                     'databasePasswordHash' => $state->hashSensitiveValue($databasePassword),
                     'clickhousePasswordHash' => $state->hashSensitiveValue($clickhousePassword),

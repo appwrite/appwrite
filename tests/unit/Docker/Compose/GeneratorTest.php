@@ -5,10 +5,27 @@ declare(strict_types=1);
 namespace Tests\Unit\Docker\Compose;
 
 use Appwrite\Docker\Compose\Generator;
+use Appwrite\Network\Https;
 use PHPUnit\Framework\TestCase;
 
 final class GeneratorTest extends TestCase
 {
+    private const array HTTPS_REDIRECT_LABELS = [
+        'traefik.http.routers.appwrite_https_redirect.entrypoints=appwrite_web',
+        'traefik.http.routers.appwrite_https_redirect.rule=(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !Host(`localhost`) && !PathPrefix(`/.well-known/acme-challenge`)',
+        'traefik.http.routers.appwrite_https_redirect.priority=2000',
+        'traefik.http.routers.appwrite_https_redirect.middlewares=appwrite_https_redirect',
+        'traefik.http.routers.appwrite_https_redirect.service=noop@internal',
+        'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.scheme=https',
+        'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.permanent=true',
+    ];
+
+    private const string ENTRYPOINT_WEB = 'appwrite_web';
+
+    private const string ROUTER_LABEL_PREFIX = 'traefik.http.routers.';
+
+    private const array ROUTER_PROPERTIES = ['entrypoints', 'rule', 'priority'];
+
     private Generator $generator;
 
     public function setUp(): void
@@ -267,6 +284,122 @@ final class GeneratorTest extends TestCase
         \sort($members);
 
         $this->assertSame(['appwrite', 'orchestrator'], $members, 'Only the API and the orchestrator may share a network with build containers');
+    }
+
+    public function testLeavesOutHttpsRedirectByDefault(): void
+    {
+        $default = $this->generator->render([]);
+
+        $this->assertStringNotContainsString(Generator::ROUTER_HTTPS_REDIRECT, $default);
+        $this->assertSame($default, $this->generator->render([
+            'httpsRedirect' => false,
+            'httpsPort' => '8443',
+        ]), 'A disabled redirect must render the same file as before the redirect existed');
+    }
+
+    public function testAddsHttpsRedirectToTheApiOnly(): void
+    {
+        $default = $this->render();
+        $compose = $this->render([
+            'httpsRedirect' => true,
+        ]);
+
+        $this->assertSame([
+            ...$default['services']['appwrite']['labels'],
+            ...self::HTTPS_REDIRECT_LABELS,
+        ], $compose['services']['appwrite']['labels']);
+
+        $rule = $this->findLabel($compose['services']['appwrite']['labels'], 'traefik.http.routers.appwrite_https_redirect.rule');
+
+        $this->assertStringContainsString('!PathPrefix(`/.well-known/acme-challenge`)', $rule, 'ACME HTTP-01 challenges must stay on :80');
+        $this->assertStringNotContainsString(Generator::ROUTER_HTTPS_REDIRECT . '.redirectscheme.port', \implode("\n", $compose['services']['appwrite']['labels']));
+
+        unset($default['services']['appwrite']['labels'], $compose['services']['appwrite']['labels']);
+
+        $this->assertSame($default, $compose, 'Only the labels of the appwrite service may change');
+    }
+
+    public function testHttpsRedirectSparesLocalhost(): void
+    {
+        $compose = $this->render([
+            'httpsRedirect' => true,
+        ]);
+
+        $rule = $this->findLabel($compose['services']['appwrite']['labels'], 'traefik.http.routers.appwrite_https_redirect.rule');
+        [$hosts, $exclusions] = \explode(') && ', $rule, 2);
+
+        $this->assertStringContainsString('Host(`${_APP_DOMAIN}`)', $hosts);
+        $this->assertStringContainsString('Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)', $hosts);
+        $this->assertStringStartsWith('!Host(`' . Https::LOCALHOST . '`) && ', $exclusions, 'Either domain set to localhost must keep plain HTTP, which the server exempts from forced HTTPS');
+    }
+
+    public function testAddsHttpsRedirectPort(): void
+    {
+        $compose = $this->render([
+            'httpsRedirect' => true,
+            'httpsPort' => '8443',
+        ]);
+
+        $labels = $compose['services']['appwrite']['labels'];
+
+        $this->assertSame('8443', $this->findLabel($labels, 'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.port'));
+        $this->assertSame([
+            ...self::HTTPS_REDIRECT_LABELS,
+            'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.port=8443',
+        ], \array_slice($labels, -\count(self::HTTPS_REDIRECT_LABELS) - 1));
+    }
+
+    public function testHttpsRedirectOutranksEveryWebRouter(): void
+    {
+        $compose = $this->render([
+            'httpsRedirect' => true,
+        ]);
+
+        $routers = [];
+        foreach ($compose['services'] as $service) {
+            foreach ($service['labels'] ?? [] as $key => $value) {
+                if (\is_int($key)) {
+                    [$key, $value] = \explode('=', (string) $value, 2);
+                }
+                if (!\str_starts_with($key, self::ROUTER_LABEL_PREFIX)) {
+                    continue;
+                }
+                $parts = \explode('.', \substr($key, \strlen(self::ROUTER_LABEL_PREFIX)), 2);
+                if (\count($parts) === 2 && \in_array($parts[1], self::ROUTER_PROPERTIES, true)) {
+                    $routers[$parts[0]][$parts[1]] = (string) $value;
+                }
+            }
+        }
+
+        $redirect = (int) $routers[Generator::ROUTER_HTTPS_REDIRECT]['priority'];
+        unset($routers[Generator::ROUTER_HTTPS_REDIRECT]);
+
+        $priorities = [];
+        foreach ($routers as $name => $router) {
+            $entrypoints = \explode(',', $router['entrypoints'] ?? self::ENTRYPOINT_WEB);
+            if (!\in_array(self::ENTRYPOINT_WEB, $entrypoints, true)) {
+                continue;
+            }
+            $priorities[$name] = isset($router['priority']) ? (int) $router['priority'] : \strlen($router['rule'] ?? '');
+        }
+
+        $this->assertNotEmpty($priorities, 'The template must route plain HTTP on ' . self::ENTRYPOINT_WEB);
+        $this->assertGreaterThan(\max($priorities), $redirect, 'The HTTPS redirect must win every router on ' . self::ENTRYPOINT_WEB . ', including the Rust API\'s module prefixes');
+        $this->assertLessThan(PHP_INT_MAX - 1000, $redirect, 'Traefik reserves priorities above MaxInt-1000 for its internal routers');
+    }
+
+    /**
+     * @param list<string> $labels
+     */
+    private function findLabel(array $labels, string $key): string
+    {
+        foreach ($labels as $label) {
+            if (\str_starts_with($label, $key . '=')) {
+                return \substr($label, \strlen($key) + 1);
+            }
+        }
+
+        $this->fail("Label {$key} is missing");
     }
 
     /**

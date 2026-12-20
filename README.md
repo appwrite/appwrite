@@ -73,7 +73,7 @@ The easiest way to get started with Appwrite is by [signing up for Appwrite Clou
 
 Appwrite was designed from the ground up with self-hosting in mind. You can install and run Appwrite on any operating system that can run a [Docker CLI](https://www.docker.com/products/docker-desktop). Running your server is as easy as running one command from your terminal.
 
-Before running the installation command, make sure you have [Docker](https://www.docker.com/products/docker-desktop) installed on your machine. The setup wizard listens on port **20080** and is published on localhost only. It also prints a one-time installer secret to STDOUT — open the printed URL (or send `x-appwrite-installer-secret`) to complete setup. For a remote host, SSH-tunnel to `127.0.0.1:20080` rather than publishing the port on all interfaces.
+Before running the installation command, make sure you have [Docker](https://www.docker.com/products/docker-desktop) installed on your machine. The setup wizard listens on port **20080** and is published on localhost only. It also prints a one-time installer secret to STDOUT. Open the printed URL (or send `x-appwrite-installer-secret`) to complete setup. For a remote host, SSH-tunnel to `127.0.0.1:20080` rather than publishing the port on all interfaces.
 
 ### Unix
 
@@ -112,6 +112,25 @@ docker run -it --rm `
 
 Once the installer is running, open the URL printed in the terminal (it includes a one-time secret) to complete the setup wizard. After installation, go to http://localhost to access the Appwrite console from your browser. Please note that on non-Linux native hosts, the server might take a few minutes to start after completing the installation.
 
+### HTTPS
+
+New installs force HTTPS: `_APP_OPTIONS_FORCE_HTTPS` is set to `enabled` and Traefik redirects HTTP to HTTPS on the Appwrite API and Console domains. The ACME challenge path stays on HTTP so certificates can still be issued. Installs on `localhost`, an IP address or a hostname without a public suffix (such as `appwrite` or `nas.lan`) default to plain HTTP.
+
+With HTTPS forced, Appwrite still serves plain HTTP to `localhost` and to requests that reach the API directly on the Docker network, without an `X-Forwarded-Proto` header, addressed to the host of `_APP_JOBS_ENDPOINT` or `_APP_MIGRATION_HOST`. A host that is also `_APP_DOMAIN` or `_APP_CONSOLE_DOMAIN` is never exempt.
+
+To serve plain HTTP on a public domain, turn HTTPS off in the web installer, or pass `--force-https=disabled` after the image name:
+
+```bash
+docker run -it --rm \
+    --publish 127.0.0.1:20080:20080 \
+    --volume /var/run/docker.sock:/var/run/docker.sock \
+    --volume "$(pwd)"/appwrite:/usr/src/code/appwrite:rw \
+    --entrypoint="install" \
+    appwrite/appwrite:2.8.1 --force-https=disabled
+```
+
+If a proxy in front of Appwrite terminates TLS, point it at the HTTPS port (443 by default) or opt out with `--force-https=disabled`. A proxy that forwards to the HTTP port gets redirected back to HTTPS on every request.
+
 ### Docker API version mismatch
 
 If install or upgrade fails with an error like `client version 1.52 is too new. Maximum supported API version is 1.42`, the Docker CLI inside the Appwrite image is newer than your host Docker Engine. Pass `DOCKER_API_VERSION` set to the maximum API version from the error (or upgrade Docker on the host):
@@ -133,6 +152,8 @@ For advanced production and custom installation, check out our Docker [environme
 ### Upgrade from an Older Version
 
 If you are upgrading your Appwrite server from an older version, you should use the Appwrite migration tool once your setup is completed. For more information regarding this, check out the [migration instructions](https://appwrite.io/docs/advanced/self-hosting/production/updates).
+
+Upgrades keep your `_APP_OPTIONS_FORCE_HTTPS` value. If your `.env` does not set it, it stays `disabled`. The HTTP to HTTPS redirect is kept if your install already had it, and is added only when you turn HTTPS on during the upgrade or pass `--force-https=enabled` to `--entrypoint="upgrade"`.
 
 ## One-Click Setups
 

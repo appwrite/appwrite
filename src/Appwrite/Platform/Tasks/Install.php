@@ -9,6 +9,7 @@ use Appwrite\Docker\Compose\Files;
 use Appwrite\Docker\Compose\Generator;
 use Appwrite\Docker\Env;
 use Appwrite\Installer\Report;
+use Appwrite\Installer\Scheme;
 use Appwrite\Installer\Secret;
 use Appwrite\Migration\Infrastructure\Migration as InfrastructureMigration;
 use Appwrite\Platform\Installer\Runtime\State;
@@ -30,6 +31,7 @@ use Utopia\Psr7\Method;
 use Utopia\Psr7\Request\Factory as RequestFactory;
 use Utopia\System\System;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Nullable;
 use Utopia\Validator\Port;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
@@ -56,7 +58,10 @@ class Install extends Action
     public const string CHANNEL_STABLE = 'stable';
     public const string CHANNEL_NIGHTLY = 'nightly';
 
+    protected const string FORCE_HTTPS_DESCRIPTION = 'Force HTTPS (enabled|disabled). When enabled, Traefik redirects HTTP to HTTPS on the Appwrite domains. A fresh install defaults to enabled for a public hostname; an upgrade keeps the existing value, and adds the redirect only when HTTPS is turned on or passed as enabled';
+
     private const string APPWRITE_API_URL = 'http://appwrite';
+    private const string DEFAULT_DOMAIN = 'localhost';
     private const string PROJECT = 'console';
     private const string INSTALLATIONS_URL = 'https://cloud.appwrite.io/v1/growth/installations';
     private const string ANALYTICS_PROJECT = 'self-hosted';
@@ -90,6 +95,7 @@ class Install extends Action
             ->param('topology', 'combined', new WhiteList(['combined', 'separate']), 'Worker and scheduler topology (combined|separate)', true)
             ->param('channel', self::CHANNEL_STABLE, new WhiteList([self::CHANNEL_STABLE, self::CHANNEL_NIGHTLY]), 'Release channel to track (stable|nightly). Nightly is unsupported and moves daily.', true)
             ->param('domain', '', new AppDomain(), 'Appwrite hostname, also used as the custom domain CNAME target', true)
+            ->param('force-https', null, new Nullable(new WhiteList([Scheme::ENABLED, Scheme::DISABLED], true)), self::FORCE_HTTPS_DESCRIPTION, true)
             ->callback($this->action(...));
     }
 
@@ -103,8 +109,10 @@ class Install extends Action
         string $database,
         string $topology,
         string $channel = self::CHANNEL_STABLE,
-        string $domain = ''
+        string $domain = '',
+        ?string $forceHttps = null
     ): void {
+        $forceHttps = $this->requestedHttps($forceHttps);
         $this->channel = $channel;
         $isUpgrade = $this->isUpgrade;
         $defaultHttpPort = '80';
@@ -161,41 +169,16 @@ class Install extends Action
                 Console::warning('Traefik not found. Falling back to default ports.');
             }
 
+            $envData = @file_get_contents($this->path . '/' . $this->getEnvFileName());
+            $vars = $this->existingVariables($vars, $oldVersion ? $data : '', $oldVersion && $envData !== false ? $envData : '');
+
             if ($oldVersion) {
-                foreach ($compose->getServices() as $service) {
-                    $env = $service->getEnvironment()->list();
-
-                    foreach ($env as $key => $value) {
-                        if (is_null($value)) {
-                            continue;
-                        }
-
-                        $configVar = $vars[$key] ?? [];
-                        if (!empty($configVar) && !($configVar['overwrite'] ?? false)) {
-                            $vars[$key]['default'] = $value;
-                        }
-                    }
-                }
-
-                $envData = @file_get_contents($this->path . '/' . $this->getEnvFileName());
-
                 if ($envData !== false) {
                     if (!$isLocalInstall) {
                         Console::info('Env file found, creating backup: .env.' . $time . '.backup');
                         file_put_contents($this->path . '/.env.' . $time . '.backup', $envData);
                     }
                     $env = new Env($envData);
-
-                    foreach ($env->list() as $key => $value) {
-                        if (is_null($value)) {
-                            continue;
-                        }
-
-                        $configVar = $vars[$key] ?? [];
-                        if (!empty($configVar) && !($configVar['overwrite'] ?? false)) {
-                            $vars[$key]['default'] = $value;
-                        }
-                    }
 
                     // The compose file publishes ${_APP_HTTP_PORT} and ${_APP_HTTPS_PORT}, so .env holds the ports in use.
                     $defaultHttpPort = ($env->list()['_APP_HTTP_PORT'] ?? '') ?: $defaultHttpPort;
@@ -295,6 +278,10 @@ class Install extends Action
             $userInput['_APP_DOMAIN_TARGET'] = $domain;
         }
 
+        if ($forceHttps !== null) {
+            $userInput[Scheme::VARIABLE] = $forceHttps;
+        }
+
         foreach ($vars as $var) {
             if (isset($userInput[$var['name']])) {
                 continue;
@@ -334,7 +321,7 @@ class Install extends Action
 
         $shouldGenerateSecrets = !$existingInstallation && !$isUpgrade;
         $input = $this->prepareEnvironmentVariables($userInput, $vars, $shouldGenerateSecrets);
-        $this->performInstallation($httpPort, $httpsPort, $organization, $image, $input, $noStart, null, null, $isUpgrade, migrate: $this->migrate, source: $source);
+        $this->performInstallation($httpPort, $httpsPort, $organization, $image, $input, $noStart, null, null, $isUpgrade, migrate: $this->migrate, source: $source, httpsExplicit: $forceHttps !== null);
     }
 
 
@@ -455,6 +442,10 @@ class Install extends Action
             if ($value !== null && $value !== '') {
                 $input[$key] = $value;
             }
+        }
+
+        if ($shouldGenerateSecrets && ($userInput[Scheme::VARIABLE] ?? '') === '') {
+            $input[Scheme::VARIABLE] = Scheme::value(Scheme::defaultFor((string) ($input['_APP_DOMAIN'] ?? '')));
         }
 
         foreach ($vars as $var) {
@@ -596,16 +587,16 @@ class Install extends Action
         ?callable $onComplete = null,
         bool $migrate = false,
         string $source = Report::SOURCE_CLI,
+        bool $httpsExplicit = false,
     ): void {
         $isLocalInstall = $this->isLocalInstall();
         $this->applyLocalPaths($isLocalInstall, false);
 
         $isCLI = php_sapi_name() === 'cli';
-        if ($isLocalInstall || $isUpgrade) {
-            $useExistingConfig = false;
-        } else {
-            $useExistingConfig = file_exists($this->path . '/' . $this->getComposeFileName())
-                    && file_exists($this->path . '/' . $this->getEnvFileName());
+        $useExistingConfig = $this->reusesExistingConfig($isUpgrade);
+
+        if ($useExistingConfig) {
+            $input[Scheme::VARIABLE] = $this->reusedHttps((string) ($input[Scheme::VARIABLE] ?? ''), $httpsExplicit);
         }
 
         if ($isLocalInstall) {
@@ -722,6 +713,7 @@ class Install extends Action
             'topology' => $this->topology,
             // Reviews are optional: the review service is added only once its secret is set.
             'reviews' => ($input['_APP_REVIEWS_SECRET'] ?? '') !== '',
+            ...$this->httpsParameters($input, $httpsPort, $httpsExplicit),
         ]);
 
         $templateForEnv->setParam('vars', $input);
@@ -836,7 +828,8 @@ class Install extends Action
                     $this->connectInstallerToAppwriteNetwork();
                 }
 
-                $domain = $input['_APP_DOMAIN'] ?? 'localhost';
+                $domain = $this->domain($input);
+                $headers = $this->apiHeaders($input);
 
                 $healthStep = $isUpgrade ? InstallerServer::STEP_DOCKER_CONTAINERS : InstallerServer::STEP_ACCOUNT_SETUP;
                 if ($isUpgrade && $startIndex >= 4) {
@@ -845,14 +838,14 @@ class Install extends Action
                 if (!$isUpgrade) {
                     $currentStep = InstallerServer::STEP_ACCOUNT_SETUP;
                 }
-                $apiUrl = $this->waitForApiReady($domain, $httpPort, $isLocalInstall, $progress, $healthStep);
+                $apiUrl = $this->waitForApiReady($headers, $httpPort, $isLocalInstall, $progress, $healthStep);
 
                 if ($isUpgrade && $shouldStartContainers) {
                     $this->updateProgress($progress, InstallerServer::STEP_DOCKER_CONTAINERS, InstallerServer::STATUS_COMPLETED, $messages);
                 }
 
                 if (!$isUpgrade && $startIndex <= 3) {
-                    $this->createInitialAdminAccount($account, $progress, $apiUrl, $domain);
+                    $this->createInitialAdminAccount($account, $progress, $apiUrl, $headers, $domain);
                 }
 
                 if ($isUpgrade && $migrate) {
@@ -934,7 +927,28 @@ class Install extends Action
         return "{$major}.{$minor}-nightly";
     }
 
-    private function createInitialAdminAccount(array $account, ?callable $progress, string $apiUrl, string $domain): void
+    /**
+     * @param array<string, mixed> $input
+     */
+    private function domain(array $input): string
+    {
+        return (string) ($input['_APP_DOMAIN'] ?? self::DEFAULT_DOMAIN);
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, string>
+     */
+    private function apiHeaders(array $input): array
+    {
+        return [Header::HOST => $this->domain($input)]
+            + Scheme::headers(Scheme::fromExisting($input[Scheme::VARIABLE] ?? null));
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private function createInitialAdminAccount(array $account, ?callable $progress, string $apiUrl, array $headers, string $domain): void
     {
         $name = $account['name'] ?? 'Admin';
         $email = $account['email'] ?? null;
@@ -952,7 +966,7 @@ class Install extends Action
                 messageOverride: 'Creating Appwrite account'
             );
 
-            // Create the account — tolerate "already exists" and "console
+            // Create the account, tolerating "already exists" and "console
             // is restricted" errors so we can still create a session
             // (common when re-running the installer or upgrading).
             $userId = null;
@@ -962,7 +976,7 @@ class Install extends Action
                     'email' => $email,
                     'password' => $password,
                     'name' => $name
-                ], false, $apiUrl, $domain);
+                ], false, $apiUrl, $headers);
             } catch (\Throwable $e) {
                 $message = $e->getMessage();
                 $accountExists = \stripos($message, 'already exists') !== false
@@ -975,7 +989,7 @@ class Install extends Action
             $session = $this->makeApiCall('/v1/account/sessions/email', [
                 'email' => $email,
                 'password' => $password
-            ], true, $apiUrl, $domain);
+            ], true, $apiUrl, $headers);
 
             $this->updateProgress(
                 $progress,
@@ -1146,11 +1160,13 @@ class Install extends Action
      * the runtime context and returns whichever responds first.
      *
      * Candidates (in order of preference):
-     *  - Docker internal DNS (http://appwrite) — preferred when on the appwrite network
-     *  - localhost:{port} — works when running directly on the host (local dev)
-     *  - host.docker.internal:{port} — non-local fallback for host-published ports
+     *  - Docker internal DNS (http://appwrite): preferred when on the appwrite network
+     *  - localhost:{port}: works when running directly on the host (local dev)
+     *  - host.docker.internal:{port}: non-local fallback for host-published ports
+     *
+     * @param array<string, string> $headers
      */
-    private function waitForApiReady(string $domain, string $httpPort, bool $isLocalInstall, ?callable $progress, string $step = InstallerServer::STEP_ACCOUNT_SETUP): string
+    private function waitForApiReady(array $headers, string $httpPort, bool $isLocalInstall, ?callable $progress, string $step = InstallerServer::STEP_ACCOUNT_SETUP): string
     {
         $client = (new Client(new CurlAdapter()))
             ->withTimeout(2)
@@ -1182,9 +1198,10 @@ class Install extends Action
         for ($i = 0; $i < self::HEALTH_CHECK_ATTEMPTS; $i++) {
             foreach ($candidates as $url) {
                 try {
-                    $request = $requestFactory
-                        ->createRequest(Method::GET, $url)
-                        ->withHeader(Header::HOST, $domain);
+                    $request = $requestFactory->createRequest(Method::GET, $url);
+                    foreach ($headers as $name => $value) {
+                        $request = $request->withHeader($name, $value);
+                    }
                     $response = $client->sendRequest($request);
                     if ($response->getStatusCode() === 200) {
                         return \rtrim(\substr($url, 0, -\strlen($healthPath)), '/');
@@ -1227,7 +1244,7 @@ class Install extends Action
      */
     private function connectInstallerToAppwriteNetwork(): void
     {
-        // Resolve our own container ID — works regardless of how the
+        // Resolve our own container ID, which works regardless of how the
         // container was started (--name, random name, etc.).
         $containerId = trim((string) @file_get_contents('/etc/hostname'));
         if ($containerId === '') {
@@ -1254,7 +1271,11 @@ class Install extends Action
         throw new \Exception('Failed to connect installer to appwrite network: ' . $outputStr);
     }
 
-    private function makeApiCall(string $endpoint, array $body, bool $extractSession = false, string $apiUrl = self::APPWRITE_API_URL, string $domain = 'localhost')
+    /**
+     * @param array<string, mixed> $body
+     * @param array<string, string> $headers
+     */
+    private function makeApiCall(string $endpoint, array $body, bool $extractSession, string $apiUrl, array $headers): string|array
     {
         $response = (new Client(new CurlAdapter()))
             ->withTimeout(30)
@@ -1265,10 +1286,7 @@ class Install extends Action
                 $apiUrl . $endpoint,
                 \json_encode($body, JSON_THROW_ON_ERROR),
                 ContentType::JSON,
-                [
-                    'X-Appwrite-Project' => self::PROJECT,
-                    Header::HOST => $domain,
-                ],
+                ['X-Appwrite-Project' => self::PROJECT] + $headers,
             ));
 
         $body = (string) $response->getBody();
@@ -1840,6 +1858,142 @@ class Install extends Action
         $composeFile = $this->path . '/' . $this->getComposeFileName();
         $data = @file_get_contents($composeFile);
         return !empty($data) ? $data : '';
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $vars
+     * @return array<string, array<string, mixed>>
+     */
+    private function existingVariables(array $vars, string $compose, string $env): array
+    {
+        $vars[Scheme::VARIABLE]['default'] = null;
+
+        $sources = [];
+
+        if ($compose !== '') {
+            foreach ((new Compose($compose))->getServices() as $service) {
+                $sources[] = $service->getEnvironment()->list();
+            }
+        }
+
+        if ($env !== '') {
+            $sources[] = (new Env($env))->list();
+        }
+
+        foreach ($sources as $source) {
+            foreach ($source as $key => $value) {
+                if ($value === null) {
+                    continue;
+                }
+
+                $configVar = $vars[$key] ?? [];
+                if (!empty($configVar) && !($configVar['overwrite'] ?? false)) {
+                    $vars[$key]['default'] = $value;
+                }
+            }
+        }
+
+        $vars[Scheme::VARIABLE]['default'] = Scheme::carried($vars[Scheme::VARIABLE]['default']);
+
+        return $vars;
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array{httpsRedirect: bool, httpsPort: string}
+     */
+    private function httpsParameters(array $input, string $httpsPort, bool $explicit): array
+    {
+        return [
+            'httpsRedirect' => $this->httpsRedirect($input, $explicit),
+            'httpsPort' => Scheme::port($httpsPort),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     */
+    private function httpsRedirect(array $input, bool $explicit): bool
+    {
+        $compose = $this->readExistingCompose();
+        $existing = $this->existingHttps($compose);
+
+        return Scheme::redirects(
+            enabled: Scheme::fromExisting($input[Scheme::VARIABLE] ?? null),
+            previous: $existing === null ? null : Scheme::fromExisting($existing),
+            previouslyRedirected: $this->hasHttpsRedirect($compose),
+            explicit: $explicit,
+        );
+    }
+
+    private function hasHttpsRedirect(string $compose): bool
+    {
+        if ($compose === '') {
+            return false;
+        }
+
+        try {
+            $labels = (new Compose($compose))->getService(Generator::HTTPS_REDIRECT_SERVICE)->getLabels();
+        } catch (\Throwable) {
+            return false;
+        }
+
+        foreach (\array_keys($labels) as $label) {
+            if (\str_starts_with($label, Generator::HTTPS_REDIRECT_ROUTER . '.')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function requestedHttps(?string $value): ?string
+    {
+        return $value === '' ? null : $value;
+    }
+
+    private function reusesExistingConfig(bool $isUpgrade): bool
+    {
+        if ($this->isLocalInstall() || $isUpgrade) {
+            return false;
+        }
+
+        return \file_exists($this->path . '/' . $this->getComposeFileName())
+            && \file_exists($this->path . '/' . $this->getEnvFileName());
+    }
+
+    private function reusedHttps(string $requested, bool $explicit): string
+    {
+        $existing = Scheme::carried($this->existingHttps($this->readExistingCompose()));
+
+        if (!$explicit) {
+            return $existing;
+        }
+
+        $compose = $this->getComposeFileName();
+        $env = $this->getEnvFileName();
+        $variable = Scheme::VARIABLE;
+
+        Console::warning(
+            "Ignoring --force-https={$requested}: this installation reuses its existing {$compose} and {$env}, which keep {$variable}={$existing}."
+            . " To change it, run the upgrade command with --force-https={$requested}, which also updates the HTTP to HTTPS redirect,"
+            . " or set {$variable}={$requested} in {$env} and run docker compose up -d."
+        );
+
+        return $existing;
+    }
+
+    private function existingHttps(string $compose): ?string
+    {
+        $env = @\file_get_contents($this->path . '/' . $this->getEnvFileName());
+
+        if ($compose === '' && $env === false) {
+            return null;
+        }
+
+        $existing = $this->existingVariables([Scheme::VARIABLE => ['name' => Scheme::VARIABLE, 'default' => null]], $compose, $env === false ? '' : $env);
+
+        return $existing[Scheme::VARIABLE]['default'];
     }
 
     protected function generatePasswordValue(string $varName, Password $password): string

@@ -6,6 +6,8 @@ use Appwrite\Docker\Env;
 
 class Service
 {
+    private const string LABEL_SEPARATOR = '=';
+
     /**
      * @var array
      */
@@ -77,5 +79,27 @@ class Service
     public function getPorts(): array
     {
         return $this->service['ports'];
+    }
+
+    /**
+     * @return array<string, string> label => value, from either the list or the map form
+     */
+    public function getLabels(): array
+    {
+        $labels = $this->service['labels'] ?? [];
+        if (!\is_array($labels)) {
+            return [];
+        }
+
+        $map = [];
+        foreach ($labels as $key => $value) {
+            if (\is_int($key)) {
+                [$key, $value] = \array_pad(\explode(self::LABEL_SEPARATOR, (string) $value, 2), 2, '');
+            }
+
+            $map[(string) $key] = \is_bool($value) ? \var_export($value, true) : (string) $value;
+        }
+
+        return $map;
     }
 }

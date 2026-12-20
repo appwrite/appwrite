@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Installer\Http\Installer;
 
+use Appwrite\Installer\Scheme;
 use Appwrite\Platform\Installer\Runtime\Config;
 use Appwrite\Platform\Installer\Server;
 use Utopia\Http\Adapter\Swoole\Request;
@@ -49,7 +50,8 @@ class View extends Action
         $isLocalInstall = $config->isLocal();
 
         $defaultEmailCertificates = $vars['_APP_EMAIL_CERTIFICATES']['default'] ?? '';
-        $defaultForceHttps = ($vars['_APP_OPTIONS_FORCE_HTTPS']['default'] ?? 'disabled') === 'enabled';
+        $defaultForceHttps = Scheme::preset($isUpgrade, (string) ($vars['_APP_DOMAIN']['default'] ?? 'localhost'), (string) ($vars[Scheme::VARIABLE]['default'] ?? Scheme::DISABLED));
+        $keptForceHttps = Scheme::kept($isUpgrade, (string) ($vars[Scheme::VARIABLE]['default'] ?? ''));
         if ($isLocalInstall && empty($defaultEmailCertificates)) {
             $defaultEmailCertificates = 'walterobrien@example.com';
         }
