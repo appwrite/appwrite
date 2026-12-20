@@ -1,6 +1,10 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { View } from '@/components/pages/projects/$projectId/videos/$videoId/settings/View'
-import { projectQueryOptions, videoQueryOptions } from '@/lib/react-query/hooks'
+import {
+  projectQueryOptions,
+  videoQueryOptions,
+  videoRenditionsQueryOptions,
+} from '@/lib/react-query/hooks'
 import { canAccessVideoSettings } from '@/lib/console-rbac-loader'
 import { pageTitle } from '@/lib/utils/page-title'
 
@@ -26,6 +30,10 @@ export const Route = createFileRoute(
     const video = await queryClient.ensureQueryData(
       videoQueryOptions(projectId, videoId),
     )
+    // The protection card is locked while the video has renditions.
+    await queryClient
+      .ensureQueryData(videoRenditionsQueryOptions(projectId, videoId))
+      .catch(() => null)
     return { video }
   },
   component: SettingsPage,

@@ -23,7 +23,10 @@ import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDia
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { canManageVideoProfiles } from '@/lib/console-access-checks'
+import {
+  canManageVideoProfiles,
+  canSeeVideoProviders,
+} from '@/lib/console-access-checks'
 import {
   useDeleteVideoProfile,
   useOrganizationScopes,
@@ -304,11 +307,13 @@ export function View() {
 
   const tabs = useMemo(
     () =>
-      getVideosServiceTabs(projectId).map((tab) => ({
+      getVideosServiceTabs(projectId, {
+        showProviders: canSeeVideoProviders(access, features),
+      }).map((tab) => ({
         ...tab,
         label: t(tab.label),
       })),
-    [projectId, t],
+    [projectId, t, access, features],
   )
 
   let body: ReactNode
