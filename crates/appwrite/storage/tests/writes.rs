@@ -591,3 +591,32 @@ async fn create_file_enforces_validators_permissions_extensions_and_signatures()
 
     remove_databases(name);
 }
+
+#[utopia_async::test]
+async fn create_file_rejects_out_of_range_content_range() {
+    let _uploads = configure_uploads_env();
+    let name = "storage-writes-out-of-range-content-range";
+    let pools = pools(name).await;
+    let (_, _db) = seed(&pools).await;
+    let app =
+        platform(&pools, Arc::new(Memory::new()), recording_redis(Commands::default(), Arguments::default()), None)
+            .await;
+    let write_key = key(&["files.write"]);
+
+    for header in [
+        "bytes 9223372036854775807-9223372036854775807/9223372036854775807",
+        "bytes 0-99999999999999999999/99999999999999999999",
+    ] {
+        let answer = send_multipart(
+            &app,
+            "/v1/storage/buckets/public/files",
+            &[("x-appwrite-key", &write_key), ("content-range", header)],
+            &[("fileId", "unique()")],
+            Some(("file", "range.png", "image/png", b"hi")),
+        )
+        .await;
+        assert_eq!(answer.refusal(), (400, "storage_invalid_content_range"), "{header}");
+    }
+
+    remove_databases(name);
+}

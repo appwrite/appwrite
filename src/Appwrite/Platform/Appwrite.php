@@ -25,7 +25,6 @@ use Appwrite\Platform\Modules\Proxy;
 use Appwrite\Platform\Modules\Reviews;
 use Appwrite\Platform\Modules\S3;
 use Appwrite\Platform\Modules\Sites;
-use Appwrite\Platform\Modules\Storage;
 use Appwrite\Platform\Modules\Teams;
 use Appwrite\Platform\Modules\Tokens;
 use Appwrite\Platform\Modules\Usage;
@@ -58,7 +57,6 @@ class Appwrite extends Platform
         $this->addModule(new Teams\Module());
         $this->addModule(new Tokens\Module());
         $this->addModule(new Usage\Module());
-        $this->addModule(new Storage\Module());
         $this->addModule(new VCS\Module());
         $this->addModule(new Webhooks\Module());
         $this->addModule(new Migrations\Module());

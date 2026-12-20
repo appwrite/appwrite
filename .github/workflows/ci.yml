@@ -1572,7 +1572,7 @@ jobs:
           fi
           # The header records the gateway hop even when the wildcard hands the request to PHP.
           for route in "POST /v1/account/sessions/id-token" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
-            "POST /v1/storage/buckets/unknown/files" "GET /v1/storage/buckets/unknown/files/unknown/push" \
+            "POST /v1/storage/buckets/unknown/files" \
             "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
@@ -1866,7 +1866,6 @@ jobs:
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
             /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec
-            /v1/storage/buckets/:bucketId/files/:fileId/preview previewResolution
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \
@@ -2542,7 +2541,7 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: gcrunner=${{ github.run_id }}/runner=e2e
     timeout-minutes: 20
-    needs: build
+    needs: [build, build-rust]
     permissions:
       actions: read
       contents: read
@@ -2553,7 +2552,9 @@ jobs:
       # The before stack is a worktree at an arbitrary older SHA, so its compose file
       # may not gate databases at all. Start the superset on both sides, otherwise the
       # two runs measure different amounts of idle container load rather than the diff.
-      COMPOSE_PROFILES: mariadb,mongodb
+      COMPOSE_PROFILES: mariadb,mongodb,rust
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2592,6 +2593,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}" appwrite-worker-webhooks-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}" appwrite-worker-webhooks-dev:after
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev:after
 
           - name: Setup k6
             uses: grafana/setup-k6-action@db07bd9765aac508ef18982e52ab937fe633a065 # v1.2.1
@@ -2681,6 +2685,15 @@ jobs:
               --tag appwrite-worker-webhooks-dev:before \
               /tmp/appwrite-benchmark-before
           fi
+          BEFORE_RUST_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_RUST_IMAGE"; then
+            docker tag "$BEFORE_RUST_IMAGE" appwrite-rust-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/Dockerfile.rust ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/Dockerfile.rust \
+              --tag appwrite-rust-dev:before \
+              /tmp/appwrite-benchmark-before
+          fi
 
       - name: Start before Appwrite
         id: benchmark_before_start
@@ -2711,6 +2724,9 @@ jobs:
           fi
           if docker image inspect appwrite-worker-webhooks-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-webhooks-dev:before appwrite-worker-webhooks-dev
+          fi
+          if docker image inspect appwrite-rust-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-rust-dev:before appwrite-rust-dev
           fi
           docker compose up -d --wait --no-build
           for attempt in $(seq 1 10); do
@@ -2782,6 +2798,7 @@ jobs:
           docker tag appwrite-worker-mails-dev:after appwrite-worker-mails-dev
           docker tag appwrite-worker-screenshots-dev:after appwrite-worker-screenshots-dev
           docker tag appwrite-worker-webhooks-dev:after appwrite-worker-webhooks-dev
+          docker tag appwrite-rust-dev:after appwrite-rust-dev
           docker compose up -d --wait --no-build
           for attempt in $(seq 1 10); do
             if curl -fsS http://localhost:9520/v1/health/version; then

@@ -93,14 +93,22 @@ class Schema
 
         $registered = $utopia->getRoutes();
 
-        // With the Rust endpoint set, the Users fields come from the Rust declarations, and
-        // the PHP registrations of the same routes add nothing.
-        if (System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '') !== '') {
-            $declared = [];
+        // With a Rust endpoint set, retired modules' fields come from the Rust declarations, and
+        // any PHP registrations of the same routes add nothing.
+        $rustGraphql = System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
+        $rustStorage = System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: $rustGraphql;
+        $declared = [];
+        if ($rustGraphql !== '') {
             foreach (RustRoutes::users() as $route) {
                 $declared[$route->getMethod() . ' ' . $route->getPath()] = $route;
             }
-
+        }
+        if ($rustStorage !== '') {
+            foreach (RustRoutes::storage() as $route) {
+                $declared[$route->getMethod() . ' ' . $route->getPath()] = $route;
+            }
+        }
+        if ($declared !== []) {
             foreach ($registered as $httpMethod => $routes) {
                 $registered[$httpMethod] = \array_filter(
                     $routes,
