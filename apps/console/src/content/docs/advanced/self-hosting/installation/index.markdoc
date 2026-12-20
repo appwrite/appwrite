@@ -87,7 +87,7 @@ Configure your Appwrite instance's basic settings.
 {% /only_light %}
 
 - **Hostname** - The domain or IP address where your Appwrite instance will be accessible.
-- **Use HTTPS** - Turn this on when your Appwrite domain uses HTTPS, including behind a reverse proxy.
+- **Use HTTPS** - On by default when the hostname can get a public certificate, and off for `localhost`, an IP address or a hostname without a public suffix, such as `appwrite` or `nas.lan`. When on, `_APP_OPTIONS_FORCE_HTTPS` is set to `enabled` and Traefik permanently redirects HTTP to HTTPS on the Appwrite API and Console domains (301 for `GET`, 308 otherwise). Requests to `localhost` and the ACME challenge path stay on HTTP. Turn it off to serve plain HTTP on a public domain, or pass `--force-https=disabled` after the image name in the [installation command](#installation-commands). If a proxy in front of Appwrite terminates TLS, point it at the HTTPS port (443 by default) or turn this off, otherwise every request is redirected back to HTTPS.
 - **Database** - Choose [PostgreSQL, MariaDB, or MongoDB](/docs/advanced/self-hosting/configuration/databases) as your database backend. PostgreSQL is selected by default.
 - **Advanced settings** - Optionally configure the [worker topology](/docs/advanced/self-hosting/configuration/topologies) under **Workers and schedulers**, HTTP and HTTPS ports, and SSL certificate email.
 
@@ -151,6 +151,19 @@ For advanced users who prefer manual setup, you can install Appwrite using Docke
 ## Generate configuration files {% #generate-configuration %}
 
 {% compose_generator %}{% /compose_generator %}
+
+The **HTTPS** option is enabled by default. It sets `_APP_OPTIONS_FORCE_HTTPS` to `enabled` and adds Traefik labels to the `appwrite` service that permanently redirect HTTP to HTTPS on the Appwrite API and Console domains, keeping `localhost` and the ACME challenge path on HTTP. Turn it off for `localhost`, an IP address, a LAN hostname such as `nas.lan`, or a proxy that terminates TLS and forwards to port 80.
+
+To opt out after generating the files, set `_APP_OPTIONS_FORCE_HTTPS=disabled` in `.env` and delete the `traefik.http.routers.appwrite_https_redirect.*` and `traefik.http.middlewares.appwrite_https_redirect.*` labels from the `appwrite` service in `docker-compose.yml`.
+
+If you change `_APP_HTTPS_PORT` from 443, add a label that points the redirect at that port, or HTTP requests are redirected to 443:
+
+```yaml
+services:
+  appwrite:
+    labels:
+      - traefik.http.middlewares.appwrite_https_redirect.redirectscheme.port=8443
+```
 
 ## Install Appwrite {% #install-appwrite %}
 

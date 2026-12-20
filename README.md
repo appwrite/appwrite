@@ -153,7 +153,7 @@ For advanced production and custom installation, check out our Docker [environme
 
 If you are upgrading your Appwrite server from an older version, you should use the Appwrite migration tool once your setup is completed. For more information regarding this, check out the [migration instructions](https://appwrite.io/docs/advanced/self-hosting/production/updates).
 
-Upgrades keep your `_APP_OPTIONS_FORCE_HTTPS` value. If your `.env` does not set it, it stays `disabled`. The HTTP to HTTPS redirect is kept if your install already had it, and is added only when you turn HTTPS on during the upgrade or pass `--force-https=enabled` to `--entrypoint="upgrade"`.
+Upgrades keep your `_APP_OPTIONS_FORCE_HTTPS` value. If your `.env` does not set it, it stays `disabled`. Only `enabled` turns HTTPS on, so a legacy value such as `true` serves plain HTTP. The HTTP to HTTPS redirect is kept if your install already had it, and is added only when you turn HTTPS on during the upgrade or pass `--force-https=enabled` to `--entrypoint="upgrade"`.
 
 ## One-Click Setups
 

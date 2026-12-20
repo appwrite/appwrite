@@ -73,7 +73,7 @@ Appwrite 是面向 MCP 与智能体的开源平台，用于构建和扩展应用
 
 Appwrite 从一开始就为自托管而设计。你可以在任何能运行 [Docker CLI](https://www.docker.com/products/docker-desktop) 的操作系统上安装并运行 Appwrite。从终端运行一条命令即可启动服务器。
 
-运行安装命令之前，请确保机器上已安装 [Docker](https://www.docker.com/products/docker-desktop)。安装向导监听 **20080** 端口，且仅发布到本机。终端会打印一次性安装密钥 — 请打开打印出的 URL（或发送 `x-appwrite-installer-secret`）完成安装。远程主机请通过 SSH 隧道访问 `127.0.0.1:20080`，不要把该端口发布到所有网卡。
+运行安装命令之前，请确保机器上已安装 [Docker](https://www.docker.com/products/docker-desktop)。安装向导监听 **20080** 端口，且仅发布到本机。终端会打印一次性安装密钥，请打开打印出的 URL（或发送 `x-appwrite-installer-secret`）完成安装。远程主机请通过 SSH 隧道访问 `127.0.0.1:20080`，不要把该端口发布到所有网卡。
 
 ### Unix
 
@@ -112,6 +112,25 @@ docker run -it --rm `
 
 安装程序运行后，打开终端打印出的 URL（其中包含一次性密钥）完成安装向导。安装完成后，访问 http://localhost 即可从浏览器进入 Appwrite 控制台。请注意，在非 Linux 本机主机上，安装完成后服务器可能需要几分钟才能启动。
 
+### HTTPS
+
+新安装默认强制 HTTPS：`_APP_OPTIONS_FORCE_HTTPS` 设为 `enabled`，Traefik 会在 Appwrite API 和控制台域名上把 HTTP 重定向到 HTTPS。ACME 质询路径仍走 HTTP，以便继续签发证书。安装在 `localhost`、IP 地址或没有公共后缀的主机名（例如 `appwrite` 或 `nas.lan`）上时，默认使用纯 HTTP。
+
+强制 HTTPS 后，Appwrite 仍会为 `localhost` 提供纯 HTTP，也会为通过 Docker 网络直接到达 API、不带 `X-Forwarded-Proto` 请求头、且发往 `_APP_JOBS_ENDPOINT` 或 `_APP_MIGRATION_HOST` 所在主机的请求提供纯 HTTP。如果该主机同时也是 `_APP_DOMAIN` 或 `_APP_CONSOLE_DOMAIN`，则不会豁免。
+
+如需在公共域名上提供纯 HTTP，请在网页安装程序中关闭 HTTPS，或在镜像名之后传入 `--force-https=disabled`：
+
+```bash
+docker run -it --rm \
+    --publish 127.0.0.1:20080:20080 \
+    --volume /var/run/docker.sock:/var/run/docker.sock \
+    --volume "$(pwd)"/appwrite:/usr/src/code/appwrite:rw \
+    --entrypoint="install" \
+    appwrite/appwrite:2.8.1 --force-https=disabled
+```
+
+如果 Appwrite 前面的代理负责终止 TLS，请让它转发到 HTTPS 端口（默认 443），或使用 `--force-https=disabled` 关闭 HTTPS。转发到 HTTP 端口的代理会在每个请求上被重定向回 HTTPS，形成循环。
+
 ### Docker API 版本不匹配
 
 如果安装或升级失败，并出现类似 `client version 1.52 is too new. Maximum supported API version is 1.42` 的错误，说明 Appwrite 镜像内的 Docker CLI 比宿主机 Docker Engine 更新。请传入 `DOCKER_API_VERSION`，设为错误信息中的最高 API 版本（或升级宿主机上的 Docker）：
@@ -132,7 +151,9 @@ docker run -it --rm \
 
 ### 从旧版本升级
 
-如果您从旧版本升级 Appwrite 服务器，则应在设置完成后使用 Appwrite 迁移工具。有关这方面的更多信息，请查看 [迁移说明](https://appwrite.io/docs/advanced/self-hosting/production/updates)。
+如果你从旧版本升级 Appwrite 服务器，则应在设置完成后使用 Appwrite 迁移工具。有关这方面的更多信息，请查看 [迁移说明](https://appwrite.io/docs/advanced/self-hosting/production/updates)。
+
+升级会保留你现有的 `_APP_OPTIONS_FORCE_HTTPS` 值。如果 `.env` 中没有设置该值，则视为 `disabled`。只有 `enabled` 会开启 HTTPS，因此 `true` 等旧值会使用纯 HTTP。如果你的安装原本已有 HTTP 到 HTTPS 的重定向，升级会保留它；只有在升级时开启 HTTPS，或为 `--entrypoint="upgrade"` 传入 `--force-https=enabled` 时，才会添加该重定向。
 
 ## 一键配置
 
