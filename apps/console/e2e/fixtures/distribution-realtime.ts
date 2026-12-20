@@ -20,6 +20,13 @@ type Frame = {
   data?: unknown
 }
 
+type Emitted = {
+  events: string[]
+  payload: Record<string, unknown>
+  timestamp: string
+  delivered: Set<string>
+}
+
 type SubscriptionRow = {
   subscriptionId?: string
   channels?: string[]
@@ -41,7 +48,7 @@ function rows(data: unknown): SubscriptionRow[] {
 /**
  * Mocks every Realtime socket the Console opens, on the main and the regional
  * host, and delivers events to the subscriptions of each open connection that
- * listen on one of `channels`.
+ * listen on one of `channels`, replaying earlier events to late subscriptions.
  */
 export async function mockDistributionRealtime(
   page: Page,
@@ -49,11 +56,32 @@ export async function mockDistributionRealtime(
 ): Promise<DistributionRealtime> {
   const connections = new Set<Connection>()
   const waiters: (() => void)[] = []
+  const history: Emitted[] = []
 
   const listening = (connection: Connection) =>
     [...connection.subscriptions].filter(([, subscribed]) =>
       subscribed.some((channel) => channels.includes(channel)),
     )
+
+  const deliver = (connection: Connection, emitted: Emitted) => {
+    const subscriptions = listening(connection)
+      .map(([id]) => id)
+      .filter((id) => !emitted.delivered.has(id))
+    if (!subscriptions.length) return
+    subscriptions.forEach((id) => emitted.delivered.add(id))
+    connection.socket.send(
+      JSON.stringify({
+        type: 'event',
+        data: {
+          events: emitted.events,
+          channels,
+          timestamp: emitted.timestamp,
+          payload: emitted.payload,
+          subscriptions,
+        },
+      }),
+    )
+  }
 
   const settle = () => {
     if ([...connections].some((connection) => listening(connection).length)) {
@@ -81,6 +109,7 @@ export async function mockDistributionRealtime(
               )
             }
           }
+          history.forEach((emitted) => deliver(connection, emitted))
           settle()
         }
         if (frame.type === 'unsubscribe') {
@@ -110,17 +139,14 @@ export async function mockDistributionRealtime(
         settle()
       }),
     emit: (events, payload) => {
-      const timestamp = new Date().toISOString()
-      for (const connection of connections) {
-        const subscriptions = listening(connection).map(([id]) => id)
-        if (!subscriptions.length) continue
-        connection.socket.send(
-          JSON.stringify({
-            type: 'event',
-            data: { events, channels, timestamp, payload, subscriptions },
-          }),
-        )
+      const emitted: Emitted = {
+        events,
+        payload,
+        timestamp: new Date().toISOString(),
+        delivered: new Set(),
       }
+      history.push(emitted)
+      connections.forEach((connection) => deliver(connection, emitted))
     },
   }
 }
