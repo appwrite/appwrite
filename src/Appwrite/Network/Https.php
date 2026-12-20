@@ -28,10 +28,20 @@ final readonly class Https
     public static function fromEnvironment(string $port): self
     {
         return new self(
-            System::getEnv(self::VARIABLE_FORCE, self::DISABLED) === self::ENABLED,
+            self::enabled(),
             [self::LOCALHOST, self::LOCALHOST . self::PORT_SEPARATOR . $port],
             InternalHosts::fromEnvironment(),
         );
+    }
+
+    public static function enabled(): bool
+    {
+        return System::getEnv(self::VARIABLE_FORCE, self::DISABLED) === self::ENABLED;
+    }
+
+    public static function scheme(): string
+    {
+        return self::enabled() ? self::SCHEME : Platform::SCHEME_HTTP;
     }
 
     public function refuses(string $protocol, string $host, string $forwardedProtocol): bool

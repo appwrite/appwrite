@@ -130,6 +130,30 @@ final class HttpsTest extends TestCase
         });
     }
 
+    #[DataProvider('forceCases')]
+    public function testOnlyEnabledForcesHttps(?string $force, bool $enabled, string $scheme): void
+    {
+        $variables = $force === null ? [] : [Https::VARIABLE_FORCE => $force];
+
+        $this->withEnvironment($variables, function () use ($enabled, $scheme): void {
+            $this->assertSame($enabled, Https::enabled());
+            $this->assertSame($scheme, Https::scheme());
+        });
+    }
+
+    /**
+     * @return \Iterator<string, array{0: ?string, 1: bool, 2: string}>
+     */
+    public static function forceCases(): \Iterator
+    {
+        yield 'unset' => [null, false, 'http'];
+        yield 'empty' => ['', false, 'http'];
+        yield 'disabled' => [Https::DISABLED, false, 'http'];
+        yield 'legacy true' => ['true', false, 'http'];
+        yield 'upper case enabled' => ['ENABLED', false, 'http'];
+        yield 'enabled' => [Https::ENABLED, true, 'https'];
+    }
+
     /**
      * @param array<string, string> $variables the variables of VARIABLES left out are unset
      * @param \Closure(): void $test
