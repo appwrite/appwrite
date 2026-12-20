@@ -185,6 +185,10 @@ return function (Container $container): void {
         return new TelemetryDevice($telemetry, getDevice(APP_STORAGE_UPLOADS . '/app-' . $project->getId()));
     }, ['project', 'telemetry']);
 
+    $container->set('deviceForPlatformFiles', function (Telemetry $telemetry) {
+        return new TelemetryDevice($telemetry, getDevice(APP_STORAGE_UPLOADS . '/app-console'));
+    }, ['telemetry']);
+
     $container->set('deviceForBuilds', function (Document $project, Telemetry $telemetry) {
         return new TelemetryDevice($telemetry, getDevice(APP_STORAGE_BUILDS . '/app-' . $project->getId()));
     }, ['project', 'telemetry']);

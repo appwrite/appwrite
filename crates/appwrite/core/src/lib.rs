@@ -21,6 +21,7 @@
 //! | [`process`]   | (Rust only) the process an API binary runs in: setup, runtime, server, exit |
 //! | [`profiling`] | (Rust only) CPU profiles to Pyroscope, `_APP_RUST_PROFILING_URL` |
 //! | [`shadow`]    | (Rust only) read-only shadow mode, `_APP_RUST_SHADOW`     |
+//! | [`share`]     | (Rust only) how much of a database pool one project's lists hold |
 //! | [`span`]      | `app/init/span.php`: server errors to Sentry, `_APP_LOGGING_CONFIG` |
 //! | [`unported`]  | (Rust only) refusing what the Rust API has no port of yet  |
 //!
@@ -49,6 +50,7 @@ pub mod queue;
 pub mod request;
 pub mod response;
 pub mod shadow;
+pub mod share;
 pub mod span;
 pub mod telemetry;
 pub mod template;
@@ -58,7 +60,7 @@ pub mod validators;
 pub use error::{CustomType, Error, ErrorType};
 
 /// Stable API version reported in error responses (`APP_VERSION_STABLE`).
-pub const VERSION: &str = "2.8.0";
+pub const VERSION: &str = "2.8.1";
 
 /// Result alias used across Appwrite crates.
 pub type Result<T, E = Error> = std::result::Result<T, E>;

@@ -478,6 +478,7 @@ impl HttpClient {
         http.set_keepalive(Some(Duration::from_secs(60)));
         // Build TLS with an explicit `ring` provider so binaries that also pull
         // in `aws-lc-rs` do not depend on a process-wide default provider.
+        // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange). Keep ring until the workspace chooses a post-quantum provider.
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut roots = rustls::RootCertStore::empty();

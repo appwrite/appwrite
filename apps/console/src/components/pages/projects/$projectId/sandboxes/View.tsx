@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ID } from '@appwrite.io/console'
 import { Copy, Play, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
@@ -126,6 +126,18 @@ export function View() {
   }, [sandboxes.length, total, displayedPage, requestedPage, pageSize])
 
   const [createOpen, setCreateOpen] = useState(false)
+  const search = useSearch({ strict: false }) as { create?: string }
+  // `?create=sandbox` opens the dialog once, then leaves the URL
+  useEffect(() => {
+    if (search.create !== 'sandbox') return
+    setCreateOpen(true)
+    navigate({
+      to: '/projects/$projectId/sandboxes',
+      params: { projectId },
+      search: {},
+      replace: true,
+    })
+  }, [search.create, navigate, projectId])
   const [deleteTarget, setDeleteTarget] = useState<Sandbox | null>(null)
   const createMutation = useCreateSandbox(projectId)
   const deleteMutation = useDeleteSandbox(projectId)
@@ -391,6 +403,8 @@ export function View() {
       </div>
 
       <CreateSandbox
+        projectId={projectId}
+        orgId={project?.teamId}
         open={createOpen}
         onOpenChange={setCreateOpen}
         onCreate={handleCreate}

@@ -15,6 +15,7 @@ import { X, Plus } from 'lucide-react'
 import { Calendar, Hash } from 'lucide-react'
 import { useT } from '@/lib/i18n/translate'
 import { IndexTypeSelect } from '../_components/IndexTypeSelect'
+import { storesRelatedRowId } from '@/lib/database-relationship-values'
 import type { CollectionIndexType } from '@/lib/databases/collection-index-types'
 
 export type IndexType = CollectionIndexType
@@ -109,12 +110,13 @@ export function IndexDrawer({
           ['point', 'linestring', 'polygon'].includes(col.type) && !col.array,
       )
     } else {
-      // All non-relationship, non-spatial, non-array columns + system fields
-      const regularColumns = availableColumns.filter(
-        (col) =>
-          col.type !== 'relationship' &&
-          !['point', 'linestring', 'polygon'].includes(col.type) &&
-          !col.array, // Exclude array columns - not supported for indexes
+      const indexesRelationships =
+        formData.type === 'key' || formData.type === 'unique'
+      const regularColumns = availableColumns.filter((col) =>
+        col.type === 'relationship'
+          ? indexesRelationships && storesRelatedRowId(col)
+          : !['point', 'linestring', 'polygon'].includes(col.type) &&
+            !col.array,
       )
       return [
         ...SYSTEM_FIELDS.map((sf) => ({ ...sf, required: true, array: false })),

@@ -96,6 +96,13 @@ export function CreateReviewSwitch({ review }: { review: CreateReview }) {
                 'Appwrite reviews each pull request when it is opened or gets new commits, and comments on it.',
               )}
         </p>
+        {review.alreadyOn && (
+          <p className="text-[11px] text-muted-foreground">
+            {t(
+              'It applies to the whole repository, including here. Turn it off from Settings > Git.',
+            )}
+          </p>
+        )}
         {isCloud && !review.alreadyOn && (
           <p className="text-[11px] text-muted-foreground">
             {t("Reviews use your organization's review credits.")}
