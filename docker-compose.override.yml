@@ -719,6 +719,23 @@ services:
       context: .
       dockerfile: Dockerfile.rust
     image: appwrite-rust-dev
+    environment:
+      - _APP_DOMAIN_TARGET_CNAME
+      - _APP_DOMAIN_TARGET_A
+      - _APP_DOMAIN_TARGET_AAAA
+      - _APP_DOMAIN_TARGET_CAA
+      - _APP_DOMAINS_NAMESERVERS
+      - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_COMPUTE_SIZE_LIMIT
+      # Only public feature names reach Rust. Provider and review credentials stay with PHP.
+      - >-
+        _APP_CONSOLE_FEATURES=${_APP_VCS_GITHUB_APP_NAME:+${_APP_VCS_GITHUB_PRIVATE_KEY:+${_APP_VCS_GITHUB_APP_ID:+${_APP_VCS_GITHUB_CLIENT_ID:+${_APP_VCS_GITHUB_CLIENT_SECRET:+${_APP_VCS_GITHUB_WEBHOOK_SECRET:+github}}}}}}
+        ${_APP_VCS_GITEA_ENDPOINT:+${_APP_VCS_GITEA_CLIENT_ID:+${_APP_VCS_GITEA_CLIENT_SECRET:+${_APP_VCS_GITEA_WEBHOOK_SECRET:+gitea}}}}
+        ${_APP_VCS_GITLAB_CLIENT_ID:+${_APP_VCS_GITLAB_CLIENT_SECRET:+${_APP_VCS_GITLAB_WEBHOOK_SECRET:+gitlab}}}
+        ${_APP_VCS_ORIGIN_CLIENT_ID:+${_APP_VCS_ORIGIN_PRIVATE_KEY:+origin}}
+        ${_APP_VCS_ENTIRE_PLUGIN:+${_APP_VCS_ENTIRE_PRIVATE_KEY:+${_APP_VCS_ENTIRE_ISSUER:+entire}}}
+        ${_APP_VCS_BITBUCKET_CLIENT_ID:+${_APP_VCS_BITBUCKET_CLIENT_SECRET:+${_APP_VCS_BITBUCKET_WEBHOOK_SECRET:+bitbucket}}}
+        ${_APP_REVIEWS_SECRET:+reviews}
     ports:
       - 9530:80
     labels:
@@ -738,6 +755,7 @@ services:
         || PathPrefix(`/v1/proxy`)
         || PathPrefix(`/v1/reviews`)
         || PathPrefix(`/v1/console/scopes/`)
+        || Path(`/v1/console/variables`)
         || PathPrefix(`/v1/storage`)
         )
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)

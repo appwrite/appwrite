@@ -196,12 +196,12 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes Locale, Proxy, Reviews, Console scopes and Storage and accepts `localhost`.
+        // Development also routes Locale, Proxy, Reviews, Console scopes, variables and Storage and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || PathPrefix(`/v1/storage`)) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || PathPrefix(`/v1/storage`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -232,6 +232,7 @@ mod tests {
             "/v1/locale",
             "/v1/proxy",
             "/v1/reviews",
+            "/v1/console/variables",
             "/v1/console/scopes",
             "/v1/mock",
         ] {
@@ -295,6 +296,7 @@ mod tests {
             "/v1/reviews/learnings",
             "/v1/reviews/repositories",
             "/v1/reviews/summary",
+            "/v1/console/variables",
             "/v1/console/scopes/project",
             "/v1/console/scopes/organization",
             "/v1/messaging/topics/:topicId/subscribers",

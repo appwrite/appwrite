@@ -1,4 +1,6 @@
-//! Public API key scope catalogs in configuration order.
+//! Public Console settings and API key scope catalogs.
+pub mod variables;
+
 use crate::Result;
 use crate::database::documents::Attributes;
 use crate::platform::params::StaticList;

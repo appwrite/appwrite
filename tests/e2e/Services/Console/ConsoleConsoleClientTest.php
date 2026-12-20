@@ -11,6 +11,8 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\Config\Config;
+use Utopia\System\System;
 
 final class ConsoleConsoleClientTest extends Scope
 {
@@ -23,10 +25,12 @@ final class ConsoleConsoleClientTest extends Scope
         /**
          * Test for SUCCESS
          */
-        $response = $this->client->call(Client::METHOD_GET, '/console/variables', array_merge([
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
+        ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
+        $response = $this->client->call(Client::METHOD_GET, '/console/variables', $headers);
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertIsString($response['body']['_APP_DOMAIN_TARGET_CNAME']);
@@ -56,6 +60,17 @@ final class ConsoleConsoleClientTest extends Scope
 
         $providers = $body['_APP_VCS_PROVIDERS'];
         $this->assertIsList($providers);
+        $expected = [];
+        foreach (Config::getParam('vcs') as $provider => $definition) {
+            foreach ($definition['variables'] ?? [] as $variable) {
+                if (($variable['required'] ?? false) && empty(System::getEnv($variable['envVariable'], ''))) {
+                    continue 2;
+                }
+            }
+            $expected[] = $provider;
+        }
+        $this->assertSame($expected, $providers);
+        $this->assertSame(System::getEnv('_APP_REVIEWS_SECRET', '') !== '', $body['_APP_REVIEWS_ENABLED']);
         $this->assertSame($providers !== [], $body['_APP_VCS_ENABLED']);
         foreach (['_APP_VCS_PROVIDERS_WITH_REPOSITORY_CREATION', '_APP_VCS_PROVIDERS_WITH_PUBLIC_REPOSITORIES'] as $name) {
             $subset = $body[$name];
@@ -66,10 +81,12 @@ final class ConsoleConsoleClientTest extends Scope
 
     public function testGetVariablesSpatialSupport(): void
     {
-        $response = $this->client->call(Client::METHOD_GET, '/console/variables', array_merge([
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
+        ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
+        $response = $this->client->call(Client::METHOD_GET, '/console/variables', $headers);
 
         $this->assertSame(200, $response['headers']['status-code']);
 

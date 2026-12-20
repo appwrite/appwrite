@@ -12,18 +12,25 @@ use Utopia\System\System;
 
 trait ConsoleBase
 {
-    public function testListScopePages(): void
+    private function consoleReadHeaders(array $headers): array
     {
-        $headers = [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ];
         $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
         if ($rust !== '') {
             $this->client->setEndpoint($rust);
             $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
             $headers['x-appwrite-fallback'] = '1';
         }
+
+        return $headers;
+    }
+
+    public function testListScopePages(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ];
+        $headers = $this->consoleReadHeaders($headers);
 
         foreach (['project', 'organization'] as $kind) {
             $path = '/console/scopes/' . $kind;
