@@ -387,7 +387,7 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
     .await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    let cases: [(&[&str], &[&str], i64); 10] = [
+    let cases: [(&[&str], &[&str], i64); 12] = [
         // No order: `orders()` (`:442-459`) adds `$sequence` ascending; `sortKey()` (`:523-538`)
         // puts the pending `n1` ([2, 0, 0]) after every stored row ([1, sequence, 0]). Total
         // (`:259`): 3 counted - 2 stored staged rows (b1, b2) + 2 matching (n1, b1) = 3.
@@ -395,6 +395,8 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
         // A stored update and pending create survive the ID filter. The staged delete does not.
         (&[r#"{"method":"equal","attribute":"$id","values":["b1","n1","b2"]}"#], &["b1", "n1"], 2),
         (&[r#"{"method":"equal","attribute":"$id","values":["b2"]}"#], &[], 0),
+        (&[r#"{"method":"notEqual","attribute":"$id","values":["b1"]}"#], &["b3", "n1"], 2),
+        (&[r#"{"method":"notEqual","attribute":"$id","values":["n1"]}"#], &["b1", "b3"], 2),
         // By pages: n1 7, b3 249, b1 412 + 100.
         (&[r#"{"method":"orderAsc","attribute":"pages"}"#], &["n1", "b3", "b1"], 3),
         // `array_slice($rows, 1, 1)` (`:374`) of the same order; the total ignores the window.
@@ -552,6 +554,7 @@ async fn lists_lay_bulk_staged_rows_over_the_stored_ones() {
         assert_eq!(listed.status, 200, "{}", listed.raw);
         assert!(!ids(&listed).0.iter().any(|id| id == "k1"), "{}", listed.raw);
     }
+    let exclude = Query::not_equal("$id", "k2").to_json().unwrap();
     let minimum = Query::greater_than_equal("pages", 2).to_json().unwrap();
     let maximum = Query::less_than("pages", 3).to_json().unwrap();
     let edited = Query::equal("title", ["Edited"]).to_json().unwrap();
@@ -563,7 +566,7 @@ async fn lists_lay_bulk_staged_rows_over_the_stored_ones() {
         &[
             ("bulkCreate", None, json!([{"$id":"k1","title":"K1","pages":2},{"$id":"k2","title":"K2","pages":3}])),
             ("bulkUpdate", None, json!({"queries":[minimum,maximum],"data":{"title":"Edited"}})),
-            ("bulkDelete", None, json!({"queries":[edited]})),
+            ("bulkDelete", None, json!({"queries":[edited,exclude]})),
         ],
     )
     .await;

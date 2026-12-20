@@ -673,14 +673,20 @@ final class ReadsRustCustomServerTest extends Scope
             $this->assertSame(201, $created['headers']['status-code']);
 
             foreach (['rows' => $rows, 'documents' => $documents] as $resource => $path) {
-                $params = ['transactionId' => $id, 'queries' => [Query::equal('$id', ['staged', 'stored'])->toString()]];
-                $reference = $this->php->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
-                $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
-                $this->assertSame(200, $reference['headers']['status-code']);
-                $this->assertSame(200, $actual['headers']['status-code']);
-                $this->assertSame(['stored', 'staged'], \array_column($actual['body'][$resource], '$id'));
-                $this->assertSame(2, $actual['body']['total']);
-                $this->assertEquals($reference['body'], $actual['body']);
+                foreach ([
+                    [Query::equal('$id', ['staged', 'stored']), ['stored', 'staged']],
+                    [Query::notEqual('$id', 'stored'), ['staged']],
+                    [Query::notEqual('$id', 'staged'), ['stored']],
+                ] as [$filter, $expected]) {
+                    $params = ['transactionId' => $id, 'queries' => [$filter->toString()]];
+                    $reference = $this->php->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
+                    $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+                    $this->assertSame(200, $reference['headers']['status-code']);
+                    $this->assertSame(200, $actual['headers']['status-code']);
+                    $this->assertSame($expected, \array_column($actual['body'][$resource], '$id'));
+                    $this->assertSame(\count($expected), $actual['body']['total']);
+                    $this->assertEquals($reference['body'], $actual['body']);
+                }
 
                 $this->assertTransactionBypassesListCache($headers, $path, $resource, $id);
                 $this->assertQueryLengthBoundary($headers, $path, $resource);

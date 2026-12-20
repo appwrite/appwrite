@@ -552,12 +552,18 @@ const SCALAR_TYPES: [&str; 8] = ["string", "varchar", "text", "mediumtext", "lon
 /// without a timestamp the pending treatment, and ranks it by its place in the transaction.
 const ORDER_INTERNALS: [&str; 4] = ["", "$sequence", "$createdAt", "$updatedAt"];
 
-/// Internal IDs are absent from schema attributes. Match only equality with string IDs.
+/// Internal IDs are absent from schema attributes. Keep the validator's value counts.
 fn id_filter(query: &Query) -> bool {
-    query.attribute() == "$id"
-        && query.method() == Method::Equal
-        && !query.values().is_empty()
-        && query.values().values().all(|value| matches!(value, QValue::Str(_)))
+    if query.attribute() != "$id" {
+        return false;
+    }
+    let values = query.values();
+    let valid_count = match query.method() {
+        Method::Equal => !values.is_empty(),
+        Method::NotEqual => values.len() == 1,
+        _ => false,
+    };
+    valid_count && values.values().all(|value| matches!(value, QValue::Str(_)))
 }
 
 /// Whether a list over staged rows with `queries` is served here: only limits, offsets, orders
