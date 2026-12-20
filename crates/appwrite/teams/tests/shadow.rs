@@ -1,6 +1,6 @@
 //! Shadow mode (`appwrite_core::shadow`): every Teams read served by a shadow
 //! process writes nothing to the databases, the cache or Redis, and attempts
-//! no write the guards have to refuse; every Teams write is refused before it
+//! no write the guards have to refuse; every unmarked write is refused before it
 //! reaches a route. The same reads without shadow mode answer the same and
 //! queue what PHP's `api` shutdown hooks queue for them: the usage job, with
 //! the request's network metrics alone, and no event or audit (no Teams read
@@ -101,4 +101,37 @@ async fn shadow_teams_reads_write_nothing() {
         assert_eq!(metrics, ["network.requests", "network.inbound", "network.outbound"], "{message}");
     }
     remove_databases("shadow");
+}
+
+#[utopia_async::test]
+async fn team_update_dry_runs_return_changes_without_persisting_or_delivering_them() {
+    let pools = pools("shadow-updates").await;
+    let (platform_db, project_db) = seed(&pools, "{}").await;
+    let before = rows(&platform_db, &project_db).await;
+    let commands = Commands::default();
+    let cache = Arc::new(CountingCache::default());
+    let shadow = Arc::new(Shadow::new("teams-fixture"));
+    let shadowed = platform(&pools, cache.clone(), fake_redis(commands.clone()), Some(shadow.clone())).await;
+    let headers = [
+        ADA,
+        ("content-type", "application/json"),
+        ("x-appwrite-shadow", "1"),
+        ("x-appwrite-shadow-key", "teams-fixture"),
+        ("x-appwrite-shadow-effects", "1"),
+    ];
+    for (target, body, field, expected) in [
+        ("/v1/teams/team1", r#"{"name":"Renamed"}"#, "name", "Renamed"),
+        ("/v1/teams/team1/prefs", r#"{"prefs":{"theme":"light"}}"#, "theme", "light"),
+    ] {
+        let reply = support::send_body(&shadowed, "PUT", target, &headers, body.into()).await;
+        assert_eq!(reply.status, 200);
+        assert_eq!(reply.body["status"], 200);
+        assert_eq!(reply.body["body"][field], expected);
+        settle().await;
+        assert_eq!(rows(&platform_db, &project_db).await, before);
+        assert_eq!(cache.writes(), 0);
+        assert!(effects(&commands).is_empty());
+        assert_eq!(shadow.blocked_total(), 0);
+    }
+    remove_databases("shadow-updates");
 }

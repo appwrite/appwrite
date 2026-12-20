@@ -473,7 +473,9 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
 
     let crew =
         [("name", Value::from("Crew")), ("total", Value::from(4)), ("prefs", Value::from(r#"{"theme":"dark"}"#))];
-    let crew = db.create_document("teams", document("team1", &readers(&["team:team1"]), &crew)).await.unwrap();
+    let mut permissions = readers(&["team:team1"]);
+    permissions.push(r#"update("team:team1/owner")"#.to_owned());
+    let crew = db.create_document("teams", document("team1", &permissions, &crew)).await.unwrap();
     let crew = crew.sequence().map(utopia_database::value::to_text).unwrap_or_default();
     let other = [("name", Value::from("Other")), ("total", Value::from(1))];
     let other = db.create_document("teams", document("team2", &readers(&["team:team2"]), &other)).await.unwrap();
@@ -562,6 +564,16 @@ impl Answer {
 
 /// `method target` in project `p1` (another one when `headers` names it).
 pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+    send_body(platform, method, target, headers, Bytes::new()).await
+}
+
+pub async fn send_body(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Bytes,
+) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -572,7 +584,7 @@ pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&
         all.push(("x-appwrite-project", "p1"));
     }
     all.extend_from_slice(headers);
-    let request = utopia_http::Request::new(method, target, all, Bytes::new());
+    let request = utopia_http::Request::new(method, target, all, body);
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
     let mut response_headers: HashMap<String, String> = HashMap::new();

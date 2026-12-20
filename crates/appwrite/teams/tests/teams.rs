@@ -396,3 +396,46 @@ async fn typed_dispatch_validates_named_inputs_before_calling_the_action() {
     assert_eq!(CALLS.load(Ordering::Relaxed), 2);
     remove_databases("typed_dispatch");
 }
+
+#[utopia_async::test]
+async fn team_updates_check_access_and_replace_only_the_requested_fields() {
+    use support::{BOB, send_body};
+
+    let platform = serving("updates", "{}").await;
+    let json = ("content-type", "application/json");
+    let path = "/v1/teams/team1";
+    let prefs = "/v1/teams/team1/prefs";
+    let rename = r#"{"name":"Crew two"}"#;
+    let replace = r#"{"prefs":{"flags":[true,false]}}"#;
+    for (target, body) in [(path, rename), (prefs, replace)] {
+        let denied = send_body(&platform, "PUT", target, &[BOB, json], body.into()).await;
+        assert_eq!(denied.refusal(), (401, "user_unauthorized"));
+        let hidden = send_body(&platform, "PUT", target, &[DEE, json], body.into()).await;
+        assert_eq!(hidden.refusal(), (404, "team_not_found"));
+    }
+    let before = get(&platform, path, &[ADA]).await;
+    assert_eq!(before.body["name"], "Crew");
+    assert_eq!(before.body["prefs"], json!({"theme":"dark"}));
+
+    let owner = [ADA, json];
+    let renamed = send_body(&platform, "PUT", path, &owner, rename.into()).await;
+    assert_eq!(renamed.status, 200);
+    assert_eq!(renamed.body["name"], "Crew two");
+    assert_eq!(renamed.body["prefs"], before.body["prefs"]);
+    for _ in 0..2 {
+        let result = send_body(&platform, "PUT", prefs, &owner, replace.into()).await;
+        assert_eq!(result.status, 200);
+        assert_eq!(result.body, json!({"flags":[true,false]}));
+        assert_eq!(get(&platform, prefs, &[ADA]).await.body, result.body);
+    }
+    let invalid = send_body(&platform, "PUT", prefs, &owner, r#"{"prefs":{"$id":42}}"#.into()).await;
+    assert_eq!(invalid.refusal(), (400, "document_invalid_structure"));
+    assert_eq!(get(&platform, prefs, &[ADA]).await.body, json!({"flags":[true,false]}));
+    let cleared = send_body(&platform, "PUT", prefs, &owner, r#"{"prefs":{}}"#.into()).await;
+    assert_eq!(cleared.status, 200);
+    assert_eq!(cleared.body, json!({}));
+    let after = get(&platform, path, &[ADA]).await;
+    assert_eq!(after.body["name"], "Crew two");
+    assert_eq!(after.body["prefs"], json!({}));
+    remove_databases("updates");
+}

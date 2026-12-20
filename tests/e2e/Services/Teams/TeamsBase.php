@@ -473,6 +473,12 @@ trait TeamsBase
         $this->assertEquals(true, (new DatetimeValidator())->isValid($response['body']['$createdAt']));
         $this->assertArrayHasKey('prefs', $response['body']);
 
+        $saved = $this->client->call(Client::METHOD_GET, '/teams/' . $response['body']['$id'], array_merge([
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertSame(200, $saved['headers']['status-code']);
+        $this->assertSame('Demo New', $saved['body']['name']);
+
         /**
          * Test for FAILURE
          */
@@ -571,6 +577,25 @@ trait TeamsBase
             'funcKey1' => 'funcValue1',
             'funcKey2' => 'funcValue2',
         ]);
+
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $path = '/teams/' . $id . '/prefs';
+        $replacement = ['flags' => [true, false]];
+        foreach ([$replacement, $replacement, []] as $prefs) {
+            $updated = $this->client->call(Client::METHOD_PUT, $path, $headers, ['prefs' => $prefs]);
+            $this->assertSame(200, $updated['headers']['status-code']);
+            $this->assertSame($prefs, $updated['body']);
+            $saved = $this->client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertSame(200, $saved['headers']['status-code']);
+            $this->assertSame($prefs, $saved['body']);
+        }
+
+        $invalid = $this->client->call(Client::METHOD_PUT, $path, $headers, ['prefs' => ['$id' => 42]]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertSame('document_invalid_structure', $invalid['body']['type']);
 
         /**
          * Test for FAILURE

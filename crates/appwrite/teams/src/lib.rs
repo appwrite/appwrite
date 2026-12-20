@@ -6,10 +6,10 @@
 //! response models. The memberships apply the project's membership privacy
 //! policy as PHP does.
 //!
-//! The write contracts are exported for the SDK. Only PHP executes them.
+//! PHP still owns creation, deletion and membership changes.
 #![forbid(unsafe_code)]
 
-use appwrite_core::platform::{Group, Labels, Module, Route};
+use appwrite_core::platform::{Audit, Group, Labels, Module, Route};
 use utopia_http::Method;
 
 /// The Teams module.
@@ -21,6 +21,8 @@ const READ: &[&str] = &["teams.read"];
 
 /// The team and membership reads start while the request is authenticated ([`read_ahead`]).
 const LABELS: Labels = Labels { read_ahead: Some(read_ahead::read_ahead), ..Labels::NONE };
+
+const UPDATE_AUDIT: Audit = Audit { event: "team.update", resource: "team/{response.$id}" };
 
 /// A Teams route: `METHOD "path"`, then its labels by name. No Teams read
 /// has an alias, an event, an audit or a label.
@@ -37,6 +39,7 @@ macro_rules! route {
         $(content_type: $content_type:literal,)?
         params: $params:ident,
         responses: $responses:expr,
+        $(event: $event:literal, audit: $audit:expr,)?
         $(abuse: $abuse:expr,)?
         serve: $serve:ident $(($action:path))?
     ) => {
@@ -46,8 +49,9 @@ macro_rules! route {
             name: $name,
             sdk: $sdk,
             scopes: $scopes,
+            $(event: Some($event), audit: Some($audit),)?
             groups: $crate::GROUPS,
-            labels: route!(@labels $serve $(, $abuse)?),
+            labels: route!(@labels $serve $method $(, $abuse)?),
             summary: $summary,
             description: $description,
             group: $group,
@@ -58,10 +62,11 @@ macro_rules! route {
             serve: $serve $(($action))?,
         }
     };
-    (@labels Php $(, $abuse:expr)?) => {
+    (@labels Php $method:ident $(, $abuse:expr)?) => {
         $crate::Labels { $(abuse: $abuse,)? ..$crate::Labels::NONE }
     };
-    (@labels Rust) => { $crate::LABELS };
+    (@labels Rust GET) => { $crate::LABELS };
+    (@labels Rust PUT) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
 }
 
 mod http;
@@ -81,13 +86,13 @@ impl Module for Teams {
 mod tests {
     use super::*;
 
-    /// `Modules/Teams/Services/Http.php`: the reads, in the order it adds them.
+    /// `Modules/Teams/Services/Http.php`: the routes, in the order it adds them.
     #[test]
     fn routes_keep_their_order() {
         let routes = Teams.routes();
         assert_eq!(routes.len(), 13);
         assert!(routes.iter().all(|route| route.spec().is_some()));
-        assert!(routes.iter().all(|route| route.is_rust() == (route.method() == Method::GET)));
+        assert!(routes.iter().all(|route| route.is_rust() == matches!(*route.method(), Method::GET | Method::PUT)));
         let routes: Vec<(&str, &str, &str, &str)> = routes
             .iter()
             .filter(|route| route.is_rust())
@@ -96,20 +101,27 @@ mod tests {
         let expected = [
             ("GET", "/v1/teams/:teamId", "getTeam", "get"),
             ("GET", "/v1/teams", "listTeams", "list"),
+            ("PUT", "/v1/teams/:teamId", "updateTeamName", "updateName"),
             ("GET", "/v1/teams/:teamId/prefs", "getTeamPreferences", "getPrefs"),
+            ("PUT", "/v1/teams/:teamId/prefs", "updateTeamPreferences", "updatePrefs"),
             ("GET", "/v1/teams/:teamId/memberships/:membershipId", "getTeamMembership", "getMembership"),
             ("GET", "/v1/teams/:teamId/memberships", "listTeamMemberships", "listMemberships"),
         ];
         assert_eq!(routes, expected);
     }
 
-    /// Every route is in the `api` and `teams` groups, needs `teams.read` and
-    /// names no event, audit or label.
+    /// Live routes keep their PHP scope and delivery labels.
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Teams.routes().into_iter().filter(Route::is_rust) {
             assert_eq!(route.groups(), [Group::Api, Group::Teams], "{}", route.path());
-            assert_eq!(route.scopes(), ["teams.read"], "{}", route.path());
+            if route.method() == Method::PUT {
+                assert_eq!(route.scopes(), WRITE);
+                assert!(route.labels().dry_run);
+                assert!(route.audit().is_some() && route.event().is_some());
+                continue;
+            }
+            assert_eq!(route.scopes(), READ);
             assert_eq!(route.namespace(), "teams", "{}", route.path());
             assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
             assert!(route.aliases().is_empty(), "{}", route.path());
