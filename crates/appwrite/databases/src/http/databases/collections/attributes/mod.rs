@@ -9,7 +9,12 @@ pub mod get;
 pub mod integer;
 pub mod ip;
 pub mod list;
+pub mod longtext;
+pub mod mediumtext;
+pub mod string;
+pub mod text;
 pub mod url;
+pub mod varchar;
 
 macro_rules! create_formatted_params {
     ($format:expr, $description:literal) => {

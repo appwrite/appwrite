@@ -269,6 +269,35 @@ fn every_route_is_its_php_action() {
                         assert_eq!(field["optional"], create || field["name"] != "default", "{at}");
                     }
                     assert_eq!(spec["responses"][0]["code"], if create { 202 } else { 200 }, "{at}");
+                } else if matches!(
+                    spec["responses"][0]["model"].as_str(),
+                    Some(
+                        "attributeString"
+                            | "attributeVarchar"
+                            | "attributeText"
+                            | "attributeMediumtext"
+                            | "attributeLongtext"
+                            | "columnString"
+                            | "columnVarchar"
+                            | "columnText"
+                            | "columnMediumtext"
+                            | "columnLongtext"
+                    )
+                ) {
+                    let create = route.method().as_str() == "POST";
+                    let params = spec["params"].as_array().unwrap();
+                    let default = params.iter().find(|p| p["name"] == "default").unwrap();
+                    assert_eq!(default["nullable"], true, "{at}");
+                    assert_eq!(default["optional"], create, "{at}");
+                    assert_eq!(default["min"], 0, "{at}");
+                    assert_eq!(default["max"], 0, "{at}");
+                    let size = params.iter().find(|p| p["name"] == "size");
+                    assert_eq!(size.is_some(), sdk.contains("String") || sdk.contains("Varchar"), "{at}");
+                    if let Some(size) = size {
+                        assert_eq!(size["optional"], !create, "{at}");
+                        assert_eq!(size["nullable"], !create, "{at}");
+                        assert_eq!(size["max"], if sdk.contains("String") { 1_073_741_824 } else { 16_381 }, "{at}");
+                    }
                 } else if sdk == "createTextEmbeddings" {
                     assert_eq!(spec["params"][0]["injections"][0], "plan", "{at}");
                     assert_eq!(spec["params"][1]["default"], "nomic-embed-text", "{at}");

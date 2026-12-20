@@ -64,6 +64,9 @@ pub(super) enum Field {
     NewKey,
     RequiredFlag,
     BooleanDefault { optional: bool },
+    TextDefault { optional: bool },
+    StringSize { optional: bool },
+    VarcharSize { optional: bool },
     FloatValue { optional: bool, example: &'static str },
     Int64Value { optional: bool, example: &'static str },
     DatetimeDefault { optional: bool },
@@ -187,6 +190,16 @@ impl Parameter for Field {
             Self::Int64Value { optional, example } => json!({
                 "validator":"Int64","default":null,"nullable":true,"optional":optional,"example":example,
             }),
+            Self::TextDefault { optional } => json!({
+                "validator":"Text","min":0,"max":0,"default":null,"nullable":true,"optional":optional,"example":"Hello World",
+            }),
+            Self::StringSize { optional } | Self::VarcharSize { optional } => {
+                let max = match self {
+                    Self::StringSize { .. } => 1_073_741_824, // APP_DATABASE_ATTRIBUTE_STRING_MAX_LENGTH
+                    _ => 16_381,
+                };
+                json!({"validator":"Range","min":1,"max":max,"default":null,"nullable":optional,"optional":optional})
+            }
             Self::BooleanDefault { optional } => json!({
                 "validator":"Boolean","default":null,"loose":false,"nullable":true,"optional":optional,
             }),

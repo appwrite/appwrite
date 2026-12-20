@@ -121,7 +121,12 @@ final class SpecParityTest extends TestCase
             if ($api === 'Databases' || $api === 'TablesDB') {
                 $folder = $api === 'Databases' ? 'Collections\\Attributes' : 'Tables\\Columns';
                 $suffix = $api === 'Databases' ? 'Attribute' : 'Column';
-                foreach (['Email' => 'Email', 'IP' => 'Ip', 'URL' => 'Url', 'Datetime' => 'Datetime', 'Enum' => 'Enum', 'Float' => 'Float', 'Integer' => 'Integer', 'BigInt' => 'BigInt'] as $class => $type) {
+                foreach (['Email', 'IP', 'URL', 'Datetime', 'Enum', 'Float', 'Integer', 'BigInt', 'String', 'Varchar', 'Text', 'Mediumtext', 'Longtext'] as $class) {
+                    $type = match ($class) {
+                        'IP' => 'Ip',
+                        'URL' => 'Url',
+                        default => $class,
+                    };
                     $contracts["$folder\\$class\\Create"] = "create$type$suffix";
                     $contracts["$folder\\$class\\Update"] = "update$type$suffix";
                 }
@@ -325,6 +330,12 @@ final class SpecParityTest extends TestCase
                     $this->assertSame($param['optional'], $route->getParams()[$key]['optional'], "$name.$key.optional");
                     $expected = $expected->getValidator();
                     $actual = $actual->getValidator();
+                }
+                if (\in_array($key, ['size', 'default'], true) && \preg_match('/^(create|update)(String|Varchar|Text|Mediumtext|Longtext)(Attribute|Column)$/', $name)) {
+                    $values = $key === 'size' ? [0, 1, 16381, 16382, APP_DATABASE_ATTRIBUTE_STRING_MAX_LENGTH, APP_DATABASE_ATTRIBUTE_STRING_MAX_LENGTH + 1] : ['', 'Hello World'];
+                    foreach ($values as $value) {
+                        $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key");
+                    }
                 }
                 if (\in_array($key, ['min', 'max', 'default'], true) && \preg_match('/^(create|update)(Float|Integer|BigInt)(Attribute|Column)$/', $name)) {
                     $this->assertSame($expected::class, $actual::class, "$name.$key");
