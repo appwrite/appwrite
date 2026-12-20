@@ -219,7 +219,7 @@ class Google extends Store
         $session = $this->restore($upload, $checkpoint);
         $response = $session === null ? null : $this->probe($upload, $session['session']);
 
-        if ($session === null || ($response instanceof ResponseInterface && \in_array($response->getStatusCode(), self::SESSION_ENDED, true))) {
+        if ($session === null || \in_array($response->getStatusCode(), self::SESSION_ENDED, true)) {
             $session = $this->open($upload);
             $response = null;
             $progress?->save([...$session, 'offset' => 0]);

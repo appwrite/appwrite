@@ -59,7 +59,10 @@ impl Tree {
         let Some(slots) = self.live.get_mut(&node) else {
             return;
         };
-        if let Some(at) = slots.iter().position(|(k, _)| k == key) {
+        if let Some(at) = slots.iter().position(|(k, _)| {
+            crate::macros::step!();
+            k == key
+        }) {
             let (_, slot) = slots.swap_remove(at);
             self.links[slot] = None;
         }
@@ -159,6 +162,7 @@ struct Groups {
 
 impl Groups {
     fn push(&mut self, key: String, node: usize) {
+        crate::macros::step!();
         match self.at.get(&key) {
             Some(&at) => self.groups[at].1.push(node),
             None => {
@@ -184,6 +188,7 @@ fn assign_pages(
     // The position of each id in `assigned`.
     let mut positions: HashMap<String, usize> = HashMap::new();
     for &node in docs {
+        crate::macros::step!();
         let mut held = related_by_document.get(tree.docs[node].id()).cloned().unwrap_or_default();
         if let Some(page) = page {
             let ids: Vec<&str> = held.iter().map(|&h| tree.docs[h].id()).collect();
@@ -191,6 +196,7 @@ fn assign_pages(
             held = held[window].to_vec();
         }
         for &h in &held {
+            crate::macros::step!();
             let held_id = tree.docs[h].id();
             match positions.get(held_id) {
                 Some(&position) => assigned[position] = h,
@@ -396,6 +402,7 @@ fn back_referenced(tree: &Tree, docs: &[usize]) -> Plan {
 fn nodes_by_id(tree: &Tree, range: Range<usize>) -> HashMap<String, usize> {
     let mut by_id = HashMap::with_capacity(range.len());
     for node in range {
+        crate::macros::step!();
         by_id.insert(tree.docs[node].id().to_owned(), node);
     }
     by_id
@@ -788,6 +795,7 @@ impl Relationships {
                     else {
                         continue;
                     };
+                    crate::macros::step!();
                     match at.get(&document_id) {
                         Some(&at) => by_document[at].1.push(related_id.clone()),
                         None => {

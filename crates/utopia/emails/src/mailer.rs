@@ -20,21 +20,33 @@ pub enum DeliveryStatus {
     Success,
     /// Recipient rejected by the transport.
     Failed,
+    /// The provider may have accepted this recipient. Do not retry automatically.
+    Unconfirmed,
 }
 
 /// Per-recipient delivery result returned by a [`Transport`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RecipientOutcome {
     /// Recipient email address.
     pub recipient: String,
     /// Delivery status for this recipient.
     pub status: DeliveryStatus,
-    /// Transport diagnostic when [`DeliveryStatus::Failed`].
+    /// Transport diagnostic for a failed or unconfirmed recipient.
     pub error: Option<String>,
     /// Protocol status code (e.g. SMTP `550` or `451`) when [`DeliveryStatus::Failed`], if known.
     pub code: Option<u16>,
     /// True when the recipient failure is permanent (e.g. SMTP `5xx`), so retrying cannot succeed.
     pub permanent: bool,
+}
+
+impl fmt::Debug for RecipientOutcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RecipientOutcome")
+            .field("status", &self.status)
+            .field("code", &self.code)
+            .field("permanent", &self.permanent)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Summary returned when a transport finishes a send attempt.

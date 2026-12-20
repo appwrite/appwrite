@@ -315,6 +315,8 @@ export const heReviewsDictionary: Record<string, string> = {
     'אפשר להפעיל אותה בהמשך בהגדרות > Git.',
   'Code review is already on for this repository.':
     'סקירת הקוד כבר מופעלת למאגר הזה.',
+  'It applies to the whole repository, including here. Turn it off from Settings > Git.':
+    'היא חלה על המאגר כולו, כולל כאן. אפשר לכבות אותה בהגדרות > Git.',
   'Appwrite reviews each pull request when it is opened or gets new commits, and comments on it.':
     'Appwrite סוקר כל Pull request כשהוא נפתח או מקבל קומיטים חדשים, ומגיב בו.',
   "Reviews use your organization's review credits.":

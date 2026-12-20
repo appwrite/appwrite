@@ -242,6 +242,9 @@ impl Database {
                 let (collection, chunk) = (&collection, chunk.clone());
                 async move {
                     let batch = self.inner.adapter.create_documents(collection, chunk.clone()).await?;
+                    if let [one] = batch.as_slice() {
+                        self.observe_written(collection.id(), one);
+                    }
                     self.join(Event::DocumentsCreate, || Domain::DocumentBatchCreated {
                         collection: collection.id().to_owned(),
                         count: batch.len() as i64,
@@ -267,6 +270,7 @@ impl Database {
 
             if on_next.is_some() || has_relationships {
                 batch = adapter.get_sequences(&collection, batch).await?;
+                super::super::readback::observe(self, &collection, &batch);
             }
 
             if let Some(hook) = self.relationship_hook()
