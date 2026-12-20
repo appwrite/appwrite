@@ -4,9 +4,11 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Docker\Compose;
 use Appwrite\Docker\Env;
+use Appwrite\Installer\Scheme;
 use Appwrite\Platform\Installer\Validator\AppDomain;
 use Utopia\Console\Console;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Nullable;
 use Utopia\Validator\Port;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
@@ -36,6 +38,7 @@ class Upgrade extends Install
             ->param('topology', 'combined', new WhiteList(['combined', 'separate']), 'Worker and scheduler topology (combined|separate)', true)
             ->param('channel', Install::CHANNEL_STABLE, new WhiteList([Install::CHANNEL_STABLE, Install::CHANNEL_NIGHTLY]), 'Release channel to track (stable|nightly). Nightly is unsupported and moves daily.', true)
             ->param('domain', '', new AppDomain(), 'Appwrite hostname, also used as the custom domain CNAME target', true)
+            ->param('force-https', null, new Nullable(new WhiteList([Scheme::ENABLED, Scheme::DISABLED], true)), 'Force HTTPS (enabled|disabled). A fresh install defaults to enabled for a public hostname; an upgrade keeps the existing value', true)
             ->param('migrate', false, new Boolean(true), 'Run database migration after upgrade', true)
             ->callback($this->action(...));
     }
@@ -51,6 +54,7 @@ class Upgrade extends Install
         string $topology = 'combined',
         string $channel = Install::CHANNEL_STABLE,
         string $domain = '',
+        ?string $forceHttps = null,
         bool $migrate = false,
     ): void {
         $this->isUpgrade = true;
@@ -107,7 +111,7 @@ class Upgrade extends Install
 
         $this->lockedDatabase = $database;
 
-        parent::action($httpPort, $httpsPort, $organization, $image, $interactive, $noStart, $database, $topology, $channel, $domain);
+        parent::action($httpPort, $httpsPort, $organization, $image, $interactive, $noStart, $database, $topology, $channel, $domain, forceHttps: $forceHttps);
     }
 
     protected function startWebServer(

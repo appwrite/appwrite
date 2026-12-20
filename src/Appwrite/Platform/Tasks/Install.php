@@ -9,6 +9,7 @@ use Appwrite\Docker\Compose\Files;
 use Appwrite\Docker\Compose\Generator;
 use Appwrite\Docker\Env;
 use Appwrite\Installer\Report;
+use Appwrite\Installer\Scheme;
 use Appwrite\Installer\Secret;
 use Appwrite\Migration\Infrastructure\Migration as InfrastructureMigration;
 use Appwrite\Platform\Installer\Runtime\State;
@@ -30,6 +31,7 @@ use Utopia\Psr7\Method;
 use Utopia\Psr7\Request\Factory as RequestFactory;
 use Utopia\System\System;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Nullable;
 use Utopia\Validator\Port;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
@@ -90,6 +92,7 @@ class Install extends Action
             ->param('topology', 'combined', new WhiteList(['combined', 'separate']), 'Worker and scheduler topology (combined|separate)', true)
             ->param('channel', self::CHANNEL_STABLE, new WhiteList([self::CHANNEL_STABLE, self::CHANNEL_NIGHTLY]), 'Release channel to track (stable|nightly). Nightly is unsupported and moves daily.', true)
             ->param('domain', '', new AppDomain(), 'Appwrite hostname, also used as the custom domain CNAME target', true)
+            ->param('force-https', null, new Nullable(new WhiteList([Scheme::ENABLED, Scheme::DISABLED], true)), 'Force HTTPS (enabled|disabled). A fresh install defaults to enabled for a public hostname; an upgrade keeps the existing value', true)
             ->callback($this->action(...));
     }
 
@@ -103,7 +106,8 @@ class Install extends Action
         string $database,
         string $topology,
         string $channel = self::CHANNEL_STABLE,
-        string $domain = ''
+        string $domain = '',
+        ?string $forceHttps = null
     ): void {
         $this->channel = $channel;
         $isUpgrade = $this->isUpgrade;
@@ -161,41 +165,16 @@ class Install extends Action
                 Console::warning('Traefik not found. Falling back to default ports.');
             }
 
+            $envData = @file_get_contents($this->path . '/' . $this->getEnvFileName());
+            $vars = $this->existingVariables($vars, $oldVersion ? $data : '', $oldVersion && $envData !== false ? $envData : '');
+
             if ($oldVersion) {
-                foreach ($compose->getServices() as $service) {
-                    $env = $service->getEnvironment()->list();
-
-                    foreach ($env as $key => $value) {
-                        if (is_null($value)) {
-                            continue;
-                        }
-
-                        $configVar = $vars[$key] ?? [];
-                        if (!empty($configVar) && !($configVar['overwrite'] ?? false)) {
-                            $vars[$key]['default'] = $value;
-                        }
-                    }
-                }
-
-                $envData = @file_get_contents($this->path . '/' . $this->getEnvFileName());
-
                 if ($envData !== false) {
                     if (!$isLocalInstall) {
                         Console::info('Env file found, creating backup: .env.' . $time . '.backup');
                         file_put_contents($this->path . '/.env.' . $time . '.backup', $envData);
                     }
                     $env = new Env($envData);
-
-                    foreach ($env->list() as $key => $value) {
-                        if (is_null($value)) {
-                            continue;
-                        }
-
-                        $configVar = $vars[$key] ?? [];
-                        if (!empty($configVar) && !($configVar['overwrite'] ?? false)) {
-                            $vars[$key]['default'] = $value;
-                        }
-                    }
 
                     // The compose file publishes ${_APP_HTTP_PORT} and ${_APP_HTTPS_PORT}, so .env holds the ports in use.
                     $defaultHttpPort = ($env->list()['_APP_HTTP_PORT'] ?? '') ?: $defaultHttpPort;
@@ -295,6 +274,10 @@ class Install extends Action
             $userInput['_APP_DOMAIN_TARGET'] = $domain;
         }
 
+        if ($forceHttps !== null) {
+            $userInput[Scheme::VARIABLE] = $forceHttps;
+        }
+
         foreach ($vars as $var) {
             if (isset($userInput[$var['name']])) {
                 continue;
@@ -334,7 +317,7 @@ class Install extends Action
 
         $shouldGenerateSecrets = !$existingInstallation && !$isUpgrade;
         $input = $this->prepareEnvironmentVariables($userInput, $vars, $shouldGenerateSecrets);
-        $this->performInstallation($httpPort, $httpsPort, $organization, $image, $input, $noStart, null, null, $isUpgrade, migrate: $this->migrate, source: $source);
+        $this->performInstallation($httpPort, $httpsPort, $organization, $image, $input, $noStart, null, null, $isUpgrade, migrate: $this->migrate, source: $source, httpsExplicit: $forceHttps !== null);
     }
 
 
@@ -455,6 +438,10 @@ class Install extends Action
             if ($value !== null && $value !== '') {
                 $input[$key] = $value;
             }
+        }
+
+        if ($shouldGenerateSecrets && ($userInput[Scheme::VARIABLE] ?? '') === '') {
+            $input[Scheme::VARIABLE] = Scheme::value(Scheme::defaultFor((string) ($input['_APP_DOMAIN'] ?? '')));
         }
 
         foreach ($vars as $var) {
@@ -596,6 +583,7 @@ class Install extends Action
         ?callable $onComplete = null,
         bool $migrate = false,
         string $source = Report::SOURCE_CLI,
+        bool $httpsExplicit = false,
     ): void {
         $isLocalInstall = $this->isLocalInstall();
         $this->applyLocalPaths($isLocalInstall, false);
@@ -722,6 +710,8 @@ class Install extends Action
             'topology' => $this->topology,
             // Reviews are optional: the review service is added only once its secret is set.
             'reviews' => ($input['_APP_REVIEWS_SECRET'] ?? '') !== '',
+            'httpsRedirect' => $this->httpsRedirect($input, $httpsExplicit),
+            'httpsPort' => Scheme::port($httpsPort),
         ]);
 
         $templateForEnv->setParam('vars', $input);
@@ -1840,6 +1830,63 @@ class Install extends Action
         $composeFile = $this->path . '/' . $this->getComposeFileName();
         $data = @file_get_contents($composeFile);
         return !empty($data) ? $data : '';
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $vars
+     * @return array<string, array<string, mixed>>
+     */
+    protected function existingVariables(array $vars, string $compose, string $env): array
+    {
+        $vars[Scheme::VARIABLE]['default'] = Scheme::DISABLED;
+
+        $sources = [];
+
+        if ($compose !== '') {
+            foreach ((new Compose($compose))->getServices() as $service) {
+                $sources[] = $service->getEnvironment()->list();
+            }
+        }
+
+        if ($env !== '') {
+            $sources[] = (new Env($env))->list();
+        }
+
+        foreach ($sources as $source) {
+            foreach ($source as $key => $value) {
+                if ($value === null) {
+                    continue;
+                }
+
+                $configVar = $vars[$key] ?? [];
+                if (!empty($configVar) && !($configVar['overwrite'] ?? false)) {
+                    $vars[$key]['default'] = $value;
+                }
+            }
+        }
+
+        $vars[Scheme::VARIABLE]['default'] = Scheme::value(Scheme::fromExisting([Scheme::VARIABLE => (string) $vars[Scheme::VARIABLE]['default']]));
+
+        return $vars;
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     */
+    protected function httpsRedirect(array $input, bool $explicit): bool
+    {
+        $compose = $this->readExistingCompose();
+        $env = @file_get_contents($this->path . '/' . $this->getEnvFileName());
+
+        $previous = null;
+        if ($compose !== '' || $env !== false) {
+            $existing = $this->existingVariables([Scheme::VARIABLE => ['name' => Scheme::VARIABLE, 'default' => '']], $compose, $env === false ? '' : $env);
+            $previous = Scheme::fromExisting([Scheme::VARIABLE => (string) $existing[Scheme::VARIABLE]['default']]);
+        }
+
+        $previouslyRedirected = \str_contains($compose, Generator::ROUTER_HTTPS_REDIRECT);
+
+        return Scheme::redirects(($input[Scheme::VARIABLE] ?? '') === Scheme::ENABLED, $previous, $previouslyRedirected, $explicit);
     }
 
     protected function generatePasswordValue(string $varName, Password $password): string

@@ -5,11 +5,34 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Docker\Compose\Generator;
+use Appwrite\Installer\Scheme;
 use Appwrite\Platform\Tasks\Install;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class InstallTest extends TestCase
 {
+    private const string COMPOSE_FILE = 'docker-compose.yml';
+    private const string ENV_FILE = '.env';
+    private const string PUBLIC_DOMAIN = 'appwrite.example.com';
+
+    private string $directory = '';
+
+    protected function tearDown(): void
+    {
+        if ($this->directory === '') {
+            return;
+        }
+
+        foreach ([self::COMPOSE_FILE, self::ENV_FILE] as $file) {
+            @\unlink($this->directory . '/' . $file);
+        }
+
+        @\rmdir($this->directory);
+        $this->directory = '';
+    }
+
     /**
      * @return array<string, array<string, mixed>>
      */
@@ -18,6 +41,118 @@ final class InstallTest extends TestCase
         return [
             '_APP_SIGNING_KEY_V1' => ['name' => '_APP_SIGNING_KEY_V1', 'default' => $signingKey, 'filter' => 'token'],
         ];
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private static function httpsVariables(string $domain, string $default): array
+    {
+        return [
+            '_APP_DOMAIN' => ['name' => '_APP_DOMAIN', 'default' => $domain, 'filter' => ''],
+            Scheme::VARIABLE => ['name' => Scheme::VARIABLE, 'default' => $default, 'filter' => ''],
+        ];
+    }
+
+    private static function env(?string $value): string
+    {
+        $env = '_APP_DOMAIN=' . self::PUBLIC_DOMAIN . "\n";
+
+        return $value === null ? $env : $env . Scheme::VARIABLE . '=' . $value . "\n";
+    }
+
+    private static function compose(bool $redirect, ?string $inline = null): string
+    {
+        $router = 'traefik.http.routers.' . Generator::ROUTER_HTTPS_REDIRECT;
+        $middleware = 'traefik.http.middlewares.' . Generator::ROUTER_HTTPS_REDIRECT . '.redirectscheme';
+        $labels = [
+            'traefik.enable=true',
+            'traefik.constraint-label-stack=appwrite',
+            'traefik.http.routers.appwrite_api_http.entrypoints=appwrite_web',
+            'traefik.http.routers.appwrite_api_http.rule=PathPrefix(`/`)',
+            'traefik.http.routers.appwrite_api_http.service=appwrite_api',
+        ];
+
+        if ($redirect) {
+            \array_push(
+                $labels,
+                $router . '.entrypoints=appwrite_web',
+                $router . '.rule=(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !PathPrefix(`/.well-known/acme-challenge`)',
+                $router . '.priority=2000',
+                $router . '.middlewares=' . Generator::ROUTER_HTTPS_REDIRECT,
+                $router . '.service=noop@internal',
+                $middleware . '.scheme=https',
+                $middleware . '.permanent=true',
+            );
+        }
+
+        $environment = [
+            '_APP_ENV',
+            '_APP_OPTIONS_ROUTER_PROTECTION',
+            $inline === null ? Scheme::VARIABLE : Scheme::VARIABLE . '=' . $inline,
+            '_APP_OPTIONS_ROUTER_FORCE_HTTPS',
+            '_APP_DOMAIN',
+        ];
+
+        $lines = [
+            'services:',
+            '  traefik:',
+            '    image: traefik:3.8',
+            '    container_name: appwrite-traefik',
+            '    ports:',
+            '      - ${_APP_HTTP_PORT:-80}:80',
+            '      - ${_APP_HTTPS_PORT:-443}:443',
+            '  appwrite:',
+            '    container_name: appwrite',
+            '    image: appwrite/appwrite:1.9.0',
+            '    labels:',
+            ...\array_map(static fn (string $label): string => '      - ' . $label, $labels),
+            '    environment:',
+            ...\array_map(static fn (string $variable): string => '      - ' . $variable, $environment),
+        ];
+
+        return \implode("\n", $lines) . "\n";
+    }
+
+    private function installer(): Install
+    {
+        $this->directory = \sys_get_temp_dir() . '/appwrite-install-test-' . \bin2hex(\random_bytes(8));
+        $this->assertTrue(\mkdir($this->directory, 0755, true));
+
+        return new class ($this->directory) extends Install {
+            public function __construct(string $path)
+            {
+                parent::__construct();
+                $this->path = $path;
+                $this->isLocalInstall = false;
+            }
+        };
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $vars
+     * @return array<string, array<string, mixed>>
+     */
+    private function existingVariables(Install $installer, array $vars, string $compose, string $env): array
+    {
+        $call = \Closure::bind(static fn (Install $installer): array => $installer->existingVariables($vars, $compose, $env), null, Install::class);
+
+        return $call($installer);
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     */
+    private function httpsRedirect(Install $installer, array $input, bool $explicit): bool
+    {
+        $call = \Closure::bind(static fn (Install $installer): bool => $installer->httpsRedirect($input, $explicit), null, Install::class);
+
+        return $call($installer);
+    }
+
+    private function write(string $file, string $content): void
+    {
+        $this->assertNotFalse(\file_put_contents($this->directory . '/' . $file, $content));
     }
 
     public function testFreshInstallGeneratesSigningKey(): void
@@ -39,5 +174,114 @@ final class InstallTest extends TestCase
         $input = (new Install())->prepareEnvironmentVariables([], self::variables('installed-signing-key'), shouldGenerateSecrets: false);
 
         $this->assertSame('installed-signing-key', $input['_APP_SIGNING_KEY_V1']);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function existingVariablesProvider(): iterable
+    {
+        yield 'key missing from both sources' => ['', self::env(null), Scheme::DISABLED];
+        yield '.env enabled' => ['', self::env(Scheme::ENABLED), Scheme::ENABLED];
+        yield '.env disabled' => ['', self::env(Scheme::DISABLED), Scheme::DISABLED];
+        yield '.env empty value' => ['', self::env(''), Scheme::DISABLED];
+        yield 'compose inline enabled' => [self::compose(false, Scheme::ENABLED), '', Scheme::ENABLED];
+        yield 'both sources empty' => ['', '', Scheme::DISABLED];
+    }
+
+    #[DataProvider('existingVariablesProvider')]
+    public function testExistingVariablesCarriesHttpsOver(string $compose, string $env, string $expected): void
+    {
+        $vars = $this->existingVariables($this->installer(), self::httpsVariables(self::PUBLIC_DOMAIN, Scheme::ENABLED), $compose, $env);
+
+        $this->assertSame($expected, $vars[Scheme::VARIABLE]['default']);
+    }
+
+    public function testExistingVariablesOnlyMergesKnownVariables(): void
+    {
+        $vars = $this->existingVariables($this->installer(), self::httpsVariables('localhost', Scheme::ENABLED), self::compose(false), self::env(Scheme::ENABLED) . "_APP_UNKNOWN=value\n");
+
+        $this->assertSame(self::PUBLIC_DOMAIN, $vars['_APP_DOMAIN']['default']);
+        $this->assertSame(['_APP_DOMAIN', Scheme::VARIABLE], \array_keys($vars));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, string, string, bool, string}>
+     */
+    public static function prepareEnvironmentVariablesProvider(): iterable
+    {
+        yield 'fresh public domain' => [[], self::PUBLIC_DOMAIN, Scheme::ENABLED, true, Scheme::ENABLED];
+        yield 'fresh localhost' => [[], 'localhost', Scheme::ENABLED, true, Scheme::DISABLED];
+        yield 'fresh lan domain' => [[], 'nas.lan', Scheme::ENABLED, true, Scheme::DISABLED];
+        yield 'fresh single label' => [[], 'appwrite', Scheme::ENABLED, true, Scheme::DISABLED];
+        yield 'fresh explicit disabled' => [[Scheme::VARIABLE => Scheme::DISABLED], self::PUBLIC_DOMAIN, Scheme::ENABLED, true, Scheme::DISABLED];
+        yield 'fresh explicit empty on a public domain' => [[Scheme::VARIABLE => ''], self::PUBLIC_DOMAIN, Scheme::ENABLED, true, Scheme::ENABLED];
+        yield 'fresh explicit empty on localhost' => [[Scheme::VARIABLE => ''], 'localhost', Scheme::ENABLED, true, Scheme::DISABLED];
+        yield 'fresh domain from user input' => [['_APP_DOMAIN' => self::PUBLIC_DOMAIN], 'localhost', Scheme::ENABLED, true, Scheme::ENABLED];
+        yield 'existing keeps enabled' => [[], 'localhost', Scheme::ENABLED, false, Scheme::ENABLED];
+        yield 'existing keeps disabled' => [[], self::PUBLIC_DOMAIN, Scheme::DISABLED, false, Scheme::DISABLED];
+        yield 'existing explicit enabled' => [[Scheme::VARIABLE => Scheme::ENABLED], self::PUBLIC_DOMAIN, Scheme::DISABLED, false, Scheme::ENABLED];
+    }
+
+    /**
+     * @param array<string, string> $userInput
+     */
+    #[DataProvider('prepareEnvironmentVariablesProvider')]
+    public function testPrepareEnvironmentVariablesResolvesHttps(array $userInput, string $domain, string $default, bool $fresh, string $expected): void
+    {
+        $input = (new Install())->prepareEnvironmentVariables($userInput, self::httpsVariables($domain, $default), $fresh);
+
+        $this->assertSame($expected, $input[Scheme::VARIABLE]);
+    }
+
+    public function testPrepareEnvironmentVariablesResolvesHttpsWithExternalDatabase(): void
+    {
+        $vars = self::httpsVariables('localhost', Scheme::ENABLED);
+        $vars['_APP_DB_HOST'] = ['name' => '_APP_DB_HOST', 'default' => 'db.example.com', 'filter' => ''];
+
+        $input = (new Install())->prepareEnvironmentVariables([], $vars, shouldGenerateSecrets: true);
+
+        $this->assertSame('db.example.com', $input['_APP_DB_HOST']);
+        $this->assertSame(Scheme::DISABLED, $input[Scheme::VARIABLE]);
+    }
+
+    /**
+     * @return iterable<string, array{?string, ?string, string, bool, bool}>
+     */
+    public static function httpsRedirectProvider(): iterable
+    {
+        yield 'nothing on disk' => [null, null, Scheme::ENABLED, false, true];
+        yield '.env enabled without the router' => [self::compose(false), self::env(Scheme::ENABLED), Scheme::ENABLED, false, false];
+        yield '.env enabled with the router' => [self::compose(true), self::env(Scheme::ENABLED), Scheme::ENABLED, false, true];
+        yield '.env without the key' => [self::compose(false), self::env(null), Scheme::ENABLED, false, true];
+        yield 'compose without .env' => [self::compose(false), null, Scheme::ENABLED, false, true];
+        yield 'compose with the router without .env' => [self::compose(true), null, Scheme::ENABLED, false, true];
+        yield '.env enabled with an explicit option' => [self::compose(false), self::env(Scheme::ENABLED), Scheme::ENABLED, true, true];
+        yield 'disabled with the router' => [self::compose(true), self::env(Scheme::ENABLED), Scheme::DISABLED, false, false];
+        yield 'compose inline enabled' => [self::compose(false, Scheme::ENABLED), null, Scheme::ENABLED, false, false];
+        yield 'compose inline enabled with an explicit option' => [self::compose(false, Scheme::ENABLED), null, Scheme::ENABLED, true, true];
+    }
+
+    #[DataProvider('httpsRedirectProvider')]
+    public function testHttpsRedirect(?string $compose, ?string $env, string $value, bool $explicit, bool $expected): void
+    {
+        $installer = $this->installer();
+
+        if ($compose !== null) {
+            $this->write(self::COMPOSE_FILE, $compose);
+        }
+
+        if ($env !== null) {
+            $this->write(self::ENV_FILE, $env);
+        }
+
+        $this->assertSame($expected, $this->httpsRedirect($installer, [Scheme::VARIABLE => $value], $explicit));
+    }
+
+    public function testComposeFixturesCarryTheVariable(): void
+    {
+        $this->assertStringContainsString(Generator::ROUTER_HTTPS_REDIRECT, self::compose(true));
+        $this->assertStringNotContainsString(Generator::ROUTER_HTTPS_REDIRECT, self::compose(false));
+        $this->assertStringContainsString(Scheme::VARIABLE . '=' . Scheme::ENABLED, self::compose(false, Scheme::ENABLED));
     }
 }
