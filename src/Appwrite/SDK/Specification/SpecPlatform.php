@@ -6,8 +6,10 @@ use Appwrite\Abuse\Limit;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Functions\Services\Http as FunctionsService;
+use Appwrite\Platform\Modules\Tokens\Module as TokensModule;
 use Appwrite\SDK\Declaration;
 use Utopia\Database\Database;
+use Utopia\Platform;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Service;
@@ -15,10 +17,46 @@ use Utopia\Platform\Service;
 /** Register documentation in service order without constructing the corresponding HTTP actions. */
 final class SpecPlatform extends Appwrite
 {
-    /** @param array<string, list<array<string, mixed>>> $routes */
-    public function __construct(private readonly array $routes)
+    /**
+     * Modules whose PHP code is gone, each documented in the slot after the module named here.
+     *
+     * @var array<string, class-string<Platform\Module>>
+     */
+    public const array RUST_ONLY = ['users' => TokensModule::class];
+
+    /**
+     * @param array<string, list<array<string, mixed>>> $routes
+     * @param bool $reference Document every module that still has PHP code from PHP, for comparison.
+     */
+    public function __construct(private readonly array $routes, private readonly bool $reference = false)
     {
         parent::__construct();
+
+        foreach (self::RUST_ONLY as $name => $after) {
+            if (empty($this->routes[$name])) {
+                throw new \LogicException("Missing Rust $name declarations");
+            }
+            $service = new class () extends Service {
+            };
+            $service->setType(Service::TYPE_HTTP);
+            foreach ($this->routes[$name] as $definition) {
+                $service->addAction($definition['name'], $this->declaration($definition));
+            }
+            $module = new class () extends Platform\Module {
+            };
+            $module->addService('http', $service);
+
+            $position = null;
+            foreach ($this->modules as $index => $registered) {
+                if ($registered instanceof $after) {
+                    $position = $index + 1;
+                }
+            }
+            if ($position === null) {
+                throw new \LogicException("Missing module before Rust $name declarations");
+            }
+            \array_splice($this->modules, $position, 0, [$module]);
+        }
     }
 
     protected function initHttp(array $services): void
@@ -29,14 +67,14 @@ final class SpecPlatform extends Appwrite
             $suffix = '\\Services\\Http';
             $class = $service::class;
             $module = \strtolower(\substr($class, \strlen($prefix), -\strlen($suffix)));
-            if (!\str_starts_with($class, $prefix) || !\str_ends_with($class, $suffix)) {
+            if ($this->reference || !\str_starts_with($class, $prefix) || !\str_ends_with($class, $suffix)) {
                 parent::initHttp([$service]);
                 continue;
             }
 
             if (empty($this->routes[$module])) {
                 // A dropped export must never fall back to PHP for a migrated module.
-                if (\in_array($module, ['account', 'databases', 'messaging', 'teams', 'users'], true)) {
+                if (\in_array($module, ['account', 'databases', 'messaging', 'teams'], true)) {
                     throw new \LogicException("Missing Rust $module declarations");
                 }
                 parent::initHttp([$service]);

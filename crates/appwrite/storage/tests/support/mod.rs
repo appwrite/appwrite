@@ -364,7 +364,7 @@ fn file_attributes() -> Vec<Attribute> {
 }
 
 /// The collections of a project's users, sessions and buckets.
-async fn collections(db: &Database) {
+pub async fn collections(db: &Database) {
     let users = vec![
         Attribute::string("name", 128),
         Attribute::string("email", 320),
@@ -435,7 +435,7 @@ async fn user(db: &Database, id: &str, session: &str, name: &str) {
 /// Creates bucket `id` with `permissions`, and its files collection
 /// (`bucket_<sequence>`), as `Buckets/Create.php` does. Returns the
 /// collection.
-async fn bucket(db: &Database, id: &str, permissions: Vec<String>, enabled: bool, file_security: bool) -> String {
+pub async fn bucket(db: &Database, id: &str, permissions: Vec<String>, enabled: bool, file_security: bool) -> String {
     let fields = [
         ("enabled", Value::Bool(enabled)),
         ("name", Value::from(id)),

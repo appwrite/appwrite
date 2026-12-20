@@ -94,7 +94,8 @@ fn serve() {
     let runtime = appwrite_core::process::runtime(workers);
 
     runtime.block_on(async move {
-        let config = Config::from_env();
+        let mut config = Config::from_env();
+        appwrite_server::scope(&mut config, &std::env::var("_APP_RUST_MODULES").unwrap_or_default());
         let development = config.development;
         let state = match State::new(config, Arc::new(DefaultHooks)).await {
             Ok(s) => Arc::new(s),

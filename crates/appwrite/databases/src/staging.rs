@@ -34,12 +34,12 @@ pub(crate) async fn transaction(context: &Context, db: &Database, id: &str) -> R
 }
 
 /// `getAttribute('status', '') === 'pending'`.
-fn pending(transaction: &Document) -> bool {
+pub(crate) fn pending(transaction: &Document) -> bool {
     matches!(transaction.get("status"), Some(Value::Str(status)) if status.as_bytes() == b"pending")
 }
 
 /// `new \DateTime() > new \DateTime($transaction->getAttribute('expiresAt', 'now'))`.
-fn expired(transaction: &Document) -> Result<bool> {
+pub(crate) fn expired(transaction: &Document) -> Result<bool> {
     let Some(Value::Str(expires)) = transaction.get("expiresAt") else { return Ok(false) };
     let parse = |text: &[u8]| {
         DateTime::new(text, None, &TzInfo::utc())

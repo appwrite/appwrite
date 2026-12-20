@@ -22,6 +22,11 @@ use Utopia\Platform\Scope\HTTP;
 use Utopia\Storage\Device;
 use Utopia\Validator\Text;
 
+/**
+ * @deprecated Consumers (push images and data exports) now mint stateless `resourceToken`
+ * JWTs against standard `/view` and `/download`. Keep only until in-flight tokens expire
+ * (max(APP_PUSH_IMAGE_TOKEN_DURATION, DATA_EXPORT_RETENTION) = 15 days).
+ */
 class Get extends Action
 {
     use HTTP;

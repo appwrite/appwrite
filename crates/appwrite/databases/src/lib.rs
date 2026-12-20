@@ -89,6 +89,7 @@ macro_rules! route {
 }
 
 mod api;
+mod commit;
 mod http;
 pub mod list_cache;
 mod metadata;

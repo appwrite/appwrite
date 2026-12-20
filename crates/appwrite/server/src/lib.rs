@@ -67,6 +67,29 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&PhpService("alerts", &[]), Routing::Php),
 ];
 
+/// Modules whose PHP actions are deleted: only Rust serves them, and nothing is left for its
+/// fallback to send their declined requests to. Retiring a module is one entry here.
+pub const RETIRED: &[&str] = &["users"];
+
+/// Applies `_APP_RUST_MODULES` to `config`. `retired` serves the [`RETIRED`] modules only: every
+/// other module is declined (`_APP_RUST_ROUTES_DISABLED`) for the fallback to send to PHP, as the
+/// PHP E2E lanes run. Unset or `all`, every module runs. Either way, a declined request of a
+/// retired module is answered here rather than sent to PHP (`_APP_RUST_FALLBACK_RETIRED`).
+pub fn scope(config: &mut appwrite_core::config::Config, modules: &str) {
+    if modules.eq_ignore_ascii_case("retired") {
+        for (module, _) in runtime_modules() {
+            if !RETIRED.contains(&module.name()) && !config.routes_disabled.iter().any(|entry| entry == module.name()) {
+                config.routes_disabled.push(module.name().to_owned());
+            }
+        }
+    }
+    for module in RETIRED {
+        if !config.fallback_retired.iter().any(|entry| entry == module) {
+            config.fallback_retired.push((*module).to_owned());
+        }
+    }
+}
+
 /// Keep HTTP precedence stable as declarations are added to the specification.
 pub fn runtime_modules() -> impl Iterator<Item = (&'static dyn Module, Routing)> {
     let mut modules = MODULES.iter().copied().filter(|(_, routing)| *routing != Routing::Php).collect::<Vec<_>>();

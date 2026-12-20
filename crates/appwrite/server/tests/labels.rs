@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use appwrite_core::platform::{Limit, Route};
-use appwrite_server::MODULES;
+use appwrite_server::{MODULES, RETIRED};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
 const DIFFERENCES: &[(&str, &str, &str)] = &[
@@ -393,7 +393,9 @@ fn every_rust_route_keeps_its_php_labels() {
     actions(&root().join("src/Appwrite/Platform/Modules"), &mut php);
     let mut found = BTreeSet::new();
     let mut report = Vec::new();
-    for route in MODULES.iter().flat_map(|(module, _)| module.rust_routes()) {
+    // A retired module's Rust routes are the only source of its labels.
+    let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
+    for route in modules.flat_map(|(module, _)| module.rust_routes()) {
         let method = route.method().as_str();
         let matches: Vec<&Action> =
             php.iter().filter(|action| action.method == method && action.path == route.path()).collect();
@@ -419,4 +421,15 @@ fn every_rust_route_keeps_its_php_labels() {
         .collect();
     let stale: Vec<_> = allowed.difference(&found).collect();
     assert!(unexpected.is_empty() && stale.is_empty(), "differences:\n{unexpected:#?}\nstale allowances:\n{stale:#?}");
+}
+
+/// The PHP API sends on what it receives for a retired module (`Appwrite\Platform\Retired`): its
+/// list is this crate's.
+#[test]
+fn php_forwards_the_retired_modules() {
+    let source = std::fs::read_to_string(root().join("src/Appwrite/Platform/Retired.php")).unwrap();
+    let declared = source.lines().find_map(|line| line.trim().strip_prefix("public const array MODULES = ")).unwrap();
+    let modules: Vec<&str> =
+        declared.trim_matches(['[', ']', ';']).split(',').map(|module| module.trim().trim_matches('\'')).collect();
+    assert_eq!(modules, RETIRED);
 }
