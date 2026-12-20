@@ -1516,19 +1516,19 @@ async fn operation_upserts_keep_literal_ids_and_merge_partial_writes() {
     let added = write(&stack, "POST", &target, &keyed, batch).await;
     assert_eq!(added.status, 201);
     assert_eq!(staged(&stack, "open").await, (3, 3));
-    // The literal ID is valid in a filter, but not as a document path parameter.
-    let filter = urlencode(r#"{"method":"equal","attribute":"$id","values":["unique()"]}"#);
+    // Staged lists filter on schema attributes. Check the literal ID in the response.
+    let filter = urlencode(r#"{"method":"equal","attribute":"title","values":["Changed"]}"#);
     let list = format!("{BOOKS}?queries[]={filter}");
-    let staged_rows = stack.get(&format!("{list}&transactionId=open"), &keyed).await;
-    assert_eq!(staged_rows.body["total"], 1);
-    assert_eq!(staged_rows.body["documents"][0]["title"], "Changed");
-    assert_eq!(staged_rows.body["documents"][0]["pages"], 7);
+    let check_row = |rows: Answer| {
+        assert_eq!(rows.status, 200, "{}", rows.raw);
+        assert_eq!(ids(&rows), (owned(&["unique()"]), 1));
+        assert_eq!(rows.body["documents"][0]["title"], "Changed");
+        assert_eq!(rows.body["documents"][0]["pages"], 7);
+    };
+    check_row(stack.get(&format!("{list}&transactionId=open"), &keyed).await);
     let committed = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-    assert_eq!(committed.body["status"], "committed");
-    let rows = stack.get(&list, &keyed).await;
-    assert_eq!(rows.body["total"], 1);
-    assert_eq!(rows.body["documents"][0]["title"], "Changed");
-    assert_eq!(rows.body["documents"][0]["pages"], 7);
+    assert_eq!(committed.body["status"], "committed", "{}", committed.raw);
+    check_row(stack.get(&list, &keyed).await);
     let stored = stack.get(&format!("{BOOKS}/b1"), &keyed).await;
     assert_eq!(stored.body["title"], "Dune");
     assert_eq!(stored.body["pages"], 413);
