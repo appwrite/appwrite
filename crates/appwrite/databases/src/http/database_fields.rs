@@ -64,6 +64,8 @@ pub(super) enum Field {
     NewKey,
     RequiredFlag,
     BooleanDefault { optional: bool },
+    FloatValue { optional: bool, example: &'static str },
+    Int64Value { optional: bool, example: &'static str },
     DatetimeDefault { optional: bool },
     EnumElements { create: bool },
     EnumDefault { optional: bool },
@@ -179,6 +181,12 @@ impl Parameter for Field {
                 "validator": "Text", "max": 0, "default": null, "optional": optional, "nullable": true, "example": "active",
             }),
             Self::RequiredFlag => json!({"validator":"Boolean","default":null,"loose":false}),
+            Self::FloatValue { optional, example } => json!({
+                "validator":"Float","default":null,"nullable":true,"optional":optional,"example":example,
+            }),
+            Self::Int64Value { optional, example } => json!({
+                "validator":"Int64","default":null,"nullable":true,"optional":optional,"example":example,
+            }),
             Self::BooleanDefault { optional } => json!({
                 "validator":"Boolean","default":null,"loose":false,"nullable":true,"optional":optional,
             }),

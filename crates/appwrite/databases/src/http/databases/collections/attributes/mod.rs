@@ -1,9 +1,12 @@
+pub mod bigint;
 pub mod boolean;
 pub mod datetime;
 pub mod delete;
 pub mod email;
 pub mod r#enum;
+pub mod float;
 pub mod get;
+pub mod integer;
 pub mod ip;
 pub mod list;
 pub mod url;

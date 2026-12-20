@@ -245,6 +245,30 @@ fn every_route_is_its_php_action() {
                     assert_eq!(params[4]["loose"], false, "{at}");
                     assert_eq!(params[5]["name"], if create { "array" } else { "newKey" }, "{at}");
                     assert_eq!(spec["responses"][0]["code"], if create { 202 } else { 200 }, "{at}");
+                } else if matches!(
+                    sdk,
+                    "createFloatAttribute"
+                        | "updateFloatAttribute"
+                        | "createFloatColumn"
+                        | "updateFloatColumn"
+                        | "createIntegerAttribute"
+                        | "updateIntegerAttribute"
+                        | "createIntegerColumn"
+                        | "updateIntegerColumn"
+                        | "createBigIntAttribute"
+                        | "updateBigIntAttribute"
+                        | "createBigIntColumn"
+                        | "updateBigIntColumn"
+                ) {
+                    let create = route.method().as_str() == "POST";
+                    let validator = if sdk.contains("Float") { "Float" } else { "Int64" };
+                    let params = spec["params"].as_array().unwrap();
+                    for field in &params[4..7] {
+                        assert_eq!(field["validator"], validator, "{at}");
+                        assert_eq!(field["nullable"], true, "{at}");
+                        assert_eq!(field["optional"], create || field["name"] != "default", "{at}");
+                    }
+                    assert_eq!(spec["responses"][0]["code"], if create { 202 } else { 200 }, "{at}");
                 } else if sdk == "createTextEmbeddings" {
                     assert_eq!(spec["params"][0]["injections"][0], "plan", "{at}");
                     assert_eq!(spec["params"][1]["default"], "nomic-embed-text", "{at}");

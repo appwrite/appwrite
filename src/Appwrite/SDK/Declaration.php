@@ -95,6 +95,7 @@ use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Domain;
+use Utopia\Validator\FloatValidator;
 use Utopia\Validator\HexColor;
 use Utopia\Validator\Hostname;
 use Utopia\Validator\Identifier;
@@ -198,6 +199,8 @@ final class Declaration
                 return new Datetime($limits->minDateTime, $limits->maxDateTime);
             },
             'Integer' => new Integer(),
+            'Int64' => new Integer(false, 64),
+            'Float' => new FloatValidator(),
             'IP' => new IP(),
             'URL' => new URL(allowEmpty: $param['allowEmpty'] ?? false),
             'Numeric' => new Numeric(),

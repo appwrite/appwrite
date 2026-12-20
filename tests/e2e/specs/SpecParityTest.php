@@ -121,7 +121,7 @@ final class SpecParityTest extends TestCase
             if ($api === 'Databases' || $api === 'TablesDB') {
                 $folder = $api === 'Databases' ? 'Collections\\Attributes' : 'Tables\\Columns';
                 $suffix = $api === 'Databases' ? 'Attribute' : 'Column';
-                foreach (['Email' => 'Email', 'IP' => 'Ip', 'URL' => 'Url', 'Datetime' => 'Datetime', 'Enum' => 'Enum'] as $class => $type) {
+                foreach (['Email' => 'Email', 'IP' => 'Ip', 'URL' => 'Url', 'Datetime' => 'Datetime', 'Enum' => 'Enum', 'Float' => 'Float', 'Integer' => 'Integer', 'BigInt' => 'BigInt'] as $class => $type) {
                     $contracts["$folder\\$class\\Create"] = "create$type$suffix";
                     $contracts["$folder\\$class\\Update"] = "update$type$suffix";
                 }
@@ -325,6 +325,12 @@ final class SpecParityTest extends TestCase
                     $this->assertSame($param['optional'], $route->getParams()[$key]['optional'], "$name.$key.optional");
                     $expected = $expected->getValidator();
                     $actual = $actual->getValidator();
+                }
+                if (\in_array($key, ['min', 'max', 'default'], true) && \preg_match('/^(create|update)(Float|Integer|BigInt)(Attribute|Column)$/', $name)) {
+                    $this->assertSame($expected::class, $actual::class, "$name.$key");
+                    foreach ([0, 1.5, '1.5', '42', 2147483648, PHP_INT_MAX] as $value) {
+                        $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key");
+                    }
                 }
                 if ($expected instanceof Permissions) {
                     $this->assertInstanceOf(Permissions::class, $actual);
