@@ -88,6 +88,13 @@ async fn an_execution_is_one_of_the_function_s() {
     ] {
         assert_eq!(get(&platform, target, &headers).await.refusal(), (404, refusal), "{target}");
     }
+    // Execution validation still wins when both path IDs are invalid.
+    let bad_id = get(&platform, "/v1/functions/fn1/executions/_bad", &headers).await;
+    let both = get(&platform, "/v1/functions/_bad/executions/_bad", &headers).await;
+    assert_eq!(bad_id.status, 400);
+    assert_eq!(both.refusal(), bad_id.refusal());
+    assert_eq!(both.body["message"], bad_id.body["message"]);
+
     // A key reads a disabled function's executions; a user does not.
     assert_eq!(get(&platform, "/v1/functions/fn2/executions/e3", &headers).await.status, 200);
     assert_eq!(get(&platform, "/v1/functions/fn2/executions/e3", &[ADA]).await.refusal(), (404, "function_not_found"));
@@ -167,6 +174,10 @@ async fn executions_list_and_fail_the_timed_out() {
     let invalid = query(r#"{"method":"equal","attribute":"logs","values":["x"]}"#);
     let answer = get(&platform, &format!("/v1/functions/fn1/executions?{invalid}"), &headers).await;
     assert_eq!(answer.status, 400, "{}", answer.body);
+    // The filter error takes precedence over an invalid parent ID.
+    let both = get(&platform, &format!("/v1/functions/_bad/executions?{invalid}"), &headers).await;
+    assert_eq!(both.refusal(), answer.refusal());
+    assert_eq!(both.body["message"], answer.body["message"]);
     remove_databases("executions");
 }
 

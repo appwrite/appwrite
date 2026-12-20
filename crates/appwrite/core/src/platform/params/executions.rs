@@ -1,4 +1,4 @@
-//! Request services for execution creation. Preserve the distinction between an
+//! Request services for execution reads and creation. Preserve the distinction between an
 //! account key and a project key when selecting the user forwarded to a function.
 
 use super::ActionContext;
@@ -9,6 +9,27 @@ use serde_json::Value;
 impl ActionContext<'_> {
     pub fn execution_store(&self) -> &crate::executions::Store {
         &self.0.state.executions
+    }
+
+    pub fn observe_execution_read(&self, stage: &'static str, error: Option<&crate::Error>) {
+        let Some(counter) = &self.0.state.execution_list_reads else { return };
+        if self.0.request.method() != "GET" {
+            return;
+        }
+        // Classify only the existing ClickHouse HTTP error. Never export its contents.
+        let outcome = match error {
+            None => "ok",
+            Some(e)
+                if e.message.starts_with("ClickHouse execution query failed: HTTP ")
+                    && e.message.contains("MEMORY_LIMIT_EXCEEDED") =>
+            {
+                "memory_signature"
+            }
+            Some(_) => "other_error",
+        };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            counter.add(1, &[("stage", stage.into()), ("outcome", outcome.into())]);
+        }));
     }
 
     pub fn execution_user(&self) -> Option<&User> {
