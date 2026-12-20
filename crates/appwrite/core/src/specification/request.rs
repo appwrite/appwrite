@@ -555,6 +555,28 @@ mod tests {
     }
 
     #[test]
+    fn open_metric_lists_keep_known_choices_and_accept_custom_strings() {
+        let mut field = json!({
+            "validator":"WhiteList", "arrayMax":100, "values":["requests", "bytes"],
+            "enum":{"name":"UsageEventMetric", "open":true}
+        });
+        let known = json!({
+            "title":"UsageEventMetric", "type":"string", "oneOf":[
+                {"type":"string", "enum":["requests"], "title":"requests"},
+                {"type":"string", "enum":["bytes"], "title":"bytes"}
+            ]
+        });
+        let catalogs = Map::new();
+        assert_eq!(
+            schema("metrics", &field, &catalogs).unwrap(),
+            json!({"type":"array", "items":{"type":"string", "anyOf":[known, {"type":"string"}]}})
+        );
+
+        field["enum"]["open"] = false.into();
+        assert_eq!(schema("metrics", &field, &catalogs).unwrap(), json!({"type":"array", "items":known}));
+    }
+
+    #[test]
     fn metric_arrays_use_double_precision() {
         let field = json!({"validator":"Float","arrayMax":1000});
         assert_eq!(
