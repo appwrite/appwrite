@@ -262,6 +262,9 @@ Distribution:
   - 'src/Appwrite/Platform/Modules/VCS/Http/Installations/**'
   - 'src/Appwrite/Platform/Modules/VCS/Http/GitHub/Events/**'
   - 'packages/detector/**'
+  - 'src/Appwrite/Platform/Modules/VCS/Http/Gitea/Events/**'
+  - 'src/Appwrite/Platform/Modules/VCS/Http/Gitlab/Events/**'
+  - 'src/Appwrite/Platform/Modules/VCS/Http/Bitbucket/Events/**'
   - 'tests/e2e/Services/Distribution/**'
 
 VCSGitea:
