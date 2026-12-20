@@ -268,7 +268,13 @@ pub(crate) async fn emissions(db: &Database, api: Api, plan: &Plan, replayed: Re
                 gone.put("$id", Value::from(operation.document_id.as_str()));
                 gone
             }),
-            _ => match db.get_document(&parents.table, &operation.document_id, Vec::new(), false).await {
+            // The writer need not be a reader. Only the event lookup is internal.
+            // Realtime still selects recipients from the collection and document permissions.
+            _ => match db
+                .authorization()
+                .skip(db.get_document(&parents.table, &operation.document_id, Vec::new(), false))
+                .await
+            {
                 Ok(document) if !document.is_empty() => Some(document),
                 _ => None,
             },

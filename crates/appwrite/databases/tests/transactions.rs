@@ -1578,3 +1578,33 @@ async fn staged_writes_are_committed_in_order() {
     assert_eq!(stored.get("status").map(utopia_database::value::to_text).as_deref(), Some("failed"));
     remove_databases("tx-commit");
 }
+
+/// The writer can commit without reading the document. Only the reader gets the realtime event.
+#[utopia_async::test]
+async fn a_write_only_commit_publishes_to_the_reader() {
+    let stack = serving("tx-write-only").await;
+    grant(&stack.seeded, "books", &["create(\"users\")", "read(\"user:u2\")"]).await;
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    assert_eq!(created.status, 201);
+    let id = created.body["$id"].as_str().unwrap();
+    let body = json!({"documentId":"b3","data":{"title":"New"},"permissions":[],"transactionId":id});
+    let staged = write(&stack, "POST", BOOKS, &[ADA], body).await;
+    assert_eq!(staged.status, 201);
+    support::settle().await;
+    stack.sent.lock().unwrap().clear();
+
+    let path = format!("{}/{id}", TRANSACTIONS[0]);
+    let committed = write(&stack, "PATCH", &path, &[ADA], json!({"commit":true})).await;
+    assert_eq!(committed.body["status"], "committed");
+    let target = format!("{BOOKS}/b3");
+    assert_eq!(stack.get(&target, &[ADA]).await.status, 404);
+    assert_eq!(stack.get(&target, &[BOB]).await.body["title"], "New");
+
+    support::settle().await;
+    let published = messages(&stack.sent, "PUBLISH", "realtime");
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0]["roles"], json!(["user:u2"]));
+    assert_eq!(published[0]["data"]["events"][0], "databases.legacy.collections.books.documents.b3.create");
+    assert_eq!(published[0]["data"]["payload"]["title"], "New");
+    remove_databases("tx-write-only");
+}
