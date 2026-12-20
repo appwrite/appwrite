@@ -220,6 +220,10 @@ final class SpecParityTest extends TestCase
         foreach (['Functions' => ['Function', 'Execution'], 'Sites' => ['Site', 'Log']] as $module => $resources) {
             $names = \array_column($routes[\strtolower($module)], 'name');
             $expected = [
+                ($module === 'Functions' ? 'listFunctionFrameworks' : 'listFrameworks') => 'Frameworks\\XList',
+                'getTemplate' => 'Templates\\Get',
+                'listTemplates' => 'Templates\\XList',
+                'listSpecifications' => 'Specifications\\XList',
                 "update{$resources[0]}Deployment" => "{$module}\\Deployment\\Update",
                 'createDeployment' => 'Deployments\\Create',
                 'createTemplateDeployment' => 'Deployments\\Template\\Create',
@@ -232,6 +236,9 @@ final class SpecParityTest extends TestCase
                 'getVariable' => 'Variables\\Get',
                 'updateVariable' => 'Variables\\Update',
             ];
+            if ($module === 'Functions') {
+                $expected['listRuntimes'] = 'Runtimes\\XList';
+            }
             foreach ([...$resources, 'Deployment', 'Variable'] as $resource) {
                 $expected["delete{$resource}"] = "{$resource}s\\Delete";
             }

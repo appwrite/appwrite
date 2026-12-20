@@ -1,8 +1,11 @@
 //! HTTP actions, one file per route (`Modules/Sites/Http`).
 
 pub mod deployments;
+pub mod frameworks;
 pub mod logs;
 pub mod sites;
+pub mod specifications;
+pub mod templates;
 pub mod variables;
 
 use utopia_database::{Database, Document};
@@ -15,6 +18,7 @@ pub const ROUTES: &[Route] = &[
     sites::get::ROUTE,
     sites::list::ROUTE,
     sites::delete::ROUTE,
+    frameworks::list::ROUTE,
     // Deployments
     deployments::create::ROUTE,
     deployments::template::create::ROUTE,
@@ -36,6 +40,9 @@ pub const ROUTES: &[Route] = &[
     variables::list::ROUTE,
     variables::update::ROUTE,
     variables::delete::ROUTE,
+    templates::list::ROUTE,
+    templates::get::ROUTE,
+    specifications::list::ROUTE,
 ];
 
 /// `$dbForProject->getDocument('sites', $siteId)`, or `site_not_found`.

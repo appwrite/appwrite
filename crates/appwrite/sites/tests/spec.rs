@@ -35,6 +35,7 @@ fn every_route_is_its_php_action() {
         ("Sites/Get.php", vec!["siteId"]),
         ("Sites/XList.php", vec!["queries", "search", "total"]),
         ("Sites/Delete.php", vec!["siteId"]),
+        ("Frameworks/XList.php", vec!["total", "queries"]),
         (
             "Deployments/Create.php",
             vec!["siteId", "installCommand", "buildCommand", "outputDirectory", "code", "activate"],
@@ -59,6 +60,9 @@ fn every_route_is_its_php_action() {
         ("Variables/XList.php", vec!["siteId", "queries", "total"]),
         ("Variables/Update.php", vec!["siteId", "variableId", "key", "value", "secret", "description"]),
         ("Variables/Delete.php", vec!["siteId", "variableId"]),
+        ("Templates/XList.php", vec!["queries", "total"]),
+        ("Templates/Get.php", vec!["templateId"]),
+        ("Specifications/XList.php", vec!["type", "total"]),
     ];
     let routes = Sites.routes();
     assert_eq!(routes.len(), files.len());
@@ -78,12 +82,13 @@ fn every_route_is_its_php_action() {
         assert_eq!(label(&source, "resourceType"), resource.as_slice(), "{file}");
         let usage = label(&source, "usage.resource").into_iter().next().unwrap_or_default();
         assert_eq!(usage, route.labels().usage_resource, "{file}");
-        assert!(source.contains("->groups(['api', 'sites'])"), "{file}");
+        let groups = if route.groups().len() == 1 { "['api']" } else { "['api', 'sites']" };
+        assert!(source.contains(&format!("->groups({groups})")), "{file}");
         assert_eq!(quoted(&source, "->param('"), params, "{file}");
         if !route.is_rust() {
             assert_eq!(quoted(&source, "->httpAlias('"), route.aliases(), "{file}");
             assert_eq!(route.event(), label(&source, "event").first().map(String::as_str), "{file}");
-            if route.name() == "getDeploymentDownload" {
+            if route.method().as_str() == "GET" {
                 assert!(route.audit().is_none());
             } else {
                 let audit = route.audit().expect("writes are audited");
@@ -106,7 +111,9 @@ fn every_route_is_its_php_action() {
             assert_eq!(fields.len(), params.len(), "{file}");
             for (field, name) in fields.iter().zip(params) {
                 assert_eq!(field["name"], name, "{file}");
-                if name.ends_with("Id") {
+                if name == "templateId" {
+                    assert_eq!(field["max"], 128, "{file}");
+                } else if name.ends_with("Id") {
                     assert_eq!(field["injections"][0], "dbForProject", "{file}");
                 }
             }

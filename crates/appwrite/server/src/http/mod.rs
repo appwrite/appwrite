@@ -1,18 +1,8 @@
 //! SDK declarations for services that PHP still serves, one route per file.
 
-use appwrite_core::platform::params::{Parameter, SdkOptions};
-use serde_json::{Value, json};
+use appwrite_core::platform::params::{SdkOptions, StaticQueries};
 
 const LOCATION_AUTH: SdkOptions = SdkOptions::LocationAuth(&["Project", "Environment", "ImpersonateUserId"]);
-
-/// Static list validators differ by the fields accepted by each endpoint.
-struct StaticQueries(&'static str);
-
-impl Parameter for StaticQueries {
-    fn metadata(&self) -> Value {
-        json!({"validator":self.0,"default":[],"optional":true})
-    }
-}
 
 // Ping is registered before HTTP services by the general controller.
 pub mod ping;

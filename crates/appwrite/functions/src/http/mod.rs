@@ -2,7 +2,11 @@
 
 pub mod deployments;
 pub mod executions;
+pub mod frameworks;
 pub mod functions;
+pub mod runtimes;
+pub mod specifications;
+pub mod templates;
 pub mod variables;
 
 use utopia_database::{Database, Document};
@@ -15,6 +19,9 @@ pub const ROUTES: &[Route] = &[
     functions::get::ROUTE,
     functions::list::ROUTE,
     functions::delete::ROUTE,
+    runtimes::list::ROUTE,
+    frameworks::list::ROUTE,
+    specifications::list::ROUTE,
     // Deployments
     deployments::create::ROUTE,
     deployments::get::ROUTE,
@@ -37,6 +44,8 @@ pub const ROUTES: &[Route] = &[
     variables::list::ROUTE,
     variables::update::ROUTE,
     variables::delete::ROUTE,
+    templates::get::ROUTE,
+    templates::list::ROUTE,
 ];
 
 /// The `functionId` parameter and its function (`$dbForProject->getDocument('functions', $functionId)`),

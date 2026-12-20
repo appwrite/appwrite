@@ -76,6 +76,7 @@ mod tests {
             ("GET", "/v1/sites/:siteId", "getSite", "get"),
             ("GET", "/v1/sites", "listSites", "list"),
             ("DELETE", "/v1/sites/:siteId", "deleteSite", "delete"),
+            ("GET", "/v1/sites/frameworks", "listFrameworks", "listFrameworks"),
             ("POST", "/v1/sites/:siteId/deployments", "createDeployment", "createDeployment"),
             ("POST", "/v1/sites/:siteId/deployments/template", "createTemplateDeployment", "createTemplateDeployment"),
             ("POST", "/v1/sites/:siteId/deployments/vcs", "createVcsDeployment", "createVcsDeployment"),
@@ -109,16 +110,23 @@ mod tests {
             ("GET", "/v1/sites/:siteId/variables", "listVariables", "listVariables"),
             ("PUT", "/v1/sites/:siteId/variables/:variableId", "updateVariable", "updateVariable"),
             ("DELETE", "/v1/sites/:siteId/variables/:variableId", "deleteVariable", "deleteVariable"),
+            ("GET", "/v1/sites/templates", "listTemplates", "listTemplates"),
+            ("GET", "/v1/sites/templates/:templateId", "getTemplate", "getTemplate"),
+            ("GET", "/v1/sites/specifications", "listSpecifications", "listSpecifications"),
         ];
         assert_eq!(routes, expected);
     }
 
-    /// Every route is in the `api` and `sites` groups, acts on a site and each Rust read names no event, audit,
+    /// Every route is in the `api` group, acts on a site and each Rust read names no event, audit,
     /// alias, cache or abuse limit.
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Sites.routes() {
-            assert_eq!(route.groups(), [Group::Api, Group::Sites], "{}", route.path());
+            let groups: &[Group] = match route.name() {
+                "listFrameworks" | "listTemplates" | "getTemplate" => &[Group::Api],
+                _ => GROUPS,
+            };
+            assert_eq!(route.groups(), groups, "{}", route.path());
             assert_eq!(route.namespace(), "sites", "{}", route.path());
             let resource_type = match route.name() {
                 "createDuplicateDeployment" | "updateDeploymentStatus" => None,
@@ -157,6 +165,12 @@ mod tests {
                 assert_eq!(fields[fields.len() - 2]["skipValidation"], true);
                 assert!(fields[0].get("nullable").is_none());
                 assert_eq!(fields.last().unwrap()["optional"], true);
+                continue;
+            }
+            if route.method() == Method::GET && !route.is_rust() && route.name() != "getDeploymentDownload" {
+                assert!(route.event().is_none() && route.audit().is_none());
+                let spec = route.spec().expect("catalog SDK contract");
+                assert_eq!(spec["responses"][0]["code"], 200);
                 continue;
             }
             if route.name() == "getDeploymentDownload" {

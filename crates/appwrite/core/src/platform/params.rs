@@ -440,6 +440,15 @@ impl Parameter for Text {
     }
 }
 
+/// Static list validators differ by the fields accepted by each endpoint.
+pub struct StaticQueries(pub &'static str);
+
+impl Parameter for StaticQueries {
+    fn metadata(&self) -> Value {
+        json!({"validator":self.0,"default":[],"optional":true})
+    }
+}
+
 pub struct QueryList(pub &'static Schema, pub &'static str);
 impl Input for QueryList {
     type Output = Queries;

@@ -6,4 +6,5 @@
 
 pub mod deployments;
 pub mod model;
+pub mod specifications;
 pub mod variables;
