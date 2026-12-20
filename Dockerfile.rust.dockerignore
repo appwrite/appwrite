@@ -9,6 +9,8 @@
 !crates
 !app/config/locale/translations
 !app/config/locale/templates
+!app/config/auth-methods.json
+!app/config/function-frameworks.json
 !app/config/services.json
 !app/config/sdk-security.json
 !app/config/frameworks.json

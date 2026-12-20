@@ -394,11 +394,13 @@ pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Va
         ("OAuthProviders", "oAuthProviders.json"),
         ("Protocols", "protocols.json"),
         ("ProjectScopes", "scopes/project.json"),
+        ("AuthMethods", "auth-methods.json"),
+        ("FunctionFramework", "function-frameworks.json"),
         ("Region", "regions.json"),
         ("OptionalServices", "services.json"),
     ] {
         let entries: Map<String, Value> = read(config.join(file))?;
-        let values = entries
+        let mut values: Vec<Value> = entries
             .into_iter()
             .filter(|(_, entry)| match validator {
                 "Region" => entry["disabled"] != true,
@@ -407,6 +409,10 @@ pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Va
             })
             .map(|(key, _)| Value::String(key))
             .collect();
+        if validator == "FunctionFramework" {
+            // An empty framework selects the default function runtime.
+            values.insert(0, Value::String(String::new()));
+        }
         catalogs.insert(validator.to_owned(), Value::Array(values));
     }
     #[derive(serde::Deserialize)]
