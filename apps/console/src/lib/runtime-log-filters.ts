@@ -13,6 +13,8 @@ import {
 import type {
   RuntimeLogRange,
   RuntimeLogResourceType,
+  RuntimeLogScope,
+  RuntimeLogsFilter,
   RuntimeLogStream,
   RuntimeLogWindow,
 } from '@/lib/react-query/hooks/runtime-logs'
@@ -148,6 +150,40 @@ export function runtimeLogsSearchFromFilters(
     to: filters.window?.to,
     q: filters.search.trim() || undefined,
   }
+}
+
+/**
+ * What `filters` ask the API for. Route loaders and the view build it the
+ * same way, so a loader's prefetch is the query the view reads.
+ */
+export function runtimeLogsFilter(
+  resourceType: RuntimeLogScope,
+  filters: RuntimeLogFilters,
+  deploymentId?: string,
+): RuntimeLogsFilter {
+  const isProject = resourceType === null
+  return {
+    deploymentId,
+    resourceType: isProject ? (filters.resource.type ?? undefined) : undefined,
+    resourceId: isProject ? filters.resource.id : undefined,
+    stream: filters.stream,
+    range: filters.range,
+    window: filters.window,
+  }
+}
+
+/** Nothing narrowed and the default range: the view as it first opens. */
+export function isDefaultRuntimeLogFilters(
+  filters: RuntimeLogFilters,
+): boolean {
+  return (
+    filters.resource.type === null &&
+    filters.stream === 'all' &&
+    filters.levels.length === 0 &&
+    filters.search.trim() === '' &&
+    filters.window === undefined &&
+    filters.range === DEFAULT_RUNTIME_LOG_FILTERS.range
+  )
 }
 
 /** True when any filter narrows the loaded lines in the browser. */

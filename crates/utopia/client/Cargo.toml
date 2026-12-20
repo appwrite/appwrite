@@ -1,7 +1,7 @@
 [package]
 name = "utopia-client"
 description = "An async HTTP client over hyper and utopia-async with SSRF destination enforcement, TLS configuration, redirects, streaming, retries and W3C trace propagation."
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,6 +9,7 @@ repository = "https://github.com/utopia-rs/client"
 publish.workspace = true
 
 [features]
+http2 = ["hyper/http2", "hyper-rustls/http2", "hyper-util/http2"]
 default = ["span"]
 # Propagate the active utopia-span trace as a W3C traceparent header.
 span = ["dep:utopia-span"]

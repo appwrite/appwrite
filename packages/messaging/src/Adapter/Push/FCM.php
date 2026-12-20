@@ -14,6 +14,7 @@ class FCM extends PushAdapter
     protected const DEFAULT_EXPIRY_SECONDS = 3600;    // 1 hour
     protected const DEFAULT_SKEW_SECONDS = 60;        // 1 minute
     protected const GOOGLE_TOKEN_URL = 'https://www.googleapis.com/oauth2/v4/token';
+    protected const string JWT_ALGORITHM = 'RS256';
 
     /**
      * @param string $serviceAccountJSON Service account JSON file contents
@@ -50,7 +51,6 @@ class FCM extends PushAdapter
         $now = time();
 
         $signingKey = $credentials['private_key'];
-        $signingAlgorithm = 'RS256';
 
         $payload = [
             'iss' => $credentials['client_email'],
@@ -63,7 +63,7 @@ class FCM extends PushAdapter
         $jwt = JWT::encode(
             $payload,
             $signingKey,
-            $signingAlgorithm,
+            self::JWT_ALGORITHM,
         );
 
         $token = $this->request(
