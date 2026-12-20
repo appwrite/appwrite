@@ -7,9 +7,11 @@ namespace Tests\Unit\Platform\Tasks;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Docker\Compose\Generator;
 use Appwrite\Installer\Scheme;
+use Appwrite\Network\Https;
 use Appwrite\Platform\Tasks\Install;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Utopia\Psr7\Header;
 
 final class InstallTest extends TestCase
 {
@@ -150,6 +152,17 @@ final class InstallTest extends TestCase
         return $call($installer);
     }
 
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, string>
+     */
+    private static function apiHeaders(array $input): array
+    {
+        $call = \Closure::bind(static fn (Install $installer): array => $installer->apiHeaders($input), null, Install::class);
+
+        return $call(new Install());
+    }
+
     private function write(string $file, string $content): void
     {
         $this->assertNotFalse(\file_put_contents($this->directory . '/' . $file, $content));
@@ -283,5 +296,34 @@ final class InstallTest extends TestCase
         $this->assertStringContainsString(Generator::ROUTER_HTTPS_REDIRECT, self::compose(true));
         $this->assertStringNotContainsString(Generator::ROUTER_HTTPS_REDIRECT, self::compose(false));
         $this->assertStringContainsString(Scheme::VARIABLE . '=' . Scheme::ENABLED, self::compose(false, Scheme::ENABLED));
+    }
+
+    public function testApiHeadersForwardHttpsWhenForced(): void
+    {
+        $this->assertSame(
+            [Header::HOST => 'appwrite.example.com', Https::HEADER_FORWARDED_PROTOCOL => Https::SCHEME],
+            self::apiHeaders(['_APP_DOMAIN' => 'appwrite.example.com', Scheme::VARIABLE => Scheme::ENABLED]),
+        );
+    }
+
+    public function testApiHeadersOmitForwardedProtocolWhenNotForced(): void
+    {
+        $this->assertSame(
+            [Header::HOST => 'appwrite.example.com'],
+            self::apiHeaders(['_APP_DOMAIN' => 'appwrite.example.com', Scheme::VARIABLE => Scheme::DISABLED]),
+        );
+    }
+
+    public function testApiHeadersOmitForwardedProtocolWhenUnset(): void
+    {
+        $this->assertSame(
+            [Header::HOST => 'appwrite.example.com'],
+            self::apiHeaders(['_APP_DOMAIN' => 'appwrite.example.com']),
+        );
+    }
+
+    public function testApiHeadersDefaultHostToLocalhost(): void
+    {
+        $this->assertSame([Header::HOST => 'localhost'], self::apiHeaders([]));
     }
 }

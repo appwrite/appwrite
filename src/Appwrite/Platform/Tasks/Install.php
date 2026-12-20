@@ -826,7 +826,7 @@ class Install extends Action
                     $this->connectInstallerToAppwriteNetwork();
                 }
 
-                $domain = $input['_APP_DOMAIN'] ?? 'localhost';
+                $headers = $this->apiHeaders($input);
 
                 $healthStep = $isUpgrade ? InstallerServer::STEP_DOCKER_CONTAINERS : InstallerServer::STEP_ACCOUNT_SETUP;
                 if ($isUpgrade && $startIndex >= 4) {
@@ -835,14 +835,14 @@ class Install extends Action
                 if (!$isUpgrade) {
                     $currentStep = InstallerServer::STEP_ACCOUNT_SETUP;
                 }
-                $apiUrl = $this->waitForApiReady($domain, $httpPort, $isLocalInstall, $progress, $healthStep);
+                $apiUrl = $this->waitForApiReady($headers, $httpPort, $isLocalInstall, $progress, $healthStep);
 
                 if ($isUpgrade && $shouldStartContainers) {
                     $this->updateProgress($progress, InstallerServer::STEP_DOCKER_CONTAINERS, InstallerServer::STATUS_COMPLETED, $messages);
                 }
 
                 if (!$isUpgrade && $startIndex <= 3) {
-                    $this->createInitialAdminAccount($account, $progress, $apiUrl, $domain);
+                    $this->createInitialAdminAccount($account, $progress, $apiUrl, $headers);
                 }
 
                 if ($isUpgrade && $migrate) {
@@ -924,8 +924,22 @@ class Install extends Action
         return "{$major}.{$minor}-nightly";
     }
 
-    private function createInitialAdminAccount(array $account, ?callable $progress, string $apiUrl, string $domain): void
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, string>
+     */
+    protected function apiHeaders(array $input): array
     {
+        return [Header::HOST => (string) ($input['_APP_DOMAIN'] ?? 'localhost')]
+            + Scheme::headers(($input[Scheme::VARIABLE] ?? '') === Scheme::ENABLED);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private function createInitialAdminAccount(array $account, ?callable $progress, string $apiUrl, array $headers): void
+    {
+        $domain = $headers[Header::HOST] ?? '';
         $name = $account['name'] ?? 'Admin';
         $email = $account['email'] ?? null;
         $password = $account['password'] ?? null;
@@ -952,7 +966,7 @@ class Install extends Action
                     'email' => $email,
                     'password' => $password,
                     'name' => $name
-                ], false, $apiUrl, $domain);
+                ], false, $apiUrl, $headers);
             } catch (\Throwable $e) {
                 $message = $e->getMessage();
                 $accountExists = \stripos($message, 'already exists') !== false
@@ -965,7 +979,7 @@ class Install extends Action
             $session = $this->makeApiCall('/v1/account/sessions/email', [
                 'email' => $email,
                 'password' => $password
-            ], true, $apiUrl, $domain);
+            ], true, $apiUrl, $headers);
 
             $this->updateProgress(
                 $progress,
@@ -1139,8 +1153,10 @@ class Install extends Action
      *  - Docker internal DNS (http://appwrite) — preferred when on the appwrite network
      *  - localhost:{port} — works when running directly on the host (local dev)
      *  - host.docker.internal:{port} — non-local fallback for host-published ports
+     *
+     * @param array<string, string> $headers
      */
-    private function waitForApiReady(string $domain, string $httpPort, bool $isLocalInstall, ?callable $progress, string $step = InstallerServer::STEP_ACCOUNT_SETUP): string
+    private function waitForApiReady(array $headers, string $httpPort, bool $isLocalInstall, ?callable $progress, string $step = InstallerServer::STEP_ACCOUNT_SETUP): string
     {
         $client = (new Client(new CurlAdapter()))
             ->withTimeout(2)
@@ -1172,9 +1188,10 @@ class Install extends Action
         for ($i = 0; $i < self::HEALTH_CHECK_ATTEMPTS; $i++) {
             foreach ($candidates as $url) {
                 try {
-                    $request = $requestFactory
-                        ->createRequest(Method::GET, $url)
-                        ->withHeader(Header::HOST, $domain);
+                    $request = $requestFactory->createRequest(Method::GET, $url);
+                    foreach ($headers as $name => $value) {
+                        $request = $request->withHeader($name, $value);
+                    }
                     $response = $client->sendRequest($request);
                     if ($response->getStatusCode() === 200) {
                         return \rtrim(\substr($url, 0, -\strlen($healthPath)), '/');
@@ -1244,7 +1261,11 @@ class Install extends Action
         throw new \Exception('Failed to connect installer to appwrite network: ' . $outputStr);
     }
 
-    private function makeApiCall(string $endpoint, array $body, bool $extractSession = false, string $apiUrl = self::APPWRITE_API_URL, string $domain = 'localhost')
+    /**
+     * @param array<string, mixed> $body
+     * @param array<string, string> $headers
+     */
+    private function makeApiCall(string $endpoint, array $body, bool $extractSession, string $apiUrl, array $headers): string|array
     {
         $response = (new Client(new CurlAdapter()))
             ->withTimeout(30)
@@ -1255,10 +1276,7 @@ class Install extends Action
                 $apiUrl . $endpoint,
                 \json_encode($body, JSON_THROW_ON_ERROR),
                 ContentType::JSON,
-                [
-                    'X-Appwrite-Project' => self::PROJECT,
-                    Header::HOST => $domain,
-                ],
+                ['X-Appwrite-Project' => self::PROJECT] + $headers,
             ));
 
         $body = (string) $response->getBody();
