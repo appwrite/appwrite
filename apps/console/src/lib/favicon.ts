@@ -71,7 +71,7 @@ type ThemeStatusVariant = 'theme-green' | 'theme-blue' | 'theme-red'
 
 /** Base paths; status variants resolve to PNGs via {@link resolveFaviconHref}. */
 export const FAVICON_MAP: Record<FaviconVariant, string> = {
-  default: '/logo.svg',
+  default: '/favicon.svg',
   green: '/favicons/logo-green.png',
   blue: '/favicons/logo-blue.png',
   red: '/favicons/logo-red.png',

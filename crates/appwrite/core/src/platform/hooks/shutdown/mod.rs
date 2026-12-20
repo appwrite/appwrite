@@ -42,7 +42,7 @@ use crate::geo::Geo;
 use crate::platform::context::{Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
-use crate::platform::{Finished, Group, Route, State};
+use crate::platform::{Emission, Finished, Group, Route, State};
 
 /// The shutdown work of a successful `api` request, prepared from its
 /// context when the response is final, and scheduled with the response's
@@ -86,6 +86,10 @@ pub(in crate::platform) struct Job {
     sensitive: Vec<String>,
     /// The database contexts of an event about a database's documents.
     database: Option<Box<event::DatabaseContext>>,
+    /// The bucket context of an event about a bucket's files.
+    bucket: Option<Box<event::BucketContext>>,
+    /// The events a commit wrote, one per document.
+    batch: Vec<Emission>,
     created_users: Vec<(String, Bytes)>,
     /// An API key's disabled metrics: suffixes of the metric keys left out.
     disabled_metrics: Vec<String>,
@@ -145,7 +149,7 @@ pub(in crate::platform) fn prepare(
     };
     // The route's params: its path params over the request's.
     let mut audit_request = serde_json::Map::new();
-    if context.route.audit.is_some() {
+    if context.route.audit().is_some() {
         audit_request = context.request.params().clone();
         for (name, value) in &context.path_params {
             audit_request.insert(name.clone(), value.clone());
@@ -166,12 +170,12 @@ pub(in crate::platform) fn prepare(
     // sent (`send()`) leaves it empty, so the shutdown writes nothing. Writing
     // it back would recreate an entry the deletes worker purged since the
     // hit read it, and serve the old bytes for good.
-    let cache = if context.route.labels.cache && action {
+    let cache = if context.route.labels().cache && action {
         let negotiated = context.negotiated_params();
         let key = cache_write::identifier(
             context.request.uri(),
             &cache_write::keyed(context.request.params(), &negotiated),
-            context.route.labels.cache_params,
+            context.route.labels().cache_params,
             context.request.header_or_empty("x-appwrite-project"),
         );
         // The route's params: its path params over the request's.
@@ -181,7 +185,7 @@ pub(in crate::platform) fn prepare(
         }
         let missed =
             context.response_headers.iter().any(|(name, value)| *name == "x-appwrite-cache" && value == "miss");
-        cache_write::Entry::of(key, &context.route.labels, &params, status.as_u16(), &content_type, &body)
+        cache_write::Entry::of(key, context.route.labels(), &params, status.as_u16(), &content_type, &body)
             .map(|entry| cache_write::Entry { missed, ..entry })
     } else {
         None
@@ -227,6 +231,8 @@ pub(in crate::platform) fn prepare(
         payload,
         sensitive: context.events.sensitive,
         database: context.events.database,
+        bucket: context.events.bucket,
+        batch: context.events.batch,
         created_users,
         functions_changed: listened.functions,
         cache,
@@ -248,7 +254,7 @@ pub(in crate::platform) fn prepare(
 /// request's) and `response` (the response's payload). `None` when the route has no label or
 /// the edition does not read it.
 fn usage_resource_path(context: &Context, body: &Bytes) -> Option<String> {
-    let template = context.route.labels.usage_resource;
+    let template = context.route.labels().usage_resource;
     if template.is_empty() || !context.state.hooks.usage_resource_path() {
         return None;
     }
@@ -299,7 +305,7 @@ impl Job {
     pub(in crate::platform) async fn capture(mut self, run: &crate::shadow::DryRun, response_size: usize) {
         self.response_size = response_size;
         run.skipped("onboarding");
-        if !self.route.labels.abuse.is_empty() {
+        if !self.route.labels().abuse.is_empty() {
             run.skipped("abuse-reset");
         }
         if self.session_user.is_some() {
@@ -308,25 +314,27 @@ impl Job {
         run.skipped("edition-shutdown");
         let project_payload = self.project.message_payload();
         let trimmed = project_payload.clone();
-        self.dispatch(&project_payload, &trimmed).await;
+        let batch = std::mem::take(&mut self.batch);
+        self.dispatch(&project_payload, &trimmed, batch).await;
     }
 
-    async fn run(self) {
+    async fn run(mut self) {
         // Functions, webhooks and events all carry the project's context.
         let project_payload = self.project.message_payload();
         let trimmed = project_payload.clone();
 
-        abuse_reset::abuse_reset(&self.state, self.route.labels, self.abuse_trusted, &self.abuse_params).await;
+        abuse_reset::abuse_reset(&self.state, *self.route.labels(), self.abuse_trusted, &self.abuse_params).await;
         // The session limit only deletes rows and purges their cache, which
         // the work below neither reads nor orders against: it runs alongside.
-        utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed));
+        let batch = std::mem::take(&mut self.batch);
+        utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed, batch));
 
         // The edition's shutdown hooks: its groups' come after the `api` group's.
         let finished = Finished {
             state: self.state.clone(),
             project: self.project.clone(),
             route: self.route.clone(),
-            event: self.event.clone().or_else(|| self.route.event.map(str::to_owned)).filter(|e| !e.is_empty()),
+            event: self.event.clone().or_else(|| self.route.event().map(str::to_owned)).filter(|e| !e.is_empty()),
             params: self.params.clone(),
             authorization: self.authorization.clone(),
         };
@@ -334,7 +342,7 @@ impl Job {
     }
 
     /// The messages, purges and records of the request, in PHP's order.
-    async fn dispatch(&self, project_payload: &Value, trimmed: &Value) {
+    async fn dispatch(&self, project_payload: &Value, trimmed: &Value, batch: Vec<Emission>) {
         let (project_payload, trimmed) = (project_payload.clone(), trimmed.clone());
         // `purge-function-events-cache`.
         if self.functions_changed
@@ -369,7 +377,7 @@ impl Job {
         }
 
         // An empty event is one the action reset (`$queueForEvents->reset()`).
-        if let Some(pattern) = self.event.as_deref().or(self.route.event).filter(|p| !p.is_empty()) {
+        if let Some(pattern) = self.event.as_deref().or(self.route.event()).filter(|p| !p.is_empty()) {
             let database_type = self.database.as_ref().map(|database| database.kind.as_str());
             match event::generate_database_events(pattern, &self.params, database_type) {
                 Ok(events) => self.trigger(&events, &project_payload, &trimmed).await,
@@ -377,19 +385,50 @@ impl Job {
             }
         }
 
+        // The batch was moved out before dispatch. Reuse one job for all document events
+        // without changing the request context used by audit, usage and edition hooks.
+        if !batch.is_empty() {
+            let mut job = self.clone();
+            for emission in batch {
+                job.params = emission.params;
+                job.payload = emission.payload;
+                job.sensitive = emission.sensitive;
+                job.database = emission.database;
+                let database_type = job.database.as_ref().map(|database| database.kind.as_str());
+                match event::generate_database_events(&emission.event, &job.params, database_type) {
+                    Ok(events) => job.trigger(&events, &project_payload, &trimmed).await,
+                    Err(e) => tracing::warn!(error = %e, pattern = emission.event, "event generation failed"),
+                }
+            }
+        }
+
         self.audit().await;
         self.usage().await;
     }
 
+    fn publish_failure(&self, queue: &str, error: &str) {
+        if self.route.name() == "createExecution" {
+            let id = self.params.iter().find(|(k, _)| k == "executionId").map(|(_, v)| v.as_str());
+            tracing::error!(execution_id = id, queue, "execution shutdown publish failed");
+            let step = if queue == self.state.config.queue_usage { "usage" } else { "event" };
+            self.state
+                .telemetry
+                .counter("functions.execution.publish.failures", None, None)
+                .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+        } else {
+            tracing::warn!(error, queue, "queue publish failed");
+        }
+    }
+
     async fn publish<T: serde::Serialize>(&self, queue: &str, payload: &T) {
         if let Err(e) = self.state.publisher.publish(queue, payload).await {
-            tracing::warn!(error = %e, queue, "queue publish failed");
+            self.publish_failure(queue, &e);
         }
     }
 
     async fn publish_value(&self, queue: &str, payload: Value) {
         if let Err(e) = self.state.publisher.publish_value(queue, payload).await {
-            tracing::warn!(error = %e, queue, "queue publish failed");
+            self.publish_failure(queue, &e);
         }
     }
 }

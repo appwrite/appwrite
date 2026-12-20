@@ -19,6 +19,7 @@ use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Query\Cursor;
 use Utopia\Database\Validator\UID;
 use Utopia\Http\Adapter\Swoole\Response as SwooleResponse;
+use Utopia\Query\Method as QueryMethod;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Text;
 
@@ -86,6 +87,10 @@ class XList extends Action
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
         }
 
+        if (!$this->isCollectionsAPI()) {
+            $this->mapTableColumns($queries);
+        }
+
         if (!empty($search)) {
             $queries[] = Query::search('search', $search);
         }
@@ -126,5 +131,17 @@ class XList extends Action
             'total' => $total,
             $this->getSDKGroup() => $collections,
         ]), $this->getResponseModel());
+    }
+
+    /** @param array<Query> $queries */
+    private function mapTableColumns(array $queries): void
+    {
+        foreach ($queries as $query) {
+            if (\in_array($query->getMethod(), [QueryMethod::And, QueryMethod::Or], true)) {
+                $this->mapTableColumns($query->getValues());
+            } elseif ($query->getAttribute() === 'rowSecurity') {
+                $query->setAttribute('documentSecurity');
+            }
+        }
     }
 }

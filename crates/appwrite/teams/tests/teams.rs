@@ -323,3 +323,76 @@ async fn an_edition_s_platform_hooks_queue_through_the_state_s_publisher() {
     assert_eq!(queued, [json!({ "collection": "projects", "id": "p1" }), json!({ "collection": "keys", "id": "k1" })]);
     remove_databases("platform-hooks");
 }
+
+/// Drive the typed adapter through the same HTTP service as the Teams reads.
+#[utopia_async::test]
+async fn typed_dispatch_validates_named_inputs_before_calling_the_action() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use appwrite_core::database::collections;
+    use appwrite_core::platform::params::{Bool, QueryList, Text, Uid};
+    use appwrite_core::platform::{ActionContext, Group, Labels, Module, Reply, Route};
+    use appwrite_core::{Result, ok, params, route};
+    use utopia_http::Method;
+
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    params! { Params {
+        team_id: param!("teamId", Uid, "Team ID."),
+        search: param!("search", Text(64, "all"), "Search term."),
+        total: param!("total", Bool(true), "Count results."),
+        filters: param!("filters", QueryList(&collections::TEAMS, "Teams"), "Team filters."),
+    } }
+
+    async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        Ok(context.ok(&(params.team_id, params.search, params.total, params.filters.into_inner().len())))
+    }
+
+    struct TypedTeams;
+    impl Module for TypedTeams {
+        fn name(&self) -> &'static str {
+            "teams"
+        }
+
+        fn routes(&self) -> Vec<Route> {
+            vec![route!(
+                Method::GET, "/v1/teams/:teamId/typed",
+                namespace: "teams",
+                name: "typedTeams",
+                sdk: "typed",
+                scopes: &["teams.read"],
+                groups: &[Group::Api, Group::Teams],
+                labels: Labels::NONE,
+                summary: "Typed dispatch",
+                description: "Exercise the generated reader.",
+                group: "teams",
+                auth: &["Session"],
+                params: Params,
+                responses: &[ok!("any")],
+                action: action,
+            )]
+        }
+    }
+
+    let platform = serving("typed_dispatch", "{}").await.module(&TypedTeams);
+    let path = "/v1/teams/team1/typed";
+    let defaults = get(&platform, &format!("{path}?teamId=ignored"), &[ADA]).await;
+    assert_eq!(defaults.status, 200);
+    assert_eq!(defaults.body, json!(["team1", "all", true, 0]));
+
+    let filters = query(r#"{"method":"limit","values":[1]}"#).replacen("queries", "filters", 1);
+    let provided = get(&platform, &format!("{path}?search=crew&total=false&{filters}"), &[ADA]).await;
+    assert_eq!(provided.status, 200);
+    assert_eq!(provided.body, json!(["team1", "crew", false, 1]));
+
+    let invalid = query(r#"{"method":"equal","attribute":"prefs","values":["x"]}"#).replacen("queries", "filters", 1);
+    let rejected = get(&platform, &format!("{path}?{invalid}"), &[ADA]).await;
+    assert_eq!(rejected.refusal(), (400, "general_argument_invalid"));
+    assert_eq!(
+        rejected.body["message"],
+        "Invalid `filters` param: Invalid query: Attribute not found in schema: prefs"
+    );
+    assert_eq!(CALLS.load(Ordering::Relaxed), 2);
+    remove_databases("typed_dispatch");
+}

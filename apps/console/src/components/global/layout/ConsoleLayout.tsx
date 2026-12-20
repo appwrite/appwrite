@@ -49,6 +49,12 @@ const ZeroBannerLazy = lazy(() =>
     default: m.ZeroBanner,
   })),
 )
+// Signed-in accounts only: its audience check reads the organization list.
+const RoadmapFeedbackBannerLazy = lazy(() =>
+  import('@/components/global/shared/RoadmapFeedbackBanner').then((m) => ({
+    default: m.RoadmapFeedbackBanner,
+  })),
+)
 const NativeAppBarLazy = lazy(() =>
   import('./NativeAppBar').then((m) => ({ default: m.NativeAppBar })),
 )
@@ -252,6 +258,11 @@ export function ConsoleLayout({
           {!hideHeader ? <ProductHuntPromoBanner /> : null}
           {!hideHeader ? <Mcp1LaunchBanner /> : null}
           {!hideHeader ? <StartPromoBanner /> : null}
+          {isAuthenticated && !hideHeader ? (
+            <Suspense fallback={null}>
+              <RoadmapFeedbackBannerLazy />
+            </Suspense>
+          ) : null}
           {headerBanner}
           {showAppHeader ? (
             <ConsoleHeader

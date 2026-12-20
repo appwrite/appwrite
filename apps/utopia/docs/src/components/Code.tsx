@@ -91,22 +91,24 @@ export function CodeBlock({
   )
 }
 
-/** One example: Rust, and next to it the same in PHP when the docs give it. */
-export function ExampleView({ example }: { example: Example }) {
-  const rustOnlyNote = example.rust?.attributes.includes('no_run') ? 'Compiles in CI; needs a running service to execute.' : undefined
+/** One example in Rust; with `php`, the same in PHP next to it (the vs PHP pages). */
+export function ExampleView({ example, php = false }: { example: Example; php?: boolean }) {
+  if (!example.rust) return null
+  const rustOnlyNote = example.rust.attributes.includes('no_run') ? 'Compiles in CI; needs a running service to execute.' : undefined
+  const twin = php ? example.php : null
   return (
     <div className="grid gap-2">
       {example.title ? <div className="text-[13.5px] font-medium">{example.title}</div> : null}
-      <div className={`grid min-w-0 gap-3 ${example.php && example.rust ? 'md:grid-cols-2' : ''}`}>
-        {example.rust ? <CodeBlock code={example.rust.shown} program={example.rust.program} lang="rust" note={rustOnlyNote} /> : null}
-        {example.php ? <CodeBlock code={example.php.shown} program={example.php.program} lang="php" /> : null}
+      <div className={`grid min-w-0 gap-3 ${twin ? 'md:grid-cols-2' : ''}`}>
+        <CodeBlock code={example.rust.shown} program={example.rust.program} lang="rust" note={rustOnlyNote} />
+        {twin ? <CodeBlock code={twin.shown} program={twin.program} lang="php" /> : null}
       </div>
     </div>
   )
 }
 
 export function Examples({ examples }: { examples: Example[] }) {
-  if (!examples.length) return null
+  if (!examples.some((e) => e.rust)) return null
   return (
     <div className="grid gap-4">
       {examples.map((e, i) => (

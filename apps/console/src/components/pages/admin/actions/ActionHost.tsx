@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { useAdminSearch } from '../_components/use-admin-search'
+import { AccountAction, VerificationAction } from './AccountActions'
 import { CreditAction, PlanAction, RefundAction } from './BillingActions'
 import {
   BlockAllAction,
@@ -89,6 +90,12 @@ export function AdminActionHost() {
         return <MemberRolesAction {...props} />
       case 'notification':
         return <NotificationAction {...props} />
+      case 'password':
+      case 'sessions':
+      case 'mfa':
+        return <AccountAction {...props} action={search.action} />
+      case 'verification':
+        return <VerificationAction {...props} />
       default:
         return null
     }

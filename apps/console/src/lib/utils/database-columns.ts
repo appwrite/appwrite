@@ -11,7 +11,7 @@ export type TableColumn = Pick<
   Partial<
     Pick<
       Models.ColumnRelationship,
-      'relatedTable' | 'relationType' | 'twoWay' | 'twoWayKey' | 'onDelete'
+      'relatedTable' | 'relationType' | 'twoWay' | 'twoWayKey' | 'onDelete' | 'side'
     >
   > & {
     status: string
@@ -155,6 +155,7 @@ export type MappedTableColumnListItem = {
   twoWay?: boolean
   twoWayKey?: string
   onDelete?: string
+  side?: string
   required: boolean
   array: boolean
   default: TableColumn['default']
@@ -181,6 +182,7 @@ export function mapTableColumn(column: TableColumn): MappedTableColumnListItem {
     twoWay: column.twoWay,
     twoWayKey: column.twoWayKey,
     onDelete: column.onDelete,
+    side: column.side,
     required: column.required,
     array: column.array ?? false,
     default: column.default ?? null,
