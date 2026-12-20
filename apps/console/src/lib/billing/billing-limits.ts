@@ -22,6 +22,9 @@ export const BILLING_LIMIT_RESOURCE_LABELS = {
   realtime: 'Realtime connections',
   realtimeMessages: 'Realtime messages',
   reviewCredits: 'Code review credits',
+  analyticsEvents: 'Analytics events',
+  embeddingsNomicTokens: 'Text embeddings (Nomic)',
+  embeddingsMinilmTokens: 'Text embeddings (MiniLM)',
   /** Legacy key still checked by older console tooling */
   documents: 'Documents',
 } as const
@@ -43,15 +46,9 @@ function toFiniteNumber(value: unknown): number | null {
 }
 
 /**
- * Limits that stop one feature, never the project. Cloud keeps serving the API
- * when code review credits run out and only refuses new reviews, so these must
- * not raise the suspension banner or the project curtain.
- */
-const FEATURE_PLAN_USAGE_KEYS = new Set(['reviewCredits'])
-
-/**
- * Keys in `billingLimits` (excluding budget and feature-only limits) whose
- * value is at or above 100%.
+ * Keys in `billingLimits` (excluding the budget cap) whose value is at or
+ * above 100%. Cloud writes usage keys only for plans that cannot buy overage,
+ * where any one of them suspends the organization's API access.
  */
 export function getReachedPlanUsageLimitKeys(
   billingLimits: BillingLimitsMap | null | undefined,
@@ -60,9 +57,7 @@ export function getReachedPlanUsageLimitKeys(
 
   return Object.entries(billingLimits)
     .filter(([key, value]) => {
-      if (key === BUDGET_LIMIT_KEY || FEATURE_PLAN_USAGE_KEYS.has(key)) {
-        return false
-      }
+      if (key === BUDGET_LIMIT_KEY) return false
       const n = toFiniteNumber(value)
       return n != null && n >= USAGE_LIMIT_THRESHOLD
     })

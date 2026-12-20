@@ -25,7 +25,7 @@ utopia-telemetry.workspace = true
 utopia-async.workspace = true
 
 [package.metadata.utopia]
-category = "platform"
+category = "runtime"
 php-sync = "d814e60996261a03a48ebd4d602b4578cc3da558"
 
 [lints]

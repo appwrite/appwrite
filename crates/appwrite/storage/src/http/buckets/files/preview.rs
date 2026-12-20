@@ -3,20 +3,23 @@
 //! group's init and shutdown hooks (`app/controllers/shared/api.php`).
 //!
 //! A cached preview is served whatever it was rendered with: the bytes are PHP's. A miss is
-//! rendered here only for a resize: `width`, `height`, a fixed `gravity` and `quality`, of a
-//! JPEG, PNG, GIF or WebP image, written as JPEG, PNG, GIF or WebP. The renderer is
-//! `utopia_image::Canvas`, the library PHP's `Utopia\Image\Canvas` (ext-utopia) is built from,
-//! with the same pure-Rust codecs and libwebp, so its bytes are PHP's. Anything else is refused
-//! to PHP ([`Unported`]): automatic gravity, borders, radius, opacity, rotation, background,
-//! AVIF and HEIC, a file previewed by its type's logo, and a preview Cloud may cache publicly.
+//! rendered through `utopia_image::Canvas` (the library PHP's ext-utopia `Canvas` is built from),
+//! supporting resizes, automatic gravity (`_APP_AUTOGRAVITY_HOST`), borders, radius, opacity,
+//! rotation, background, file-type logos, and JPEG, PNG, GIF, WebP and AVIF output. Only AVIF/HEIC
+//! inputs, HEIC output (`libheif` is not linked), resolution-limit errors and plan blocks stay
+//! refused to PHP ([`Unported`]).
+
+use std::sync::OnceLock;
+use std::time::Duration;
 
 use bytes::Bytes;
 use serde_json::Value as Json;
+use sha2::{Digest, Sha256};
 use utopia_database::datetime::Timestamp;
 use utopia_database::validator::authorization::Input;
 use utopia_database::{Document, PermissionType};
 use utopia_http::Response;
-use utopia_image::{Canvas, Format, Gravity, Limits, OutputFormat, Transform};
+use utopia_image::{Canvas, FocalPoint, Format, Gravity, Limits, OutputFormat, Transform};
 use utopia_validators::object::{HexColor, Range, Text, Type, WhiteList};
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
@@ -65,15 +68,39 @@ const OUTPUTS: &[(&str, &str)] = &[
 /// `storage-inputs`: the types previewed from the file itself.
 const INPUTS: &[&str] = &["image/jpeg", "image/png", "image/heic", "image/webp", "image/gif"];
 
+/// `app/config/storage/logos.json`: fallback logos for non-image files and oversized images.
+const LOGOS: &[(&str, &str)] = &[
+    ("default", "storage/logos/none.png"),
+    ("default_image", "storage/logos/image.png"),
+    ("video/mp4", "storage/logos/video.png"),
+    ("video/x-flv", "storage/logos/video.png"),
+    ("video/webm", "storage/logos/video.png"),
+    ("application/x-mpegURL", "storage/logos/video.png"),
+    ("video/MP2T", "storage/logos/video.png"),
+    ("video/3gpp", "storage/logos/video.png"),
+    ("video/quicktime", "storage/logos/video.png"),
+    ("video/x-msvideo", "storage/logos/video.png"),
+    ("video/x-ms-wmv", "storage/logos/video.png"),
+];
+
+/// `Autogravity\Detector::CACHE_TTL`: 180 days.
+const AUTO_GRAVITY_CACHE_TTL: i64 = 15_552_000;
+
 /// `(int) System::getEnv('_APP_STORAGE_PREVIEW_LIMIT', APP_STORAGE_READ_BUFFER)`: a larger image
 /// is previewed by a logo. Unset, empty or `"0"` is the default; any other value is cast as
 /// PHP's `(int)` casts it.
 fn preview_limit() -> i64 {
-    static LIMIT: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    static LIMIT: OnceLock<i64> = OnceLock::new();
     *LIMIT.get_or_init(|| match utopia_system::env("_APP_STORAGE_PREVIEW_LIMIT") {
         Some(value) => php_std::format::Arg::Str(value.as_bytes()).to_int(),
         None => contents::READ_BUFFER,
     })
+}
+
+/// Shared HTTP client for `_APP_AUTOGRAVITY_HOST` (`app/init/resources.php`: 30s timeout).
+fn autogravity_client() -> &'static utopia_client::Client {
+    static CLIENT: OnceLock<utopia_client::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| utopia_client::Client::new().with_timeout(Duration::from_secs(30)))
 }
 
 /// `GRAVITY_AUTO` and `Gravity::cases()`.
@@ -90,16 +117,12 @@ const PROJECT_ACCESS: i64 = 24 * 60 * 60;
 const ABUSE: &[Limit] =
     &[Limit::attempts(&[Part::Ip, Part::Method, Part::Url, Part::UserId, Part::Param("fileId")], 60, 60)];
 
-pub const ROUTE: Route = Route {
-    method: crate::Method::GET,
-    path: PATH,
-    aliases: &[],
-    name: "getFilePreview",
+pub const ROUTE: Route = appwrite_core::route!(
+    crate::Method::GET, PATH,
     namespace: "storage",
-    sdk_method: "getFilePreview",
+    name: "getFilePreview",
+    sdk: "getFilePreview",
     scopes: FILES_READ,
-    event: None,
-    audit: None,
     groups: GROUPS,
     labels: appwrite_core::platform::Labels {
         usage_resource: "bucket/{request.bucketId}/file/{request.fileId}",
@@ -109,8 +132,8 @@ pub const ROUTE: Route = Route {
         cache_negotiate: &[("output", OUTPUTS_AUTO)],
         ..LABELS
     },
-    action: appwrite_core::action!(action),
-};
+    action: action,
+);
 
 /// The preview: a cached one when there is one, else one rendered here or refused to PHP.
 pub async fn action(context: &mut Context) -> Result<Response> {
@@ -175,7 +198,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     let gravity = context.optional_str("gravity", "center", &WhiteList::new(GRAVITIES))?.unwrap_or_default();
     let quality = int(context, "quality", -1, &Range::new(-1, 100))?;
     let border_width = int(context, "borderWidth", 0, &Range::new(0, 100))?;
-    context.optional_str("borderColor", "", &HexColor)?;
+    let border_color = context.optional_str("borderColor", "", &HexColor)?.unwrap_or_default();
     let border_radius = int(context, "borderRadius", 0, &Range::new(0, 4000))?;
     let opacity = number(&context.optional(
         "opacity",
@@ -183,30 +206,20 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
         &Range::with_format(php_std::value::Number::Int(0), php_std::value::Number::Int(1), Type::Float),
     )?);
     let rotation = int(context, "rotation", 0, &Range::new(-360, 360))?;
-    let background = context.optional_str("background", "", &HexColor)?.unwrap_or_default();
+    let mut background = context.optional_str("background", "", &HexColor)?.unwrap_or_default();
     let outputs: Vec<&str> = OUTPUTS.iter().map(|(name, _)| *name).chain(["auto"]).collect();
     let output = context.optional_str("output", "", &WhiteList::strict(&outputs))?.unwrap_or_default();
     // Read by the `resourceToken` resource; validated as declared.
     context.optional_str("token", "", &Text::new(512))?;
 
-    // What this port renders: a resize, nothing past it.
-    if gravity == "auto" {
-        return Err(refuse(context, Unported::Autogravity));
-    }
-    if border_width > 0 || border_radius > 0 || opacity != 1.0 || rotation != 0 || !background.is_empty() {
-        return Err(refuse(context, Unported::Transformation));
-    }
-
     let db = context.db()?;
     let (bucket, file) = contents::file(context, &db, &bucket_id, &file_id, true).await?;
     let mime = file.string_or_empty("mimeType");
-    if !INPUTS.contains(&mime.as_str()) || contents::int(&file, "sizeOriginal", 0) > preview_limit() {
-        return Err(refuse(context, Unported::Logo));
-    }
-    let path = file.string_or_empty("path");
-    let device = crate::device::files(&context.project.id).map_err(contents::storage_error)?;
-    if !device.exists(&path).await.map_err(contents::storage_error)? {
-        return Err(Error::new(ErrorType::StorageFileNotFound));
+    let use_logo = !INPUTS.contains(&mime.as_str()) || contents::int(&file, "sizeOriginal", 0) > preview_limit();
+    let file_path = file.string_or_empty("path");
+    let logo_relative = use_logo.then(|| logo_for(&mime));
+    if use_logo && background.is_empty() {
+        background = "eceff1".to_owned();
     }
 
     // `output=auto`, resolved as the key was.
@@ -216,7 +229,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
         output = negotiated.iter().find(|(param, _)| param == "output").map(|(_, v)| v.clone()).unwrap_or_default();
     }
     if output.is_empty() {
-        let mut kind = extension(&path);
+        let mut kind = extension(logo_relative.unwrap_or(&file_path));
         // An extension that is not an output, and none at all, fall back to `jpg`.
         if !kind.is_empty() && !OUTPUTS.iter().any(|(name, _)| *name == kind) {
             kind = "jpg".to_owned();
@@ -232,26 +245,79 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
         "png" => OutputFormat::Png,
         "gif" => OutputFormat::Gif,
         "webp" => OutputFormat::Webp,
+        "avif" => OutputFormat::Avif,
         _ => return Err(refuse(context, Unported::Codec)),
     };
-    if cacheable_publicly(context, &bucket, &file, negotiated_output) {
-        return Err(refuse(context, Unported::PublicCache));
-    }
 
-    let source = contents::whole(context, device, &file, &path).await?;
+    let source = if let Some(relative) = logo_relative {
+        let logo_path = context.state.config.asset(&format!("app/config/{relative}"));
+        let bytes = utopia_async::fs::read(&logo_path).await.map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                Error::new(ErrorType::StorageFileNotFound)
+            } else {
+                Error::internal(error.to_string())
+            }
+        })?;
+        Bytes::from(bytes)
+    } else {
+        let device = crate::device::files(&context.project.id).map_err(contents::storage_error)?;
+        if !device.exists(&file_path).await.map_err(contents::storage_error)? {
+            return Err(Error::new(ErrorType::StorageFileNotFound));
+        }
+        contents::whole(context, device, &file, &file_path).await?
+    };
+
     if matches!(Format::detect(&source), Ok(Format::Avif | Format::Heic)) {
         return Err(refuse(context, Unported::Codec));
     }
+
+    let canvas = match Canvas::decode(&source, limits()) {
+        Ok(canvas) => canvas,
+        // PHP names the source's declared size in its message: left to PHP.
+        Err(utopia_image::Error::LimitExceeded) => return Err(refuse(context, Unported::Resolution)),
+        Err(error) => return Err(Error::with_message(ErrorType::StorageFileTypeUnsupported, error.to_string())),
+    };
+
+    let focus = if gravity == "auto" {
+        if context.state.config.autogravity_host.is_empty() {
+            return Err(Error::with_message(
+                ErrorType::GeneralArgumentInvalid,
+                "Autogravity needs to be configured with _APP_AUTOGRAVITY_HOST to use automatic gravity",
+            ));
+        }
+        if width > 0
+            && height > 0
+            && canvas.height() > 0
+            && ((width as f64) / (height as f64) - (canvas.width() as f64) / (canvas.height() as f64)).abs() > 0.000_001
+        {
+            let (x, y) = detect_gravity(context, &source).await?;
+            let (fx, fy) = unrotate(x, y, canvas.orientation());
+            Some(
+                FocalPoint::new(fx, fy)
+                    .map_err(|error| Error::with_message(ErrorType::GeneralServerError, error.to_string()))?,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let effective_gravity = if gravity == "auto" { "center" } else { gravity.as_str() };
+
     let transform = Transform {
         width: width as u32,
         height: height as u32,
-        gravity: Gravity::from_name(&gravity).unwrap_or(Gravity::Center),
-        ..Transform::default()
+        gravity: Gravity::from_name(effective_gravity).unwrap_or(Gravity::Center),
+        focus,
+        opacity,
+        background: (!background.is_empty()).then(|| format!("#{background}")),
+        border: (border_width > 0).then(|| (border_width as u32, format!("#{border_color}"))),
+        radius: border_radius as u32,
+        rotation: rotation.rem_euclid(360),
     };
     let quality = (quality != -1).then_some(quality as u8);
     let rendering = std::time::Instant::now();
     let rendered = utopia_async::spawn_blocking(move || -> std::result::Result<Vec<u8>, utopia_image::Error> {
-        let canvas = Canvas::decode(&source, limits())?;
         canvas.apply(transform)?.encode(format, quality)
     })
     .await
@@ -273,6 +339,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
         transformed(&db, &file).await?;
     }
 
+    let cache_control = context.state.hooks.storage_cache_control(context, &bucket, &file, MAX_AGE, negotiated_output);
     let mut response = Response::new();
     if !shadow {
         // The init hook's miss.
@@ -285,7 +352,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     if negotiated_output {
         response.add_header("Vary", "Accept");
     }
-    response.add_header("Cache-Control", format!("private, max-age={MAX_AGE}"));
+    response.add_header("Cache-Control", cache_control);
     response.set_content_type(content_type, "");
     response.stage(data.clone());
 
@@ -316,6 +383,7 @@ async fn hit(context: &mut Context, store: &Store, key: &str, negotiated: bool) 
 
     let privileged = context.is_privileged();
     let key_user = context.is_key();
+    let mut cache_control = format!("private, max-age={}", response_cache::TTL);
     let resource_type = log.string_or_empty("resourceType");
     let mut parts = resource_type.split('/');
     if parts.next() == Some("bucket") {
@@ -355,9 +423,8 @@ async fn hit(context: &mut Context, store: &Store, key: &str, negotiated: bool) 
             store.purge(key).await?;
             return Ok(None);
         }
-        if cacheable_publicly(context, &bucket, &file, negotiated) {
-            return Err(refuse(context, Unported::PublicCache));
-        }
+        cache_control =
+            context.state.hooks.storage_cache_control(context, &bucket, &file, response_cache::TTL, negotiated);
         if !privileged {
             transformed(&db, &file).await?;
         }
@@ -374,7 +441,7 @@ async fn hit(context: &mut Context, store: &Store, key: &str, negotiated: bool) 
 
     let mime = log.string_or_empty("mimeType");
     let mut response = Response::with_body(http::StatusCode::OK, &mime, data);
-    response.add("cache-control", &format!("private, max-age={}", response_cache::TTL));
+    response.add("cache-control", &cache_control);
     response.add("x-appwrite-cache", "hit");
     if negotiated {
         response.add("vary", "Accept");
@@ -392,17 +459,6 @@ async fn transformed(db: &utopia_database::Database, file: &Document) -> Result<
         db.authorization().skip(db.update_document(&collection, file.id(), updates)).await?;
     }
     Ok(())
-}
-
-/// Whether Cloud's `cacheControlForStorage` may answer `public, max-age=...`: on Cloud, for a
-/// preview not negotiated and without a token that anyone may read (the bucket, or the file
-/// under file security). CE's is always private.
-fn cacheable_publicly(context: &Context, bucket: &Document, file: &Document, negotiated: bool) -> bool {
-    if context.state.config.edition != "cloud" || negotiated || context.resource_token.is_some() {
-        return false;
-    }
-    let readers = if bucket.boolean("fileSecurity").unwrap_or(false) { file } else { bucket };
-    readers.permissions_by_type(PermissionType::Read).unwrap_or_default().iter().any(|role| role == "any")
 }
 
 /// An integer param, as PHP's `int` argument receives it.
@@ -439,5 +495,107 @@ fn limits() -> Limits {
         width: limit("_APP_IMAGES_LIMIT_WIDTH", 50_000),
         height: limit("_APP_IMAGES_LIMIT_HEIGHT", 50_000),
         memory: limit("_APP_IMAGES_LIMIT_MEMORY", 576 * 1024 * 1024),
+    }
+}
+
+/// Relative asset path under `app/config/` for a non-image file or an oversized image
+/// (`Get.php:198-204`).
+fn logo_for(mime: &str) -> &'static str {
+    if !INPUTS.contains(&mime) {
+        LOGOS.iter().find(|(key, _)| *key == mime).map_or("storage/logos/none.png", |(_, path)| path)
+    } else {
+        "storage/logos/image.png"
+    }
+}
+
+/// Calls `_APP_AUTOGRAVITY_HOST/analyze` with the raw image bytes, caching the detected focal
+/// point under `autogravity-<sha256>` for [`AUTO_GRAVITY_CACHE_TTL`] seconds
+/// (`Appwrite\Autogravity\Detector::get` and `Client::analyze`).
+async fn detect_gravity(context: &Context, source: &[u8]) -> Result<(f64, f64)> {
+    let key = format!("autogravity-{}", hex::encode(Sha256::digest(source)));
+    if let Ok(Some(cached)) = context.state.cache.load(&key, AUTO_GRAVITY_CACHE_TTL, "").await
+        && let Json::Object(map) = cached.to_json()
+        && let (Some(x), Some(y)) = (map.get("x").and_then(numeric), map.get("y").and_then(numeric))
+        && (0.0..=1.0).contains(&x)
+        && (0.0..=1.0).contains(&y)
+    {
+        return Ok((x, y));
+    }
+
+    let url = format!("{}/analyze", context.state.config.autogravity_host.trim_end_matches('/'));
+    let response = autogravity_client()
+        .post(&url)
+        .header("content-type", "application/octet-stream")
+        .body(source.to_vec())
+        .send()
+        .await
+        .map_err(|error| Error::with_message(ErrorType::GeneralServerError, error.to_string()))?;
+    let status = response.status().as_u16();
+    let body = response.into_body();
+    let parsed: Option<Json> = serde_json::from_slice(&body).ok();
+    if status >= 400 {
+        let message = parsed
+            .as_ref()
+            .and_then(|v| v.get("error"))
+            .and_then(Json::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("Autogravity failed with status {status}"));
+        return Err(Error::with_message(ErrorType::GeneralServerError, message));
+    }
+    let gravity = parsed.as_ref().and_then(|v| v.get("gravity"));
+    let x = gravity.and_then(|g| g.get("x")).and_then(numeric);
+    let y = gravity.and_then(|g| g.get("y")).and_then(numeric);
+    let (Some(x), Some(y)) = (x, y) else {
+        return Err(Error::with_message(ErrorType::GeneralServerError, "Autogravity returned an invalid gravity"));
+    };
+    if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
+        return Err(Error::with_message(ErrorType::GeneralServerError, "Autogravity returned an invalid gravity"));
+    }
+
+    let entry = php_std::Value::from_json(&serde_json::json!({ "x": x, "y": y }));
+    let _ = context.state.cache.save(&key, &entry, "", 0).await;
+    Ok((x, y))
+}
+
+/// Reverses EXIF orientation rotation on a detected focal point (`Appwrite\Autogravity\Gravity::unrotate`).
+fn unrotate(x: f64, y: f64, orientation: u32) -> (f64, f64) {
+    match orientation {
+        3 => (1.0 - x, 1.0 - y),
+        6 => (y, 1.0 - x),
+        8 => (1.0 - y, x),
+        _ => (x, y),
+    }
+}
+
+/// Numeric value from a JSON number or numeric string (matching PHP `is_numeric`).
+fn numeric(value: &Json) -> Option<f64> {
+    let number = match value {
+        Json::Number(number) => number.as_f64()?,
+        Json::String(text) => text.trim().parse::<f64>().ok()?,
+        _ => return None,
+    };
+    number.is_finite().then_some(number)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logos_match_php_config() {
+        let raw = include_str!("../../../../../../../app/config/storage/logos.json");
+        let php: serde_json::Map<String, Json> = serde_json::from_str(raw).unwrap();
+        assert_eq!(LOGOS.len(), php.len());
+        for (key, path) in LOGOS {
+            assert_eq!(php.get(*key).and_then(Json::as_str), Some(*path), "mismatch for logo key `{key}`");
+        }
+    }
+
+    #[test]
+    fn unrotate_matches_php_exif_orientations() {
+        assert_eq!(unrotate(0.25, 0.75, 1), (0.25, 0.75));
+        assert_eq!(unrotate(0.25, 0.75, 3), (0.75, 0.25));
+        assert_eq!(unrotate(0.25, 0.75, 6), (0.75, 0.75));
+        assert_eq!(unrotate(0.25, 0.75, 8), (0.25, 0.25));
     }
 }

@@ -350,7 +350,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                 </p>
               )}
           </div>
-          <div className="text-end shrink-0 max-w-[240px] sm:max-w-xs">
+          <div className="w-full shrink-0 sm:w-auto sm:max-w-xs sm:text-end">
             <p className="text-[12px] leading-snug text-muted-foreground">
               {t('Usage-based estimate; updates may take up to 4 hours.')}
             </p>
