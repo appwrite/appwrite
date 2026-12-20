@@ -80,8 +80,21 @@ mod tests {
             ("GET", "/v1/functions", "listFunctions", "list"),
             ("DELETE", "/v1/functions/:functionId", "deleteFunction", "delete"),
             ("GET", "/v1/functions/:functionId/deployments/:deploymentId", "getDeployment", "getDeployment"),
+            ("PATCH", "/v1/functions/:functionId/deployment", "updateFunctionDeployment", "updateFunctionDeployment"),
             ("GET", "/v1/functions/:functionId/deployments", "listDeployments", "listDeployments"),
             ("DELETE", "/v1/functions/:functionId/deployments/:deploymentId", "deleteDeployment", "deleteDeployment"),
+            (
+                "POST",
+                "/v1/functions/:functionId/deployments/duplicate",
+                "createDuplicateDeployment",
+                "createDuplicateDeployment",
+            ),
+            (
+                "PATCH",
+                "/v1/functions/:functionId/deployments/:deploymentId/status",
+                "updateDeploymentStatus",
+                "updateDeploymentStatus",
+            ),
             ("POST", "/v1/functions/:functionId/executions", "createExecution", "createExecution"),
             ("GET", "/v1/functions/:functionId/executions/:executionId", "getExecution", "getExecution"),
             ("GET", "/v1/functions/:functionId/executions", "listExecutions", "listExecutions"),
@@ -114,6 +127,21 @@ mod tests {
                 assert_eq!(params[2]["default"], false);
                 assert_eq!(spec["responses"][0]["model"], "execution");
                 assert_eq!(spec["responses"][0]["code"], 201);
+                continue;
+            }
+            if matches!(
+                route.name(),
+                "updateFunctionDeployment" | "createDuplicateDeployment" | "updateDeploymentStatus"
+            ) {
+                assert!(!route.is_rust());
+                let spec = route.spec().expect("deployment SDK contract");
+                let (code, model) = match route.name() {
+                    "updateFunctionDeployment" => (200, "function"),
+                    "createDuplicateDeployment" => (202, "deployment"),
+                    _ => (200, "deployment"),
+                };
+                assert_eq!(spec["responses"][0]["code"], code);
+                assert_eq!(spec["responses"][0]["model"], model);
                 continue;
             }
             if matches!(route.name(), "createVariable" | "updateVariable") {

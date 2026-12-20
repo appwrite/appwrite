@@ -36,8 +36,11 @@ fn every_route_is_its_php_action() {
         ("Functions/XList.php", vec!["queries", "search", "total"]),
         ("Functions/Delete.php", vec!["functionId"]),
         ("Deployments/Get.php", vec!["functionId", "deploymentId"]),
+        ("Functions/Deployment/Update.php", vec!["functionId", "deploymentId"]),
         ("Deployments/XList.php", vec!["functionId", "queries", "search", "total"]),
         ("Deployments/Delete.php", vec!["functionId", "deploymentId"]),
+        ("Deployments/Duplicate/Create.php", vec!["functionId", "deploymentId", "buildId"]),
+        ("Deployments/Status/Update.php", vec!["functionId", "deploymentId"]),
         ("Executions/Create.php", vec!["functionId", "body", "async", "path", "method", "headers", "scheduledAt"]),
         ("Executions/Get.php", vec!["functionId", "executionId"]),
         ("Executions/XList.php", vec!["functionId", "queries", "total"]),
@@ -69,6 +72,7 @@ fn every_route_is_its_php_action() {
         assert!(source.contains("->groups(['api', 'functions'])"), "{file}");
         assert_eq!(quoted(&source, "->param('"), params, "{file}");
         if !route.is_rust() {
+            assert_eq!(quoted(&source, "->httpAlias('"), route.aliases(), "{file}");
             assert_eq!(route.event(), label(&source, "event").first().map(String::as_str), "{file}");
             let audit = route.audit().expect("writes are audited");
             assert_eq!(label(&source, "audits.event"), [audit.event], "{file}");

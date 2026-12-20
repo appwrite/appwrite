@@ -18,7 +18,10 @@ pub const ROUTES: &[Route] = &[
     // Deployments
     deployments::get::ROUTE,
     deployments::list::ROUTE,
+    sites::deployment::update::ROUTE,
     deployments::delete::ROUTE,
+    deployments::duplicate::create::ROUTE,
+    deployments::status::update::ROUTE,
     // Logs
     logs::get::ROUTE,
     logs::list::ROUTE,

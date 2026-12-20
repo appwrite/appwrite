@@ -219,6 +219,9 @@ final class SpecParityTest extends TestCase
         foreach (['Functions' => ['Function', 'Execution'], 'Sites' => ['Site', 'Log']] as $module => $resources) {
             $names = \array_column($routes[\strtolower($module)], 'name');
             $expected = [
+                "update{$resources[0]}Deployment" => "{$module}\\Deployment\\Update",
+                'createDuplicateDeployment' => 'Deployments\\Duplicate\\Create',
+                'updateDeploymentStatus' => 'Deployments\\Status\\Update',
                 'getDeployment' => 'Deployments\\Get',
                 'createVariable' => 'Variables\\Create',
                 'getVariable' => 'Variables\\Get',

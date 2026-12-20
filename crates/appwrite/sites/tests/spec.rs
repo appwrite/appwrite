@@ -37,7 +37,10 @@ fn every_route_is_its_php_action() {
         ("Sites/Delete.php", vec!["siteId"]),
         ("Deployments/Get.php", vec!["siteId", "deploymentId"]),
         ("Deployments/XList.php", vec!["siteId", "queries", "search", "total"]),
+        ("Sites/Deployment/Update.php", vec!["siteId", "deploymentId"]),
         ("Deployments/Delete.php", vec!["siteId", "deploymentId"]),
+        ("Deployments/Duplicate/Create.php", vec!["siteId", "deploymentId"]),
+        ("Deployments/Status/Update.php", vec!["siteId", "deploymentId"]),
         ("Logs/Get.php", vec!["siteId", "logId"]),
         ("Logs/XList.php", vec!["siteId", "queries", "total"]),
         ("Logs/Delete.php", vec!["siteId", "logId"]),
@@ -61,12 +64,14 @@ fn every_route_is_its_php_action() {
         let sdk = source.split_once("new Method(").map(|(_, rest)| quoted(rest, "name: '")[0].clone());
         assert_eq!(sdk.as_deref(), Some(route.sdk_method()), "{file}");
         assert_eq!(label(&source, "scope"), route.scopes(), "{file}");
-        assert_eq!(label(&source, "resourceType"), ["RESOURCE_TYPE_SITES"], "{file}");
+        let resource = route.labels().resource_type.map(|name| format!("RESOURCE_TYPE_{}", name.to_uppercase()));
+        assert_eq!(label(&source, "resourceType"), resource.as_slice(), "{file}");
         let usage = label(&source, "usage.resource").into_iter().next().unwrap_or_default();
         assert_eq!(usage, route.labels().usage_resource, "{file}");
         assert!(source.contains("->groups(['api', 'sites'])"), "{file}");
         assert_eq!(quoted(&source, "->param('"), params, "{file}");
         if !route.is_rust() {
+            assert_eq!(quoted(&source, "->httpAlias('"), route.aliases(), "{file}");
             assert_eq!(route.event(), label(&source, "event").first().map(String::as_str), "{file}");
             let audit = route.audit().expect("writes are audited");
             assert_eq!(label(&source, "audits.event"), [audit.event], "{file}");

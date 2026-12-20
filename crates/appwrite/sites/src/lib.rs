@@ -78,7 +78,20 @@ mod tests {
             ("DELETE", "/v1/sites/:siteId", "deleteSite", "delete"),
             ("GET", "/v1/sites/:siteId/deployments/:deploymentId", "getDeployment", "getDeployment"),
             ("GET", "/v1/sites/:siteId/deployments", "listDeployments", "listDeployments"),
+            ("PATCH", "/v1/sites/:siteId/deployment", "updateSiteDeployment", "updateSiteDeployment"),
             ("DELETE", "/v1/sites/:siteId/deployments/:deploymentId", "deleteDeployment", "deleteDeployment"),
+            (
+                "POST",
+                "/v1/sites/:siteId/deployments/duplicate",
+                "createDuplicateDeployment",
+                "createDuplicateDeployment",
+            ),
+            (
+                "PATCH",
+                "/v1/sites/:siteId/deployments/:deploymentId/status",
+                "updateDeploymentStatus",
+                "updateDeploymentStatus",
+            ),
             ("GET", "/v1/sites/:siteId/logs/:logId", "getLog", "getLog"),
             ("GET", "/v1/sites/:siteId/logs", "listLogs", "listLogs"),
             ("DELETE", "/v1/sites/:siteId/logs/:logId", "deleteLog", "deleteLog"),
@@ -98,7 +111,23 @@ mod tests {
         for route in Sites.routes() {
             assert_eq!(route.groups(), [Group::Api, Group::Sites], "{}", route.path());
             assert_eq!(route.namespace(), "sites", "{}", route.path());
-            assert_eq!(route.labels().resource_type, Some("sites"), "{}", route.path());
+            let resource_type = match route.name() {
+                "createDuplicateDeployment" | "updateDeploymentStatus" => None,
+                _ => Some("sites"),
+            };
+            assert_eq!(route.labels().resource_type, resource_type, "{}", route.path());
+            if matches!(route.name(), "updateSiteDeployment" | "createDuplicateDeployment" | "updateDeploymentStatus") {
+                assert!(!route.is_rust());
+                let spec = route.spec().expect("deployment SDK contract");
+                let (code, model) = match route.name() {
+                    "updateSiteDeployment" => (200, "site"),
+                    "createDuplicateDeployment" => (202, "deployment"),
+                    _ => (200, "deployment"),
+                };
+                assert_eq!(spec["responses"][0]["code"], code);
+                assert_eq!(spec["responses"][0]["model"], model);
+                continue;
+            }
             if matches!(route.name(), "createVariable" | "updateVariable") {
                 assert!(!route.is_rust());
                 let spec = route.spec().expect("variable SDK contract");
