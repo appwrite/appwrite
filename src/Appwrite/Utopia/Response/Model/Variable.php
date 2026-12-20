@@ -56,13 +56,13 @@ class Variable extends Model
             ])
             ->addRule('resourceType', [
                 'type' => self::TYPE_STRING,
-                'description' => 'Service to which the variable belongs. Possible values are "project", "function"',
+                'description' => 'Service to which the variable belongs. Possible values are "project", "function", "site", "distributionApps"',
                 'default' => '',
                 'example' => 'function',
             ])
             ->addRule('resourceId', [
                 'type' => self::TYPE_STRING,
-                'description' => 'ID of resource to which the variable belongs. If resourceType is "project", it is empty. If resourceType is "function", it is ID of the function.',
+                'description' => 'ID of resource to which the variable belongs. If resourceType is "project", it is empty. If resourceType is "function", "site" or "distributionApps", it is the ID of the function, site or Distribution app.',
                 'default' => '',
                 'example' => 'myAwesomeFunction',
             ])
