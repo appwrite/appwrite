@@ -175,11 +175,6 @@ fn every_route_is_its_php_action() {
         let api = if route.namespace() == "tablesDB" { Api::Tables } else { Api::Collections };
         let (group, resource) = (api.group_param(), api.resource_param());
         let spec = route.spec();
-        if sdk == "deleteTransaction" {
-            let contract = spec.as_ref().expect("transaction deletion declares its project identifier");
-            assert_eq!(contract["params"][0]["injections"][0], "dbForProject", "{at}");
-            assert_eq!(contract["responses"][0]["code"], 204, "{at}");
-        }
         let params: Vec<&str> = match route.method().as_str() {
             "GET" if matches!(sdk, "listTransactions" | "getTransaction") => {
                 let spec = spec.as_ref().expect("transaction reads declare their SDK contract");
@@ -453,6 +448,12 @@ fn every_route_is_its_php_action() {
                 } else {
                     assert_eq!(spec["params"][2]["loose"], false, "{at}");
                 }
+                spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
+            }
+            "DELETE" if sdk == "deleteTransaction" => {
+                let spec = spec.as_ref().expect("transaction deletion declares its project identifier");
+                assert_eq!(spec["params"][0]["injections"][0], "dbForProject", "{at}");
+                assert_eq!(spec["responses"][0]["code"], 204, "{at}");
                 spec["params"].as_array().unwrap().iter().map(|param| param["name"].as_str().unwrap()).collect()
             }
             "POST" if route.path().ends_with("/transactions") => {
