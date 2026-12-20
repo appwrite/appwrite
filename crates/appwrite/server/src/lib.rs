@@ -49,7 +49,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&PhpService("notifications", http::notifications::ROUTES), Routing::Php),
     (&appwrite_sites::Sites, Routing::Shadow(7)),
     (&PhpService("console", http::console::ROUTES), Routing::Php),
-    (&PhpService("proxy", http::proxy::ROUTES), Routing::Php),
+    (&appwrite_proxy::Proxy, Routing::Shadow(11)),
     (&PhpService("s3", &[]), Routing::Php),
     (&appwrite_teams::Teams, Routing::Live(2)),
     (&PhpService("tokens", http::tokens::ROUTES), Routing::Php),

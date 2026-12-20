@@ -1,4 +1,4 @@
-//! PHP-served proxy rule SDK declarations, in service registration order.
+//! Proxy rule routes, in service registration order.
 use appwrite_core::platform::params::{Bool, Parameter, ProjectUid};
 use appwrite_core::platform::{Group, Labels, Limit, Part, Route};
 use appwrite_core::{param, params, route};

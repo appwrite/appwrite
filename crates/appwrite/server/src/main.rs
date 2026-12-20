@@ -195,12 +195,12 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes Locale and Storage and accepts `localhost`.
+        // Development also routes Locale, Proxy and Storage and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/storage`)) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/storage`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -222,9 +222,16 @@ mod tests {
         assert!(live.contains("Method(`GET`)"));
         assert!(live.contains("Path(`/v1/teams`)"));
         assert!(!live.contains("PathPrefix("));
-        for path in
-            ["/v1/databases", "/v1/tablesdb", "/v1/functions", "/v1/sites", "/v1/health", "/v1/locale", "/v1/mock"]
-        {
+        for path in [
+            "/v1/databases",
+            "/v1/tablesdb",
+            "/v1/functions",
+            "/v1/sites",
+            "/v1/health",
+            "/v1/locale",
+            "/v1/proxy",
+            "/v1/mock",
+        ] {
             assert!(!live.contains(path), "{path} must stay out of the live matcher");
         }
     }
@@ -268,6 +275,7 @@ mod tests {
             "/v1/locale/countries/eu",
             "/v1/locale/countries/phones",
             "/v1/users",
+            "/v1/proxy/rules/:ruleId",
             "/v1/teams",
             "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
             "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
