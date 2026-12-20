@@ -7,7 +7,7 @@ use utopia_database::{Document, Kind, PermissionType, Query, Value};
 
 use appwrite_core::database::documents::{self, Attributes, User};
 use appwrite_core::database::users::Metadata;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::{ErrorType, Result};
 
 type DbResult<T> = utopia_database::Result<T>;
@@ -37,11 +37,11 @@ impl ParsedEmail {
     }
 
     /// `None` where PHP's `Email` throws (`GENERAL_INVALID_EMAIL`).
-    pub(crate) fn parse(context: &Context, provider_email: &str, verified: bool) -> Option<Self> {
+    pub(crate) fn parse(context: &ActionContext<'_>, provider_email: &str, verified: bool) -> Option<Self> {
         let meta = Metadata::parse(provider_email)?;
         let canonical = meta.canonical.clone().unwrap_or_default();
         let canonicalize = context.plan_allows("supportsCanonicalEmailValidation")
-            && context.project.auth_bool("canonicalEmails", false)
+            && context.project().auth_bool("canonicalEmails", false)
             && verified;
         let lower = provider_email.to_lowercase();
         let email = if canonicalize {
@@ -72,8 +72,8 @@ impl ParsedEmail {
 
     /// The first email policy the address breaks (`assertEmailPolicy()`), each where the plan
     /// supports it.
-    pub(crate) fn policy(&self, context: &Context) -> Option<ErrorType> {
-        let project = &context.project;
+    pub(crate) fn policy(&self, context: &ActionContext<'_>) -> Option<ErrorType> {
+        let project = context.project();
         let on = |flag: &str, setting: &str| context.plan_allows(flag) && project.auth_bool(setting, false);
         if on("supportsDisposableEmailValidation", "disposableEmails") && self.is_disposable == Some(true) {
             return Some(ErrorType::UserEmailDisposable);
@@ -128,9 +128,9 @@ pub(crate) fn same_domain(a: &str, b: &str) -> Option<bool> {
 /// `User::claim($dbForProject, $user, $project)` for a proven email address: under the user row
 /// lock, an account whose address is still the one read and not yet verified has every other
 /// way in revoked and the address verified. `user` becomes the locked row. Whether it revoked.
-pub(crate) async fn claim(context: &mut Context, user: &mut User) -> Result<bool> {
+pub(crate) async fn claim(context: &mut ActionContext<'_>, user: &mut User) -> Result<bool> {
     let db = context.db()?;
-    let console = context.project.is_console();
+    let console = context.project().is_console();
     let address = user.email.clone();
     let id = user.id.clone();
     let unchecked = db.authorization();
@@ -216,7 +216,7 @@ pub(crate) async fn reserve_email_target(
 ) -> DbResult<Option<Document>> {
     let existing = db.authorization().skip(db.find_one("targets", vec![Query::equal("identifier", [email])])).await?;
     if !existing.is_empty() {
-        if existing.string_or_empty("userInternalId") != user.sequence.to_string() {
+        if existing.string_or_empty("userInternalId") != user.sequence {
             return Err(utopia_database::Error::new(
                 Kind::Duplicate,
                 "The address is already a target of another user",
@@ -340,7 +340,7 @@ pub(crate) async fn write_identity(
     let mut identity = Document::default();
     identity.put("$id", Value::from(appwrite_core::database::unique_id().as_str()));
     identity.put("$permissions", appwrite_core::database::users::user_permissions(&user.id));
-    identity.put("userInternalId", documents::internal_id(user.sequence));
+    identity.put("userInternalId", documents::internal_id(&user.sequence));
     identity.put("userId", Value::from(user.id.as_str()));
     identity.put("provider", Value::from(provider));
     identity.put("providerUid", Value::from(provider_uid));
@@ -362,7 +362,7 @@ pub(crate) async fn write_identity(
 /// `dropNewUser()`: the user and email target a sign-in created, deleted when what it went on to
 /// link did not hold.
 pub(crate) async fn drop_new_user(
-    context: &mut Context,
+    context: &mut ActionContext<'_>,
     user: Option<&Document>,
     target: Option<&Document>,
 ) -> Result<()> {

@@ -309,12 +309,12 @@ class Action extends AppwriteAction
      * @param array<Document> $logs
      * @throws Exception
      */
-    protected function stage(Database $dbForProject, string $transactionId, array $logs, int $max): Document
+    protected function stage(Database $dbForProject, string $transactionId, array $logs, int $max, bool $readBack = false): Document
     {
         $current = new Document();
         $expired = false;
 
-        $transaction = $dbForProject->withTransaction(function () use ($dbForProject, $transactionId, $logs, $max, &$current, &$expired) {
+        $transaction = $dbForProject->withTransaction(function () use ($dbForProject, $transactionId, $logs, $max, $readBack, &$current, &$expired) {
             $current = $dbForProject->getDocument('transactions', $transactionId, forUpdate: true);
             $expired = new \DateTime() > new \DateTime($current->getAttribute('expiresAt', 'now'));
 
@@ -325,7 +325,10 @@ class Action extends AppwriteAction
 
             $dbForProject->createDocuments('transactionLogs', $logs);
 
-            return $dbForProject->increaseDocumentAttribute('transactions', $transactionId, 'operations', \count($logs));
+            $updated = $dbForProject->increaseDocumentAttribute('transactions', $transactionId, 'operations', \count($logs));
+
+            // The increment returns the old $updatedAt. Read the stored response before releasing the lock.
+            return $readBack ? $dbForProject->getDocument('transactions', $transactionId, forUpdate: true) : $updated;
         });
 
         // The increment purges the cache before COMMIT, so a concurrent read can cache the old count again

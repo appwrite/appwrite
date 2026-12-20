@@ -18,6 +18,7 @@ pub const ROUTES: &[Route] = &[
     deployments::get::ROUTE,
     deployments::list::ROUTE,
     // Executions
+    executions::create::ROUTE,
     executions::get::ROUTE,
     executions::list::ROUTE,
     // Variables

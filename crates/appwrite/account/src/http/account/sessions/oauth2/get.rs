@@ -3,9 +3,10 @@
 use utopia_http::Response;
 
 use appwrite_core::Result;
-use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
+use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
 
 use crate::SESSIONS_WRITE;
+use crate::http::account::sessions::oauth2::Params;
 
 /// 50 starts per IP in `Limit::attempts()`'s default hour.
 pub(crate) const LIMITS: &[Limit] = &[Limit::attempts(&[Part::Ip], 50, 3600)];
@@ -16,11 +17,20 @@ pub const ROUTE: Route = route!(
     sdk: "createOAuth2Session",
     scopes: SESSIONS_WRITE,
     labels: Labels { abuse: LIMITS, error_page: true, ..Labels::NONE },
-    action: action
+    summary: "Create OAuth2 session",
+    description: "/docs/references/account/create-session-oauth2.md",
+    group: "sessions",
+    auth: &["Admin", "Session", "JWT"],
+    preview_only_platforms: &["server"],
+    method_type: "webAuth",
+    content_type: "text/html",
+    params: Params,
+    responses: &[(301, "none")],
+    serve: Rust(action)
 );
 
 /// `GET /v1/account/sessions/oauth2/:provider`: the provider's login page, after which the
 /// redirect signs the person in with a session cookie.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    super::start(context, false).await
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    super::start(context, params, false).await
 }

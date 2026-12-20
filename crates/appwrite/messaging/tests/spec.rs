@@ -48,60 +48,58 @@ fn params(source: &str) -> Vec<String> {
 
 #[test]
 fn every_route_is_its_php_action() {
-    const UID: &str = "UID($dbForProject->getMaxUidLength())";
     let files = [
-        (
-            "Providers/XList.php",
-            "RESOURCE_TYPE_PROVIDERS",
-            vec!["queries: Providers()", "search: Text(256)", "total: Boolean(true)"],
-        ),
-        ("Providers/Get.php", "RESOURCE_TYPE_PROVIDERS", vec!["providerId: UID"]),
-        (
-            "Topics/XList.php",
-            "RESOURCE_TYPE_TOPICS",
-            vec!["queries: Topics()", "search: Text(256)", "total: Boolean(true)"],
-        ),
-        ("Topics/Get.php", "RESOURCE_TYPE_TOPICS", vec!["topicId: UID"]),
-        (
-            "Topics/Subscribers/XList.php",
-            "RESOURCE_TYPE_SUBSCRIBERS",
-            vec!["topicId: UID", "queries: Subscribers()", "search: Text(256)", "total: Boolean(true)"],
-        ),
-        ("Topics/Subscribers/Get.php", "RESOURCE_TYPE_SUBSCRIBERS", vec!["topicId: UID", "subscriberId: UID"]),
-        (
-            "Messages/XList.php",
-            "RESOURCE_TYPE_MESSAGES",
-            vec!["queries: Messages()", "search: Text(256)", "total: Boolean(true)"],
-        ),
-        (
-            "Messages/Targets/XList.php",
-            "RESOURCE_TYPE_MESSAGES",
-            vec!["messageId: UID", "queries: Targets()", "total: Boolean(true)"],
-        ),
-        ("Messages/Get.php", "RESOURCE_TYPE_MESSAGES", vec!["messageId: UID"]),
+        ("Providers/XList.php", "RESOURCE_TYPE_PROVIDERS"),
+        ("Providers/Get.php", "RESOURCE_TYPE_PROVIDERS"),
+        ("Topics/XList.php", "RESOURCE_TYPE_TOPICS"),
+        ("Topics/Get.php", "RESOURCE_TYPE_TOPICS"),
+        ("Topics/Subscribers/XList.php", "RESOURCE_TYPE_SUBSCRIBERS"),
+        ("Topics/Subscribers/Get.php", "RESOURCE_TYPE_SUBSCRIBERS"),
+        ("Messages/XList.php", "RESOURCE_TYPE_MESSAGES"),
+        ("Messages/Targets/XList.php", "RESOURCE_TYPE_MESSAGES"),
+        ("Messages/Get.php", "RESOURCE_TYPE_MESSAGES"),
     ];
-    let routes = Messaging.routes();
+    let routes: Vec<_> = Messaging.rust_routes().collect();
     assert_eq!(routes.len(), files.len());
-    for (route, (file, resource, expected)) in routes.iter().zip(files) {
+    for (route, (file, resource)) in routes.iter().zip(files) {
         let source = php(file);
-        assert_eq!(quoted(&source, "->setHttpPath('"), [route.path], "{file}");
+        assert_eq!(quoted(&source, "->setHttpPath('"), [route.path()], "{file}");
         assert!(source.contains("setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)"), "{file}");
-        assert_eq!(route.method.as_str(), "GET", "{file}");
+        assert_eq!(route.method().as_str(), "GET", "{file}");
         let name = source.split_once("function getName()").map(|(_, rest)| quoted(rest, "return '")[0].clone());
-        assert_eq!(name.as_deref(), Some(route.name), "{file}");
+        assert_eq!(name.as_deref(), Some(route.name()), "{file}");
         let sdk = source.split_once("new Method(").map(|(_, rest)| quoted(rest, "name: '")[0].clone());
-        assert_eq!(sdk.as_deref(), Some(route.sdk_method), "{file}");
-        assert_eq!(quoted(&source, "namespace: '"), [route.namespace], "{file}");
-        assert_eq!(label(&source, "scope"), route.scopes, "{file}");
+        assert_eq!(sdk.as_deref(), Some(route.sdk_method()), "{file}");
+        assert_eq!(quoted(&source, "namespace: '"), [route.namespace()], "{file}");
+        assert_eq!(label(&source, "scope"), route.scopes(), "{file}");
         assert_eq!(label(&source, "resourceType"), [resource], "{file}");
         assert_eq!(
-            route.labels.resource_type.map(|kind| format!("RESOURCE_TYPE_{}", kind.to_uppercase())).as_deref(),
+            route.labels().resource_type.map(|kind| format!("RESOURCE_TYPE_{}", kind.to_uppercase())).as_deref(),
             Some(resource),
             "{file}"
         );
-        assert!(label(&source, "usage.resource").is_empty() && route.labels.usage_resource.is_empty(), "{file}");
+        assert!(label(&source, "usage.resource").is_empty() && route.labels().usage_resource.is_empty(), "{file}");
         assert!(source.contains("->groups(['api', 'messaging'])"), "{file}");
-        let expected: Vec<String> = expected.iter().map(|param| param.replace(": UID", &format!(": {UID}"))).collect();
-        assert_eq!(params(&source), expected, "{file}");
+        let spec = route.spec().expect("Messaging reads must declare SDK metadata");
+        let declared: Vec<_> = spec["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|param| {
+                let name = param["name"].as_str().unwrap();
+                let validator = param["validator"].as_str().unwrap();
+                let argument = match validator {
+                    "UID" => {
+                        assert_eq!(param["injections"][0], "dbForProject", "{file}");
+                        "$dbForProject->getMaxUidLength()".to_owned()
+                    }
+                    "Boolean" => "true".to_owned(),
+                    "Text" => param["max"].to_string(),
+                    _ => String::new(),
+                };
+                format!("{name}: {validator}({argument})")
+            })
+            .collect();
+        assert_eq!(declared, params(&source), "{file}");
     }
 }

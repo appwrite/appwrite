@@ -274,9 +274,9 @@ trait LocaleBase
         /**
          * Test for SUCCESS
          */
-        $languages           = require(__DIR__ . '/../../../../app/config/locale/codes.php');
-        $defaultCountries    = array_keys(require(__DIR__ . '/../../../../app/config/locale/countries.php'));
-        $defaultContinents   = array_keys(require(__DIR__ . '/../../../../app/config/locale/continents.php'));
+        $languages           = \json_decode((string) \file_get_contents(__DIR__ . '/../../../../app/config/locale/codes.json'), true, 512, JSON_THROW_ON_ERROR);
+        $defaultCountries    = array_keys(\json_decode((string) \file_get_contents(__DIR__ . '/../../../../app/config/locale/countries.json'), true, 512, JSON_THROW_ON_ERROR));
+        $defaultContinents   = array_keys(\json_decode((string) \file_get_contents(__DIR__ . '/../../../../app/config/locale/continents.json'), true, 512, JSON_THROW_ON_ERROR));
 
         foreach ($languages as $lang) {
             $response = $this->client->call(Client::METHOD_GET, '/locale/countries', [
