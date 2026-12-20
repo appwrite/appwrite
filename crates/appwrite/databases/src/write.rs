@@ -335,16 +335,6 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
     Ok(())
 }
 
-pub(crate) async fn parents(
-    context: &mut Context,
-    api: Api,
-    db: &Database,
-    database_id: &str,
-    collection_id: &str,
-) -> Result<Parents> {
-    checked_parents(&mut ActionContext::new(context), api, db, database_id, collection_id).await
-}
-
 pub(crate) async fn checked_parents(
     context: &mut ActionContext<'_>,
     api: Api,
@@ -886,10 +876,6 @@ impl Refusals<'_> {
 /// The event params and contexts every write of a document sets (`setParam('databaseId')`,
 /// `setContext('database')`, `setParam('collectionId')`, `setParam('tableId')`,
 /// `setContext('collection' | 'table')`), then the document's (`documentId`, `rowId`).
-pub(crate) fn event(context: &mut Context, parents: &Parents, database_id: &str, document_id: &str) {
-    publish_event(&mut ActionContext::new(context), parents, database_id, document_id)
-}
-
 pub(crate) fn publish_event(context: &mut ActionContext<'_>, parents: &Parents, database_id: &str, document_id: &str) {
     let collection_id = parents.collection.id().to_owned();
     context.event_param("databaseId", database_id);
