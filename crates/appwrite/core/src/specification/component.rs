@@ -127,7 +127,10 @@ fn property(rule: &Value, required: bool, models: &Models) -> io::Result<Value> 
                 }
                 union(&members, array)
             } else {
-                let key = source.as_str().filter(|s| !s.is_empty()).unwrap_or("none");
+                let key = source.as_str().ok_or_else(|| invalid("Invalid model name"))?;
+                if !models.contains_key(key) {
+                    return Err(invalid(format!("Unknown model {key}")));
+                }
                 json!({"$ref":format!("#/components/schemas/{key}")})
             });
             "object"
@@ -271,7 +274,7 @@ impl super::Operations {
                 let kind = &rule["type"];
                 let types = kind.as_array().map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(kind));
                 for name in types.iter().filter_map(Value::as_str) {
-                    if definitions.contains_key(name) {
+                    if definitions.contains_key(name) || models.contains_key(name) {
                         pending.push(name.to_owned());
                     }
                 }
@@ -285,5 +288,43 @@ impl super::Operations {
         }
         self.schemas = schemas;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::specification::{Model, Operation, Operations};
+
+    #[test]
+    fn overloads_follow_cycles_in_registry_order_and_skip_examples() {
+        let mut operations = Operations::default();
+        operations
+            .insert(Operation {
+                namespace: "items".into(),
+                method: "get".into(),
+                path: "/items".into(),
+                metadata: json!({
+                    "responses":{"200":{"example":{"$ref":"#/components/schemas/unused"}}},
+                    "x-appwrite":{"methods":[{"responses":[{"model":["#/components/schemas/parent"]}]}]}
+                }),
+            })
+            .unwrap();
+        let models = ["child", "parent"]
+            .into_iter()
+            .map(|name| (name.into(), Model { name: name.into(), conditions: vec![] }))
+            .collect();
+        let mut definitions = json!({
+            "child":{"name":"Child","rules":{"back":{"type":"parent"}},"required":[]},
+            "unused":{"name":"Unused","rules":{},"required":[]},
+            "parent":{"name":"Parent","rules":{"nested":{"type":"child"},"secret":{"type":"unused","hidden":true}},"required":[]}
+        });
+        operations.build_schemas(definitions.as_object().unwrap(), &models).unwrap();
+        assert_eq!(operations.schemas.keys().map(String::as_str).collect::<Vec<_>>(), ["child", "parent"]);
+        let previous = operations.schemas.clone();
+        definitions["parent"]["rules"]["nested"]["type"] = json!("missing");
+        let error = operations.build_schemas(definitions.as_object().unwrap(), &models).unwrap_err();
+        assert!(error.to_string().contains("Unknown model missing"));
+        assert_eq!(operations.schemas, previous);
     }
 }
