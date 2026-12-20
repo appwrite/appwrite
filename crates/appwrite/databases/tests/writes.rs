@@ -644,6 +644,24 @@ async fn a_key_updates_a_document() {
     );
     assert_eq!(published[0]["roles"], json!(["users"]));
     assert_eq!(data["payload"]["title"], "Dune Messiah");
+    assert_eq!(data["payload"]["$sequence"], updated.body["$sequence"]);
+
+    // Older clients get integer sequences. Events keep the current wire format.
+    let key = write_key();
+    let legacy = call(
+        &stack,
+        "PATCH",
+        &format!("{BOOKS}/b1"),
+        &[("x-appwrite-key", &key), ("x-appwrite-response-format", "1.8.0")],
+        json!({"data": {"title": "Children of Dune"}}),
+    )
+    .await;
+    assert_eq!(legacy.status, 200);
+    assert!(legacy.body["$sequence"].is_number());
+    settle().await;
+    let published = realtime(&stack);
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0]["data"]["payload"]["$sequence"], updated.body["$sequence"]);
     remove_databases("update-document");
 }
 
