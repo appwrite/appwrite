@@ -8,6 +8,19 @@ use std::time::Duration;
 
 use utopia_system::{env, env_or, env_raw};
 
+/// Shared static data for the HTTP server and offline spec generation.
+pub fn assets_root() -> PathBuf {
+    PathBuf::from(env_or("_APP_RUST_ASSETS", "/usr/src/code").as_ref())
+}
+
+/// Documentation links and contact address for CLI spec generation.
+pub fn spec_contacts() -> (String, String) {
+    (
+        env_or("_APP_HOME", "https://appwrite.io").into_owned(),
+        env_or("_APP_SYSTEM_TEAM_EMAIL", "team@appwrite.io").into_owned(),
+    )
+}
+
 /// An integer setting: the variable (trimmed) when it is set, not empty or
 /// `"0"`, and an integer; `default` otherwise.
 pub fn env_int(name: &str, default: i64) -> i64 {
@@ -548,7 +561,7 @@ impl Config {
             pwned_dsn: env_or("_APP_PWNED_PASSWORDS_DSN", "none://localhost").into_owned(),
             geo_endpoint: None,
             geo_secret: env("_APP_GEO_SECRET"),
-            assets: PathBuf::from(env_or("_APP_RUST_ASSETS", "/usr/src/code").as_ref()),
+            assets: assets_root(),
             storage_cache: PathBuf::from(env_or("_APP_RUST_STORAGE_CACHE", "/storage/cache").as_ref()),
             autogravity_host: env_or("_APP_AUTOGRAVITY_HOST", "").into_owned(),
             port: env_int("_APP_RUST_PORT", 8080) as u16,

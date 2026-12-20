@@ -9,6 +9,7 @@
 //!   appwrite-rust health     exit 0 when the local server answers (container healthcheck)
 //!   appwrite-rust routes     print the routes served by this binary
 //!   appwrite-rust spec-routes print route metadata for SDK generation
+//!   appwrite-rust specs --mode=mocks [--platform=client|server|console] print one OpenAPI document
 //!   appwrite-rust traefik    print the Traefik matcher of the routes the router sends here
 
 mod spec;
@@ -32,6 +33,12 @@ fn main() {
             }
         }
         "spec-routes" => println!("{}", spec::routes()),
+        "specs" => {
+            if let Err(error) = spec::render(std::env::args().skip(2)) {
+                eprintln!("Spec generation failed: {error}");
+                std::process::exit(1);
+            }
+        }
         "traefik" => println!("{}", traefik()),
         _ => serve(),
     }
