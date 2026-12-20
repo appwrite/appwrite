@@ -1,11 +1,9 @@
 //! Locale routes in SDK registration order.
 
-use appwrite_core::platform::params::Bool;
+use appwrite_core::platform::params::{Bool, StaticQueries};
 use appwrite_core::platform::{Group, Labels, Route};
 use appwrite_core::{ok, param, params, route};
 use utopia_http::Method;
-
-use crate::http::StaticQueries;
 
 params! { spec Get {} }
 params! { spec ListCountries {
@@ -66,15 +64,3 @@ pub(crate) const ROUTES: &[Route] = &[
     currencies::list::ROUTE,
     languages::list::ROUTE,
 ];
-
-pub(crate) struct Locale;
-
-impl appwrite_core::platform::Module for Locale {
-    fn name(&self) -> &'static str {
-        "locale"
-    }
-
-    fn routes(&self) -> Vec<Route> {
-        ROUTES.to_vec()
-    }
-}
