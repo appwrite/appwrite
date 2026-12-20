@@ -9,6 +9,7 @@ use Appwrite\Platform\Tasks\Interval;
 use Appwrite\Platform\Tasks\Maintenance;
 use Appwrite\Platform\Tasks\Migrate;
 use Appwrite\Platform\Tasks\QueueRetry;
+use Appwrite\Platform\Tasks\RustSpecs;
 use Appwrite\Platform\Tasks\Schedule;
 use Appwrite\Platform\Tasks\ScheduleAlerts;
 use Appwrite\Platform\Tasks\ScheduleExecutions;
@@ -17,7 +18,6 @@ use Appwrite\Platform\Tasks\ScheduleMaintenance;
 use Appwrite\Platform\Tasks\ScheduleMessages;
 use Appwrite\Platform\Tasks\Screenshot;
 use Appwrite\Platform\Tasks\SDKs;
-use Appwrite\Platform\Tasks\Specs;
 use Appwrite\Platform\Tasks\SSL;
 use Appwrite\Platform\Tasks\TimeTravel;
 use Appwrite\Platform\Tasks\Upgrade;
@@ -47,7 +47,7 @@ class Tasks extends Service
             ->addAction('schedule-executions', ScheduleExecutions::class)
             ->addAction('schedule-maintenance', ScheduleMaintenance::class)
             ->addAction('schedule-messages', ScheduleMessages::class)
-            ->addAction('specs', Specs::class)
+            ->addAction('specs', RustSpecs::class)
             ->addAction('upgrade', Upgrade::class)
             ->addAction('vars', Vars::class)
             ->addAction('version', Version::class)

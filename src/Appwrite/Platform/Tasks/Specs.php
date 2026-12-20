@@ -163,6 +163,11 @@ class Specs extends Action
         return $platforms;
     }
 
+    protected function renderDocument(Specification $specs, AppwriteResponse $response, ?string $platform, bool $mocks): string
+    {
+        return \json_encode($specs->parse(), JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+    }
+
     public function action(string $version, string $mode, ?string $git, ?string $message, ?string $branch): void
     {
         if (\is_null($git)) {
@@ -365,20 +370,12 @@ class Specs extends Action
                     : $specsDir . '/' . $format . '-' . $version . $suffix . '.json';
 
                 try {
-                    $parsedSpecs = $specs->parse();
+                    $encodedSpecs = $this->renderDocument($specs, $response, $platform, $mocks);
                 } catch (\RuntimeException $e) {
                     // A throw is reported and carried on from, so stop here
                     Console::error('Spec generation failed for ' . ($platform ?? 'canonical') . " ({$format}): " . $e->getMessage());
                     Console::exit(1);
                     return;
-                }
-
-                $encodedSpecs = \json_encode($parsedSpecs, JSON_PRETTY_PRINT);
-
-                unset($parsedSpecs);
-
-                if ($encodedSpecs === false) {
-                    throw new Exception('Failed to encode ' . ($mocks ? 'mocks ' : '') . 'spec file: ' . \json_last_error_msg());
                 }
 
                 if (\file_put_contents($path, $encodedSpecs) === false) {
