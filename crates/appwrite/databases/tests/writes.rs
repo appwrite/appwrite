@@ -276,8 +276,9 @@ async fn excluded_writes_reach_php_before_effects() {
     // Staged single writes look up their transaction here instead of handing off.
     support::transaction_collections(&db).await;
     db.create_document(&teams, document("t1", &[], &[("name", Value::from("Blue"))])).await.unwrap();
+    db.create_document(&teams, document("t2", &[], &[("name", Value::from("Green"))])).await.unwrap();
     db.create_document(&players, document("p1", &[], &[("team", Value::from("t1"))])).await.unwrap();
-    drop(db);
+    let player_table = db.get_collection(&players).await.unwrap();
     let commands = support::Commands::default();
     let redis = support::fake_redis(commands.clone());
     let cache = Arc::new(support::CountingCache::default());
@@ -390,6 +391,10 @@ async fn excluded_writes_reach_php_before_effects() {
             ("/v1/tablesdb/legacy/tables/players/rows", "/v1/tablesdb/legacy/tables/teams/rows")
         };
         cases.extend([
+            ("PATCH", format!("{players}/p1"), json!({"data":{"team":null}}), "relationshipWrite"),
+            ("PATCH", format!("{players}/p1"), json!({"data":{"team":{"$id":"t2"}}}), "relationshipWrite"),
+            ("PATCH", format!("{players}/p1"), json!({"data":{"team":"t2"},"transactionId":"tx"}), "relationshipWrite"),
+            ("PATCH", format!("{players}/p1"), json!({"data":{"team":"t2"},"permissions":[]}), "relationshipWrite"),
             ("DELETE", format!("{players}/p1"), json!({}), "relationshipWrite"),
             ("DELETE", format!("{teams}/t1"), json!({}), "relationshipWrite"),
             // The schema decides even when the row has no links (a2) or does not exist.
@@ -447,6 +452,20 @@ async fn excluded_writes_reach_php_before_effects() {
     assert_eq!(support::effects(&commands), Vec::<String>::new());
     assert!(files() == before, "SQLite changed");
     assert!(cache.take_purged().is_empty());
+    // A one-way link can move without writing to the related row.
+    for (path, id) in [
+        ("/v1/databases/legacy/collections/players/documents/p1", "t2"),
+        ("/v1/tablesdb/legacy/tables/players/rows/p1", "t1"),
+    ] {
+        let body = json!({"data":{"team":id}});
+        let answer = send_json(&platform, "PATCH", path, &headers, Some(&body)).await;
+        assert_eq!(answer.status, 200);
+        assert_eq!(answer.body["team"]["$id"], id);
+        let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("team"), Some(&Value::from(id)));
+        assert!(sent.lock().unwrap().is_empty());
+    }
+    drop(db);
     // A single upsert is served here, for a document and for a row. It is not handed off.
     for (target, field) in [(format!("{BOOKS}/b1"), "title"), (format!("{PEOPLE}/r1"), "name")] {
         let body = json!({"data":{field:"Upserted"}});

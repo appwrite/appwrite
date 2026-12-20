@@ -315,7 +315,8 @@ impl Snapshot {
             }
             actual = self.db.decode(&self.collection, actual, &[]).await?;
             // Only persisted columns participate. API decoration adds parent IDs
-            // and expands links, but live PATCH cannot change a relationship.
+            // and expands links. Compare a directly assigned ID against the
+            // request and untouched links against the locked row.
             // Linking from the other side keeps this row's version under preserved
             // dates, so a moved link alone means a later write.
             for attribute in self.collection.attributes()? {
@@ -324,9 +325,10 @@ impl Snapshot {
                 let old = patch.old.get_or(key, &Value::Null);
                 if let Some(link) = &attribute.relationship {
                     if link.has_column(attribute.side.unwrap_or(RelationshipSide::Parent)) {
-                        let same = match old {
+                        let intended = patch.requested.get(key).filter(|v| matches!(v, Value::Str(_))).unwrap_or(old);
+                        let same = match intended {
                             Value::Ext(Ext::Document(row)) => values_equal(stored, &Value::from(row.id())),
-                            _ => values_equal(stored, old),
+                            _ => values_equal(stored, intended),
                         };
                         if !same {
                             fields.push(("relationship", key.clone()));

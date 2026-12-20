@@ -264,6 +264,13 @@ fn linking_a_patched_child_through_its_parent_reads_back_as_changed() {
     block_on(async {
         let db = dates_database().await;
         let authorization = db.authorization();
+        // A direct assignment must match the requested ID, even though
+        // the locked row had no link and the response expands the author.
+        let direct = db.update_document("books", "book5", doc(&[("author", s("author3"))]));
+        let (response, snapshot) = authorization.skip(capture_update(direct)).await;
+        assert_eq!(related_id(&response.unwrap(), "author"), "author3");
+        assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Match);
+
         let patch = db.update_document("books", "book4", doc(&[("name", s("edited"))]));
         let (response, snapshot) = authorization.skip(capture_update(patch)).await;
         let response = response.unwrap();

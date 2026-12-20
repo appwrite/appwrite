@@ -12,6 +12,7 @@ use serde_json::Value as Json;
 use utopia_database::database::Hook;
 use utopia_database::event::{Domain, Event};
 use utopia_database::hook::{Lifecycle, Named, Selective};
+use utopia_database::relationship::{RelationshipSide, RelationshipType};
 use utopia_database::validator::key::Key;
 use utopia_database::value::{Ext, Str, to_text};
 use utopia_database::{Array, Database, Document, Kind, Operator, Permission, PermissionType, Role, Value};
@@ -163,6 +164,36 @@ pub(crate) async fn write_database(context: &mut Context, database: &Document) -
         .ok_or_else(|| appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
 }
 
+// Only the owning row changes when a one-way many-to-one link is assigned
+// by ID. Nested writes, clears and edits of the inverse side stay with PHP.
+async fn direct_link(context: &mut Context, parents: &Parents) -> Result<bool> {
+    if !matches!(context.route.name(), "updateDocument" | "updateRow")
+        || context.param("transactionId").is_some()
+        || context.param("permissions").is_some()
+    {
+        return Ok(false);
+    }
+    let uid = api::uid(&context.db()?);
+    let Some(fields) = context.param("data").and_then(Json::as_object).filter(|data| data.len() == 1) else {
+        return Ok(false);
+    };
+    let Some((key, Json::String(id))) = fields.iter().next() else {
+        return Ok(false);
+    };
+    if id == "0" || !uid.is_valid(&Value::from(id.as_str())) {
+        return Ok(false);
+    }
+    let key = key.clone();
+    let db = write_database(context, &parents.database).await?;
+    let table = db.get_collection(&parents.table).await?;
+    context.extensions.insert(CheckedWriteDatabase(db));
+    Ok(table.attributes()?.iter().any(|a| {
+        a.key == key
+            && a.side == Some(RelationshipSide::Parent)
+            && a.relationship.as_ref().is_some_and(|link| link.kind == RelationshipType::ManyToOne && !link.two_way)
+    }))
+}
+
 pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Result<()> {
     if context.state.config.edition != "cloud" || context.state.is_shadow() {
         return Ok(());
@@ -219,7 +250,7 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
                 relationships(&parents.collection).iter().any(|(key, _)| fields.contains_key(key))
             })
         };
-        if touches_relationship {
+        if touches_relationship && !direct_link(context, parents).await? {
             return Err(appwrite_core::unported::refuse(context, Unported::RelationshipWrite));
         }
         if appwrite_core::database::filters::lacks_format_options(&parents.collection) {
