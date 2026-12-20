@@ -32,6 +32,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Currencies;
 use Appwrite\Utopia\Database\Validator\Queries\Databases;
 use Appwrite\Utopia\Database\Validator\Queries\Deployments;
 use Appwrite\Utopia\Database\Validator\Queries\Escalations;
+use Appwrite\Utopia\Database\Validator\Queries\Executions;
 use Appwrite\Utopia\Database\Validator\Queries\FileTokens;
 use Appwrite\Utopia\Database\Validator\Queries\FunctionFrameworks;
 use Appwrite\Utopia\Database\Validator\Queries\FunctionRuntimes;
@@ -44,6 +45,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Installations;
 use Appwrite\Utopia\Database\Validator\Queries\Keys;
 use Appwrite\Utopia\Database\Validator\Queries\Languages;
 use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
+use Appwrite\Utopia\Database\Validator\Queries\Logs;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
 use Appwrite\Utopia\Database\Validator\Queries\Migrations;
@@ -296,6 +298,8 @@ final class Declaration
             'Fingerprint' => new Fingerprint(),
             'VariableKey' => new VariableKey($param['max']),
             'Platforms' => new Platforms(),
+            'Executions' => new Executions(),
+            'Logs' => new Logs(),
             'Variables' => new Variables(),
             'VideosQueries' => new Videos(),
             'VideoCaptionsQueries' => new VideoCaptions(),

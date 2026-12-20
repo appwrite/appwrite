@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
+#[cfg(test)]
 use utopia_http::Method;
 
 /// The Sites module.
@@ -23,30 +24,6 @@ const LOG_READ: &[&str] = &["log.read"];
 
 /// `resourceType` = `RESOURCE_TYPE_SITES`.
 const LABELS: Labels = Labels { resource_type: Some("sites"), ..Labels::NONE };
-
-/// A Sites route: `METHOD "path"`, then its labels by name (`usage`: `usage.resource`, empty for
-/// none). Reads declared by this macro have no alias, event or audit.
-macro_rules! route {
-    (
-        $method:ident $path:literal,
-        name: $name:literal,
-        sdk: $sdk:literal,
-        scopes: $scopes:expr,
-        usage: $usage:literal,
-        action: $action:path
-    ) => {
-        appwrite_core::route! {
-            $crate::Method::$method, $path,
-            namespace: "sites",
-            name: $name,
-            sdk: $sdk,
-            scopes: $scopes,
-            groups: $crate::GROUPS,
-            labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
-            action: $action,
-        }
-    };
-}
 
 mod http;
 
