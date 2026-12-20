@@ -114,6 +114,7 @@ final class SpecParityTest extends TestCase
         $names = \array_column($this->loadRustDeclarations()['databases'], 'name');
         foreach (['Databases' => '', 'TablesDB' => 'Tables', 'DocumentsDB' => 'DocumentsDB', 'VectorsDB' => 'VectorsDB'] as $api => $database) {
             $contracts = [
+                'Get' => "get{$database}Database",
                 'Create' => "create{$database}Database",
                 'Update' => "update{$database}Database",
                 'Delete' => "delete{$database}Database",
@@ -138,12 +139,14 @@ final class SpecParityTest extends TestCase
                 $contracts['Tables\\Delete'] = 'deleteTable';
                 $contracts['Tables\\Update'] = 'updateTable';
                 $contracts['Tables\\Create'] = 'createTable';
+                $contracts['Tables\\Indexes\\Get'] = 'getColumnIndex';
                 $contracts['Tables\\Indexes\\Create'] = 'createColumnIndex';
                 $contracts['Tables\\Indexes\\Delete'] = 'deleteColumnIndex';
             } else {
                 $contracts['Collections\\Delete'] = "delete{$database}Collection";
                 $contracts['Collections\\Update'] = "update{$database}Collection";
                 $contracts['Collections\\Create'] = "create{$database}Collection";
+                $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
                 $contracts['Collections\\Indexes\\Create'] = "create{$database}Index";
                 $contracts['Collections\\Indexes\\Delete'] = "delete{$database}Index";
             }
@@ -151,11 +154,9 @@ final class SpecParityTest extends TestCase
                 $contracts['Transactions\\Create'] = "create{$database}Transaction";
                 $contracts['Transactions\\Delete'] = "delete{$database}Transaction";
                 $contracts['Transactions\\Operations\\Create'] = "create{$database}Operations";
-                $contracts['Get'] = "get{$database}Database";
                 $contracts['XList'] = "list{$database}Databases";
                 $contracts['Collections\\Get'] = "get{$database}Collection";
                 $contracts['Collections\\XList'] = "list{$database}Collections";
-                $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
                 $contracts['Collections\\Documents\\Create'] = "create{$database}Document";
                 $contracts['Collections\\Documents\\Delete'] = "delete{$database}Document";

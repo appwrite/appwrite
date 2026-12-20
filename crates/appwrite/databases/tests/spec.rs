@@ -378,7 +378,24 @@ fn every_route_is_its_php_action() {
             }
             _ if route.path().ends_with("/transactions/:transactionId") => vec!["transactionId"],
             "GET" if route.sdk_method() == "list" => vec!["queries", "search", "total"],
-            "GET" if route.sdk_method() == "get" => vec!["databaseId"],
+            "GET" if sdk == "get" => {
+                let spec = spec.as_ref().expect("database reads declare their SDK contract");
+                assert_eq!(spec["responses"][0]["model"], "database", "{at}");
+                assert_eq!(spec["params"][0]["injections"][0], "dbForProject", "{at}");
+                assert_eq!(spec.get("sdkAliases").is_some(), api == Api::Collections, "{at}");
+                vec!["databaseId"]
+            }
+            "GET" if sdk == "getIndex" => {
+                let spec = spec.as_ref().expect("index reads declare their SDK contract");
+                assert_eq!(
+                    spec["responses"][0]["model"],
+                    if api == Api::Tables { "columnIndex" } else { "index" },
+                    "{at}"
+                );
+                assert_eq!(spec["params"][2]["validator"], "Key", "{at}");
+                assert_eq!(spec["params"][2]["injections"][0], "dbForProject", "{at}");
+                vec!["databaseId", group, "key"]
+            }
             "GET" if matches!(route.name(), "listCollections" | "listTables") => {
                 vec!["databaseId", "queries", "search", "total"]
             }
@@ -386,7 +403,7 @@ fn every_route_is_its_php_action() {
             "GET" if matches!(sdk, "listAttributes" | "listColumns" | "listIndexes") => {
                 vec!["databaseId", group, "queries", "total"]
             }
-            "GET" if matches!(sdk, "getAttribute" | "getColumn" | "getIndex") => vec!["databaseId", group, "key"],
+            "GET" if matches!(sdk, "getAttribute" | "getColumn") => vec!["databaseId", group, "key"],
             "GET" | "POST" if route.name().starts_with("list") || sdk == "createQuery" => {
                 vec!["databaseId", group, "queries", "transactionId", "total", "ttl"]
             }
