@@ -22,6 +22,10 @@ impl Input for StaticQueryList {
 }
 
 impl StaticList {
+    pub fn is_unfiltered(&self) -> bool {
+        self.queries.0.is_empty()
+    }
+
     /// Preserve config order and return the entire list unless the caller limits it.
     pub async fn find_page<T: for<'a> From<&'a Document>>(
         self,

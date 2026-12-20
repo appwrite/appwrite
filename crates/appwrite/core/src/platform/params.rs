@@ -283,6 +283,10 @@ impl<'a> ActionContext<'a> {
         self.0.no_content()
     }
 
+    pub fn locale_codes(&self) -> Option<&[crate::locale::codes::Code]> {
+        self.0.state.locale_codes.as_deref()
+    }
+
     pub fn ok<T: Serialize>(&self, model: &T) -> super::Reply {
         self.0.ok(model)
     }

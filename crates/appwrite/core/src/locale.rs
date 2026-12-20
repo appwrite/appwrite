@@ -4,6 +4,8 @@
 //! and a request locale reads its own language, else its two-letter prefix,
 //! else `en`, falling back to `en` for missing keys.
 
+pub mod codes;
+
 use std::path::Path;
 
 use utopia_locale::{Languages, Locale, Missing};

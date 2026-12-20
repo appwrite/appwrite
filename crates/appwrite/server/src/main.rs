@@ -212,7 +212,9 @@ mod tests {
         assert!(live.contains("Method(`GET`)"));
         assert!(live.contains("Path(`/v1/teams`)"));
         assert!(!live.contains("PathPrefix("));
-        for path in ["/v1/databases", "/v1/tablesdb", "/v1/functions", "/v1/sites", "/v1/health", "/v1/mock"] {
+        for path in
+            ["/v1/databases", "/v1/tablesdb", "/v1/functions", "/v1/sites", "/v1/health", "/v1/locale", "/v1/mock"]
+        {
             assert!(!live.contains(path), "{path} must stay out of the live matcher");
         }
     }
@@ -245,8 +247,9 @@ mod tests {
 
     #[test]
     fn the_routes_command_lists_every_module_s_routes() {
-        let routes = super::routes(MODULES.iter().map(|(module, _)| *module));
+        let routes = super::routes(super::runtime_modules().map(|(module, _)| module));
         for path in [
+            "/v1/locale/codes",
             "/v1/users",
             "/v1/teams",
             "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
