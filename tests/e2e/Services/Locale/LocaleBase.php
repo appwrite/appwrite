@@ -289,6 +289,32 @@ trait LocaleBase
         return [];
     }
 
+    public function testListLanguagesByNativeName(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $queries = [
+            Query::equal('nativeName', ['Deutsch', 'Español'])->toString(),
+            Query::orderDesc('code')->toString(),
+            Query::limit(1)->toString(),
+        ];
+
+        foreach ([true, false] as $includeTotal) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/languages', $headers, [
+                'queries' => $queries,
+                'total' => $includeTotal,
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($includeTotal ? 2 : 0, $response['body']['total']);
+            $this->assertSame(['es'], \array_column($response['body']['languages'], 'code'));
+            $this->assertSame('Español', $response['body']['languages'][0]['nativeName']);
+        }
+    }
+
     public function testListCodesWithFilteredCursor(): void
     {
         $headers = array_merge([

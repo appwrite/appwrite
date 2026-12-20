@@ -340,6 +340,13 @@ pub const CONTINENTS: StaticSchema = StaticSchema {
 
 pub const COUNTRIES: StaticSchema = StaticSchema { collection: "countries", attributes: CONTINENTS.attributes };
 
+pub const LANGUAGES: StaticSchema = StaticSchema {
+    collection: "languages",
+    attributes: || {
+        vec![Attribute::string("name", 128), Attribute::string("code", 8), Attribute::string("nativeName", 128)]
+    },
+};
+
 pub const LOCALE_CODES: StaticSchema = StaticSchema {
     collection: "localeCodes",
     attributes: || vec![Attribute::string("code", 16), Attribute::string("name", 128)],

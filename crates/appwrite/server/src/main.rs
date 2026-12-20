@@ -253,6 +253,7 @@ mod tests {
         let routes = super::routes(super::runtime_modules().map(|(module, _)| module));
         for path in [
             "/v1/locale/codes",
+            "/v1/locale/languages",
             "/v1/locale/continents",
             "/v1/locale/countries",
             "/v1/locale/countries/eu",

@@ -4,7 +4,6 @@ use crate::database::documents::Attributes;
 use crate::platform::params::StaticList;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::path::Path;
 use utopia_database::Document;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -36,17 +35,7 @@ pub struct CodeList<'a> {
     total: i64,
 }
 
-pub(crate) async fn load(path: &Path) -> Option<Vec<Code>> {
-    let bytes = utopia_async::fs::read(path).await.ok()?;
-    let codes = serde_json::from_slice::<Vec<Code>>(&bytes).ok()?;
-    (!codes.is_empty()).then_some(codes)
-}
-
 pub async fn list(codes: &[Code], queries: StaticList, total: bool) -> Result<CodeList<'_>> {
-    if queries.is_unfiltered() {
-        return Ok(CodeList { locale_codes: Cow::Borrowed(codes), total: if total { codes.len() as i64 } else { 0 } });
-    }
-    let documents = codes.iter().map(Code::document).collect::<utopia_database::Result<Vec<_>>>()?;
-    let (page, total) = queries.find_page::<Code>(documents, total).await?;
-    Ok(CodeList { locale_codes: Cow::Owned(page), total })
+    let (locale_codes, total) = super::catalog::page(codes, queries, total, Code::document).await?;
+    Ok(CodeList { locale_codes, total })
 }

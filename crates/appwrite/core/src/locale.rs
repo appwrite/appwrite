@@ -4,7 +4,9 @@
 //! and a request locale reads its own language, else its two-letter prefix,
 //! else `en`, falling back to `en` for missing keys.
 
+pub(crate) mod catalog;
 pub mod codes;
+pub mod languages;
 pub mod places;
 
 use std::path::Path;
