@@ -6,7 +6,6 @@ use Exception;
 use RuntimeException;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
-use Utopia\Database\Document;
 use Utopia\Platform\Action;
 use Utopia\System\System;
 use Utopia\Validator\Nullable;

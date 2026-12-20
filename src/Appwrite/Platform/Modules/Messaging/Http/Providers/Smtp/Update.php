@@ -9,7 +9,6 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Deprecated;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
-use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\SMTP\Validator\Host;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
@@ -83,7 +82,7 @@ class Update extends Action
             ->param('host', '', new Text(0), 'SMTP hosts. Either a single hostname or multiple semicolon-delimited hostnames. You can also specify a different port for each host such as `smtp1.example.com:25;smtp2.example.com`. You can also specify encryption type, for example: `tls://smtp1.example.com:587;ssl://smtp2.example.com:465"`. Hosts will be tried in order.', true)
             ->param('port', null, new Nullable(new Range(1, 65535)), 'SMTP port.', true)
             ->param('username', '', new Text(0), 'Authentication username.', true)
-            ->param('password', '', new PasswordFormat(new Text(0)), 'Authentication password.', true)
+            ->param('password', '', new Text(0), 'Authentication password.', true)
             ->param('encryption', '', new WhiteList(['none', 'ssl', 'tls']), 'Encryption type. `tls` requires STARTTLS, `ssl` uses implicit TLS, and `none` sends mail and credentials in plaintext without STARTTLS. When omitted, the current setting is kept.', true, enum: new Enum(name: 'SmtpEncryption'))
             ->param('autoTLS', null, new Nullable(new Boolean()), 'Used when no encryption type is set. When true, upgrade with STARTTLS if the server offers it, and refuse authentication if it does not. When false, send mail and credentials in plaintext.', true)
             ->param('mailer', '', new Text(0), 'The value to use for the X-Mailer header.', true)

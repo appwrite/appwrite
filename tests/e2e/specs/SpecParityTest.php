@@ -108,7 +108,7 @@ final class SpecParityTest extends TestCase
     /** @param array<string, mixed> $paths */
     private function assertNullableParameterSchemas(array $paths): void
     {
-        // A second Nullable wrapper hides the inner validator from the OpenAPI renderer.
+        // Nullable inputs must retain their underlying formats and examples.
         foreach ([
             ['/account/sessions/email', 'duration', 'integer', 'int32', 60],
             ['/users', 'email', 'string', 'email', 'email@example.com'],
