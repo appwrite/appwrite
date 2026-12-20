@@ -93,6 +93,11 @@ export const jaAIDictionary: Record<string, string> = {
   // AI: usage card
   'No output tokens yet': '出力トークンはまだありません',
   "Couldn't load output tokens": '出力トークンを読み込めませんでした',
+  'No input tokens yet': '入力トークンはまだありません',
+  "Couldn't load input tokens": '入力トークンを読み込めませんでした',
+  '{share} cached': '{share} がキャッシュ',
+  'Cached input': 'キャッシュ済み入力',
+  Cached: 'キャッシュ済み',
 
   // AI: generation types, modes and statuses
   Speech: '音声',
