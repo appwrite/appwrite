@@ -367,6 +367,22 @@ final class ReadsRustCustomServerTest extends Scope
                 foreach ($expected as $row) {
                     $this->assertRowView($rows . '/' . $row['$id'], $headers, [], ['position' => $row['position']]);
                 }
+
+                $id = $this->startTransaction($headers);
+                $transaction = "/$api/transactions/$id";
+                $queries = [Query::equal('$id', [$expected[0]['$id'], $expected[2]['$id']])->toString()];
+                $staged = $this->php->call(Client::METHOD_POST, "$transaction/operations", $headers, [
+                    'operations' => [
+                        ['databaseId' => $database, $container => 'books', 'action' => 'bulkDelete', 'data' => ['queries' => $queries]],
+                    ],
+                ]);
+                $this->assertSame(201, $staged['headers']['status-code']);
+                $finished = $finisher->call(Client::METHOD_PATCH, $transaction, $headers + ['x-appwrite-fallback' => '1'], ['commit' => true], followRedirects: false);
+                $this->assertSame(200, $finished['headers']['status-code']);
+                $this->assertSame('committed', $finished['body']['status']);
+                foreach ($expected as $index => $row) {
+                    $this->assertRowView($rows . '/' . $row['$id'], $headers, [], $index === 1 ? ['position' => $row['position']] : null);
+                }
             }
 
             foreach (['rollback', 'commit'] as $finish) {

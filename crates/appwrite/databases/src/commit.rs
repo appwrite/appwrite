@@ -1,5 +1,5 @@
 //! Committing a transaction's staged operations (the commit of `Transactions\Update::action()`):
-//! replay single writes, bulk creates and bulk upserts in order as the caller, in one database transaction. A document's
+//! replay single writes, bulk creates, upserts and ID-filtered deletes in order as the caller, in one database transaction. A document's
 //! first mutation uses its staging timestamp. Later writes see the prior result. A delete
 //! clears that state. Unsupported plans are left to PHP before the transaction is claimed.
 
@@ -30,6 +30,7 @@ enum Action {
     Create,
     BulkCreate(Vec<Document>),
     BulkUpsert(Vec<Document>),
+    BulkDelete(Vec<Query>),
     Update,
     Upsert,
     Change { increase: bool, attribute: String, value: Value, bound: Option<Value> },
@@ -37,12 +38,16 @@ enum Action {
 }
 
 impl Action {
+    fn bulk(&self) -> bool {
+        matches!(self, Self::BulkCreate(_) | Self::BulkUpsert(_) | Self::BulkDelete(_))
+    }
+
     fn event(&self) -> &'static str {
         match self {
             Self::Create | Self::BulkCreate(_) => "create",
             Self::Update | Self::Upsert | Self::Change { .. } => "update",
             Self::BulkUpsert(_) => "upsert",
-            Self::Delete => "delete",
+            Self::Delete | Self::BulkDelete(_) => "delete",
         }
     }
 }
@@ -160,11 +165,29 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
                 let Some(change) = change(api, &data, name == "increment") else { return Ok(None) };
                 change
             }
+            "bulkDelete" => {
+                // Never turn a missing or unrecognized filter into an unrestricted delete.
+                let Some(Value::Array(filters)) = data.get_str("queries") else { return Ok(None) };
+                if !filters.is_list() || filters.len() != 1 {
+                    return Ok(None);
+                }
+                let Some(Value::Str(filter)) = filters.values().next() else { return Ok(None) };
+                let Ok(query) = Query::parse_bytes(filter.as_bytes(), false) else { return Ok(None) };
+                if query.method() != utopia_query::Method::Equal
+                    || query.attribute() != "$id"
+                    || query.values().is_empty()
+                    || !query.values().values().all(|v| matches!(v, utopia_query::Value::Str(id) if !id.is_empty()))
+                {
+                    return Ok(None);
+                }
+                data = Array::new();
+                Action::BulkDelete(vec![query])
+            }
             "delete" => Action::Delete,
             _ => return Ok(None),
         };
         let document_id = text(log.get("documentId"));
-        let bulk = matches!(action, Action::BulkCreate(_) | Action::BulkUpsert(_));
+        let bulk = action.bulk();
         if document_id.is_empty() != bulk {
             return Ok(None);
         }
@@ -329,6 +352,20 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                                 let write = db.create_documents(table, documents, BATCH_SIZE, Some(&mut collect));
                                 db.with_request_timestamp(stamp, write).await?
                             };
+                            continue;
+                        }
+                        Action::BulkDelete(queries) => {
+                            // The callback receives the stored document as it was before deletion.
+                            let mut deleted = |document: Document| {
+                                let key = (operation.collection, Cow::Owned(document.id().to_owned()));
+                                if state.remove(&key).is_none() {
+                                    check_timestamp(&document, &operation.created_at)?;
+                                }
+                                events.push((index, Some(document)));
+                                Ok(())
+                            };
+                            let delete = db.delete_documents(table, queries.clone(), BATCH_SIZE, Some(&mut deleted));
+                            writes += db.with_request_timestamp(None, delete).await?;
                             continue;
                         }
                         Action::Create => {
@@ -504,11 +541,8 @@ pub(crate) async fn emissions(db: &Database, api: Api, plan: &Plan, replayed: Re
             Api::Tables => ("tableId", "rowId"),
         };
         let collection_id = parents.collection.id().to_owned();
-        let document_id = if matches!(operation.action, Action::BulkCreate(_) | Action::BulkUpsert(_)) {
-            document.id().to_owned()
-        } else {
-            operation.document_id.clone()
-        };
+        let document_id =
+            if operation.action.bulk() { document.id().to_owned() } else { operation.document_id.clone() };
         emissions.push(Emission {
             event: format!(
                 "databases.[databaseId].{collection}.[{group}].{resource}.[{id}].{}",
