@@ -230,7 +230,7 @@ fn step(state: Staged, operation: &Document, document_id: &str) -> Option<Staged
 /// PHP filters only documents already in the log, before merging them with stored rows.
 /// Parse once per operation for list reads. Other query shapes still need PHP.
 struct BulkChange {
-    filters: Vec<Query>,
+    filters: Vec<Filter>,
     patch: Option<Array>,
 }
 
@@ -257,7 +257,7 @@ impl BulkChange {
             if !matches!(query.method(), Method::IsNull | Method::IsNotNull) && query.values().is_empty() {
                 return None;
             }
-            filters.push(query);
+            filters.push(Filter::from(&query));
         }
         let patch = if action == "bulkUpdate" { Some(fields(data.get_str("data")?)?) } else { None };
         Some(Self { filters, patch })
@@ -615,7 +615,7 @@ pub(crate) fn resolve(
     stored_matches: &HashSet<String>,
     filters: &[Query],
 ) -> Option<Vec<Resolved>> {
-    let filtered: Vec<&str> = filters.iter().map(|filter| filter.attribute()).collect();
+    let filters: Vec<Filter> = filters.iter().map(Filter::from).collect();
     let mut resolved = Vec::new();
     let mut pending = 0;
     for (id, state) in staged {
@@ -636,8 +636,8 @@ pub(crate) fn resolve(
             .iter()
             .map(|(key, _)| key_text(key))
             .chain(increments.iter().map(|(attribute, _)| attribute.clone()))
-            .any(|attribute| filtered.contains(&attribute.as_str()));
-        let matched = if is_pending || touched { matches(&document, filters)? } else { stored_matches.contains(id) };
+            .any(|attribute| filters.iter().any(|filter| filter.attribute == attribute));
+        let matched = if is_pending || touched { matches(&document, &filters)? } else { stored_matches.contains(id) };
         let place = is_pending.then(|| {
             pending += 1;
             pending - 1
@@ -654,32 +654,49 @@ fn pend(document: Document, increments: &[(String, Number)], id: &str) -> Option
     Some(document)
 }
 
+/// Convert query operands to database values once per filter, before walking staged rows.
+struct Filter {
+    attribute: String,
+    method: Method,
+    values: Array,
+}
+
+impl From<&Query> for Filter {
+    fn from(query: &Query) -> Self {
+        Self {
+            attribute: query.attribute().to_owned(),
+            method: query.method(),
+            values: utopia_database::value::from_query_array(query.values()),
+        }
+    }
+}
+
 /// `documentMatchesFilters()` for the filters [`listable()`] accepts, with PHP's loose
 /// comparisons (`in_array()`, `<`, `>`); `None` for a value that is not a scalar.
-pub(crate) fn matches(document: &Document, filters: &[Query]) -> Option<bool> {
+fn matches(document: &Document, filters: &[Filter]) -> Option<bool> {
     for filter in filters {
-        let value = document.get(filter.attribute()).cloned().unwrap_or(Value::Null);
-        if !scalar(&value) {
+        let value = document.get(&filter.attribute).unwrap_or(&Value::Null);
+        if !scalar(value) {
             return None;
         }
-        let values = utopia_database::value::from_query_array(filter.values());
+        let values = &filter.values;
         // `$values[0]`, `null` when missing.
-        let first = values.get(&ArrayKey::Int(0)).cloned().unwrap_or(Value::Null);
+        let first = values.get(&ArrayKey::Int(0)).unwrap_or(&Value::Null);
         let null = matches!(value, Value::Null);
-        let matched = match filter.method() {
-            Method::Equal => php_std::sort::in_array(&value, &values, false),
-            Method::NotEqual => !php_std::sort::in_array(&value, &values, false),
+        let matched = match filter.method {
+            Method::Equal => php_std::sort::in_array(value, values, false),
+            Method::NotEqual => !php_std::sort::in_array(value, values, false),
             // `$docValue < $values[0]`, `$docValue <= $values[0]`.
-            Method::LessThan => !null && value.compare(&first) < 0,
-            Method::LessThanEqual => !null && value.compare(&first) <= 0,
+            Method::LessThan => !null && value.compare(first) < 0,
+            Method::LessThanEqual => !null && value.compare(first) <= 0,
             // `$docValue > $values[0]` is `$values[0] < $docValue` to PHP.
-            Method::GreaterThan => !null && first.compare(&value) < 0,
-            Method::GreaterThanEqual => !null && first.compare(&value) <= 0,
+            Method::GreaterThan => !null && first.compare(value) < 0,
+            Method::GreaterThanEqual => !null && first.compare(value) <= 0,
             Method::Between | Method::NotBetween => {
                 // Both predicates reject missing fields. PHP includes both endpoints.
                 let last = values.get(&ArrayKey::Int(1))?;
-                let inside = first.compare(&value) <= 0 && value.compare(last) <= 0;
-                !null && inside == (filter.method() == Method::Between)
+                let inside = first.compare(value) <= 0 && value.compare(last) <= 0;
+                !null && inside == (filter.method == Method::Between)
             }
             Method::IsNull => null,
             Method::IsNotNull => !null,

@@ -556,11 +556,25 @@ async fn lists_over_more_staged_rows_than_a_query_takes() {
     let stack = serving("tx-many").await;
     let rows: Vec<serde_json::Value> =
         (0..5001).map(|i| json!({"$id": format!("m{i}"), "title": "M", "pages": i})).collect();
-    stage(&stack, "t1", "pending", &[], &[("bulkCreate", None, serde_json::Value::Array(rows))]).await;
+    let selected = Query::equal("$id", ["m0", "m4999", "m5000"]).to_json().unwrap();
+    stage(
+        &stack,
+        "t1",
+        "pending",
+        &[],
+        &[
+            ("bulkCreate", None, serde_json::Value::Array(rows)),
+            ("bulkUpdate", None, json!({"queries":[selected],"data":{"title":"Selected"}})),
+        ],
+    )
+    .await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
     let listed = stack.get(&listing("t1", &[r#"{"method":"limit","values":[2]}"#]), &keyed).await;
     assert_eq!((listed.status, listed.body["total"].clone()), (200, json!(5003)), "{}", listed.raw);
+    let filter = Query::equal("title", ["Selected", "Also selected"]).to_json().unwrap();
+    let listed = stack.get(&listing("t1", &[&filter]), &keyed).await;
+    assert_eq!(ids(&listed), (owned(&["m0", "m4999", "m5000"]), 3), "{}", listed.raw);
     remove_databases("tx-many");
 }
 
