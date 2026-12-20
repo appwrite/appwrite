@@ -163,8 +163,9 @@ impl Method {
     }
 }
 
-/// A selected route before request schemas are attached.
+/// A selected OpenAPI operation.
 pub struct Operation {
+    pub namespace: String,
     pub path: String,
     pub method: String,
     pub metadata: Value,
@@ -281,7 +282,25 @@ impl Selection<'_> {
         Ok(Some(result))
     }
 
-    pub fn operation(&self, definition: &Value, models: &Models) -> io::Result<Option<Operation>> {
+    /// Append modules in platform registration order to preserve SDK tag and method order.
+    pub fn append_module(
+        &self,
+        output: &mut super::Operations,
+        definitions: &[Value],
+        models: &Models,
+        catalogs: &Map<String, Value>,
+    ) -> io::Result<()> {
+        for definition in definitions {
+            let Some(mut operation) = self.operation(definition, models)? else {
+                continue;
+            };
+            operation.attach_request(definition, catalogs)?;
+            output.insert(operation)?;
+        }
+        Ok(())
+    }
+
+    fn operation(&self, definition: &Value, models: &Models) -> io::Result<Option<Operation>> {
         let route: Declaration = serde_json::from_value(definition.clone())?;
         let overloaded = route.sdk_methods.is_some() || route.sdk_aliases.is_some();
         let mut methods = Vec::new();
@@ -348,6 +367,11 @@ impl Selection<'_> {
         if !route.scopes.is_empty() {
             self.security(method, &platforms, &mut operation);
         }
-        Ok(Some(Operation { path: route.path(), method: route.method.to_ascii_lowercase(), metadata: operation }))
+        Ok(Some(Operation {
+            path: route.path(),
+            namespace: route.namespace,
+            method: route.method.to_ascii_lowercase(),
+            metadata: operation,
+        }))
     }
 }
