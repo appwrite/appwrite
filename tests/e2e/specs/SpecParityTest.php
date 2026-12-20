@@ -119,9 +119,14 @@ final class SpecParityTest extends TestCase
                 'Delete' => "delete{$database}Database",
             ];
             if ($api === 'Databases' || $api === 'TablesDB') {
+                $bulk = $api === 'Databases' ? 'Collections\\Documents\\Bulk' : 'Tables\\Rows\\Bulk';
+                $plural = $api === 'Databases' ? 'Documents' : 'Rows';
+                foreach (['Update', 'Upsert', 'Delete'] as $verb) {
+                    $contracts["$bulk\\$verb"] = \lcfirst($verb) . $plural;
+                }
                 $folder = $api === 'Databases' ? 'Collections\\Attributes' : 'Tables\\Columns';
                 $suffix = $api === 'Databases' ? 'Attribute' : 'Column';
-                foreach (['Email', 'IP', 'URL', 'Datetime', 'Enum', 'Float', 'Integer', 'BigInt', 'String', 'Varchar', 'Text', 'Mediumtext', 'Longtext'] as $class) {
+                foreach (['Email', 'IP', 'URL', 'Datetime', 'Enum', 'Float', 'Integer', 'BigInt', 'String', 'Varchar', 'Text', 'Mediumtext', 'Longtext', 'Point', 'Line', 'Polygon', 'Relationship'] as $class) {
                     $type = match ($class) {
                         'IP' => 'Ip',
                         'URL' => 'Url',
@@ -162,6 +167,9 @@ final class SpecParityTest extends TestCase
                 $contracts['Collections\\XList'] = "list{$database}Collections";
                 $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
+                $contracts['Collections\\Documents\\Get'] = "get{$database}Document";
+                $contracts['Collections\\Documents\\XList'] = "list{$database}Documents";
+                $contracts['Collections\\Documents\\Queries\\Create'] = "create{$database}DocumentsQuery";
                 $contracts['Collections\\Documents\\Create'] = "create{$database}Document";
                 $contracts['Collections\\Documents\\Delete'] = "delete{$database}Document";
                 $contracts['Collections\\Documents\\Update'] = "update{$database}Document";
