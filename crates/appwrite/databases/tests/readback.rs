@@ -210,6 +210,13 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     }
     stop.send(()).unwrap();
     server.await.unwrap().unwrap();
+    if probe {
+        let output = log.0.lock().unwrap();
+        let logs = String::from_utf8_lossy(&output);
+        for route in ["incrementDocumentAttribute", "decrementRowColumn"] {
+            assert!(logs.lines().any(|line| line.contains(route) && line.contains("database update readback")));
+        }
+    }
     assert_eq!(points().len(), expected);
     let eligible = || telemetry.points(Kind::Counter, "databases.creates.eligible").unwrap_or_default();
     assert_eq!(eligible().len(), expected);
