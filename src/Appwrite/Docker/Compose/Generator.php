@@ -2,6 +2,7 @@
 
 namespace Appwrite\Docker\Compose;
 
+use Appwrite\Network\Https;
 use Exception;
 
 class Generator
@@ -17,11 +18,12 @@ class Generator
     private const string HTTPS_REDIRECT_PORT_LABEL = self::HTTPS_REDIRECT_MIDDLEWARE . '.port';
 
     /**
-     * The ACME exclusion keeps HTTP-01 challenges on :80, and the rule has no localhost fallback.
+     * The ACME exclusion keeps HTTP-01 challenges on :80. The localhost exclusion mirrors the
+     * server's own forced-HTTPS exemption, so a localhost domain keeps answering plain HTTP.
      */
     private const array HTTPS_REDIRECT_LABELS = [
         self::HTTPS_REDIRECT_ROUTER . '.entrypoints' => 'appwrite_web',
-        self::HTTPS_REDIRECT_ROUTER . '.rule' => '(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !PathPrefix(`/.well-known/acme-challenge`)',
+        self::HTTPS_REDIRECT_ROUTER . '.rule' => '(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !Host(`' . Https::LOCALHOST . '`) && !PathPrefix(`/.well-known/acme-challenge`)',
         self::HTTPS_REDIRECT_ROUTER . '.priority' => '2000',
         self::HTTPS_REDIRECT_ROUTER . '.middlewares' => self::ROUTER_HTTPS_REDIRECT,
         self::HTTPS_REDIRECT_ROUTER . '.service' => 'noop@internal',

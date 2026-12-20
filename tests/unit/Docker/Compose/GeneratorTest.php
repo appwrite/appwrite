@@ -5,13 +5,14 @@ declare(strict_types=1);
 namespace Tests\Unit\Docker\Compose;
 
 use Appwrite\Docker\Compose\Generator;
+use Appwrite\Network\Https;
 use PHPUnit\Framework\TestCase;
 
 final class GeneratorTest extends TestCase
 {
     private const array HTTPS_REDIRECT_LABELS = [
         'traefik.http.routers.appwrite_https_redirect.entrypoints=appwrite_web',
-        'traefik.http.routers.appwrite_https_redirect.rule=(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !PathPrefix(`/.well-known/acme-challenge`)',
+        'traefik.http.routers.appwrite_https_redirect.rule=(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !Host(`localhost`) && !PathPrefix(`/.well-known/acme-challenge`)',
         'traefik.http.routers.appwrite_https_redirect.priority=2000',
         'traefik.http.routers.appwrite_https_redirect.middlewares=appwrite_https_redirect',
         'traefik.http.routers.appwrite_https_redirect.service=noop@internal',
@@ -307,12 +308,25 @@ final class GeneratorTest extends TestCase
         $rule = $this->findLabel($compose['services']['appwrite']['labels'], 'traefik.http.routers.appwrite_https_redirect.rule');
 
         $this->assertStringContainsString('!PathPrefix(`/.well-known/acme-challenge`)', $rule, 'ACME HTTP-01 challenges must stay on :80');
-        $this->assertStringNotContainsString('localhost', $rule, 'The redirect must never catch localhost');
         $this->assertStringNotContainsString(Generator::ROUTER_HTTPS_REDIRECT . '.redirectscheme.port', \implode("\n", $compose['services']['appwrite']['labels']));
 
         unset($default['services']['appwrite']['labels'], $compose['services']['appwrite']['labels']);
 
         $this->assertSame($default, $compose, 'Only the labels of the appwrite service may change');
+    }
+
+    public function testHttpsRedirectSparesLocalhost(): void
+    {
+        $compose = $this->render([
+            'httpsRedirect' => true,
+        ]);
+
+        $rule = $this->findLabel($compose['services']['appwrite']['labels'], 'traefik.http.routers.appwrite_https_redirect.rule');
+        [$hosts, $exclusions] = \explode(') && ', $rule, 2);
+
+        $this->assertStringContainsString('Host(`${_APP_DOMAIN}`)', $hosts);
+        $this->assertStringContainsString('Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)', $hosts);
+        $this->assertStringStartsWith('!Host(`' . Https::LOCALHOST . '`) && ', $exclusions, 'Either domain set to localhost must keep plain HTTP, which the server exempts from forced HTTPS');
     }
 
     public function testAddsHttpsRedirectPort(): void

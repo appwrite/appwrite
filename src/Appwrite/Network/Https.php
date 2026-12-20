@@ -11,8 +11,8 @@ final readonly class Https
     public const string ENABLED = 'enabled';
     public const string DISABLED = 'disabled';
     public const string VARIABLE_FORCE = '_APP_OPTIONS_FORCE_HTTPS';
+    public const string LOCALHOST = 'localhost';
 
-    private const string LOCALHOST = 'localhost';
     private const string PORT_SEPARATOR = ':';
 
     /**
