@@ -1,6 +1,6 @@
 use crate::http::locale::MissingCatalog;
 use appwrite_core::database::collections::CONTINENTS;
-use appwrite_core::locale::continents;
+use appwrite_core::locale::places::Catalog;
 use appwrite_core::platform::params::{Bool, StaticQueryList};
 use appwrite_core::platform::{ActionContext, Group, Labels, Reply, Route};
 use appwrite_core::{Result, ok, params, route};
@@ -29,13 +29,11 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         queries,
     } = params;
 
-    let Some(catalog) = ctx.continent_codes() else {
+    let Some(places) = ctx.places(Catalog::Continents) else {
         return Err(ctx.refuse(MissingCatalog));
     };
 
-    let rows = continents::translated(catalog, |key| ctx.text(key, None));
-
-    let list = continents::list(rows, queries, total).await?;
+    let list = places.list(queries, total).await?;
 
     Ok(ctx.ok(&list))
 }

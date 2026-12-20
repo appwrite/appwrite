@@ -5,7 +5,7 @@
 //! else `en`, falling back to `en` for missing keys.
 
 pub mod codes;
-pub mod continents;
+pub mod places;
 
 use std::path::Path;
 
@@ -65,9 +65,7 @@ impl Translations {
         self.languages.contains(code) || code.get(..2).is_some_and(|p| self.languages.contains(p))
     }
 
-    /// The text of `key` for locale `code`, falling back to `en`, then to
-    /// `default`, then to `{{key}}`.
-    pub fn text(&self, code: &str, key: &str, default: Option<&str>) -> String {
+    pub(crate) fn for_code(&self, code: &str) -> Locale<'_> {
         let language = if self.languages.contains(code) {
             code
         } else {
@@ -76,7 +74,13 @@ impl Translations {
                 None => FALLBACK,
             }
         };
-        let locale = Locale::with(&self.languages, language.to_owned(), Some(FALLBACK.to_owned()));
+        Locale::with(&self.languages, language.to_owned(), Some(FALLBACK.to_owned()))
+    }
+
+    /// The text of `key` for locale `code`, falling back to `en`, then to
+    /// `default`, then to `{{key}}`.
+    pub fn text(&self, code: &str, key: &str, default: Option<&str>) -> String {
+        let locale = self.for_code(code);
         let missing = default.map_or(Missing::Key, Missing::Text);
         match locale.text(key, missing, &[]) {
             Ok(Some(text)) => text.into_owned(),

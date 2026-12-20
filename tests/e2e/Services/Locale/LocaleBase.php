@@ -72,6 +72,31 @@ trait LocaleBase
         return [];
     }
 
+    public function testListCountriesWithMembershipFilter(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-locale' => 'es',
+        ], $this->getHeaders());
+
+        // Both pages start with Germany, but only the worldwide total includes the US.
+        foreach (['/locale/countries' => 2, '/locale/countries/eu' => 1] as $path => $total) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+                'queries' => [
+                    Query::equal('code', ['US', 'DE'])->toString(),
+                    Query::orderAsc('code')->toString(),
+                    Query::limit(1)->toString(),
+                ],
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code'], $path);
+            $this->assertSame($total, $response['body']['total'], $path);
+            $this->assertSame(['DE'], \array_column($response['body']['countries'], 'code'), $path);
+            $this->assertSame('Alemania', $response['body']['countries'][0]['name'], $path);
+        }
+    }
+
     public function testGetCountriesEU(): array
     {
         /**

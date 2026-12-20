@@ -20,6 +20,7 @@ use crate::database::{
     cursor,
     documents::{self, Device, Team, User},
 };
+use crate::locale::places::{Catalog, Places};
 use crate::response::{Extension, ModelAttribute, Render};
 use crate::share::Share;
 
@@ -283,8 +284,14 @@ impl<'a> ActionContext<'a> {
         self.0.no_content()
     }
 
-    pub fn continent_codes(&self) -> Option<&[String]> {
-        self.0.state.continent_codes.as_deref()
+    pub fn places(&self, catalog: Catalog) -> Option<Places> {
+        let state = &self.0.state;
+        let codes = match catalog {
+            Catalog::Countries => state.country_codes.as_deref(),
+            Catalog::EuropeanUnion => state.eu_codes.as_deref(),
+            Catalog::Continents => state.continent_codes.as_deref(),
+        }?;
+        Some(Places::translated(catalog, codes, state.translations.for_code(&self.0.locale)))
     }
 
     pub fn locale_codes(&self) -> Option<&[crate::locale::codes::Code]> {

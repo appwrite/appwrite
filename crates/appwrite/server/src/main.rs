@@ -254,6 +254,8 @@ mod tests {
         for path in [
             "/v1/locale/codes",
             "/v1/locale/continents",
+            "/v1/locale/countries",
+            "/v1/locale/countries/eu",
             "/v1/users",
             "/v1/teams",
             "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",

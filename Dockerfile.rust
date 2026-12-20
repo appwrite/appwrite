@@ -53,6 +53,8 @@ FROM gcr.io/distroless/cc-debian12:nonroot AS production
 COPY app/config/storage/logos /usr/src/code/app/config/storage/logos
 COPY app/config/locale/codes.json /usr/src/code/app/config/locale/codes.json
 COPY app/config/locale/continents.json /usr/src/code/app/config/locale/continents.json
+COPY app/config/locale/countries.json /usr/src/code/app/config/locale/countries.json
+COPY app/config/locale/eu.json /usr/src/code/app/config/locale/eu.json
 COPY app/config/locale/translations /usr/src/code/app/config/locale/translations
 COPY app/config/locale/templates /usr/src/code/app/config/locale/templates
 COPY app/assets/security/10k-common-passwords /usr/src/code/app/assets/security/10k-common-passwords

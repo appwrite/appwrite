@@ -9,6 +9,8 @@
 !crates
 !app/config/locale/codes.json
 !app/config/locale/continents.json
+!app/config/locale/countries.json
+!app/config/locale/eu.json
 !app/config/locale/translations
 !app/config/locale/templates
 !app/config/storage/logos
