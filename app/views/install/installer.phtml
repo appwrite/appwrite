@@ -1,4 +1,7 @@
 <?php
+
+use Appwrite\Installer\Scheme;
+
 $isUpgrade ??= false;
 $lockedDatabase ??= null;
 $topology ??= 'combined';
@@ -8,7 +11,7 @@ $defaultHttpsPort ??= '443';
 $defaultAppDomain = $vars['_APP_DOMAIN']['default'] ?? 'localhost';
 $defaultAppDomain = ($defaultAppDomain === 'traefik') ? 'localhost' : $defaultAppDomain;
 $defaultEmailCertificates ??= '';
-$defaultForceHttps ??= ($vars['_APP_OPTIONS_FORCE_HTTPS']['default'] ?? 'disabled') === 'enabled';
+$defaultForceHttps ??= Scheme::preset($isUpgrade, (string) $defaultAppDomain, (string) ($vars[Scheme::VARIABLE]['default'] ?? Scheme::DISABLED));
 $defaultDatabase = $vars['_APP_DB_ADAPTER']['default'] ?? 'postgresql';
 $enabledDatabases ??= ['postgresql', 'mariadb', 'mongodb'];
 $isLocalInstall ??= false;

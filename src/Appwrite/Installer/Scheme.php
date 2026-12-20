@@ -41,6 +41,11 @@ final class Scheme
         return ($variables[self::VARIABLE] ?? '') === self::ENABLED;
     }
 
+    public static function preset(bool $upgrade, string $hostname, string $value): bool
+    {
+        return $upgrade ? $value === self::ENABLED : self::defaultFor($hostname);
+    }
+
     public static function value(bool $enabled): string
     {
         return $enabled ? self::ENABLED : self::DISABLED;

@@ -59,6 +59,24 @@ final class SchemeTest extends TestCase
         yield 'enabled' => [[Scheme::VARIABLE => Scheme::ENABLED], true];
     }
 
+    #[DataProvider('presets')]
+    public function testPreset(bool $upgrade, string $hostname, string $value, bool $expected): void
+    {
+        $this->assertSame($expected, Scheme::preset($upgrade, $hostname, $value));
+    }
+
+    /**
+     * @return \Iterator<string, array{0: bool, 1: string, 2: string, 3: bool}>
+     */
+    public static function presets(): \Iterator
+    {
+        yield 'upgrade enabled' => [true, 'localhost', Scheme::ENABLED, true];
+        yield 'upgrade disabled' => [true, 'appwrite.example.com', Scheme::DISABLED, false];
+        yield 'upgrade empty' => [true, 'appwrite.example.com', '', false];
+        yield 'fresh public' => [false, 'appwrite.example.com', Scheme::DISABLED, true];
+        yield 'fresh localhost' => [false, 'localhost', Scheme::ENABLED, false];
+    }
+
     public function testValue(): void
     {
         $this->assertSame('enabled', Scheme::value(true));

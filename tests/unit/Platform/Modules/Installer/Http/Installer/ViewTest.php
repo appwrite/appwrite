@@ -34,6 +34,7 @@ final class ViewTest extends TestCase
     public function testHttpsUsesExistingInstallerSetting(): void
     {
         $html = $this->render([
+            'isUpgrade' => true,
             'vars' => [
                 '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'enabled'],
             ],
@@ -41,6 +42,58 @@ final class ViewTest extends TestCase
 
         $this->assertStringContainsString('data-default-force-https="true"', $html);
         $this->assertMatchesRegularExpression('/id="force-https"[^>]*checked/', $html);
+    }
+
+    public function testHttpsUpgradeKeepsCarriedOverDisabled(): void
+    {
+        $html = $this->render([
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'disabled'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-default-force-https="false"', $html);
+        $this->assertDoesNotMatchRegularExpression('/id="force-https"[^>]*checked/', $html);
+    }
+
+    public function testHttpsFreshInstallEnabledForPublicHostname(): void
+    {
+        $html = $this->render([
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'enabled'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-default-force-https="true"', $html);
+        $this->assertMatchesRegularExpression('/id="force-https"[^>]*checked/', $html);
+    }
+
+    public function testHttpsFreshInstallFollowsPublicHostnameOverStoredDisabled(): void
+    {
+        $html = $this->render([
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'disabled'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-default-force-https="true"', $html);
+        $this->assertMatchesRegularExpression('/id="force-https"[^>]*checked/', $html);
+    }
+
+    public function testHttpsFreshInstallDisabledForPrivateHostname(): void
+    {
+        $html = $this->render([
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'nas.lan'],
+            ],
+        ]);
+
+        $this->assertStringContainsString('data-default-force-https="false"', $html);
+        $this->assertDoesNotMatchRegularExpression('/id="force-https"[^>]*checked/', $html);
     }
 
     public function testPortsAcceptHostBinding(): void
