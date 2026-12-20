@@ -13,7 +13,7 @@ use appwrite_core::platform::Route;
 pub const ROUTES: &[Route] = &[
     // Databases: documents
     databases::collections::documents::list::ROUTE,
-    databases::collections::documents::query::ROUTE,
+    databases::collections::documents::queries::create::ROUTE,
     databases::collections::documents::get::ROUTE,
     databases::collections::documents::create::ROUTE,
     databases::collections::documents::update::ROUTE,
@@ -23,7 +23,7 @@ pub const ROUTES: &[Route] = &[
     databases::collections::documents::decrement::ROUTE,
     // TablesDB: rows
     tablesdb::tables::rows::list::ROUTE,
-    tablesdb::tables::rows::query::ROUTE,
+    tablesdb::tables::rows::queries::create::ROUTE,
     tablesdb::tables::rows::get::ROUTE,
     tablesdb::tables::rows::create::ROUTE,
     tablesdb::tables::rows::update::ROUTE,
