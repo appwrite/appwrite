@@ -6,6 +6,8 @@ use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\StaticList;
+use Appwrite\Utopia\Database\Validator\Queries\Continents;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
@@ -44,27 +46,28 @@ class XList extends Action
                 ]
             ))
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
+            ->param('queries', [], new Continents(), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries are allowed, each ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long. You may filter on the following attributes: ' . \implode(', ', Continents::ALLOWED_ATTRIBUTES), true)
             ->inject('response')
             ->inject('locale')
             ->callback($this->action(...));
     }
 
-    public function action(bool $includeTotal, Response $response, Locale $locale): void
+    public function action(bool $includeTotal, array $queries, Response $response, Locale $locale): void
     {
-        $list = array_keys(Config::getParam('locale-continents'));
-        $output = [];
-
-        foreach ($list as $value) {
-            $output[] = new Document([
-                'name' => $locale->getText('continents.' . strtolower($value)),
-                'code' => $value,
+        $continents = [];
+        foreach (\array_keys(Config::getParam('locale-continents')) as $code) {
+            $continents[] = new Document([
+                '$id' => $code,
+                'name' => $locale->getText('continents.' . \strtolower($code)),
+                'code' => $code,
             ]);
         }
 
-        usort($output, function ($a, $b) {
-            return strcmp($a->getAttribute('name'), $b->getAttribute('name'));
-        });
+        \usort($continents, fn (Document $a, Document $b) => \strcmp($a->getAttribute('name'), $b->getAttribute('name')));
 
-        $response->dynamic(new Document(['continents' => $output, 'total' => $includeTotal ? \count($output) : 0]), Response::MODEL_CONTINENT_LIST);
+        $list = new StaticList('continents', Continents::attributes(), $continents);
+        ['documents' => $documents, 'total' => $total] = $list->find($queries, $includeTotal);
+
+        $response->dynamic(new Document(['continents' => $documents, 'total' => $total]), Response::MODEL_CONTINENT_LIST);
     }
 }

@@ -29,7 +29,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=private \
     cargo build --release --locked --manifest-path apps/worker-screenshots/Cargo.toml \
     && cp apps/worker-screenshots/target/release/worker-screenshots /usr/local/bin/worker-screenshots
 
-FROM gcr.io/distroless/static-debian12:nonroot AS production
+# Self-hosted CE writes local screenshots into the shared appwrite-uploads volume
+# created by appwrite (root:root 0755); object-storage deployments can still set runAsNonRoot.
+FROM gcr.io/distroless/static-debian12 AS production
 
 LABEL maintainer="team@appwrite.io"
 

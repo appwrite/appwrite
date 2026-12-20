@@ -1,0 +1,25 @@
+name: SDK specification parity
+description: Compare PHP actions and Rust declarations in the same Appwrite image.
+runs:
+  using: composite
+  steps:
+    - name: Create an empty specification workspace
+      shell: bash
+      run: mkdir generated-specs
+
+    - name: Generate PHP and Rust SDK specs and check action coverage
+      shell: bash
+      run: >-
+        docker run --rm --network none --entrypoint php
+        -v "$PWD/generated-specs:/usr/src/code/app/config/specs"
+        -v "$PWD/tests/e2e/specs:/usr/src/code/tests/e2e/specs:ro"
+        -v "$PWD/tests/unit/SDK:/usr/src/code/tests/unit/SDK:ro"
+        -e _APP_STORAGE_LIMIT=5368709120
+        "$IMAGE"
+        vendor/bin/phpunit --do-not-cache-result --no-configuration --bootstrap app/init.php
+        --fail-on-skipped --fail-on-empty-test-suite tests/e2e/specs/SpecParityTest.php
+
+    - name: Compare all files and bytes until renderer cutover
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: git diff --no-index --exit-code generated-specs/php generated-specs/rust

@@ -25,7 +25,11 @@ import {
   withUserPhotoVersion,
 } from '@/lib/user-photo'
 import { cn } from '@/lib/utils'
-import { InitialsAvatar, type AvatarSize } from './InitialsAvatar'
+import {
+  InitialsAvatar,
+  squareRadiusClasses,
+  type AvatarSize,
+} from './InitialsAvatar'
 export { InitialsAvatar }
 
 interface PhotoAvatarProps {
@@ -306,15 +310,25 @@ export function TeamAvatar({
     )
   }, [teamId, trimmedProjectId, pixels, version])
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  // An organization (no projectId) is a rounded square; a project's team stays round
+  const shape = trimmedProjectId ? 'circle' : 'square'
 
   if (failedSrc === src) {
-    return <InitialsAvatar name={name} size={size} className={className} />
+    return (
+      <InitialsAvatar
+        name={name}
+        size={size}
+        shape={shape}
+        className={className}
+      />
+    )
   }
 
   return (
     <span
       className={cn(
-        'relative flex shrink-0 overflow-hidden rounded-full bg-zinc-200 dark:bg-accent',
+        'relative flex shrink-0 overflow-hidden bg-zinc-200 dark:bg-accent',
+        shape === 'square' ? squareRadiusClasses[size] : 'rounded-full',
         sizeClasses[size],
         className,
       )}
@@ -323,7 +337,7 @@ export function TeamAvatar({
         <InitialsAvatar
           name={name}
           size={size}
-          className="pointer-events-none absolute inset-0 h-full w-full"
+          className="pointer-events-none absolute inset-0 h-full w-full rounded-none"
         />
       ) : null}
       <img
@@ -333,7 +347,7 @@ export function TeamAvatar({
         height={pixels}
         decoding="async"
         onError={() => setFailedSrc(src)}
-        className="relative z-[1] h-full w-full rounded-full object-cover"
+        className="relative z-[1] h-full w-full object-cover"
       />
     </span>
   )

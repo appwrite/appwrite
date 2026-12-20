@@ -19,7 +19,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { EmailPreview } from '@/components/global/shared/EmailPreview'
-import { CodeEditor } from '@/components/global/shared/CodeEditor'
+import {
+  CodeEditor,
+  type CodeEditorRef,
+} from '@/components/global/shared/CodeEditor'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { emailTemplatePreviewDocument } from '@/lib/email-preview'
 import {
@@ -562,6 +565,9 @@ function TemplateEditor({
   const messageView =
     messageViewChoice ?? (isSmtpEnabled ? 'source' : 'preview')
   const isRTL = isRTLLocale(locale)
+  const subjectRef = useRef<HTMLInputElement>(null)
+  const messageEditorRef = useRef<CodeEditorRef>(null)
+  const lastFocusedFieldRef = useRef<'subject' | 'message' | null>(null)
 
   // Follow parent template updates before paint. An effect would let the
   // preview frame mount against the previous (empty) message.
@@ -573,6 +579,40 @@ function TemplateEditor({
   const handleLocalFieldChange = (field: string, value: string) => {
     setLocalFormData((prev) => ({ ...prev, [field]: value }))
     onFieldChange(field, value)
+  }
+
+  // Insert at the cursor of the subject or message field last focused; copy
+  // when neither is editable or focused yet.
+  const handleVariableClick = (variable: string) => {
+    const subject = subjectRef.current
+    if (lastFocusedFieldRef.current === 'subject' && subject) {
+      const start = subject.selectionStart ?? subject.value.length
+      const end = subject.selectionEnd ?? start
+      handleLocalFieldChange(
+        'subject',
+        subject.value.slice(0, start) + variable + subject.value.slice(end),
+      )
+      const caret = start + variable.length
+      requestAnimationFrame(() => {
+        subject.focus()
+        subject.setSelectionRange(caret, caret)
+      })
+      return
+    }
+
+    const editor = messageEditorRef.current?.getEditor()
+    const selection = editor?.getSelection()
+    if (lastFocusedFieldRef.current === 'message' && editor && selection) {
+      editor.pushUndoStop()
+      editor.executeEdits('template-variable', [
+        { range: selection, text: variable, forceMoveMarkers: true },
+      ])
+      editor.pushUndoStop()
+      editor.focus()
+      return
+    }
+
+    onCopyVariable(variable)
   }
 
   if (isLoading) {
@@ -719,12 +759,16 @@ function TemplateEditor({
           <div className="space-y-2">
             <Label htmlFor="subject">{t('Subject')}</Label>
             <Input
+              ref={subjectRef}
               id="subject"
               placeholder={t('Enter subject')}
               value={localFormData.subject}
               onChange={(e) =>
                 handleLocalFieldChange('subject', e.target.value)
               }
+              onFocus={() => {
+                lastFocusedFieldRef.current = 'subject'
+              }}
               dir={isRTL ? 'rtl' : 'ltr'}
             />
           </div>
@@ -787,7 +831,7 @@ function TemplateEditor({
                   </Label>
                   <p className="text-xs text-muted-foreground">
                     {t(
-                      'Use these variables in your message to insert dynamic content. Click a variable to copy it.',
+                      'Use these variables in your message to insert dynamic content. Click a variable to insert it at the cursor in the subject or message, or to copy it.',
                     )}
                   </p>
                 </div>
@@ -810,7 +854,9 @@ function TemplateEditor({
                               variant="outline"
                               size="sm"
                               className="h-8 text-xs font-mono"
-                              onClick={() => onCopyVariable(variable)}
+                              // Keep focus, and the cursor, in the field being edited.
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => handleVariableClick(variable)}
                             >
                               {copiedVariable === variable ? (
                                 <>
@@ -850,9 +896,13 @@ function TemplateEditor({
                 aria-label={t('Message')}
                 className={cn('h-[28rem]', !isSmtpEnabled && 'opacity-60')}
                 style={EDITOR_SURFACE}
+                onFocus={() => {
+                  lastFocusedFieldRef.current = 'message'
+                }}
               >
                 {isSmtpEnabled ? (
                   <CodeEditor
+                    ref={messageEditorRef}
                     value={localFormData.message}
                     onChange={(value) => handleLocalFieldChange('message', value)}
                     language="html"

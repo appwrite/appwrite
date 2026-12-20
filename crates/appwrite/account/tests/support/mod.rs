@@ -537,10 +537,17 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
         filtered("oAuthProviders", "json"),
+        // The onboarding hook records the app's first request here, once.
+        filtered("onboarding", "json"),
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
-    let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
+    let keys = vec![
+        Attribute::string("resourceType", 64),
+        Attribute::string("resourceInternalId", 64),
+        Attribute::string("secret", 512),
+        Attribute::datetime("expire"),
+    ];
     platform.create_collection(collection("keys", keys)).await.unwrap();
     let rules = vec![
         Attribute::string("domain", 256),
@@ -745,8 +752,8 @@ pub async fn platform_configured(
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
-    config.openssl_key = OPENSSL_KEY.to_owned();
-    config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
+    config.signing_key = OPENSSL_KEY.to_owned();
+    config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
@@ -818,7 +825,13 @@ pub async fn send_json(
             .or_insert_with(|| value.to_owned());
     }
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
-    Answer { status, body: serde_json::from_slice(&body).unwrap_or_default(), headers: response_headers }
+    let body =
+        if !body.is_empty() && response_headers.get("content-type").is_some_and(|kind| kind.starts_with("text/html")) {
+            Json::String(String::from_utf8_lossy(&body).into_owned())
+        } else {
+            serde_json::from_slice(&body).unwrap_or_default()
+        };
+    Answer { status, body, headers: response_headers }
 }
 
 /// `GET target` in project `p1`.
