@@ -73,15 +73,45 @@ final class SpecParityTest extends TestCase
         $this->assertCount(4, $reference);
         foreach (['', '-client', '-server', '-console'] as $suffix) {
             $this->assertArrayHasKey("open-api3-$prefix$suffix.json", $reference);
-            if ($mode === 'mocks') {
-                $render = (new Command('/usr/local/bin/appwrite-rust'))->argument('specs')->argument('--mode=mocks');
-                if ($suffix !== '') {
-                    $render->argument('--platform=' . \substr($suffix, 1));
+            $file = "open-api3-$prefix$suffix.json";
+            $variant = $mode === 'mocks' ? 'mocks' : ($preview === 'enabled' ? 'preview' : 'normal');
+            $render = (new Command('/usr/local/bin/appwrite-rust'))->argument('specs')->argument("--mode=$variant");
+            $platform = $suffix === '' ? null : \substr($suffix, 1);
+            if ($platform !== null) {
+                $render->argument("--platform=$platform");
+            }
+
+            // Only Storage has no Rust declarations. Preserve the shape of empty
+            // objects in its path items while isolating it from the other services.
+            $input = "$directory/php/storage-$file";
+            try {
+                if ($mode !== 'mocks') {
+                    $document = \json_decode((string) \file_get_contents("$directory/php/$file"), false, 512, JSON_THROW_ON_ERROR);
+                    $response = (new Specs())->getResponse();
+                    $this->assertInstanceOf(\Appwrite\Utopia\Response::class, $response);
+                    $models = $response->getModels();
+                    $storage = [
+                        'platform' => $platform,
+                        'preview' => $preview === 'enabled',
+                        'paths' => \array_filter((array) $document->paths, static fn (string $path): bool => \str_starts_with($path, '/storage/'), ARRAY_FILTER_USE_KEY),
+                    ];
+                    unset($document);
+                    foreach (['file', 'bucket'] as $key) {
+                        $storage[$key] = ['name' => $models[$key]->getName(), 'rules' => $models[$key]->getRules()];
+                    }
+                    $this->assertNotEmpty($storage['paths']);
+                    $this->assertNotFalse(\file_put_contents($input, \json_encode($storage, JSON_THROW_ON_ERROR)));
+                    $render->argument("--storage=$input");
                 }
                 $stdout = '';
                 $stderr = '';
-                $this->assertSame(0, Console::execute($render, '', $stdout, $stderr), 'Rust mock rendering failed');
-                $this->assertSame($reference["open-api3-$prefix$suffix.json"], \hash('sha256', $stdout), $suffix);
+                $this->assertSame(0, Console::execute($render, '', $stdout, $stderr), "Rust rendering failed for $file: $stderr");
+                $this->assertSame($reference[$file], \hash('sha256', $stdout), $file);
+                unset($stdout);
+            } finally {
+                if (\is_file($input)) {
+                    \unlink($input);
+                }
             }
         }
 

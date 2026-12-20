@@ -185,7 +185,87 @@ impl Specification<'_> {
     }
 }
 
+// Storage is the only module that still supplies rendered operations. Restrict its
+// input to that namespace and the selected SDK variant.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StorageInput {
+    platform: Option<String>,
+    preview: bool,
+    file: StorageModel,
+    bucket: StorageModel,
+    paths: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct StorageModel {
+    name: String,
+    rules: Map<String, Value>,
+}
+
+impl StorageModel {
+    fn into_model(self) -> io::Result<super::Model> {
+        if self.name.is_empty() || self.rules.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Empty Storage model"));
+        }
+        Ok(super::Model { name: self.name, rules: self.rules, ..Default::default() })
+    }
+}
+
 impl Selection<'_> {
+    /// Walk the HTTP registry once, inserting PHP Storage operations at their
+    /// module position. Only referenced schemas are emitted for this platform.
+    pub fn ce_operations<'a>(
+        &self,
+        modules: impl IntoIterator<Item = (&'a str, &'a [Value])>,
+        storage_input: &[u8],
+    ) -> io::Result<super::Operations> {
+        let invalid = |message| io::Error::new(io::ErrorKind::InvalidData, message);
+        let input: StorageInput = serde_json::from_slice(storage_input)?;
+        if input.platform.as_deref() != self.target || input.preview != self.preview || input.paths.is_empty() {
+            return Err(invalid("Missing or mismatched Storage operations"));
+        }
+        let config = self.root.join("app/config");
+        let catalogs = super::validator_catalogs(&config)?;
+        let models = super::ce_models(
+            &config,
+            &catalogs,
+            super::StorageModels { file: input.file.into_model()?, bucket: input.bucket.into_model()? },
+        )?;
+        let mut paths = Some(input.paths);
+        let mut output = super::Operations::default();
+        for (name, definitions) in modules {
+            if name != "storage" {
+                self.append_module(&mut output, definitions, &models, &catalogs)?;
+                continue;
+            }
+            if !definitions.is_empty() {
+                return Err(invalid("Conflicting Rust and PHP Storage declarations"));
+            }
+            for (path, item) in paths.take().ok_or_else(|| invalid("Duplicate Storage module"))? {
+                let Value::Object(methods) = item else {
+                    return Err(invalid("Invalid Storage path item"));
+                };
+                if !path.starts_with("/storage/") || methods.is_empty() {
+                    return Err(invalid("Invalid Storage path"));
+                }
+                for (method, metadata) in methods {
+                    if metadata["tags"] != json!(["storage"])
+                        || !matches!(method.as_str(), "get" | "post" | "put" | "patch" | "delete")
+                    {
+                        return Err(invalid("Invalid Storage operation"));
+                    }
+                    output.insert(Operation { namespace: name.into(), path: path.clone(), method, metadata })?;
+                }
+            }
+        }
+        if paths.is_some() {
+            return Err(invalid("Storage module missing from registry"));
+        }
+        output.build_schemas(&models)?;
+        Ok(output)
+    }
+
     fn visible(&self, platforms: &[&str]) -> bool {
         self.target.map_or(!platforms.is_empty(), |name| platforms.contains(&name))
     }
