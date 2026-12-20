@@ -78,6 +78,12 @@ export type ConsoleProfileFeatures = {
    * Cloud-only `sandboxes` service.
    */
   sandboxes: boolean
+  /**
+   * Internal only, switched on from the debug menu. AI product (generations
+   * and their log, model providers with your own keys, and the AI data
+   * policy) via the Cloud-only `ai` service.
+   */
+  ai: boolean
   /** Internal only, switched on from the debug menu. Function frameworks: the picker, the settings card and the badges. */
   functionFrameworks: boolean
   /**
@@ -169,6 +175,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   gitInstallationReuse: 'Git installation reuse',
   distribution: 'Distribution',
   sandboxes: 'Sandboxes',
+  ai: 'AI',
   functionFrameworks: 'Function frameworks',
   uptime: 'Uptime',
   sso: 'Single sign-on',
@@ -227,6 +234,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       gitInstallationReuse: false,
       distribution: false,
       sandboxes: false,
+      ai: false,
       functionFrameworks: false,
       uptime: false,
       sso: true,
@@ -274,6 +282,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       gitInstallationReuse: false,
       distribution: false,
       sandboxes: false,
+      ai: false,
       functionFrameworks: false,
       uptime: false,
       sso: false,

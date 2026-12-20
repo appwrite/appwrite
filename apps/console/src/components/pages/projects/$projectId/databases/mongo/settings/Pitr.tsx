@@ -7,14 +7,32 @@ import { DedicatedDatabasePitrRestoreCard } from '../../_components/RestorePitr'
 import { MongoDatabasePitrCard } from './_components/MongoDatabaseConfigSettings'
 import { useMongoDatabaseSettingsPage } from './useMongoDatabaseSettingsPage'
 import { MongoSettingsLoading } from './MongoSettingsLoading'
+import { MongoSettingsError } from './MongoSettingsError'
 
 export function View() {
-  const { projectId, databaseId, database, canWrite, writeReason, isLoading } =
-    useMongoDatabaseSettingsPage()
+  const {
+    projectId,
+    databaseId,
+    database,
+    canWrite,
+    writeReason,
+    isLoading,
+    loadError,
+    retrying,
+    retry,
+  } = useMongoDatabaseSettingsPage()
   const { features } = useConsoleProfile()
 
   if (isLoading) return <MongoSettingsLoading />
-  if (!database) return null
+  if (!database) {
+    return (
+      <MongoSettingsError
+        error={loadError}
+        retrying={retrying}
+        onRetry={retry}
+      />
+    )
+  }
 
   const cardProps = { projectId, databaseId, database, canWrite, writeReason }
 

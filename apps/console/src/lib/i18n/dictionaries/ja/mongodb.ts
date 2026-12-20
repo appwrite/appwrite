@@ -573,6 +573,14 @@ export const jaMongoDictionary: Record<string, string> = {
   'Choose a collection': 'コレクションを選択',
   'Sets how strings compare and sort by default. Leave empty for binary comparison.':
     '文字列の比較と並べ替えのデフォルトの方法を設定します。バイナリ比較にする場合は空のままにします。',
+  'Sets how strings compare and sort by default. Choose none for binary comparison.':
+    '文字列の既定の比較と並べ替えの方法を設定します。バイナリ比較にするには「なし」を選択してください。',
+  'None (binary comparison)':
+    'なし（バイナリ比較）',
+  'Search locales...':
+    'ロケールを検索...',
+  'No locales found':
+    'ロケールが見つかりません',
   'Case insensitive': '大文字と小文字を区別しない',
   'Compare strings without regard to case (strength 2).':
     '大文字と小文字を区別せずに文字列を比較します (strength 2)。',
@@ -947,4 +955,61 @@ export const jaMongoDictionary: Record<string, string> = {
   Decimal128: 'Decimal128',
   MinKey: 'MinKey',
   MaxKey: 'MaxKey',
+  // Backups and settings
+  'Add a secondary to use this write concern.': 'この書き込み保証を使うには、セカンダリを追加してください。',
+  'Keeps a live copy of your data. A two-member replica set cannot elect a new primary on its own, so add another secondary for automatic failover.':
+    'データの最新コピーを常に保持します。2 台構成のレプリカセットは単独で新しいプライマリを選出できないため、自動フェイルオーバーにはセカンダリをもう 1 台追加してください。',
+  'Add secondaries to the replica set. Each secondary copies writes from the primary, and one is elected primary if the primary fails while a voting majority of members remains. Your connection string stays the same.':
+    'レプリカセットにセカンダリを追加します。各セカンダリはプライマリの書き込みを複製し、プライマリに障害が発生した場合は、投票メンバーの過半数が残っていればいずれかが新しいプライマリに選出されます。接続文字列は変わりません。',
+  'Enter a value between {min} and {max}.': '{min} から {max} までの値を入力してください。',
+  'Enabling PITR will incur an additional charge of {amount} per month ({percent}% of your database price).':
+    'PITR を有効にすると、月額 {amount} の追加料金が発生します (データベース料金の {percent}%)。',
+  '/ {size} available': '/ {size} 利用可能',
+  'Storage usage is unavailable right now.': 'ストレージ使用量は現在取得できません。',
+  'Change the compute tier for every member of the replica set. Members are resized one at a time. The primary steps down once, so open connections close and drivers reconnect and retry eligible operations. The connection string stays the same.':
+    'レプリカセットの全メンバーのコンピュートティアを変更します。メンバーは 1 台ずつリサイズされます。プライマリが一度だけステップダウンするため、開いている接続は閉じられ、ドライバーが再接続して対象の操作を再試行します。接続文字列は変わりません。',
+  'At cutover, open connections are closed. MongoDB drivers reconnect on their own and retry eligible reads and writes.':
+    '切り替え時に、開いている接続は閉じられます。MongoDB ドライバーは自動で再接続し、対象の読み取りと書き込みを再試行します。',
+  'The feature compatibility version is raised to the new version once the upgrade completes.':
+    'アップグレードが完了すると、機能互換性バージョン (FCV) が新しいバージョンに引き上げられます。',
+  'Check that your MongoDB drivers support the target version.':
+    'お使いの MongoDB ドライバーが対象バージョンに対応していることを確認してください。',
+  'Secondary {number}': 'セカンダリ {number}',
+  'Retained for {count} days': '{count} 日間保持',
+  '{count} backups selected': '{count} 件のバックアップを選択中',
+  '1 backup selected': '1 件のバックアップを選択中',
+  'Custom policy {number}': 'カスタムポリシー {number}',
+  'Preset policies': 'プリセットポリシー',
+  'Custom policies': 'カスタムポリシー',
+  'Policy name': 'ポリシー名',
+  'Day of week': '曜日',
+  'Day of month': '毎月の実行日',
+  'Unnamed policy': '名前未設定のポリシー',
+  'Hourly backup': '毎時バックアップ',
+  'Daily backup': '日次バックアップ',
+  'Weekly backup': '週次バックアップ',
+  'Monthly backup': '月次バックアップ',
+  'Backup policies could not be loaded': 'バックアップポリシーを読み込めませんでした',
+  'Backups could not be loaded': 'バックアップを読み込めませんでした',
+  'Database settings could not be loaded': 'データベース設定を読み込めませんでした',
+  'The plan MongoDB picks for the query and the indexes it uses. The query itself does not run.':
+    'MongoDB がクエリに選ぶプランと、使用するインデックスです。クエリ自体は実行されません。',
+  'Connections open to this database at the latest metrics sample.':
+    '最新のメトリクスサンプル時点でこのデータベースに開いている接続です。',
+  'Data and indexes this database stores on disk, from the storage stats of its collections, compared to provisioned capacity.':
+    'このデータベースがディスクに保存しているデータとインデックスです。各コレクションのストレージ統計から算出し、プロビジョニングされた容量と比較します。',
+  'Documents stored in this database and their average size, from the storage stats of its collections. Time series collections count their buckets, not their measurements.':
+    'このデータベースに保存されているドキュメントとその平均サイズです。各コレクションのストレージ統計から算出します。時系列コレクションは測定値ではなくバケットを数えます。',
+  'Connections are not available in the Console':
+    'コンソールでは接続を表示できません',
+  'Listing and ending connections needs $currentOp and killOp, which the Console cannot run on this database. Connect with mongosh and run db.currentOp() to see them. The Monitor tab charts how many connections are open.':
+    '接続の一覧表示と終了には $currentOp と killOp が必要ですが、コンソールではこのデータベースでこれらを実行できません。mongosh で接続し、db.currentOp() を実行して確認してください。開いている接続の数は Monitor タブのグラフで確認できます。',
+  'The Console cannot read or change the profiler on this database, because it cannot run the profile command. To record slow operations, connect with mongosh and run db.setProfilingLevel(1, { slowms: 100 }). Operations it records appear below.':
+    'コンソールは profile コマンドを実行できないため、このデータベースのプロファイラーを読み取ることも変更することもできません。遅い操作を記録するには、mongosh で接続し db.setProfilingLevel(1, { slowms: 100 }) を実行してください。記録された操作は下に表示されます。',
+  'Operations the profiler records appear here. It records nothing until it is turned on.':
+    'プロファイラーが記録した操作がここに表示されます。オンにするまでは何も記録されません。',
+  'Renaming needs the renameCollection command, which the Console cannot run on this database. Connect with mongosh to rename the collection.':
+    '名前の変更には renameCollection コマンドが必要ですが、コンソールではこのデータベースで実行できません。コレクション名を変更するには mongosh で接続してください。',
+  'Checking needs the validate command, which the Console cannot run on this database. Connect with mongosh and run db.collection.validate().':
+    'チェックには validate コマンドが必要ですが、コンソールではこのデータベースで実行できません。mongosh で接続し db.collection.validate() を実行してください。',
 }

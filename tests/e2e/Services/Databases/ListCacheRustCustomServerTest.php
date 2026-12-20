@@ -65,115 +65,6 @@ final class ListCacheRustCustomServerTest extends Scope
         }
     }
 
-    public function testTransactionReadsAfterPhpStagesRowChanges(): void
-    {
-        $project = $this->getProject();
-        $key = [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $project['$id'],
-            ...$this->getHeaders(),
-        ];
-        $owner = $this->session($project['$id'], $this->member($key, []));
-        $other = $this->session($project['$id'], $this->member($key, []));
-
-        $database = $this->create($key, '/databases', ['databaseId' => Id::unique(), 'name' => 'Transactions']);
-        $table = $this->create($key, $this->getContainerUrl($database), [
-            'collectionId' => Id::unique(),
-            'name' => 'Books',
-            'permissions' => [Permission::read(Role::users()), Permission::write(Role::users())],
-        ]);
-        foreach ([
-            ['string', ['key' => 'title', 'size' => 64]],
-            ['integer', ['key' => 'count']],
-            ['string', ['key' => 'tags', 'size' => 64, 'array' => true]],
-        ] as [$type, $column]) {
-            $this->create($key, $this->getSchemaUrl($database, $table, $type), $column + ['required' => true]);
-        }
-        $this->waitForAllAttributes($database, $table);
-
-        // Bypass the proxy for writes, including PUT, which the proxy routes to Rust.
-        $php = (new Client())->setEndpoint('http://appwrite/v1');
-        $owner['host'] = $other['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
-        $rows = "/tablesdb/{$database}/tables/{$table}/rows";
-        $original = ['title' => 'First', 'count' => 1, 'tags' => ['a', 'b']];
-        $updated = ['title' => 'Second', 'count' => 2, 'tags' => ['b', 'a', 'b']];
-        $upserted = ['title' => 'Third', 'count' => 3, 'tags' => ['c']];
-        foreach (['stored', 'removable'] as $rowId) {
-            $seed = $php->call(Client::METHOD_POST, $rows, $owner, ['rowId' => $rowId, 'data' => $original]);
-            $this->assertSame(201, $seed['headers']['status-code']);
-        }
-
-        foreach (['rollback', 'commit'] as $finish) {
-            $started = $php->call(Client::METHOD_POST, '/tablesdb/transactions', $owner, ['ttl' => 120]);
-            $this->assertSame(201, $started['headers']['status-code']);
-            $id = $started['body']['$id'];
-            $tx = ['transactionId' => $id];
-
-            // Warm both readers before the first stage, including the empty operation list.
-            $warm = $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $original);
-            $this->assertRowView($php, "{$rows}/new", $owner, $tx, null);
-            $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
-            $this->assertRowView($php, "{$rows}/removable", $owner, $tx, $original);
-            $this->assertRowView($php, "{$rows}/removable", $other, $tx, $original);
-
-            $created = $php->call(Client::METHOD_POST, $rows, $owner, $tx + ['rowId' => 'new', 'data' => $original]);
-            $this->assertSame(201, $created['headers']['status-code']);
-            $this->assertRowView($php, "{$rows}/new", $owner, $tx, $original);
-            $this->assertRowView($php, "{$rows}/new", $other, $tx, null);
-
-            $changed = $php->call(Client::METHOD_PATCH, "{$rows}/stored", $owner, $tx + ['data' => $updated]);
-            $this->assertSame(200, $changed['headers']['status-code']);
-            $staged = $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $updated);
-            $this->assertSame($warm['$updatedAt'], $staged['$updatedAt']);
-            $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
-
-            $put = $php->call(Client::METHOD_PUT, "{$rows}/stored", $owner, $tx + ['data' => $upserted]);
-            $this->assertSame(201, $put['headers']['status-code']);
-            $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $upserted);
-            $this->assertRowView($php, "{$rows}/stored", $other, $tx, $original);
-
-            foreach (['new' => null, 'removable' => $original] as $rowId => $outside) {
-                $path = "{$rows}/{$rowId}";
-                $deleted = $php->call(Client::METHOD_DELETE, $path, $owner, $tx);
-                $this->assertSame(204, $deleted['headers']['status-code']);
-                $this->assertRowView($php, $path, $owner, $tx, null);
-                $this->assertRowView($php, $path, $other, $tx, $outside);
-            }
-
-            $finished = $php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $owner, [$finish => true]);
-            $this->assertSame(200, $finished['headers']['status-code']);
-            $expected = $finish === 'commit' ? $upserted : $original;
-            $this->assertRowView($php, "{$rows}/stored", $owner, $tx, $expected);
-            $this->assertRowView($php, "{$rows}/stored", $other, [], $expected);
-            $this->assertRowView($php, "{$rows}/new", $owner, [], null);
-            $this->assertRowView($php, "{$rows}/removable", $other, [], $finish === 'commit' ? null : $original);
-        }
-    }
-
-    private function assertRowView(Client $php, string $path, array $headers, array $params, ?array $expected): array
-    {
-        $reference = $php->call(Client::METHOD_GET, $path, $headers, $params);
-        // A refusal must fail the comparison instead of forwarding the request back to PHP.
-        $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params);
-        $this->assertSame($reference['headers']['status-code'], $actual['headers']['status-code'], $path);
-        $this->assertSame($expected === null ? 404 : 200, $reference['headers']['status-code'], $path);
-
-        if ($expected === null) {
-            $this->assertSame('row_not_found', $reference['body']['type']);
-            // Development builds add runtime-specific diagnostics to the public error body.
-            foreach (['file', 'line', 'trace'] as $field) {
-                unset($reference['body'][$field], $actual['body'][$field]);
-            }
-        }
-        \ksort($reference['body']);
-        \ksort($actual['body']);
-        $this->assertSame($reference['body'], $actual['body'], $path);
-        foreach ($expected ?? [] as $field => $value) {
-            $this->assertSame($value, $actual['body'][$field], $field);
-        }
-        return $actual['body'];
-    }
-
     public function testEachRuntimeServesWhatTheOtherCached(): void
     {
         $project = $this->getProject();
@@ -224,10 +115,12 @@ final class ListCacheRustCustomServerTest extends Scope
             'empty' => [Query::equal('title', ['nothing matches'])->toString()],
         ];
 
+        // The proxy may serve both list APIs through Rust. Keep the two cache readers independent.
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
         foreach ([$secured, $open] as $collectionId) {
             foreach ($callers as $caller => $headers) {
                 foreach ($lists as $list => $queries) {
-                    foreach ([[$this->client, $this->rust], [$this->rust, $this->client]] as [$writer, $reader]) {
+                    foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
                         $this->crossRead($databaseId, $collectionId, $headers, $queries, $writer, $reader, "{$collectionId} {$caller} {$list}");
                     }
                 }
@@ -235,16 +128,26 @@ final class ListCacheRustCustomServerTest extends Scope
         }
 
         // `total=false` reads the documents cached with a total: the same field.
-        $this->crossRead($databaseId, $secured, $key, [], $this->client, $this->rust, 'no total', '&total=false');
+        $this->crossRead($databaseId, $secured, $key, [], $php, $this->rust, 'no total', '&total=false');
         // TablesDB lists rows through the same cache.
-        $this->crossRead($databaseId, $secured, $key, [], $this->rust, $this->client, 'rows', '', true);
+        $this->crossRead($databaseId, $secured, $key, [], $this->rust, $php, 'rows', '', true);
+
+        $paths = [
+            'documents' => $this->getRecordUrl($databaseId, $secured),
+            'rows' => "/tablesdb/$databaseId/tables/$secured/rows",
+        ];
+        foreach ($paths as $field => $path) {
+            foreach ([[$php, $this->rust], [$this->rust, $php]] as [$writer, $reader]) {
+                $this->redis->del($this->keyOf($secured) ?? 'none');
+                $this->crossReadQuery($writer, $reader, $key, $path, $field, $secured);
+            }
+        }
 
         // A permission write purges the collection: its version changes, so what was cached
         // before is read by neither runtime.
-        // The rows read above left the same fields (same roles and queries) behind.
         $this->redis->del($this->keyOf($secured) ?? 'none');
         $target = $this->target($databaseId, $secured, [], '');
-        $this->assertSame('miss', $this->read($this->client, $target, $key)['headers']['x-appwrite-cache'] ?? null);
+        $this->assertSame('miss', $this->read($php, $target, $key)['headers']['x-appwrite-cache'] ?? null);
         $this->assertSame('hit', $this->read($this->rust, $target, $key)['headers']['x-appwrite-cache'] ?? null);
         $version = $this->version($secured);
         $update = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $secured, 'd1'), $key, [
@@ -255,7 +158,7 @@ final class ListCacheRustCustomServerTest extends Scope
         $this->assertNotSame($version, $this->version($secured));
         $this->assertSame([], $this->fields($secured));
         $this->assertSame('miss', $this->read($this->rust, $target, $key)['headers']['x-appwrite-cache'] ?? null);
-        $this->assertSame('hit', $this->read($this->client, $target, $key)['headers']['x-appwrite-cache'] ?? null);
+        $this->assertSame('hit', $this->read($php, $target, $key)['headers']['x-appwrite-cache'] ?? null);
     }
 
     /**
@@ -298,6 +201,38 @@ final class ListCacheRustCustomServerTest extends Scope
         $this->assertSame($fields, $this->fields($collectionId), $case);
     }
 
+    private function crossReadQuery(Client $writer, Client $reader, array $headers, string $path, string $field, string $collectionId): void
+    {
+        $params = ['queries' => [Query::limit(1)->toString()], 'ttl' => 86400];
+        $posted = $this->read($writer, "$path/query", $headers, $params);
+        $this->assertSame(200, $posted['headers']['status-code'], $path);
+        $this->assertSame('miss', $posted['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertNotEmpty($posted['body'][$field]);
+        $served = $this->read($reader, $path . '?' . \http_build_query($params), $headers);
+        $this->assertSame(200, $served['headers']['status-code'], $path);
+        $this->assertSame('hit', $served['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertSame($posted['body'], $served['body'], $path);
+
+        $params['queries'] = [Query::limit(2)->toString()];
+        $counted = $this->read($writer, $path . '?' . \http_build_query($params), $headers);
+        $this->assertSame(200, $counted['headers']['status-code'], $path);
+        $this->assertSame('miss', $counted['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertGreaterThan(0, $counted['body']['total']);
+        $fields = $this->fields($collectionId);
+        $uncounted = $this->read($reader, "$path/query", $headers, $params + ['total' => false]);
+        $this->assertSame(200, $uncounted['headers']['status-code'], $path);
+        $this->assertSame('hit', $uncounted['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertSame(0, $uncounted['body']['total']);
+        $this->assertSame($counted['body'][$field], $uncounted['body'][$field], $path);
+
+        // A reader that skips the count must leave the cached total intact.
+        $again = $this->read($reader, $path . '?' . \http_build_query($params), $headers);
+        $this->assertSame(200, $again['headers']['status-code'], $path);
+        $this->assertSame('hit', $again['headers']['x-appwrite-cache'] ?? null, $path);
+        $this->assertSame($counted['body'], $again['body'], $path);
+        $this->assertSame($fields, $this->fields($collectionId), $path);
+    }
+
     private function target(string $databaseId, string $collectionId, array $queries, string $extra, bool $rows = false): string
     {
         $path = $rows
@@ -308,14 +243,14 @@ final class ListCacheRustCustomServerTest extends Scope
         return $path . '?ttl=600' . ($query === '' ? '' : '&' . $query) . $extra;
     }
 
-    private function read(Client $client, string $target, array $headers): array
+    private function read(Client $client, string $target, array $headers, ?array $body = null): array
     {
+        $headers['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
         if ($client === $this->rust) {
-            // The Rust API is reached by its own address, for the domain PHP is reached by.
-            $headers['host'] = \parse_url($this->endpoint, PHP_URL_HOST);
+            $headers['x-appwrite-fallback'] = '1';
         }
 
-        return $client->call(Client::METHOD_GET, $target, $headers);
+        return $client->call($body === null ? Client::METHOD_GET : Client::METHOD_POST, $target, $headers, $body ?? [], followRedirects: false);
     }
 
     /** The collection's cache key: the hash of its cached lists. */

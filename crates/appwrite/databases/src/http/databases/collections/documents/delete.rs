@@ -31,6 +31,7 @@ pub const ROUTE: Route = route!(
     event: Some("databases.[databaseId].collections.[collectionId].documents.[documentId].delete"),
     audit: ("document.delete", "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}"),
     abuse: DELETE_LIMITS,
+    check_relationships: Api::Collections,
     usage: "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}",
     action: action
 );
@@ -54,11 +55,8 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
     let document_id = context.required_str(api.resource_param(), &uid)?;
     let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
-    let Some(databases_db) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
+    let databases_db = write::write_database(context, &parents.database).await?;
     if !transaction_id.is_null() && parents.has_relationships() {
         return Err(refuse(context, Unported::Transaction));
     }
@@ -94,9 +92,9 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
     let hook = recorder.hook();
     databases_db.add_hook(hook.clone())?;
     let timestamp = write::request_timestamp(context)?;
-    let deleted = databases_db
-        .with_request_timestamp(timestamp, databases_db.delete_document(&parents.table, &document_id))
-        .await;
+    let delete =
+        databases_db.with_request_timestamp(timestamp, databases_db.delete_document(&parents.table, &document_id));
+    let deleted = crate::receipt::record(context, &parents, &databases_db, delete, |_| None).await;
     databases_db.remove_hook(&hook);
     let related = recorder.take();
     if let Err(error) = deleted {

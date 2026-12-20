@@ -3,9 +3,8 @@
 //! ([`crate::unported`]) or a path it has no route for ([`crate::unported::NotFound`]), all
 //! answered with the [`HEADER`]. A request of any method is sent on, as a route declines before
 //! anything of it is written ([`crate::unported::refuse`]); the abuse hits its `api` hooks
-//! counted are given back first, so PHP counts the request once. A path with no route is sent on
-//! for a `GET` or `HEAD` only, and a request whose action has committed
-//! ([`crate::platform::Context::commit`]) never is. With an endpoint set (the PHP API,
+//! counted are given back first, so PHP counts the request once. A request whose action has committed
+//! ([`crate::platform::Context::commit`]) is never forwarded. With an endpoint set (the PHP API,
 //! `http://appwrite` in the stack), [`Fallback::forward`] sends PHP the request as it arrived and
 //! answers with PHP's response, so a router sends Rust the routes it serves and needs no retry of
 //! its own.
@@ -29,7 +28,7 @@
 //!
 //! `fallback.requests` {`outcome` (`forwarded`, `failed`, `looped` or `retired`), `reason`,
 //! `http.route`} counts the declined requests sent on, or that could not be or were not, with
-//! why this process declined them (the [`HEADER`] a [`Reason`] names: `projectLists`,
+//! why this process declined them (the [`HEADER`] a [`crate::unported::Reason`] names: `projectLists`,
 //! `poolWait`, `join`, ...).
 //!
 //! A shadow process never falls back: it must not write.
@@ -43,7 +42,6 @@ use utopia_telemetry::{Counter, Value};
 
 use crate::platform::HostDeclined;
 use crate::telemetry::Matched;
-use crate::unported::{NotFound, Reason};
 
 pub use crate::unported::HEADER;
 
@@ -53,6 +51,10 @@ pub const MARKER: &str = "x-appwrite-fallback";
 /// How long PHP may take: far longer than any request of a route Rust serves, so a PHP that
 /// stopped answering holds requests, of the in-flight ones the server allows, a minute at most.
 const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The system resolver can retransmit a lost query after five seconds. Leave time
+/// for its reply and the TCP handshake without retrying the HTTP request.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(7);
 
 /// Headers of one connection, which a proxy does not pass on (RFC 9110, 7.6.1), and those the
 /// hop recomputes: the body's length, and the time this process took.
@@ -123,7 +125,8 @@ pub struct Fallback {
 impl Fallback {
     /// Falls back to the PHP API at `endpoint` (`http://appwrite`), counting in `requests`.
     pub fn new(endpoint: &str, requests: Counter) -> Self {
-        let client = Client::new().with_timeout(TIMEOUT).with_trace_propagation(false);
+        let client =
+            Client::new().with_connect_timeout(CONNECT_TIMEOUT).with_timeout(TIMEOUT).with_trace_propagation(false);
         Self { client, endpoint: endpoint.trim_end_matches('/').to_owned(), requests, retired: HashSet::new() }
     }
 
@@ -139,8 +142,7 @@ impl Fallback {
     }
 
     /// PHP's answer to `request`, which this process `declined`, started at `start`; `declined`
-    /// itself for a write to a path with no route, a request from a fallback, or when PHP cannot
-    /// be reached.
+    /// itself after commit, on retirement, on a loop or when PHP cannot be reached.
     pub async fn forward(&self, request: &Request, mut declined: Response, start: Instant) -> Response {
         // A layer can add a refusal header after the action committed. Never replay that write.
         if declined.extensions().get::<Committed>().is_some() {
@@ -148,9 +150,6 @@ impl Fallback {
             return declined;
         }
         let reason = declined.header_line(HEADER).unwrap_or_default();
-        if reason == NotFound.name() && !matches!(request.method(), "GET" | "HEAD") {
-            return declined;
-        }
         let matched = declined.extensions().get::<Matched>().and_then(|matched| matched.route);
         let route = matched.unwrap_or("/*");
         if let Some(path) = matched
@@ -161,7 +160,7 @@ impl Fallback {
             return declined;
         }
         if request.has_header(MARKER) {
-            tracing::error!(reason, path = request.uri(), "fallback endpoint routes back to Rust");
+            tracing::error!(reason, route, "fallback endpoint routes back to Rust");
             self.count(Outcome::Looped, &reason, route);
             return declined;
         }
@@ -174,8 +173,8 @@ impl Fallback {
                 response.extensions_mut().insert(forwarded);
                 response
             }
-            Err(error) => {
-                tracing::error!(error, reason, path = request.uri(), "fallback to PHP failed");
+            Err(kind) => {
+                tracing::error!(kind, reason, route, "fallback to PHP failed");
                 self.count(Outcome::Failed, &reason, route);
                 declined
             }
@@ -190,7 +189,7 @@ impl Fallback {
         self.retired.contains(&(method, path))
     }
 
-    /// Counts a declined request; `reason` is a [`Reason`]'s name, which only this process sets.
+    /// Counts a declined request; `reason` is a [`crate::unported::Reason`]'s name, which only this process sets.
     fn count(&self, outcome: Outcome, reason: &str, route: &str) {
         self.requests.add(
             1,
@@ -202,7 +201,7 @@ impl Fallback {
         );
     }
 
-    async fn send(&self, request: &Request, start: Instant) -> Result<Response, String> {
+    async fn send(&self, request: &Request, start: Instant) -> Result<Response, &'static str> {
         let target = match request.query_string() {
             Some(query) => format!("{}{}?{query}", self.endpoint, request.uri()),
             None => format!("{}{}", self.endpoint, request.uri()),
@@ -216,11 +215,11 @@ impl Fallback {
                 continue;
             }
             for value in values {
-                forwarded = forwarded.header(name, value);
+                forwarded = forwarded.header(name, header_value(value)?);
             }
         }
         for line in request.cookie_lines() {
-            forwarded = forwarded.header(http::header::COOKIE, line);
+            forwarded = forwarded.header(http::header::COOKIE, header_value(line)?);
         }
         let client = request.header_line("x-forwarded-for");
         let socket = request.remote_addr().map(|address| address.to_string());
@@ -229,11 +228,11 @@ impl Fallback {
             (client, socket) => client.or(socket),
         };
         if let Some(chain) = chain {
-            forwarded = forwarded.header("x-forwarded-for", chain);
+            forwarded = forwarded.header("x-forwarded-for", header_value(&chain)?);
         }
         forwarded = forwarded.header(MARKER, "1");
-        let forwarded = forwarded.body(request.body().clone()).map_err(|error| error.to_string())?;
-        let (parts, body) = self.client.send(forwarded).await.map_err(|error| error.to_string())?.into_parts();
+        let forwarded = forwarded.body(request.body().clone()).map_err(|_| "request")?;
+        let (parts, body) = self.client.send(forwarded).await.map_err(|_| "transport")?.into_parts();
         let mut response = Response::with_body(parts.status, "", body);
         response.set_started(start);
         for (name, value) in &parts.headers {
@@ -245,4 +244,10 @@ impl Fallback {
         response.flush();
         Ok(response)
     }
+}
+
+/// `value` as a header value, its bytes as they came: http 1.6 refuses non-ASCII text from a
+/// `&str`, but a header may carry it (obs-text), and PHP takes it as sent.
+fn header_value(value: &str) -> Result<http::HeaderValue, &'static str> {
+    http::HeaderValue::from_bytes(value.as_bytes()).map_err(|_| "request")
 }

@@ -18,13 +18,18 @@
 //! `<token>/<version>` scans that never allocate, and one pass over the
 //! string for the whole bot table. The few patterns left (device models
 //! and brands, Internet Explorer, the generic bot rule) are compiled once
-//! per process, and run only when the string holds a literal they need.
+//! per process with [`php_std::pcre`], and run only when the string holds a
+//! literal they need.
 //!
-//! PHP: the port of `utopia-php/user-agent` (`packages/user-agent`), with
-//! identical results for every input. The remaining patterns are the PHP
-//! library's, run by [`php_std::pcre`] (a port of the PCRE2 PHP uses); each
-//! native scan names the pattern it replaces, and the crate's tests check
-//! every one, and every prefilter, against that pattern.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/user-agent` (`packages/user-agent`), with
+//! identical results for every input.
+//!
+//! The remaining patterns are the PHP library's, run by [`php_std::pcre`] (a
+//! port of the PCRE2 PHP uses); each native scan names the pattern it
+//! replaces, and the crate's tests check every one, and every prefilter,
+//! against that pattern.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -42,7 +47,7 @@
 //! | `Detection\DeviceDetector::detect()` | [`detection::device`] |
 //! | `Detection\BotDetector::detect()` | [`detection::bot`] |
 //!
-//! PHP: Appwrite's session attributes (`Appwrite\Detector\Detector`) are in
+//! Appwrite's session attributes (`Appwrite\Detector\Detector`) are in
 //! `appwrite_core::detector`.
 
 #![warn(missing_docs)]

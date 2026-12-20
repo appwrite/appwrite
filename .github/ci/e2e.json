@@ -181,6 +181,7 @@
       "runner": "e2e",
       "functional": true,
       "processes": null,
+      "shared": true,
       "documentsdb": true
     },
     {
@@ -299,9 +300,9 @@
       "path": "/usr/src/code/tests/e2e/Services",
       "options_abuse": "disabled",
       "storage_antivirus": "disabled",
-      "compose_profiles": "",
+      "compose_profiles": "mongodb",
       "wait": "executor",
-      "services": ["Functions", "Events"]
+      "services": ["Functions", "Events", "Projects"]
     }
   ]
 }

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { toast } from 'sonner'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import {
   useMongoShellState,
@@ -17,6 +18,7 @@ import {
 import type { MongoShellOutput, MongoShellStep } from '@/lib/mongo/shell'
 import { mongoNav } from '@/lib/mongo-database-routes'
 import { randomUUID } from '@/lib/random-uuid'
+import { useT } from '@/lib/i18n/translate'
 import {
   MAX_MONGO_SHELL_TAB_TITLE_LENGTH,
   MAX_MONGO_SHELL_TABS,
@@ -67,7 +69,10 @@ type MongoShellContextValue = {
     id: string,
     change: (tab: MongoShellTab) => Partial<MongoShellTab>,
   ) => void
-  /** Show a script in the shell: in the active tab when it is empty, else in a new one. */
+  /**
+   * Show a script in the shell: in an empty tab when there is one, else in a
+   * new one. At the tab limit it refuses rather than replace a script.
+   */
   openScript: (input: {
     script: string
     title?: string
@@ -108,6 +113,51 @@ function newTab(
 
 type TabState = { tabs: MongoShellTab[]; activeTabId: string }
 
+type OpenScriptInput = Parameters<MongoShellContextValue['openScript']>[0]
+
+function isEmptyTab(tab: MongoShellTab): boolean {
+  return !tab.script.trim() && tab.blocks.length === 0
+}
+
+/** The tabs with the script shown, or `null` when every tab is in use. */
+function placeScript(
+  prev: TabState,
+  { script, title, saved }: OpenScriptInput,
+): TabState | null {
+  // A tab already showing this saved script just comes forward.
+  const open = saved
+    ? prev.tabs.find(
+        (tab) => tab.saved?.id === saved.id && tab.saved.level === saved.level,
+      )
+    : undefined
+  if (open) return { ...prev, activeTabId: open.id }
+  // The active tab first, then any other tab nothing was written in.
+  const current = prev.tabs.find((tab) => tab.id === prev.activeTabId)
+  const empty =
+    current && isEmptyTab(current) ? current : prev.tabs.find(isEmptyTab)
+  if (empty) {
+    return {
+      tabs: prev.tabs.map((tab) =>
+        tab.id === empty.id
+          ? {
+              ...tab,
+              script,
+              saved,
+              title: (title?.trim() || tab.title).slice(
+                0,
+                MAX_MONGO_SHELL_TAB_TITLE_LENGTH,
+              ),
+            }
+          : tab,
+      ),
+      activeTabId: empty.id,
+    }
+  }
+  if (prev.tabs.length >= MAX_MONGO_SHELL_TABS) return null
+  const tab = { ...newTab(prev.tabs, script, title), saved }
+  return { tabs: [...prev.tabs, tab], activeTabId: tab.id }
+}
+
 function initialState(persisted: PersistedMongoShellState | null): TabState {
   if (persisted) {
     return {
@@ -132,12 +182,18 @@ export function MongoShellProvider({
   databaseId: string
   children: ReactNode
 }) {
+  const t = useT()
   const navigate = useNavigate()
   const { account } = useAuth()
   const { readState, saveState } = useMongoShellState(databaseId, account)
   const [state, setState] = useState<TabState>(() => initialState(readState()))
   const [panel, setPanel] = useState<MongoSidebarPanel>('collections')
   const loadedRef = useRef(!!account)
+  // The latest tabs, so openScript can refuse before it changes anything.
+  const stateRef = useRef(state)
+  useEffect(() => {
+    stateRef.current = state
+  }, [state])
 
   // The account can arrive after the first render; load its tabs once.
   useEffect(() => {
@@ -234,51 +290,15 @@ export function MongoShellProvider({
   )
 
   const openScript = useCallback<MongoShellContextValue['openScript']>(
-    ({ script, title, saved }) => {
-      setState((prev) => {
-        const current = prev.tabs.find((tab) => tab.id === prev.activeTabId)
-        // A tab already showing this saved script just comes forward.
-        const open = saved
-          ? prev.tabs.find(
-              (tab) =>
-                tab.saved?.id === saved.id && tab.saved.level === saved.level,
-            )
-          : undefined
-        if (open) {
-          return { ...prev, activeTabId: open.id }
-        }
-        if (current && !current.script.trim() && current.blocks.length === 0) {
-          return {
-            ...prev,
-            tabs: prev.tabs.map((tab) =>
-              tab.id === current.id
-                ? {
-                    ...tab,
-                    script,
-                    saved,
-                    title: (title?.trim() || tab.title).slice(
-                      0,
-                      MAX_MONGO_SHELL_TAB_TITLE_LENGTH,
-                    ),
-                  }
-                : tab,
-            ),
-          }
-        }
-        if (prev.tabs.length >= MAX_MONGO_SHELL_TABS) {
-          return {
-            ...prev,
-            tabs: prev.tabs.map((tab) =>
-              tab.id === prev.activeTabId ? { ...tab, script, saved } : tab,
-            ),
-          }
-        }
-        const tab = { ...newTab(prev.tabs, script, title), saved }
-        return { tabs: [...prev.tabs, tab], activeTabId: tab.id }
-      })
+    (input) => {
+      if (!placeScript(stateRef.current, input)) {
+        toast.error(t('Close a tab to open another script.'))
+        return
+      }
+      setState((prev) => placeScript(prev, input) ?? prev)
       void navigate(mongoNav({ projectId, databaseId }).shell())
     },
-    [databaseId, navigate, projectId],
+    [databaseId, navigate, projectId, t],
   )
 
   const value = useMemo<MongoShellContextValue>(

@@ -3,6 +3,48 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-kotlin-runtime",
+    "href": "/blog/post/announcing-kotlin-runtime",
+    "title": "Announcing Kotlin runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs Kotlin functions. Write serverless functions in Kotlin 2.3 or 2.5, add Gradle dependencies, and call Appwrite with the Kotlin SDK.",
+    "date": "2026-12-18",
+    "lastUpdated": "2026-12-18",
+    "timeToRead": 5,
+    "author": "jayesh-somani",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-kotlin-runtime/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "nodejs-json-parse-vulnerability-patched",
+    "href": "/blog/post/nodejs-json-parse-vulnerability-patched",
+    "title": "Node.js JSON.parse flaw: Appwrite function and site runtimes patched",
+    "description": "CVE-2026-143945 lets malformed JSON corrupt memory in Node.js 26. Appwrite Functions and Sites now run Node.js 26.15.1. Here's what changed and who must act.",
+    "date": "2026-12-18",
+    "lastUpdated": "2026-12-18",
+    "timeToRead": 5,
+    "author": "matej-baco",
+    "category": "security",
+    "featured": false,
+    "cover": "/images/blog/nodejs-json-parse-vulnerability-patched/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "announcing-dotnet-runtime",
+    "href": "/blog/post/announcing-dotnet-runtime",
+    "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs .NET functions. Write serverless functions in C# on .NET 10 or .NET 11, add NuGet packages, and call Appwrite with the .NET SDK.",
+    "date": "2026-12-17",
+    "lastUpdated": "2026-12-17",
+    "timeToRead": 5,
+    "author": "jayesh-somani",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-dotnet-runtime/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-post-quantum-passkeys",
     "href": "/blog/post/announcing-post-quantum-passkeys",
     "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",
@@ -28,6 +70,22 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "announcements",
     "featured": false,
     "cover": "/images/blog/announcing-cursor-origin-support/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "appwrite-analytics-vs-plausible",
+    "href": "/blog/post/appwrite-analytics-vs-plausible",
+    "title": "Appwrite Analytics vs Plausible: features and pricing",
+    "description": "Appwrite Analytics vs Plausible: compare cookieless tracking, free plans, AI bot visibility, mobile apps, and pricing for sites and apps.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 9,
+    "author": "aditya-oberai",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite Analytics vs Plausible compared",
+    "cover": "/images/blog/appwrite-analytics-vs-plausible/cover.avif",
     "hasCover": true
   },
   {

@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/tooltip'
 import { examinesTooMany, type MongoIndexSuggestion } from '@/lib/mongo/advisor'
 import {
+  isMongoExecutionCommand,
   MONGO_SQL_API_APP_NAME,
   profiledRead,
   withoutDriverFields,
@@ -64,6 +65,8 @@ import { useDatabaseAdminOperationsAccess } from '../_components/DatabaseOperati
 import { MongoExplainDialog } from './_components/MongoExplainDialog'
 import { MongoIndexDrawer } from './_components/MongoIndexDrawer'
 import { MysqlSegmentedToggle } from '../mysql/_components/MysqlSegmentedToggle'
+import { DisabledReason } from './settings/_components/DisabledReason'
+import { updateDisabledReason } from './settings/_components/mongo-database-settings-card'
 
 /** Recorded operations the table shows, newest first. */
 const ENTRY_LIMIT = 100
@@ -152,6 +155,7 @@ function PlanBadge({ plan, t }: { plan: string | null; t: Translator }) {
   }
   return (
     <span
+      dir="ltr"
       className="block max-w-[260px] truncate font-mono text-[12px] text-foreground"
       title={plan}
     >
@@ -166,6 +170,26 @@ type ProfilerDraft = {
   level: MongoProfilerLevel
   slowms: string
   samplePercent: string
+}
+
+/** Whether the API runs `profile`, which reads and sets the profiler. */
+const PROFILER_AVAILABLE = isMongoExecutionCommand('profile')
+
+/** In place of the settings where the API refuses `profile`. */
+function ProfilerUnavailable() {
+  const t = useT()
+  return (
+    <div className="overflow-hidden rounded-xl border border-border bg-card/50 px-6 py-4">
+      <h3 className="text-[15px] font-semibold text-foreground">
+        {t('Profiler')}
+      </h3>
+      <p className="mt-1 max-w-3xl text-[13px] text-muted-foreground">
+        {t(
+          'The Console cannot read or change the profiler on this database, because it cannot run the profile command. To record slow operations, connect with mongosh and run db.setProfilingLevel(1, { slowms: 100 }). Operations it records appear below.',
+        )}
+      </p>
+    </div>
+  )
 }
 
 function ProfilerSettings({
@@ -201,10 +225,14 @@ function ProfilerSettings({
 
   const slowms = Number(value?.slowms)
   const percent = Number(value?.samplePercent)
+  // Number('') is 0, so an empty field would otherwise save as 0.
   const invalid =
-    !Number.isInteger(slowms) || slowms < 0
+    !value?.slowms.trim() || !Number.isInteger(slowms) || slowms < 0
       ? t('The threshold must be a whole number of milliseconds.')
-      : !Number.isFinite(percent) || percent < 1 || percent > 100
+      : !value.samplePercent.trim() ||
+          !Number.isFinite(percent) ||
+          percent < 1 ||
+          percent > 100
         ? t('The sample rate must be between 1% and 100%.')
         : null
 
@@ -227,11 +255,19 @@ function ProfilerSettings({
     if (value) setDraft({ ...value, ...change })
   }
 
+  // No access first, then what is wrong with the draft, then no changes.
+  const updateReason = update.isPending
+    ? undefined
+    : (writeTooltip ??
+      (changed
+        ? (invalid ?? undefined)
+        : updateDisabledReason(undefined, false, t)))
+
   return (
-    <div className="rounded-xl border border-border bg-card/50">
-      <div className="flex flex-col gap-1 border-b border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <h3 className="text-[14px] font-medium text-foreground">
+    <div className="overflow-hidden rounded-xl border border-border bg-card/50">
+      <div className="px-6 py-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-[15px] font-semibold text-foreground">
             {t('Profiler')}
           </h3>
           {current ? (
@@ -247,12 +283,15 @@ function ProfilerSettings({
             </Badge>
           ) : null}
         </div>
-        <p className="text-[12px] text-muted-foreground">
-          {t('Settings last until the database restarts.')}
+        <p className="mt-2 text-[13px] text-muted-foreground">
+          {t(
+            'The profiler records operations in system.profile, a 1 MB capped collection that keeps the newest entries. Slow operations and index suggestions below come from it.',
+          )}
         </p>
       </div>
+      <div className="border-t border-border" />
       {status.error ? (
-        <div className="px-4 py-4">
+        <div className="px-6 py-4">
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
             <AlertTitle>{t('Failed to read the profiler')}</AlertTitle>
@@ -262,114 +301,103 @@ function ProfilerSettings({
           </Alert>
         </div>
       ) : (
-        <div className="space-y-4 px-4 py-4">
-          <p className="max-w-3xl text-[13px] text-muted-foreground">
-            {t(
-              'The profiler records operations in system.profile, a 1 MB capped collection that keeps the newest entries. Slow operations and index suggestions below come from it.',
-            )}
-          </p>
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
-            <div className="space-y-2">
-              <Label className="text-[13px]">{t('Record')}</Label>
-              {/* A disabled fieldset disables the toggle's buttons too. */}
-              <fieldset disabled={!value || !canWrite} className="min-w-0">
-                <MysqlSegmentedToggle
-                  value={`${value?.level ?? 0}` as const}
-                  onValueChange={(next) =>
-                    edit({ level: Number(next) as MongoProfilerLevel })
-                  }
-                  options={LEVELS}
-                  ariaLabel="Profiler level"
-                />
-              </fieldset>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="mongo-profiler-slowms" className="text-[13px]">
-                {t('Slow operation threshold')}
-              </Label>
-              <div className="flex items-center gap-2">
-                <Input
-                  id="mongo-profiler-slowms"
-                  type="number"
-                  min={0}
-                  step={1}
-                  value={value?.slowms ?? ''}
-                  onChange={(event) => edit({ slowms: event.target.value })}
-                  disabled={!value || !canWrite}
-                  className="h-8 w-28 text-[13px]"
-                />
-                <span className="text-[13px] text-muted-foreground">ms</span>
+        <>
+          <div className="space-y-4 px-6 py-4">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
+              <div className="space-y-2">
+                <Label className="text-[13px]">{t('Record')}</Label>
+                {/* A disabled fieldset disables the toggle's buttons too. */}
+                <fieldset disabled={!value || !canWrite} className="min-w-0">
+                  <MysqlSegmentedToggle
+                    value={`${value?.level ?? 0}` as const}
+                    onValueChange={(next) =>
+                      edit({ level: Number(next) as MongoProfilerLevel })
+                    }
+                    options={LEVELS}
+                    ariaLabel="Profiler level"
+                  />
+                </fieldset>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="mongo-profiler-slowms" className="text-[13px]">
+                  {t('Slow operation threshold')}
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="mongo-profiler-slowms"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={value?.slowms ?? ''}
+                    onChange={(event) => edit({ slowms: event.target.value })}
+                    disabled={!value || !canWrite}
+                    className="h-9 w-28 text-[13px]"
+                  />
+                  <span className="text-[13px] text-muted-foreground">ms</span>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="mongo-profiler-sample" className="text-[13px]">
+                  {t('Sample rate')}
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="mongo-profiler-sample"
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={value?.samplePercent ?? ''}
+                    onChange={(event) =>
+                      edit({ samplePercent: event.target.value })
+                    }
+                    disabled={!value || !canWrite}
+                    className="h-9 w-24 text-[13px]"
+                  />
+                  <span className="text-[13px] text-muted-foreground">%</span>
+                </div>
               </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="mongo-profiler-sample" className="text-[13px]">
-                {t('Sample rate')}
-              </Label>
-              <div className="flex items-center gap-2">
-                <Input
-                  id="mongo-profiler-sample"
-                  type="number"
-                  min={1}
-                  max={100}
-                  step={1}
-                  value={value?.samplePercent ?? ''}
-                  onChange={(event) =>
-                    edit({ samplePercent: event.target.value })
-                  }
-                  disabled={!value || !canWrite}
-                  className="h-8 w-24 text-[13px]"
-                />
-                <span className="text-[13px] text-muted-foreground">%</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 lg:ms-auto">
-              {changed ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-8"
-                  onClick={() => setDraft(null)}
-                >
-                  {t('Cancel')}
-                </Button>
-              ) : null}
-              <WriteTooltip tooltip={writeTooltip ?? invalid ?? undefined}>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-8"
-                  onClick={() => void save()}
-                  disabled={
-                    !changed || !!invalid || !canWrite || update.isPending
-                  }
-                >
-                  {update.isPending ? (
-                    <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin" />
-                  ) : null}
-                  {t('Save')}
-                </Button>
-              </WriteTooltip>
-            </div>
-          </div>
-          {value?.level === 2 ? (
-            <p className="text-[12px] text-amber-700 dark:text-amber-400">
-              {t(
-                'Recording every operation adds load to the database. Turn it back to slow operations when you are done.',
-              )}
-            </p>
-          ) : null}
-          {current?.filter ? (
             <p className="text-[12px] text-muted-foreground">
               {t(
-                'A profile filter is set on this database, so it decides which operations are recorded:',
+                'The threshold and sample rate apply to every database on the server, and to its slow query log.',
               )}{' '}
-              <code className="font-mono text-foreground">
-                {formatShell(current.filter, 0)}
-              </code>
+              {t('Settings last until the database restarts.')}
             </p>
-          ) : null}
-        </div>
+            {value?.level === 2 ? (
+              <p className="text-[12px] text-amber-700 dark:text-amber-400">
+                {t(
+                  'Recording every operation adds load to the database. Turn it back to slow operations when you are done.',
+                )}
+              </p>
+            ) : null}
+            {current?.filter ? (
+              <p className="text-[12px] text-muted-foreground">
+                {t(
+                  'A profile filter is set on this database, so it decides which operations are recorded:',
+                )}{' '}
+                <code dir="ltr" className="font-mono text-foreground">
+                  {formatShell(current.filter, 0)}
+                </code>
+              </p>
+            ) : null}
+          </div>
+          <div className="border-t border-border bg-muted/30 px-6 py-4">
+            <DisabledReason reason={updateReason}>
+              <Button
+                type="button"
+                size="sm"
+                className="h-9 text-[13px]"
+                onClick={() => void save()}
+                disabled={
+                  !changed || !!invalid || !canWrite || update.isPending
+                }
+              >
+                {t('Update')}
+              </Button>
+            </DisabledReason>
+          </div>
+        </>
       )}
     </div>
   )
@@ -446,10 +474,13 @@ function SuggestionCard({
           ))}
         </p>
         <p
-          className="truncate font-mono text-[12px] text-muted-foreground"
+          className="truncate text-[12px] text-muted-foreground"
           title={suggestion.sample}
         >
-          {t('Filter')}: {suggestion.sample}
+          {t('Filter')}:{' '}
+          <code dir="ltr" className="font-mono">
+            {suggestion.sample}
+          </code>
         </p>
       </div>
       <WriteTooltip tooltip={writeTooltip}>
@@ -593,10 +624,18 @@ function EntryDetails({
   const command = opener ?? entry?.command ?? null
   const written = command ? formatShell(withoutDriverFields(command), 2) : ''
   const read = profiledRead(command)
+  const copyCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(written)
+      toast.success(t('Command copied'))
+    } catch {
+      toast.error(t('Failed to copy'))
+    }
+  }
   const facts = entry
     ? [
         [t('Duration'), formatMillis(entry.millis)],
-        [t('Plan'), entry.planSummary ?? '-'],
+        [t('Query plan'), entry.planSummary ?? '-'],
         [t('Documents examined'), entry.docsExamined?.toLocaleString() ?? '-'],
         [t('Keys examined'), entry.keysExamined?.toLocaleString() ?? '-'],
         [t('Returned'), entry.nreturned?.toLocaleString() ?? '-'],
@@ -614,11 +653,19 @@ function EntryDetails({
         <DialogHeader className="px-6 pt-6 pb-4 text-start">
           <DialogTitle>
             {entry
-              ? `${operationName(entry)} ${t('on')} ${entry.collection || entry.ns}`
+              ? t('{operation} on {collection}')
+                  .replace('{operation}', operationName(entry))
+                  .replace('{collection}', entry.collection || entry.ns)
               : ''}
           </DialogTitle>
-          <DialogDescription className="text-[13px]">
-            {entry?.ts ? new Date(entry.ts).toLocaleString() : ''}
+          <DialogDescription className="mt-2 text-[13px]">
+            {entry?.ts ? (
+              <DateTooltip
+                date={new Date(entry.ts).toISOString()}
+                className="text-[13px]"
+                showFormattedDate
+              />
+            ) : null}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 border-t border-border px-6 py-4">
@@ -646,25 +693,24 @@ function EntryDetails({
             </div>
           ) : null}
         </div>
-        <div className="flex flex-col-reverse gap-2 border-t border-border bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
-          {command ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                void navigator.clipboard.writeText(written)
-                toast.success(t('Command copied'))
-              }}
-            >
-              {t('Copy command')}
-            </Button>
-          ) : null}
-          {read ? (
-            <Button type="button" onClick={() => onExplain(read)}>
-              {t('Explain')}
-            </Button>
-          ) : null}
-        </div>
+        {command || read ? (
+          <div className="flex flex-col-reverse gap-2 border-t border-border bg-muted/30 px-6 py-4 sm:flex-row sm:justify-end">
+            {command ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void copyCommand()}
+              >
+                {t('Copy command')}
+              </Button>
+            ) : null}
+            {read ? (
+              <Button type="button" onClick={() => onExplain(read)}>
+                {t('Explain')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </DialogContent>
     </Dialog>
   )
@@ -809,10 +855,15 @@ function SlowOperations({
                   )
                 : collection !== ALL_COLLECTIONS || minMillis
                   ? t('No recorded operations match these filters.')
-                  : t('Operations slower than {ms} ms appear here.').replace(
-                      '{ms}',
-                      String(profiler?.slowms ?? 100),
-                    )
+                  : !profiler
+                    ? t(
+                        'Operations the profiler records appear here. It records nothing until it is turned on.',
+                      )
+                    : profiler.level === 2
+                      ? t('Recorded operations appear here.')
+                      : t(
+                          'Operations slower than {ms} ms appear here.',
+                        ).replace('{ms}', String(profiler?.slowms ?? 100))
             }
             isEmpty
             className="w-full"
@@ -850,7 +901,9 @@ function SlowOperations({
                 <TableHead className="h-9 text-end text-[12px]">
                   {t('Duration')}
                 </TableHead>
-                <TableHead className="h-9 text-[12px]">{t('Plan')}</TableHead>
+                <TableHead className="h-9 text-[12px]">
+                  {t('Query plan')}
+                </TableHead>
                 <TableHead className="h-9 text-end text-[12px]">
                   {t('Examined')}
                 </TableHead>
@@ -988,7 +1041,11 @@ export function MongoPerformance({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="w-full space-y-8 px-4 py-4 sm:px-6 sm:py-6">
-        <ProfilerSettings projectId={projectId} databaseId={databaseId} />
+        {PROFILER_AVAILABLE ? (
+          <ProfilerSettings projectId={projectId} databaseId={databaseId} />
+        ) : (
+          <ProfilerUnavailable />
+        )}
         <IndexSuggestions
           projectId={projectId}
           databaseId={databaseId}

@@ -10,6 +10,7 @@ import {
 } from './_components/MongoDatabaseGeneralSettings'
 import { useMongoDatabaseSettingsPage } from './useMongoDatabaseSettingsPage'
 import { MongoSettingsLoading } from './MongoSettingsLoading'
+import { MongoSettingsError } from './MongoSettingsError'
 
 export function View() {
   const {
@@ -20,10 +21,21 @@ export function View() {
     writeReason,
     permissionCanWrite,
     isLoading,
+    loadError,
+    retrying,
+    retry,
   } = useMongoDatabaseSettingsPage()
 
   if (isLoading) return <MongoSettingsLoading />
-  if (!database) return null
+  if (!database) {
+    return (
+      <MongoSettingsError
+        error={loadError}
+        retrying={retrying}
+        onRetry={retry}
+      />
+    )
+  }
 
   const cardProps = { projectId, databaseId, database, canWrite, writeReason }
 

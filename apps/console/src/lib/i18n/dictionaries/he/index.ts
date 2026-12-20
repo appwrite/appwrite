@@ -14,6 +14,7 @@ import { hePricingDictionary } from './pricing'
 import { heVideosDictionary } from './videos'
 import { heReviewsDictionary } from './reviews'
 import { heSandboxesDictionary } from './sandboxes'
+import { heAIDictionary } from './ai'
 import { heAlternativesDictionary } from './alternatives'
 import { heEnterpriseDictionary } from './enterprise'
 import { heSolutionsDictionary } from './solutions'
@@ -46,4 +47,5 @@ export const heDictionary: Record<string, string> = {
   ...heReviewsDictionary,
   ...heOnboardingDictionary,
   ...heSandboxesDictionary,
+  ...heAIDictionary,
 }

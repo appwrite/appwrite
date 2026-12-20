@@ -5,6 +5,7 @@ namespace Tests\E2E\Services\Databases\Transactions;
 use Appwrite\Extend\Exception;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\SchemaPolling;
+use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Operator;
 use Utopia\Database\Permission;
@@ -192,6 +193,36 @@ trait TransactionsBase
         $this->assertEquals(400, $response['headers']['status-code']);
     }
 
+    public function testListTransactionsWithCursor(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ] + $this->getHeaders();
+        $path = $this->getTransactionUrl();
+        $ids = [];
+        for ($i = 0; $i < 2; $i++) {
+            $created = $this->client->call(Client::METHOD_POST, $path, $headers);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $ids[] = $created['body']['$id'];
+        }
+
+        $page = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [
+                Query::equal('$id', $ids)->toString(),
+                Query::cursorAfter(new Document(['$id' => $ids[0]]))->toString(),
+            ],
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertSame([$ids[1]], \array_column($page['body']['transactions'], '$id'));
+
+        $missing = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [Query::cursorBefore(new Document(['$id' => Id::unique()]))->toString()],
+        ]);
+        $this->assertSame(400, $missing['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_CURSOR_NOT_FOUND, $missing['body']['type']);
+    }
+
     public function testListTransactionsTotal(): void
     {
         $headers = array_merge([
@@ -312,6 +343,13 @@ trait TransactionsBase
 
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertEquals(2, $response['body']['operations']);
+
+        $stored = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), [
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($stored['body']['$updatedAt'], $response['body']['$updatedAt']);
 
         // Test adding more operations
         $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
@@ -589,6 +627,132 @@ trait TransactionsBase
         } while (\microtime(true) < $deadline);
     }
 
+    /**
+     * `unique()` is stored as a generated ID, the one the create answered, not as that text.
+     */
+    public function testCreatesOfUniqueStoreTheirGeneratedId(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $answered = [];
+        foreach (['Unique route 1', 'Unique route 2'] as $name) {
+            $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+                $this->getRecordIdParam() => 'unique()',
+                'data' => ['name' => $name],
+                'transactionId' => $transactionId,
+            ]);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $answered[$name] = $created['body']['$id'];
+        }
+
+        $operation = ['databaseId' => $databaseId, $this->getContainerIdParam() => $collectionId];
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => [
+                [...$operation, 'action' => 'create', $this->getRecordIdParam() => 'unique()', 'data' => ['name' => 'Unique operation 1']],
+                [...$operation, 'action' => 'create', $this->getRecordIdParam() => 'unique()', 'data' => ['name' => 'Unique operation 2']],
+                [...$operation, 'action' => 'bulkCreate', 'data' => [
+                    ['$id' => 'unique()', 'name' => 'Unique bulk 1'],
+                    ['$id' => 'unique()', 'name' => 'Unique bulk 2'],
+                ]],
+            ],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+        $this->assertSame(200, $commit['headers']['status-code']);
+
+        foreach ($answered as $name => $id) {
+            $record = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $id), $headers);
+            $this->assertSame(200, $record['headers']['status-code']);
+            $this->assertSame($name, $record['body']['name']);
+        }
+
+        $list = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+            'queries' => [Query::equal('name', [...\array_keys($answered), 'Unique operation 1', 'Unique operation 2', 'Unique bulk 1', 'Unique bulk 2'])->toString()],
+        ]);
+        $this->assertSame(200, $list['headers']['status-code']);
+        $ids = \array_column($list['body'][$this->getRecordResource()], '$id', 'name');
+        $this->assertCount(6, $ids);
+        $this->assertNotContains('unique()', $ids);
+    }
+
+    /**
+     * A document stored under the text `unique()` is not what a later operation on `unique()` means.
+     */
+    public function testOperationsOnUniqueLeaveAStoredOneAlone(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $operation = ['databaseId' => $databaseId, $this->getContainerIdParam() => $collectionId];
+        $unique = [...$operation, $this->getRecordIdParam() => 'unique()'];
+        $begin = function () use ($headers): string {
+            $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+            $this->assertSame(201, $transaction['headers']['status-code']);
+            return $transaction['body']['$id'];
+        };
+        $stage = fn (string $transactionId, array ...$operations): array => $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => $operations,
+        ]);
+        $commit = function (string $transactionId) use ($headers): void {
+            $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+            $this->assertSame(200, $commit['headers']['status-code']);
+        };
+        $stored = function () use ($databaseId, $collectionId, $headers): array {
+            $list = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+                'queries' => [Query::equal('$id', ['unique()'])->toString()],
+            ]);
+            $this->assertSame(200, $list['headers']['status-code']);
+            return \array_column($list['body'][$this->getRecordResource()], 'name');
+        };
+
+        $transactionId = $begin();
+        $this->assertSame(201, $stage($transactionId, [...$unique, 'action' => 'upsert', 'data' => ['name' => 'Stored']])['headers']['status-code']);
+        $commit($transactionId);
+        $this->assertSame(['Stored'], $stored());
+
+        $create = [...$unique, 'action' => 'create', 'data' => ['name' => 'Beside the stored one']];
+        $counter = $this->getRecordIdParam() === 'rowId' ? 'column' : 'attribute';
+        foreach ([
+            [...$unique, 'action' => 'update', 'data' => ['name' => 'Changed']],
+            [...$unique, 'action' => 'delete'],
+            [...$unique, 'action' => 'increment', 'data' => [$counter => 'name', 'value' => 1]],
+            [...$unique, 'action' => 'decrement', 'data' => [$counter => 'name', 'value' => 1]],
+        ] as $later) {
+            $transactionId = $begin();
+            foreach ([[$create, $later], [$create], [$later]] as $index => $operations) {
+                $staged = $stage($transactionId, ...$operations);
+                $this->assertSame($index === 1 ? 201 : 400, $staged['headers']['status-code'], $later['action']);
+                if ($index !== 1) {
+                    $this->assertSame(Exception::GENERAL_ARGUMENT_INVALID, $staged['body']['type']);
+                }
+            }
+            $commit($transactionId);
+            $this->assertSame(['Stored'], $stored(), $later['action']);
+        }
+
+        // Selected by a query, it can still be removed.
+        $transactionId = $begin();
+        $removed = $stage($transactionId, [...$operation, 'action' => 'bulkDelete', 'data' => ['queries' => [Query::equal('$id', ['unique()'])->toString()]]]);
+        $this->assertSame(201, $removed['headers']['status-code']);
+        $commit($transactionId);
+        $this->assertSame([], $stored());
+    }
+
     public function testCommitInvalidRelationship(): void
     {
         if (!$this->getSupportForRelationships()) {
@@ -759,7 +923,7 @@ trait TransactionsBase
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertEquals('failed', $response['body']['status']);
+        $this->assertEquals('rolled_back', $response['body']['status']);
 
         // Verify no documents were created
         $documents = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
@@ -1744,6 +1908,92 @@ trait TransactionsBase
 
         $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'counter_doc'), $headers);
         $this->assertEquals(1, $document['body']['counter']);
+    }
+
+    public function testConcurrentCommitAndRollback(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'ConcurrentRollbackDB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'ConcurrentRollbackCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'integer', null), $headers, [
+                'key' => 'counter',
+                'required' => false,
+                'default' => 0,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+            $this->getRecordIdParam() => 'counter_doc',
+            'data' => ['counter' => 0],
+        ]);
+        $this->assertEquals(201, $document['headers']['status-code']);
+
+        // The window between a rollback reading pending and a commit claiming the transaction is short, so race it several times
+        $commits = 0;
+        for ($round = 0; $round < 10; $round++) {
+            $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+            $transactionId = $transaction['body']['$id'];
+
+            $operations = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+                'operations' => [
+                    [
+                        'databaseId' => $databaseId,
+                        $this->getContainerIdParam() => $collectionId,
+                        'action' => 'increment',
+                        $this->getRecordIdParam() => 'counter_doc',
+                        'data' => [
+                            $this->getSchemaParam() => 'counter',
+                            'value' => 1,
+                        ],
+                    ],
+                ],
+            ]);
+            $this->assertEquals(201, $operations['headers']['status-code']);
+
+            [$commit, $rollback] = $this->client->callConcurrently([
+                [Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]],
+                [Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['rollback' => true]],
+            ]);
+
+            $statuses = "commit {$commit['headers']['status-code']}, rollback {$rollback['headers']['status-code']}";
+            $committed = $commit['headers']['status-code'] === 200;
+            [$winner, $loser] = $committed ? [$commit, $rollback] : [$rollback, $commit];
+
+            $this->assertEquals(200, $winner['headers']['status-code'], 'Commit or rollback must succeed: ' . $statuses);
+            $this->assertEquals(400, $loser['headers']['status-code'], 'Commit and rollback must not both succeed: ' . $statuses);
+            $this->assertEquals(Exception::TRANSACTION_NOT_READY, $loser['body']['type']);
+            $this->assertEquals($committed ? 'committed' : 'rolled_back', $winner['body']['status']);
+
+            if ($committed) {
+                $commits++;
+            }
+        }
+
+        $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'counter_doc'), $headers);
+        $this->assertEquals($commits, $document['body']['counter']);
     }
 
     /**
@@ -4759,6 +5009,19 @@ trait TransactionsBase
         $url = $this->getRecordUrl($databaseId, $collectionId, 'meter');
 
         if ($this->getSupportForAttributes()) {
+            $missing = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+            $this->assertSame(201, $missing['headers']['status-code']);
+            $missingId = $missing['body']['$id'];
+            $staged = $this->client->call(Client::METHOD_PATCH, $url . '/absent/decrement', $headers, [
+                'transactionId' => $missingId,
+                'value' => 1,
+            ]);
+            $this->assertSame(200, $staged['headers']['status-code']);
+            $failed = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($missingId), $headers, ['commit' => true]);
+            $this->assertSame(404, $failed['headers']['status-code']);
+            $this->assertSame($this->getSchemaParam() . '_not_found', $failed['body']['type']);
+            $this->assertSame(8, $this->client->call(Client::METHOD_GET, $url, $headers)['body']['counter']);
+
             $fractionalTransaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
             $this->assertSame(201, $fractionalTransaction['headers']['status-code']);
             $fractionalTransactionId = $fractionalTransaction['body']['$id'];
@@ -4856,6 +5119,7 @@ trait TransactionsBase
             'commit' => true,
         ]);
         $this->assertSame(400, $refused['headers']['status-code'], 'a staged increment past the whole part of the max is refused at commit');
+        $this->assertSame($this->getSchemaParam() . '_limit_exceeded', $refused['body']['type']);
 
         $unchanged = $this->client->call(Client::METHOD_GET, $url, $headers);
         $this->assertSame(10, $unchanged['body']['counter']);

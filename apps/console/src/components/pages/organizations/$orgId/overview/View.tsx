@@ -321,12 +321,14 @@ const ROLE_OPTIONS = [
     value: 'owner',
     label: 'Owner',
     icon: Shield,
-    description: 'Full control over all aspects including team and billing.'},
+    description: 'Full control over all aspects including team and billing.',
+    descriptionWithoutBilling: 'Full control over all aspects including team management.'},
   {
     value: 'developer',
     label: 'Developer',
     icon: Code,
-    description: 'All resources except team management and billing writes.'},
+    description: 'All resources except team management and billing writes.',
+    descriptionWithoutBilling: 'All resources except team management.'},
   {
     value: 'editor',
     label: 'Editor',
@@ -481,6 +483,10 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
   const roleOptions = ROLE_OPTIONS.filter(
     (role) =>
       features.orgRoles || role.value === 'owner' || role.value === 'developer',
+  ).map((role) =>
+    !features.billing && 'descriptionWithoutBilling' in role
+      ? { ...role, description: role.descriptionWithoutBilling }
+      : role,
   )
   const supportsMultiTenancy = features.multiTenancy
   const { access, isLoading: orgScopesLoading } = useOrganizationScopes(orgId)

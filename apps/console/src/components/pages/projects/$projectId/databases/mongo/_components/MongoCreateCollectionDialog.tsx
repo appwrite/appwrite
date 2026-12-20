@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { MongoCollationLocalePicker } from './MongoCollationLocalePicker'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -247,7 +248,7 @@ export function MongoCreateCollectionDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="p-0 sm:max-w-lg">
-        <DialogHeader className="px-6 pt-6 pb-4 text-left">
+        <DialogHeader className="px-6 pt-6 pb-4 text-start">
           <DialogTitle>
             {kind === 'view' ? t('Create view') : t('Create collection')}
           </DialogTitle>
@@ -264,7 +265,7 @@ export function MongoCreateCollectionDialog({
             void handleSubmit()
           }}
         >
-          <div className="max-h-[min(60dvh,560px)] space-y-4 overflow-y-auto px-6 pt-0 pb-4">
+          <div className="max-h-[min(60dvh,560px)] space-y-4 overflow-y-auto px-6 pt-4 pb-4">
             <div className="space-y-2">
               <Label
                 htmlFor="mongo-collection-name"
@@ -277,6 +278,7 @@ export function MongoCreateCollectionDialog({
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="orders"
+                className="text-[13px]"
                 disabled={pending}
                 autoFocus
                 aria-invalid={Boolean(nameError || exists)}
@@ -295,7 +297,10 @@ export function MongoCreateCollectionDialog({
                 value={kind}
                 onValueChange={(value) => setKind(value as CollectionKind)}
               >
-                <SelectTrigger className="h-9 text-[13px]" disabled={pending}>
+                <SelectTrigger
+                  className="h-9 w-full text-[13px]"
+                  disabled={pending}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -331,7 +336,7 @@ export function MongoCreateCollectionDialog({
                     id="mongo-time-field"
                     value={timeField}
                     onChange={(event) => setTimeField(event.target.value)}
-                    className="font-mono"
+                    className="font-mono text-[13px]"
                     disabled={pending}
                   />
                 </div>
@@ -347,7 +352,7 @@ export function MongoCreateCollectionDialog({
                     value={metaField}
                     onChange={(event) => setMetaField(event.target.value)}
                     placeholder="sensor"
-                    className="font-mono"
+                    className="font-mono text-[13px]"
                     disabled={pending}
                   />
                 </div>
@@ -362,7 +367,7 @@ export function MongoCreateCollectionDialog({
                     }
                   >
                     <SelectTrigger
-                      className="h-9 text-[13px]"
+                      className="h-9 w-full text-[13px]"
                       disabled={pending}
                     >
                       <SelectValue />
@@ -403,6 +408,7 @@ export function MongoCreateCollectionDialog({
                     value={cappedSize}
                     onChange={(event) => setCappedSize(event.target.value)}
                     inputMode="numeric"
+                    className="text-[13px]"
                     disabled={pending}
                   />
                 </div>
@@ -419,6 +425,7 @@ export function MongoCreateCollectionDialog({
                     onChange={(event) => setCappedMax(event.target.value)}
                     inputMode="numeric"
                     placeholder={t('No limit')}
+                    className="text-[13px]"
                     disabled={pending}
                   />
                 </div>
@@ -442,7 +449,7 @@ export function MongoCreateCollectionDialog({
                   </Label>
                   <Select value={viewOn} onValueChange={setViewOn}>
                     <SelectTrigger
-                      className="h-9 text-[13px]"
+                      className="h-9 w-full text-[13px]"
                       disabled={pending}
                     >
                       <SelectValue placeholder={t('Choose a collection')} />
@@ -484,17 +491,15 @@ export function MongoCreateCollectionDialog({
                   >
                     {t('Collation locale')}
                   </Label>
-                  <Input
+                  <MongoCollationLocalePicker
                     id="mongo-collation-locale"
                     value={collationLocale}
-                    onChange={(event) => setCollationLocale(event.target.value)}
-                    placeholder="en"
-                    className="font-mono"
+                    onChange={setCollationLocale}
                     disabled={pending}
                   />
                   <p className="text-[12px] text-muted-foreground">
                     {t(
-                      'Sets how strings compare and sort by default. Leave empty for binary comparison.',
+                      'Sets how strings compare and sort by default. Choose none for binary comparison.',
                     )}
                   </p>
                 </div>
@@ -561,6 +566,7 @@ function ExpireAfterField({
         onChange={(event) => onChange(event.target.value)}
         inputMode="numeric"
         placeholder={t('Never')}
+        className="text-[13px]"
         disabled={disabled}
       />
     </div>
