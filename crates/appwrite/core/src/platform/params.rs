@@ -82,6 +82,11 @@ impl<'a> ActionContext<'a> {
         self.0.databases_db(database).await
     }
 
+    /// Expose the operation count alongside the database usage metric.
+    pub fn debug_operations(&mut self, count: i64) {
+        self.0.response_headers.push(("x-debug-operations", count.to_string()));
+    }
+
     /// A usage metric counted against a resource of the project.
     pub fn resource_metric(&mut self, key: &str, value: i64, kind: &str, id: &str, internal_id: &str) {
         self.0.resource_metric(key, value, kind, id, internal_id);
