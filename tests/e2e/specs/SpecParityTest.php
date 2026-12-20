@@ -113,6 +113,18 @@ final class SpecParityTest extends TestCase
         }
     }
 
+    #[RunInSeparateProcess]
+    public function testContractRegistrationUsesOnlyExportedRoutes(): void
+    {
+        $routes = $this->exportRustDeclarations();
+        (new SpecPlatform(['ping' => $routes['ping']]))->init(Service::TYPE_HTTP);
+
+        $registered = Http::getRoutes();
+        [$path] = Router::preparePath('/v1/ping');
+        $this->assertArrayHasKey($path, $registered['GET']);
+        $this->assertSame(1, \array_sum(\array_map('count', $registered)));
+    }
+
     public static function completeServices(): \Generator
     {
         yield 'Functions' => ['Functions', FunctionsService::class];
