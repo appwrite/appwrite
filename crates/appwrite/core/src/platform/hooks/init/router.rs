@@ -62,6 +62,16 @@ pub enum Declined {
     PreviewHostname,
 }
 
+impl Declined {
+    const ALL: [Declined; 4] =
+        [Declined::Deployment, Declined::Redirect, Declined::RuleType, Declined::PreviewHostname];
+
+    /// Whether `reason` is the name of one of these.
+    pub fn names(reason: &str) -> bool {
+        Self::ALL.into_iter().any(|declined| declined.name() == reason)
+    }
+}
+
 impl Reason for Declined {
     fn name(self) -> &'static str {
         match self {

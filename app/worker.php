@@ -102,6 +102,10 @@ $createConsumer = static function (): Redis {
     return new Redis(
         receive: new Connection(...$connection),
         commands: new Locking(new Connection(...$connection)),
+        // The Swoole adapter renews every running job's claim, so a claim older
+        // than this without one belongs to a stopped or crashed worker.
+        reapAfter: 300,
+        failedMaxAge: APP_QUEUE_FAILED_RETENTION,
     );
 };
 

@@ -54,6 +54,7 @@ mod keys;
 mod memo;
 mod queries;
 mod raw;
+pub mod readback;
 mod relationships;
 mod retry;
 mod scopes;
@@ -103,7 +104,22 @@ pub use futures_util::stream::BoxStream;
 pub use consts::*;
 pub use filters::Filter;
 pub use hooks::Hook;
-pub use transactions::Context;
+pub use transactions::{CommitOutcome, Context};
+
+/// Enables or disables the process-wide in-memory caches of parsed collection
+/// definitions, collections, and built documents.
+///
+/// Enabled by default for high-QPS servers. Low-frequency background tasks and
+/// schedulers can pass `false` at startup to avoid retaining built model copies
+/// in RAM between ticks while still using the external cache backend. Passing
+/// `false` also drops any models already kept.
+pub fn set_model_cache_enabled(enabled: bool) {
+    memo::set_enabled(enabled);
+    if !enabled {
+        collections::clear_memos();
+        documents::cached::clear_memos();
+    }
+}
 
 use crate::adapter::{Adapter, Profile};
 use crate::cache::{Invalidator, Query as QueryCache};
@@ -207,6 +223,8 @@ pub(crate) struct Inner {
     /// id; a scope is open from the outermost `withInvalidationScope()` to
     /// its end).
     pub(crate) context: Scoped<Option<Arc<Context>>>,
+    /// An opt-in observer scoped to a single document mutation.
+    write_observer: Scoped<Option<Arc<transactions::WriteObserver>>>,
     /// The source, destination, write filters and error callbacks of a
     /// database that is a [`crate::mirror::Mirror`], set once by
     /// [`crate::mirror::Mirror::new`].
@@ -381,6 +399,7 @@ impl Database {
                 toggles: Toggles::default(),
                 replays_reads: AtomicBool::new(false),
                 context: Scoped::new(None),
+                write_observer: Scoped::new(None),
                 mirror: OnceLock::new(),
             }),
         }

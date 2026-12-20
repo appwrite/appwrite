@@ -220,9 +220,9 @@ struct Encrypt(String);
 #[async_trait]
 impl Filter for Encrypt {
     async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
-        crypto::encrypt_env(&to_text(&value))
-            .map(|stored| Value::from(stored.as_str()))
-            .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message))
+        let refuse = |message: String| utopia_database::Error::new(utopia_database::Kind::Runtime, message);
+        let plain = value.to_php_string().map_err(|error| refuse(error.to_string()))?;
+        crypto::encrypt_env(plain.as_bytes()).map(|stored| Value::from(stored.as_str())).map_err(refuse)
     }
 
     async fn decode(
@@ -237,7 +237,7 @@ impl Filter for Encrypt {
         }
         // `OpenSSL::decrypt` returns `false` when the value does not decrypt.
         Ok(match crypto::decrypt_env(&to_text(&value)) {
-            Some(plain) => Value::from(plain.as_str()),
+            Some(plain) => Value::Str(plain.into()),
             None => Value::Bool(false),
         })
     }
@@ -330,7 +330,7 @@ fn format_options(attribute: &Document) -> Vec<(&'static str, Value)> {
 }
 
 /// Sets on `attribute` what the `enum` and `range` decodes would ([`format_options`]).
-fn decode_format_options(attribute: &mut Document) {
+pub fn decode_format_options(attribute: &mut Document) {
     for (name, value) in format_options(attribute) {
         attribute.put(name, value);
     }
@@ -734,7 +734,7 @@ pub(crate) mod tests {
     }
 
     /// A document's cache key with every filter registered, as PHP
-    /// (utopia-php/database 10.4.0) computes it: recorded from
+    /// (utopia-php/database 10.5.0) computes it: recorded from
     /// `Database::getCacheKeys('users', 'u1')` with these filters loaded
     /// from CE's path ([`FILTERS_PHP`]) and from Cloud's ([`VENDOR`]). A
     /// changed signature changes the key; registering another path replaces
@@ -742,8 +742,8 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_match_php() {
         serial(async {
-            let ce = "default-cache-:appwrite:_1::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b";
-            let vendor = "default-cache-:appwrite:_1::collection:users:u1:cf7b6c3503526b182c3fc2ab42415570";
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:000aaf84bc062bb89c0a1953473e1042";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:5772b2a8fac121b413fb8de841768f72";
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
             assert_eq!(cache_key(VENDOR).await, vendor);
             assert_eq!(cache_key(FILTERS_PHP).await, ce);

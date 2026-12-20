@@ -603,6 +603,10 @@ impl Adapter for Spy {
         call!(self, Seen::of("deleteIndex").named(collection), self.inner.delete_index(collection, key))
     }
 
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        call!(self, Seen::of("getSharedIndexes").named(collection), self.inner.shared_indexes(collection, owner))
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         call!(self, Seen::of("renameIndex").named(collection), self.inner.rename_index(collection, old, new))
     }
@@ -739,5 +743,13 @@ impl Adapter for Spy {
 
     fn served_by_replica(&self) -> bool {
         self.inner.served_by_replica()
+    }
+
+    fn locks_rows(&self) -> bool {
+        self.inner.locks_rows()
+    }
+
+    fn engine_name(&self) -> &'static str {
+        self.inner.engine_name()
     }
 }
