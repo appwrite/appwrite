@@ -214,7 +214,8 @@ impl Model {
         );
     }
 
-    pub(super) fn optional(
+    /// Add an optional field to a response model, including edition-specific extensions.
+    pub fn optional(
         &mut self,
         field: &str,
         kind: impl Into<Value>,
