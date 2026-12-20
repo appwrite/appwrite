@@ -19,6 +19,7 @@ use Utopia\Database\Query;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Query\Method as QueryMethod;
+use Utopia\System\System;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
@@ -36,6 +37,10 @@ class XList extends Action
 
     public function __construct()
     {
+        // Mobile detection is offered only while the operator enables Distribution
+        $distribution = System::getEnv('_APP_DISTRIBUTION', 'disabled') === 'enabled';
+        $types = ['runtime', 'framework', ...($distribution ? ['distribution'] : [])];
+
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
             ->setHttpPath('/v1/vcs/github/installations/:installationId/providerRepositories')
@@ -55,12 +60,13 @@ class XList extends Action
                         model: [
                             Response::MODEL_PROVIDER_REPOSITORY_RUNTIME_LIST,
                             Response::MODEL_PROVIDER_REPOSITORY_FRAMEWORK_LIST,
+                            ...($distribution ? [Response::MODEL_PROVIDER_REPOSITORY_DISTRIBUTION_LIST] : []),
                         ],
                     ),
                 ]
             ))
             ->param('installationId', '', new Text(256), 'Installation Id')
-            ->param('type', '', new WhiteList(['runtime', 'framework']), 'Detector type. Must be one of the following: runtime, framework', enum: new Enum(name: 'VCSDetectionType'))
+            ->param('type', '', new WhiteList($types), 'Detector type. Must be one of the following: ' . \implode(', ', $types), enum: new Enum(name: 'VCSDetectionType'))
             ->param('search', '', new Text(256), 'Search term to filter your list results. Max length: 256 chars.', true)
             ->param('queries', [], new VcsRepositories(), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Only supported methods are limit, offset, and equal on namespace.', true)
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
@@ -151,6 +157,8 @@ class XList extends Action
                         $framework = 'other';
                     }
                     $repo['framework'] = $framework;
+                } elseif ($type === 'distribution') {
+                    $repo['framework'] = $detection->mobile($files);
                 } else {
                     $languages = $vcs->listRepositoryLanguages($repo['organization'], $repo['name']);
 
@@ -181,8 +189,16 @@ class XList extends Action
 
         $response->dynamic(new Document([
             'type' => $type,
-            $type === 'framework' ? 'frameworkProviderRepositories' : 'runtimeProviderRepositories' => $repos,
+            match ($type) {
+                'framework' => 'frameworkProviderRepositories',
+                'distribution' => 'distributionProviderRepositories',
+                default => 'runtimeProviderRepositories',
+            } => $repos,
             'total' => $includeTotal ? $total : 0,
-        ]), ($type === 'framework') ? Response::MODEL_PROVIDER_REPOSITORY_FRAMEWORK_LIST : Response::MODEL_PROVIDER_REPOSITORY_RUNTIME_LIST);
+        ]), match ($type) {
+            'framework' => Response::MODEL_PROVIDER_REPOSITORY_FRAMEWORK_LIST,
+            'distribution' => Response::MODEL_PROVIDER_REPOSITORY_DISTRIBUTION_LIST,
+            default => Response::MODEL_PROVIDER_REPOSITORY_RUNTIME_LIST,
+        });
     }
 }

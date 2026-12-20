@@ -25,6 +25,10 @@ use Utopia\Detector\Detection\Framework\Svelte;
 use Utopia\Detector\Detection\Framework\SvelteKit;
 use Utopia\Detector\Detection\Framework\TanStackStart;
 use Utopia\Detector\Detection\Framework\Vue;
+use Utopia\Detector\Detection\Mobile\Android as MobileAndroid;
+use Utopia\Detector\Detection\Mobile\Flutter as MobileFlutter;
+use Utopia\Detector\Detection\Mobile\Ios as MobileIos;
+use Utopia\Detector\Detection\Mobile\ReactNative as MobileReactNative;
 use Utopia\Detector\Detection\Packager\NPM;
 use Utopia\Detector\Detection\Packager\PNPM;
 use Utopia\Detector\Detection\Packager\Yarn;
@@ -43,6 +47,7 @@ use Utopia\Detector\Detection\Runtime\Python;
 use Utopia\Detector\Detection\Runtime\Ruby;
 use Utopia\Detector\Detection\Runtime\Swift;
 use Utopia\Detector\Detector\Framework;
+use Utopia\Detector\Detector\Mobile;
 use Utopia\Detector\Detector\Packager;
 use Utopia\Detector\Detector\Rendering;
 use Utopia\Detector\Detector\Runtime;
@@ -56,6 +61,23 @@ use Utopia\VCS\Exception\FileNotFound;
  */
 final class Detection
 {
+    /**
+     * Manifests read for mobile detection, keyed by the root entry that must exist first.
+     */
+    private const array MANIFESTS = [
+        'package.json' => ['package.json' => Mobile::INPUT_PACKAGES],
+        'pubspec.yaml' => ['pubspec.yaml' => Mobile::INPUT_PACKAGES],
+        'build.gradle' => ['build.gradle' => Mobile::INPUT_GRADLE],
+        'build.gradle.kts' => ['build.gradle.kts' => Mobile::INPUT_GRADLE],
+        'settings.gradle' => ['settings.gradle' => Mobile::INPUT_GRADLE],
+        'settings.gradle.kts' => ['settings.gradle.kts' => Mobile::INPUT_GRADLE],
+        'app' => [
+            'app/build.gradle' => Mobile::INPUT_GRADLE,
+            'app/build.gradle.kts' => Mobile::INPUT_GRADLE,
+        ],
+        'gradle' => ['gradle/libs.versions.toml' => Mobile::INPUT_GRADLE],
+    ];
+
     /**
      * @param string $prefix Prepended to a file name to get its path in the repository
      */
@@ -120,6 +142,42 @@ final class Detection
             ->addOption(new Vue());
 
         return $detector->detect();
+    }
+
+    /**
+     * The mobile toolchain an app builds with, or an empty string when none is found.
+     *
+     * @param array<string> $files
+     */
+    public function mobile(array $files): string
+    {
+        $detector = new Mobile();
+        foreach ($files as $file) {
+            $detector->addInput($file, Mobile::INPUT_FILE);
+        }
+
+        foreach (self::MANIFESTS as $entry => $manifests) {
+            if (!\in_array($entry, $files, true)) {
+                continue;
+            }
+
+            foreach ($manifests as $path => $input) {
+                try {
+                    $content = $this->vcs->getRepositoryContent($this->owner, $this->repository, $this->prefix . $path);
+                    $detector->addInput($content['content'] ?? '', $input);
+                } catch (FileNotFound) {
+                    continue;
+                }
+            }
+        }
+
+        $detector
+            ->addOption(new MobileFlutter())
+            ->addOption(new MobileReactNative())
+            ->addOption(new MobileAndroid())
+            ->addOption(new MobileIos());
+
+        return $detector->detect()?->getName() ?? '';
     }
 
     /**

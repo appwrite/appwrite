@@ -104,4 +104,27 @@ final class DetectionTest extends TestCase
 
         $this->assertSame('', $detection->functionFramework(['package.json', 'index.js'], 'npm', 'python-3.12'));
     }
+
+    public function testMobileReadsManifestsUnderTheRootDirectory(): void
+    {
+        $vcs = $this->createMock(Git::class);
+        $vcs->expects($this->once())
+            ->method('getRepositoryContent')
+            ->with('acme', 'app', 'mobile/pubspec.yaml')
+            ->willReturn(['content' => "name: app\ndependencies:\n  flutter:\n    sdk: flutter\n"]);
+
+        $detection = new Detection($vcs, 'acme', 'app', 'mobile/');
+
+        $this->assertSame('flutter', $detection->mobile(['pubspec.yaml', 'lib']));
+    }
+
+    public function testMobileIsEmptyWithoutAMobileProject(): void
+    {
+        $vcs = $this->createStub(Git::class);
+        $vcs->method('getRepositoryContent')->willThrowException(new FileNotFound());
+
+        $detection = new Detection($vcs, 'acme', 'app');
+
+        $this->assertSame('', $detection->mobile(['README.md']));
+    }
 }

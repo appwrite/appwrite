@@ -17,6 +17,7 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\System\System;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
 use Utopia\VCS\Exception\RepositoryNotFound;
@@ -32,6 +33,10 @@ class Create extends Action
 
     public function __construct()
     {
+        // Mobile detection is offered only while the operator enables Distribution
+        $distribution = System::getEnv('_APP_DISTRIBUTION', 'disabled') === 'enabled';
+        $types = ['runtime', 'framework', ...($distribution ? ['distribution'] : [])];
+
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST)
             ->setHttpPath('/v1/vcs/github/installations/:installationId/detections')
@@ -52,13 +57,14 @@ class Create extends Action
                         model: [
                             Response::MODEL_DETECTION_RUNTIME,
                             Response::MODEL_DETECTION_FRAMEWORK,
+                            ...($distribution ? [Response::MODEL_DETECTION_DISTRIBUTION] : []),
                         ],
                     ),
                 ]
             ))
             ->param('installationId', '', new Text(256), 'Installation Id')
             ->param('providerRepositoryId', '', new Text(256), 'Repository Id')
-            ->param('type', '', new WhiteList(['runtime', 'framework']), 'Detector type. Must be one of the following: runtime, framework', enum: new Enum(name: 'VCSDetectionType'))
+            ->param('type', '', new WhiteList($types), 'Detector type. Must be one of the following: ' . \implode(', ', $types), enum: new Enum(name: 'VCSDetectionType'))
             ->param('providerRootDirectory', '', new Directory(256), 'Path to Root Directory', true)
             ->inject('vcsFactory')
             ->inject('installationTokens')
@@ -130,7 +136,12 @@ class Create extends Action
                 $framework = 'other';
             }
             $output->setAttribute('framework', $framework);
+        } elseif ($type === 'distribution') {
+            $output = new Document([
+                'framework' => $detection->mobile($files),
+            ]);
         } else {
+            $languages = $vcs->listRepositoryLanguages($owner, $repositoryName);
             $output = new Document([
                 'runtime' => '',
                 'commands' => '',
@@ -169,7 +180,11 @@ class Create extends Action
         $output->setAttribute('type', $type);
         $output->setAttribute('variables', $detection->variables($files));
 
-        $response->dynamic($output, $type === 'framework' ? Response::MODEL_DETECTION_FRAMEWORK : Response::MODEL_DETECTION_RUNTIME);
+        $response->dynamic($output, match ($type) {
+            'framework' => Response::MODEL_DETECTION_FRAMEWORK,
+            'distribution' => Response::MODEL_DETECTION_DISTRIBUTION,
+            default => Response::MODEL_DETECTION_RUNTIME,
+        });
     }
 
 }
