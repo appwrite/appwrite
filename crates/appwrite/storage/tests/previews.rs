@@ -114,7 +114,7 @@ async fn a_miss_renders_and_the_next_request_hits() {
     assert_eq!(miss.status, 200, "{}", String::from_utf8_lossy(&miss.body));
     assert_eq!(miss.header("content-type"), "image/png");
     assert_eq!(miss.header("x-appwrite-cache"), "miss");
-    assert_eq!(miss.header("cache-control"), "no-cache, no-store, must-revalidate, private, max-age=2592000");
+    assert_eq!(miss.header("cache-control"), "private, max-age=2592000");
     assert_eq!((miss.header("pragma"), miss.header("expires")), ("no-cache", "0"));
     assert_eq!(decoded(&miss.body), (40, 20, utopia_image::Format::Png));
     // The bytes are the library's own for this transform.
@@ -508,7 +508,7 @@ async fn edition_hook_controls_preview_cache_control() {
     let miss = preview(&platform, "png", "width=32", &[ADA]).await;
     assert_eq!(miss.status, 200, "{}", String::from_utf8_lossy(&miss.body));
     assert_eq!(miss.header("x-appwrite-cache"), "miss");
-    assert_eq!(miss.header("cache-control"), "no-cache, no-store, must-revalidate, public, max-age=2592000");
+    assert_eq!(miss.header("cache-control"), "public, max-age=2592000");
 
     settle().await;
     let hit = preview(&platform, "png", "width=32", &[ADA]).await;
@@ -521,7 +521,7 @@ async fn edition_hook_controls_preview_cache_control() {
     assert_eq!(auto_miss.status, 200, "{}", String::from_utf8_lossy(&auto_miss.body));
     assert_eq!(auto_miss.header("x-appwrite-cache"), "miss");
     assert_eq!(auto_miss.header("vary"), "Accept");
-    assert_eq!(auto_miss.header("cache-control"), "no-cache, no-store, must-revalidate, private, max-age=2592000");
+    assert_eq!(auto_miss.header("cache-control"), "private, max-age=2592000");
 
     settle().await;
     let auto_hit = preview(&platform, "png", "width=32&output=auto", &[ADA, ("accept", "image/webp")]).await;

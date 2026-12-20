@@ -853,16 +853,13 @@ fn insert_bucket_after_root(path: &str, root: &str, bucket_id: &str) -> String {
 
 async fn sniff_file_mime(path: &str) -> io::Result<String> {
     let mut file = utopia_async::fs::File::open(Path::new(path)).await?;
-    let mut buf = vec![0u8; utopia_storage::mime::SNIFF_LENGTH];
-    let mut read = 0;
-    while read < buf.len() {
-        let n = file.read(&mut buf[read..]).await?;
-        if n == 0 {
-            break;
-        }
-        read += n;
+    let mut buf = Vec::with_capacity(utopia_storage::mime::SNIFF_LENGTH);
+    (&mut file).take(utopia_storage::mime::SNIFF_LENGTH as u64).read_to_end(&mut buf).await?;
+    if utopia_storage::mime::needs_full_json_sniff(&buf) {
+        let extra = (utopia_storage::mime::JSON_SNIFF_LENGTH - buf.len()) as u64;
+        (&mut file).take(extra).read_to_end(&mut buf).await?;
     }
-    Ok(utopia_storage::mime::detect(&buf[..read]).to_owned())
+    Ok(utopia_storage::mime::detect(&buf).to_owned())
 }
 
 fn bucket_bool(bucket: &Document, key: &str, default: bool) -> bool {
