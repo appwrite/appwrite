@@ -15,8 +15,6 @@ const EXCEPTIONS: &[(&str, &str)] = &[
     // These POSTs share a resource directory with the ordinary create action.
     ("createRowsQuery", "databases/src/http/tablesdb/tables/rows/query.rs"),
     ("createDocumentsQuery", "databases/src/http/databases/collections/documents/query.rs"),
-    ("createOperations", "databases/src/http/tablesdb/transactions/operations.rs"),
-    ("createDatabasesTransactionOperations", "databases/src/http/databases/transactions/operations.rs"),
     // Multiple PATCH actions in one resource directory use attribute-specific filenames.
     ("updateTeamMembershipStatus", "teams/src/http/memberships/update_status.rs"),
     ("updateTeamName", "teams/src/http/teams/update_name.rs"),

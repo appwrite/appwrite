@@ -464,7 +464,19 @@ fn every_route_is_its_php_action() {
                 assert_eq!(spec["responses"][0]["code"], 201, "{at}");
                 vec!["ttl"]
             }
-            "POST" if route.path().ends_with("/operations") => vec!["transactionId", "operations"],
+            "POST" if route.path().ends_with("/operations") => {
+                let spec = spec.as_ref().expect("transaction operations declare the batch");
+                assert_eq!(spec["params"][0]["injections"][0], "dbForProject", "{at}");
+                assert_eq!(spec["params"][1]["validator"], "TransactionOperations", "{at}");
+                assert_eq!(
+                    spec["params"][1]["type"],
+                    if action.namespace == "databases" { "legacy" } else { "tablesdb" },
+                    "{at}"
+                );
+                assert_eq!(spec["responses"][0]["code"], 201, "{at}");
+                assert_eq!(spec["responses"][0]["model"], "transaction", "{at}");
+                vec!["transactionId", "operations"]
+            }
             "PATCH" if route.path().ends_with("/transactions/:transactionId") => {
                 vec!["transactionId", "commit", "rollback"]
             }

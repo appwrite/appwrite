@@ -1,7 +1,7 @@
-//! `POST /v1/databases/transactions/:transactionId/operations`:
-//! `Modules/Databases/Http/Databases/Transactions/Operations/Create.php`, which TablesDB's
-//! `createOperations` extends ([`create`]). Stages single-document and bulk operations.
+//! Stage single-document and bulk operations for Databases and TablesDB.
 //! Unsupported actions go to PHP before anything is staged.
+
+pub mod create;
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -10,35 +10,18 @@ use http::StatusCode;
 use serde_json::Value as Json;
 use utopia_database::value::{ArrayKey, Str, list};
 use utopia_database::{Array, Authorization, Database, Document, PermissionType, Value};
-use utopia_http::{Method, Response};
+use utopia_http::Response;
 use utopia_validators::object::{ArrayList, Input, Type, Validator, Verdict};
 
-use appwrite_core::platform::{Context, Labels, Route};
-use appwrite_core::unported::refuse;
+use appwrite_core::platform::params::{Input as ParamInput, Parameter, ProjectUid};
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 
-use super::GROUPS;
+use crate::Api;
 use crate::api::{self, Parents};
 use crate::staging;
 use crate::unported::Unported;
-use crate::write::{self, PermissionsParam, WRITE_LIMITS};
-use crate::{Api, DOCUMENTS_WRITE, LABELS};
-
-pub const ROUTE: Route = appwrite_core::route!(
-    Method::POST, "/v1/databases/transactions/:transactionId/operations",
-    namespace: "databases",
-    name: "createDatabasesTransactionOperations",
-    sdk: "createOperations",
-    scopes: DOCUMENTS_WRITE,
-    groups: GROUPS,
-    labels: Labels {
-        abuse: WRITE_LIMITS,
-        dry_run: true,
-        before_abuse: Some(|context| Box::pin(check_databases(context, Api::Collections))),
-        ..LABELS
-    },
-    action: action,
-);
+use crate::write::{self, PermissionsParam};
 
 /// The actions an operation may name, in PHP's order.
 const ACTIONS: [&str; 10] = [
@@ -54,13 +37,8 @@ const ACTIONS: [&str; 10] = [
     "bulkDelete",
 ];
 
-/// `POST /v1/databases/transactions/:transactionId/operations`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    create(context, Api::Collections).await
-}
-
 #[derive(Clone)]
-struct Batch {
+pub struct Batch {
     transaction_id: String,
     transaction: Document,
     operations: Vec<Json>,
@@ -71,10 +49,37 @@ struct Batch {
 #[derive(Clone)]
 struct CheckedBatch(Result<Batch>);
 
-/// Validate the complete envelope and the caller's transaction before opening any database.
-async fn batch(context: &mut Context, api: Api, db: &Database) -> Result<Batch> {
-    let transaction_id = context.required_str("transactionId", &api::uid(db))?;
-    let operations = context.optional("operations", Json::Array(Vec::new()), &ArrayList::new(Operation { api }, 0))?;
+pub struct Operations(pub Api);
+
+impl Parameter for Operations {
+    fn metadata(&self) -> Json {
+        let kind = match self.0 {
+            Api::Collections => "legacy",
+            Api::Tables => "tablesdb",
+        };
+        serde_json::json!({"validator":"TransactionOperations","type":kind,"default":[],"optional":true})
+    }
+}
+
+pub enum Submitted {
+    Checked(Box<Batch>),
+    Pending(Vec<Json>),
+}
+
+impl ParamInput for Operations {
+    type Output = Submitted;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Submitted> {
+        // Cloud already validated the envelope and opened the databases before metering.
+        if let Some(CheckedBatch(checked)) = context.extensions.remove() {
+            return Ok(Submitted::Checked(Box::new(checked?)));
+        }
+        Ok(Submitted::Pending(read_operations(context, self.0, name)?))
+    }
+}
+
+fn read_operations(context: &mut Context, api: Api, name: &str) -> Result<Vec<Json>> {
+    let operations = context.optional(name, Json::Array(Vec::new()), &ArrayList::new(Operation { api }, 0))?;
     let operations: Vec<Json> = match operations {
         Json::Array(operations) => operations,
         Json::Object(operations) => operations.into_iter().map(|(_, operation)| operation).collect(),
@@ -84,6 +89,15 @@ async fn batch(context: &mut Context, api: Api, db: &Database) -> Result<Batch> 
         return Err(Error::with_message(ErrorType::GeneralBadRequest, "Operations array cannot be empty"));
     }
 
+    Ok(operations)
+}
+
+async fn batch(
+    context: &impl api::Caller,
+    db: &Database,
+    transaction_id: String,
+    operations: Vec<Json>,
+) -> Result<Batch> {
     let transaction = staging::transaction(context, db, &transaction_id).await?;
     let settled = || Error::with_message(ErrorType::GeneralBadRequest, "Invalid or non\u{2011}pending transaction");
     let max = staging::check(context, &transaction, &transaction_id, operations.len(), settled)?;
@@ -99,7 +113,12 @@ pub(crate) async fn check_databases(context: &mut Context, api: Api) -> Result<(
     }
 
     let db = context.db()?;
-    let mut checked = batch(context, api, &db).await;
+    let mut checked = async {
+        let id = ProjectUid.read(context, "transactionId")?;
+        let operations = read_operations(context, api, "operations")?;
+        batch(context, &db, id, operations).await
+    }
+    .await;
     if let Ok(batch) = &mut checked {
         for operation in &batch.operations {
             if operation["action"].as_str().is_some_and(bulk) && !api::trusted(context) {
@@ -126,11 +145,16 @@ pub(crate) async fn check_databases(context: &mut Context, api: Api) -> Result<(
 
 /// `Operations\Create::action()`: `operations` checked one after another, each as the ones before
 /// it leave its document, then all of them staged in the transaction at once.
-pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> {
+pub(crate) async fn stage(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    transaction_id: String,
+    submitted: Submitted,
+) -> Result<Response> {
     let db = context.db()?;
-    let Batch { transaction_id, transaction, operations, max, mut databases } = match context.extensions.remove() {
-        Some(CheckedBatch(checked)) => checked?,
-        None => batch(context, api, &db).await?,
+    let Batch { transaction_id, transaction, operations, max, mut databases } = match submitted {
+        Submitted::Checked(batch) => *batch,
+        Submitted::Pending(operations) => batch(context, &db, transaction_id, operations).await?,
     };
     let trusted = api::trusted(context);
     // The transaction's operations, then those of this request as each is checked.
@@ -152,7 +176,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
             Entry::Occupied(found) => found.into_mut(),
             Entry::Vacant(slot) => {
                 let database = api::database(context, &db, database_id).await?;
-                let handle = write::write_database(context, &database).await?;
+                let handle = write::open_write_database(context, &database).await?;
                 slot.insert(Ok((database, handle)))
             }
         }
@@ -177,7 +201,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
             continue;
         }
         if parents.has_relationships() {
-            return Err(refuse(context, Unported::Transaction));
+            return Err(context.refuse(Unported::Transaction));
         }
 
         let document = if action == "create" {
@@ -191,7 +215,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
                     format!("{resource} ID is required for {action} operations"),
                 ));
             }
-            let document = staging::document(context, databases_db, &known, &parents.table, document_id).await?;
+            let document = staging::staged_document(context, databases_db, &known, &parents.table, document_id).await?;
             if document.is_empty() && action != "upsert" {
                 return Err(api.not_found(document_id));
             }
@@ -282,7 +306,7 @@ fn bulk(action: &str) -> bool {
     matches!(action, "bulkCreate" | "bulkUpdate" | "bulkUpsert" | "bulkDelete")
 }
 
-fn normalize_permissions(context: &Context, data: &mut Array) -> Result<()> {
+fn normalize_permissions(context: &ActionContext<'_>, data: &mut Array) -> Result<()> {
     if let Some(permissions) = data.get_str("$permissions").filter(|value| !matches!(value, Value::Null)) {
         let permissions = permissions_of(permissions)?;
         let permissions = write::permissions(context, Some(permissions))?.unwrap_or_default();
@@ -292,7 +316,7 @@ fn normalize_permissions(context: &Context, data: &mut Array) -> Result<()> {
 }
 
 /// PHP stages one log per bulk operation, with generated create IDs and expanded grants.
-fn bulk_data(context: &Context, action: &str, data: &Json) -> Result<Array> {
+fn bulk_data(context: &ActionContext<'_>, action: &str, data: &Json) -> Result<Array> {
     if matches!(action, "bulkCreate" | "bulkUpsert") {
         let prepare = |input: &Json| -> Result<Value> {
             let mut value = Value::from_json(input);
