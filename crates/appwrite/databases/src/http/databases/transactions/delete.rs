@@ -5,10 +5,11 @@
 use utopia_database::Value;
 use utopia_http::{Method, Response};
 
+use super::get::Params;
 use appwrite_core::Result;
 use appwrite_core::database::documents::sequence_text;
-use appwrite_core::event::delete_message;
-use appwrite_core::platform::{Context, Labels, Route};
+use appwrite_core::platform::params::SdkOptions;
+use appwrite_core::platform::{ActionContext, Labels, Route};
 
 use super::GROUPS;
 use crate::write::DELETE_LIMITS;
@@ -22,20 +23,32 @@ pub const ROUTE: Route = appwrite_core::route!(
     scopes: DOCUMENTS_WRITE,
     groups: GROUPS,
     labels: Labels { abuse: DELETE_LIMITS, dry_run: true, ..LABELS },
-    action: action,
+    summary: "Delete transaction",
+    description: "/docs/references/databases/delete-transaction.md",
+    group: "transactions",
+    auth: &["Admin", "Key", "Session", "JWT"],
+    content_type: "",
+    params: Params,
+    responses: &[(204, "none")],
+    sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.deleteTransaction" },
+    serve: Rust(action),
 );
 
 /// `DELETE /v1/databases/transactions/:transactionId`, and TablesDB's: the deletes worker removes
 /// what the transaction staged.
-pub async fn action(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { transaction_id } = params;
+
     let db = context.db()?;
-    let mut transaction = super::find(context, &db).await?;
+    let mut transaction = super::find(&db, &transaction_id).await?;
+
     db.delete_document("transactions", transaction.id()).await?;
 
     // The worker finds the staged operations by `$sequence`, which PHP sends as a string.
     let sequence = sequence_text(&transaction);
     transaction.put("$sequence", Value::from(sequence.as_str()));
     let document = php_std::Value::Array(transaction.plain_copy()).to_json();
-    context.events.deletes.push(delete_message(&context.project.message_payload(), "document", document));
+    context.queue_delete("document", document);
+
     Ok(context.no_content())
 }
