@@ -319,7 +319,7 @@ fn increment(state: Staged, action: &str, fields: &Array) -> Option<Staged> {
     };
     let value = match fields.get_str("value") {
         None | Some(Value::Null) => Number::Int(1),
-        Some(value) => number(value)?,
+        Some(value) => counter_amount(value)?,
     };
     let delta = if action == "increment" { value } else { negate(value) };
     match &mut entry {
@@ -398,6 +398,18 @@ pub(crate) fn needs_stored(staged: &Staged) -> bool {
 /// `attributeOf()`: `attribute`, or `column` as TablesDB stages it.
 fn attribute_of(fields: &Array) -> String {
     fields.get_str("attribute").or_else(|| fields.get_str("column")).map(|v| text(Some(v))).unwrap_or_default()
+}
+
+/// PHP adds numeric strings as numbers when building the staged view. Keep the
+/// original operand in the log for the database's integer and decimal handling.
+pub(crate) fn counter_amount(value: &Value) -> Option<Number> {
+    match value {
+        Value::Str(s) => {
+            let (amount, _) = php_std::value::numeric_bytes_ex(s.as_bytes())?;
+            as_f64(amount).is_finite().then_some(amount)
+        }
+        _ => number(value),
+    }
 }
 
 /// A plain integer or float. PHP would also add numeric strings, booleans and nulls with its own

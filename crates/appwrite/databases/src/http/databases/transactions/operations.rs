@@ -1,7 +1,7 @@
 //! `POST /v1/databases/transactions/:transactionId/operations`:
 //! `Modules/Databases/Http/Databases/Transactions/Operations/Create.php`, which TablesDB's
-//! `createOperations` extends ([`create`]). Creates, updates and deletes of one document each; a
-//! request with any other action is refused as not ported yet, before anything is staged.
+//! `createOperations` extends ([`create`]). Stages creates, updates, deletes and counter changes.
+//! Unsupported actions go to PHP before anything is staged.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -205,7 +205,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
             if action == "delete" {
                 may_delete(&databases_db.authorization(), parents, &document)?;
             } else {
-                authorize(databases_db, parents, action, document_id, &document, data.clone())
+                authorize(databases_db, parents, action, document_id, &document, &data)
                     .await
                     .map_err(|error| staging::refused(error, api, collection_id))?;
             }
@@ -228,13 +228,17 @@ async fn authorize(
     action: &str,
     document_id: &str,
     document: &Document,
-    mut data: Array,
+    data: &Array,
 ) -> utopia_database::Result<()> {
     if action == "create" {
+        let mut data = data.clone();
         data.set(key("$id"), Value::from(document_id));
         return databases_db.authorize_create(&parents.table, &Document::new(data)?, None).await;
     }
-    databases_db.authorize_update(&parents.table, document, &Document::new(data)?, None).await
+    // PHP checks update permission with an empty patch for counter changes.
+    let patch =
+        if matches!(action, "increment" | "decrement") { Document::empty() } else { Document::new(data.clone())? };
+    databases_db.authorize_update(&parents.table, document, &patch, None).await
 }
 
 /// A delete needs the permission of the collection or, with document security, of the document.
@@ -276,7 +280,7 @@ fn unported(operations: &Json) -> Option<Unported> {
     };
     actions.into_iter().find_map(|action| match action {
         "bulkCreate" | "bulkUpdate" | "bulkUpsert" | "bulkDelete" => Some(Unported::Bulk),
-        "upsert" | "increment" | "decrement" => Some(Unported::Transaction),
+        "upsert" => Some(Unported::Transaction),
         _ => None,
     })
 }
@@ -313,7 +317,9 @@ impl Operation {
             None => return Some(format!("Key '{document}' is required for action '{action}'")),
             Some(id) if blank(id) => return Some(format!("Key '{document}' must be a non-empty string")),
             // `unique()` is only for creating. A document may be stored under that text.
-            Some(Json::String(id)) if matches!(action, "update" | "delete") && id == "unique()" => {
+            Some(Json::String(id))
+                if matches!(action, "update" | "delete" | "increment" | "decrement") && id == "unique()" =>
+            {
                 return Some(format!("Key '{document}' must not be 'unique()' for action '{action}'"));
             }
             Some(_) => {}
@@ -326,6 +332,19 @@ impl Operation {
         match fields.get("data") {
             None if action != "delete" => Some("Missing required key: data".to_owned()),
             Some(data) if !array(data) => Some("Key 'data' must be an array".to_owned()),
+            Some(data) if matches!(action, "increment" | "decrement") => {
+                let field = if self.api == Api::Tables { "column" } else { "attribute" };
+                if data.get(field).is_none() {
+                    return Some(format!("Key '{field}' is required in data for {action}"));
+                }
+                if let Some(value) = data.get("value")
+                    && !value.is_number()
+                    && !value.as_str().is_some_and(|s| php_std::value::numeric_bytes_ex(s.as_bytes()).is_some())
+                {
+                    return Some(format!("Key 'value' must be a numeric value for {action}"));
+                }
+                None
+            }
             Some(Json::Array(data)) if data.is_empty() => None,
             Some(_) if action == "delete" => Some("Key 'data' must be empty for delete".to_owned()),
             _ => None,

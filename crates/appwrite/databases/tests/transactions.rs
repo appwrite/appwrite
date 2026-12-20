@@ -1019,6 +1019,65 @@ async fn operations_are_staged_in_order() {
     remove_databases("tx-operations");
 }
 
+#[utopia_async::test]
+async fn counter_operations_validate_the_whole_batch_before_staging() {
+    let stack = serving("tx-stage-counters").await;
+    stage(&stack, "open", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let path = format!("{}/open", TRANSACTIONS[0]);
+    let target = format!("{path}/operations");
+    let operation = |action: &str, id: &str, data: serde_json::Value| {
+        json!({
+            "action":action,"databaseId":"legacy","collectionId":"books","documentId":id,"data":data
+        })
+    };
+    let increment = operation("increment", "b1", json!({"attribute":"pages","value":"3"}));
+    for (second, message) in [
+        (
+            operation("increment", "unique()", json!({"attribute":"pages"})),
+            "Key 'documentId' must not be 'unique()' for action 'increment'",
+        ),
+        (operation("decrement", "b1", json!([])), "Key 'attribute' is required in data for decrement"),
+        (
+            operation("decrement", "b1", json!({"attribute":"pages","value":null})),
+            "Key 'value' must be a numeric value for decrement",
+        ),
+    ] {
+        let response = write(&stack, "POST", &target, &keyed, json!({"operations":[increment,second]})).await;
+        assert_eq!(response.status, 400);
+        assert!(response.body["message"].as_str().unwrap().ends_with(message));
+    }
+    let missing = operation("decrement", "absent", json!({"attribute":"pages"}));
+    let refused = write(&stack, "POST", &target, &keyed, json!({"operations":[increment,missing]})).await;
+    assert_eq!(refused.kind(), "document_not_found");
+    assert_eq!(staged(&stack, "open").await, (0, 0));
+    let decrement = operation("decrement", "b1", json!({"attribute":"pages"}));
+    let added = write(&stack, "POST", &target, &keyed, json!({"operations":[increment,decrement]})).await;
+    assert_eq!(added.status, 201);
+    assert_eq!(staged(&stack, "open").await, (2, 2));
+    assert_eq!(stack.get(&format!("{BOOKS}/b1?transactionId=open"), &keyed).await.body["pages"], 414);
+    assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["pages"], 412);
+    let committed = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+    assert_eq!(committed.body["status"], "committed");
+    assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["pages"], 414);
+    stage(&stack, "text", "pending", &[], &[]).await;
+    let target = format!("{}/text/operations", TRANSACTIONS[0]);
+    let numeric = operation("increment", "b1", json!({"attribute":"pages","value":" 3e1 "}));
+    let subtract = operation("decrement", "b1", json!({"attribute":"pages","value":"2"}));
+    let added = write(&stack, "POST", &target, &keyed, json!({"operations":[numeric,subtract]})).await;
+    assert_eq!(added.status, 201);
+    assert_eq!(staged(&stack, "text").await, (2, 2));
+    let view = stack.get(&format!("{BOOKS}/b1?transactionId=text"), &keyed).await;
+    assert_eq!(view.body["pages"].as_f64(), Some(442.0));
+    // The integer writer still receives the original exponent string.
+    let path = format!("{}/text", TRANSACTIONS[0]);
+    let rejected = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+    assert_eq!(rejected.kind(), "attribute_type_invalid");
+    assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["pages"], 414);
+    remove_databases("tx-stage-counters");
+}
+
 /// A create of `unique()` is staged under its generated ID, the one answered: PHP's commit stores
 /// the ID the operation names.
 #[utopia_async::test]
@@ -1269,6 +1328,8 @@ async fn users_stage_nothing_they_may_not_write() {
         ("POST", operations.clone(), of("update", "n2", json!({"text": "Changed"}))),
         ("POST", operations.clone(), of("create", "n9", json!({"text": "New"}))),
         ("POST", operations.clone(), of("delete", "n2", json!([]))),
+        ("POST", operations.clone(), of("increment", "n2", json!({"attribute":"count"}))),
+        ("POST", operations.clone(), of("decrement", "n2", json!({"attribute":"count","value":" 3e1 "}))),
     ] {
         let refused = write(&stack, method, &target, &[ADA], body).await;
         assert_eq!((refused.status, refused.kind()), (401, "user_unauthorized"), "{target}: {}", refused.raw);
@@ -1321,7 +1382,6 @@ async fn unported_operations_go_to_php() {
     let first = json!({"action": "delete", "databaseId": "legacy", "collectionId": "books", "documentId": "b1"});
     for (second, reason) in [
         (json!({"action": "upsert"}), "transaction"),
-        (json!({"action": "increment"}), "transaction"),
         (json!({"action": "bulkDelete"}), "bulk"),
         (
             json!({"action": "delete", "databaseId": "legacy", "collectionId": "posts", "documentId": "p1"}),
