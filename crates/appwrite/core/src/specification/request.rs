@@ -381,6 +381,8 @@ impl Operation {
     }
 }
 
+pub(super) const REVIEW_STRENGTH: [&str; 3] = ["basic", "normal", "expert"];
+
 /// Resolve validator choices from the same ordered configuration as the CE services.
 /// The first choice also supplies the SDK example for parameters without an override.
 pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Value>> {
@@ -472,7 +474,7 @@ pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Va
     }
     catalogs.insert("Timezone".into(), Value::Array(timezones));
     // Preserve the declaration order of the Reviews Strength and Alert Severity enums.
-    catalogs.insert("ReviewStrength".into(), json!(["basic", "normal", "expert"]));
+    catalogs.insert("ReviewStrength".into(), json!(REVIEW_STRENGTH));
     catalogs.insert("MonitorSeverity".into(), json!(["info", "warning", "error", "critical"]));
     Ok(catalogs)
 }

@@ -12,6 +12,7 @@ mod policy;
 mod project;
 mod request;
 mod response;
+mod reviews;
 mod services;
 mod usage;
 
@@ -25,6 +26,7 @@ pub use policy::register_policy_models;
 pub use project::register_project_models;
 pub use request::validator_catalogs;
 pub use response::{Model, Models};
+pub use reviews::register_reviews_models;
 pub use services::register_services_models;
 pub use usage::register_usage_models;
 
