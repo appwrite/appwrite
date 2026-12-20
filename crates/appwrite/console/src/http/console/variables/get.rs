@@ -32,7 +32,9 @@ async fn action(ctx: &mut ActionContext<'_>, _: Params) -> Result<Reply> {
         return Err(ctx.refuse(MissingSettings));
     };
 
-    let variables = settings.response(db.adapter().as_ref());
+    let Some(variables) = settings.response(db.adapter().as_ref()).await else {
+        return Err(ctx.refuse(MissingSettings));
+    };
 
     Ok(ctx.ok(&variables))
 }

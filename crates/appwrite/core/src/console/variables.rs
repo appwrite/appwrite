@@ -1,12 +1,12 @@
 //! The public Console variables contract. Adapter capabilities belong to the
 //! selected project database, which can differ from the server default.
 use crate::config::{Config, env_int};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utopia_database::adapter::Feature;
 use utopia_database::{Adapter, Capability};
 use utopia_domains::Domain;
 use utopia_query::schema::ColumnType;
-use utopia_system::{env, env_or, env_raw};
+use utopia_system::{env, env_or};
 use utopia_validators::{IpType, ip_str};
 
 #[derive(Serialize)]
@@ -50,7 +50,13 @@ impl DatabaseSupport {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize)]
+struct Features {
+    providers: Vec<String>,
+    reviews: bool,
+}
+
+#[derive(Clone, Serialize)]
 pub struct Settings {
     #[serde(rename = "_APP_DOMAIN_TARGET_CNAME")]
     domain_target_cname: String,
@@ -71,11 +77,11 @@ pub struct Settings {
     #[serde(rename = "_APP_VCS_ENABLED")]
     vcs_enabled: bool,
     #[serde(rename = "_APP_VCS_PROVIDERS")]
-    vcs_providers: Vec<&'static str>,
+    vcs_providers: Vec<String>,
     #[serde(rename = "_APP_VCS_PROVIDERS_WITH_REPOSITORY_CREATION")]
-    vcs_providers_with_repository_creation: Vec<&'static str>,
+    vcs_providers_with_repository_creation: Vec<String>,
     #[serde(rename = "_APP_VCS_PROVIDERS_WITH_PUBLIC_REPOSITORIES")]
-    vcs_providers_with_public_repositories: Vec<&'static str>,
+    vcs_providers_with_public_repositories: Vec<String>,
     #[serde(rename = "_APP_DOMAIN_ENABLED")]
     domain_enabled: bool,
     #[serde(rename = "_APP_REVIEWS_ENABLED")]
@@ -93,21 +99,34 @@ pub struct Settings {
 }
 
 #[derive(Serialize)]
-pub struct Variables<'a> {
+pub struct Variables {
     #[serde(flatten)]
-    settings: &'a Settings,
+    settings: Settings,
     #[serde(flatten)]
     database: DatabaseSupport,
 }
 
 impl Settings {
-    pub fn response(&self, adapter: &dyn Adapter) -> Variables<'_> {
-        Variables { settings: self, database: DatabaseSupport::from_adapter(adapter) }
+    pub async fn response(&self, adapter: &dyn Adapter) -> Option<Variables> {
+        // PHP alone sees the provider credentials. It publishes only the enabled names at boot.
+        let bytes = utopia_async::fs::read("/run/appwrite-console/features.json").await.ok()?;
+        let features: Features = serde_json::from_slice(&bytes).ok()?;
+        let mut settings = self.clone();
+        settings.vcs_enabled = !features.providers.is_empty();
+        settings.reviews_enabled = features.reviews;
+        for provider in &features.providers {
+            if provider != "origin" {
+                settings.vcs_providers_with_repository_creation.push(provider.clone());
+            }
+            if !matches!(provider.as_str(), "origin" | "entire") {
+                settings.vcs_providers_with_public_repositories.push(provider.clone());
+            }
+        }
+        settings.vcs_providers = features.providers;
+        Some(Variables { settings, database: DatabaseSupport::from_adapter(adapter) })
     }
 
     pub(crate) fn load(config: &Config) -> Option<Self> {
-        // A missing feature list leaves this route on PHP. An empty list means no integrations.
-        let enabled = env_raw("_APP_CONSOLE_FEATURES")?;
         let domain_target_cname = env("_APP_DOMAIN_TARGET_CNAME").unwrap_or_default();
         let domain_target_a = env_or("_APP_DOMAIN_TARGET_A", "").split(',').next().unwrap_or_default().to_owned();
         let domain_target_aaaa = env("_APP_DOMAIN_TARGET_AAAA").unwrap_or_default();
@@ -118,22 +137,6 @@ impl Settings {
         let domain_target_caa =
             env("_APP_DOMAIN_TARGET_CAA").map(|issuer| format!(r#"0 issue "{issuer}""#)).unwrap_or_default();
 
-        let features = enabled.split_ascii_whitespace().collect::<Vec<_>>();
-        let mut vcs_providers = Vec::new();
-        let mut vcs_providers_with_repository_creation = Vec::new();
-        let mut vcs_providers_with_public_repositories = Vec::new();
-        for provider in ["github", "gitea", "gitlab", "origin", "entire", "bitbucket"] {
-            if features.contains(&provider) {
-                vcs_providers.push(provider);
-                if provider != "origin" {
-                    vcs_providers_with_repository_creation.push(provider);
-                }
-                if !matches!(provider, "origin" | "entire") {
-                    vcs_providers_with_public_repositories.push(provider);
-                }
-            }
-        }
-
         Some(Self {
             domain_target_cname,
             domain_target_a,
@@ -143,12 +146,12 @@ impl Settings {
             storage_limit: env_int("_APP_STORAGE_LIMIT", 0),
             compute_size_limit: env_int("_APP_COMPUTE_SIZE_LIMIT", 0),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled").into_owned(),
-            vcs_enabled: !vcs_providers.is_empty(),
-            vcs_providers,
-            vcs_providers_with_repository_creation,
-            vcs_providers_with_public_repositories,
+            vcs_enabled: false,
+            vcs_providers: Vec::new(),
+            vcs_providers_with_repository_creation: Vec::new(),
+            vcs_providers_with_public_repositories: Vec::new(),
             domain_enabled,
-            reviews_enabled: features.contains(&"reviews"),
+            reviews_enabled: false,
             domain_sites: config.platform.get("sitesDomain")?.as_str()?.to_owned(),
             domain_functions: config.platform.get("functionsDomain")?.as_str()?.to_owned(),
             options_force_https: env("_APP_OPTIONS_FORCE_HTTPS").unwrap_or_default(),

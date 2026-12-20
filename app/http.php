@@ -66,6 +66,12 @@ $container->set('pools', function ($register) {
 $payloadSize = 12 * (1024 * 1024); // 12MB - adding slight buffer for headers and other data that might be sent with the payload - update later with valid testing
 $totalWorkers = intval(System::getEnv('_APP_CPU_NUM', swoole_cpu_num())) * intval(System::getEnv('_APP_WORKER_PER_CORE', 6));
 
+// Development Compose mounts this directory read-only in Rust. Never reuse a previous boot's flags.
+$consoleFeatures = '/run/appwrite-console/features.json';
+if (\is_file($consoleFeatures)) {
+    \unlink($consoleFeatures);
+}
+
 if (\is_file(APP_READINESS_MARKER)) {
     \unlink(APP_READINESS_MARKER);
 }
@@ -185,11 +191,11 @@ function createDatabase(Container $resources, string $resourceKey, string $dbNam
     Span::current()?->finish();
 }
 
-$http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorkers, $container) {
+$http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorkers, $container, $consoleFeatures) {
     /** @var \Utopia\Pools\Group $pools */
     $pools = $container->get('pools');
 
-    go(function () use ($container, $pools) {
+    go(function () use ($container, $pools, $consoleFeatures) {
 
         /** @var array $collections */
         $collections = Config::getParam('collections', []);
@@ -339,6 +345,22 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
 
             Span::add('database.collections_created', $collectionsCreated);
             Span::current()?->finish();
+        }
+
+        if (\is_dir(\dirname($consoleFeatures))) {
+            try {
+                $features = [
+                    'providers' => $container->get('vcsProviders')(),
+                    'reviews' => System::getEnv('_APP_REVIEWS_SECRET', '') !== '',
+                ];
+                $temporary = $consoleFeatures . '.tmp';
+                if (\file_put_contents($temporary, \json_encode($features, JSON_THROW_ON_ERROR)) !== false) {
+                    \rename($temporary, $consoleFeatures);
+                }
+            } catch (\Throwable) {
+                // A missing file leaves Console variables on PHP.
+                Console::warning('Console integration status unavailable for Rust.');
+            }
         }
 
         // The container healthcheck gates on this file. The listener opens before this
