@@ -87,6 +87,18 @@ export function CreateBuild({
   const t = useT()
   const navigate = useNavigate()
   const [draft, setDraft] = useState(() => emptyDraft(app, targets))
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setDraft(emptyDraft(app, targets))
+  }
+  if (draft.targetId === '' && targets[0]) {
+    setDraft({
+      ...draft,
+      targetId: targets[0].$id,
+      versionCode: nextVersionCode(targets[0]),
+    })
+  }
   const createBuild = useCreateDistributionBuild(projectId)
 
   const target = targets.find((item) => item.$id === draft.targetId)
@@ -100,7 +112,6 @@ export function CreateBuild({
 
   const handleOpenChange = (next: boolean) => {
     if (busy) return
-    if (!next) setDraft(emptyDraft(app, targets))
     onOpenChange(next)
   }
 
@@ -137,7 +148,6 @@ export function CreateBuild({
       {
         onSuccess: (build) => {
           toast.success(t('Build started'))
-          setDraft(emptyDraft(app, targets))
           onOpenChange(false)
           void navigate({
             to: '/projects/$projectId/distribution/$appId/builds/$buildId',
