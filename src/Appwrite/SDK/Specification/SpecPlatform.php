@@ -70,7 +70,7 @@ final class SpecPlatform extends Appwrite
 
             if (empty($this->routes[$module])) {
                 // A dropped export must never fall back to PHP for a migrated module.
-                if (\in_array($module, ['account', 'advisor', 'alerts', 'avatars', 'databases', 'functions', 'graphql', 'messaging', 'migrations', 'organization', 'presences', 'project', 'projects', 'reviews', 'sites', 'teams', 'vcs', 'videos', 'webhooks'], true)) {
+                if (\in_array($module, ['account', 'advisor', 'alerts', 'avatars', 'databases', 'functions', 'graphql', 'messaging', 'migrations', 'organization', 'presences', 'project', 'projects', 'reviews', 'sites', 'storage', 'teams', 'vcs', 'videos', 'webhooks'], true)) {
                     throw new \LogicException("Missing Rust $module declarations");
                 }
                 parent::initHttp([$service]);
@@ -126,6 +126,9 @@ final class SpecPlatform extends Appwrite
             }
             // PHP serializes the plan-dependent creation default as an empty object.
             // Associative JSON decoding loses the distinction between {} and [].
+            if ($param['validator'] === 'FileSize' && $param['default'] === []) {
+                $param['default'] = static fn (array $plan) => empty($plan['fileSize']) ? (int) System::getEnv('_APP_STORAGE_LIMIT', 0) : $plan['fileSize'] * 1000 * 1000;
+            }
             if ($param['validator'] === 'ComputeSpecification' && $param['default'] === []) {
                 $param['default'] = new \stdClass();
             }
