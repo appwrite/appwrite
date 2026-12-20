@@ -7,6 +7,7 @@ namespace Tests\Unit\SDK;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Specification\Format;
+use Appwrite\SDK\Specification\SpecPlatform;
 use PHPUnit\Framework\TestCase;
 use Utopia\Http\Http;
 
@@ -28,6 +29,18 @@ final class ParametersTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         require_once __DIR__ . '/../../../app/controllers/general.php';
+
+        self::$methods = self::methods();
+    }
+
+    /**
+     * The registered routes' SDK methods, each with its params in SDK order.
+     *
+     * @return array<string, array<string, list<string>>>
+     */
+    public static function methods(): array
+    {
+        $collected = [];
 
         foreach (Http::getRoutes() as $routes) {
             foreach ($routes as $route) {
@@ -86,23 +99,29 @@ final class ParametersTest extends TestCase
                     foreach ($method->getAuth() as $auth) {
                         $platform = $auth instanceof AuthType ? $auth->getPlatform() : null;
                         if ($platform !== null) {
-                            self::$methods[$platform][$method->getNamespace() . '.' . $method->getMethodName()] = $names;
+                            $collected[$platform][$method->getNamespace() . '.' . $method->getMethodName()] = $names;
                         }
                     }
                 }
             }
         }
 
-        \ksort(self::$methods);
-        foreach (self::$methods as &$methods) {
+        \ksort($collected);
+        foreach ($collected as &$methods) {
             \ksort($methods);
         }
+
+        return $collected;
     }
 
     public function testReleasedOrderIsKept(): void
     {
-        foreach ($this->locked() as $platform => $methods) {
+        foreach (self::locked() as $platform => $methods) {
             foreach ($methods as $name => $locked) {
+                if (self::rustOnly($name)) {
+                    continue;
+                }
+
                 $this->assertArrayHasKey($name, self::$methods[$platform] ?? [], "SDK method '{$name}' was removed from the {$platform} SDKs. Removing a method breaks every call to it; if this is an intended breaking change, delete it from app/config/sdks/parameters.lock.json.");
 
                 $current = self::$methods[$platform][$name];
@@ -127,7 +146,7 @@ final class ParametersTest extends TestCase
 
     public function testMethodsAreLocked(): void
     {
-        $locked = $this->locked();
+        $locked = self::locked();
 
         foreach (self::$methods as $platform => $methods) {
             foreach ($methods as $name => $params) {
@@ -141,9 +160,18 @@ final class ParametersTest extends TestCase
     }
 
     /**
+     * Whether `$name` belongs to a module with no PHP routes left. Its declarations come from the
+     * Rust API, so tests/e2e/specs/SpecParityTest.php checks its locked order.
+     */
+    public static function rustOnly(string $name): bool
+    {
+        return \array_key_exists(\explode('.', $name)[0], SpecPlatform::RUST_ONLY);
+    }
+
+    /**
      * @return array<string, array<string, list<string>>>
      */
-    private function locked(): array
+    public static function locked(): array
     {
         return \json_decode((string) \file_get_contents(self::LOCK), true, flags: JSON_THROW_ON_ERROR);
     }

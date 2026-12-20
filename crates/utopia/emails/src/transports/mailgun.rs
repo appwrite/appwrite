@@ -42,9 +42,9 @@ impl fmt::Debug for MailgunConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MailgunConfig")
             .field("api_key", &"<redacted>")
-            .field("domain", &self.domain)
-            .field("base_url", &self.base_url)
-            .field("user_agent", &self.user_agent)
+            .field("domain", &"<redacted>")
+            .field("base_url", &"<redacted>")
+            .field("user_agent", &"<redacted>")
             .field("timeout", &self.timeout)
             .field("connect_timeout", &self.connect_timeout)
             .finish()
@@ -89,6 +89,13 @@ impl MailgunTransport {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
         Self { http, config }
     }
+
+    /// Replace the HTTP client, including its timeouts. Use a single-attempt
+    /// client so a lost response never triggers an implicit second POST.
+    pub fn with_client(mut self, client: HttpClient) -> Self {
+        self.http = client;
+        self
+    }
 }
 
 #[async_trait]
@@ -107,8 +114,8 @@ impl Transport for MailgunTransport {
             )));
         }
 
-        let hex =
-            random_hex(16).map_err(|e| TransportError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
+        let hex = random_hex(16)
+            .map_err(|_| TransportError::Delivery(DeliveryFailure::new("Email request failed", false, 0)))?;
         let boundary = format!("utopia-mg-{hex}");
         let mut body = Vec::new();
 
@@ -171,28 +178,14 @@ impl Transport for MailgunTransport {
             .body(body)
             .send()
             .await
-            .map_err(|e| TransportError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
+            .map_err(|_| TransportError::Delivery(DeliveryFailure::new("Email request failed", false, 0)))?;
 
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
             return Ok(SendOutcome::success_for(mail));
         }
 
-        let parsed: Option<Value> = serde_json::from_slice(response.body()).ok();
-        let message =
-            parsed.as_ref().and_then(|v| v.get("message")).and_then(Value::as_str).map(str::to_owned).unwrap_or_else(
-                || {
-                    let raw = String::from_utf8_lossy(response.body());
-                    if raw.is_empty() { format!("Mailgun HTTP {status}") } else { raw.into_owned() }
-                },
-            );
-
-        if status == 400 || status == 422 {
-            return Err(TransportError::Rejected(message));
-        }
-
-        let permanent = matches!(status, 401 | 403 | 404 | 413);
-        Err(TransportError::Delivery(DeliveryFailure::new(message, permanent, status)))
+        Err(super::single_http_error(status))
     }
 }
 
@@ -201,7 +194,7 @@ fn validate_domain(domain: &str) -> Result<(), TransportError> {
         || domain.contains("..")
         || !domain.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
     {
-        return Err(TransportError::Rejected(format!("Invalid Mailgun domain: {domain:?}")));
+        return Err(TransportError::Rejected("Invalid Mailgun domain".into()));
     }
     Ok(())
 }

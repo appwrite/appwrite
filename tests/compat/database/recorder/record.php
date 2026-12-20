@@ -124,10 +124,7 @@ Classes::load();
 
 // PHPUnit's configuration, which some TestCase methods read; the tests run
 // outside its runner.
-\PHPUnit\TextUI\Configuration\Registry::init(
-    (new \PHPUnit\TextUI\CliArguments\Builder())->fromParameters([]),
-    \PHPUnit\TextUI\XmlConfiguration\DefaultConfiguration::create(),
-);
+(new \PHPUnit\TextUI\Configuration\Builder())->build(['phpunit', '--no-configuration']);
 
 $profile = $argv[1] ?? 'postgres';
 $filter = $argv[2] ?? null;

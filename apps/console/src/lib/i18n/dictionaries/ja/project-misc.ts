@@ -1613,6 +1613,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Compute over time': '経時的なコンピュート',
   'Copy API endpoint': 'API エンドポイントをコピー',
   'Copy project ID': 'プロジェクト ID をコピー',
+  'Copy environment ID': '環境 ID をコピー',
   "Couldn't load bandwidth": '帯域幅を読み込めませんでした',
   "Couldn't load compute": 'コンピュートを読み込めませんでした',
   "Couldn't load executions": '実行を読み込めませんでした',
@@ -3908,6 +3909,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '英小文字、数字、ハイフンを使い、先頭は英字か数字にしてください。',
   'What your apps pass as the environment next to the project ID, so pick one you can type: staging, preview, qa.':
     'アプリがプロジェクト ID と一緒に環境として渡す値です。staging、preview、qa のように入力しやすいものを選んでください。',
+  'Use your project ID and environment ID, joined by a slash, as the access key and an API key with these Storage scopes as the secret:':
+    'プロジェクト ID と環境 ID をスラッシュでつないだものをアクセスキーに、次の Storage スコープを持つ API キーをシークレットに使います:',
   'Connect to this environment': 'この環境に接続',
   'Same endpoint and project ID as production. The environment ID is what tells them apart.':
     'エンドポイントとプロジェクト ID は本番と同じです。環境 ID で区別します。',
@@ -4945,7 +4948,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Log volume': 'ログ量',
   'Message copied': 'メッセージをコピーしました',
   'Newer line': '新しい行',
-  'No deployment selected': 'デプロイが選択されていません',
   'No lines in this time range': 'この時間範囲に行はありません',
   'No matching lines': '一致する行はありません',
   'No resources found': 'リソースが見つかりません',
@@ -4955,8 +4957,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Only this resource': 'このリソースのみ',
   'Open function': '関数を開く',
   'Open site': 'サイトを開く',
-  'Pick a deployment to see its logs.':
-    'ログを表示するデプロイを選択してください。',
   'Reset zoom': 'ズームをリセット',
   'Search logs': 'ログを検索',
   'Search resources': 'リソースを検索',
@@ -4975,8 +4975,10 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'ご利用のプランでは、ログを一定期間だけ保持します。より新しい範囲を選択するか、プランをアップグレードして保持期間を延ばしてください。',
   'Show the last 24 hours': '過去 24 時間を表示',
   "Your project's runtime logs": 'プロジェクトのランタイムログ',
-  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.':
-    '関数、サイト、専用データベースが出力した行は数秒でここに表示され、検索、絞り込み、詳細の確認ができます。この時間範囲にはまだ何も出力されていません。',
+  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in the last 24 hours.':
+    '関数、サイト、専用データベースが出力した行は数秒でここに表示され、検索、絞り込み、詳細の確認ができます。過去 24 時間には何も出力されていません。',
+  'Nothing was written in this range. Pick a longer one to look further back.':
+    'この範囲には何も出力されていません。さらにさかのぼるには、より長い範囲を選択してください。',
   "Logs may not be collected in this project's region yet.":
     'このプロジェクトのリージョンでは、まだログが収集されていない可能性があります。',
   'Every line, as it is written': '出力されたすべての行をすぐに',
@@ -5099,4 +5101,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   Outage: '障害',
   'Down for': 'ダウン時間',
   'Endpoints affected': '影響を受けたエンドポイント',
+  'The operation already finished.': 'この操作はすでに完了しています。',
+  'Scan the collection and its indexes for corruption and inconsistencies. The standard check runs in the background without blocking reads and writes. The full check is slower and locks the collection while it runs.':
+    'コレクションとそのインデックスをスキャンし、破損や不整合がないかを検査します。標準の検査はバックグラウンドで実行され、読み取りと書き込みを妨げません。完全検査は時間がかかり、実行中はコレクションをロックします。',
 }

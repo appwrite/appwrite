@@ -10,9 +10,9 @@ use Utopia\System\System;
 
 /**
  * The server secret, `_APP_OPENSSL_KEY_V{version}`. Rotating it adds a version:
- * the current one (`_APP_OPENSSL_KEY_CURRENT`) signs tokens and encrypts data,
- * every configured version from `_APP_OPENSSL_KEY_OLDEST` up still verifies
- * tokens, and stored data is decrypted by the version it records.
+ * the current one (`_APP_OPENSSL_KEY_CURRENT`) encrypts data, and stored data is
+ * decrypted by the version it records. It never signs tokens: `SigningKey` does,
+ * and still verifies tokens this key signed before a signing key was configured.
  */
 final class EncryptionKey
 {
@@ -33,7 +33,7 @@ final class EncryptionKey
     }
 
     /**
-     * The version new tokens are signed and new data is encrypted with.
+     * The version new data is encrypted with.
      */
     public static function version(): string
     {
@@ -53,7 +53,8 @@ final class EncryptionKey
     /**
      * Keys a token or signature is verified against, current first. Versions
      * are walked up from the oldest accepted one until one is not configured,
-     * so the next key can be deployed before it becomes current.
+     * so the next key can be deployed before it becomes current. Tokens are
+     * verified with `SigningKey::accepted()` instead.
      *
      * @return list<string>
      */
@@ -70,6 +71,8 @@ final class EncryptionKey
 
     /**
      * Decode a JWT signed with any accepted key.
+     *
+     * @deprecated Use SigningKey::decode(), which also accepts the signing key.
      *
      * @return array<string, mixed>
      * @throws JWTException
