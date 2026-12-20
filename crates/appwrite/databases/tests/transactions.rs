@@ -176,6 +176,28 @@ async fn upserts_and_bulk_creates_read_as_staged() {
         "{}",
         recreated.raw
     );
+    // A patch has no ID field until the upsert puts the operation's ID on it.
+    let ids = Query::equal("$id", ["b1", "b2"]).to_json().unwrap();
+    stage(
+        &stack,
+        "patched",
+        "pending",
+        &[],
+        &[
+            ("update", Some("b1"), json!({"title":"First"})),
+            ("update", Some("b2"), json!({"title":"Second"})),
+            ("upsert", Some("b1"), json!({"$id":"ignored","pages":10})),
+            ("bulkUpsert", None, json!([{"$id":"b2","pages":20}])),
+            ("bulkUpdate", None, json!({"queries":[ids],"data":{"title":"Matched"}})),
+        ],
+    )
+    .await;
+    for (id, pages) in [("b1", 10), ("b2", 20)] {
+        let row = stack.get(&format!("{BOOKS}/{id}?transactionId=patched"), &keyed).await;
+        assert_eq!(row.body["$id"], id);
+        assert_eq!(row.body["title"], "Matched");
+        assert_eq!(row.body["pages"], pages);
+    }
     remove_databases("tx-upsert");
 }
 
@@ -209,14 +231,24 @@ async fn users_see_only_transactions_they_may_read() {
     remove_databases("tx-users");
 }
 
+fn title_prefix() -> String {
+    Query::starts_with("title", "Du").to_json().unwrap()
+}
+
 /// What Rust does not replay as PHP does goes to PHP: queries, collections with relationships,
-/// bulk updates and deletes, an update after a delete, and increments of values that are not
+/// bulk changes filtered by prefix, an update after a delete, and increments of values that are not
 /// plain numbers.
 #[utopia_async::test]
 async fn unported_transaction_reads_go_to_php() {
     let stack = serving("tx-unported").await;
-    stage(&stack, "bulk", "pending", &[], &[("bulkUpdate", None, json!({"queries": [], "data": {"title": "x"}}))])
-        .await;
+    stage(
+        &stack,
+        "bulk",
+        "pending",
+        &[],
+        &[("bulkUpdate", None, json!({"queries": [title_prefix()], "data": {"title": "x"}}))],
+    )
+    .await;
     stage(
         &stack,
         "gone",
@@ -251,9 +283,8 @@ async fn unported_transaction_reads_go_to_php() {
 /// `XList.php` over `TransactionState::listDocuments()` and `countDocuments()`: a transaction
 /// that stages nothing in the collection (none at all, only in another collection, or no longer
 /// pending) lists the stored rows exactly as a plain list does, total included, and is never
-/// served from the list cache. A key naming a missing transaction is refused as not found; a
-/// list over rows staged by a bulk delete, and any aggregation or `groupBy` within a transaction, still
-/// goes to PHP.
+/// served from the list cache. A missing transaction returns 404. Prefix-filtered bulk deletes,
+/// aggregations and `groupBy` still go to PHP.
 #[utopia_async::test]
 async fn lists_where_nothing_is_staged_read_the_stored_rows() {
     let stack = serving("tx-lists").await;
@@ -272,7 +303,7 @@ async fn lists_where_nothing_is_staged_read_the_stored_rows() {
     // `replay()` keys a create without an ID nowhere: the collection's state stays empty
     // (`TransactionState.php:744-753`), and `listDocuments()` reads the stored rows (`:139-141`).
     stage(&stack, "noop", "pending", &[], &[("create", None, json!({"title": "No ID"}))]).await;
-    stage(&stack, "here", "pending", &[], &[("bulkDelete", None, json!({"queries": []}))]).await;
+    stage(&stack, "here", "pending", &[], &[("bulkDelete", None, json!({"queries": [title_prefix()]}))]).await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
 
@@ -356,7 +387,7 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
     .await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    let cases: [(&[&str], &[&str], i64); 6] = [
+    let cases: [(&[&str], &[&str], i64); 8] = [
         // No order: `orders()` (`:442-459`) adds `$sequence` ascending; `sortKey()` (`:523-538`)
         // puts the pending `n1` ([2, 0, 0]) after every stored row ([1, sequence, 0]). Total
         // (`:259`): 3 counted - 2 stored staged rows (b1, b2) + 2 matching (n1, b1) = 3.
@@ -377,6 +408,9 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
         // (`:428-432`), so 512 > 300 matches in memory. Stored: b1 and b2 count and match:
         // 2 - 2 + 1 = 1.
         (&[r#"{"method":"greaterThan","attribute":"pages","values":[300]}"#], &["b1"], 1),
+        // A pending and a stored row sit exactly on the two inclusive endpoints.
+        (&[r#"{"method":"between","attribute":"pages","values":[7,249]}"#], &["b3", "n1"], 2),
+        (&[r#"{"method":"notBetween","attribute":"pages","values":[7,249]}"#], &["b1"], 1),
         // `title == "Dune"`: b1's staged title touches the filter and no longer matches:
         // 1 counted (b1) - 1 stored match (b1) + 0 = 0.
         (&[r#"{"method":"equal","attribute":"title","values":["Dune"]}"#], &[], 0),
@@ -487,6 +521,53 @@ async fn lists_lay_bulk_staged_rows_over_the_stored_ones() {
         (json!("Dune"), json!(900), json!(9.5))
     );
     assert_eq!(listed.body["documents"][4]["title"], "K2", "{}", listed.raw);
+    let by_id = |ids: &[&str]| json!({"method":"equal","attribute":"$id","values":ids}).to_string();
+    stage(
+        &stack,
+        "filtered",
+        "pending",
+        &[],
+        &[
+            ("bulkCreate", None, json!([{"$id":"k1","title":"K1"},{"$id":"k2","title":"K2"}])),
+            ("bulkUpdate", None, json!({"queries":[by_id(&["k1","k2","b1"])],"data":{"title":"Edited"}})),
+            ("bulkDelete", None, json!({"queries":[by_id(&["k2"])]})),
+        ],
+    )
+    .await;
+    let listed = stack.get(&listing("filtered", &[]), &keyed).await;
+    assert_eq!(ids(&listed), (owned(&["b1", "b2", "b3", "k1"]), 4), "{}", listed.raw);
+    assert_eq!(listed.body["documents"][0]["title"], "Dune");
+    assert_eq!(listed.body["documents"][3]["title"], "Edited");
+    let edited = stack.get(&format!("{BOOKS}/k1?transactionId=filtered"), &keyed).await;
+    assert_eq!(edited.body["title"], "Edited", "{}", edited.raw);
+    let deleted = stack.get(&format!("{BOOKS}/k2?transactionId=filtered"), &keyed).await;
+    assert_eq!(deleted.status, 404, "{}", deleted.raw);
+    // The pending row has no page count. Neither range predicate matches it.
+    for method in ["between", "notBetween"] {
+        let filter = json!({"method":method,"attribute":"pages","values":[7,249]}).to_string();
+        let listed = stack.get(&listing("filtered", &[&filter]), &keyed).await;
+        assert_eq!(listed.status, 200, "{}", listed.raw);
+        assert!(!ids(&listed).0.iter().any(|id| id == "k1"), "{}", listed.raw);
+    }
+    let minimum = Query::greater_than_equal("pages", 2).to_json().unwrap();
+    let maximum = Query::less_than("pages", 3).to_json().unwrap();
+    let edited = Query::equal("title", ["Edited"]).to_json().unwrap();
+    stage(
+        &stack,
+        "scalar",
+        "pending",
+        &[],
+        &[
+            ("bulkCreate", None, json!([{"$id":"k1","title":"K1","pages":2},{"$id":"k2","title":"K2","pages":3}])),
+            ("bulkUpdate", None, json!({"queries":[minimum,maximum],"data":{"title":"Edited"}})),
+            ("bulkDelete", None, json!({"queries":[edited]})),
+        ],
+    )
+    .await;
+    let listed = stack.get(&listing("scalar", &[]), &keyed).await;
+    assert_eq!(ids(&listed), (owned(&["b1", "b2", "b3", "k2"]), 4), "{}", listed.raw);
+    let deleted = stack.get(&format!("{BOOKS}/k1?transactionId=scalar"), &keyed).await;
+    assert_eq!(deleted.status, 404, "{}", deleted.raw);
     remove_databases("tx-bulk-lists");
 }
 
@@ -497,11 +578,25 @@ async fn lists_over_more_staged_rows_than_a_query_takes() {
     let stack = serving("tx-many").await;
     let rows: Vec<serde_json::Value> =
         (0..5001).map(|i| json!({"$id": format!("m{i}"), "title": "M", "pages": i})).collect();
-    stage(&stack, "t1", "pending", &[], &[("bulkCreate", None, serde_json::Value::Array(rows))]).await;
+    let selected = Query::equal("$id", ["m0", "m4999", "m5000"]).to_json().unwrap();
+    stage(
+        &stack,
+        "t1",
+        "pending",
+        &[],
+        &[
+            ("bulkCreate", None, serde_json::Value::Array(rows)),
+            ("bulkUpdate", None, json!({"queries":[selected],"data":{"title":"Selected"}})),
+        ],
+    )
+    .await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
     let listed = stack.get(&listing("t1", &[r#"{"method":"limit","values":[2]}"#]), &keyed).await;
     assert_eq!((listed.status, listed.body["total"].clone()), (200, json!(5003)), "{}", listed.raw);
+    let filter = Query::equal("title", ["Selected", "Also selected"]).to_json().unwrap();
+    let listed = stack.get(&listing("t1", &[&filter]), &keyed).await;
+    assert_eq!(ids(&listed), (owned(&["m0", "m4999", "m5000"]), 3), "{}", listed.raw);
     remove_databases("tx-many");
 }
 
@@ -583,8 +678,14 @@ async fn unported_lists_over_staged_rows_go_to_php() {
         ],
     )
     .await;
-    stage(&stack, "bulk", "pending", &[], &[("bulkUpdate", None, json!({"queries": [], "data": {"title": "x"}}))])
-        .await;
+    stage(
+        &stack,
+        "bulk",
+        "pending",
+        &[],
+        &[("bulkUpdate", None, json!({"queries": [title_prefix()], "data": {"title": "x"}}))],
+    )
+    .await;
     stage(
         &stack,
         "gone",
@@ -1434,8 +1535,87 @@ async fn operation_upserts_keep_literal_ids_and_merge_partial_writes() {
     remove_databases("tx-stage-upsert-id");
 }
 
-/// What is not ported is refused before anything is staged: other actions, wherever they stand
-/// in the request, and collections with relationships.
+#[utopia_async::test]
+async fn bulk_operations_validate_access_and_stage_one_log_per_action() {
+    let stack = serving("tx-stage-bulk").await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    let id = created.body["$id"].as_str().unwrap();
+    let target = format!("{}/{id}/operations", TRANSACTIONS[0]);
+    let op = |action: &str, data: serde_json::Value| json!({"action":action,"databaseId":"legacy","collectionId":"books","data":data});
+    let create = op(
+        "bulkCreate",
+        json!([
+            {"$id":"unique()","title":"Generated","$permissions":["write(\"any\")"]},
+            {"$id":"b3","title":"First","pages":7}
+        ]),
+    );
+    let upsert = op("bulkUpsert", json!([{"$id":"b3","title":"Edited"}]));
+    let update = op("bulkUpdate", json!({"queries":[],"data":{"$permissions":["write(\"any\")"]}}));
+    let delete = op("bulkDelete", json!({"queries":[]}));
+    for action in [&create, &upsert, &update, &delete] {
+        let denied = write(&stack, "POST", &target, &[ADA], json!({"operations":[action]})).await;
+        assert_eq!((denied.status, denied.kind()), (401, "general_unauthorized_scope"));
+    }
+    for (invalid, message) in [
+        (op("bulkUpdate", json!({"queries":[]})), "Key 'data' is required in data for bulkUpdate"),
+        (op("bulkDelete", json!({"queries":[1]})), "Key 'data.queries' must contain only strings for bulkDelete"),
+        (
+            op("bulkUpsert", json!([{"$id":"b3","$permissions":"bad"}])),
+            "Permissions must be an array of permission strings.",
+        ),
+    ] {
+        let bad = write(&stack, "POST", &target, &keyed, json!({"operations":[create,invalid]})).await;
+        assert_eq!(bad.status, 400);
+        assert!(bad.body["message"].as_str().unwrap().ends_with(message));
+    }
+    let mut related = create.clone();
+    related["collectionId"] = json!("posts");
+    let bad = write(&stack, "POST", &target, &keyed, json!({"operations":[create,related]})).await;
+    assert_eq!(bad.body["message"], "Bulk operations are not supported for collectionId with relationship attributes");
+    assert_eq!(staged(&stack, id).await, (0, 0));
+    let answer = write(&stack, "POST", &target, &keyed, json!({"operations":[create,upsert]})).await;
+    assert_eq!(answer.status, 201);
+    let read = stack.get(&format!("{BOOKS}/b3?transactionId={id}"), &keyed).await;
+    assert_eq!(read.body["title"], "Edited");
+    assert_eq!(read.body["pages"], 7);
+    let listed = stack.get(&format!("{BOOKS}?transactionId={id}"), &keyed).await;
+    let generated =
+        listed.body["documents"].as_array().unwrap().iter().find(|row| row["title"] == "Generated").unwrap();
+    assert_ne!(generated["$id"], "unique()");
+    assert!(!generated["$id"].as_str().unwrap().is_empty());
+    assert_eq!(generated["$permissions"], json!(["update(\"any\")", "delete(\"any\")"]));
+    let single = json!({"action":"delete","databaseId":"legacy","collectionId":"books","documentId":"b1"});
+    let unsupported = op("bulkUpdate", json!({"queries":[title_prefix()],"data":{"title":"Other"}}));
+    let refused = write(&stack, "POST", &target, &keyed, json!({"operations":[unsupported,single]})).await;
+    assert_eq!(refused.headers["x-appwrite-unported-reason"], "transaction");
+    assert_eq!(staged(&stack, id).await, (2, 2));
+    let added = write(&stack, "POST", &target, &keyed, json!({"operations":[update]})).await;
+    assert_eq!(added.status, 201);
+    let read = stack.get(&format!("{BOOKS}/b3?transactionId={id}"), &keyed).await;
+    assert_eq!(read.body["$permissions"], json!(["update(\"any\")", "delete(\"any\")"]), "{}", read.raw);
+    let removed = write(&stack, "POST", &target, &keyed, json!({"operations":[delete]})).await;
+    assert_eq!(removed.status, 201);
+    assert_eq!(stack.get(&format!("{BOOKS}/b3?transactionId={id}"), &keyed).await.status, 404);
+    let listed = stack.get(&format!("{BOOKS}?transactionId={id}"), &keyed).await;
+    let plain = stack.get(BOOKS, &keyed).await;
+    assert_eq!(ids(&listed), ids(&plain));
+    assert_eq!(staged(&stack, id).await, (4, 4));
+    let logs = stack
+        .seeded
+        .db
+        .find("transactionLogs", vec![Query::equal("action", ["bulkUpdate"])], utopia_database::PermissionType::Read)
+        .await
+        .unwrap();
+    let update = logs[0].plain_copy();
+    let json = php_std::Value::Array(update).to_json();
+    assert_eq!(json["data"]["data"]["$permissions"], json!(["update(\"any\")", "delete(\"any\")"]));
+    assert_eq!(stack.get(&format!("{BOOKS}/b3"), &keyed).await.status, 404);
+    remove_databases("tx-stage-bulk");
+}
+
+/// Unsupported collections and dedicated databases leave earlier operations unstaged.
 #[utopia_async::test]
 async fn unported_operations_go_to_php() {
     let stack = serving("tx-stage-unported").await;
@@ -1444,7 +1624,6 @@ async fn unported_operations_go_to_php() {
     let keyed = [("x-appwrite-key", key.as_str())];
     let first = json!({"action": "delete", "databaseId": "legacy", "collectionId": "books", "documentId": "b1"});
     for (second, reason) in [
-        (json!({"action": "bulkDelete"}), "bulk"),
         (
             json!({"action": "delete", "databaseId": "legacy", "collectionId": "posts", "documentId": "p1"}),
             "transaction",

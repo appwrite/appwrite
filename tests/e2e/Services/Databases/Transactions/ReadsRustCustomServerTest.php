@@ -565,6 +565,77 @@ final class ReadsRustCustomServerTest extends Scope
         }
     }
 
+    public function testStageBulkOperationsAcrossBothApis(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $database = Id::unique();
+        $rows = $this->rows([['key' => 'balance', 'type' => 'integer', 'required' => true]], $database);
+
+        foreach (['databases' => 'collectionId', 'tablesdb' => 'tableId'] as $api => $container) {
+            foreach ([$this->php, $this->rust] as $writer) {
+                $id = $this->startTransaction($headers);
+                $transaction = "/$api/transactions/$id";
+                $first = Id::unique();
+                $second = Id::unique();
+                $third = Id::unique();
+                $base = ['databaseId' => $database, $container => 'books'];
+                $operations = [
+                    $base + ['action' => 'bulkCreate', 'data' => [['$id' => $first, 'balance' => 1], ['$id' => $second, 'balance' => 2]]],
+                    $base + ['action' => 'bulkUpsert', 'data' => [['$id' => $second, 'balance' => 3], ['$id' => $third, 'balance' => 4]]],
+                    $base + ['action' => 'bulkUpdate', 'data' => ['queries' => [Query::equal('$id', [$first])->toString(), Query::between('balance', 1, 2)->toString()], 'data' => ['balance' => 5]]],
+                    $base + ['action' => 'bulkDelete', 'data' => ['queries' => [Query::equal('$id', [$third])->toString()]]],
+                ];
+                $staged = $writer->call(Client::METHOD_POST, "$transaction/operations", $headers + ['x-appwrite-fallback' => '1'], ['operations' => $operations], followRedirects: false);
+                $this->assertSame(201, $staged['headers']['status-code']);
+                $this->assertSame(4, $staged['body']['operations']);
+                foreach ([$first, $second, $third] as $row) {
+                    $this->assertRowView("$rows/$row", $headers, [], null);
+                }
+                $tx = ['transactionId' => $id];
+                $this->assertRowView("$rows/$first", $headers, $tx, ['balance' => 5]);
+                $this->assertRowView("$rows/$second", $headers, $tx, ['balance' => 3]);
+                $this->assertRowView("$rows/$third", $headers, $tx, null);
+                $finished = $this->php->call(Client::METHOD_PATCH, $transaction, $headers, ['commit' => true]);
+                $this->assertSame(200, $finished['headers']['status-code']);
+                $this->assertRowView("$rows/$first", $headers, [], ['balance' => 5]);
+                $this->assertRowView("$rows/$second", $headers, [], ['balance' => 3]);
+                $this->assertRowView("$rows/$third", $headers, [], null);
+            }
+        }
+    }
+
+    public function testEmptyBulkFiltersMatchOnlyRowsStagedSoFar(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $database = Id::unique();
+        $rows = $this->rows([['key' => 'balance', 'type' => 'integer', 'required' => true]], $database);
+        $id = $this->startTransaction($headers);
+        $transaction = "/tablesdb/transactions/$id";
+        $tx = ['transactionId' => $id];
+        $base = ['databaseId' => $database, 'tableId' => 'books'];
+        $first = Id::unique();
+        $later = Id::unique();
+        try {
+            $created = $this->php->call(Client::METHOD_POST, "$transaction/operations", $headers, ['operations' => [
+                $base + ['action' => 'bulkCreate', 'data' => [['$id' => $first, 'balance' => 1]]],
+                $base + ['action' => 'bulkUpdate', 'data' => ['queries' => [], 'data' => ['balance' => 5]]],
+            ]]);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $this->assertRowView("$rows/$first", $headers, $tx, ['balance' => 5]);
+            $changed = $this->rust->call(Client::METHOD_POST, "$transaction/operations", $headers + ['x-appwrite-fallback' => '1'], ['operations' => [
+                $base + ['action' => 'bulkDelete', 'data' => ['queries' => []]],
+                $base + ['action' => 'bulkCreate', 'data' => [['$id' => $later, 'balance' => 3]]],
+            ]], followRedirects: false);
+            $this->assertSame(201, $changed['headers']['status-code']);
+            $this->assertRowView("$rows/$first", $headers, $tx, null);
+            $this->assertRowView("$rows/$later", $headers, $tx, ['balance' => 3]);
+        } finally {
+            $finish = $this->php->call(Client::METHOD_PATCH, $transaction, $headers, ['rollback' => true]);
+            $this->assertSame(200, $finish['headers']['status-code']);
+        }
+        $this->assertRowView("$rows/$later", $headers, [], null);
+    }
+
     public function testMixedBatchFallsBackBeforeStagingAcrossBothApis(): void
     {
         $headers = $this->headers + $this->getHeaders();
@@ -584,14 +655,18 @@ final class ReadsRustCustomServerTest extends Scope
             $tx = ['transactionId' => $id];
             $target = ['databaseId' => $database, $container => 'books'];
             $batch = ['operations' => [
-                $target + ['action' => 'upsert', $item => $counter, 'data' => ['balance' => 13]],
                 $target + ['action' => 'bulkCreate', 'data' => [['$id' => $record, 'balance' => 1]]],
+                $target + ['action' => 'bulkUpdate', 'data' => [
+                    'queries' => [Query::or([Query::equal('balance', [1]), Query::equal('balance', [0])])->toString()],
+                    'data' => ['balance' => 2],
+                ]],
+                $target + ['action' => 'upsert', $item => $counter, 'data' => ['balance' => 13]],
             ]];
 
-            // Block forwarding first. Even the supported upsert must remain unstaged.
+            // The upsert needs the staged view after a filtered update. PHP replays the whole batch.
             $refused = $this->rust->call(Client::METHOD_POST, "$transaction/operations", $headers + ['x-appwrite-fallback' => '1'], $batch, followRedirects: false);
             $this->assertSame(405, $refused['headers']['status-code']);
-            $this->assertSame('bulk', $refused['headers']['x-appwrite-unported-reason'] ?? null);
+            $this->assertSame('transaction', $refused['headers']['x-appwrite-unported-reason'] ?? null);
             $empty = $this->php->call(Client::METHOD_GET, $transaction, $headers);
             $this->assertSame(200, $empty['headers']['status-code']);
             $this->assertSame(0, $empty['body']['operations']);
@@ -601,12 +676,14 @@ final class ReadsRustCustomServerTest extends Scope
             $routed = $this->client->call(Client::METHOD_POST, "$transaction/operations", $headers, $batch, followRedirects: false);
             $this->assertSame('rust', $routed['headers']['x-appwrite-backend'] ?? null);
             $this->assertSame(201, $routed['headers']['status-code']);
-            $this->assertSame(2, $routed['body']['operations']);
+            $this->assertSame(3, $routed['body']['operations']);
             $stored = $this->php->call(Client::METHOD_GET, $transaction, $headers, followRedirects: false);
             $this->assertSame(200, $stored['headers']['status-code']);
             $this->assertSame($routed['body'], $stored['body']);
-            $this->assertRowView("$rows/$record", $headers, $tx, ['balance' => 1]);
-            $this->assertRowView("$rows/$counter", $headers, $tx, ['balance' => 13]);
+            $pending = $this->php->call(Client::METHOD_GET, "$rows/$record", $headers, $tx);
+            $this->assertSame(2, $pending['body']['balance']);
+            $pending = $this->php->call(Client::METHOD_GET, "$rows/$counter", $headers, $tx);
+            $this->assertSame(13, $pending['body']['balance']);
             $this->assertRowView("$rows/$record", $headers, [], null);
             $this->assertRowView("$rows/$counter", $headers, [], ['balance' => 10]);
 
@@ -615,8 +692,8 @@ final class ReadsRustCustomServerTest extends Scope
             $final = $this->php->call(Client::METHOD_GET, $transaction, $headers, followRedirects: false);
             $this->assertSame(200, $final['headers']['status-code']);
             $this->assertSame('committed', $final['body']['status']);
-            $this->assertSame(2, $final['body']['operations']);
-            $this->assertRowView("$rows/$record", $headers, [], ['balance' => 1]);
+            $this->assertSame(3, $final['body']['operations']);
+            $this->assertRowView("$rows/$record", $headers, [], ['balance' => 2]);
             $this->assertRowView("$rows/$counter", $headers, [], ['balance' => 13]);
         }
     }
