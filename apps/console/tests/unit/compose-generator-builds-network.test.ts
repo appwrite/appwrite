@@ -15,9 +15,19 @@ type Compose = {
 }
 
 const OPTIONS: ComposeOptions[] = [
-  { database: 'postgresql', topology: 'combined', autogravity: false },
-  { database: 'mariadb', topology: 'separate', autogravity: true },
-  { database: 'mongodb', topology: 'combined', autogravity: true },
+  {
+    database: 'postgresql',
+    topology: 'combined',
+    autogravity: false,
+    https: true,
+  },
+  {
+    database: 'mariadb',
+    topology: 'separate',
+    autogravity: true,
+    https: false,
+  },
+  { database: 'mongodb', topology: 'combined', autogravity: true, https: true },
 ]
 
 describe('generated compose', () => {

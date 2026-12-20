@@ -22,9 +22,24 @@ export type ComposeOptions = {
   database: ComposeDatabase
   topology: ComposeTopology
   autogravity: boolean
+  https: boolean
 }
 
 const AUTOGRAVITY_HOST = `http://${AUTOGRAVITY_SERVICE}:8080`
+
+const HTTPS_REDIRECT_SERVICE = 'appwrite'
+
+export const HTTPS_REDIRECT_LABELS: readonly string[] = [
+  'traefik.http.routers.appwrite_https_redirect.entrypoints=appwrite_web',
+  'traefik.http.routers.appwrite_https_redirect.rule=(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !Host(`localhost`) && !PathPrefix(`/.well-known/acme-challenge`)',
+  'traefik.http.routers.appwrite_https_redirect.priority=2000',
+  'traefik.http.routers.appwrite_https_redirect.middlewares=appwrite_https_redirect',
+  'traefik.http.routers.appwrite_https_redirect.service=noop@internal',
+  'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.scheme=https',
+  'traefik.http.middlewares.appwrite_https_redirect.redirectscheme.permanent=true',
+]
+
+const LABELS_PATTERN = /^ {4}labels:(?:\n {6}- .*)+/m
 
 const DATABASE_PORTS: Record<ComposeDatabase, string> = {
   postgresql: '5432',
@@ -41,12 +56,14 @@ export { APPWRITE_VERSION }
  * AutoGravity is not an installer option; the installer always ships the
  * container and leaves _APP_AUTOGRAVITY_HOST empty, so the feature is off.
  * The generator instead drops the container and its depends_on entry when
- * AutoGravity is off, and fills the host when it is on.
+ * AutoGravity is off, and fills the host when it is on. With HTTPS on, the
+ * appwrite service carries the installer's HTTP-to-HTTPS redirect router.
  */
 export function generateCompose({
   database,
   topology,
   autogravity,
+  https,
 }: ComposeOptions): string {
   const excluded = new Set<string>([
     ...DATABASE_SERVICES.filter((service) => service !== database),
@@ -62,9 +79,14 @@ export function generateCompose({
 
   const services = COMPOSE_SERVICES.filter((s) => !excluded.has(s.name))
     .map((s) =>
+      https && s.name === HTTPS_REDIRECT_SERVICE
+        ? addHttpsRedirect(s.block)
+        : s.block,
+    )
+    .map((block) =>
       autogravity
-        ? s.block
-        : s.block.replace(
+        ? block
+        : block.replace(
             new RegExp(`^[ \\t]+- ${AUTOGRAVITY_SERVICE}\\n`, 'm'),
             '',
           ),
@@ -78,10 +100,20 @@ export function generateCompose({
   return compose.replaceAll('${_APP_DB_HOST:-postgresql}', database)
 }
 
+function addHttpsRedirect(block: string): string {
+  return block.replace(LABELS_PATTERN, (labels) =>
+    [labels, ...HTTPS_REDIRECT_LABELS.map((label) => `      - ${label}`)].join(
+      '\n',
+    ),
+  )
+}
+
 function randomJobsSecret(): string {
   const bytes = new Uint8Array(32)
   globalThis.crypto.getRandomValues(bytes)
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(
+    '',
+  )
 }
 
 // URL-safe base64, so it needs no escaping in .env, DSNs or healthchecks.
@@ -101,6 +133,7 @@ function randomPassword(): string {
 export function generateEnv({
   database,
   autogravity,
+  https,
 }: Omit<ComposeOptions, 'topology'> & { topology?: ComposeTopology }): string {
   const clickhousePassword = randomPassword()
   const clickhouseDsn = `http://appwrite:${clickhousePassword}@clickhouse:8123/appwrite`
@@ -111,6 +144,10 @@ export function generateEnv({
       .replace(
         /^_APP_AUTOGRAVITY_HOST=.*$/m,
         `_APP_AUTOGRAVITY_HOST=${autogravity ? AUTOGRAVITY_HOST : ''}`,
+      )
+      .replace(
+        /^_APP_OPTIONS_FORCE_HTTPS=.*$/m,
+        `_APP_OPTIONS_FORCE_HTTPS=${https ? 'enabled' : 'disabled'}`,
       )
       // The template is Appwrite's development .env, whose mock breach checker
       // is refused once _APP_ENV is production; ship the installer's default.
@@ -127,7 +164,10 @@ export function generateEnv({
         /^_APP_NOTIFICATIONS_PUSH_FCM=.*$/m,
         '_APP_NOTIFICATIONS_PUSH_FCM=',
       )
-      .replace(/^_APP_JOBS_SECRET=.*$/m, `_APP_JOBS_SECRET=${randomJobsSecret()}`)
+      .replace(
+        /^_APP_JOBS_SECRET=.*$/m,
+        `_APP_JOBS_SECRET=${randomJobsSecret()}`,
+      )
       .replace(
         /^_APP_SIGNING_KEY_V1=.*$/m,
         `_APP_SIGNING_KEY_V1=${randomJobsSecret()}`,

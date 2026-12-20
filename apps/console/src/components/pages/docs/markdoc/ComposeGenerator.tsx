@@ -59,6 +59,20 @@ const AUTOGRAVITY_OPTIONS: Option<'enabled' | 'disabled'>[] = [
   },
 ]
 
+const HTTPS_OPTIONS: Option<'enabled' | 'disabled'>[] = [
+  {
+    value: 'enabled',
+    label: 'Enabled',
+    description: 'Redirect HTTP to HTTPS on your Appwrite domains',
+  },
+  {
+    value: 'disabled',
+    label: 'Disabled',
+    description:
+      'Plain HTTP, for localhost, IPs, local names, or a TLS proxy that forwards to port 80',
+  },
+]
+
 function OptionGroup<T extends string>({
   groupId,
   label,
@@ -135,11 +149,12 @@ export function ComposeGenerator() {
   const [database, setDatabase] = useState<ComposeDatabase>('postgresql')
   const [topology, setTopology] = useState<ComposeTopology>('combined')
   const [autogravity, setAutogravity] = useState(true)
+  const [https, setHttps] = useState(true)
   const [activeFileId, setActiveFileId] = useState('docker-compose.yml')
 
   const files = useMemo(
-    () => generateFiles({ database, topology, autogravity }),
-    [database, topology, autogravity],
+    () => generateFiles({ database, topology, autogravity, https }),
+    [database, topology, autogravity, https],
   )
   const activeFile =
     files.find((file) => file.filename === activeFileId) ?? files[0]
@@ -166,6 +181,13 @@ export function ComposeGenerator() {
         options={AUTOGRAVITY_OPTIONS}
         value={autogravity ? 'enabled' : 'disabled'}
         onChange={(value) => setAutogravity(value === 'enabled')}
+      />
+      <OptionGroup
+        groupId="compose-https"
+        label="HTTPS"
+        options={HTTPS_OPTIONS}
+        value={https ? 'enabled' : 'disabled'}
+        onChange={(value) => setHttps(value === 'enabled')}
       />
       <ConnectCodeExample
         code={activeFile.content}
