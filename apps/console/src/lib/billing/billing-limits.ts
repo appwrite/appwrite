@@ -7,6 +7,8 @@
  * configured dollar budget), handled by {@link isBudgetLimitReached}.
  */
 
+import { BillingPlanTier } from '@/lib/constants/billing-plan'
+
 /** Resource keys Cloud may put on `billingLimits` when usage >= 100%. */
 export const BILLING_LIMIT_RESOURCE_LABELS = {
   bandwidth: 'Bandwidth',
@@ -45,19 +47,38 @@ function toFiniteNumber(value: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/** Limits that stop only their own feature, except on Free (see APILimits). */
+const FEATURE_PLAN_USAGE_KEYS = new Set([
+  'databasesReads',
+  'databasesWrites',
+  'analyticsEvents',
+  'reviewCredits',
+  'screenshotsGenerated',
+  'embeddingsNomicTokens',
+  'embeddingsMinilmTokens',
+])
+
+type PlanUsageResource = {
+  billingLimits?: BillingLimitsMap | null
+  billingPlan?: string | null
+}
+
 /**
  * Keys in `billingLimits` (excluding the budget cap) whose value is at or
- * above 100%. Cloud writes usage keys only for plans that cannot buy overage,
- * where any one of them suspends the organization's API access.
+ * above 100% and suspend the organization's API access. On Free any one of
+ * them does; on other plans feature-only limits are left out.
  */
 export function getReachedPlanUsageLimitKeys(
   billingLimits: BillingLimitsMap | null | undefined,
+  billingPlan?: string | null,
 ): string[] {
   if (!billingLimits || typeof billingLimits !== 'object') return []
+  const isFreePlan = billingPlan === BillingPlanTier.Tier0
 
   return Object.entries(billingLimits)
     .filter(([key, value]) => {
       if (key === BUDGET_LIMIT_KEY) return false
+      if (!isFreePlan && FEATURE_PLAN_USAGE_KEYS.has(key)) return false
       const n = toFiniteNumber(value)
       return n != null && n >= USAGE_LIMIT_THRESHOLD
     })
@@ -81,14 +102,12 @@ export function isReviewCreditsLimitReached(
  * (free/starter/education overage). Does not include budget-cap blocks.
  */
 export function isPlanUsageLimitReached(
-  resource:
-    | {
-        billingLimits?: BillingLimitsMap | null
-      }
-    | null
-    | undefined,
+  resource: PlanUsageResource | null | undefined,
 ): boolean {
-  return getReachedPlanUsageLimitKeys(resource?.billingLimits).length > 0
+  return (
+    getReachedPlanUsageLimitKeys(resource?.billingLimits, resource?.billingPlan)
+      .length > 0
+  )
 }
 
 /**
@@ -104,16 +123,12 @@ export const REDUCIBLE_PLAN_USAGE_KEYS = new Set(['storage', 'users'])
  * delete resources to get back under the limit.
  */
 export function isProjectLockedByPlanUsage(
-  resource:
-    | {
-        billingLimits?: BillingLimitsMap | null
-      }
-    | null
-    | undefined,
+  resource: PlanUsageResource | null | undefined,
 ): boolean {
-  return getReachedPlanUsageLimitKeys(resource?.billingLimits).some(
-    (key) => !REDUCIBLE_PLAN_USAGE_KEYS.has(key),
-  )
+  return getReachedPlanUsageLimitKeys(
+    resource?.billingLimits,
+    resource?.billingPlan,
+  ).some((key) => !REDUCIBLE_PLAN_USAGE_KEYS.has(key))
 }
 
 /**
@@ -140,8 +155,9 @@ export function isProjectLockedByProjectUsage(
  */
 export function getPlanUsageLimitRecoveryCopy(
   billingLimits: BillingLimitsMap | null | undefined,
+  billingPlan?: string | null,
 ): string {
-  const keys = getReachedPlanUsageLimitKeys(billingLimits)
+  const keys = getReachedPlanUsageLimitKeys(billingLimits, billingPlan)
   if (keys.length === 1 && keys[0] === 'storage') {
     return '. API access to this project is suspended. Delete files or other stored data to free capacity, or upgrade your plan.'
   }
@@ -167,8 +183,9 @@ export function getBillingLimitResourceLabel(key: string): string | null {
  */
 export function getSingleRecognizedPlanUsageLimitLabel(
   billingLimits: BillingLimitsMap | null | undefined,
+  billingPlan?: string | null,
 ): string | null {
-  const keys = getReachedPlanUsageLimitKeys(billingLimits)
+  const keys = getReachedPlanUsageLimitKeys(billingLimits, billingPlan)
   if (keys.length !== 1) return null
   return getBillingLimitResourceLabel(keys[0]!)
 }
