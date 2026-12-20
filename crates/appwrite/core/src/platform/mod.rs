@@ -160,6 +160,7 @@ pub enum Group {
     Account,
     Advisor,
     Alerts,
+    Avatars,
     Escalations,
     GraphQL,
     Health,

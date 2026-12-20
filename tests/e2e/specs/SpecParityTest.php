@@ -6,6 +6,7 @@ namespace Tests\E2E\Specs;
 
 use Appwrite\Platform\Modules\Advisor\Services\Http as AdvisorService;
 use Appwrite\Platform\Modules\Alerts\Services\Http as AlertsService;
+use Appwrite\Platform\Modules\Avatars\Services\Http as AvatarsService;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\GraphQL\Services\Http as GraphQLService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
@@ -194,6 +195,7 @@ final class SpecParityTest extends TestCase
         yield 'Organization' => ['Organization', OrganizationService::class];
         yield 'Advisor' => ['Advisor', AdvisorService::class];
         yield 'Alerts' => ['Alerts', AlertsService::class];
+        yield 'Avatars' => ['Avatars', AvatarsService::class];
         yield 'Presences' => ['Presences', PresencesService::class];
         yield 'Project' => ['Project', ProjectService::class];
         yield 'Projects' => ['Projects', ProjectsService::class];
@@ -348,7 +350,7 @@ final class SpecParityTest extends TestCase
     {
         $methods = [];
         foreach (\is_array($sdk) ? $sdk : [$sdk] as $method) {
-            $metadata = ['contentType' => $method->getContentType()];
+            $metadata = ['contentType' => $method->getContentType(), 'locationAuth' => $method->getLocationAuth()];
             // A shared route can expose different required inputs and auth for each SDK method.
             if ($method->getParameters() !== []) {
                 $metadata['summary'] = $method->getSummary();

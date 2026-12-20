@@ -14,6 +14,7 @@ impl Parameter for StaticQueries {
 
 pub mod advisor;
 pub mod alerts;
+pub mod avatars;
 pub mod console;
 pub mod graphql;
 pub mod locale;

@@ -74,7 +74,7 @@ final class SpecPlatform extends Appwrite
 
             if (empty($this->routes[$module])) {
                 // A dropped export must never fall back to PHP for a migrated module.
-                if (\in_array($module, ['account', 'advisor', 'alerts', 'databases', 'graphql', 'messaging', 'migrations', 'organization', 'presences', 'project', 'projects', 'reviews', 'teams', 'vcs', 'webhooks'], true)) {
+                if (\in_array($module, ['account', 'advisor', 'alerts', 'avatars', 'databases', 'graphql', 'messaging', 'migrations', 'organization', 'presences', 'project', 'projects', 'reviews', 'teams', 'vcs', 'webhooks'], true)) {
                     throw new \LogicException("Missing Rust $module declarations");
                 }
                 parent::initHttp([$service]);
@@ -121,6 +121,9 @@ final class SpecPlatform extends Appwrite
         }
 
         foreach ($definition['params'] as $param) {
+            if ($param['validator'] === 'AvatarCode') {
+                $param = Declaration::avatarCode($param);
+            }
             $validator = Declaration::validator($param);
             $route->param(
                 $param['name'],
@@ -129,6 +132,7 @@ final class SpecPlatform extends Appwrite
                 $param['description'],
                 $param['optional'] ?? false,
                 $param['injections'] ?? [],
+                skipValidation: $param['skipValidation'] ?? false,
                 aliases: $param['aliases'] ?? [],
                 enum: isset($param['enum']) ? new Enum(...$param['enum']) : null,
                 deprecated: $param['deprecated'] ?? false,

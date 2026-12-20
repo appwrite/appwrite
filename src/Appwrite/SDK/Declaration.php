@@ -10,6 +10,7 @@ use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Event\Validator\Event;
 use Appwrite\Network\Validator\Fingerprint;
+use Appwrite\Network\Validator\PublicURL;
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
 use Appwrite\Reviews\Strength;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
@@ -68,6 +69,8 @@ use Appwrite\Utopia\Database\Validator\Queries\Variables;
 use Appwrite\Utopia\Database\Validator\Queries\VcsRepositories;
 use Appwrite\Utopia\Database\Validator\Queries\VideoProfiles;
 use Appwrite\Utopia\Database\Validator\Queries\Webhooks;
+use Appwrite\Utopia\Request;
+use Appwrite\Utopia\Request\Validator\File;
 use Appwrite\Vcs\Validator\Directory;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
@@ -88,6 +91,7 @@ use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Domain;
+use Utopia\Validator\HexColor;
 use Utopia\Validator\Hostname;
 use Utopia\Validator\Identifier;
 use Utopia\Validator\Integer;
@@ -135,6 +139,28 @@ final class Declaration
     }
 
     /**
+     * Resolve code choices and SDK enum names from the same configured icons.
+     *
+     * @param array<string, mixed> $param
+     * @return array<string, mixed>
+     */
+    public static function avatarCode(array $param): array
+    {
+        $icons = Config::getParam(match ($param['enum']['name']) {
+            'Browser' => 'avatar-browsers',
+            'CreditCard' => 'avatar-credit-cards',
+            'Flag' => 'avatar-flags',
+            default => throw new \LogicException('Unknown avatar code enum'),
+        });
+        $param['validator'] = 'WhiteList';
+        $param['values'] = \array_keys($icons);
+        $param['strict'] = false;
+        $param['enum']['map'] = \array_map(static fn (array $icon) => $icon['name'], $icons);
+        $param['description'] = \str_replace('{codes}', \implode(', ', $param['values']), $param['description']);
+        return $param;
+    }
+
+    /**
      * @param array<string, mixed> $param
      * @return Validator|\Closure
      */
@@ -142,6 +168,13 @@ final class Declaration
     {
         $validator = match ($param['validator']) {
             'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, $param['min'] ?? 0)),
+            'FloatRange' => new Range($param['min'], $param['max'], Range::TYPE_FLOAT),
+            'InjectedPublicURL' => static fn (PublicURL $publicURL) => $publicURL,
+            'PhotoUserId' => static fn (Database $dbForProject) => new KeywordId('current()', $dbForProject->getMaxUidLength()),
+            'HexColor' => new HexColor(),
+            'File' => new File(),
+            'Timezone' => new WhiteList(\timezone_identifiers_list()),
+            'ImageFormat' => new WhiteList([...\array_keys(Config::getParam('storage-outputs')), Request::NEGOTIATE_AUTO], true),
             'Range' => new Range($param['min'], $param['max']),
             'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
             'KeywordId' => new KeywordId($param['keyword']),
@@ -179,6 +212,7 @@ final class Declaration
                 $param['max'],
                 $param['min'] ?? 1,
                 allowList: match ($param['alphabet'] ?? null) {
+                    'hex' => [...Text::NUMBERS, ...\range('a', 'f'), ...\range('A', 'F')],
                     'digits' => Text::NUMBERS,
                     'alphanumeric' => [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER],
                     null => [],
@@ -295,6 +329,7 @@ final class Declaration
             deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
             requestExamples: $definition['requestExamples'] ?? [],
             contentType: isset($definition['contentType']) ? ContentType::from($definition['contentType']) : ContentType::JSON,
+            locationAuth: $definition['locationAuth'] ?? [],
             type: isset($definition['type']) ? MethodType::from($definition['type']) : null,
             hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : $hide,
             public: $definition['public'] ?? true,
