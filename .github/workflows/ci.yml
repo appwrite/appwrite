@@ -1696,6 +1696,7 @@ jobs:
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Reviews \
             --filter 'testListReview|testGetReview' --fail-on-skipped --fail-on-empty-test-suite
 

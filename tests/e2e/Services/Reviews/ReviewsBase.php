@@ -7,15 +7,26 @@ namespace Tests\E2E\Services\Reviews;
 use Tests\E2E\Client;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\System\System;
 
 trait ReviewsBase
 {
     private function reviewHeaders(): array
     {
-        return array_merge([
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders());
+
+        // Finish project setup before directing reads to Rust without PHP fallback.
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust !== '') {
+            $this->client->setEndpoint($rust);
+            $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+            $headers['x-appwrite-fallback'] = '1';
+        }
+
+        return $headers;
     }
 
     public function testGetReviewMissing(): void
