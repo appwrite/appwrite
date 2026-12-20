@@ -3,7 +3,7 @@
 namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files\Push;
 
 use Ahc\Jwt\JWTException;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Storage\Encryption;
 use Appwrite\Utopia\Database\Documents\User;
@@ -22,6 +22,11 @@ use Utopia\Platform\Scope\HTTP;
 use Utopia\Storage\Device;
 use Utopia\Validator\Text;
 
+/**
+ * @deprecated Consumers (push images and data exports) now mint stateless `resourceToken`
+ * JWTs against standard `/view` and `/download`. Keep only until in-flight tokens expire
+ * (max(APP_PUSH_IMAGE_TOKEN_DURATION, DATA_EXPORT_RETENTION) = 15 days).
+ */
 class Get extends Action
 {
     use HTTP;
@@ -71,7 +76,7 @@ class Get extends Action
         User $user
     ) {
         try {
-            $decoded = EncryptionKey::decode($jwt);
+            $decoded = SigningKey::decode($jwt);
         } catch (JWTException) {
             throw new Exception(Exception::USER_UNAUTHORIZED);
         }

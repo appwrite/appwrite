@@ -6,6 +6,8 @@ use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\StaticList;
+use Appwrite\Utopia\Database\Validator\Queries\Languages;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
@@ -43,16 +45,26 @@ class XList extends Action
                 ]
             ))
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
+            ->param('queries', [], new Languages(), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries are allowed, each ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long. You may filter on the following attributes: ' . \implode(', ', Languages::ALLOWED_ATTRIBUTES), true)
             ->inject('response')
             ->callback($this->action(...));
     }
 
-    public function action(bool $includeTotal, Response $response): void
+    public function action(bool $includeTotal, array $queries, Response $response): void
     {
-        $list = Config::getParam('locale-languages');
+        $languages = [];
+        foreach (Config::getParam('locale-languages') as $language) {
+            $languages[] = new Document([
+                '$id' => $language['code'],
+                'name' => $language['name'],
+                'code' => $language['code'],
+                'nativeName' => $language['nativeName'],
+            ]);
+        }
 
-        $list = array_map(fn ($node) => new Document($node), $list);
+        $list = new StaticList('languages', Languages::attributes(), $languages);
+        ['documents' => $documents, 'total' => $total] = $list->find($queries, $includeTotal);
 
-        $response->dynamic(new Document(['languages' => $list, 'total' => $includeTotal ? \count($list) : 0]), Response::MODEL_LANGUAGE_LIST);
+        $response->dynamic(new Document(['languages' => $documents, 'total' => $total]), Response::MODEL_LANGUAGE_LIST);
     }
 }

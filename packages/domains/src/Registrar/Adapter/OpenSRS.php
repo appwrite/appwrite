@@ -585,6 +585,10 @@ class OpenSRS extends Adapter
      */
     public function updateDomain(string $domain, UpdateDetails $details): bool
     {
+        if ($details->privacy !== null) {
+            throw new DomainsException('Updating privacy is not supported', 400);
+        }
+
         if ($details->autoRenew === null) {
             throw new DomainsException('Details must include autoRenew', 400);
         }
