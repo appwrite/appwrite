@@ -1,8 +1,7 @@
 //! Database SDK contracts. Both APIs share field rules while keeping their published terminology,
 //! type names, examples and discriminator order.
-use super::{Model, Models};
+use super::{DATETIME, Model, Models};
 use serde_json::{Value, json};
-const DATETIME: &str = "2020-10-15T06:38:00.000+00:00";
 
 #[derive(Clone, Copy)]
 enum Layout {
