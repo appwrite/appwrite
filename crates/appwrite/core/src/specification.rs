@@ -7,6 +7,7 @@ mod compute;
 mod database;
 mod lists;
 mod operation;
+mod project;
 mod request;
 mod response;
 
@@ -15,6 +16,7 @@ pub use compute::register_compute_models;
 pub use database::register_database_models;
 pub use lists::general_and_list_models;
 pub use operation::{Operation, Selection};
+pub use project::register_project_models;
 pub use request::validator_catalogs;
 pub use response::{Model, Models};
 
