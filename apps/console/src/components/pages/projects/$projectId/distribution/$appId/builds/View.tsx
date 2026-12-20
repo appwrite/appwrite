@@ -179,7 +179,6 @@ export function View({ initialData }: ViewProps = {}) {
       )}
       {app ? (
         <CreateBuild
-          key={targets.map((target) => target.$id).join()}
           open={createOpen}
           onOpenChange={setCreateOpen}
           projectId={projectId}
