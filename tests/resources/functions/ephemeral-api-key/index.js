@@ -10,6 +10,7 @@ module.exports = async(context) => {
   
   const response = await users.list();
   context.log(JSON.stringify(response));
+  context.log('KEY_CLAIMS_FOR_TESTS=' + context.req.headers['x-appwrite-key'].split('.')[1]);
   
   return context.res.json(response);
 };

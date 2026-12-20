@@ -1,4 +1,4 @@
-A worker in Rust takes messages from the same NATS JetStream or Redis queue as the `utopia-php/queue` workers, at the same time, and settles them the way `Broker\Nats` or `Broker\Redis` does. A queue can move to Rust one replica at a time. This guide covers the common tasks.
+A `Worker` takes messages from a NATS JetStream or Redis queue and settles each one by what its handler returned. Several workers, on several hosts, can take messages from the same queue at the same time. This guide covers the common tasks.
 
 ## Consume a queue
 
@@ -88,11 +88,9 @@ worker.consume_batch(batches, stop, Rows::default).await?;
 
 There is no concurrency to set: `add` does not wait on anything, and one batch is written at a time while the next one fills. A worker holds at most `2 × size` messages, so a write slower than the next batch fills stops it taking more until the write ends.
 
-PHP has no batch handler: a job is one message.
-
 ## Give up on a message
 
-A failure no retry can fix, such as a payload naming something that does not exist, goes straight to the dead stream instead of spending its retries. `retry()` in PHP requeues it once the fault is fixed.
+A failure no retry can fix, such as a payload naming something that does not exist, goes straight to the dead stream instead of spending its retries, and waits there to be requeued once the fault is fixed.
 
 ```
 use utopia_queue::Failure;
@@ -111,7 +109,7 @@ throw new PermanentFailure('The region is not configured');
 
 ## Provision a queue
 
-`connect` provisions the queue before it consumes, as `Broker\Nats` does on a PHP worker's first receive: the `Q_<NAME>` work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` consumer, created or rewritten to what the DSN's query says. The query is read as `Broker\Nats::fromDSN()` reads it (`ackWait`, `maxDeliver`, `replicas`, `backoff`, `deadMaxAge`, `duplicateWindow`, `maxAge`, `maxMsgSize`, `maxMsgs`, `maxBytes`, `discard`, `maxAckPending`, `maxWaiting`), and anything else in it is refused. Given the same DSN, a Rust worker and a PHP one write the same configuration, so a DSN change reaches the queue when either restarts.
+`connect` provisions the queue before it consumes: the `Q_<NAME>` work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` consumer, created or rewritten to what the DSN's query says. The query takes `ackWait`, `maxDeliver`, `replicas`, `backoff`, `deadMaxAge`, `duplicateWindow`, `maxAge`, `maxMsgSize`, `maxMsgs`, `maxBytes`, `discard`, `maxAckPending` and `maxWaiting`, and anything else in it is refused. Workers given the same DSN write the same configuration, so a DSN change reaches the queue when any of them restarts.
 
 A configuration built some other way goes to `join` as a `Provision`:
 
@@ -128,8 +126,6 @@ let worker = Worker::join(js, "v1-mails", &provision).await?;
 
 A stream that another queue's name maps to is refused rather than rewritten.
 
-## What stays in PHP
+## Dead letters
 
-Dead letters land on the same subjects with the same headers, so PHP's `retry()` and failed counts see them. A message that cannot be decoded, or that reaches the spare delivery, is dead-lettered on arrival.
-
-The max-deliveries advisory and `reap()` stay with the PHP workers.
+A message that cannot be decoded, or that reaches the spare delivery, is dead-lettered on arrival. The spare delivery is one past the last attempt, and a message reaches it only when every delivery before it died unacknowledged, as when a worker crashes mid-message.

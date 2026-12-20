@@ -102,7 +102,7 @@ export function OverviewStatTiles({
               !isLast && 'xl:border-e xl:border-border',
             )}
           >
-            <div className="flex min-w-0 items-baseline justify-between gap-x-2">
+            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
               <p className="min-w-0 truncate text-[12px] text-muted-foreground">
                 {item.label}
               </p>

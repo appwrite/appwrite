@@ -363,12 +363,13 @@ impl Config {
     }
 }
 
-/// Loads all `_APP_OPENSSL_KEY_V<n>` environment variables and resolves the active key for
-/// `_APP_OPENSSL_KEY_CURRENT`.
+/// Loads all `_APP_OPENSSL_KEY_V<n>` environment variables, which decrypt stored values, and
+/// the key tokens are signed with, which must be set.
 #[derive(Debug, Clone)]
 pub struct OpenSslKeys {
-    pub current: String,
     pub versions: HashMap<String, String>,
+    /// `SigningKey::current()`: `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`, required.
+    pub signing: String,
 }
 
 impl OpenSslKeys {
@@ -378,21 +379,32 @@ impl OpenSslKeys {
 
     pub fn from_iter(current_version: &str, vars: impl IntoIterator<Item = (String, String)>) -> Result<Self, String> {
         let mut versions = HashMap::new();
+        let mut signing_versions = HashMap::new();
+        let mut signing_version = "1".to_owned();
         for (k, v) in vars {
             if let Some(ver) = k.strip_prefix("_APP_OPENSSL_KEY_V")
                 && !ver.is_empty()
                 && !v.is_empty()
             {
                 versions.insert(ver.to_owned(), v);
+            } else if let Some(ver) = k.strip_prefix("_APP_SIGNING_KEY_V")
+                && !ver.is_empty()
+                && !v.is_empty()
+            {
+                signing_versions.insert(ver.to_owned(), v);
+            } else if k == "_APP_SIGNING_KEY_CURRENT" && !v.is_empty() && v != "0" {
+                signing_version = v;
             }
         }
-        let current = versions
+        versions
             .get(current_version)
             .or_else(|| versions.get("1"))
-            .cloned()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| format!("missing _APP_OPENSSL_KEY_V{current_version}"))?;
-        Ok(Self { current, versions })
+        let signing = signing_versions
+            .remove(&signing_version)
+            .ok_or_else(|| format!("_APP_SIGNING_KEY_V{signing_version} is not set. Set it to sign tokens."))?;
+        Ok(Self { versions, signing })
     }
 }
 
@@ -604,13 +616,32 @@ mod tests {
     }
 
     #[test]
-    fn loads_openssl_keys_and_selects_current_version() {
-        let keys = OpenSslKeys::from_iter(
+    fn refuses_to_start_without_a_signing_key() {
+        let error = OpenSslKeys::from_iter(
             "2",
             vec![("_APP_OPENSSL_KEY_V1".into(), "key-one".into()), ("_APP_OPENSSL_KEY_V2".into(), "key-two".into())],
         )
+        .unwrap_err();
+        assert_eq!(error, "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
+    }
+
+    #[test]
+    fn signs_with_the_current_signing_key() {
+        let keys = OpenSslKeys::from_iter(
+            "1",
+            vec![
+                ("_APP_OPENSSL_KEY_V1".into(), "key-one".into()),
+                ("_APP_SIGNING_KEY_V1".into(), "signing-one".into()),
+                ("_APP_SIGNING_KEY_V2".into(), "signing-two".into()),
+                ("_APP_SIGNING_KEY_CURRENT".into(), "2".into()),
+            ],
+        )
         .unwrap();
-        assert_eq!(keys.current, "key-two");
-        assert_eq!(keys.versions.get("1").map(String::as_str), Some("key-one"));
+        assert_eq!(keys.signing, "signing-two");
+        assert_eq!(
+            keys.versions.get("1").map(String::as_str),
+            Some("key-one"),
+            "Data keeps decrypting with the encryption key"
+        );
     }
 }

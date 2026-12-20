@@ -21,7 +21,7 @@ pub enum Api {
 
 /// `DATABASE_TYPE_LEGACY` and `DATABASE_TYPE_TABLESDB`: the database types both APIs serve
 /// (`getAllowedDatabaseTypes()`).
-const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
+pub(crate) const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
 
 /// `METRIC_DATABASES_OPERATIONS_READS`, which both APIs record (`getDatabasesOperationReadMetric()`).
 pub(crate) const METRIC_READS: &str = "databases.operations.reads";
@@ -32,6 +32,14 @@ impl Api {
         match self {
             Api::Collections => "collection",
             Api::Tables => "table",
+        }
+    }
+
+    /// `getDatabaseType()`: the type the API creates.
+    pub fn database_type(self) -> &'static str {
+        match self {
+            Api::Collections => "legacy",
+            Api::Tables => "tablesdb",
         }
     }
 
@@ -102,6 +110,7 @@ pub(crate) fn uid(db: &Database) -> Uid {
 /// The database and the collection a read names, as every document read finds them: the
 /// database of a type the API serves, enabled unless the caller is a key or privileged, and its
 /// collection, enabled on the same terms.
+#[derive(Clone)]
 pub(crate) struct Parents {
     pub database: Document,
     pub collection: Document,
@@ -146,11 +155,24 @@ pub(crate) async fn collection(
     database: Document,
     collection_id: &str,
 ) -> Result<Parents> {
+    load_collection(context, api, db, database, collection_id, true).await
+}
+
+/// Before rate limiting a decline must not purge a cached schema.
+pub(crate) async fn load_collection(
+    context: &Context,
+    api: Api,
+    db: &Database,
+    database: Document,
+    collection_id: &str,
+    repair: bool,
+) -> Result<Parents> {
     let catalog = format!("database_{}", sequence_text(&database));
     let mut collection = db.authorization().skip(db.get_document(&catalog, collection_id, Vec::new(), false)).await?;
     // A collection Rust cached before `subQueryAttributes` set `elements`, `min` and `max` is
     // read again, so PHP is not served it from the cache. A shadow cannot purge, so leaves it.
-    if lacks_format_options(&collection)
+    if repair
+        && lacks_format_options(&collection)
         && !context.state.is_shadow()
         && db.purge_cached_document(&catalog, collection_id).await.is_ok()
     {

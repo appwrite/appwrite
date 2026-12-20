@@ -16,7 +16,7 @@ pub(in crate::platform) const CONSOLE_FORBIDDEN: [Group; 4] =
 /// `messaging` groups: the console project has no databases, functions,
 /// sites or messaging, and a request that names no project is told so.
 pub(in crate::platform) fn console_forbidden(context: &Context) -> Result<()> {
-    refuse_console(context.route.groups, &context.project.id, context.request.header_or_empty("x-appwrite-project"))
+    refuse_console(context.route.groups(), &context.project.id, context.request.header_or_empty("x-appwrite-project"))
 }
 
 /// [`console_forbidden`] for a route's groups, the project and the

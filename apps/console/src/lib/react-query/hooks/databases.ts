@@ -58,6 +58,7 @@ import {
   dedicatedDatabaseSourceKey,
   POSTGRES_DATABASE_SPECS_SOURCE,
   MYSQL_DATABASE_SPECS_SOURCE,
+  MONGO_DATABASE_SPECS_SOURCE,
   type DedicatedDatabaseSource,
 } from '@/lib/databases/dedicated-database-source'
 import { requireOperationalDatabase } from '@/lib/databases/dedicated-database-write-lock'
@@ -432,6 +433,12 @@ async function probeNativeDatabaseSchemasList(
 ): Promise<boolean> {
   try {
     const projectSdk = sdk.forProject(projectId)
+    if (engine === 'mongo') {
+      // Cloud has no MongoDB executions endpoint yet, so a command cannot be
+      // the probe: the database answering a get is the workspace being ready.
+      await projectSdk.mongo.get({ databaseId })
+      return true
+    }
     if (engine === 'postgres') {
       const sql = buildPostgresListSchemasSql({ limit: 1, offset: 0 })
       const execution = await projectSdk.postgresql.createExecution({
@@ -825,7 +832,16 @@ export async function fetchProjectDatabases(
   const searchArg = search?.trim() || undefined
   const mergeQueries = [
     ...(filterQueries ?? []),
-    ...(searchArg ? [Query.search('name', searchArg)] : []),
+    // No fulltext index on `name`, so Query.search('name') is a 400. Match
+    // the console list: name substring or `$id` prefix.
+    ...(searchArg
+      ? [
+          Query.or([
+            Query.contains('name', searchArg),
+            Query.startsWith('$id', searchArg),
+          ]),
+        ]
+      : []),
     Query.orderDesc('$createdAt'),
     Query.limit(MERGED_DATABASE_LIST_LIMIT),
   ]
@@ -904,7 +920,16 @@ export async function fetchProjectProductDatabases(
   const searchArg = search?.trim() || undefined
   const queries = [
     ...(filterQueries ?? []),
-    ...(searchArg ? [Query.search('name', searchArg)] : []),
+    // No fulltext index on `name`, so Query.search('name') is a 400. Match
+    // the console list: name substring or `$id` prefix.
+    ...(searchArg
+      ? [
+          Query.or([
+            Query.contains('name', searchArg),
+            Query.startsWith('$id', searchArg),
+          ]),
+        ]
+      : []),
     Query.orderDesc('$createdAt'),
     Query.limit(limit),
     Query.offset(page * limit),
@@ -1881,7 +1906,8 @@ export async function deleteProjectDatabase(
 export type { NativeDatabaseEngine } from '@/lib/databases/native-database-engines'
 
 /**
- * Create a native Postgres or MySQL database via the engine-specific SDK service.
+ * Create a native PostgreSQL, MySQL or MongoDB database via the engine-specific
+ * SDK service.
  */
 export async function createNativeDatabase(
   projectId: string,
@@ -2080,6 +2106,7 @@ export {
   dedicatedDatabaseSourceFromRouteKind,
   POSTGRES_DATABASE_SPECS_SOURCE,
   MYSQL_DATABASE_SPECS_SOURCE,
+  MONGO_DATABASE_SPECS_SOURCE,
 }
 
 /** True when at least one native DB engine (PostgreSQL/MySQL/MongoDB) is available. */
