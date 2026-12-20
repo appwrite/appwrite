@@ -96,6 +96,14 @@ final class ViewTest extends TestCase
         $this->assertCarriedOver($html, false);
     }
 
+    public function testHttpsDescriptionSteersTlsProxiesToHttpsPort(): void
+    {
+        $html = $this->render();
+
+        $this->assertStringContainsString('forward it to the HTTPS port or turn this off', $html);
+        $this->assertStringNotContainsString('including through a reverse proxy', $html);
+    }
+
     public function testPortsAcceptHostBinding(): void
     {
         $html = $this->render([

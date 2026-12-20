@@ -55,7 +55,7 @@ $sslEmailValue = htmlspecialchars((string) $defaultEmailCertificates, ENT_QUOTES
             <label class="toggle-option" for="force-https">
                 <span class="toggle-option-content">
                     <span class="typography-text-m-500 text-neutral-primary">Use HTTPS</span>
-                    <span id="force-https-description" class="typography-text-xs-400 text-neutral-tertiary">Turn this on when your Appwrite domain is served over HTTPS, including through a reverse proxy.</span>
+                    <span id="force-https-description" class="typography-text-xs-400 text-neutral-tertiary">Behind a proxy that terminates TLS, forward it to the HTTPS port or turn this off.</span>
                     <span id="force-https-automatic" class="typography-text-xs-400 text-neutral-tertiary<?php echo $forceHttpsAutomatic ? '' : ' is-hidden'; ?>" data-force-https-automatic>Automatic: on for public domains, off for localhost, IPs and local names.</span>
                 </span>
                 <span class="toggle-switch">
