@@ -209,6 +209,15 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
             "Label" | "IP" | "IdentifierOrLabel" | "KeywordId" | "EscalationReference" | "PhotoUserId" => {
                 json!({"type":"string"})
             }
+            // Editions register their own named QueryList validators. Unknown
+            // validators outside this explicit list must still fail generation.
+            key if catalogs
+                .get("QueryLists")
+                .and_then(Value::as_array)
+                .is_some_and(|names| names.iter().any(|name| name == key)) =>
+            {
+                json!({"type":"array","items":{"type":"string"}})
+            }
             "Buckets"
             | "Files"
             | "AlertsQueries"
