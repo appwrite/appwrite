@@ -2,17 +2,14 @@
  * Database commands the Console sends through the Mongo execution API, and
  * readers for their replies.
  *
- * Each builder returns a plain command document; `serializeCommand` (in
- * `./ejson`) types its numbers before it is sent. A command runs against the
- * customer database unless it names another with a top-level `$db` (only
- * `admin`, for `$currentOp`, `killOp` and `renameCollection`).
- *
- * The app user holds `readWrite` and `dbAdmin` on the customer database, so
- * nothing here needs `clusterMonitor` (`serverStatus`, `top`, `$indexStats`)
- * or `userAdmin` (users and roles).
+ * Each builder returns a plain command document; `toCanonical` (in
+ * `./ejson`) types its numbers before it is sent. Every command runs against
+ * the customer database: the API refuses a top-level `$db`, and its sidecar
+ * runs only the commands in `MONGO_EXECUTION_COMMANDS`.
  */
 import {
   bsonType,
+  double,
   isEJsonObject,
   numberValue,
   type EJson,
@@ -22,6 +19,121 @@ import {
 export type MongoCommand = Record<string, unknown>
 
 export const MONGO_ADMIN_DATABASE = 'admin'
+
+/**
+ * The commands the execution API runs, whoever calls it. Its sidecar refuses
+ * every other command, and also `$where`, `$function`, `$accumulator` and the
+ * `$currentOp`, `$listSessions`, `$listLocalSessions` and `$changeStream`
+ * stages. Diagnostics that need another command (`explain`, `dbStats`,
+ * `validate`, `renameCollection`, `$currentOp`, `profile`) are not available
+ * from the Console.
+ */
+export const MONGO_EXECUTION_COMMANDS = [
+  'find',
+  'aggregate',
+  'count',
+  'distinct',
+  'insert',
+  'update',
+  'delete',
+  'findAndModify',
+  'listCollections',
+  'listIndexes',
+  'create',
+  'createIndexes',
+  'collMod',
+  'drop',
+  'dropIndexes',
+  'ping',
+] as const
+
+export type MongoExecutionCommand = (typeof MONGO_EXECUTION_COMMANDS)[number]
+
+/** Stages the API refuses anywhere in a pipeline. */
+export const MONGO_REFUSED_STAGES = [
+  '$currentOp',
+  '$listSessions',
+  '$listLocalSessions',
+  '$changeStream',
+] as const
+
+/**
+ * Whether the Console can list running operations and connections, and end
+ * one: they come from `$currentOp` and `killOp`.
+ */
+export const MONGO_OPERATIONS_AVAILABLE =
+  !(MONGO_REFUSED_STAGES as readonly string[]).includes('$currentOp') &&
+  (MONGO_EXECUTION_COMMANDS as readonly string[]).includes('killOp')
+
+/** The first refused stage anywhere in `value`, a pipeline or a document. */
+function refusedStage(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const stage = refusedStage(item)
+      if (stage) return stage
+    }
+    return null
+  }
+  if (typeof value !== 'object' || value === null) return null
+  for (const [key, child] of Object.entries(value)) {
+    if ((MONGO_REFUSED_STAGES as readonly string[]).includes(key)) return key
+    const stage = refusedStage(child)
+    if (stage) return stage
+  }
+  return null
+}
+
+export function isMongoExecutionCommand(
+  name: string,
+): name is MongoExecutionCommand {
+  return (MONGO_EXECUTION_COMMANDS as readonly string[]).includes(name)
+}
+
+/** A command the execution API would refuse, caught before it is sent. */
+export class MongoCommandUnavailableError extends Error {
+  readonly command: string
+
+  constructor(command: string, message: string) {
+    super(message)
+    this.name = 'MongoCommandUnavailableError'
+    this.command = command
+  }
+}
+
+/**
+ * Throws for a command the execution API refuses: a name outside
+ * `MONGO_EXECUTION_COMMANDS`, or a top-level field starting with `$` (such
+ * as `$db`). The API would answer with a 400 or 403; this says why instead.
+ */
+export function assertMongoExecutionCommand(command: MongoCommand): void {
+  const name = Object.keys(command)[0] ?? ''
+  if (!isMongoExecutionCommand(name)) {
+    throw new MongoCommandUnavailableError(
+      name,
+      `The Console can't run \`${name}\`. Connect to the database directly to run it.`,
+    )
+  }
+  const reserved = Object.keys(command).find((key) => key.startsWith('$'))
+  if (reserved) {
+    throw new MongoCommandUnavailableError(
+      name,
+      `Commands run against this database only, so \`${reserved}\` can't be set.`,
+    )
+  }
+  const stage = refusedStage(command.pipeline)
+  if (stage) {
+    throw new MongoCommandUnavailableError(
+      name,
+      `The Console can't run the \`${stage}\` stage. Connect to the database directly to run it.`,
+    )
+  }
+}
+
+export function isMongoCommandUnavailable(
+  error: unknown,
+): error is MongoCommandUnavailableError {
+  return error instanceof MongoCommandUnavailableError
+}
 
 /** Longest a Console read may run on the server before it is cut off. */
 export const MONGO_READ_MAX_TIME_MS = 15_000
@@ -314,6 +426,10 @@ export function aggregateCommand(
     maxTimeMS?: number
     allowDiskUse?: boolean
     collation?: EJsonObject
+    hint?: EJsonObject | string
+    let?: EJsonObject
+    comment?: EJson
+    bypassDocumentValidation?: boolean
     $db?: string
   } = {},
 ): MongoCommand {
@@ -327,6 +443,15 @@ export function aggregateCommand(
   if (options.collation && Object.keys(options.collation).length) {
     command.collation = options.collation
   }
+  if (
+    options.hint &&
+    (typeof options.hint === 'string' || Object.keys(options.hint).length)
+  ) {
+    command.hint = options.hint
+  }
+  if (options.let && Object.keys(options.let).length) command.let = options.let
+  if (options.comment !== undefined) command.comment = options.comment
+  if (options.bypassDocumentValidation) command.bypassDocumentValidation = true
   if (options.$db) command.$db = options.$db
   return command
 }
@@ -368,17 +493,21 @@ export const MONGO_STAGE_OPERATORS = [
   '$fill',
   '$setWindowFields',
   '$redact',
-  '$documents',
+  // `$documents` is left out: it runs only in a database aggregation
+  // (`aggregate: 1`), and these stages build a collection's pipeline.
   '$out',
   '$merge',
 ] as const
 
-/** Starting text for a new stage, the way Compass seeds its stage editors. */
+/**
+ * Starting text for a new stage, the way Compass seeds its stage editors.
+ * Each one is valid shell syntax, so a new stage can run as it is.
+ */
 export const MONGO_STAGE_TEMPLATES: Record<string, string> = {
-  $match: '{\n  field: value\n}',
+  $match: "{\n  status: 'active'\n}",
   $project: '{\n  field: 1\n}',
-  $addFields: '{\n  newField: expression\n}',
-  $set: '{\n  field: expression\n}',
+  $addFields: "{\n  total: { $sum: '$items.price' }\n}",
+  $set: "{\n  total: { $sum: '$items.price' }\n}",
   $unset: "'field'",
   $group: "{\n  _id: '$field',\n  count: { $sum: 1 }\n}",
   $sort: '{\n  field: -1\n}',
@@ -407,7 +536,6 @@ export const MONGO_STAGE_TEMPLATES: Record<string, string> = {
   $setWindowFields:
     "{\n  sortBy: { field: 1 },\n  output: {\n    total: { $sum: '$value', window: { documents: ['unbounded', 'current'] } }\n  }\n}",
   $redact: "{\n  $cond: { if: true, then: '$$DESCEND', else: '$$PRUNE' }\n}",
-  $documents: '[\n  { field: 1 }\n]',
   $out: "'collection'",
   $merge:
     "{\n  into: 'collection',\n  whenMatched: 'merge',\n  whenNotMatched: 'insert'\n}",
@@ -707,35 +835,93 @@ export type MongoDatabaseStats = {
   fsTotalSize: number | null
 }
 
-export function databaseStatsCommand(): MongoCommand {
-  return { dbStats: 1, scale: 1 }
+/**
+ * Collections whose storage one `databaseStorageCommand` reads. Each adds a
+ * `$unionWith`, and the API takes commands up to 100 KB.
+ */
+export const MONGO_STORAGE_BATCH = 200
+
+/**
+ * Storage of several collections in one read. The API has no `dbStats`, but
+ * `$collStats` runs as the first stage of a `$unionWith` pipeline, so the
+ * first collection's stats are followed by each of the others'. Only the
+ * first may be a time series collection: anywhere else its buckets view
+ * puts a stage before `$collStats`.
+ */
+export function databaseStorageCommand(collections: string[]): MongoCommand {
+  const stages: EJson[] = [
+    { $collStats: { storageStats: {} } },
+    {
+      $project: {
+        ns: 1,
+        count: '$storageStats.count',
+        size: '$storageStats.size',
+        storageSize: '$storageStats.storageSize',
+        nindexes: '$storageStats.nindexes',
+        totalIndexSize: '$storageStats.totalIndexSize',
+      },
+    },
+  ]
+  const [first, ...rest] = collections
+  return aggregateCommand(first, [
+    ...stages,
+    ...rest.map((name) => ({ $unionWith: { coll: name, pipeline: stages } })),
+  ])
 }
 
+/** The database's totals from its collection listing and their storage rows. */
 export function parseDatabaseStats(
-  reply: EJsonObject | undefined,
+  name: string,
+  collections: MongoCollectionInfo[],
+  rows: EJsonObject[],
 ): MongoDatabaseStats {
-  const value = (key: string) => numberValue(reply?.[key]) ?? 0
+  const sum = (key: string) =>
+    rows.reduce((total, row) => total + (numberValue(row[key]) ?? 0), 0)
+  const objects = sum('count')
+  const dataSize = sum('size')
+  const storageSize = sum('storageSize')
+  const indexSize = sum('totalIndexSize')
   return {
-    name: typeof reply?.db === 'string' ? reply.db : '',
-    collections: value('collections'),
-    views: value('views'),
-    objects: value('objects'),
-    dataSize: value('dataSize'),
-    storageSize: value('storageSize'),
-    indexes: value('indexes'),
-    indexSize: value('indexSize'),
-    totalSize: value('totalSize') || value('storageSize') + value('indexSize'),
-    avgObjSize: value('avgObjSize'),
-    fsUsedSize: numberValue(reply?.fsUsedSize),
-    fsTotalSize: numberValue(reply?.fsTotalSize),
+    name,
+    collections: collections.filter((item) => item.type !== 'view').length,
+    views: collections.filter((item) => item.type === 'view').length,
+    objects,
+    dataSize,
+    storageSize,
+    indexes: sum('nindexes'),
+    indexSize,
+    totalSize: storageSize + indexSize,
+    avgObjSize: objects > 0 ? dataSize / objects : 0,
+    fsUsedSize: null,
+    fsTotalSize: null,
   }
 }
 
+/**
+ * `validate`. A quick check runs in the background by default (MongoDB
+ * 5.0+), so it does not lock the collection exclusively; a full check cannot.
+ * A background check reads the last checkpoint, so a collection created since
+ * then is not found: see `isValidateBeforeCheckpoint`.
+ */
 export function validateCollectionCommand(
   collection: string,
   full = false,
+  background = !full,
 ): MongoCommand {
-  return { validate: collection, full }
+  const command: MongoCommand = { validate: collection, full }
+  if (background && !full) command.background = true
+  return command
+}
+
+/** The error of a background `validate` on a collection the last checkpoint does not hold yet. */
+export function isValidateBeforeCheckpoint(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String(error.message)
+        : ''
+  return message.includes('does not exist to validate')
 }
 
 // ----------------------------------------------------------------- explain --
@@ -745,14 +931,88 @@ export type MongoExplainVerbosity =
   | 'executionStats'
   | 'allPlansExecution'
 
-export function explainCommand(
-  command: MongoCommand,
-  verbosity: MongoExplainVerbosity = 'executionStats',
-): MongoCommand {
-  // `maxTimeMS` is fine inside explain; `$db` is not.
-  const inner = { ...command }
-  delete inner.$db
-  return { explain: inner, verbosity }
+/** Commands `explainCommand` can turn into an explained aggregation. */
+export const MONGO_EXPLAINABLE_COMMANDS = [
+  'find',
+  'aggregate',
+  'count',
+  'distinct',
+] as const
+
+/**
+ * The plan of a read. The API has no `explain` command, but it runs an
+ * `aggregate` with `explain: true`, which returns the plan the server picks
+ * without running it (`queryPlanner` verbosity). A find, count or distinct
+ * becomes the same read as a pipeline.
+ */
+export function explainCommand(command: MongoCommand): MongoCommand {
+  const name = Object.keys(command)[0] ?? ''
+  const collection = command[name]
+  const options: MongoCommand = {}
+  for (const key of ['collation', 'hint', 'let', 'comment', 'maxTimeMS']) {
+    if (command[key] !== undefined) options[key] = command[key]
+  }
+  const match = (filter: unknown): EJson[] =>
+    isEJsonObject(filter as EJson) && Object.keys(filter as object).length
+      ? [{ $match: filter as EJsonObject }]
+      : []
+  // A find or count reads `0` as no skip and no limit; the stages refuse it.
+  const window = (): EJson[] => {
+    const stages: EJson[] = []
+    const skip = numberValue(command.skip as EJson)
+    const limit = numberValue(command.limit as EJson)
+    if (skip !== null && skip > 0) stages.push({ $skip: command.skip as EJson })
+    if (limit !== null && limit !== 0) {
+      stages.push({ $limit: Math.abs(limit) })
+    }
+    return stages
+  }
+
+  switch (name) {
+    case 'aggregate': {
+      // An explained aggregation returns no cursor and refuses `cursor`.
+      const explained: MongoCommand = { ...command, explain: true }
+      delete explained.cursor
+      return explained
+    }
+    case 'find': {
+      const pipeline: EJson[] = match(command.filter)
+      if (
+        isEJsonObject(command.sort as EJson) &&
+        Object.keys(command.sort as object).length
+      ) {
+        pipeline.push({ $sort: command.sort as EJsonObject })
+      }
+      pipeline.push(...window())
+      if (
+        isEJsonObject(command.projection as EJson) &&
+        Object.keys(command.projection as object).length
+      ) {
+        pipeline.push({ $project: command.projection as EJsonObject })
+      }
+      return { aggregate: collection, pipeline, explain: true, ...options }
+    }
+    case 'count': {
+      const pipeline: EJson[] = [...match(command.query), ...window()]
+      pipeline.push({ $count: 'count' })
+      return { aggregate: collection, pipeline, explain: true, ...options }
+    }
+    case 'distinct':
+      return {
+        aggregate: collection,
+        pipeline: [
+          ...match(command.query),
+          { $group: { _id: `$${String(command.key)}` } },
+        ],
+        explain: true,
+        ...options,
+      }
+    default:
+      throw new MongoCommandUnavailableError(
+        name,
+        `Only find, aggregate, count and distinct can be explained from the Console, not \`${name}\`.`,
+      )
+  }
 }
 
 // ------------------------------------------------------------- operations --
@@ -769,30 +1029,49 @@ const CURRENT_OP_BATCH_SIZE = 10_000
  * signs in as that user, so these are all of the customer's operations.
  */
 export function currentOpCommand(
-  options: { idle?: boolean } = {},
+  options: {
+    idle?: boolean
+    idleSessions?: boolean
+    filter?: EJsonObject
+  } = {},
 ): MongoCommand {
-  return aggregateCommand(
-    1,
-    [
-      {
-        $currentOp: {
-          allUsers: false,
-          idleConnections: options.idle ?? true,
-          idleSessions: false,
-          localOps: false,
-        },
-      },
-    ],
+  const pipeline: EJson[] = [
     {
-      $db: MONGO_ADMIN_DATABASE,
-      maxTimeMS: 5_000,
-      batchSize: CURRENT_OP_BATCH_SIZE,
+      $currentOp: {
+        allUsers: false,
+        idleConnections: options.idle ?? true,
+        idleSessions: options.idleSessions ?? false,
+        localOps: false,
+      },
     },
-  )
+  ]
+  if (options.filter && Object.keys(options.filter).length) {
+    pipeline.push({ $match: options.filter })
+  }
+  return aggregateCommand(1, pipeline, {
+    $db: MONGO_ADMIN_DATABASE,
+    maxTimeMS: 5_000,
+    batchSize: CURRENT_OP_BATCH_SIZE,
+  })
 }
 
 export function killOpCommand(opid: EJson): MongoCommand {
   return { killOp: 1, op: opid, $db: MONGO_ADMIN_DATABASE }
+}
+
+/**
+ * Whether a `killOp` failed as unauthorized: a 403, or MongoDB's "not
+ * authorized" passed through as a failed command. Without the `killop`
+ * privilege, MongoDB answers so for an opid it does not know, which is an
+ * operation that has already finished.
+ */
+export function isKillOpUnauthorized(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false
+  const { code, message } = error as { code?: unknown; message?: unknown }
+  return (
+    code === 403 ||
+    (typeof message === 'string' && message.includes('not authorized'))
+  )
 }
 
 export type MongoCurrentOp = {
@@ -917,8 +1196,9 @@ export function updateProfilerCommand(status: {
   return {
     profile: status.level,
     slowms: status.slowms,
-    // Whole numbers would be typed as Int32, and the server wants a double.
-    sampleRate: { $numberDouble: String(status.sampleRate.toFixed(2)) },
+    // MongoDB 8 takes an int or a double here; send a double, the type it
+    // reports back, without rounding the rate.
+    sampleRate: double(status.sampleRate),
   }
 }
 
@@ -1055,10 +1335,6 @@ export function sampleCommand(
 }
 
 // ------------------------------------------------------------------ server --
-
-export function buildInfoCommand(): MongoCommand {
-  return { buildInfo: 1 }
-}
 
 export function helloCommand(): MongoCommand {
   return { hello: 1 }

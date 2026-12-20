@@ -15,6 +15,8 @@ const todayHoursAgo = (hours: number) =>
 const PROJECT_ID = 'notificationsproj001'
 const ORGANIZATION_ID = 'orgacme00000000001'
 const ALERT_ID = 'alertfiring000000001'
+/** The most rows one bulk read change touches on the server. */
+const BULK_UPDATE_LIMIT = 100
 const PHONE_SNOOZE = new Date(NOW.getTime() + 3 * 3_600_000).toISOString()
 
 const ACCOUNT: Models.User<Models.Preferences> = {
@@ -161,6 +163,8 @@ type Writes = {
   seenBatches: string[][]
   prefs: Record<string, unknown>[]
   reads: { id: string; read: boolean }[]
+  /** Bulk read changes, each with the queries it matched. */
+  bulkReads: { read: boolean; queries: string[] }[]
   acknowledgements: {
     projectId: string | undefined
     alertId: string
@@ -201,6 +205,7 @@ async function mockApi(
     seenBatches: [],
     prefs: [],
     reads: [],
+    bulkReads: [],
     acknowledgements: [],
     held: false,
     readsWhileHeld: 0,
@@ -276,19 +281,47 @@ async function mockApi(
       if (writes.held) writes.readsWhileHeld += 1
       return json(200, serverPrefs)
     }
+    if (apiPath === '/notifications' && request.method() === 'PATCH') {
+      const { read, queries } = request.postDataJSON() as {
+        read: boolean
+        queries: string[]
+      }
+      writes.bulkReads.push({ read, queries })
+      const subjectId = queries
+        .map(
+          (query) =>
+            JSON.parse(query) as { attribute: string; values: string[] },
+        )
+        .find((query) => query.attribute === 'subjectId')?.values[0]
+      const changed = notifications.filter(
+        (item) =>
+          item.read !== read && (!subjectId || item.subjectId === subjectId),
+      )
+      for (const item of changed) item.read = read
+      // The first mark-all reports a full page, so the Console asks again.
+      const total =
+        !subjectId && writes.bulkReads.length === 1
+          ? BULK_UPDATE_LIMIT
+          : changed.length
+      return json(200, { total, notifications: changed })
+    }
     if (apiPath === '/notifications') {
-      const order = [...url.searchParams]
+      const queries = [...url.searchParams]
         .filter(([key]) => key.startsWith('queries'))
         .map(([, value]) => JSON.parse(value) as Record<string, unknown>)
-        .find((query) => query.method === 'orderDesc')?.attribute as
-        | keyof Models.Notification
-        | undefined
+      const order = queries.find((query) => query.method === 'orderDesc')
+        ?.attribute as keyof Models.Notification | undefined
+      const read = queries.find((query) => query.attribute === 'read')
+        ?.values as boolean[] | undefined
+      const matched = read
+        ? notifications.filter((item) => item.read === read[0])
+        : notifications
       const listed = order
-        ? [...notifications].sort((a, b) =>
+        ? [...matched].sort((a, b) =>
             String(b[order]).localeCompare(String(a[order])),
           )
-        : notifications
-      return json(200, { total: notifications.length, notifications: listed })
+        : matched
+      return json(200, { total: matched.length, notifications: listed })
     }
     const notificationId = apiPath.match(/^\/notifications\/([^/]+)$/)?.[1]
     if (notificationId && request.method() === 'PATCH') {
@@ -446,6 +479,21 @@ test.describe('Notification center (mocked API)', () => {
       today.getByText('Executions are back under 1,000 on Production'),
     ).toBeVisible()
     await expect(today.getByText('Build failed for checkout')).toBeHidden()
+  })
+
+  test('marks all as read in one call', async ({ page }) => {
+    const writes = await mockApi(page)
+    const popover = await openNotifications(page)
+
+    await popover.getByRole('button', { name: 'Mark all as read' }).click()
+
+    await expect
+      .poll(() => writes.bulkReads)
+      .toEqual([
+        { read: true, queries: [] },
+        { read: true, queries: [] },
+      ])
+    expect(writes.reads).toEqual([])
   })
 
   test('marks a read notification unread from its menu', async ({ page }) => {
@@ -614,6 +662,10 @@ test.describe('Notification center (mocked API)', () => {
       page.getByRole('dialog').getByText(ALERT.name).first(),
     ).toBeVisible()
     expect(writes.reads).toEqual([{ id: 'alertwarning00000001', read: true }])
+    // Opening the alert reads every notification about it, as Beep does.
+    await expect
+      .poll(() => writes.bulkReads.map((write) => write.queries.join()))
+      .toContainEqual(expect.stringContaining(ALERT_ID))
   })
 
   test('opens the alert from its View alert button', async ({ page }) => {

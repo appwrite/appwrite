@@ -54,7 +54,7 @@ export function View() {
           setPage(0)
         }}
         itemLabel={t('variables')}
-        projectVariableKeysForWarning={globalVariableKeys}
+        projectVariableKeys={globalVariableKeys}
         projectVariablesProjectId={projectId}
       />
     </div>

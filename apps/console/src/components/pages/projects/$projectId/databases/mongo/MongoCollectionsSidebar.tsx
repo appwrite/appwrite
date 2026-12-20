@@ -191,7 +191,7 @@ export function MongoCollectionsSidebar({
             <DatabaseSidebarTableSearch
               value={search}
               onChange={setSearch}
-              placeholder={t('Search collections...')}
+              placeholder={t('Search...')}
               ariaLabel={t('Search collections...')}
               disabled={provisioning}
               isFetching={isFetching}

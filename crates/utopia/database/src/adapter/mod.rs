@@ -925,6 +925,19 @@ pub trait Adapter: Send + Sync + 'static {
         self.state().lock().in_transaction > 0
     }
 
+    /// Whether a read for update now keeps its row until the transaction
+    /// ends, so no other write can delete it first. `false` when unknown.
+    /// No PHP counterpart.
+    fn locks_rows(&self) -> bool {
+        false
+    }
+
+    /// The engine behind this adapter, for diagnostics only: `postgres`, `mariadb`, `mysql`,
+    /// `sqlite`, `mongodb` or `memory`, and `unknown` for one that does not say. No PHP counterpart.
+    fn engine_name(&self) -> &'static str {
+        "unknown"
+    }
+
     /// The connections a read could be lent right now without waiting, of how many the pool
     /// holds: `None` for an adapter that is no pool (it has the one connection), none to spare
     /// inside a transaction (its calls share the pinned one). A caller that would run reads at
@@ -1122,6 +1135,21 @@ pub trait Adapter: Send + Sync + 'static {
         skip_permissions: bool,
     ) -> Result<Document>;
 
+    /// Update a validated document with the keys the caller supplied and
+    /// any generated update timestamp. Adapters that require the complete
+    /// row retain the ordinary update path.
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        let _ = requested;
+        self.update_document(collection, id, document, skip_permissions).await
+    }
+
     /// Applies `updates` to `documents` (`updateDocuments()`);
     /// `skip_permissions` are the ids whose permissions the update keeps.
     async fn update_documents(
@@ -1287,6 +1315,22 @@ where
     Fut: Future<Output = Result<T>> + Send,
     T: Send,
 {
+    with_commit_observer(adapter, &|_| {}, callback).await
+}
+
+/// Report an outer commit or an uncertain outcome before a retry
+/// can replace its result. The observer never controls the retry decision.
+pub(crate) async fn with_commit_observer<A, T, F, Fut>(
+    adapter: &A,
+    observer: &(dyn Fn(bool) + Sync),
+    callback: F,
+) -> Result<T>
+where
+    A: Adapter + ?Sized,
+    F: FnMut() -> Fut + Send,
+    Fut: Future<Output = Result<T>> + Send,
+    T: Send,
+{
     let mut slot: Option<Result<T>> = None;
     let mut callback = Some(callback);
     let scope = {
@@ -1294,7 +1338,7 @@ where
         let body: TransactionBody<'_> = Box::new(move |inner: Arc<dyn Adapter>| {
             Box::pin(async move {
                 let Some(callback) = callback.take() else { return false };
-                let result = attempts(&*inner, callback).await;
+                let result = attempts(&*inner, observer, callback).await;
                 let succeeded = result.is_ok();
                 *slot = Some(result);
                 succeeded
@@ -1311,7 +1355,7 @@ where
             slot.unwrap_or_else(|| Err(Error::transaction("Failed to execute transaction")))
         }
         None => match callback.take() {
-            Some(callback) => attempts(adapter, callback).await,
+            Some(callback) => attempts(adapter, observer, callback).await,
             None => Err(Error::transaction("Failed to execute transaction")),
         },
     }
@@ -1327,15 +1371,30 @@ async fn begin<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
 }
 
 /// `adapter.commit_transaction()`, its time counted as [`crate::phase::SQL_COMMIT`].
-async fn commit<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
+async fn commit<A: Adapter + ?Sized>(adapter: &A, observer: Option<&(dyn Fn(bool) + Sync)>) -> Result<bool> {
     let started = std::time::Instant::now();
     let committed = adapter.commit_transaction().await;
     crate::phase::record(crate::phase::SQL_COMMIT, started.elapsed());
+    if let Some(observer) = observer {
+        match &committed {
+            Err(error) if commit_rolled_back(error) => {}
+            Ok(true) => observer(true),
+            Ok(false) | Err(_) => observer(false),
+        }
+    }
     committed
 }
 
+/// A MySQL or MariaDB deadlock rolls back the transaction. Contention
+/// alone is insufficient: it also covers statement lock wait timeouts.
+fn commit_rolled_back(error: &Error) -> bool {
+    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
+        cause.kind() == Kind::Driver && cause.state() == Some("40001") && cause.driver_code() == Some(1213)
+    })
+}
+
 /// The attempts of [`with_transaction`] on `adapter`.
-async fn attempts<A, T, F, Fut>(adapter: &A, mut callback: F) -> Result<T>
+async fn attempts<A, T, F, Fut>(adapter: &A, observer: &(dyn Fn(bool) + Sync), mut callback: F) -> Result<T>
 where
     A: Adapter + ?Sized,
     F: FnMut() -> Fut,
@@ -1346,7 +1405,15 @@ where
         TransactionStrategy::Savepoints => {}
         TransactionStrategy::Direct => return callback().await,
         TransactionStrategy::Sessions { conflict_code, conflict_retries, conflict_wait } => {
-            return with_session_transaction(adapter, callback, conflict_code, conflict_retries, conflict_wait).await;
+            return with_session_transaction(
+                adapter,
+                observer,
+                callback,
+                conflict_code,
+                conflict_retries,
+                conflict_wait,
+            )
+            .await;
         }
     }
     let (depth, enclosed) = {
@@ -1377,7 +1444,7 @@ where
                     "Failed to commit transaction: the transaction was lost before the callback returned",
                 ));
             }
-            commit(adapter).await?;
+            commit(adapter, outermost.then_some(observer)).await?;
             Ok(value)
         }
         .await;
@@ -1423,6 +1490,7 @@ where
 /// [`TransactionStrategy::Sessions`]: PHP's `Mongo::withTransaction()` loop.
 async fn with_session_transaction<A, T, F, Fut>(
     adapter: &A,
+    observer: &(dyn Fn(bool) + Sync),
     mut callback: F,
     conflict_code: i64,
     conflict_retries: u32,
@@ -1449,7 +1517,8 @@ where
         let result: Result<T> = async {
             begin(adapter).await?;
             let value = callback().await?;
-            commit(adapter).await?;
+            // Nested session writes use TransactionStrategy::Direct.
+            commit(adapter, Some(observer)).await?;
             Ok(value)
         }
         .await;

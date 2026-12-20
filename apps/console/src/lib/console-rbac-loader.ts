@@ -34,6 +34,10 @@ import {
   canWriteDistributionApp,
   canShowDistributionCredentials,
   canShowDistributionSubmissions,
+  canAccessAITab,
+  getFirstAllowedAIPath,
+  AI_TABS,
+  type AITab,
 } from '@/lib/console-access-checks'
 import {
   deriveAccessFromRolesScopes,
@@ -373,4 +377,31 @@ export async function canAccessDistributionSubmissions(
   if (!access) return true
   const features = getActiveProfileFeatures()
   return canShowDistributionSubmissions(access, features)
+}
+
+/**
+ * Where an AI tab the member can't open sends them: the first AI tab they
+ * can. Null when they can open it.
+ */
+export async function getAITabRedirect(
+  queryClient: QueryClient,
+  projectId: string,
+  tab: AITab,
+): Promise<ReturnType<typeof getFirstAllowedAIPath> | null> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return null
+  const features = getActiveProfileFeatures()
+  if (canAccessAITab(access, features, tab)) return null
+  return getFirstAllowedAIPath(access, features)
+}
+
+/** The AI tabs the member can open, in tab order. */
+export async function getOpenAITabs(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<AITab[]> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return [...AI_TABS]
+  const features = getActiveProfileFeatures()
+  return AI_TABS.filter((tab) => canAccessAITab(access, features, tab))
 }

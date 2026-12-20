@@ -3154,7 +3154,7 @@ trait MessagingBase
     private function getImageTokenClaims(string $url): array
     {
         \parse_str((string) \parse_url($url, PHP_URL_QUERY), $query);
-        $payload = \explode('.', (string) $query['jwt'])[1];
+        $payload = \explode('.', (string) $query['token'])[1];
         $claims = \json_decode((string) \base64_decode(\strtr($payload, '-_', '+/')), true);
         $this->assertIsArray($claims);
 

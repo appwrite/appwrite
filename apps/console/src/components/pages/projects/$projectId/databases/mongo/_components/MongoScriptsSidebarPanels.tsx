@@ -178,11 +178,14 @@ export function MongoScriptsSidebarPanel({
                       </span>
                       {openTabs.has(script.id) && !selected ? (
                         <span className="shrink-0 text-[10px] text-muted-foreground">
-                          {t('Open')}
+                          {t('Open in tab')}
                         </span>
                       ) : null}
                     </span>
-                    <span className="truncate font-mono text-[11px] text-muted-foreground">
+                    <span
+                      dir="ltr"
+                      className="truncate font-mono text-[11px] text-muted-foreground"
+                    >
                       {scriptPreview(script.script)}
                     </span>
                   </button>
@@ -296,7 +299,10 @@ export function MongoShellHistorySidebarPanel({
               className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 px-3 py-2 text-start"
               title={entry.script}
             >
-              <span className="truncate font-mono text-[12px] font-medium text-foreground">
+              <span
+                dir="ltr"
+                className="truncate font-mono text-[12px] font-medium text-foreground"
+              >
                 {scriptPreview(entry.script)}
               </span>
               <DateTooltip

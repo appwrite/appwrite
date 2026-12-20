@@ -18,6 +18,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import {
+  MAX_DEDICATED_DB_PITR_RETENTION_DAYS,
+  MIN_DEDICATED_DB_PITR_RETENTION_DAYS,
+} from '@/lib/databases/dedicated-database-safeguards'
+import {
   calculateDedicatedDatabaseMonthlyCost,
   getDedicatedDatabaseCreatePricing,
   MAX_DEDICATED_DB_HA_REPLICA_COUNT,
@@ -57,6 +61,8 @@ import {
   mongoWriteConcernLabel,
 } from './MongoWriteConcernPicker'
 import {
+  isWholeNumberInRange,
+  rangeReason,
   updateDisabledReason,
   useMongoSettingsWriteAccess,
   type MongoDatabaseSettingsCardProps,
@@ -78,7 +84,7 @@ const MONGO_SECONDARY_OPTIONS = [
     count: 1,
     label: '1 secondary',
     description:
-      'A second member keeps a live copy of your data and can be promoted to primary.',
+      'Keeps a live copy of your data. A two-member replica set cannot elect a new primary on its own, so add another secondary for automatic failover.',
   },
   {
     count: 2,
@@ -105,6 +111,15 @@ const MONGO_SECONDARY_OPTIONS = [
       'A six-member replica set, the largest self-serve configuration. Electing a primary needs four members.',
   },
 ] as const
+
+/** Sync modes that wait on a secondary, so a primary-only set cannot use them. */
+const WRITE_CONCERNS_NEEDING_SECONDARIES = ['sync', 'quorum'] as const
+
+/** The API's accepted ranges for the numeric settings below. */
+const IDLE_TIMEOUT_SECONDS_RANGE = { min: 60, max: 86400 }
+const AUTOSCALING_THRESHOLD_RANGE = { min: 50, max: 95 }
+/** Cloud's default `maxStorageGb`; 0 means no limit. */
+const AUTOSCALING_MAX_GB_RANGE = { min: 0, max: 16384 }
 
 function getSecondaryOption(count: number) {
   return (
@@ -290,7 +305,7 @@ export function MongoDatabaseReplicaSetCard({
         </h3>
         <p className="mt-2 text-[13px] text-muted-foreground">
           {t(
-            'Add secondaries to the replica set. Each secondary copies writes from the primary and can be elected primary if it fails. Your connection string stays the same.',
+            'Add secondaries to the replica set. Each secondary copies writes from the primary, and one is elected primary if the primary fails while a voting majority of members remains. Your connection string stays the same.',
           )}
         </p>
       </div>
@@ -396,6 +411,7 @@ export function MongoDatabaseReplicaSetCard({
               nodeStatuses={clusterPreview.nodeStatuses}
               nodeMetrics={nodeMetrics}
               proxy={clusterProxy}
+              replicaNoun="secondary"
               withSectionDivider={false}
               interactive
               onRefresh={handleTopologyRefresh}
@@ -495,6 +511,12 @@ export function MongoDatabaseWriteConcernCard({
             syncMode={syncMode}
             onSyncModeChange={setSyncMode}
             disabled={writeDisabled}
+            disabledValues={
+              hasSecondaries ? undefined : WRITE_CONCERNS_NEEDING_SECONDARIES
+            }
+            disabledValuesReason={t(
+              'Add a secondary to use this write concern.',
+            )}
           />
         </div>
       </DisabledReason>
@@ -567,10 +589,26 @@ export function MongoDatabaseNetworkCard({
     setIpAllowlist(database.networkIPAllowlist ?? [])
   }, [database.networkIdleTimeoutSeconds, database.networkIPAllowlist])
 
+  const idleTimeoutDirty =
+    idleTimeoutSeconds !== String(database.networkIdleTimeoutSeconds ?? '')
   const networkDirty =
-    idleTimeoutSeconds !== String(database.networkIdleTimeoutSeconds ?? '') ||
+    idleTimeoutDirty ||
     JSON.stringify(ipAllowlist) !==
       JSON.stringify(database.networkIPAllowlist ?? [])
+  const idleTimeoutInvalid =
+    idleTimeoutDirty &&
+    !isWholeNumberInRange(
+      idleTimeoutSeconds,
+      IDLE_TIMEOUT_SECONDS_RANGE.min,
+      IDLE_TIMEOUT_SECONDS_RANGE.max,
+    )
+  const networkInvalidReason = idleTimeoutInvalid
+    ? rangeReason(
+        IDLE_TIMEOUT_SECONDS_RANGE.min,
+        IDLE_TIMEOUT_SECONDS_RANGE.max,
+        t,
+      )
+    : undefined
 
   const trimmedIpInput = ipInput.trim()
   const ipAlreadyListed =
@@ -587,12 +625,12 @@ export function MongoDatabaseNetworkCard({
   }
 
   const handleNetworkUpdate = () => {
-    const parsedIdleTimeout = Number.parseInt(idleTimeoutSeconds, 10)
+    if (networkInvalidReason) return
+    const trimmedIdleTimeout = idleTimeoutSeconds.trim()
     updateMutation.mutate(
       {
-        networkIdleTimeoutSeconds: Number.isFinite(parsedIdleTimeout)
-          ? parsedIdleTimeout
-          : undefined,
+        networkIdleTimeoutSeconds:
+          trimmedIdleTimeout === '' ? undefined : Number(trimmedIdleTimeout),
         networkIPAllowlist: ipAllowlist,
       },
       {
@@ -627,11 +665,12 @@ export function MongoDatabaseNetworkCard({
             <Input
               id="mongo-network-idle-timeout"
               type="number"
-              min={60}
-              max={86400}
+              min={IDLE_TIMEOUT_SECONDS_RANGE.min}
+              max={IDLE_TIMEOUT_SECONDS_RANGE.max}
               value={idleTimeoutSeconds}
               onChange={(e) => setIdleTimeoutSeconds(e.target.value)}
               disabled={writeDisabled}
+              aria-invalid={idleTimeoutInvalid || undefined}
               className="h-9 max-w-xs text-[13px]"
             />
           </DisabledReason>
@@ -715,13 +754,18 @@ export function MongoDatabaseNetworkCard({
           reason={
             updateMutation.isPending
               ? undefined
-              : updateDisabledReason(writeTooltip, networkDirty, t)
+              : updateDisabledReason(
+                  writeTooltip,
+                  networkDirty,
+                  t,
+                  networkInvalidReason,
+                )
           }
         >
           <Button
             size="sm"
             className="h-9 text-[13px]"
-            disabled={writeDisabled || !networkDirty}
+            disabled={writeDisabled || !networkDirty || !!networkInvalidReason}
             onClick={handleNetworkUpdate}
           >
             {t('Update')}
@@ -777,24 +821,48 @@ export function MongoDatabasePitrCard({
 
   const showPitrChargeAlert =
     features.billing && database.pitr !== true && pricing.pitrRate > 0
+  const [pitrChargeBefore, pitrChargeAfter = ''] = t(
+    'Enabling PITR will incur an additional charge of {amount} per month ({percent}% of your database price).',
+  )
+    .replace('{percent}', String(pitrRatePercent))
+    .split('{amount}')
 
   useEffect(() => {
     setPitrEnabled(database.pitr === true)
     setPitrRetentionDays(String(database.pitrRetentionDays ?? ''))
   }, [database.pitr, database.pitrRetentionDays])
 
-  const pitrDirty =
-    pitrEnabled !== (database.pitr === true) ||
+  const pitrRetentionDirty =
     pitrRetentionDays !== String(database.pitrRetentionDays ?? '')
+  const pitrDirty =
+    pitrEnabled !== (database.pitr === true) || pitrRetentionDirty
+  // The retention is sent only while PITR is on, so only then is it checked.
+  const pitrRetentionInvalid =
+    pitrEnabled &&
+    pitrRetentionDirty &&
+    !isWholeNumberInRange(
+      pitrRetentionDays,
+      MIN_DEDICATED_DB_PITR_RETENTION_DAYS,
+      MAX_DEDICATED_DB_PITR_RETENTION_DAYS,
+    )
+  const pitrInvalidReason = pitrRetentionInvalid
+    ? rangeReason(
+        MIN_DEDICATED_DB_PITR_RETENTION_DAYS,
+        MAX_DEDICATED_DB_PITR_RETENTION_DAYS,
+        t,
+      )
+    : undefined
 
   const handlePitrUpdate = () => {
-    const parsedPitrRetention = Number.parseInt(pitrRetentionDays, 10)
+    if (pitrInvalidReason) return
+    const trimmedPitrRetention = pitrRetentionDays.trim()
     updateMutation.mutate(
       {
         pitr: pitrEnabled,
-        pitrRetentionDays: Number.isFinite(parsedPitrRetention)
-          ? parsedPitrRetention
-          : undefined,
+        pitrRetentionDays:
+          pitrEnabled && trimmedPitrRetention !== ''
+            ? Number(trimmedPitrRetention)
+            : undefined,
       },
       {
         onSuccess: () => toast.success(t('PITR settings updated')),
@@ -848,10 +916,12 @@ export function MongoDatabasePitrCard({
               <Input
                 id="mongo-pitr-retention"
                 type="number"
-                min={1}
+                min={MIN_DEDICATED_DB_PITR_RETENTION_DAYS}
+                max={MAX_DEDICATED_DB_PITR_RETENTION_DAYS}
                 value={pitrRetentionDays}
                 onChange={(e) => setPitrRetentionDays(e.target.value)}
                 disabled={writeDisabled}
+                aria-invalid={pitrRetentionInvalid || undefined}
                 className="h-9 max-w-xs text-[13px]"
               />
             </DisabledReason>
@@ -863,11 +933,11 @@ export function MongoDatabasePitrCard({
             <Info className="h-4 w-4" />
             <AlertDescription className="text-[12px]">
               <p>
-                {t('Enabling PITR will incur an additional charge of')}{' '}
+                {pitrChargeBefore}
                 <span className="font-medium text-foreground">
-                  {formatCurrency(pitrCost, 'USD')} {t('per month')}
-                </span>{' '}
-                ({pitrRatePercent}% {t('of your database price')}).
+                  {formatCurrency(pitrCost, 'USD')}
+                </span>
+                {pitrChargeAfter}
               </p>
             </AlertDescription>
           </Alert>
@@ -878,13 +948,18 @@ export function MongoDatabasePitrCard({
           reason={
             updateMutation.isPending
               ? undefined
-              : updateDisabledReason(writeTooltip, pitrDirty, t)
+              : updateDisabledReason(
+                  writeTooltip,
+                  pitrDirty,
+                  t,
+                  pitrInvalidReason,
+                )
           }
         >
           <Button
             size="sm"
             className="h-9 text-[13px]"
-            disabled={writeDisabled || !pitrDirty}
+            disabled={writeDisabled || !pitrDirty || !!pitrInvalidReason}
             onClick={handlePitrUpdate}
           >
             {t('Update')}
@@ -943,11 +1018,46 @@ export function MongoDatabaseStorageCard({
     database.storageAutoscalingMaxGb,
   ])
 
+  const thresholdDirty =
+    autoscalingThreshold !==
+    String(database.storageAutoscalingThresholdPercent ?? '')
+  const maxGbDirty =
+    autoscalingMaxGb !== String(database.storageAutoscalingMaxGb ?? '')
   const storageDirty =
     storageAutoscaling !== (database.storageAutoscaling === true) ||
-    autoscalingThreshold !==
-      String(database.storageAutoscalingThresholdPercent ?? '') ||
-    autoscalingMaxGb !== String(database.storageAutoscalingMaxGb ?? '')
+    thresholdDirty ||
+    maxGbDirty
+  // The thresholds apply only while autoscaling is on, so only then are they
+  // checked.
+  const thresholdInvalid =
+    storageAutoscaling &&
+    thresholdDirty &&
+    !isWholeNumberInRange(
+      autoscalingThreshold,
+      AUTOSCALING_THRESHOLD_RANGE.min,
+      AUTOSCALING_THRESHOLD_RANGE.max,
+    )
+  const maxGbInvalid =
+    storageAutoscaling &&
+    maxGbDirty &&
+    !isWholeNumberInRange(
+      autoscalingMaxGb,
+      AUTOSCALING_MAX_GB_RANGE.min,
+      AUTOSCALING_MAX_GB_RANGE.max,
+    )
+  const storageInvalidReason = thresholdInvalid
+    ? rangeReason(
+        AUTOSCALING_THRESHOLD_RANGE.min,
+        AUTOSCALING_THRESHOLD_RANGE.max,
+        t,
+      )
+    : maxGbInvalid
+      ? rangeReason(
+          AUTOSCALING_MAX_GB_RANGE.min,
+          AUTOSCALING_MAX_GB_RANGE.max,
+          t,
+        )
+      : undefined
 
   const storageLimitGb = useMemo(() => {
     if (database.storage && database.storage > 0) {
@@ -991,21 +1101,24 @@ export function MongoDatabaseStorageCard({
   }, [storageUsedBytes, storageLimitBytes])
 
   const storageUsageTone = getStorageUsageTone(storageUsagePercent)
+  const usageUnavailable = storageUsageQuery.isError
   // No placeholder bars: the frame shows a dash until the first reading lands.
-  const usageKnown = !storageUsageQuery.isLoading || storageUsedBytes != null
+  const usageKnown =
+    !usageUnavailable &&
+    (!storageUsageQuery.isLoading || storageUsedBytes != null)
 
   const handleStorageUpdate = () => {
-    const parsedThreshold = Number.parseInt(autoscalingThreshold, 10)
-    const parsedMaxGb = Number.parseInt(autoscalingMaxGb, 10)
+    if (storageInvalidReason) return
+    // Thresholds are sent only while autoscaling is on, the only time they
+    // are shown and checked.
+    const threshold = storageAutoscaling ? autoscalingThreshold.trim() : ''
+    const maxGb = storageAutoscaling ? autoscalingMaxGb.trim() : ''
     updateMutation.mutate(
       {
         storageAutoscaling,
-        storageAutoscalingThresholdPercent: Number.isFinite(parsedThreshold)
-          ? parsedThreshold
-          : undefined,
-        storageAutoscalingMaxGb: Number.isFinite(parsedMaxGb)
-          ? parsedMaxGb
-          : undefined,
+        storageAutoscalingThresholdPercent:
+          threshold === '' ? undefined : Number(threshold),
+        storageAutoscalingMaxGb: maxGb === '' ? undefined : Number(maxGb),
       },
       {
         onSuccess: () => toast.success(t('Storage settings updated')),
@@ -1067,15 +1180,21 @@ export function MongoDatabaseStorageCard({
           </span>
           {storageLimitBytes != null ? (
             <span className="text-[12px] text-muted-foreground">
-              {`/ ${formatCompactBytes(storageLimitBytes)} ${t('available')}${
-                storageUsagePercent != null
-                  ? ` · ${storageUsagePercent.toFixed(1)}%`
-                  : ''
-              }`}
+              {t('/ {size} available').replace(
+                '{size}',
+                formatCompactBytes(storageLimitBytes),
+              )}
+              {storageUsagePercent != null
+                ? ` · ${storageUsagePercent.toFixed(1)}%`
+                : null}
             </span>
           ) : null}
         </div>
-        {storageLimitBytes != null ? (
+        {usageUnavailable ? (
+          <p className="text-[12px] text-muted-foreground">
+            {t('Storage usage is unavailable right now.')}
+          </p>
+        ) : storageLimitBytes != null ? (
           <Progress
             value={
               storageUsagePercent != null
@@ -1123,11 +1242,12 @@ export function MongoDatabaseStorageCard({
                 <Input
                   id="mongo-autoscaling-threshold"
                   type="number"
-                  min={50}
-                  max={95}
+                  min={AUTOSCALING_THRESHOLD_RANGE.min}
+                  max={AUTOSCALING_THRESHOLD_RANGE.max}
                   value={autoscalingThreshold}
                   onChange={(e) => setAutoscalingThreshold(e.target.value)}
                   disabled={writeDisabled}
+                  aria-invalid={thresholdInvalid || undefined}
                   className="h-9 text-[13px]"
                 />
               </DisabledReason>
@@ -1140,10 +1260,12 @@ export function MongoDatabaseStorageCard({
                 <Input
                   id="mongo-autoscaling-max-gb"
                   type="number"
-                  min={0}
+                  min={AUTOSCALING_MAX_GB_RANGE.min}
+                  max={AUTOSCALING_MAX_GB_RANGE.max}
                   value={autoscalingMaxGb}
                   onChange={(e) => setAutoscalingMaxGb(e.target.value)}
                   disabled={writeDisabled}
+                  aria-invalid={maxGbInvalid || undefined}
                   className="h-9 text-[13px]"
                 />
               </DisabledReason>
@@ -1156,13 +1278,18 @@ export function MongoDatabaseStorageCard({
           reason={
             updateMutation.isPending
               ? undefined
-              : updateDisabledReason(writeTooltip, storageDirty, t)
+              : updateDisabledReason(
+                  writeTooltip,
+                  storageDirty,
+                  t,
+                  storageInvalidReason,
+                )
           }
         >
           <Button
             size="sm"
             className="h-9 text-[13px]"
-            disabled={writeDisabled || !storageDirty}
+            disabled={writeDisabled || !storageDirty || !!storageInvalidReason}
             onClick={handleStorageUpdate}
           >
             {t('Update')}

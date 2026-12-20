@@ -25,7 +25,7 @@ use crate::Result;
 #[derive(Debug, Clone)]
 pub struct Key {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub name: String,
     pub scopes: Vec<String>,
     /// Decrypted secret (`standard_<hex>`).
@@ -49,7 +49,7 @@ impl From<&Document> for Key {
     fn from(k: &Document) -> Self {
         Key {
             id: k.id().to_owned(),
-            sequence: k.sequence_i64(),
+            sequence: k.sequence_text(),
             name: k.string_or_empty("name"),
             scopes: k.strings("scopes"),
             secret: k.string_or_empty("secret"),
@@ -144,8 +144,14 @@ impl Project {
         self.id == Self::CONSOLE
     }
 
-    pub fn sequence_i64(&self) -> i64 {
-        self.sequence.parse().unwrap_or(0)
+    /// The tenant of the project's rows under shared tables: its sequence, as the adapter
+    /// stores one (an integer on the SQL adapters, the UUID itself on MongoDB).
+    pub fn tenant(&self) -> utopia_database::Value {
+        match self.sequence.parse::<i64>() {
+            Ok(sequence) => utopia_database::Value::Int(sequence),
+            Err(_) if self.sequence.is_empty() => utopia_database::Value::Int(0),
+            Err(_) => utopia_database::Value::from(self.sequence.as_str()),
+        }
     }
 
     /// The console project (`app/config/console.php`).
@@ -407,26 +413,12 @@ impl From<&Document> for Project {
     }
 }
 
-/// `Utopia\Domains\Validator\RegistrableDomain::isValid()`: a lowercase domain name, not an
-/// IP address, under a known public suffix without being one.
-fn registrable_domain(value: &str) -> bool {
-    use utopia_validators::object::Validator as _;
-    if php_std::string::strtolower(value.as_bytes()).as_ref() != value.as_bytes() {
-        return false;
-    }
-    let valid = utopia_validators::object::Domain::default().is_valid(&Value::String(value.to_owned()));
-    if !valid || utopia_validators::ip_str(value.as_bytes(), utopia_validators::IpType::All) {
-        return false;
-    }
-    utopia_domains::Domain::new(value).is_ok_and(|domain| domain.is_known() && domain.suffix() != value)
-}
-
 /// `Appwrite\Auth\Passkey\Console::getAuths($url, $origins)`: whether the
 /// console signs in with passkeys, its relying party ID and its origins.
 fn console_passkeys(url: &str, origins: &str) -> (bool, String, Vec<String>) {
     let rp_id = crate::network::url_host(url).unwrap_or_default();
     let mut normalized: Vec<String> = Vec::new();
-    let valid = rp_id == "localhost" || registrable_domain(&rp_id);
+    let valid = rp_id == "localhost" || utopia_domains::validator::registrable_domain(&rp_id);
     if valid {
         let origin = utopia_auth::passkeys::Origin::new(rp_id.clone());
         for candidate in std::iter::once(url).chain(origins.split(',')) {
@@ -619,7 +611,7 @@ mod tests {
         project.put("status", "paused".into());
         let p = Project::from(&project);
         assert_eq!(p.sequence, "42");
-        assert_eq!(p.keys[0].sequence, 7);
+        assert_eq!(p.keys[0].sequence, "7");
         assert!(p.keys[0].with_new_sdk("php").is_none());
         assert_eq!(
             p.keys[0].with_new_sdk("rust"),

@@ -82,6 +82,7 @@ use crate::permission::PermissionType;
 use crate::query::Query;
 use crate::schema;
 use crate::storage;
+use crate::validator::big_int::{BigInt, Operand};
 use crate::value::{Array, Value, as_operator};
 
 /// The first `$sequence` given to a created document the adapter under the
@@ -253,14 +254,22 @@ fn refused(what: &str) -> Error {
 }
 
 /// The row the Memory adapter's filters and orders read, of a document.
-fn row_of(document: &Document, mark: usize) -> Array {
+fn row_of(collection: &Collection, document: &Document, mark: usize) -> Result<Array> {
+    let attributes = collection.attributes()?;
     let mut row = Array::new();
     for (key, value) in document.as_array().iter() {
         let key = super::memory::store::key_text(key);
-        row.set(k(&super::filter(storage::column(&key))), value.clone());
+        // A seeded document holds a boolean as its driver gives it, `"0"` or `0`, which the
+        // engine matches with `false` and the Memory adapter's rules do not.
+        let boolean = || attributes.iter().any(|a| a.key == key && a.kind == ColumnType::Boolean && !a.array);
+        let value = match value {
+            Value::Str(_) | Value::Int(_) if boolean() => Value::Bool(value.truthy()),
+            value => value.clone(),
+        };
+        row.set(k(&super::filter(storage::column(&key))), value);
     }
     row.set(k(MARK), Value::Int(mark as i64));
-    row
+    Ok(row)
 }
 
 /// The queries that filter rows (`fusedFilter()`'s).
@@ -321,6 +330,10 @@ fn operated(collection: &Collection, stored: &Document, key: &str, operator: &Op
         Value::Float(number) if whole && number.is_finite() => Value::Int(number.round() as i64),
         value => value,
     })
+}
+
+fn counter_operand(value: &Value) -> Result<Operand<'_>> {
+    Operand::from_value(value).ok_or_else(|| Error::type_error("Value must be numeric."))
 }
 
 fn sum(a: &Value, b: &Value) -> Value {
@@ -763,29 +776,40 @@ impl Adapter for Overlay {
         if stored.is_empty() {
             return Ok(false);
         }
-        let held = stored.get(attribute).filter(|held| !matches!(held, Value::Null)).cloned();
-        let current = held.clone().unwrap_or(Value::Int(0));
-        // The engines' guard: the row is updated while the value it holds is within the bound
-        // (which the caller already moved by the amount), or holds none and zero is within it.
-        let within = |bound: &Option<Value>, above: bool| match bound {
-            None => true,
-            Some(bound) => {
-                let Some(bound) = number(bound) else {
-                    return false;
-                };
-                match held.as_ref().map(number) {
-                    Some(Some(held)) if above => held <= bound,
-                    Some(Some(held)) => held >= bound,
-                    Some(None) => false,
-                    None if above => bound >= 0.0,
-                    None => bound <= 0.0,
-                }
+        let current = stored.get(attribute).filter(|v| !matches!(v, Value::Null)).unwrap_or(&Value::Int(0));
+        // Replay can seed the raw SQL integer as text. Keep both the guard and
+        // the stored sum exact, including values above the precision of f64.
+        let integer = collection.attributes()?.iter().any(|a| a.key == attribute && a.is_integer());
+        let next = if integer {
+            let current = counter_operand(current)?;
+            if let Some(max) = &max
+                && BigInt::compare(current, counter_operand(max)?)?.is_gt()
+            {
+                return Ok(false);
             }
+            if let Some(min) = &min
+                && BigInt::compare(current, counter_operand(min)?)?.is_lt()
+            {
+                return Ok(false);
+            }
+            Value::from(BigInt::add(current, counter_operand(&value)?)?)
+        } else {
+            let within = |bound: &Value, above: bool| match (number(current), number(bound)) {
+                (Some(n), Some(limit)) => {
+                    if above {
+                        n <= limit
+                    } else {
+                        n >= limit
+                    }
+                }
+                _ => false,
+            };
+            if max.as_ref().is_some_and(|b| !within(b, true)) || min.as_ref().is_some_and(|b| !within(b, false)) {
+                return Ok(false);
+            }
+            sum(current, &value)
         };
-        if !within(&max, true) || !within(&min, false) {
-            return Ok(false);
-        }
-        stored.put(attribute, sum(&current, &value));
+        stored.put(attribute, next);
         stored.put(document::UPDATED_AT, Value::from(updated_at));
         self.buffer.write(Op::Update, collection.id(), id, Some(stored));
         Ok(true)
@@ -851,9 +875,10 @@ impl Adapter for Overlay {
             .filter(|d| !held.iter().any(|id| id == d.id()))
             .collect();
         let filters = filters(&queries);
-        let mut rows: Vec<Array> = documents.iter().enumerate().map(|(i, d)| row_of(d, i)).collect();
+        let mut rows =
+            documents.iter().enumerate().map(|(i, d)| row_of(collection, d, i)).collect::<Result<Vec<Array>>>()?;
         for document in buffered {
-            let row = row_of(&document, documents.len());
+            let row = row_of(collection, &document, documents.len())?;
             if self.permitted(&document, options.for_permission) && matches_all(&row, &filters)? {
                 rows.push(row);
                 documents.push(document);
@@ -902,7 +927,9 @@ impl Adapter for Overlay {
         let filters = filters(&queries);
         let mut added = 0;
         for document in &buffered {
-            if self.permitted(document, PermissionType::Read) && matches_all(&row_of(document, 0), &filters)? {
+            if self.permitted(document, PermissionType::Read)
+                && matches_all(&row_of(collection, document, 0)?, &filters)?
+            {
                 added += 1;
             }
         }
@@ -944,6 +971,14 @@ impl Adapter for Overlay {
 
     fn served_by_replica(&self) -> bool {
         self.inner.served_by_replica()
+    }
+
+    fn locks_rows(&self) -> bool {
+        self.inner.locks_rows()
+    }
+
+    fn engine_name(&self) -> &'static str {
+        self.inner.engine_name()
     }
 }
 
@@ -1148,6 +1183,13 @@ mod tests {
             let person = overlay.get_document(&collection, id, vec![], false).await.unwrap();
             assert_eq!(person.get("visits").unwrap_or(&Value::Null), &visits, "{id}");
         }
+        // A text seed must produce an integer in the write buffer itself.
+        let mut seed = overlay.get_document(&collection, "ada", vec![], false).await.unwrap();
+        seed.put("visits", Value::from("41"));
+        buffer.seed("people", "ada", Some(seed));
+        skip.skip(visits(1, 42)).await.unwrap();
+        let written = buffer.writes().pop().unwrap().document.unwrap();
+        assert!(matches!(written.get("visits"), Some(Value::Int(42))));
         let ada = live.authorization().skip(live.get_document("people", "ada", vec![], false)).await.unwrap();
         assert!(matches!(ada.get("visits"), None | Some(Value::Null)), "the dry run wrote to the adapter under it");
     }

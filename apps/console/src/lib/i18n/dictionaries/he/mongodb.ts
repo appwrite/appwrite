@@ -554,6 +554,14 @@ export const heMongoDictionary: Record<string, string> = {
   'Choose a collection': 'בחירת אוסף',
   'Sets how strings compare and sort by default. Leave empty for binary comparison.':
     'קובע כיצד מחרוזות מושוות וממוינות כברירת מחדל. השאירו ריק להשוואה בינארית.',
+  'Sets how strings compare and sort by default. Choose none for binary comparison.':
+    "קובע כיצד מחרוזות מושוות וממוינות כברירת מחדל. בחרו 'ללא' להשוואה בינארית.",
+  'None (binary comparison)':
+    'ללא (השוואה בינארית)',
+  'Search locales...':
+    'חיפוש לוקאלים...',
+  'No locales found':
+    'לא נמצאו לוקאלים',
   'Case insensitive': 'ללא תלות ברישיות',
   'Compare strings without regard to case (strength 2).':
     'השוואת מחרוזות בלי להתחשב ברישיות (עוצמה 2).',
@@ -915,4 +923,65 @@ export const heMongoDictionary: Record<string, string> = {
   Decimal128: 'Decimal128',
   MinKey: 'MinKey',
   MaxKey: 'MaxKey',
+  // Backups and settings
+  'Add a secondary to use this write concern.':
+    'הוסיפו secondary כדי להשתמש ב-write concern הזה.',
+  'Keeps a live copy of your data. A two-member replica set cannot elect a new primary on its own, so add another secondary for automatic failover.':
+    'שומר עותק עדכני של הנתונים שלכם. Replica set של שני חברים לא יכול לבחור primary חדש בעצמו, ולכן הוסיפו secondary נוסף כדי לקבל failover אוטומטי.',
+  'Add secondaries to the replica set. Each secondary copies writes from the primary, and one is elected primary if the primary fails while a voting majority of members remains. Your connection string stays the same.':
+    'הוסיפו secondaries ל-replica set. כל secondary מעתיק את הכתיבות מה-primary, ואם ה-primary נופל, אחד מהם נבחר במקומו כל עוד נשאר רוב מצביע של החברים. מחרוזת החיבור שלכם נשארת זהה.',
+  'Enter a value between {min} and {max}.': 'הזינו ערך בין {min} ל-{max}.',
+  'Enabling PITR will incur an additional charge of {amount} per month ({percent}% of your database price).':
+    'הפעלת PITR תגרור חיוב נוסף של {amount} לחודש ({percent}% ממחיר מסד הנתונים שלכם).',
+  '/ {size} available': '/ {size} זמינים',
+  'Storage usage is unavailable right now.':
+    'נתוני השימוש באחסון אינם זמינים כרגע.',
+  'Change the compute tier for every member of the replica set. Members are resized one at a time. The primary steps down once, so open connections close and drivers reconnect and retry eligible operations. The connection string stays the same.':
+    'שנו את רמת המחשוב של כל החברים ב-replica set. גודל החברים משתנה אחד בכל פעם. ה-primary מפנה את תפקידו פעם אחת, ולכן חיבורים פתוחים נסגרים והדרייברים מתחברים מחדש ומנסים שוב פעולות מתאימות. מחרוזת החיבור נשארת זהה.',
+  'At cutover, open connections are closed. MongoDB drivers reconnect on their own and retry eligible reads and writes.':
+    'במעבר לגרסה החדשה, חיבורים פתוחים נסגרים. דרייברי MongoDB מתחברים מחדש בעצמם ומנסים שוב קריאות וכתיבות מתאימות.',
+  'The feature compatibility version is raised to the new version once the upgrade completes.':
+    'בסיום השדרוג, ה-feature compatibility version עולה לגרסה החדשה.',
+  'Check that your MongoDB drivers support the target version.':
+    'ודאו שדרייברי MongoDB שלכם תומכים בגרסת היעד.',
+  'Secondary {number}': 'Secondary {number}',
+  'Retained for {count} days': 'נשמר למשך {count} ימים',
+  '{count} backups selected': '{count} גיבויים נבחרו',
+  '1 backup selected': 'גיבוי אחד נבחר',
+  'Custom policy {number}': 'מדיניות מותאמת אישית {number}',
+  'Preset policies': 'כללי מדיניות מוגדרים מראש',
+  'Custom policies': 'כללי מדיניות מותאמים אישית',
+  'Policy name': 'שם המדיניות',
+  'Day of week': 'יום בשבוע',
+  'Day of month': 'יום בחודש',
+  'Unnamed policy': 'מדיניות ללא שם',
+  'Hourly backup': 'גיבוי שעתי',
+  'Daily backup': 'גיבוי יומי',
+  'Weekly backup': 'גיבוי שבועי',
+  'Monthly backup': 'גיבוי חודשי',
+  'Backup policies could not be loaded':
+    'לא ניתן היה לטעון את כללי מדיניות הגיבוי',
+  'Backups could not be loaded': 'לא ניתן היה לטעון את הגיבויים',
+  'Database settings could not be loaded':
+    'לא ניתן היה לטעון את הגדרות מסד הנתונים',
+  'The plan MongoDB picks for the query and the indexes it uses. The query itself does not run.':
+    'התוכנית ש-MongoDB בוחר לשאילתה והאינדקסים שהוא משתמש בהם. השאילתה עצמה לא רצה.',
+  'Connections open to this database at the latest metrics sample.':
+    'החיבורים הפתוחים למסד הנתונים הזה בדגימת המדדים האחרונה.',
+  'Data and indexes this database stores on disk, from the storage stats of its collections, compared to provisioned capacity.':
+    'הנתונים והאינדקסים שמסד הנתונים הזה שומר בדיסק, לפי נתוני האחסון של האוספים שלו, בהשוואה לקיבולת שהוקצתה.',
+  'Documents stored in this database and their average size, from the storage stats of its collections. Time series collections count their buckets, not their measurements.':
+    'המסמכים השמורים במסד הנתונים הזה וגודלם הממוצע, לפי נתוני האחסון של האוספים שלו. אוספי סדרות זמן נספרים לפי הדליים שלהם, לא לפי המדידות.',
+  'Connections are not available in the Console':
+    'החיבורים אינם זמינים בקונסולה',
+  'Listing and ending connections needs $currentOp and killOp, which the Console cannot run on this database. Connect with mongosh and run db.currentOp() to see them. The Monitor tab charts how many connections are open.':
+    'הצגה וסגירה של חיבורים דורשות את $currentOp ואת killOp, שהקונסולה לא יכולה להריץ במסד הנתונים הזה. התחברו עם mongosh והריצו db.currentOp() כדי לראות אותם. הלשונית Monitor מציגה בתרשים כמה חיבורים פתוחים.',
+  'The Console cannot read or change the profiler on this database, because it cannot run the profile command. To record slow operations, connect with mongosh and run db.setProfilingLevel(1, { slowms: 100 }). Operations it records appear below.':
+    'הקונסולה לא יכולה לקרוא או לשנות את ה-profiler במסד הנתונים הזה, כי היא לא יכולה להריץ את הפקודה profile. כדי לתעד פעולות איטיות, התחברו עם mongosh והריצו db.setProfilingLevel(1, { slowms: 100 }). הפעולות שהוא מתעד יופיעו למטה.',
+  'Operations the profiler records appear here. It records nothing until it is turned on.':
+    'הפעולות שה-profiler מתעד מופיעות כאן. הוא לא מתעד דבר עד שמפעילים אותו.',
+  'Renaming needs the renameCollection command, which the Console cannot run on this database. Connect with mongosh to rename the collection.':
+    'שינוי שם דורש את הפקודה renameCollection, שהקונסולה לא יכולה להריץ במסד הנתונים הזה. התחברו עם mongosh כדי לשנות את שם האוסף.',
+  'Checking needs the validate command, which the Console cannot run on this database. Connect with mongosh and run db.collection.validate().':
+    'הבדיקה דורשת את הפקודה validate, שהקונסולה לא יכולה להריץ במסד הנתונים הזה. התחברו עם mongosh והריצו db.collection.validate().',
 }

@@ -303,8 +303,10 @@ export function MongoIndexesView({
       setTtlIndex(index)
     },
     onCopy: (index) => {
-      void navigator.clipboard.writeText(indexDefinition(index))
-      toast.success(t('Copied to clipboard'))
+      void navigator.clipboard
+        .writeText(indexDefinition(index))
+        .then(() => toast.success(t('Copied to clipboard')))
+        .catch(() => toast.error(t('Failed to copy')))
     },
     onDelete: setToDelete,
   }
@@ -371,13 +373,22 @@ export function MongoIndexesView({
       </div>
     )
   } else if (rows.length === 0) {
-    body = (
+    // Time series collections have no default _id index, so the list can be
+    // empty without a search.
+    body = search.trim() ? (
       <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center">
         <p className="text-[15px] font-medium">
           {t('No indexes match your search')}
         </p>
         <p className="mt-2 max-w-sm text-[13px] text-muted-foreground">
           {t('Try adjusting or clearing your search.')}
+        </p>
+      </div>
+    ) : (
+      <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center">
+        <p className="text-[15px] font-medium">{t('No indexes yet')}</p>
+        <p className="mt-2 max-w-sm text-[13px] text-muted-foreground">
+          {t('Create an index to speed up queries on this collection.')}
         </p>
       </div>
     )
@@ -387,21 +398,17 @@ export function MongoIndexesView({
         <div className="overflow-x-auto rounded-lg border border-border">
           <Table>
             <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                {[
-                  t('Name'),
-                  t('Keys'),
-                  t('Type'),
-                  t('Size'),
-                  t('Options'),
-                ].map((label) => (
-                  <TableHead
-                    key={label}
-                    className="px-4 py-3 text-[12px] font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase"
-                  >
-                    {label}
-                  </TableHead>
-                ))}
+              <TableRow className="border-b border-border hover:bg-transparent">
+                {[t('Name'), t('Keys'), t('Type'), t('Size'), t('Options')].map(
+                  (label) => (
+                    <TableHead
+                      key={label}
+                      className="px-4 py-3 text-[12px] font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase"
+                    >
+                      {label}
+                    </TableHead>
+                  ),
+                )}
                 <TableHead className="w-12 px-2 py-3" />
               </TableRow>
             </TableHeader>
@@ -459,7 +466,7 @@ export function MongoIndexesView({
                           </Badge>
                         </TableCell>
                         <TableCell className="px-4 py-3 text-[12px] whitespace-nowrap tabular-nums">
-                          {size === undefined ? '' : formatBinaryBytes(size)}
+                          {size === undefined ? '-' : formatBinaryBytes(size)}
                         </TableCell>
                         <TableCell className="px-4 py-3">
                           <div className="flex flex-wrap gap-1.5">
@@ -589,7 +596,7 @@ export function MongoIndexesView({
         onOpenChange={(open) => !open && setTtlIndex(null)}
       >
         <DialogContent className="p-0 sm:max-w-md">
-          <DialogHeader className="px-6 pt-6 pb-4 text-left">
+          <DialogHeader className="px-6 pt-6 pb-4 text-start">
             <DialogTitle>{t('Update time to live')}</DialogTitle>
             <DialogDescription className="mt-2 text-[13px]">
               {t(

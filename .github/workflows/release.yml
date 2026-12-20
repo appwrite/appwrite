@@ -65,6 +65,8 @@ jobs:
         image:
           - appwrite
           - api
+          - task-schedule-alerts
+          - task-schedule-functions
           - task-stats-resources
           - worker-executions
           - worker-functions
@@ -151,6 +153,8 @@ jobs:
         image:
           - appwrite
           - api
+          - task-schedule-alerts
+          - task-schedule-functions
           - task-stats-resources
           - worker-executions
           - worker-functions

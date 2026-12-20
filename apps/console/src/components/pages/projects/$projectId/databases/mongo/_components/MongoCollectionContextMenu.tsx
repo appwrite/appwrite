@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useParams } from '@tanstack/react-router'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -26,7 +26,13 @@ import {
   Workflow,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { ConfirmNameDialog } from '@/components/global/shared/ConfirmNameDialog'
+import { ContextMenuIcon } from '@/components/global/shared/ContextMenuIcon'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
   openDialogAfterOverlayCloses,
@@ -51,14 +57,6 @@ const COLLECTION_TABS: {
   { tab: 'settings', label: 'Settings', icon: Settings },
 ]
 
-function MenuIcon({ icon: Icon }: { icon: typeof FileText }) {
-  return (
-    <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-      <Icon className="size-4" />
-    </span>
-  )
-}
-
 export function MongoCollectionContextMenu({
   projectId,
   databaseId,
@@ -76,7 +74,13 @@ export function MongoCollectionContextMenu({
 }) {
   const t = useT()
   const navigate = useNavigate()
-  const { canWrite } = useDatabaseTableOperationsAccess()
+  const { collectionId: openCollection } = useParams({ strict: false })
+  const isView = type === 'view'
+  const { canWrite, writeTooltip } = useDatabaseTableOperationsAccess({
+    permissionDeniedTooltip: t(
+      "You don't have permission to change this collection.",
+    ),
+  })
   const dropCollection = useDropMongoCollection(projectId, databaseId)
   const [dropOpen, setDropOpen] = useState(false)
   const nav = useMemo(
@@ -86,10 +90,12 @@ export function MongoCollectionContextMenu({
       }),
     [collection, databaseId, projectId],
   )
-  // Views have no indexes or validation of their own.
+  // Views have no indexes or validation of their own, and MongoDB rejects
+  // validators on time series collections.
   const tabs = COLLECTION_TABS.filter(
     (item) =>
-      type !== 'view' || (item.tab !== 'indexes' && item.tab !== 'validation'),
+      !(isView && item.tab === 'indexes') &&
+      !((isView || type === 'timeseries') && item.tab === 'validation'),
   )
 
   const href = `${window.location.origin}/projects/${projectId}/databases/mongo/${databaseId}/collections/${encodeURIComponent(collection)}/documents`
@@ -107,11 +113,14 @@ export function MongoCollectionContextMenu({
     try {
       await dropCollection.mutateAsync(collection)
       closeDialogBeforeOverlayUnmount(() => setDropOpen(false))
-      toast.success(`${collection} ${t('has been deleted')}`)
-      void navigate({
-        ...mongoNav({ projectId, databaseId }).root(),
-        replace: true,
-      })
+      toast.success(isView ? t('View deleted') : t('Collection deleted'))
+      // Leave the page only when it shows the collection that was deleted.
+      if (openCollection === collection) {
+        void navigate({
+          ...mongoNav({ projectId, databaseId }).root(),
+          replace: true,
+        })
+      }
     } catch (error) {
       toast.error(getErrorMessage(error, t('Failed to delete collection')))
     }
@@ -127,14 +136,14 @@ export function MongoCollectionContextMenu({
               key={tab}
               onSelect={() => void navigate(nav.tab(tab))}
             >
-              <MenuIcon icon={icon} />
+              <ContextMenuIcon icon={icon} />
               {t(label)}
             </ContextMenuItem>
           ))}
           <ContextMenuSeparator />
           <ContextMenuSub>
             <ContextMenuSubTrigger>
-              <MenuIcon icon={Copy} />
+              <ContextMenuIcon icon={Copy} />
               {t('Copy')}
             </ContextMenuSubTrigger>
             <ContextMenuSubContent>
@@ -143,7 +152,7 @@ export function MongoCollectionContextMenu({
                   void copy(collection, t('Name copied to clipboard'))
                 }
               >
-                <MenuIcon icon={Copy} />
+                <ContextMenuIcon icon={Copy} />
                 {t('Copy name')}
               </ContextMenuItem>
               <ContextMenuItem
@@ -154,13 +163,13 @@ export function MongoCollectionContextMenu({
                   )
                 }
               >
-                <MenuIcon icon={Braces} />
+                <ContextMenuIcon icon={Braces} />
                 {t('Copy namespace')}
               </ContextMenuItem>
               <ContextMenuItem
                 onSelect={() => void copy(href, t('Link copied to clipboard'))}
               >
-                <MenuIcon icon={Link2} />
+                <ContextMenuIcon icon={Link2} />
                 {t('Copy link')}
               </ContextMenuItem>
             </ContextMenuSubContent>
@@ -174,14 +183,14 @@ export function MongoCollectionContextMenu({
               })
             }
           >
-            <MenuIcon icon={Terminal} />
+            <ContextMenuIcon icon={Terminal} />
             {t('Open in shell')}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem
             onSelect={() => window.open(href, '_blank', 'noopener,noreferrer')}
           >
-            <MenuIcon icon={ExternalLink} />
+            <ContextMenuIcon icon={ExternalLink} />
             {t('Open in new tab')}
           </ContextMenuItem>
           <ContextMenuItem
@@ -193,43 +202,53 @@ export function MongoCollectionContextMenu({
               )
             }
           >
-            <MenuIcon icon={Square} />
+            <ContextMenuIcon icon={Square} />
             {t('Open in new window')}
           </ContextMenuItem>
+          <ContextMenuSeparator />
           {canWrite ? (
-            <>
-              <ContextMenuSeparator />
-              <ContextMenuItem
-                onSelect={() =>
-                  openDialogAfterOverlayCloses(() => setDropOpen(true))
-                }
-              >
-                <MenuIcon icon={Trash2} />
-                {t('Delete')}
-              </ContextMenuItem>
-            </>
-          ) : null}
+            <ContextMenuItem
+              onSelect={() =>
+                openDialogAfterOverlayCloses(() => setDropOpen(true))
+              }
+            >
+              <ContextMenuIcon icon={Trash2} />
+              {t('Delete')}
+            </ContextMenuItem>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                {/* A disabled item takes no pointer events, so the wrapper holds the tooltip. */}
+                <div>
+                  <ContextMenuItem disabled>
+                    <ContextMenuIcon icon={Trash2} />
+                    {t('Delete')}
+                  </ContextMenuItem>
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="right" className="max-w-xs text-xs">
+                {writeTooltip}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </ContextMenuContent>
       </ContextMenu>
 
       <ConfirmNameDialog
         open={dropOpen}
         onOpenChange={setDropOpen}
-        title={type === 'view' ? t('Delete view') : t('Delete collection')}
+        title={isView ? t('Delete view') : t('Delete collection')}
         description={
           <>
             {t('Are you sure you want to delete')} <strong>{collection}</strong>
             ?{' '}
-            {type === 'view'
-              ? t('The documents it reads stay in their source collection.')
-              : t(
-                  'All documents and indexes will be permanently removed. This action cannot be undone.',
-                )}
+            {isView
+              ? t('The documents in its source collection stay.')
+              : t('All of its documents and indexes are permanently removed.')}
           </>
         }
         confirmValue={collection}
         confirmPlaceholder={collection}
-        confirmLabel={t('Delete')}
         onConfirm={() => void handleDrop()}
         isConfirming={dropCollection.isPending}
       />

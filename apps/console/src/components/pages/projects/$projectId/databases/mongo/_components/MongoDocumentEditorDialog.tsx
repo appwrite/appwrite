@@ -8,6 +8,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
@@ -58,7 +63,10 @@ function parseInsertText(
     if (!isEJsonObject(item) || isBsonWrapper(item)) {
       throw new Error(
         Array.isArray(value)
-          ? `${t('Item')} ${index + 1}: ${t('this is not a document.')}`
+          ? t('Item {index} is not a document.').replace(
+              '{index}',
+              String(index + 1),
+            )
           : t('Enter a document or an array of documents.'),
       )
     }
@@ -74,6 +82,7 @@ export function MongoDocumentEditorDialog({
   collection,
   state,
   fields,
+  updateDisabledReason,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -82,6 +91,8 @@ export function MongoDocumentEditorDialog({
   collection: string
   state: MongoDocumentEditorState
   fields?: string[]
+  /** Why the document cannot be replaced, such as in a time series collection. */
+  updateDisabledReason?: string
 }) {
   const t = useT()
   const [text, setText] = useState(() => initialText(state))
@@ -96,13 +107,15 @@ export function MongoDocumentEditorDialog({
     collection,
   )
   const pending = insertDocuments.isPending || replaceDocument.isPending
+  const submitDisabledReason =
+    state.mode === 'update' ? updateDisabledReason : undefined
 
   useEffect(() => {
     if (open) setText(initialText(state))
   }, [open, state])
 
   const handleSubmit = async () => {
-    if (pending) return
+    if (pending || submitDisabledReason) return
     try {
       if (state.mode === 'insert') {
         const documents = parseInsertText(text, t).map(withObjectId)
@@ -110,7 +123,10 @@ export function MongoDocumentEditorDialog({
         toast.success(
           documents.length === 1
             ? t('Document inserted')
-            : `${documents.length.toLocaleString()} ${t('documents inserted')}`,
+            : t('{count} documents inserted').replace(
+                '{count}',
+                documents.length.toLocaleString(),
+              ),
         )
       } else {
         const document = parseShellDocument(text)
@@ -153,7 +169,7 @@ export function MongoDocumentEditorDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent className="p-0 sm:max-w-3xl">
-        <DialogHeader className="px-6 pt-6 pb-4 text-left">
+        <DialogHeader className="px-6 pt-6 pb-4 text-start">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="mt-2 text-[13px]">
             {description}
@@ -189,13 +205,25 @@ export function MongoDocumentEditorDialog({
           >
             {t('Cancel')}
           </Button>
-          <Button
-            type="button"
-            onClick={() => void handleSubmit()}
-            disabled={pending}
-          >
-            {state.mode === 'insert' ? t('Insert') : t('Update')}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex">
+                <Button
+                  type="button"
+                  className="w-full sm:w-auto"
+                  onClick={() => void handleSubmit()}
+                  disabled={pending || Boolean(submitDisabledReason)}
+                >
+                  {state.mode === 'insert' ? t('Insert') : t('Update')}
+                </Button>
+              </span>
+            </TooltipTrigger>
+            {submitDisabledReason ? (
+              <TooltipContent side="top" className="max-w-xs text-xs">
+                {submitDisabledReason}
+              </TooltipContent>
+            ) : null}
+          </Tooltip>
         </div>
       </DialogContent>
     </Dialog>

@@ -60,6 +60,10 @@ import {
   summarizeMongoLatency,
   type MongoCollectionActivity,
 } from '@/lib/mongo/metrics'
+import {
+  isMongoExecutionCommand,
+  MONGO_OPERATIONS_AVAILABLE,
+} from '@/lib/mongo/commands'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { useDebugMode } from '@/components/global/providers/DebugMode'
 import {
@@ -70,7 +74,6 @@ import {
   DEDICATED_DATABASE_IOPS_DESCRIPTION,
   DEDICATED_DATABASE_MEMORY_DESCRIPTION,
   DEDICATED_DATABASE_NETWORK_DESCRIPTION,
-  DEDICATED_DATABASE_QPS_DESCRIPTION,
   DEDICATED_DATABASE_STORAGE_DESCRIPTION,
   getDatabaseChartPoints,
   getDedicatedDatabaseGaugeHeadline,
@@ -106,6 +109,10 @@ const MONITOR_SCROLL_MARGIN =
 /** Shown in a chart's frame while its series loads, instead of a skeleton. */
 const CHART_LOADING_MESSAGE = 'Loading metrics...'
 
+/** MongoDB counts operations (opcounters), not SQL queries. */
+const MONGO_OPS_DESCRIPTION =
+  'Operations per second handled by this database instance.'
+
 function getUsageTone(
   percentage: number | null,
 ): 'normal' | 'warning' | 'critical' {
@@ -123,6 +130,9 @@ function monitorNavLinkClassName(isActive: boolean) {
       : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
   )
 }
+
+/** Whether the API runs `hello`, which gives the server's start. */
+const SERVER_AVAILABLE = isMongoExecutionCommand('hello')
 
 function MonitorSectionHeading({ title }: { title: string }) {
   return (
@@ -223,7 +233,7 @@ function collectionDetail(
   )
 }
 
-const NAV_GROUPS: MonitorNavGroup[] = [
+const ALL_NAV_GROUPS: MonitorNavGroup[] = [
   {
     id: 'overview',
     label: 'Overview',
@@ -235,7 +245,7 @@ const NAV_GROUPS: MonitorNavGroup[] = [
     items: [
       { id: 'cpu', label: 'CPU', icon: Cpu },
       { id: 'memory', label: 'Memory', icon: MemoryStick },
-      { id: 'qps', label: 'Queries per second', icon: Zap },
+      { id: 'qps', label: 'Operations per second', icon: Zap },
       { id: 'iops', label: 'Disk IOPS', icon: HardDrive },
       { id: 'network', label: 'Network', icon: Network },
     ],
@@ -261,6 +271,20 @@ const NAV_GROUPS: MonitorNavGroup[] = [
     ],
   },
 ]
+
+/** Sections that read `$currentOp`, shown only where the API runs it. */
+const OPERATION_SECTIONS = new Set([
+  'connection-states',
+  'connection-apps',
+  'session-signals',
+])
+
+const NAV_GROUPS: MonitorNavGroup[] = MONGO_OPERATIONS_AVAILABLE
+  ? ALL_NAV_GROUPS
+  : ALL_NAV_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !OPERATION_SECTIONS.has(item.id)),
+    }))
 
 /** The write series the Disk IOPS chart draws beside reads. */
 const IOPS_WRITE = ['dedicatedDatabases.iopsWrite'] as const
@@ -335,7 +359,6 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
     server,
     lastRecordedAt,
     isLoading: operationsLoading,
-    isDatabaseStatsLoading,
     isFetching,
     error,
     refresh,
@@ -391,11 +414,20 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
     [operations],
   )
   const hasConnections = lastRecordedAt != null
+  const dedicatedConnectionsPoints = getDatabaseChartPoints(
+    dedicatedMetrics.connections,
+  )
+  // Without `$currentOp`, the latest sample of the connections metric.
+  const connectionCount = MONGO_OPERATIONS_AVAILABLE
+    ? hasConnections
+      ? connections.total
+      : null
+    : (dedicatedConnectionsPoints.at(-1)?.total ?? null)
 
   const connectionUsagePercent = useMemo(() => {
-    if (!hasConnections || maxConnections == null) return null
-    return (connections.total / maxConnections) * 100
-  }, [connections.total, hasConnections, maxConnections])
+    if (connectionCount == null || maxConnections == null) return null
+    return (connectionCount / maxConnections) * 100
+  }, [connectionCount, maxConnections])
 
   // dbStats: data files plus indexes, the space the database takes on disk.
   const storageUsedBytes = databaseStats
@@ -502,9 +534,6 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
   const iopsWritePoints = getDatabaseChartPoints(dedicatedMetrics.iopsWrite)
   const dedicatedStoragePoints = getDatabaseChartPoints(
     dedicatedMetrics.storage,
-  )
-  const dedicatedConnectionsPoints = getDatabaseChartPoints(
-    dedicatedMetrics.connections,
   )
   const networkInboundPoints = getDatabaseChartPoints(
     dedicatedMetrics.networkInbound,
@@ -696,13 +725,21 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <MysqlMetricKpiCard
                     label={t('Connections')}
-                    value={hasConnections ? String(connections.total) : '-'}
+                    value={
+                      connectionCount != null ? String(connectionCount) : '-'
+                    }
                     subValue={
                       maxConnections != null ? `/ ${maxConnections}` : undefined
                     }
-                    description={t(
-                      'Client connections open to this database, not counting the Console.',
-                    )}
+                    description={
+                      MONGO_OPERATIONS_AVAILABLE
+                        ? t(
+                            'Client connections open to this database, not counting the Console.',
+                          )
+                        : t(
+                            'Connections open to this database at the latest metrics sample.',
+                          )
+                    }
                     progress={connectionUsagePercent}
                     progressTone={getUsageTone(connectionUsagePercent)}
                   />
@@ -714,7 +751,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                         : '-'
                     }
                     description={t(
-                      'Data and indexes this database stores on disk, from dbStats, compared to provisioned capacity.',
+                      'Data and indexes this database stores on disk, from the storage stats of its collections, compared to provisioned capacity.',
                     )}
                     progress={storageUsagePercent}
                     progressTone={getUsageTone(storageUsagePercent)}
@@ -741,9 +778,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     value={
                       databaseStats
                         ? formatCompactCount(databaseStats.objects)
-                        : isDatabaseStatsLoading
-                          ? '-'
-                          : '0'
+                        : '-'
                     }
                     subValue={
                       databaseStats && databaseStats.objects > 0
@@ -754,7 +789,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                         : undefined
                     }
                     description={t(
-                      'Documents stored in this database and their average size, from dbStats. Time series collections count their buckets, not their measurements.',
+                      'Documents stored in this database and their average size, from the storage stats of its collections. Time series collections count their buckets, not their measurements.',
                     )}
                   />
                 </div>
@@ -765,30 +800,36 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                 >
                   <MysqlMetricsBentoCard
                     title={t('Health')}
-                    columns={4}
+                    columns={SERVER_AVAILABLE ? 4 : 2}
                     tiles={[
-                      {
-                        id: 'server-uptime',
-                        label: t('Server uptime'),
-                        value: server
-                          ? formatMongoUptime(server.uptimeSeconds)
-                          : '-',
-                        description: t(
-                          'Time elapsed since the MongoDB server process last started.',
-                        ),
-                      },
-                      {
-                        id: 'server-started',
-                        label: t('Server started'),
-                        value: server?.startedAt ? (
-                          <DateTooltip date={new Date(server.startedAt)} />
-                        ) : (
-                          '-'
-                        ),
-                        description: t(
-                          'When the MongoDB server process was last started.',
-                        ),
-                      },
+                      ...(SERVER_AVAILABLE
+                        ? [
+                            {
+                              id: 'server-uptime',
+                              label: t('Server uptime'),
+                              value: server
+                                ? formatMongoUptime(server.uptimeSeconds)
+                                : '-',
+                              description: t(
+                                'Time elapsed since the MongoDB server process last started.',
+                              ),
+                            },
+                            {
+                              id: 'server-started',
+                              label: t('Server started'),
+                              value: server?.startedAt ? (
+                                <DateTooltip
+                                  date={new Date(server.startedAt)}
+                                />
+                              ) : (
+                                '-'
+                              ),
+                              description: t(
+                                'When the MongoDB server process was last started.',
+                              ),
+                            },
+                          ]
+                        : []),
                       {
                         id: 'reads',
                         label: t('Reads'),
@@ -863,9 +904,9 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     )}
                   />
                   <MysqlMetricKpiCard
-                    label={t('Queries per second')}
+                    label={t('Operations per second')}
                     value={qpsPoints.length > 0 ? qpsLatest.toFixed(1) : '-'}
-                    description={t(DEDICATED_DATABASE_QPS_DESCRIPTION)}
+                    description={t(MONGO_OPS_DESCRIPTION)}
                   />
                   <MysqlMetricKpiCard
                     label={t('Disk IOPS')}
@@ -943,9 +984,9 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     id="qps"
                     monitorMetric="dedicatedDatabases.qps"
                     monitorResource={instance}
-                    title={t('Queries per second')}
-                    description={t(DEDICATED_DATABASE_QPS_DESCRIPTION)}
-                    unit="qps"
+                    title={t('Operations per second')}
+                    description={t(MONGO_OPS_DESCRIPTION)}
+                    unit="ops/s"
                     data={qpsSeries}
                     formatY={(value) => value.toFixed(1)}
                     isLoading={false}
@@ -953,7 +994,7 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     onDateRangeChange={setDateRange}
                     emptyMessage={monitorChartEmptyMessage(
                       qpsChartLoading,
-                      'No QPS metrics for this date range',
+                      'No operation metrics for this date range',
                     )}
                   />
 
@@ -1053,70 +1094,81 @@ export function MongoMonitor({ projectId, databaseId }: MongoMonitorProps) {
                     )}
                   />
 
-                  <MysqlMetricRankedList
-                    id="connection-states"
-                    title={t('Connection states')}
-                    description={t(
-                      'Client connections by state, from $currentOp. Connections the Console opens are left out.',
-                    )}
-                    items={connectionStateBars}
-                    formatValue={(value) => Math.round(value).toLocaleString()}
-                    emptyMessage={
-                      operationsLoading
-                        ? t('Loading connection states...')
-                        : t('No client connections.')
-                    }
-                  />
+                  {MONGO_OPERATIONS_AVAILABLE ? (
+                    <>
+                      <MysqlMetricRankedList
+                        id="connection-states"
+                        title={t('Connection states')}
+                        description={t(
+                          'Client connections by state, from $currentOp. Connections the Console opens are left out.',
+                        )}
+                        items={connectionStateBars}
+                        formatValue={(value) =>
+                          Math.round(value).toLocaleString()
+                        }
+                        emptyMessage={
+                          operationsLoading
+                            ? t('Loading connection states...')
+                            : t('No client connections.')
+                        }
+                      />
 
-                  <MysqlMetricRankedList
-                    id="connection-apps"
-                    title={t('Connections by app')}
-                    description={t(
-                      'Client connections grouped by the app name their driver sends, or by driver when there is none.',
-                    )}
-                    items={connectionAppBars}
-                    formatValue={(value) => Math.round(value).toLocaleString()}
-                    emptyMessage={
-                      operationsLoading
-                        ? t('Loading connection apps...')
-                        : t('No client connections.')
-                    }
-                  />
+                      <MysqlMetricRankedList
+                        id="connection-apps"
+                        title={t('Connections by app')}
+                        description={t(
+                          'Client connections grouped by the app name their driver sends, or by driver when there is none.',
+                        )}
+                        items={connectionAppBars}
+                        formatValue={(value) =>
+                          Math.round(value).toLocaleString()
+                        }
+                        emptyMessage={
+                          operationsLoading
+                            ? t('Loading connection apps...')
+                            : t('No client connections.')
+                        }
+                      />
 
-                  <div
-                    id={`${SECTION_ID_PREFIX}session-signals`}
-                    className={MONITOR_SCROLL_MARGIN}
-                  >
-                    <MysqlMetricsBentoCard
-                      title={t('Session signals')}
-                      tiles={[
-                        {
-                          id: 'long-running',
-                          label: t('Long-running operations'),
-                          value: hasConnections
-                            ? String(connections.longRunning)
-                            : '-',
-                          subValue: t('active over {seconds}s').replace(
-                            '{seconds}',
-                            String(MONGO_LONG_RUNNING_SECONDS),
-                          ),
-                          description: t(
-                            'Operations from client connections that have been running for more than 5 seconds.',
-                          ),
-                        },
-                        {
-                          id: 'waiting-for-lock',
-                          label: t('Waiting for lock'),
-                          value: hasConnections
-                            ? String(connections.states.waiting)
-                            : '-',
-                          description: t(
-                            'Operations blocked until another operation releases a lock, such as an index build or a collection drop.',
-                          ),
-                        },
-                      ]}
-                    />
-                  </div>
+                      <div
+                        id={`${SECTION_ID_PREFIX}session-signals`}
+                        className={MONITOR_SCROLL_MARGIN}
+                      >
+                        <MysqlMetricsBentoCard
+                          title={t('Session signals')}
+                          tiles={[
+                            {
+                              id: 'long-running',
+                              label: t('Long-running operations'),
+                              value: hasConnections
+                                ? String(connections.longRunning)
+                                : '-',
+                              subValue: t('active over {seconds}s').replace(
+                                '{seconds}',
+                                String(MONGO_LONG_RUNNING_SECONDS),
+                              ),
+                              description: t(
+                                'Operations from client connections that have been running for more than {seconds} seconds.',
+                              ).replace(
+                                '{seconds}',
+                                String(MONGO_LONG_RUNNING_SECONDS),
+                              ),
+                            },
+                            {
+                              id: 'waiting-for-lock',
+                              label: t('Waiting for lock'),
+                              value: hasConnections
+                                ? String(connections.states.waiting)
+                                : '-',
+                              description: t(
+                                'Operations blocked until another operation releases a lock, such as an index build or a collection drop.',
+                              ),
+                            },
+                          ]}
+                        />
+                      </div>
+                    </>
+                  ) : null}
                 </div>
               </section>
 
