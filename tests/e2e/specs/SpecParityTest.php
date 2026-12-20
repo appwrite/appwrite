@@ -8,6 +8,7 @@ use Appwrite\Platform\Modules\Advisor\Services\Http as AdvisorService;
 use Appwrite\Platform\Modules\Alerts\Services\Http as AlertsService;
 use Appwrite\Platform\Modules\Avatars\Services\Http as AvatarsService;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
+use Appwrite\Platform\Modules\Functions\Services\Http as FunctionsService;
 use Appwrite\Platform\Modules\GraphQL\Services\Http as GraphQLService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Migrations\Services\Http as MigrationsService;
@@ -16,6 +17,7 @@ use Appwrite\Platform\Modules\Presences\Services\Http as PresencesService;
 use Appwrite\Platform\Modules\Project\Services\Http as ProjectService;
 use Appwrite\Platform\Modules\Projects\Services\Http as ProjectsService;
 use Appwrite\Platform\Modules\Reviews\Services\Http as ReviewsService;
+use Appwrite\Platform\Modules\Sites\Services\Http as SitesService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\VCS\Services\Http as VCSService;
 use Appwrite\Platform\Modules\Videos\Services\Http as VideosService;
@@ -41,6 +43,7 @@ use Utopia\Http\Router;
 use Utopia\Platform\Service;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Nullable;
+use Utopia\Validator\WhiteList;
 
 final class SpecParityTest extends TestCase
 {
@@ -214,6 +217,49 @@ final class SpecParityTest extends TestCase
         $this->assertSdkMetadata($actions);
     }
 
+    #[RunInSeparateProcess]
+    public function testComputeContractsDoNotLoadPhpActions(): void
+    {
+        $routes = $this->loadRustDeclarations();
+        foreach (['Functions' => ['Function', 'Execution'], 'Sites' => ['Site', 'Log']] as $module => $resources) {
+            $names = \array_column($routes[\strtolower($module)], 'name');
+            $expected = [
+                ($module === 'Functions' ? 'listFunctionFrameworks' : 'listFrameworks') => 'Frameworks\\XList',
+                'getTemplate' => 'Templates\\Get',
+                'listTemplates' => 'Templates\\XList',
+                'listSpecifications' => 'Specifications\\XList',
+                "get{$resources[0]}" => "{$module}\\Get",
+                "list{$module}" => "{$module}\\XList",
+                "update{$resources[0]}Deployment" => "{$module}\\Deployment\\Update",
+                'createDeployment' => 'Deployments\\Create',
+                'createTemplateDeployment' => 'Deployments\\Template\\Create',
+                'createVcsDeployment' => 'Deployments\\Vcs\\Create',
+                'getDeploymentDownload' => 'Deployments\\Download\\Get',
+                'createDuplicateDeployment' => 'Deployments\\Duplicate\\Create',
+                'updateDeploymentStatus' => 'Deployments\\Status\\Update',
+                'getDeployment' => 'Deployments\\Get',
+                'createVariable' => 'Variables\\Create',
+                'listVariables' => 'Variables\\XList',
+                'getVariable' => 'Variables\\Get',
+                'updateVariable' => 'Variables\\Update',
+            ];
+            if ($module === 'Functions') {
+                $expected['listRuntimes'] = 'Runtimes\\XList';
+            }
+            foreach ([...$resources, 'Deployment', 'Variable'] as $resource) {
+                $expected["delete{$resource}"] = "{$resource}s\\Delete";
+            }
+            foreach ($expected as $name => $class) {
+                $this->assertContains($name, $names);
+                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\{$module}\\Http\\{$class}", false), $name);
+            }
+            $service = $module === 'Functions' ? new FunctionsService() : new SitesService();
+            $actions = \array_intersect_key($service->getActions(), $expected);
+            $this->assertCount(\count($expected), $actions);
+            $this->assertSdkMetadata($actions);
+        }
+    }
+
     public static function completeServices(): \Generator
     {
         yield 'Teams' => ['Teams', TeamsService::class];
@@ -326,6 +372,12 @@ final class SpecParityTest extends TestCase
                     }
                 }
                 $actual = $route->getParams()[$key]['validator'] ?? null;
+                // The two services share enum names but support different reference types and ordering.
+                if ($key === 'type' && \in_array($name, ['createTemplateDeployment', 'createVcsDeployment', 'getDeploymentDownload'], true)) {
+                    $this->assertInstanceOf(WhiteList::class, $expected);
+                    $this->assertInstanceOf(WhiteList::class, $actual);
+                    $this->assertSame($expected->getList(), $actual->getList(), "$name.$key");
+                }
                 if ($key === 'expiresAt' && \in_array($name, ['upsertPresence', 'updatePresence'], true)) {
                     $this->assertIsCallable($actual);
                     $reference = $expected();
@@ -391,7 +443,12 @@ final class SpecParityTest extends TestCase
     {
         $methods = [];
         foreach (\is_array($sdk) ? $sdk : [$sdk] as $method) {
-            $metadata = ['contentType' => $method->getContentType(), 'locationAuth' => $method->getLocationAuth()];
+            $metadata = [
+                'contentType' => $method->getContentType(),
+                'locationAuth' => $method->getLocationAuth(),
+                'requestType' => $method->getRequestType(),
+                'packaging' => $method->isPackaging(),
+            ];
             // A shared route can expose different required inputs and auth for each SDK method.
             if ($method->getParameters() !== []) {
                 $metadata['summary'] = $method->getSummary();

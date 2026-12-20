@@ -7,6 +7,7 @@ use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Core;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Functions\Services\Http as FunctionsService;
+use Appwrite\Platform\Modules\Sites\Services\Http as SitesService;
 use Appwrite\Platform\Modules\Tokens\Module as TokensModule;
 use Appwrite\SDK\Declaration;
 use Utopia\Platform;
@@ -85,7 +86,7 @@ final class SpecPlatform extends Appwrite
             }
 
             // Actions in partially migrated services are still documented by PHP, in registration order.
-            if (!$service instanceof DatabasesService && !$service instanceof FunctionsService) {
+            if (!$service instanceof DatabasesService && !$service instanceof FunctionsService && !$service instanceof SitesService) {
                 $service = new class () extends Service {
                 };
                 $service->setType(Service::TYPE_HTTP);

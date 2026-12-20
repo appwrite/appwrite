@@ -466,7 +466,18 @@ pub fn list(
     attributes: &[ModelAttribute],
     selected: &[String],
 ) -> Result<Response> {
-    let render = context.render();
+    render_list(context.render(), model, total, documents, attributes, selected)
+}
+
+/// Keep the same format filters and selection order for typed actions.
+pub fn render_list(
+    render: Render,
+    model: &Model,
+    total: i64,
+    documents: &[Document],
+    attributes: &[ModelAttribute],
+    selected: &[String],
+) -> Result<Response> {
     let mut items = Vec::with_capacity(documents.len());
     for document in documents {
         let mut item = output(model, document, render.sensitive, attributes)?;

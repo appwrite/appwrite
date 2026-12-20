@@ -32,6 +32,10 @@ use Appwrite\Utopia\Database\Validator\Queries\Currencies;
 use Appwrite\Utopia\Database\Validator\Queries\Databases;
 use Appwrite\Utopia\Database\Validator\Queries\Escalations;
 use Appwrite\Utopia\Database\Validator\Queries\FileTokens;
+use Appwrite\Utopia\Database\Validator\Queries\FunctionFrameworks;
+use Appwrite\Utopia\Database\Validator\Queries\FunctionRuntimes;
+use Appwrite\Utopia\Database\Validator\Queries\Functions;
+use Appwrite\Utopia\Database\Validator\Queries\FunctionTemplates;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Indexes;
 use Appwrite\Utopia\Database\Validator\Queries\Insights;
@@ -60,6 +64,9 @@ use Appwrite\Utopia\Database\Validator\Queries\Reviews;
 use Appwrite\Utopia\Database\Validator\Queries\Rules;
 use Appwrite\Utopia\Database\Validator\Queries\Schedules;
 use Appwrite\Utopia\Database\Validator\Queries\Scopes;
+use Appwrite\Utopia\Database\Validator\Queries\SiteFrameworks;
+use Appwrite\Utopia\Database\Validator\Queries\Sites;
+use Appwrite\Utopia\Database\Validator\Queries\SiteTemplates;
 use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
 use Appwrite\Utopia\Database\Validator\Queries\Tables;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
@@ -260,6 +267,13 @@ final class Declaration
             'Providers' => new Providers(),
             'Rules' => new Rules(),
             'FileTokens' => new FileTokens(),
+            'Sites' => new Sites(),
+            'Functions' => new Functions(),
+            'FunctionFrameworks' => new FunctionFrameworks(),
+            'FunctionRuntimes' => new FunctionRuntimes(),
+            'FunctionTemplates' => new FunctionTemplates(),
+            'SiteFrameworks' => new SiteFrameworks(),
+            'SiteTemplates' => new SiteTemplates(),
             'ConsoleOAuth2ProvidersQueries' => new ConsoleOAuth2Providers(),
             'ContinentsQueries' => new Continents(),
             'CountriesQueries' => new Countries(),
@@ -354,6 +368,8 @@ final class Declaration
             deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
             requestExamples: $definition['requestExamples'] ?? [],
             contentType: isset($definition['contentType']) ? ContentType::from($definition['contentType']) : ContentType::JSON,
+            packaging: $definition['packaging'] ?? false,
+            requestType: isset($definition['requestType']) ? ContentType::from($definition['requestType']) : ContentType::JSON,
             locationAuth: $definition['locationAuth'] ?? [],
             type: isset($definition['type']) ? MethodType::from($definition['type']) : null,
             hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : $hide,

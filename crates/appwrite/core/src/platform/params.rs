@@ -183,6 +183,14 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.team_attributes(self.0)
     }
 
+    pub fn function_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.function_attributes(self.0)
+    }
+
+    pub fn site_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.site_attributes(self.0)
+    }
+
     pub fn team_model(&self, team: &Team) -> Option<Extension> {
         self.0.state.hooks.team_model(self.0, team)
     }
@@ -440,6 +448,15 @@ impl Parameter for Text {
     }
 }
 
+/// Static list validators differ by the fields accepted by each endpoint.
+pub struct StaticQueries(pub &'static str);
+
+impl Parameter for StaticQueries {
+    fn metadata(&self) -> Value {
+        json!({"validator":self.0,"default":[],"optional":true})
+    }
+}
+
 pub struct QueryList(pub &'static Schema, pub &'static str);
 impl Input for QueryList {
     type Output = Queries;
@@ -636,6 +653,8 @@ pub struct SdkMethod {
 
 #[derive(Clone, Copy, Debug)]
 pub enum SdkOptions {
+    /// The SDK packages the supplied directory before uploading the deployment.
+    PackageUpload,
     /// Ordered security schemes for SDK location URLs.
     LocationAuth(&'static [&'static str]),
     /// The main method uses the route's metadata and a subset of its inputs.
@@ -772,6 +791,12 @@ impl Route {
         spec["group"] = contract.group.into();
         if let Some(method_type) = contract.method_type {
             spec["type"] = method_type.into();
+            if method_type == "upload" {
+                spec["requestType"] = "multipart/form-data".into();
+                if matches!(contract.options, SdkOptions::PackageUpload) {
+                    spec["packaging"] = true.into();
+                }
+            }
         }
         if let Some(content_type) = contract.content_type {
             spec["contentType"] = content_type.into();
