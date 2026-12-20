@@ -98,6 +98,52 @@ final class TeamsClientTest extends Scope
     {
         $membership = $this->setupMembership();
         $this->assertEquals(['developer'], $membership['roles']);
+
+        // The API key in setupMembership adds a member immediately. A client invitation requires guest acceptance.
+        $projectId = $this->getProject()['$id'];
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $email = \uniqid() . 'invite@localhost.test';
+        $invitation = $this->client->call(Client::METHOD_POST, '/graphql', $headers + $this->getHeaders(), [
+            'query' => $this->getQuery(self::CREATE_TEAM_MEMBERSHIP),
+            'variables' => [
+                'teamId' => $membership['teamId'],
+                'email' => $email,
+                'roles' => ['developer'],
+                'url' => 'http://localhost:5000/join-us',
+            ],
+        ]);
+        $this->assertFalse($invitation['body']['data']['teamsCreateMembership']['confirm'] ?? null);
+
+        $mail = $this->getLastEmailByAddress($email);
+        $params = $this->extractQueryParamsFromEmailLink($mail['html']);
+        $this->assertTrue(isset($params['teamId'], $params['membershipId'], $params['userId'], $params['secret']));
+        $accept = [
+            'query' => $this->getQuery(self::UPDATE_TEAM_MEMBERSHIP_STATUS),
+            'variables' => [
+                'teamId' => $params['teamId'],
+                'membershipId' => $params['membershipId'],
+                'userId' => $params['userId'],
+                'secret' => $params['secret'],
+            ],
+        ];
+        $accepted = $this->client->call(Client::METHOD_POST, '/graphql', $headers, $accept);
+        $this->assertTrue($accepted['body']['data']['teamsUpdateMembershipStatus']['confirm'] ?? null);
+
+        $key = 'a_session_' . $projectId;
+        $this->assertTrue(isset($accepted['cookies'][$key], $accepted['cookies'][$key . '_legacy']));
+        $account = $this->client->call(Client::METHOD_GET, '/account', $headers + [
+            'cookie' => $key . '=' . $accepted['cookies'][$key],
+        ]);
+        $this->assertSame(200, $account['headers']['status-code']);
+        $this->assertTrue($account['body']['$id'] === $invitation['body']['data']['teamsCreateMembership']['userId']);
+
+        $retry = $this->client->call(Client::METHOD_POST, '/graphql', $headers, $accept);
+        $this->assertTrue(isset($retry['body']['errors'][0]));
+        $this->assertFalse(isset($retry['cookies'][$key]) || isset($retry['cookies'][$key . '_legacy']));
     }
 
     public function testGetTeams()
