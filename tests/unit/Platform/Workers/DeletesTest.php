@@ -21,6 +21,7 @@ use OpenRuntimes\Orchestrator\Jobs;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
 use Tests\Unit\Appwrite\Messaging\Adapter\Fakes\RecordingPubSub;
 use Tests\Unit\Distribution\Fakes\LeaseRedis;
 use Tests\Unit\Distribution\Fakes\Orchestrator;
@@ -68,6 +69,16 @@ final class DeletesTest extends TestCase
     private \ArrayObject $canceled;
 
     private LeaseRedis $redis;
+
+    /**
+     * The doomed project's own database, which its deletion drops.
+     */
+    private Database $dbForProject;
+
+    /**
+     * @var array<string, array<string, string>> Job path => build statuses when that job was deleted
+     */
+    private array $statusesAtKill = [];
 
     private Group $pools;
 
@@ -530,11 +541,10 @@ final class DeletesTest extends TestCase
     public function testProjectDeleteCancelsActiveDistributionBuilds(): void
     {
         $this->seedActiveBuilds();
-        $this->createCollections(['distributionSubmissions']);
-        $this->createSubmission('uploading', '5', 'artifact', 'uploading', 1.0);
-        $this->claimSubmission('uploading');
-        $buildPlane = new Orchestrator();
-        $signingPlane = new Orchestrator();
+        $this->createCollections(['distributionSubmissions'], $this->dbForProject);
+        $this->createSubmission('uploading', '5', 'artifact', 'uploading', 1.0, $this->dbForProject);
+        $this->claimSubmission('uploading', $this->dbForProject);
+        [$buildPlane, $signingPlane] = $this->planes();
 
         $this->deleteProjects(new DeleteMessage(
             type: DELETE_TYPE_DOCUMENT,
@@ -558,8 +568,7 @@ final class DeletesTest extends TestCase
         ])));
         $this->database->setValidation(true);
         $this->seedActiveBuilds();
-        $buildPlane = new Orchestrator();
-        $signingPlane = new Orchestrator();
+        [$buildPlane, $signingPlane] = $this->planes();
 
         $this->deleteProjects(new DeleteMessage(
             type: DELETE_TYPE_TEAM_PROJECTS,
@@ -773,7 +782,13 @@ final class DeletesTest extends TestCase
      */
     private function seedActiveBuilds(): void
     {
-        $this->createCollections(['distributionBuilds', 'distributionArtifacts', 'distributionLeases', 'databases']);
+        $this->dbForProject = (new Database(new Memory(), new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('_9')
+            ->setAuthorization($this->database->getAuthorization());
+        $this->dbForProject->create();
+        $this->createCollections(['distributionBuilds', 'distributionArtifacts', 'databases'], $this->dbForProject);
+        $this->createCollections(['distributionLeases']);
         $builds = [
             'compiling' => ['status' => 'building', 'stage' => 'build', 'runner' => 'orchestrator', 'jobId' => 'dist-build-job'],
             'signing' => ['status' => 'signing', 'stage' => 'sign', 'runner' => 'orchestrator', 'jobId' => 'dist-sign-job'],
@@ -781,7 +796,7 @@ final class DeletesTest extends TestCase
             'finished' => ['status' => 'ready', 'stage' => 'build', 'runner' => 'orchestrator', 'jobId' => 'dist-finished-job'],
         ];
         foreach ($builds as $buildId => $attributes) {
-            $this->database->createDocument('distributionBuilds', new Document([
+            $this->dbForProject->createDocument('distributionBuilds', new Document([
                 '$id' => $buildId,
                 'appId' => 'app',
                 'appInternalId' => '5',
@@ -805,7 +820,7 @@ final class DeletesTest extends TestCase
             'endpoint' => 'https://runner.test',
             'status' => 'leased',
         ]));
-        $this->database->createDocument('distributionArtifacts', new Document([
+        $this->dbForProject->createDocument('distributionArtifacts', new Document([
             '$id' => Leases::artifact('lease-job'),
             'appId' => 'app',
             'appInternalId' => '5',
@@ -815,19 +830,37 @@ final class DeletesTest extends TestCase
         ]));
     }
 
+    /**
+     * Job planes that note every build's status when a job is deleted.
+     *
+     * @return array{Orchestrator, Orchestrator}
+     */
+    private function planes(): array
+    {
+        $observe = function (RequestInterface $request): void {
+            if ($request->getMethod() !== 'DELETE') {
+                return;
+            }
+            $statuses = [];
+            foreach ($this->dbForProject->find('distributionBuilds') as $build) {
+                $statuses[$build->getId()] = $build->getAttribute('status');
+            }
+            $this->statusesAtKill[$request->getUri()->getPath()] = $statuses;
+        };
+
+        return [new Orchestrator(observer: $observe), new Orchestrator(observer: $observe)];
+    }
+
     private function assertActiveBuildsCanceled(Orchestrator $buildPlane, Orchestrator $signingPlane): void
     {
         $deletes = fn (Orchestrator $plane): array => \array_map(fn ($request): string => $request->getMethod() . ' ' . $request->getUri()->getPath(), $plane->requests);
         $this->assertSame(['DELETE /v1/jobs/dist-build-job'], $deletes($buildPlane), 'the running build job is deleted, the finished one is left alone');
         $this->assertSame(['DELETE /v1/jobs/dist-sign-job'], $deletes($signingPlane), 'the running sign job is deleted');
-        $this->assertSame('invalid', $this->database->getDocument('distributionArtifacts', Leases::artifact('lease-job'))->getAttribute('status'), 'the runner\'s upload is abandoned');
-
-        $statuses = [];
-        foreach ($this->database->find('distributionBuilds') as $build) {
-            $statuses[$build->getId()] = $build->getAttribute('status');
-        }
-        \ksort($statuses);
-        $this->assertSame(['compiling' => 'canceled', 'finished' => 'ready', 'leased' => 'canceled', 'signing' => 'canceled'], $statuses, 'a killed job\'s exit must not start another attempt');
+        $this->assertSame('canceled', $this->statusesAtKill['/v1/jobs/dist-build-job']['compiling'], 'a killed build job\'s exit must not start another attempt');
+        $this->assertSame('canceled', $this->statusesAtKill['/v1/jobs/dist-sign-job']['signing'], 'a killed sign job\'s exit must not start another attempt');
+        $this->assertSame('ready', $this->statusesAtKill['/v1/jobs/dist-sign-job']['finished'], 'a finished build is left alone');
+        $this->assertSame(0, $this->database->count('distributionLeases'), 'the runner\'s lease goes with the project');
+        $this->assertFalse($this->dbForProject->collectionExists('distributionBuilds'), 'the project database is dropped once its builds are canceled');
         $this->assertSame([], $this->canceled->getArrayCopy(), 'the builds bound to the message project are not used');
     }
 
@@ -837,8 +870,8 @@ final class DeletesTest extends TestCase
             message: (new Message())->setPayload($message->toArray()),
             project: new Document(),
             dbForPlatform: $this->database,
-            getProjectDB: fn () => $this->database,
-            getDatabasesDB: fn () => $this->database,
+            getProjectDB: fn () => $this->dbForProject,
+            getDatabasesDB: fn () => $this->dbForProject,
             deviceForFiles: $this->createStub(Device::class),
             deviceForFunctions: $this->createStub(Device::class),
             deviceForSites: $this->createStub(Device::class),
@@ -870,12 +903,12 @@ final class DeletesTest extends TestCase
     /**
      * @param list<string> $ids
      */
-    private function createCollections(array $ids): void
+    private function createCollections(array $ids, ?Database $database = null): void
     {
         $collections = Config::getParam('collections', []);
         foreach ($ids as $id) {
             $schema = $collections['console'][$id] ?? $collections['projects'][$id];
-            $this->database->createCollection(Collection::create(id: $id, attributes: $schema['attributes'], indexes: $schema['indexes']));
+            ($database ?? $this->database)->createCollection(Collection::create(id: $id, attributes: $schema['attributes'], indexes: $schema['indexes']));
         }
     }
 
@@ -957,9 +990,9 @@ final class DeletesTest extends TestCase
         ]));
     }
 
-    private function createSubmission(string $submissionId, string $appInternalId, string $artifactInternalId, string $status, float $rollout): void
+    private function createSubmission(string $submissionId, string $appInternalId, string $artifactInternalId, string $status, float $rollout, ?Database $database = null): void
     {
-        $this->database->createDocument('distributionSubmissions', new Document([
+        ($database ?? $this->database)->createDocument('distributionSubmissions', new Document([
             '$id' => $submissionId,
             'appId' => 'app',
             'appInternalId' => $appInternalId,
@@ -981,12 +1014,12 @@ final class DeletesTest extends TestCase
     /**
      * Gives the submission the Google claim a worker takes, held in Redis under its own token.
      */
-    private function claimSubmission(string $submissionId): void
+    private function claimSubmission(string $submissionId, ?Database $database = null): void
     {
         $key = 'claim:' . $submissionId;
         $token = 'token-' . $submissionId;
         $this->redis->values[$key] = $token;
-        $this->database->updateDocument('distributionSubmissions', $submissionId, new Document([
+        ($database ?? $this->database)->updateDocument('distributionSubmissions', $submissionId, new Document([
             'external' => ['lock' => ['key' => $key, 'token' => $token]],
         ]));
     }

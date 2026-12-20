@@ -27,14 +27,18 @@ final class Orchestrator implements ClientInterface
 
     /**
      * @param array<string, int> $statuses Method => status; anything unset succeeds
+     * @param ?\Closure(RequestInterface): void $observer Sees each request as it arrives
      */
-    public function __construct(private array $statuses = [])
+    public function __construct(private array $statuses = [], private ?\Closure $observer = null)
     {
     }
 
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
         $this->requests[] = $request;
+        if ($this->observer !== null) {
+            ($this->observer)($request);
+        }
         $status = $this->statuses[$request->getMethod()] ?? 200;
 
         if ($status === self::TIMEOUT) {
