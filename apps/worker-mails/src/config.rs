@@ -159,7 +159,7 @@ pub struct Smtp {
     pub password: Secret<String>,
     /// `tls` for STARTTLS, `ssl` for implicit TLS, `none` for plaintext. Left empty it is plaintext
     /// too, which is deprecated.
-    #[key(env = "_APP_SMTP_SECURE", path = "smtp.secure", WhiteList::new(&["tls", "ssl", "none"]), default = "")]
+    #[key(env = "_APP_SMTP_SECURE", path = "smtp.secure", WhiteList::new(&["tls", "ssl", "none", ""]), default = "")]
     pub secure: String,
 }
 
@@ -231,6 +231,7 @@ pub fn parse_destinations(raw: &str) -> Result<PublicInternet, String> {
 #[cfg(test)]
 mod tests {
     use redis::IntoConnectionInfo as _;
+    use utopia_config::{Config as _, Environment, Found, Key, Source, Value};
 
     use super::*;
 
@@ -272,6 +273,27 @@ mod tests {
         assert!(
             empty.contains("deprecated") && empty.contains("tls") && empty.contains("ssl") && empty.contains("none")
         );
+    }
+
+    #[test]
+    fn loads_an_explicitly_empty_secure_value() {
+        struct EmptySecure(Value);
+
+        impl Source for EmptySecure {
+            fn get(&self, key: &Key<'_>) -> Option<Found<'_>> {
+                (key.path == Some("smtp.secure"))
+                    .then(|| Found { value: &self.0, origin: "smtp.secure (test)".to_owned() })
+            }
+        }
+
+        let environment = Environment::from_iter([("_APP_SMTP_SECURE", "")]);
+        let file = EmptySecure(Value::Str("".into()));
+
+        for sources in [&[&environment as &dyn Source][..], &[&file]] {
+            let config = Config::load(sources).unwrap();
+            assert_eq!(config.smtp.secure, "");
+            assert!(config.smtp.plaintext_warning().unwrap().contains("deprecated"));
+        }
     }
 
     #[test]
