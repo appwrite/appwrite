@@ -68,9 +68,9 @@ impl Config {
         if dsn.is_empty() { None } else { Some(dsn) }
     }
 
-    /// Scheme used for `variables.host` (`http` only when `_APP_OPTIONS_FORCE_HTTPS=disabled`).
+    /// Scheme used for `variables.host` (`https` only when `_APP_OPTIONS_FORCE_HTTPS=enabled`).
     pub fn protocol(&self) -> &'static str {
-        if self.mail.force_https == "disabled" { "http" } else { "https" }
+        if self.mail.force_https == "enabled" { "https" } else { "http" }
     }
 
     /// Default sender display name, URL-decoded like `urldecode(_APP_SYSTEM_EMAIL_NAME)`.
@@ -170,7 +170,7 @@ pub struct Mail {
     pub from_name: String,
     #[key(env = "_APP_CONSOLE_DOMAIN", path = "mail.console_domain", default = "")]
     pub console_domain: String,
-    #[key(env = "_APP_OPTIONS_FORCE_HTTPS", path = "options.force_https", default = "enabled")]
+    #[key(env = "_APP_OPTIONS_FORCE_HTTPS", path = "options.force_https", default = "disabled")]
     pub force_https: String,
 }
 
@@ -212,6 +212,7 @@ pub fn parse_destinations(raw: &str) -> Result<PublicInternet, String> {
 #[cfg(test)]
 mod tests {
     use redis::IntoConnectionInfo as _;
+    use utopia_config::{Config as _, Environment};
 
     use super::*;
 
@@ -231,6 +232,19 @@ mod tests {
         let settings = info.redis_settings();
         assert_eq!(settings.username(), Some("us:er"));
         assert_eq!(settings.password(), Some("p/a?s#s@"));
+    }
+
+    #[test]
+    fn protocol_is_https_only_when_force_https_is_enabled() {
+        let protocol = |force_https: Option<&str>| {
+            let pairs: Vec<_> = force_https.map(|value| ("_APP_OPTIONS_FORCE_HTTPS", value)).into_iter().collect();
+            Config::load(&[&Environment::from_iter(pairs)]).unwrap().protocol()
+        };
+        assert_eq!(protocol(None), "http");
+        assert_eq!(protocol(Some("")), "http");
+        assert_eq!(protocol(Some("true")), "http");
+        assert_eq!(protocol(Some("disabled")), "http");
+        assert_eq!(protocol(Some("enabled")), "https");
     }
 
     #[test]

@@ -248,10 +248,14 @@ impl Config {
         if let Some(url) = self.webhook.console_url.as_deref().filter(|s| !s.is_empty()) {
             return url.trim_end_matches('/').to_owned();
         }
-        let scheme = if self.webhook.force_https == "disabled" { "http" } else { "https" };
         let host =
             self.webhook.console_domain.as_deref().filter(|s| !s.is_empty()).unwrap_or(self.webhook.domain.as_str());
-        format!("{scheme}://{host}").trim_end_matches('/').to_owned()
+        format!("{}://{host}", self.protocol()).trim_end_matches('/').to_owned()
+    }
+
+    /// `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
+    pub fn protocol(&self) -> &'static str {
+        if self.webhook.force_https == "enabled" { "https" } else { "http" }
     }
 
     /// Path to `email-base-styled.tpl` inside the `worker-notifications` PHP container.
@@ -348,6 +352,20 @@ mod tests {
     use utopia_config::{Config as _, Environment};
 
     use super::Config;
+
+    #[test]
+    fn console_url_is_https_only_when_force_https_is_enabled() {
+        let console_url = |force_https: Option<&str>| {
+            let mut pairs = vec![("_APP_DOMAIN", "example.test")];
+            pairs.extend(force_https.map(|value| ("_APP_OPTIONS_FORCE_HTTPS", value)));
+            Config::load(&[&Environment::from_iter(pairs)]).unwrap().console_url()
+        };
+        assert_eq!(console_url(None), "http://example.test");
+        assert_eq!(console_url(Some("")), "http://example.test");
+        assert_eq!(console_url(Some("true")), "http://example.test");
+        assert_eq!(console_url(Some("disabled")), "http://example.test");
+        assert_eq!(console_url(Some("enabled")), "https://example.test");
+    }
 
     #[test]
     fn resolves_cloud_and_ce_defaults() {

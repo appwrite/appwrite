@@ -27,7 +27,7 @@ pub struct Config {
     #[key(env = "_APP_DOMAIN", path = "domain", default = "localhost")]
     pub domain: String,
 
-    /// Controls whether `APPWRITE_FUNCTION_API_ENDPOINT` uses `http` (`disabled`) or `https`.
+    /// `APPWRITE_FUNCTION_API_ENDPOINT` uses `https` only when this is `enabled`.
     #[key(env = "_APP_OPTIONS_FORCE_HTTPS", path = "force_https", default = "disabled")]
     pub force_https: String,
 
@@ -357,9 +357,9 @@ impl Config {
         self.update_team_access.eq_ignore_ascii_case("enabled")
     }
 
-    /// `http` if `_APP_OPTIONS_FORCE_HTTPS == "disabled"`, else `https`.
+    /// `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
     pub fn protocol(&self) -> &'static str {
-        if self.force_https == "disabled" { "http" } else { "https" }
+        if self.force_https == "enabled" { "https" } else { "http" }
     }
 }
 
@@ -596,6 +596,20 @@ mod tests {
         assert_eq!(config.shared_tables(), vec!["database_db_a", "database_db_b"]);
         assert_eq!(config.migration_mapping().get("database_db_a").map(String::as_str), Some("database_db_b"));
         assert_eq!(config.sample_rates().unwrap().get(&383496), Some(&0.1));
+    }
+
+    #[test]
+    fn protocol_is_https_only_when_force_https_is_enabled() {
+        let protocol = |force_https: Option<&str>| {
+            let mut pairs = vec![("_APP_EXECUTOR_HOST", "http://executor/v1")];
+            pairs.extend(force_https.map(|value| ("_APP_OPTIONS_FORCE_HTTPS", value)));
+            Config::load(&[&Environment::from_iter(pairs)]).unwrap().protocol()
+        };
+        assert_eq!(protocol(None), "http");
+        assert_eq!(protocol(Some("")), "http");
+        assert_eq!(protocol(Some("true")), "http");
+        assert_eq!(protocol(Some("disabled")), "http");
+        assert_eq!(protocol(Some("enabled")), "https");
     }
 
     #[test]

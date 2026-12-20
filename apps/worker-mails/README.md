@@ -23,7 +23,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_SMTP_HOST` / `_APP_SMTP_PORT` / `_APP_SMTP_USERNAME` / `_APP_SMTP_PASSWORD` / `_APP_SMTP_SECURE` | `smtp.*` (`_APP_SMTP_PASSWORD` env-only) | `""` / `25` | Platform/default SMTP server |
 | `_APP_SYSTEM_EMAIL_ADDRESS` / `_APP_SYSTEM_EMAIL_NAME` | `mail.*` | `team@localhost.test` / `Appwrite Server` | Default sender address and display name |
 | `_APP_CONSOLE_DOMAIN` | `mail.console_domain` | `""` | Hostname used for `{{host}}` |
-| `_APP_OPTIONS_FORCE_HTTPS` | `options.force_https` | `enabled` | `disabled` uses `http://` for `{{host}}` |
+| `_APP_OPTIONS_FORCE_HTTPS` | `options.force_https` | `disabled` | Only `enabled` uses `https://` for `{{host}}` |
 | `_APP_DNS_EXTERNAL` / `_APP_DNS` | `dns.*` | `8.8.8.8` | Recursive DNS servers for project SMTP SSRF checks |
 | `_APP_ALLOWED_INTERNAL_ADDRESSES` | `dns.allowed_internal` | `""` | Extra CIDR/IP ranges permitted for project SMTP |
 | `_APP_WORKER_MAX_COROUTINES` | `worker.concurrency` | `1` | Maximum concurrent mail deliveries (`1..=512`) |

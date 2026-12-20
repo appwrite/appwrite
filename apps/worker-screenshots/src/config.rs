@@ -404,7 +404,12 @@ impl Config {
     /// else `{http|https}://{rule_domain}`).
     #[cfg(test)]
     pub fn router_url(&self, rule_domain: &str) -> String {
-        router_url(&self.screenshots.router, self.screenshots.force_https != "disabled", rule_domain)
+        router_url(&self.screenshots.router, self.https(), rule_domain)
+    }
+
+    /// Whether `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, the only value that captures over `https`.
+    pub fn https(&self) -> bool {
+        self.screenshots.force_https == "enabled"
     }
 }
 
@@ -523,6 +528,19 @@ mod tests {
         ])])
         .unwrap();
         assert_eq!(routed.router_url("abc.appwrite.network"), "http://traefik:80/");
+    }
+
+    #[test]
+    fn https_only_when_force_https_is_enabled() {
+        let https = |force_https: Option<&str>| {
+            let pairs: Vec<_> = force_https.map(|value| ("_APP_OPTIONS_FORCE_HTTPS", value)).into_iter().collect();
+            Config::load(&[&Environment::from_iter(pairs)]).unwrap().https()
+        };
+        assert!(!https(None));
+        assert!(!https(Some("")));
+        assert!(!https(Some("true")));
+        assert!(!https(Some("disabled")));
+        assert!(https(Some("enabled")));
     }
 
     #[test]

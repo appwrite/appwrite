@@ -642,7 +642,7 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
         realtime,
         signing_keys,
         config.screenshots.router.clone(),
-        config.screenshots.force_https != "disabled",
+        config.https(),
         config.is_cloud(),
     );
 

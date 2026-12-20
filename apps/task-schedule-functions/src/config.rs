@@ -293,13 +293,17 @@ impl Config {
         Err(format!("queue connection '{target_name}' not found in _APP_CONNECTIONS_QUEUE"))
     }
 
+    /// `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
+    pub fn protocol(&self) -> &'static str {
+        if self.platform.force_https.as_deref() == Some("enabled") { "https" } else { "http" }
+    }
+
     /// Builds the `platform` payload matching `app/config/platform.php`.
     pub fn platform_payload(&self) -> Map<String, Value> {
         let api_hostname = if self.platform.domain.is_empty() { "localhost" } else { self.platform.domain.as_str() };
         let console_hostname =
             self.platform.console_domain.as_deref().filter(|v| !v.is_empty()).unwrap_or(api_hostname);
-        let scheme = if self.platform.force_https.as_deref() == Some("disabled") { "http" } else { "https" };
-        let default_console_url = format!("{scheme}://{console_hostname}");
+        let default_console_url = format!("{}://{console_hostname}", self.protocol());
         let console_url = self
             .platform
             .console_url
@@ -639,15 +643,16 @@ mod tests {
         assert_eq!(platform["functionsDomain"], "appwrite.global");
         assert_eq!(platform["platformName"], "Appwrite");
 
-        // Unset _APP_OPTIONS_FORCE_HTTPS defaults to https (matching app/config/platform.php).
-        assert_eq!(
-            from_env(&[("_APP_DOMAIN", "example.test")]).platform_payload()["consoleUrl"],
-            "https://example.test"
-        );
-        assert_eq!(
-            from_env(&[("_APP_DOMAIN", "example.test"), ("_APP_OPTIONS_FORCE_HTTPS", "disabled")]).platform_payload()["consoleUrl"],
-            "http://example.test"
-        );
+        let console_url = |force_https: Option<&str>| {
+            let mut pairs = vec![("_APP_DOMAIN", "example.test")];
+            pairs.extend(force_https.map(|value| ("_APP_OPTIONS_FORCE_HTTPS", value)));
+            from_env(&pairs).platform_payload()["consoleUrl"].clone()
+        };
+        assert_eq!(console_url(None), "http://example.test");
+        assert_eq!(console_url(Some("")), "http://example.test");
+        assert_eq!(console_url(Some("true")), "http://example.test");
+        assert_eq!(console_url(Some("disabled")), "http://example.test");
+        assert_eq!(console_url(Some("enabled")), "https://example.test");
 
         // Named override against an unlabeled _APP_CONNECTIONS_QUEUE must fail rather than silently fallback.
         let missing = from_env(&[
