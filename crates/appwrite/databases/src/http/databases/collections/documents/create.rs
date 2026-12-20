@@ -86,7 +86,13 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
     }
 
     let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
-    if !transaction_id.is_null() && parents.has_relationships() {
+    // A key can stage scalar fields without consulting the transaction's
+    // related rows. Leave nested ID generation and staged authorization to PHP.
+    if !transaction_id.is_null()
+        && parents.has_relationships()
+        && (!context.is_key()
+            || write::relationships(&parents.collection).iter().any(|(name, _)| data.contains_key(&key(name))))
+    {
         return Err(refuse(context, Unported::Transaction));
     }
     let databases_db = write::write_database(context, &parents.database).await?;

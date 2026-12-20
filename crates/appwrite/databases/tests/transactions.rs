@@ -1078,6 +1078,28 @@ async fn a_key_stages_the_single_writes() {
     assert_eq!(ids(&listed), (owned(&["b1", "b2"]), 2), "{}", listed.raw);
     support::settle().await;
     assert_eq!(messages(&stack.sent, "PUBLISH", "realtime"), Vec::<serde_json::Value>::new());
+    // Staging plain fields is independent of the collection's other relationships.
+    stage(&stack, "plain", "pending", &[], &[]).await;
+    let posts = "/v1/databases/legacy/collections/posts/documents";
+    for author in [json!(null), json!("a1"), json!({"name":"New"})] {
+        let body = json!({"documentId":"p3","data":{"title":"Draft","author":author},"transactionId":"plain"});
+        let refused = write(&stack, "POST", posts, &keyed, body).await;
+        assert_eq!(refused.status, 405, "{}", refused.raw);
+        assert_eq!(refused.headers["x-appwrite-unported-reason"], "transaction");
+    }
+    assert_eq!(staged(&stack, "plain").await, (0, 0));
+    let body = json!({"documentId":"p3","data":{"title":"Draft"},"transactionId":"plain"});
+    let user = write(&stack, "POST", posts, &[ADA], body.clone()).await;
+    assert_eq!(user.status, 405, "{}", user.raw);
+    assert_eq!(user.headers["x-appwrite-unported-reason"], "transaction");
+    assert_eq!(staged(&stack, "plain").await, (0, 0));
+    let created = write(&stack, "POST", posts, &keyed, body).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    assert_eq!(created.body["title"], "Draft");
+    assert_eq!(staged(&stack, "plain").await, (1, 1));
+    assert_eq!(stack.get(&format!("{posts}/p3"), &keyed).await.status, 404);
+    support::settle().await;
+    assert!(messages(&stack.sent, "PUBLISH", "realtime").is_empty());
     remove_databases("tx-stage-writes");
 }
 

@@ -128,7 +128,7 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     let body = request.payload_params();
     let supplied = |key| body.contains_key(key) || request.query(key).is_some();
     // Single creates, updates and deletes stage here when the body names the transaction.
-    // PHP commits them. A collection with relationships is refused by the action itself.
+    // The action decides which relationship shapes can be staged.
     let staged_here = stages_here(context.route.name()) && body.get("transactionId").is_some_and(named);
     let reason = if supplied("transactionId") && !staged_here {
         Unported::Transaction
