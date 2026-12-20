@@ -246,6 +246,10 @@ pub struct Config {
     pub domain: String,
     pub console_domain: String,
     pub migration_host: Option<String>,
+    /// `InternalHosts::fromEnvironment()`: the lowercased hosts of `_APP_JOBS_ENDPOINT` and
+    /// `_APP_MIGRATION_HOST`, without an unset one or the host of `_APP_DOMAIN` or
+    /// `_APP_CONSOLE_DOMAIN`.
+    pub internal_hosts: Vec<String>,
     /// `app/config/platform.php`, as PHP's function messages carry it.
     pub platform: serde_json::Value,
     pub console_url: String,
@@ -456,6 +460,30 @@ fn console_database(main: DatabaseDsn, console: Option<&str>) -> DatabaseDsn {
     console.and_then(|c| named_databases(c).pop()).unwrap_or(main)
 }
 
+/// `InternalHosts::host()`: the lowercased host of a URL or a bare host, empty without one.
+fn url_host(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() {
+        return String::new();
+    }
+    let url = if value.contains("://") { value.to_owned() } else { format!("http://{value}") };
+    php_std::url::parse_url(url.as_bytes())
+        .and_then(|parsed| parsed.host().map(|host| String::from_utf8_lossy(&host).to_ascii_lowercase()))
+        .unwrap_or_default()
+}
+
+/// The hosts of `internal`, unique, without an empty one, `0` or a host of `public`.
+fn internal_hosts(internal: &[&str], public: &[&str]) -> Vec<String> {
+    let public: Vec<String> = public.iter().map(|domain| url_host(domain)).collect();
+    let mut hosts: Vec<String> = Vec::new();
+    for host in internal.iter().map(|endpoint| url_host(endpoint)) {
+        if !host.is_empty() && host != "0" && !public.contains(&host) && !hosts.contains(&host) {
+            hosts.push(host);
+        }
+    }
+    hosts
+}
+
 fn list(value: Option<String>) -> Vec<String> {
     value.map(|v| v.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()
 }
@@ -504,6 +532,10 @@ impl Config {
             signing_key,
             signing_keys,
             migration_host: env("_APP_MIGRATION_HOST"),
+            internal_hosts: internal_hosts(
+                &[&env_or("_APP_JOBS_ENDPOINT", ""), &env_or("_APP_MIGRATION_HOST", "")],
+                &[&env_or("_APP_DOMAIN", ""), &env_or("_APP_CONSOLE_DOMAIN", "")],
+            ),
             platform: platform(),
             console_url,
             console_schemas: list(env("_APP_CONSOLE_SCHEMA")),
@@ -1061,5 +1093,35 @@ mod tests {
 
         let unnamed = servers(&[("_APP_CONNECTIONS_QUEUE", "a=redis://queue-1,b=redis://queue-2")]);
         assert_eq!(unnamed.queue.host, "queue-1", "without a `queue` entry, the first");
+    }
+
+    #[test]
+    fn a_configured_value_is_read_as_its_host() {
+        let cases: [(&str, &[&str]); 7] = [
+            ("appwrite", &["appwrite"]),
+            (" Appwrite:8080 ", &["appwrite"]),
+            ("https://x/v1", &["x"]),
+            ("http://[fd00::1]", &["[fd00::1]"]),
+            ("0", &[]),
+            ("0:80", &[]),
+            ("", &[]),
+        ];
+        for (value, expected) in cases {
+            assert_eq!(super::internal_hosts(&[value, ""], &["", ""]), expected, "jobs endpoint {value:?}");
+            assert_eq!(super::internal_hosts(&["", value], &["", ""]), expected, "migration host {value:?}");
+        }
+    }
+
+    #[test]
+    fn the_internal_hosts_are_unique() {
+        assert_eq!(super::internal_hosts(&["http://appwrite", "Appwrite"], &["", ""]), ["appwrite"]);
+    }
+
+    #[test]
+    fn a_public_domain_is_never_internal() {
+        let domain = "appwrite.example.com";
+        assert!(super::internal_hosts(&["https://appwrite.example.com", ""], &[domain, ""]).is_empty());
+        assert!(super::internal_hosts(&["", "console.example.com"], &["", "console.example.com"]).is_empty());
+        assert_eq!(super::internal_hosts(&["http://appwrite", ""], &[domain, "console.example.com"]), ["appwrite"]);
     }
 }

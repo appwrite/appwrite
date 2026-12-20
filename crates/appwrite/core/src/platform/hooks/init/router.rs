@@ -11,8 +11,8 @@
 //!
 //! [`route`] runs where PHP's hook runs `router()`, once the project, user and key are resolved:
 //! the refusals of a reserved domain, a fallback domain more than one level deep, an unknown host
-//! (router protection) and a project whose `proxy` service is off, each with PHP's error page,
-//! and the rule's project's access time.
+//! (router protection, which spares an internal request) and a project whose `proxy` service is
+//! off, each with PHP's error page, and the rule's project's access time.
 
 use std::sync::Arc;
 
@@ -27,6 +27,7 @@ use crate::platform::State;
 use crate::platform::context::Context;
 use crate::platform::hooks::error::Cta;
 use crate::platform::hooks::init::auth::access::stamp_project;
+use crate::platform::hooks::init::request::internal;
 use crate::platform::hooks::resources::hostnames;
 use crate::unported::Reason;
 use crate::{Error, ErrorType, Result};
@@ -173,6 +174,7 @@ pub(in crate::platform) async fn route(context: &mut Context, platform_db: &Data
         functions_fallback: &config.functions_fallback_domains,
         platform: &platform,
         protection: config.router_protection,
+        internal: config.router_protection && internal(&context.request, &config.internal_hosts),
         console_url: config.platform.get("consoleUrl").and_then(Value::as_str).unwrap_or_default(),
     };
     if let Some(Refusal { error, ctas }) = domains.refusal(host, rule) {
@@ -211,6 +213,9 @@ struct Domains<'a> {
     platform: &'a [String],
     /// `_APP_OPTIONS_ROUTER_PROTECTION=enabled`.
     protection: bool,
+    /// The request came straight from a container on the Docker network
+    /// ([`internal`]): router protection spares it.
+    internal: bool,
     /// `$platform['consoleUrl']`.
     console_url: &'a str,
 }
@@ -246,7 +251,7 @@ impl Domains<'_> {
             let cta = Cta { label: "Start with this domain".to_owned(), url: self.console_url.to_owned() };
             return refused(ErrorType::RuleNotFound, RULE_NOT_FOUND, vec![cta]);
         }
-        if self.protection && !self.platform.iter().any(|platform| platform == host) {
+        if self.protection && !self.internal && !self.platform.iter().any(|platform| platform == host) {
             let message = "Router protection does not allow accessing Appwrite over this domain. Please add it as custom domain to your project or disable _APP_OPTIONS_ROUTER_PROTECTION environment variable.";
             return refused(ErrorType::GeneralAccessForbidden, message, Vec::new());
         }
@@ -340,6 +345,10 @@ mod tests {
     }
 
     fn domains<'a>(platform: &'a [String], protection: bool) -> Domains<'a> {
+        internal_domains(platform, protection, false)
+    }
+
+    fn internal_domains<'a>(platform: &'a [String], protection: bool, internal: bool) -> Domains<'a> {
         static APPWRITE: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
             ["appwrite.global", "fra.appwrite.run", "appwrite.network"].map(str::to_owned).to_vec()
         });
@@ -350,6 +359,7 @@ mod tests {
             functions_fallback: FALLBACK.as_slice(),
             platform,
             protection,
+            internal,
             console_url: "https://cloud.appwrite.io/console",
         }
     }
@@ -407,6 +417,28 @@ mod tests {
         assert!(domains(&platform, false).refusal("unknown.example.com", &Document::default()).is_none());
         assert!(domains(&platform, true).refusal("api.example.com", &api_rule()).is_none());
         assert!(domains(&platform, true).refusal("cloud.appwrite.io", &Document::default()).is_none());
+    }
+
+    #[test]
+    fn router_protection_spares_an_internal_request_only() {
+        let platform = vec!["cloud.appwrite.io".to_owned()];
+        let hosts = ["appwrite".to_owned()];
+        let protected = |request: Request| {
+            let direct = internal(&request, &hosts);
+            internal_domains(&platform, true, direct).refusal("appwrite", &Document::default())
+        };
+        let direct = Request::new("POST", "/v1/jobs/event", [("host", "appwrite")], bytes::Bytes::new());
+        assert!(protected(direct).is_none());
+        let forwarded = Request::new(
+            "POST",
+            "/v1/jobs/event",
+            [("host", "appwrite"), ("x-forwarded-proto", "http")],
+            bytes::Bytes::new(),
+        );
+        let (kind, status, _, _) = refused(protected(forwarded)).expect("refused");
+        assert_eq!((kind, status), ("general_access_forbidden", 401));
+        // Reserved domains are refused even to an internal request.
+        assert!(internal_domains(&platform, true, true).refusal("appwrite.global", &Document::default()).is_some());
     }
 
     fn request(target: &str, headers: &[(&str, &str)]) -> Request {
