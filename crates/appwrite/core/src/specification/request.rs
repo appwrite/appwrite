@@ -90,6 +90,10 @@ fn choices(p: &Value, values: &[Value]) -> Value {
             item = json!({"title":title,"type":"string"});
         }
         item["oneOf"] = Value::Array(branches);
+        // Cloud Usage accepts known metric names and custom strings in the same list.
+        if metadata["open"] == true {
+            item = json!({"type":"string","anyOf":[item,{"type":"string"}]});
+        }
     }
     if p.get("arrayMax").is_some() {
         json!({"type":"array","items":item})
