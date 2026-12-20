@@ -126,14 +126,18 @@ jobs:
           fetch-depth: 0
           submodules: 'recursive'
 
-      # A pull request that changes the Rust sources misses the layer cache for its Rust stages
-      # anyway, so it compiles them without LTO: the same code, minutes faster. Other pull
-      # requests, main and releases keep Cargo.toml's release profile, the one main's cache holds.
+      # A pull request whose Rust sources differ from main's misses the layer cache for its Rust
+      # stages anyway, so it compiles them without LTO: the same code, minutes faster. Comparing
+      # with main, not the base branch, catches stacked pull requests. Other pull requests, main
+      # and releases keep Cargo.toml's release profile, the one main's cache holds.
       - name: Choose the Rust profile
         id: rust
         if: github.event_name == 'pull_request'
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+          git fetch --quiet --no-tags --depth=1 origin "$BRANCH"
+          if ! git diff --quiet FETCH_HEAD HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
             crates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
@@ -813,14 +817,18 @@ jobs:
           submodules: recursive
           fetch-depth: 2
 
-      # A pull request that changes the Rust sources misses the layer cache for its Rust stages
-      # anyway, so it compiles them without LTO: the same code, minutes faster. Other pull
-      # requests, main and releases keep Cargo.toml's release profile, the one main's cache holds.
+      # A pull request whose Rust sources differ from main's misses the layer cache for its Rust
+      # stages anyway, so it compiles them without LTO: the same code, minutes faster. Comparing
+      # with main, not the base branch, catches stacked pull requests. Other pull requests, main
+      # and releases keep Cargo.toml's release profile, the one main's cache holds.
       - name: Choose the Rust profile
         id: rust
         if: github.event_name == 'pull_request'
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+          git fetch --quiet --no-tags --depth=1 origin "$BRANCH"
+          if ! git diff --quiet FETCH_HEAD HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
             crates apps/task-schedule-alerts apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
@@ -1382,8 +1390,11 @@ jobs:
       - name: Choose the Rust profile
         id: rust
         if: github.event_name == 'pull_request'
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+          git fetch --quiet --no-tags --depth=1 origin "$BRANCH"
+          if ! git diff --quiet FETCH_HEAD HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
             crates Dockerfile.rust; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
