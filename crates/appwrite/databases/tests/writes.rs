@@ -568,22 +568,29 @@ async fn excluded_writes_reach_php_before_effects() {
         assert_eq!(team.get("name"), Some(&Value::from(name)));
     }
 
-    // Reject the owner after the child was written. A PHP retry would
-    // duplicate the request and a partial commit would leave the new name.
+    // Only abort if the nested edit or insert reached the writer before
+    // the owner update. Both rows must roll back without a PHP retry.
     let reject = format!(
-        "CREATE TRIGGER reject_owner BEFORE UPDATE ON {}_{players} WHEN OLD._uid = 'p1'
+        "CREATE TRIGGER reject_owner BEFORE UPDATE ON {ns}_{players} WHEN OLD._uid = 'p1'
+        AND EXISTS (SELECT 1 FROM {ns}_{teams} WHERE _uid = NEW.team AND name = 'Rolled back')
         BEGIN SELECT RAISE(ABORT, 'owner refused'); END",
-        db.namespace()
+        ns = db.namespace()
     );
     db.adapter().raw_query().unwrap().raw_mutation(&reject, Default::default()).await.unwrap();
-    let body = json!({"data":{"team":{"$id":"t2","name":"Rolled back"}}});
-    let failed = send_json(&platform, "PATCH", path, &headers, Some(&body)).await;
-    assert!(failed.status >= 400);
-    let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
-    assert_eq!(stored.get("team"), Some(&Value::from("t3")));
-    let stored = db.adapter().get_document(&team_table, "t2", Vec::new(), false).await.unwrap();
-    assert_eq!(stored.get("name"), Some(&Value::from("Edited")));
-    assert!(sent.lock().unwrap().is_empty());
+    for id in ["t2", "t4"] {
+        let body = json!({"data":{"team":{"$id":id,"name":"Rolled back"}}});
+        let failed = send_json(&platform, "PATCH", path, &headers, Some(&body)).await;
+        assert!(failed.status >= 400);
+        let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("team"), Some(&Value::from("t3")));
+        let child = db.adapter().get_document(&team_table, id, Vec::new(), false).await.unwrap();
+        if id == "t2" {
+            assert_eq!(child.get("name"), Some(&Value::from("Edited")));
+        } else {
+            assert!(child.is_empty());
+        }
+        assert!(sent.lock().unwrap().is_empty());
+    }
     drop(db);
     // A single upsert is served here, for a document and for a row. It is not handed off.
     for (target, field) in [(format!("{BOOKS}/b1"), "title"), (format!("{PEOPLE}/r1"), "name")] {
