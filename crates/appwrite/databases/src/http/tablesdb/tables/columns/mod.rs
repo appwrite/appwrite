@@ -14,6 +14,7 @@ pub mod longtext;
 pub mod mediumtext;
 pub mod point;
 pub mod polygon;
+pub mod relationship;
 pub mod string;
 pub mod text;
 pub mod url;

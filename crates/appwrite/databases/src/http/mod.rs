@@ -203,4 +203,8 @@ pub const ROUTES: &[Route] = &[
     tablesdb::tables::columns::point::update::ROUTE,
     tablesdb::tables::columns::polygon::create::ROUTE,
     tablesdb::tables::columns::polygon::update::ROUTE,
+    databases::collections::attributes::relationship::create::ROUTE,
+    databases::collections::attributes::relationship::update::ROUTE,
+    tablesdb::tables::columns::relationship::create::ROUTE,
+    tablesdb::tables::columns::relationship::update::ROUTE,
 ];

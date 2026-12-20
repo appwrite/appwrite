@@ -64,6 +64,8 @@ pub(super) enum Field {
     NewKey,
     RequiredFlag,
     BooleanDefault { optional: bool },
+    RelationshipType,
+    OnDelete { create: bool, nullable: bool },
     SpatialDefault(&'static str),
     TextDefault { optional: bool },
     StringSize { optional: bool },
@@ -191,6 +193,19 @@ impl Parameter for Field {
             Self::Int64Value { optional, example } => json!({
                 "validator":"Int64","default":null,"nullable":true,"optional":optional,"example":example,
             }),
+            Self::RelationshipType => {
+                use utopia_database::relationship::RelationshipType::{ManyToMany, ManyToOne, OneToMany, OneToOne};
+                let values = [OneToOne, ManyToOne, ManyToMany, OneToMany].map(|kind| kind.as_str());
+                json!({"default":"","validator":"WhiteList","values":values,"enum":{"name":"RelationshipType"}})
+            }
+            Self::OnDelete { create, nullable } => {
+                use utopia_database::relationship::RelationshipDeleteAction::{Cascade, Restrict, SetNull};
+                let values = [Cascade, Restrict, SetNull].map(|action| action.as_str());
+                json!({
+                    "default":create.then_some(Restrict.as_str()),"validator":"WhiteList","values":values,
+                    "enum":{"name":"RelationMutate"},"optional":true,"nullable":nullable,
+                })
+            }
             Self::SpatialDefault(kind) => json!({
                 "validator":kind,"default":null,"nullable":true,"optional":true,
             }),

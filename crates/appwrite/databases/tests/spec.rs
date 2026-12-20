@@ -305,6 +305,17 @@ fn every_route_is_its_php_action() {
                     assert_eq!(default["nullable"], true, "{at}");
                     assert_eq!(default["optional"], true, "{at}");
                     assert!(!params.iter().any(|p| p["name"] == "array"), "{at}");
+                } else if sdk.contains("Relationship") {
+                    let create = route.method().as_str() == "POST";
+                    let params = spec["params"].as_array().unwrap();
+                    let on_delete = params.iter().find(|p| p["name"] == "onDelete").unwrap();
+                    assert_eq!(on_delete["default"].as_str(), create.then_some("restrict"), "{at}");
+                    assert_eq!(on_delete["nullable"], sdk == "updateRelationshipColumn", "{at}");
+                    assert_eq!(on_delete["enum"]["name"], "RelationMutate", "{at}");
+                    if create {
+                        assert_eq!(params[3]["enum"]["name"], "RelationshipType", "{at}");
+                        assert_eq!(params[4]["loose"], false, "{at}");
+                    }
                 } else if sdk == "createTextEmbeddings" {
                     assert_eq!(spec["params"][0]["injections"][0], "plan", "{at}");
                     assert_eq!(spec["params"][1]["default"], "nomic-embed-text", "{at}");
