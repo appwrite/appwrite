@@ -16,7 +16,9 @@ use appwrite_core::{Error, ErrorType, Result};
 
 pub const ROUTES: &[Route] = &[
     // Functions
+    functions::create::ROUTE,
     functions::get::ROUTE,
+    functions::update::ROUTE,
     functions::list::ROUTE,
     functions::delete::ROUTE,
     runtimes::list::ROUTE,

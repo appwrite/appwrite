@@ -15,8 +15,10 @@ use appwrite_core::{Error, ErrorType, Result};
 
 pub const ROUTES: &[Route] = &[
     // Sites
+    sites::create::ROUTE,
     sites::get::ROUTE,
     sites::list::ROUTE,
+    sites::update::ROUTE,
     sites::delete::ROUTE,
     frameworks::list::ROUTE,
     // Deployments

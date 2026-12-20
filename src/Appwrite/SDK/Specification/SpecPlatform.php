@@ -6,8 +6,6 @@ use Appwrite\Abuse\Limit;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Core;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
-use Appwrite\Platform\Modules\Functions\Services\Http as FunctionsService;
-use Appwrite\Platform\Modules\Sites\Services\Http as SitesService;
 use Appwrite\Platform\Modules\Tokens\Module as TokensModule;
 use Appwrite\SDK\Declaration;
 use Utopia\Platform;
@@ -78,7 +76,7 @@ final class SpecPlatform extends Appwrite
 
             if (empty($this->routes[$module])) {
                 // A dropped export must never fall back to PHP for a migrated module.
-                if (\in_array($module, ['account', 'advisor', 'alerts', 'avatars', 'databases', 'graphql', 'messaging', 'migrations', 'organization', 'presences', 'project', 'projects', 'reviews', 'teams', 'vcs', 'videos', 'webhooks'], true)) {
+                if (\in_array($module, ['account', 'advisor', 'alerts', 'avatars', 'databases', 'functions', 'graphql', 'messaging', 'migrations', 'organization', 'presences', 'project', 'projects', 'reviews', 'sites', 'teams', 'vcs', 'videos', 'webhooks'], true)) {
                     throw new \LogicException("Missing Rust $module declarations");
                 }
                 parent::initHttp([$service]);
@@ -86,7 +84,7 @@ final class SpecPlatform extends Appwrite
             }
 
             // Actions in partially migrated services are still documented by PHP, in registration order.
-            if (!$service instanceof DatabasesService && !$service instanceof FunctionsService && !$service instanceof SitesService) {
+            if (!$service instanceof DatabasesService) {
                 $service = new class () extends Service {
                 };
                 $service->setType(Service::TYPE_HTTP);
@@ -127,6 +125,11 @@ final class SpecPlatform extends Appwrite
         foreach ($definition['params'] as $param) {
             if ($param['validator'] === 'AvatarCode') {
                 $param = Declaration::avatarCode($param);
+            }
+            // PHP serializes the plan-dependent creation default as an empty object.
+            // Associative JSON decoding loses the distinction between {} and [].
+            if ($param['validator'] === 'ComputeSpecification' && $param['default'] === []) {
+                $param['default'] = new \stdClass();
             }
             $validator = Declaration::validator($param);
             $route->param(

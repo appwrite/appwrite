@@ -9,8 +9,10 @@ use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
 use Appwrite\Event\Validator\Event;
+use Appwrite\Event\Validator\FunctionEvent;
 use Appwrite\Network\Validator\Fingerprint;
 use Appwrite\Network\Validator\PublicURL;
+use Appwrite\Platform\Modules\Compute\Validator\Specification as ComputeSpecification;
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
 use Appwrite\Reviews\Strength;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
@@ -329,6 +331,19 @@ final class Declaration
             'ProjectScopes' => new WhiteList(array_keys(Config::getParam('projectScopes')), $param['strict']),
             'SchedulesQueries' => new Schedules(),
             'Cron' => new Cron(),
+            'FunctionEvent' => new FunctionEvent(),
+            'ComputeRuntime' => new WhiteList(\array_keys(Config::getParam('runtimes')), true),
+            'FunctionFramework' => new WhiteList(['', ...\array_keys(Config::getParam('functionFrameworks'))], true),
+            'SiteFramework' => new WhiteList(\array_keys(Config::getParam('frameworks')), true),
+            'FunctionTimeout' => new Range(1, (int) System::getEnv('_APP_FUNCTIONS_TIMEOUT', 900)),
+            'SiteTimeout' => new Range(1, (int) System::getEnv('_APP_SITES_TIMEOUT', 30)),
+            'ComputeSpecification' => static fn (array $plan) => new ComputeSpecification(
+                $plan,
+                Config::getParam('specifications', []),
+                System::getEnv('_APP_COMPUTE_CPUS', 0),
+                System::getEnv('_APP_COMPUTE_MEMORY', 0),
+                $param['planKey']
+            ),
             'Projects' => new Projects(),
             'Keys' => new Keys(),
             'Transfers' => new Transfers(),
