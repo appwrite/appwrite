@@ -20,6 +20,6 @@ class CustomId extends Key
     public function isValid($value): bool
     {
 
-        return $value == self::UNIQUE || parent::isValid($value);
+        return $value === self::UNIQUE || parent::isValid($value);
     }
 }

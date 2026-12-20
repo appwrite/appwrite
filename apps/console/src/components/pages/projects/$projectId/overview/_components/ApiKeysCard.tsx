@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ApiKeyContextMenu } from '../../api-keys/_components/ApiKeyContextMenu'
+import { ApiKeyGenerationsMenuItem } from '../../api-keys/_components/ApiKeyGenerationsMenuItem'
 import type { ApiKey } from '../../shared/ApiKeysList'
 import {
   OverviewListCard,
@@ -261,6 +262,10 @@ export function ApiKeysCard({
                             {t('Update')}
                           </MenuItemContent>
                         </DropdownMenuItem>
+                        <ApiKeyGenerationsMenuItem
+                          projectId={projectId}
+                          apiKey={apiKey}
+                        />
                         <DropdownMenuItem
                           onSelect={() =>
                             openDialogAfterOverlayCloses(() =>

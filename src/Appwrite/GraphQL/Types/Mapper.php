@@ -447,7 +447,7 @@ class Mapper
             'name' => $unionName,
             'types' => $types,
             'resolveType' => static function ($object) use ($unionName) {
-                return self::getUnionImplementation($unionName, $object);
+                return self::getUnionImplementation($unionName, (array)$object);
             },
         ]);
 

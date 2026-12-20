@@ -32,6 +32,21 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-mariadb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mongodb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-postgresql', $compose['volumes']);
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+
+        $compose = $this->render([
+            'database' => 'mongodb',
+        ]);
+
+        $this->assertArrayHasKey('mongodb', $compose['services']);
+        // The Rust API runs on MongoDB installations too, on the same module-prefix routing.
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+        $this->assertArrayHasKey('mongodb', $compose['services']['appwrite-rust']['depends_on']);
+        // Only the modules the MongoDB lane tests run on Rust; PHP serves the rest.
+        $this->assertContains(
+            '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-account,teams,databases,messaging,functions,sites}',
+            $compose['services']['appwrite-rust']['environment'],
+        );
     }
 
     public function testDefaultsToPostgreSQL(): void
@@ -44,6 +59,9 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-postgresql', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mongodb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mariadb', $compose['volumes']);
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+        // Every routed module runs on Rust where every lane covers it.
+        $this->assertContains('_APP_RUST_ROUTES_DISABLED', $compose['services']['appwrite-rust']['environment']);
     }
 
     public function testKeepsProductionWorkers(): void

@@ -250,7 +250,7 @@ export function PaymentMethods({
   if (!hasPrimaryAssigned && completedPaymentMethods.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
-        <div className="px-6 py-4 flex items-center justify-between gap-4">
+        <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <h3 className="text-[15px] font-semibold text-foreground">
             {t('Payment methods')}
           </h3>
@@ -294,7 +294,7 @@ export function PaymentMethods({
     <>
     <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
       {/* Header */}
-      <div className="px-6 py-4 flex items-center justify-between gap-4">
+      <div className="px-6 py-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <h3 className="text-[15px] font-semibold text-foreground">
           {t('Payment methods')}
         </h3>
