@@ -107,9 +107,9 @@ pub(in crate::platform) struct Job {
     deletes: Vec<Value>,
     queued: Vec<(String, Value)>,
     metrics: Vec<UsageMetric>,
-    /// The route's `usage.resource`, rendered, when the edition reads it
+    /// Inputs for the route's `usage.resource` when the edition reads it
     /// ([`crate::platform::Hooks::usage_resource_path`]).
-    usage_resource_path: Option<String>,
+    usage_resource: Option<UsageResource>,
     request: RequestInfo,
     status: StatusCode,
     response_size: usize,
@@ -147,14 +147,8 @@ pub(in crate::platform) fn prepare(
         (Some(_), Some(user)) => audits::impersonator(user, context.mode == Mode::Admin),
         _ => event::empty_user(),
     };
-    // The route's params: its path params over the request's.
-    let mut audit_request = serde_json::Map::new();
-    if context.route.audit().is_some() {
-        audit_request = context.request.params().clone();
-        for (name, value) in &context.path_params {
-            audit_request.insert(name.clone(), value.clone());
-        }
-    }
+    let audit_request =
+        context.route.audit().map(|audit| resource_params(&context, audit.resource)).unwrap_or_default();
     let audit_user_id = context.roles_user().map(|u| u.id.clone()).unwrap_or_default();
     // The `session` group's session limit: the user of the session created.
     let session_user = if context.route.has_group(Group::Session) && status.is_success() {
@@ -190,7 +184,7 @@ pub(in crate::platform) fn prepare(
     } else {
         None
     };
-    let usage_resource_path = usage_resource_path(&context, &body);
+    let usage_resource = UsageResource::capture(&context, &body);
     let payload = context.events.payload.clone().unwrap_or(body);
     let listened = std::mem::take(&mut *context.listened.lock().unwrap_or_else(|e| e.into_inner()));
     // `create-trigger-events`: each created user, as the listener renders it.
@@ -242,33 +236,61 @@ pub(in crate::platform) fn prepare(
         deletes: context.events.deletes,
         queued: context.events.queued,
         metrics: listened.metrics,
-        usage_resource_path,
+        usage_resource,
         request: info,
         status,
         response_size: 0,
     }
 }
 
-/// Cloud's usage hook (`app/controllers/general.php`): the route's `usage.resource` label
-/// rendered by `Reference\Renderer` over `request` (the route's params, its path params over the
-/// request's) and `response` (the response's payload). `None` when the route has no label or
-/// the edition does not read it.
-fn usage_resource_path(context: &Context, body: &Bytes) -> Option<String> {
-    let template = context.route.labels().usage_resource;
-    if template.is_empty() || !context.state.hooks.usage_resource_path() {
-        return None;
+/// Audit and usage renderers only look up literal `{request.key}` references.
+/// Keep those values, with the last path parameter winning as in the full
+/// merged map. A write's data can be much larger than its resource path.
+fn resource_params(context: &Context, template: &str) -> serde_json::Map<String, Value> {
+    let mut params = serde_json::Map::new();
+    for (start, prefix) in template.match_indices("{request.") {
+        let Some((key, _)) = template[start + prefix.len()..].split_once('}') else { break };
+        let value = context
+            .path_params
+            .iter()
+            .rev()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value)
+            .or_else(|| context.request.params().get(key));
+        if let Some(value) = value {
+            params.insert(key.to_owned(), value.clone());
+        }
     }
-    let mut request = context.request.params().clone();
-    for (name, value) in &context.path_params {
-        request.insert(name.clone(), value.clone());
+    params
+}
+
+/// Keep the original response for usage references even when events use a
+/// different payload. Parse it in the usage hook, after scheduling shutdown.
+#[derive(Clone)]
+struct UsageResource {
+    template: &'static str,
+    request: serde_json::Map<String, Value>,
+    response: Option<Bytes>,
+}
+
+impl UsageResource {
+    fn capture(context: &Context, body: &Bytes) -> Option<Self> {
+        let template = context.route.labels().usage_resource;
+        if template.is_empty() || !context.state.hooks.usage_resource_path() {
+            return None;
+        }
+        let request = resource_params(context, template);
+        let reads_response = template.split('{').skip(1).any(|reference| !reference.starts_with("request."));
+        Some(Self { template, request, response: reads_response.then(|| body.clone()) })
     }
-    // Only a reference outside `request` reads the payload.
-    let reads_response = template.split('{').skip(1).any(|reference| !reference.starts_with("request."));
-    let response = match reads_response.then(|| serde_json::from_slice::<Value>(body)) {
-        Some(Ok(Value::Object(payload))) => payload,
-        _ => serde_json::Map::new(),
-    };
-    Some(cache_write::render(template, &request, &response))
+
+    fn render(&self) -> String {
+        let response = match self.response.as_ref().map(|body| serde_json::from_slice::<Value>(body)) {
+            Some(Ok(Value::Object(payload))) => payload,
+            _ => serde_json::Map::new(),
+        };
+        cache_write::render(self.template, &self.request, &response)
+    }
 }
 
 /// An event's payload as queued: the response's, or PHP's empty array
