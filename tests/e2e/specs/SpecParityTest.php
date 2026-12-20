@@ -242,6 +242,9 @@ final class SpecParityTest extends TestCase
             ];
             if ($module === 'Functions') {
                 $expected['listRuntimes'] = 'Runtimes\\XList';
+            } else {
+                $expected['getLog'] = 'Logs\\Get';
+                $expected['listLogs'] = 'Logs\\XList';
             }
             foreach ([...$resources, 'Deployment', 'Variable'] as $resource) {
                 $expected["delete{$resource}"] = "{$resource}s\\Delete";

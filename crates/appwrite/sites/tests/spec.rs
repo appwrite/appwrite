@@ -97,6 +97,8 @@ fn every_route_is_its_php_action() {
             }
         }
         let read_model = match route.name() {
+            "getLog" => Some("execution"),
+            "listLogs" => Some("executionList"),
             "getSite" => Some("site"),
             "listSites" => Some("siteList"),
             "listVariables" => Some("variableList"),

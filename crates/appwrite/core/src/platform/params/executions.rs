@@ -7,6 +7,10 @@ use crate::database::documents::User;
 use serde_json::Value;
 
 impl ActionContext<'_> {
+    pub fn execution_store(&self) -> &crate::executions::Store {
+        &self.0.state.executions
+    }
+
     pub fn execution_user(&self) -> Option<&User> {
         self.roles_user().filter(|_| self.0.key.as_ref().is_none_or(|key| key.kind == KeyType::Account))
     }

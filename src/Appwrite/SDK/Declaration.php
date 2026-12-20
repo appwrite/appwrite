@@ -44,6 +44,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Installations;
 use Appwrite\Utopia\Database\Validator\Queries\Keys;
 use Appwrite\Utopia\Database\Validator\Queries\Languages;
 use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
+use Appwrite\Utopia\Database\Validator\Queries\Logs;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
 use Appwrite\Utopia\Database\Validator\Queries\Migrations;
@@ -295,6 +296,7 @@ final class Declaration
             'Fingerprint' => new Fingerprint(),
             'VariableKey' => new VariableKey($param['max']),
             'Platforms' => new Platforms(),
+            'Logs' => new Logs(),
             'Variables' => new Variables(),
             'VideosQueries' => new Videos(),
             'VideoCaptionsQueries' => new VideoCaptions(),
