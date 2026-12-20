@@ -12635,6 +12635,14 @@ trait DatabasesBase
         $this->assertSame(3, $ontoMin['body']['count'], 'a decrement of 0.5 subtracts 1 down to the ceiled min');
         $this->assertSame(3, $count());
 
+        $ontoMax = $this->client->call(Client::METHOD_PATCH, $url . '/count/increment', $headers, [
+            'value' => 1.5,
+            'max' => 5.9,
+        ]);
+        $this->assertSame(200, $ontoMax['headers']['status-code']);
+        $this->assertSame(5, $ontoMax['body']['count']);
+        $this->assertSame(5, $this->client->call(Client::METHOD_GET, $url, $headers)['body']['count']);
+
         $zero = $this->client->call(Client::METHOD_PATCH, $url . '/count/increment', $headers, [
             'value' => 0,
         ]);
