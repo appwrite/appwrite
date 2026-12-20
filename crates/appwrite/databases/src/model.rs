@@ -130,8 +130,12 @@ pub(crate) fn render_document(render: Render, api: Api, document: Document) -> R
 /// older clients receive integer sequences and an empty response is an
 /// object while its event is an array.
 pub(crate) fn written(context: &Context, api: Api, document: Document) -> Result<(Response, Bytes)> {
+    render_written(context.render(), api, document)
+}
+
+pub(crate) fn render_written(render: Render, api: Api, document: Document) -> Result<(Response, Bytes)> {
     let content = content(api, document, Kind::Document);
-    if context.render().before(1, 9, 0) {
+    if render.before(1, 9, 0) {
         let mut legacy = content.clone();
         cast_sequence(&mut legacy);
         return Ok((json(&legacy)?, event_bytes(content)));

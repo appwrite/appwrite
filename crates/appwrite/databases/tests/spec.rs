@@ -569,7 +569,18 @@ fn every_route_is_its_php_action() {
             "PATCH" if route.name().starts_with("increment") || route.name().starts_with("decrement") => {
                 let field = if api == Api::Collections { "attribute" } else { "column" };
                 let limit = if route.name().starts_with("increment") { "max" } else { "min" };
-                vec!["databaseId", group, resource, field, "value", limit, "transactionId"]
+                let spec = spec.as_ref().expect("numeric writes declare SDK contracts");
+                let fields = spec["params"].as_array().unwrap();
+                for index in [0, 1, 2, 3, 6] {
+                    assert_eq!(fields[index]["injections"][0], "dbForProject", "{at}");
+                }
+                assert_eq!(fields[3]["name"], field, "{at}");
+                assert_eq!(fields[4]["default"], 1, "{at}");
+                assert_eq!(fields[5]["name"], limit, "{at}");
+                assert_eq!(fields[5]["nullable"], true, "{at}");
+                assert_eq!(fields[5]["example"], if limit == "max" { "100" } else { "0" }, "{at}");
+                assert_eq!(fields[6]["nullable"], true, "{at}");
+                fields.iter().map(|field| field["name"].as_str().unwrap()).collect()
             }
             "PATCH" | "PUT" => vec!["databaseId", group, resource, "data", "permissions", "transactionId"],
             _ => vec!["databaseId", group, resource, "transactionId"],

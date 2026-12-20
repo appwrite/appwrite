@@ -2,6 +2,7 @@
 
 mod account;
 mod databases;
+pub use databases::{ObserveWrite, WriteObservation};
 mod executions;
 
 use std::sync::Arc;

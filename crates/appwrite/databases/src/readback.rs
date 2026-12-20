@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use appwrite_core::platform::Context;
+use appwrite_core::platform::params::ObserveWrite;
 use utopia_async::sync::{Semaphore, SemaphorePermit};
 use utopia_database::database::readback::{Mismatch, Snapshot, Verdict};
 use utopia_http::Response;
@@ -69,16 +70,17 @@ pub(crate) struct Slot {
     readers: Arc<Semaphore>,
 }
 
-pub(crate) fn sample(context: &Context) -> Result<Slot, &'static str> {
-    if context.state.config.edition != "cloud"
-        || context.state.is_shadow()
+pub(crate) fn sample(context: &impl ObserveWrite) -> Result<Slot, &'static str> {
+    let context = context.write_observation();
+    if context.config.edition != "cloud"
+        || context.shadow
         || appwrite_core::shadow::dry_run().is_some()
-        || !context.state.config.sample_create_readback()
+        || !context.config.sample_create_readback()
     {
         return Err("sampling");
     }
     let permit = SNAPSHOTS.try_acquire().map_err(|_| "capacity")?;
-    Ok(Slot { _snapshot: permit, readers: context.state.readback_readers.clone() })
+    Ok(Slot { _snapshot: permit, readers: context.readback_readers.clone() })
 }
 
 /// Only the live receipt observer can arm this guard. If the request is
@@ -87,11 +89,16 @@ pub(crate) fn sample(context: &Context) -> Result<Slot, &'static str> {
 pub(crate) struct Commit(Arc<Mutex<Option<Outcome>>>);
 
 impl Commit {
-    pub(crate) fn observer(&self, context: &Context, sampled: bool) -> impl Fn(Option<&str>) + Send + Sync + 'static {
+    pub(crate) fn observer(
+        &self,
+        context: &impl ObserveWrite,
+        sampled: bool,
+    ) -> impl Fn(Option<&str>) + Send + Sync + 'static {
         let pending = self.clone();
-        let route = context.route.name();
-        let eligible = context.state.eligible_creates.clone();
-        let counter = context.state.create_readbacks.clone();
+        let context = context.write_observation();
+        let route = context.operation;
+        let eligible = context.eligible_creates.clone();
+        let counter = context.create_readbacks.clone();
         move |key| {
             eligible.add(1, &[("operation", route.into())]);
             *pending.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Outcome {

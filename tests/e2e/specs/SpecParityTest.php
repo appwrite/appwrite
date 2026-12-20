@@ -145,6 +145,8 @@ final class SpecParityTest extends TestCase
                 $contracts['Collections\\Documents\\Get'] = 'getDocument';
                 $contracts['Collections\\Documents\\XList'] = 'listDocuments';
                 $contracts['Collections\\Documents\\Queries\\Create'] = 'createDocumentsQuery';
+                $contracts['Collections\\Documents\\Attribute\\Decrement'] = 'decrementDocumentAttribute';
+                $contracts['Collections\\Documents\\Attribute\\Increment'] = 'incrementDocumentAttribute';
                 $contracts['Collections\\Indexes\\XList'] = 'listIndexes';
                 $contracts['Collections\\Attributes\\Get'] = 'getAttribute';
                 $contracts['Collections\\Attributes\\XList'] = 'listAttributes';
@@ -156,6 +158,8 @@ final class SpecParityTest extends TestCase
                 $contracts['Tables\\Rows\\Get'] = 'getRow';
                 $contracts['Tables\\Rows\\XList'] = 'listRows';
                 $contracts['Tables\\Rows\\Queries\\Create'] = 'createRowsQuery';
+                $contracts['Tables\\Rows\\Column\\Decrement'] = 'decrementRowColumn';
+                $contracts['Tables\\Rows\\Column\\Increment'] = 'incrementRowColumn';
                 $contracts['Tables\\Columns\\Delete'] = 'deleteColumn';
                 $contracts['Tables\\Columns\\Boolean\\Create'] = 'createBooleanColumn';
                 $contracts['Tables\\Columns\\Boolean\\Update'] = 'updateBooleanColumn';

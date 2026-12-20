@@ -1,4 +1,4 @@
-//! List admission, timeout attribution and query hooks for database actions.
+//! List and write services for database actions.
 use super::ActionContext;
 use crate::platform::ListedQuery;
 use crate::telemetry::ListTimeoutStage;
@@ -33,5 +33,42 @@ impl ActionContext<'_> {
 
     pub fn after_query(&self, listed: &ListedQuery<'_>) {
         self.0.state.hooks.after_query(self.0, listed);
+    }
+}
+
+/// Services used by write receipts and sampled readbacks. Neither observer needs request input.
+pub struct WriteObservation<'a> {
+    pub config: &'a crate::config::Config,
+    pub project: &'a crate::database::Project,
+    pub operation: &'static str,
+    pub shadow: bool,
+    pub telemetry: &'a dyn utopia_telemetry::Telemetry,
+    pub eligible_creates: &'a utopia_telemetry::Counter,
+    pub create_readbacks: &'a utopia_telemetry::Counter,
+    pub readback_readers: &'a std::sync::Arc<utopia_async::sync::Semaphore>,
+}
+
+pub trait ObserveWrite {
+    fn write_observation(&self) -> WriteObservation<'_>;
+}
+
+impl ObserveWrite for super::Context {
+    fn write_observation(&self) -> WriteObservation<'_> {
+        WriteObservation {
+            config: &self.state.config,
+            project: &self.project,
+            operation: self.route.name(),
+            shadow: self.state.is_shadow(),
+            telemetry: self.state.telemetry.as_ref(),
+            eligible_creates: &self.state.eligible_creates,
+            create_readbacks: &self.state.create_readbacks,
+            readback_readers: &self.state.readback_readers,
+        }
+    }
+}
+
+impl ObserveWrite for ActionContext<'_> {
+    fn write_observation(&self) -> WriteObservation<'_> {
+        self.0.write_observation()
     }
 }

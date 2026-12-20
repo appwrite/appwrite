@@ -1274,6 +1274,17 @@ async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
         refused.error(),
         (400, "column_limit_exceeded", 400, "Column \"pages\" has reached the minimum value of 411")
     );
+    // Explicit null leaves the bound unset, just like omitting it.
+    for (target, parent) in [(document.as_str(), "$collectionId"), (row, "$tableId")] {
+        let added = keyed(&stack, "PATCH", &format!("{target}/pages/increment"), json!({"max":null})).await;
+        assert_eq!(added.status, 200, "{}", added.raw);
+        assert_eq!(added.body[parent], "books");
+        assert_eq!(added.body["pages"], 412);
+        let subtracted = keyed(&stack, "PATCH", &format!("{target}/pages/decrement"), json!({"min":null})).await;
+        assert_eq!(subtracted.status, 200, "{}", subtracted.raw);
+        assert_eq!(subtracted.body[parent], "books");
+        assert_eq!(subtracted.body["pages"], 411);
+    }
     let invalid = keyed(&stack, "PATCH", &format!("{row}/title/increment"), json!({})).await;
     assert_eq!(invalid.kind(), "attribute_type_invalid", "{}", invalid.raw);
     let missing = keyed(&stack, "PATCH", &format!("{row}/absent/increment"), json!({})).await;

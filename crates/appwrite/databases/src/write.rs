@@ -20,6 +20,7 @@ use utopia_validators::object::{Input, Type, Validator, Verdict};
 
 use appwrite_core::database::list_cache::ListCache;
 use appwrite_core::event::DatabaseContext;
+use appwrite_core::platform::params::{Input as RouteInput, Parameter, ProjectUid};
 use appwrite_core::platform::{ActionContext, Context, Limit, Part};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -341,7 +342,17 @@ pub(crate) async fn parents(
     database_id: &str,
     collection_id: &str,
 ) -> Result<Parents> {
-    if let Some(CheckedParents(result)) = context.extensions.remove() {
+    checked_parents(&mut ActionContext::new(context), api, db, database_id, collection_id).await
+}
+
+pub(crate) async fn checked_parents(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    db: &Database,
+    database_id: &str,
+    collection_id: &str,
+) -> Result<Parents> {
+    if let Some(CheckedParents(result)) = context.take_extension() {
         return result;
     }
     let database = api::database(context, db, database_id).await?;
@@ -876,13 +887,17 @@ impl Refusals<'_> {
 /// `setContext('database')`, `setParam('collectionId')`, `setParam('tableId')`,
 /// `setContext('collection' | 'table')`), then the document's (`documentId`, `rowId`).
 pub(crate) fn event(context: &mut Context, parents: &Parents, database_id: &str, document_id: &str) {
+    publish_event(&mut ActionContext::new(context), parents, database_id, document_id)
+}
+
+pub(crate) fn publish_event(context: &mut ActionContext<'_>, parents: &Parents, database_id: &str, document_id: &str) {
     let collection_id = parents.collection.id().to_owned();
     context.event_param("databaseId", database_id);
     context.event_param("collectionId", collection_id.clone());
     context.event_param("tableId", collection_id);
     context.event_param("documentId", document_id);
     context.event_param("rowId", document_id);
-    context.events.database = Some(Box::new(database_context(parents)));
+    context.events().database = Some(Box::new(database_context(parents)));
 }
 
 /// The realtime and event contexts of a collection of `parents`' database.
@@ -988,5 +1003,23 @@ impl Lifecycle for RelatedUpdates {
 
     fn selective(&self) -> Option<&dyn Selective> {
         Some(self)
+    }
+}
+
+/// Check the transaction argument before validating any write path parameter.
+pub struct WriteDatabaseId;
+
+impl Parameter for WriteDatabaseId {
+    fn metadata(&self) -> Json {
+        ProjectUid.metadata()
+    }
+}
+
+impl RouteInput for WriteDatabaseId {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        transaction_param(context)?;
+        ProjectUid.read(context, name)
     }
 }
