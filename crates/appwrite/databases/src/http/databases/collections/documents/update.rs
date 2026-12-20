@@ -212,7 +212,8 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
                 &databases_db,
                 mutation,
                 |doc| Some(doc),
-                commit.observer(context),
+                None,
+                commit.observer(context, slot.is_ok()),
             );
             let (result, snapshot) = if slot.is_ok() {
                 let capture = utopia_database::database::readback::capture_update(write);
@@ -232,7 +233,8 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
                 &databases_db,
                 mutation,
                 |doc| Some(doc),
-                commit.observer(context),
+                None,
+                commit.observer(context, slot.is_ok()),
             );
             let (result, snapshot) = if slot.is_ok() {
                 utopia_database::database::readback::capture(write).await

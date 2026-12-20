@@ -1,7 +1,7 @@
 //! Temporary Cloud rollout check for live single creates and updates. Count at the
 //! commit boundary, even if the request never reaches a successful flush.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use appwrite_core::platform::Context;
@@ -13,6 +13,36 @@ use utopia_telemetry::Counter;
 // Bound retained snapshots across in-flight writes, queued checks and active reads.
 // A burst may fill the queue without taking that many database connections.
 static SNAPSHOTS: Semaphore = Semaphore::const_new(64);
+
+// A delete can prove absence only for a sampled create already committed in
+// this process. Keep weak references so cancellation cannot retain a snapshot.
+static CREATES: Mutex<Vec<Weak<Create>>> = Mutex::new(Vec::new());
+
+struct Create {
+    key: String,
+    deleted: OnceLock<u64>,
+}
+
+impl Create {
+    fn observe(key: &str, sampled: bool) -> Arc<Self> {
+        let create = Arc::new(Self { key: key.to_owned(), deleted: OnceLock::new() });
+        if sampled {
+            let mut active = CREATES.lock().unwrap_or_else(|e| e.into_inner());
+            active.retain(|entry| entry.strong_count() > 0);
+            active.push(Arc::downgrade(&create));
+        }
+        create
+    }
+}
+
+pub(crate) fn deleted(key: &str, sequence: u64) {
+    let active = CREATES.lock().unwrap_or_else(|e| e.into_inner());
+    for create in active.iter().filter_map(Weak::upgrade) {
+        if create.key == key {
+            let _ = create.deleted.set(sequence);
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Nested {
@@ -57,15 +87,21 @@ pub(crate) fn sample(context: &Context) -> Result<Slot, &'static str> {
 pub(crate) struct Commit(Arc<Mutex<Option<Outcome>>>);
 
 impl Commit {
-    pub(crate) fn observer(&self, context: &Context) -> impl Fn() + Send + Sync + 'static {
+    pub(crate) fn observer(&self, context: &Context, sampled: bool) -> impl Fn(Option<&str>) + Send + Sync + 'static {
         let pending = self.clone();
         let route = context.route.name();
         let eligible = context.state.eligible_creates.clone();
         let counter = context.state.create_readbacks.clone();
-        move || {
+        move |key| {
             eligible.add(1, &[("operation", route.into())]);
-            *pending.0.lock().unwrap_or_else(|e| e.into_inner()) =
-                Some(Outcome { route, counter: counter.clone(), skip: Some("response") });
+            *pending.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Outcome {
+                route,
+                counter: counter.clone(),
+                create: key.map(|key| Create::observe(key, sampled)),
+                recheck: None,
+                row_sequence: None,
+                skip: Some("response"),
+            });
         }
     }
 
@@ -100,13 +136,27 @@ impl Commit {
                 outcome.record("skipped", "capacity");
                 return;
             };
-            let word = match utopia_async::timeout(Duration::from_secs(2), snapshot.diagnose()).await {
-                Ok(Ok((Verdict::Match, _))) => "match",
-                Ok(Ok((Verdict::Mismatch, Some(detail)))) => {
+            // Freeze evidence before the first lookup. A later delete cannot explain an earlier miss.
+            if outcome.create.is_some() {
+                outcome.row_sequence = snapshot.single_insert_sequence();
+            }
+            let deleted = outcome.create.as_ref().and_then(|create| create.deleted.get().copied());
+            let proven = deleted.is_some()
+                && deleted == outcome.row_sequence
+                && matches!(snapshot.engine(), "mysql" | "mariadb" | "postgres" | "sqlite");
+            let word = match utopia_async::timeout(Duration::from_secs(2), snapshot.diagnose_retaining_missing()).await
+            {
+                Ok(Ok((Verdict::Match, _, _))) => "match",
+                Ok(Ok((Verdict::Mismatch, Some(detail), _))) => {
                     // The initial mismatch is final even if the diagnostic read fails or is cancelled.
                     outcome.skip = None;
                     outcome.count("mismatch", "none");
-                    let mut log = MismatchLog { route: outcome.route, detail, recheck: "cancelled" };
+                    let mut log = MismatchLog {
+                        route: outcome.route,
+                        create: outcome.create.take(),
+                        detail,
+                        recheck: "cancelled",
+                    };
                     utopia_async::sleep(Duration::from_millis(50)).await;
                     log.recheck = match utopia_async::timeout(Duration::from_secs(2), log.detail.changed()).await {
                         Ok(Ok(true)) => "changed",
@@ -115,9 +165,23 @@ impl Commit {
                     };
                     return;
                 }
-                Ok(Ok((Verdict::Changed, _))) => "changed",
-                Ok(Ok((Verdict::Missing, _))) => "missing",
-                Ok(Ok((Verdict::Mismatch, None))) | Ok(Err(_)) | Err(_) => "error",
+                Ok(Ok((Verdict::Changed, _, _))) => "changed",
+                Ok(Ok((Verdict::Missing, _, Some(missing))))
+                    if matches!(outcome.route, "createDocument" | "createRow") =>
+                {
+                    // Once the first miss is known, cancellation or error must not hide it.
+                    outcome.recheck = Some("cancelled");
+                    utopia_async::sleep(Duration::from_millis(50)).await;
+                    let result = match utopia_async::timeout(Duration::from_secs(2), missing.still_missing()).await {
+                        Ok(Ok(true)) => "absent",
+                        Ok(Ok(false)) => "present",
+                        Ok(Err(_)) | Err(_) => "error",
+                    };
+                    outcome.recheck = Some(result);
+                    if proven && result == "absent" { "gone" } else { "missing" }
+                }
+                Ok(Ok((Verdict::Missing, _, _))) => "missing",
+                Ok(Ok((Verdict::Mismatch, None, _))) | Ok(Err(_)) | Err(_) => "error",
             };
             outcome.skip = None;
             outcome.record(word, "none");
@@ -151,6 +215,7 @@ fn is_update(route: &str) -> bool {
 // Only log the comparison labels, never a document or a driver error.
 struct MismatchLog {
     route: &'static str,
+    create: Option<Arc<Create>>,
     detail: Mismatch,
     recheck: &'static str,
 }
@@ -167,7 +232,7 @@ impl Drop for MismatchLog {
         if is_update(route) {
             tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, "database update readback");
         } else {
-            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, "database create readback");
+            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, correlation = self.create.as_ref().map(|c| c.key.as_str()), "database create readback");
         }
     }
 }
@@ -177,6 +242,9 @@ impl Drop for MismatchLog {
 struct Outcome {
     route: &'static str,
     counter: Counter,
+    create: Option<Arc<Create>>,
+    row_sequence: Option<u64>,
+    recheck: Option<&'static str>,
     skip: Option<&'static str>,
 }
 
@@ -190,14 +258,16 @@ impl Outcome {
         if is_update(self.route) {
             tracing::info!(parent: None, route = self.route, word, reason, "database update readback");
         } else {
-            tracing::info!(parent: None, route = self.route, word, reason, "database create readback");
+            tracing::info!(parent: None, route = self.route, word, reason, correlation = self.create.as_ref().map(|c| c.key.as_str()), row_sequence = self.row_sequence, recheck = self.recheck, "database create readback");
         }
     }
 }
 
 impl Drop for Outcome {
     fn drop(&mut self) {
-        if let Some(reason) = self.skip {
+        if self.recheck == Some("cancelled") {
+            self.record("missing", "none");
+        } else if let Some(reason) = self.skip {
             self.record("skipped", reason);
         }
     }

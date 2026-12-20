@@ -186,7 +186,8 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         &databases_db,
         Box::pin(insert),
         |batch| batch.first(),
-        commit.observer(context),
+        Some(&id),
+        commit.observer(context, slot.is_ok()),
     );
     let (created, snapshot) = if slot.is_ok() {
         crate::readback::with_nested(context, &parents.table, utopia_database::database::readback::capture(write)).await

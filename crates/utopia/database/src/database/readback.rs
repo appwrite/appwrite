@@ -326,13 +326,33 @@ impl Snapshot {
         WRITER_READBACK.scope(self.patch.is_some(), adapter.state().tenant().with(self.tenant.clone(), read)).await
     }
 
+    /// Recheck absence only, without comparing fields or fetching access rows.
+    pub async fn still_missing(&self) -> Result<bool> {
+        Ok(self.read().await?.is_empty())
+    }
+
     /// Compare once without a follow-up read.
     pub async fn verify(self) -> Result<Verdict> {
         Ok(self.diagnose().await?.0)
     }
 
     /// Retain the first writer image only for a mismatch.
-    pub async fn diagnose(mut self) -> Result<(Verdict, Option<Mismatch>)> {
+    pub async fn diagnose(self) -> Result<(Verdict, Option<Mismatch>)> {
+        let (verdict, mismatch, _) = self.diagnose_retaining_missing().await?;
+        Ok((verdict, mismatch))
+    }
+
+    /// Only a single insert can be attributed to one delete receipt. A linked
+    /// snapshot may report the absence of either row.
+    pub fn single_insert_sequence(&self) -> Option<u64> {
+        if self.related.is_some() || self.patch.is_some() {
+            return None;
+        }
+        self.document.sequence().and_then(|value| to_text(value).parse().ok()).filter(|n| *n > 0)
+    }
+
+    /// Retain the exact missing target so a caller can recheck it once on the same writer.
+    pub async fn diagnose_retaining_missing(mut self) -> Result<(Verdict, Option<Mismatch>, Option<Self>)> {
         let related = self.related.take();
         let parent = self.diagnose_one().await?;
         let Some(child) = related else { return Ok(parent) };
@@ -344,19 +364,19 @@ impl Snapshot {
         Ok(if result.0 == Verdict::Match { parent } else { result })
     }
 
-    async fn diagnose_one(self) -> Result<(Verdict, Option<Mismatch>)> {
+    async fn diagnose_one(self) -> Result<(Verdict, Option<Mismatch>, Option<Self>)> {
         let first = self.read().await?;
         if first.is_empty() {
             // A PATCH that held its row lock until commit found the row, so only a
             // later delete removes it. Without the lock the write may have matched nothing.
             let verdict =
                 if self.patch.as_ref().is_some_and(|p| p.locked) { Verdict::Changed } else { Verdict::Missing };
-            return Ok((verdict, None));
+            return Ok((verdict, None, (verdict == Verdict::Missing).then_some(self)));
         }
         let mut fields = Vec::new();
         let verdict = self.compare(first.clone(), &mut fields).await?;
         let detail = (verdict == Verdict::Mismatch).then_some(Mismatch { snapshot: self, first, fields });
-        Ok((verdict, detail))
+        Ok((verdict, detail, None))
     }
 
     async fn compare(&self, stored: Document, fields: &mut Vec<(&'static str, String)>) -> Result<Verdict> {

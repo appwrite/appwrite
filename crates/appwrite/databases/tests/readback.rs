@@ -82,6 +82,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
         Arc::new(DefaultHooks),
         |config| {
             config.create_readback_rate = rate;
+            config.openssl_key_v1 = support::OPENSSL_KEY.to_owned();
             // Force the burst through one active reader.
             config.db_pool_size = 2;
         },
@@ -340,6 +341,38 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             assert_eq!(sql.raw_mutation(&edit, Default::default()).await.unwrap(), 1);
             assert!(detail.changed().await.unwrap());
             exercise_drops_and_failure(platform, &seeded, &telemetry).await;
+            let output = log.0.lock().unwrap();
+            let logs = String::from_utf8_lossy(&output);
+            let gone =
+                logs.lines().find(|line| line.contains("database create readback") && line.contains("gone")).unwrap();
+            assert!(gone.contains("absent"));
+            let sequence = gone.split_whitespace().find(|field| field.starts_with("row_sequence=")).unwrap();
+            let key = gone.split_once("correlation=\"").unwrap().1.split('"').next().unwrap();
+            assert_eq!(key.len(), 32);
+            assert!(key.bytes().all(|b| b.is_ascii_hexdigit()));
+            for route in ["createRow", "deleteRow"] {
+                assert!(logs.lines().any(|line| line.contains("database write receipt")
+                    && line.contains(route)
+                    && line.contains(key)
+                    && line.split_whitespace().any(|field| field == sequence)));
+            }
+            let missing: Vec<_> = logs
+                .lines()
+                .filter(|line| line.contains("database create readback") && line.contains("word=\"missing\""))
+                .collect();
+            assert_eq!(missing.len(), 2);
+            assert!(
+                missing
+                    .iter()
+                    .all(|line| line.contains("absent") && line.contains("correlation=") && !line.contains(key))
+            );
+            for line in logs
+                .lines()
+                .filter(|line| line.contains("database write receipt") || line.contains("database create readback"))
+            {
+                assert!(!line.contains("held3") && !line.contains("held4") && !line.contains("held5"));
+                assert!(!line.contains(support::OPENSSL_KEY));
+            }
             assert_eq!(eligible().len(), expected + 66);
             assert_eq!(points().len(), eligible().len());
         }
@@ -543,7 +576,7 @@ fn count_outcomes(telemetry: &MemoryTelemetry, operation: &str, word: &str, reas
         .count()
 }
 
-// Hold 64 committed responses before transport. Flush 46 together through
+// Hold 64 committed responses before transport. Flush 45 together through
 // one reader, drop 14, exhaust the wait budget once and fail the final read.
 async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded, telemetry: &MemoryTelemetry) {
     use utopia_http::{Request, Response};
@@ -589,23 +622,30 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
     assert_eq!(service.call(request).await.unwrap().status().as_u16(), 200);
     assert_eq!(count_outcomes(telemetry, "updateRow", "skipped", "capacity"), 1);
-    // Hold committed POSTs before transport while another request deletes the same row.
-    // The writer sees Missing in both cases. Only the HTTP DELETE has a commit receipt.
+    // Hold the committed POST responses while independent DELETE requests run.
+    // The writer sees Missing in all three cases. Only the first DELETE has a
+    // confirmed receipt for the original sequence.
     let witnessed = held.remove(2);
     let unobserved = held.remove(2);
-    let request = Request::new(
-        "DELETE",
-        "/v1/tablesdb/tables/tables/people/rows/held3",
-        [("host", "localhost"), ("x-appwrite-project", "p1"), ("x-appwrite-key", key.as_str())],
-        Default::default(),
-    );
-    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
-    assert_eq!(service.call(request).await.unwrap().status().as_u16(), 204);
+    let reused = held.remove(2);
     assert!(seeded.db.delete_document(&seeded.people, "held4").await.unwrap());
+    assert!(seeded.db.delete_document(&seeded.people, "held5").await.unwrap());
+    let replacement = support::document("held5", &[], &[("name", Value::from("Replacement"))]);
+    seeded.db.create_document(&seeded.people, replacement).await.unwrap();
+    for id in ["held3", "held5"] {
+        let request = Request::new(
+            "DELETE",
+            &format!("/v1/tablesdb/tables/tables/people/rows/{id}"),
+            [("host", "localhost"), ("x-appwrite-project", "p1"), ("x-appwrite-key", key.as_str())],
+            Default::default(),
+        );
+        std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+        assert_eq!(service.call(request).await.unwrap().status().as_u16(), 204);
+    }
 
     let failure = held.remove(0);
     let delayed = held.remove(0);
-    let burst = Arc::new(std::sync::Mutex::new(held.drain(..46).collect::<Vec<_>>()));
+    let burst = Arc::new(std::sync::Mutex::new(held.drain(..45).collect::<Vec<_>>()));
     drop(held);
     assert_eq!(count("skipped", "send"), 14);
 
@@ -638,28 +678,30 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     };
     let before = count("match", "none");
     let busy = readers.acquire().await.unwrap();
-    futures_util::future::join_all((0..46).map(|_| flush())).await;
+    futures_util::future::join_all((0..45).map(|_| flush())).await;
     assert_eq!(count("match", "none"), before);
     drop(busy);
     utopia_async::timeout(Duration::from_secs(5), async {
-        while count("match", "none") < before + 46 {
+        while count("match", "none") < before + 45 {
             utopia_async::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
     assert_eq!(count("skipped", "capacity"), 1);
-    burst.lock().unwrap().extend([witnessed, unobserved]);
-    flush().await;
-    flush().await;
-    utopia_async::timeout(Duration::from_secs(5), async {
-        while count("missing", "none") < 2 {
-            utopia_async::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    for (response, word, expected) in [(witnessed, "gone", 1), (unobserved, "missing", 1), (reused, "missing", 2)] {
+        burst.lock().unwrap().push(response);
+        flush().await;
+        utopia_async::timeout(Duration::from_secs(5), async {
+            while count(word, "none") < expected {
+                utopia_async::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
     assert_eq!(count("missing", "none"), 2);
+    assert_eq!(count("gone", "none"), 1);
     let busy = readers.acquire().await.unwrap();
     burst.lock().unwrap().push(delayed);
     flush().await;

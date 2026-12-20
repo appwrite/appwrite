@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use appwrite_core::database::documents::sequence_text;
 use appwrite_core::platform::Context;
+use hmac::{Hmac, Mac};
 use utopia_database::database::CommitOutcome;
 use utopia_database::value::to_text;
 use utopia_database::{Database, Document, Result, Value};
@@ -19,6 +20,7 @@ const COMMITTED: &str = "databases.writes.committed";
 
 struct Receipt {
     build: String,
+    correlation: Option<String>,
     counter: utopia_telemetry::Counter,
     operation: &'static str,
     project: Option<u64>,
@@ -36,6 +38,11 @@ impl Receipt {
             return;
         }
 
+        if matches!(self.operation, "deleteDocument" | "deleteRow")
+            && let (Some(key), Some(sequence)) = (&self.correlation, row)
+        {
+            crate::readback::deleted(key, sequence);
+        }
         self.counter.add(1, &[("operation", self.operation.into())]);
         if row.is_some() {
             self.log(time, "committed", row);
@@ -63,6 +70,7 @@ impl Receipt {
             database_sequence = self.database,
             table_sequence = self.table,
             row_sequence = row,
+            correlation = self.correlation.as_deref(),
             sequence_missing = self.project.is_none() || self.database.is_none() || self.table.is_none() || row.is_none(),
             outcome,
             "database write receipt"
@@ -76,14 +84,18 @@ impl Drop for Receipt {
     }
 }
 
-pub(crate) async fn record<T>(
-    context: &Context,
-    parents: &Parents,
-    db: &Database,
-    write: impl Future<Output = Result<T>>,
-    readback: fn(&T) -> Option<&Document>,
-) -> Result<T> {
-    record_with_commit(context, parents, db, write, readback, || {}).await
+// Domain-separated, length-framed and stable across Cloud replicas. No unkeyed fallback.
+fn correlation(secret: &str, project: &str, table: &str, id: &str) -> Option<String> {
+    if secret.is_empty() || project.is_empty() || table.is_empty() || id.is_empty() {
+        return None;
+    }
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes()).ok()?;
+    mac.update(b"appwrite/readback/row/v1");
+    for part in [project, table, id] {
+        mac.update(&(part.len() as u64).to_be_bytes());
+        mac.update(part.as_bytes());
+    }
+    Some(hex::encode(&mac.finalize().into_bytes()[..16]))
 }
 
 pub(crate) async fn record_with_commit<T>(
@@ -92,7 +104,8 @@ pub(crate) async fn record_with_commit<T>(
     db: &Database,
     write: impl Future<Output = Result<T>>,
     readback: fn(&T) -> Option<&Document>,
-    confirmed: impl Fn() + Send + Sync + 'static,
+    row_id: Option<&str>,
+    confirmed: impl Fn(Option<&str>) + Send + Sync + 'static,
 ) -> Result<T> {
     if context.state.config.edition != "cloud"
         || context.state.is_shadow()
@@ -102,6 +115,8 @@ pub(crate) async fn record_with_commit<T>(
     }
     let receipt = Arc::new(Receipt {
         build: context.state.config.version.clone(),
+        correlation: row_id
+            .and_then(|id| correlation(&context.state.config.openssl_key_v1, &context.project.id, &parents.table, id)),
         counter: context.state.telemetry.counter(COMMITTED, Some("{write}"), None),
         operation: context.route.name(),
         project: context.project.sequence.parse().ok(),
@@ -115,7 +130,7 @@ pub(crate) async fn record_with_commit<T>(
             &parents.table,
             move |outcome, sequence| {
                 if outcome == CommitOutcome::Committed {
-                    confirmed();
+                    confirmed(observer.correlation.as_deref());
                 }
                 observer.observe(outcome, sequence);
             },
@@ -137,6 +152,7 @@ mod tests {
         let telemetry = MemoryTelemetry::new();
         let receipt = Receipt {
             build: "test".into(),
+            correlation: None,
             counter: telemetry.counter(COMMITTED, Some("{write}"), None),
             operation: "createRow",
             project: Some(1),
