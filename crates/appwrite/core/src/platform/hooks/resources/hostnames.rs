@@ -32,7 +32,7 @@ pub(in crate::platform) fn allowed_hostnames(
     rule: Option<&Rule>,
     admin: bool,
 ) -> Vec<String> {
-    let mut allowed = ctx_state.platform_hostnames();
+    let mut allowed = ctx_state.platform_hostnames().into_owned();
     let console_host = network::url_host(&ctx_state.config.console_url);
     // The console session reaches loopback pages only when the console itself runs there.
     if project.is_console() || admin {

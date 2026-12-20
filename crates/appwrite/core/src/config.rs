@@ -250,6 +250,8 @@ pub struct Config {
     /// `_APP_MIGRATION_HOST`, without an unset one or the host of `_APP_DOMAIN` or
     /// `_APP_CONSOLE_DOMAIN`.
     pub internal_hosts: Vec<String>,
+    /// `$platform['hostnames']` ([`hostnames`]).
+    platform_hostnames: Vec<String>,
     /// `app/config/platform.php`, as PHP's function messages carry it.
     pub platform: serde_json::Value,
     pub console_url: String,
@@ -521,6 +523,7 @@ impl Config {
         let databases = databases(main, projects.as_deref());
         // Empty without a signing key: `State::new` refuses to start then.
         let (signing_key, signing_keys) = signing_keys(&env_raw).unwrap_or_default();
+        let platform_hostnames = hostnames(&env_raw);
 
         Self {
             development: env_or("_APP_ENV", "production") == "development",
@@ -536,7 +539,8 @@ impl Config {
                 &[&env_or("_APP_JOBS_ENDPOINT", ""), &env_or("_APP_MIGRATION_HOST", "")],
                 &[&env_or("_APP_DOMAIN", ""), &env_or("_APP_CONSOLE_DOMAIN", "")],
             ),
-            platform: platform(&env_raw),
+            platform: platform(&env_raw, &platform_hostnames),
+            platform_hostnames,
             console_url,
             console_schemas: list(env("_APP_CONSOLE_SCHEMA")),
             force_https,
@@ -641,8 +645,8 @@ impl Config {
     }
 
     /// `$platform['hostnames']` ([`hostnames`]).
-    pub fn platform_hostnames(&self) -> Vec<String> {
-        hostnames(&env_raw)
+    pub fn platform_hostnames(&self) -> &[String] {
+        &self.platform_hostnames
     }
 
     /// Where the image installs server-ce, as [`Config::filters_path`] places it: the root of
@@ -669,8 +673,8 @@ pub(crate) fn hostnames(raw: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     if api == console { vec![api] } else { vec![api, console] }
 }
 
-/// `app/config/platform.php`, from the variables `raw` reads.
-fn platform(raw: &dyn Fn(&str) -> Option<String>) -> serde_json::Value {
+/// `app/config/platform.php`, from the variables `raw` reads and their `hostnames` ([`hostnames`]).
+fn platform(raw: &dyn Fn(&str) -> Option<String>, hostnames: &[String]) -> serde_json::Value {
     use serde_json::{Map, Value};
     let env = |name: &str| env_value(raw(name));
     let env_or = |name: &str, default: &str| env(name).unwrap_or_else(|| default.to_owned());
@@ -701,7 +705,7 @@ fn platform(raw: &dyn Fn(&str) -> Option<String>) -> serde_json::Value {
     m.insert("apiHostname".into(), Value::String(domain));
     m.insert("consoleHostname".into(), Value::String(console_domain));
     m.insert("consoleUrl".into(), Value::String(console_url));
-    m.insert("hostnames".into(), Value::Array(hostnames(raw).into_iter().map(Value::String).collect()));
+    m.insert("hostnames".into(), Value::Array(hostnames.iter().cloned().map(Value::String).collect()));
     m.insert(
         "schemas".into(),
         php_array(env_or("_APP_CONSOLE_SCHEMA", "").split(',').map(|s| Some(s.to_owned())).collect()),
@@ -1114,8 +1118,9 @@ mod tests {
     #[test]
     fn the_migration_host_is_not_a_platform_hostname() {
         let env = vars(&[("_APP_MIGRATION_HOST", "appwrite"), ("_APP_DOMAIN", "appwrite.example.com")]);
-        assert_eq!(super::hostnames(&env), ["appwrite.example.com", "localhost"]);
-        assert_eq!(super::platform(&env)["hostnames"], serde_json::json!(["appwrite.example.com", "localhost"]));
+        let hostnames = super::hostnames(&env);
+        assert_eq!(hostnames, ["appwrite.example.com", "localhost"]);
+        assert_eq!(super::platform(&env, &hostnames)["hostnames"], serde_json::json!(hostnames));
         let console = vars(&[("_APP_DOMAIN", "appwrite.example.com"), ("_APP_CONSOLE_DOMAIN", "appwrite.example.com")]);
         assert_eq!(super::hostnames(&console), ["appwrite.example.com"], "the console domain once");
     }
