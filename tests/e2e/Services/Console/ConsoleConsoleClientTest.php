@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Console;
 
+use Appwrite\Utopia\Response\Model\ConsoleVariables;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
@@ -43,6 +44,24 @@ final class ConsoleConsoleClientTest extends Scope
         $this->assertIsString($response['body']['_APP_OPTIONS_FORCE_HTTPS']);
         $this->assertIsString($response['body']['_APP_DOMAINS_NAMESERVERS']);
         $this->assertIsString($response['body']['_APP_DB_ADAPTER']);
+        $body = $response['body'];
+        $this->assertSame(\array_keys((new ConsoleVariables())->getRules()), \array_keys($body));
+        $this->assertIsString($body['_APP_USAGE_STATS']);
+        $this->assertIsInt($body['maxIndexLength']);
+        foreach ($body as $name => $value) {
+            if (\str_starts_with($name, 'supportFor')) {
+                $this->assertIsBool($value, $name);
+            }
+        }
+
+        $providers = $body['_APP_VCS_PROVIDERS'];
+        $this->assertIsList($providers);
+        $this->assertSame($providers !== [], $body['_APP_VCS_ENABLED']);
+        foreach (['_APP_VCS_PROVIDERS_WITH_REPOSITORY_CREATION', '_APP_VCS_PROVIDERS_WITH_PUBLIC_REPOSITORIES'] as $name) {
+            $subset = $body[$name];
+            $this->assertIsList($subset);
+            $this->assertSame(\array_values(\array_intersect($providers, $subset)), $subset);
+        }
     }
 
     public function testGetVariablesSpatialSupport(): void
