@@ -470,6 +470,8 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   // Account access blocked screen
   'Account access blocked': 'הגישה לחשבון חסומה',
   // pragma: allowlist secret
+  'This account cannot use the Appwrite Console - access is blocked or restricted. Contact the administrator of this Appwrite instance to restore access.':
+    'חשבון זה אינו יכול להשתמש בקונסולת Appwrite. הגישה חסומה או מוגבלת. פנו למנהל של מופע Appwrite זה כדי לשחזר את הגישה.',
   'This account cannot use the Appwrite Console - access is blocked or restricted, which may include a Terms of Service violation. For questions about this restriction or to request a review of your account, contact support@appwrite.io.':
     'חשבון זה אינו יכול להשתמש בקונסולת Appwrite. הגישה חסומה או מוגבלת, ייתכן שבשל הפרת תנאי השימוש. לשאלות על ההגבלה או לבקשת בדיקה מחודשת של החשבון, פנו אל support@appwrite.io.', // pragma: allowlist secret
 

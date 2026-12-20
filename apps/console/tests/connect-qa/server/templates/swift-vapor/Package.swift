@@ -12,7 +12,7 @@ let package = Package(
         .package(url: "https://github.com/vapor/vapor", from: "4.122.0"),
         .package(
             url: "https://github.com/appwrite/sdk-for-swift",
-            from: "20.0.0"
+            from: "24.0.0"
         )
     ],
     targets: [

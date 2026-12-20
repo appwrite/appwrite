@@ -161,12 +161,16 @@ pub(crate) fn file(document: &Document) -> Array {
     output_with(document, &FILE, |key| filter(document, key))
 }
 
+/// `json_encode($content, JSON_UNESCAPED_UNICODE)`.
+pub(crate) fn encode(content: Array) -> String {
+    php_std::json::encode(&Php::Array(content), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
+        .unwrap_or_else(|_| "{}".to_owned())
+}
+
 /// The answer to `$response->dynamic(...)`: `content` as
 /// `json_encode($content, JSON_UNESCAPED_UNICODE)` encodes it.
 pub(crate) fn respond(content: Array) -> Response {
-    let body = php_std::json::encode(&Php::Array(content), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
-        .unwrap_or_else(|_| "{}".to_owned());
-    Response::json_bytes(StatusCode::OK, Bytes::from(body))
+    Response::json_bytes(StatusCode::OK, Bytes::from(encode(content)))
 }
 
 /// `{total, <key>}`: a `BaseList` of `items`.

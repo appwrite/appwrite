@@ -1,5 +1,6 @@
 //! `Modules/Functions/Http/Executions`.
 
+pub mod create;
 pub mod get;
 pub mod list;
 
@@ -19,14 +20,20 @@ const QUEUE_ALLOWANCE: i64 = 900;
 pub(crate) async fn function(context: &mut Context) -> Result<(Document, Option<Vec<String>>)> {
     let db = context.db()?;
     let id = context.required_str("functionId", &appwrite_core::validators::uid_for(&db))?;
-    let function = context.authorization.skip(db.get_document("functions", &id, Vec::new(), false)).await?;
+    let function = load(context, &db, &id).await?;
+    let roles =
+        if context.is_key() || context.is_privileged() { None } else { Some(context.authorization.role_names()) };
+    Ok((function, roles))
+}
+
+async fn load(context: &Context, db: &utopia_database::Database, id: &str) -> Result<Document> {
+    let function = context.authorization.skip(db.get_document("functions", id, Vec::new(), false)).await?;
     let unrestricted = context.is_key() || context.is_privileged();
     let enabled = function.get("enabled").is_some_and(|v| utopia_database::value::to_plain(v).truthy());
     if function.is_empty() || (!enabled && !unrestricted) {
         return Err(Error::new(ErrorType::FunctionNotFound));
     }
-    let roles = if unrestricted { None } else { Some(context.authorization.role_names()) };
-    Ok((function, roles))
+    Ok(function)
 }
 
 /// `$function->getAttribute('timeout', 900) + APP_FUNCTION_EXECUTION_QUEUE_ALLOWANCE`.

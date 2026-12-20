@@ -28,6 +28,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_CONNECTIONS_LOCKS` | `redis.locks` | `_APP_REDIS_*` | Distributed lock Redis DSN |
 | `_APP_CONNECTIONS_PUBSUB` | `redis.pubsub` | `_APP_REDIS_*` | Realtime Redis Pub/Sub DSN (`none://` disables) |
 | `_APP_OPENSSL_KEY_V<n>` / `_APP_OPENSSL_KEY_CURRENT` | `openssl.current` | `1` | OpenSSL decryption keys for encrypted variables and schedules |
+| `_APP_SIGNING_KEY_V<n>` / `_APP_SIGNING_KEY_CURRENT` | — | `1` | Required. Signs the ephemeral API key and user JWTs passed to executions; the worker does not start without it |
 | `_APP_WORKER_MAX_COROUTINES` | `concurrency` | `1` | Maximum concurrent in-flight executions (`1..=1024`) |
 | `_APP_DOMAIN` / `_APP_OPTIONS_FORCE_HTTPS` | `domain` / `force_https` | `localhost` / `disabled` | Fallback API endpoint for `APPWRITE_FUNCTION_API_ENDPOINT` |
 | `_APP_FUNCTIONS_RUNTIMES` | `functions.runtimes` | `""` | Comma-separated allowlist for legacy v2 runtimes |
