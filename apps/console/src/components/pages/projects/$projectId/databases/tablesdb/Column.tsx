@@ -591,8 +591,16 @@ export function ColumnDrawer({
   const showDefaultValueCheckbox = isSpatialType && !formData.required
   const currentTableName = currentTable?.name || t('Current table')
   const relatedTableName = relatedTable?.name || t('Related table')
+  // The child side stores the parent's relation type, so read it from this table's side.
+  const isChildSide = isEditMode && column?.side === 'child'
+  const shownRelationshipType =
+    isChildSide && formData.relationshipType === 'oneToMany'
+      ? 'manyToOne'
+      : isChildSide && formData.relationshipType === 'manyToOne'
+        ? 'oneToMany'
+        : formData.relationshipType
   const relationshipPreview = getRelationshipPreviewText(
-    formData.relationshipType,
+    shownRelationshipType,
     currentTableName,
     relatedTableName,
     t,
@@ -1195,7 +1203,7 @@ export function ColumnDrawer({
                         Relation <span className="text-destructive">*</span>
                       </Label>
                       <Select
-                        value={formData.relationshipType || ''}
+                        value={shownRelationshipType || ''}
                         onValueChange={(value) => {
                           setFormData((prev) => ({
                             ...prev,
@@ -1223,6 +1231,17 @@ export function ColumnDrawer({
                       {errors.relationshipType && (
                         <p className="text-[12px] text-destructive">
                           {errors.relationshipType}
+                        </p>
+                      )}
+                      {isEditMode && formData.twoWay && (
+                        <p className="text-[12px] text-muted-foreground">
+                          {isChildSide
+                            ? t(
+                                'Child side: this column was added by the relationship created on the related table.',
+                              )
+                            : t(
+                                'Parent side: the relationship was created on this table.',
+                              )}
                         </p>
                       )}
                     </div>

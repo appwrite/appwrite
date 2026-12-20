@@ -1,6 +1,10 @@
 import { AlertTriangle } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { CONSOLE_ACCOUNT_ACCESS_BLOCKED } from '@/lib/utils/error-formatting'
+import {
+  CONSOLE_ACCOUNT_ACCESS_BLOCKED,
+  CONSOLE_ACCOUNT_ACCESS_BLOCKED_SELF_HOSTED,
+} from '@/lib/utils/error-formatting'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 
 type AccountAccessBlockedScreenProps = {
@@ -15,7 +19,10 @@ export function AccountAccessBlockedScreen({
   layout = 'fullscreen',
 }: AccountAccessBlockedScreenProps) {
   const t = useT()
-  const { title, message } = CONSOLE_ACCOUNT_ACCESS_BLOCKED
+  const { isCloud } = useConsoleProfile()
+  const { title, message } = isCloud
+    ? CONSOLE_ACCOUNT_ACCESS_BLOCKED
+    : CONSOLE_ACCOUNT_ACCESS_BLOCKED_SELF_HOSTED
   const isFill = layout === 'fill'
 
   return (

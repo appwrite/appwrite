@@ -1,0 +1,3168 @@
+{
+    "projects": {
+        "$collection": "_metadata",
+        "$id": "projects",
+        "name": "Projects",
+        "attributes": [
+            {
+                "key": "teamInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "teamId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "region",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "database",
+                "type": "string",
+                "size": 256,
+                "required": true
+            },
+            {
+                "key": "logo",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "url",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "version",
+                "type": "string",
+                "size": 16
+            },
+            {
+                "key": "legalName",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "legalCountry",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "legalState",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "legalCity",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "legalAddress",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "legalTaxId",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "accessedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "services",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "apis",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "smtp",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "templates",
+                "type": "string",
+                "size": 1000000,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "auths",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "oAuthProviders",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "platforms",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryPlatforms"
+                ]
+            },
+            {
+                "key": "webhooks",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryWebhooks"
+                ]
+            },
+            {
+                "key": "keys",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryKeys"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "pingCount",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "pingedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "labels",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "prefs",
+                "type": "string",
+                "size": 65535,
+                "default": {
+                    "$type": "object"
+                },
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "onboarding",
+                "type": "string",
+                "size": 65536,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 100
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_name",
+                "type": "key",
+                "attributes": [
+                    "name"
+                ],
+                "lengths": [
+                    128
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_team",
+                "type": "key",
+                "attributes": [
+                    "teamId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_pingCount",
+                "type": "key",
+                "attributes": [
+                    "pingCount"
+                ]
+            },
+            {
+                "key": "_key_pingedAt",
+                "type": "key",
+                "attributes": [
+                    "pingedAt"
+                ]
+            },
+            {
+                "key": "_key_database",
+                "type": "key",
+                "attributes": [
+                    "database"
+                ]
+            },
+            {
+                "key": "_key_region_accessed_at",
+                "type": "key",
+                "attributes": [
+                    "region",
+                    "accessedAt"
+                ]
+            },
+            {
+                "key": "_key_accessedAt",
+                "type": "key",
+                "attributes": [
+                    "accessedAt"
+                ]
+            },
+            {
+                "key": "_key_teamInternalId",
+                "type": "key",
+                "attributes": [
+                    "teamInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "schedules": {
+        "$collection": "_metadata",
+        "$id": "schedules",
+        "name": "schedules",
+        "attributes": [
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 100
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceUpdatedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "projectInternalId",
+                "type": "id"
+            },
+            {
+                "key": "schedule",
+                "type": "string",
+                "size": 100
+            },
+            {
+                "key": "interval",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "data",
+                "type": "string",
+                "size": 65535,
+                "default": {
+                    "$type": "object"
+                },
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "active",
+                "type": "boolean"
+            },
+            {
+                "key": "region",
+                "type": "string",
+                "size": 10,
+                "required": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_region_resourceType_resourceUpdatedAt",
+                "type": "key",
+                "attributes": [
+                    "region",
+                    "resourceType",
+                    "resourceUpdatedAt"
+                ]
+            },
+            {
+                "key": "_key_region_resourceType_projectId_resourceId",
+                "type": "key",
+                "attributes": [
+                    "region",
+                    "resourceType",
+                    "projectId",
+                    "resourceId"
+                ]
+            },
+            {
+                "key": "_key_region_resourceType_projectInternalId_resourceId",
+                "type": "key",
+                "attributes": [
+                    "region",
+                    "resourceType",
+                    "projectInternalId",
+                    "resourceId"
+                ]
+            },
+            {
+                "key": "_key_project_id_region",
+                "type": "key",
+                "attributes": [
+                    "projectId",
+                    "region"
+                ]
+            },
+            {
+                "key": "_key_project_internal_id_region",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "region"
+                ]
+            },
+            {
+                "key": "_key_region_rt_active",
+                "type": "key",
+                "attributes": [
+                    "region",
+                    "resourceType",
+                    "active"
+                ]
+            }
+        ]
+    },
+    "platforms": {
+        "$collection": "_metadata",
+        "$id": "platforms",
+        "name": "platforms",
+        "attributes": [
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 256,
+                "required": true
+            },
+            {
+                "key": "key",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "store",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "hostname",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "fingerprints",
+                "type": "string",
+                "size": 128,
+                "array": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_project",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_project_id",
+                "type": "key",
+                "attributes": [
+                    "projectId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "keys": {
+        "$collection": "_metadata",
+        "$id": "keys",
+        "name": "keys",
+        "attributes": [
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "scopes",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "array": true
+            },
+            {
+                "key": "secret",
+                "type": "string",
+                "size": 512,
+                "required": true,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "expire",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "accessedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "sdks",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "array": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_resource",
+                "type": "key",
+                "attributes": [
+                    "resourceType",
+                    "resourceInternalId"
+                ]
+            },
+            {
+                "key": "_key_accessedAt",
+                "type": "key",
+                "attributes": [
+                    "accessedAt"
+                ]
+            }
+        ]
+    },
+    "transfers": {
+        "$collection": "_metadata",
+        "$id": "transfers",
+        "name": "transfers",
+        "attributes": [
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "senderType",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "senderId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "senderInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "recipientType",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "recipientId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "recipientInternalId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "secret",
+                "type": "string",
+                "size": 512,
+                "required": true,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "expire",
+                "type": "datetime",
+                "required": true,
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_resource",
+                "type": "key",
+                "attributes": [
+                    "resourceType",
+                    "resourceInternalId"
+                ]
+            },
+            {
+                "key": "_key_sender",
+                "type": "key",
+                "attributes": [
+                    "senderType",
+                    "senderInternalId"
+                ]
+            },
+            {
+                "key": "_key_expire",
+                "type": "key",
+                "attributes": [
+                    "expire"
+                ]
+            }
+        ]
+    },
+    "webhooks": {
+        "$collection": "_metadata",
+        "$id": "webhooks",
+        "name": "webhooks",
+        "attributes": [
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "description",
+                "type": "string",
+                "size": 1024,
+                "default": ""
+            },
+            {
+                "key": "url",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "httpUser",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "httpPass",
+                "type": "text",
+                "size": 65535,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "security",
+                "type": "boolean",
+                "required": true
+            },
+            {
+                "key": "events",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "array": true
+            },
+            {
+                "key": "signatureKey",
+                "type": "string",
+                "size": 2048
+            },
+            {
+                "key": "enabled",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "logs",
+                "type": "string",
+                "size": 1000000,
+                "default": ""
+            },
+            {
+                "key": "attempts",
+                "type": "integer",
+                "default": 0
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_project",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_project_id",
+                "type": "key",
+                "attributes": [
+                    "projectId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "monitors": {
+        "$collection": "_metadata",
+        "$id": "monitors",
+        "name": "Monitors",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "monitorId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "teamId",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "teamInternalId",
+                "type": "id",
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "projectInternalId",
+                "type": "id"
+            },
+            {
+                "key": "region",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 32,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 32,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "id",
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "rules",
+                "type": "string",
+                "size": 1024,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "metric",
+                "type": "string",
+                "size": 64,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "comparator",
+                "type": "string",
+                "size": 32,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "threshold",
+                "type": "double",
+                "required": true,
+                "default": 0.0
+            },
+            {
+                "key": "window",
+                "type": "integer",
+                "required": true,
+                "default": 3600,
+                "signed": false
+            },
+            {
+                "key": "cooldown",
+                "type": "integer",
+                "required": true,
+                "default": 3600,
+                "signed": false
+            },
+            {
+                "key": "notify",
+                "type": "string",
+                "size": 32,
+                "default": [
+                    "owner"
+                ],
+                "array": true
+            },
+            {
+                "key": "escalationId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "severity",
+                "type": "string",
+                "size": 16,
+                "default": "warning"
+            },
+            {
+                "key": "enabled",
+                "type": "boolean",
+                "required": true,
+                "default": true
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "required": true,
+                "default": "ok"
+            },
+            {
+                "key": "value",
+                "type": "double"
+            },
+            {
+                "key": "evaluatedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "triggeredAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "announced",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "alertId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 2048
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_teamInternalId",
+                "type": "key",
+                "attributes": [
+                    "teamInternalId"
+                ]
+            },
+            {
+                "key": "_key_projectInternalId",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ]
+            },
+            {
+                "key": "_key_monitorId_project",
+                "type": "key",
+                "attributes": [
+                    "monitorId",
+                    "projectInternalId"
+                ]
+            },
+            {
+                "key": "_key_resource",
+                "type": "key",
+                "attributes": [
+                    "resourceType",
+                    "resourceInternalId"
+                ]
+            },
+            {
+                "key": "_key_region_enabled",
+                "type": "key",
+                "attributes": [
+                    "region",
+                    "enabled"
+                ]
+            },
+            {
+                "key": "_key_escalationId",
+                "type": "key",
+                "attributes": [
+                    "escalationId"
+                ]
+            },
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "monitorAlerts": {
+        "$collection": "_metadata",
+        "$id": "monitorAlerts",
+        "name": "Monitor Alerts",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "monitorId",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "monitorInternalId",
+                "type": "id",
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "teamId",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "teamInternalId",
+                "type": "id",
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "projectInternalId",
+                "type": "id"
+            },
+            {
+                "key": "region",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "required": true,
+                "default": "firing"
+            },
+            {
+                "key": "rules",
+                "type": "string",
+                "size": 1024,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "severity",
+                "type": "string",
+                "size": 16,
+                "default": "warning"
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 32,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 32,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "metric",
+                "type": "string",
+                "size": 64,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "comparator",
+                "type": "string",
+                "size": 32,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "threshold",
+                "type": "double",
+                "required": true,
+                "default": 0.0
+            },
+            {
+                "key": "value",
+                "type": "double",
+                "required": true,
+                "default": 0.0
+            },
+            {
+                "key": "peak",
+                "type": "double",
+                "required": true,
+                "default": 0.0
+            },
+            {
+                "key": "notifications",
+                "type": "integer",
+                "required": true,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "resolvedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "acknowledgedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "acknowledgedBy",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "acknowledgedByName",
+                "type": "string",
+                "size": 128,
+                "default": ""
+            },
+            {
+                "key": "escalationId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "escalationSteps",
+                "type": "string",
+                "size": 65535,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "escalationUserIds",
+                "type": "string",
+                "size": 1000000,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "escalationRepeat",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "escalationStep",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "escalationRound",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "escalatesAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 2048
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_teamInternalId",
+                "type": "key",
+                "attributes": [
+                    "teamInternalId"
+                ]
+            },
+            {
+                "key": "_key_project_status",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_monitor_status",
+                "type": "key",
+                "attributes": [
+                    "monitorInternalId",
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_resource",
+                "type": "key",
+                "attributes": [
+                    "resourceType",
+                    "resourceId"
+                ]
+            },
+            {
+                "key": "_key_region_status_resolvedAt",
+                "type": "key",
+                "attributes": [
+                    "region",
+                    "status",
+                    "resolvedAt"
+                ]
+            },
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "escalations": {
+        "$collection": "_metadata",
+        "$id": "escalations",
+        "name": "Escalations",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "escalationId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "teamId",
+                "type": "string",
+                "size": 255,
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "teamInternalId",
+                "type": "id",
+                "required": true,
+                "default": ""
+            },
+            {
+                "key": "steps",
+                "type": "string",
+                "size": 65535,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "repeat",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 2048
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_teamInternalId",
+                "type": "key",
+                "attributes": [
+                    "teamInternalId"
+                ]
+            },
+            {
+                "key": "_key_escalationId_team",
+                "type": "key",
+                "attributes": [
+                    "escalationId",
+                    "teamInternalId"
+                ]
+            },
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "notifications": {
+        "$collection": "_metadata",
+        "$id": "notifications",
+        "name": "Notifications",
+        "attributes": [
+            {
+                "key": "messageId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "recipientHash",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 100,
+                "default": "info"
+            },
+            {
+                "key": "channel",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectInternalId",
+                "type": "id",
+                "required": true
+            },
+            {
+                "key": "teamId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "teamInternalId",
+                "type": "id"
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "id",
+                "required": true
+            },
+            {
+                "key": "parentResourceType",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "parentResourceId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "parentResourceInternalId",
+                "type": "id",
+                "required": true
+            },
+            {
+                "key": "title",
+                "type": "string",
+                "size": 256,
+                "required": true
+            },
+            {
+                "key": "body",
+                "type": "string",
+                "size": 65535,
+                "required": true
+            },
+            {
+                "key": "read",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "firstSeen",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "lastSeen",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "subjectType",
+                "type": "string",
+                "size": 64,
+                "default": ""
+            },
+            {
+                "key": "subjectId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_messageId",
+                "type": "key",
+                "attributes": [
+                    "messageId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_recipient",
+                "type": "unique",
+                "attributes": [
+                    "messageId",
+                    "channel",
+                    "recipientHash"
+                ],
+                "lengths": [
+                    255,
+                    64,
+                    64
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_project",
+                "type": "key",
+                "attributes": [
+                    "projectId",
+                    "projectInternalId"
+                ],
+                "lengths": [
+                    255,
+                    0
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_team",
+                "type": "key",
+                "attributes": [
+                    "teamId",
+                    "teamInternalId"
+                ]
+            },
+            {
+                "key": "_key_subject",
+                "type": "key",
+                "attributes": [
+                    "subjectType",
+                    "subjectId"
+                ],
+                "lengths": [
+                    64,
+                    255
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_project_resource",
+                "type": "key",
+                "attributes": [
+                    "projectId",
+                    "projectInternalId",
+                    "resourceType",
+                    "resourceId",
+                    "resourceInternalId"
+                ],
+                "lengths": [
+                    255,
+                    0,
+                    64,
+                    255,
+                    0
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC",
+                    "ASC",
+                    "ASC",
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_project_parent_resource",
+                "type": "key",
+                "attributes": [
+                    "projectId",
+                    "projectInternalId",
+                    "parentResourceType",
+                    "parentResourceId",
+                    "parentResourceInternalId"
+                ],
+                "lengths": [
+                    255,
+                    0,
+                    64,
+                    255,
+                    0
+                ],
+                "orders": [
+                    "ASC",
+                    "ASC",
+                    "ASC",
+                    "ASC",
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "certificates": {
+        "$collection": "_metadata",
+        "$id": "certificates",
+        "name": "Certificates",
+        "attributes": [
+            {
+                "key": "domain",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "issueDate",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "renewDate",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "attempts",
+                "type": "integer"
+            },
+            {
+                "key": "logs",
+                "type": "string",
+                "size": 1000000
+            },
+            {
+                "key": "updated",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "expireDate",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_domain",
+                "type": "key",
+                "attributes": [
+                    "domain"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "realtime": {
+        "$collection": "_metadata",
+        "$id": "realtime",
+        "name": "Realtime Connections",
+        "attributes": [
+            {
+                "key": "container",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "timestamp",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "value",
+                "type": "string",
+                "size": 16384,
+                "required": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_timestamp",
+                "type": "key",
+                "attributes": [
+                    "timestamp"
+                ],
+                "orders": [
+                    "DESC"
+                ]
+            }
+        ]
+    },
+    "rules": {
+        "$collection": "_metadata",
+        "$id": "rules",
+        "name": "Rules",
+        "attributes": [
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "domain",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 32
+            },
+            {
+                "key": "trigger",
+                "type": "string",
+                "size": 32,
+                "default": ""
+            },
+            {
+                "key": "redirectUrl",
+                "type": "string",
+                "size": 2048,
+                "default": ""
+            },
+            {
+                "key": "redirectStatusCode",
+                "type": "integer"
+            },
+            {
+                "key": "deploymentResourceType",
+                "type": "string",
+                "size": 32,
+                "default": ""
+            },
+            {
+                "key": "deploymentId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "deploymentInternalId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "deploymentResourceId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "deploymentResourceInternalId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "deploymentVcsProviderBranch",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "certificateId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "owner",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            },
+            {
+                "key": "region",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "logs",
+                "type": "string",
+                "size": 1000000,
+                "default": ""
+            },
+            {
+                "key": "records",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryRuleRecords"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            },
+            {
+                "key": "_key_domain",
+                "type": "unique",
+                "attributes": [
+                    "domain"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_projectInternalId",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_projectId",
+                "type": "key",
+                "attributes": [
+                    "projectId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_type",
+                "type": "key",
+                "attributes": [
+                    "type"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_trigger",
+                "type": "key",
+                "attributes": [
+                    "trigger"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_deploymentResourceType",
+                "type": "key",
+                "attributes": [
+                    "deploymentResourceType"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_deploymentResourceId",
+                "type": "key",
+                "attributes": [
+                    "deploymentResourceId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_deploymentResourceInternalId",
+                "type": "key",
+                "attributes": [
+                    "deploymentResourceInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_deploymentId",
+                "type": "key",
+                "attributes": [
+                    "deploymentId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_deploymentInternalId",
+                "type": "key",
+                "attributes": [
+                    "deploymentInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_deploymentVcsProviderBranch",
+                "type": "key",
+                "attributes": [
+                    "deploymentVcsProviderBranch"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_owner",
+                "type": "key",
+                "attributes": [
+                    "owner"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_piid_diid_drt",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "deploymentInternalId",
+                    "deploymentResourceType"
+                ]
+            },
+            {
+                "key": "_key_region_status_createdAt",
+                "type": "key",
+                "attributes": [
+                    "region",
+                    "status",
+                    "$createdAt"
+                ]
+            }
+        ]
+    },
+    "ruleRecords": {
+        "$collection": "_metadata",
+        "$id": "ruleRecords",
+        "name": "Rule Records",
+        "attributes": [
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "ruleInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "ruleId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "expected",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "current",
+                "type": "string",
+                "size": 255,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "regions",
+                "type": "string",
+                "size": 65535,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "message",
+                "type": "string",
+                "size": 1000,
+                "default": ""
+            },
+            {
+                "key": "required",
+                "type": "boolean",
+                "default": false
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_rule",
+                "type": "key",
+                "attributes": [
+                    "ruleInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_project",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "installations": {
+        "$collection": "_metadata",
+        "$id": "installations",
+        "name": "installations",
+        "attributes": [
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerInstallationId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "organization",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "provider",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "personal",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "personalAccessToken",
+                "type": "text",
+                "size": 65535,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "personalAccessTokenExpiry",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "personalRefreshToken",
+                "type": "text",
+                "size": 65535,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "reviewNewRepositories",
+                "type": "boolean",
+                "default": false
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_projectInternalId",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_projectId",
+                "type": "key",
+                "attributes": [
+                    "projectId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerInstallationId",
+                "type": "key",
+                "attributes": [
+                    "providerInstallationId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            }
+        ]
+    },
+    "repositories": {
+        "$collection": "_metadata",
+        "$id": "repositories",
+        "name": "repositories",
+        "attributes": [
+            {
+                "key": "installationId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "installationInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerRepositoryId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerPullRequestIds",
+                "type": "string",
+                "size": 128,
+                "array": true
+            },
+            {
+                "key": "strength",
+                "type": "string",
+                "size": 16,
+                "default": "normal"
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_installationId",
+                "type": "key",
+                "attributes": [
+                    "installationId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_installationInternalId",
+                "type": "key",
+                "attributes": [
+                    "installationInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_projectInternalId",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_projectId",
+                "type": "key",
+                "attributes": [
+                    "projectId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerRepositoryId",
+                "type": "key",
+                "attributes": [
+                    "providerRepositoryId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_resourceId",
+                "type": "key",
+                "attributes": [
+                    "resourceId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_resourceInternalId",
+                "type": "key",
+                "attributes": [
+                    "resourceInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_resourceType",
+                "type": "key",
+                "attributes": [
+                    "resourceType"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_piid_riid_rt",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "resourceInternalId",
+                    "resourceType"
+                ]
+            }
+        ]
+    },
+    "vcsComments": {
+        "$collection": "_metadata",
+        "$id": "vcsComments",
+        "name": "vcsComments",
+        "attributes": [
+            {
+                "key": "installationId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "installationInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerRepositoryId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerCommentId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerPullRequestId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerBranch",
+                "type": "string",
+                "size": 255,
+                "required": true
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_installationId",
+                "type": "key",
+                "attributes": [
+                    "installationId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_installationInternalId",
+                "type": "key",
+                "attributes": [
+                    "installationInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_projectInternalId",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_projectId",
+                "type": "key",
+                "attributes": [
+                    "projectId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerRepositoryId",
+                "type": "key",
+                "attributes": [
+                    "providerRepositoryId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerPullRequestId",
+                "type": "key",
+                "attributes": [
+                    "providerPullRequestId"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_providerBranch",
+                "type": "key",
+                "attributes": [
+                    "providerBranch"
+                ],
+                "lengths": [
+                    255
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_piid_prid_rt",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "providerRepositoryId"
+                ]
+            }
+        ]
+    },
+    "vcsCommentLocks": {
+        "$collection": "_metadata",
+        "$id": "vcsCommentLocks",
+        "name": "vcsCommentLocks",
+        "attributes": [],
+        "indexes": []
+    },
+    "reports": {
+        "$collection": "_metadata",
+        "$id": "reports",
+        "name": "Reports",
+        "attributes": [
+            {
+                "key": "projectInternalId",
+                "type": "id",
+                "required": true
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "appInternalId",
+                "type": "id"
+            },
+            {
+                "key": "appId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "title",
+                "type": "string",
+                "size": 256,
+                "required": true
+            },
+            {
+                "key": "summary",
+                "type": "text",
+                "size": 65535,
+                "default": ""
+            },
+            {
+                "key": "targetType",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "target",
+                "type": "text",
+                "size": 65535,
+                "required": true
+            },
+            {
+                "key": "categories",
+                "type": "string",
+                "size": 64,
+                "array": true
+            },
+            {
+                "key": "insights",
+                "type": "text",
+                "size": 65535,
+                "filters": [
+                    "subQueryReportInsights"
+                ]
+            },
+            {
+                "key": "analyzedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_project_app_type",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "appInternalId",
+                    "type"
+                ]
+            },
+            {
+                "key": "_key_project_target",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "appInternalId",
+                    "targetType",
+                    "target"
+                ],
+                "lengths": [
+                    null,
+                    null,
+                    null,
+                    700
+                ]
+            }
+        ]
+    },
+    "insights": {
+        "$collection": "_metadata",
+        "$id": "insights",
+        "name": "Insights",
+        "attributes": [
+            {
+                "key": "projectInternalId",
+                "type": "id",
+                "required": true
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "reportInternalId",
+                "type": "id",
+                "required": true
+            },
+            {
+                "key": "reportId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "severity",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "required": true,
+                "default": "active"
+            },
+            {
+                "key": "resourceType",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "resourceId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "resourceInternalId",
+                "type": "id",
+                "required": true
+            },
+            {
+                "key": "parentResourceType",
+                "type": "string",
+                "size": 64,
+                "default": ""
+            },
+            {
+                "key": "parentResourceId",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            },
+            {
+                "key": "parentResourceInternalId",
+                "type": "id"
+            },
+            {
+                "key": "title",
+                "type": "string",
+                "size": 256,
+                "required": true
+            },
+            {
+                "key": "summary",
+                "type": "text",
+                "size": 65535,
+                "default": ""
+            },
+            {
+                "key": "ctas",
+                "type": "text",
+                "size": 65535,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "analyzedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "dismissedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "dismissedBy",
+                "type": "string",
+                "size": 255,
+                "default": ""
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_project_report",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "reportInternalId"
+                ]
+            },
+            {
+                "key": "_key_project_resource",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "resourceType",
+                    "resourceId"
+                ]
+            },
+            {
+                "key": "_key_project_parent_resource",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "parentResourceType",
+                    "parentResourceId"
+                ]
+            },
+            {
+                "key": "_key_project_type",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "type"
+                ]
+            },
+            {
+                "key": "_key_project_severity",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "severity"
+                ]
+            },
+            {
+                "key": "_key_project_status",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_project_dismissedAt",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "dismissedAt"
+                ],
+                "orders": [
+                    "ASC",
+                    "DESC"
+                ]
+            }
+        ]
+    },
+    "distributionRunners": {
+        "$collection": "_metadata",
+        "$id": "distributionRunners",
+        "name": "Distribution Runners",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "labels",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "secret",
+                "type": "string",
+                "size": 512,
+                "required": true,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "offline"
+            },
+            {
+                "key": "version",
+                "type": "string",
+                "size": 32
+            },
+            {
+                "key": "capacity",
+                "type": "integer",
+                "default": 1,
+                "signed": false
+            },
+            {
+                "key": "region",
+                "type": "string",
+                "size": 10,
+                "required": true
+            },
+            {
+                "key": "seenAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_platform_status",
+                "type": "key",
+                "attributes": [
+                    "platform",
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_seenAt",
+                "type": "key",
+                "attributes": [
+                    "seenAt"
+                ]
+            }
+        ]
+    },
+    "distributionLeases": {
+        "$collection": "_metadata",
+        "$id": "distributionLeases",
+        "name": "Distribution Leases",
+        "attributes": [
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectInternalId",
+                "type": "id",
+                "required": true
+            },
+            {
+                "key": "buildId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "runnerPlatform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "labels",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "region",
+                "type": "string",
+                "size": 10,
+                "required": true
+            },
+            {
+                "key": "endpoint",
+                "type": "string",
+                "size": 2048,
+                "required": true
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "queued"
+            },
+            {
+                "key": "runnerId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "runnerInternalId",
+                "type": "id"
+            },
+            {
+                "key": "token",
+                "type": "string",
+                "size": 512,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "attempt",
+                "type": "integer",
+                "default": 1,
+                "signed": false
+            },
+            {
+                "key": "expiresAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "queuedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_status_runnerPlatform_queuedAt",
+                "type": "key",
+                "attributes": [
+                    "status",
+                    "runnerPlatform",
+                    "queuedAt"
+                ]
+            },
+            {
+                "key": "_key_project",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ]
+            },
+            {
+                "key": "_key_build",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "buildId"
+                ]
+            },
+            {
+                "key": "_key_expiresAt",
+                "type": "key",
+                "attributes": [
+                    "expiresAt"
+                ]
+            },
+            {
+                "key": "_key_runner",
+                "type": "key",
+                "attributes": [
+                    "runnerInternalId"
+                ]
+            }
+        ]
+    },
+    "teams": {
+        "attributes": [
+            {
+                "key": "keys",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryOrganizationKeys"
+                ]
+            }
+        ]
+    },
+    "users": {
+        "attributes": [
+            {
+                "key": "keys",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "subQueryAccountKeys"
+                ]
+            }
+        ]
+    }
+}

@@ -73,12 +73,14 @@ const ROLE_OPTIONS = [
     label: 'Owner',
     icon: Shield,
     description: 'Full control over all aspects including team and billing.',
+    descriptionWithoutBilling: 'Full control over all aspects including team management.',
   },
   {
     value: 'developer',
     label: 'Developer',
     icon: Code,
     description: 'All resources except team management and billing writes.',
+    descriptionWithoutBilling: 'All resources except team management.',
   },
   {
     value: 'editor',
@@ -119,8 +121,12 @@ export function InviteMembersDialog({
           features.orgRoles ||
           role.value === 'owner' ||
           role.value === 'developer',
+      ).map((role) =>
+        !features.billing && 'descriptionWithoutBilling' in role
+          ? { ...role, description: role.descriptionWithoutBilling }
+          : role,
       ),
-    [features.orgRoles],
+    [features.orgRoles, features.billing],
   )
   const [invites, setInvites] = useState<InviteMember[]>([
     { email: '', role: 'owner' },
@@ -455,10 +461,10 @@ export function InviteMembersDialog({
               return (
                 <div
                   key={index}
-                  className="flex items-start gap-3 rounded-lg border border-border bg-card/50 p-3"
+                  className="flex flex-wrap items-start gap-3 rounded-lg border border-border bg-card/50 p-3"
                 >
                   {/* Email Input */}
-                  <div className="flex-1 space-y-1.5">
+                  <div className="min-w-[12rem] flex-1 space-y-1.5">
                     <div className="relative">
                       <Mail className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                       <Input
@@ -497,7 +503,7 @@ export function InviteMembersDialog({
 
                   {/* Per-project access sets the role on each project row. */}
                   {!useProjectAccess && (
-                    <div className="w-36 shrink-0">
+                    <div className="w-36 shrink-0 grow sm:grow-0">
                       <Select
                         value={invite.role}
                         onValueChange={(

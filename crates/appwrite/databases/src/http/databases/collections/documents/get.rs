@@ -40,14 +40,15 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     read(context, Api::Collections).await
 }
 
-/// `queries`: `ArrayList(Text(APP_LIMIT_ARRAY_ELEMENT_SIZE), APP_LIMIT_ARRAY_PARAMS_SIZE)`,
-/// `[]` when not given.
+/// GET caps each query at APP_LIMIT_ARRAY_ELEMENT_SIZE. Queries/Create.php uses Text(0)
+/// for POST, keeping the same query count limit.
 ///
 /// The validator takes any PHP array, so a list arrives as a JSON array and an array with other
 /// keys (`queries[1]=…&queries[0]=…`) as a JSON object, whose values are read in their order as
 /// PHP's `foreach` reads them.
 pub(crate) fn queries(context: &Context) -> Result<Vec<String>> {
-    let validator = ArrayList::new(Text::new(QUERY_LENGTH), QUERY_COUNT);
+    let length = if context.request.method() == "POST" { 0 } else { QUERY_LENGTH };
+    let validator = ArrayList::new(Text::new(length), QUERY_COUNT);
     let value = context.optional("queries", Json::Array(Vec::new()), &validator)?;
     let items: Vec<&Json> = match &value {
         Json::Array(items) => items.iter().collect(),
@@ -113,7 +114,7 @@ pub(crate) async fn read(context: &mut Context, api: Api) -> Result<Response> {
         let database_sequence = parents.database_sequence();
         context.resource_metric(METRIC_READS, reads, "database", parents.database.id(), &database_sequence);
         context.response_headers.push(("x-debug-operations", reads.to_string()));
-        return Ok(model::document(context, api, document));
+        return model::document(context, api, document);
     }
     let graph = Graph::load(&db, &parents, !selects.is_empty()).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
@@ -129,5 +130,5 @@ pub(crate) async fn read(context: &mut Context, api: Api) -> Result<Response> {
     let database_sequence = parents.database_sequence();
     context.resource_metric(METRIC_READS, reads, "database", parents.database.id(), &database_sequence);
     context.response_headers.push(("x-debug-operations", reads.to_string()));
-    Ok(model::document(context, api, document))
+    model::document(context, api, document)
 }

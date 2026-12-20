@@ -7,6 +7,7 @@ export type NewDatabaseTypeKey =
   | 'VectorsDB'
   | 'Postgres'
   | 'MySQL'
+  | 'MongoDB'
 
 const NEW_DATABASE_NAME_BY_TYPE: Record<NewDatabaseTypeKey, string> = {
   TablesDB: 'Production TablesDB',
@@ -14,6 +15,7 @@ const NEW_DATABASE_NAME_BY_TYPE: Record<NewDatabaseTypeKey, string> = {
   VectorsDB: 'Production VectorsDB',
   Postgres: 'Production PostgreSQL',
   MySQL: 'Production MySQL',
+  MongoDB: 'Production MongoDB',
 }
 
 /** Suggested name / placeholder for a database type in the create wizard. */
