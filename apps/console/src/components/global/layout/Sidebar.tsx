@@ -39,6 +39,7 @@ import {
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
 import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
+import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
 import {
   LayoutDashboard,
   Database,
@@ -61,7 +62,6 @@ import {
   FileText,
   AlertTriangle,
   GitPullRequest,
-  Joystick,
   type LucideIcon,
 } from 'lucide-react'
 import { ProjectSelector } from '@/components/pages/projects/$projectId/shared/ProjectSelector'
@@ -110,6 +110,9 @@ const INIT_5_LAUNCHES = {
   reviews: '2026-12-04',
 } as const
 
+/** First Console release with the AI service. */
+const AI_LAUNCHED_ON = '2026-12-18'
+
 const isNewItem = (item: NavItem, now: Date) => {
   if (!item.launchedOn) return false
   const [year, month, day] = item.launchedOn.split('-').map(Number)
@@ -136,13 +139,13 @@ interface SidebarCopy {
     apps: string
     agents: string
     apiKeys: string
-    playground: string
     auth: string
     databases: string
     storage: string
     functions: string
     messaging: string
     videos: string
+    ai: string
     sandboxes: string
     reviews: string
     sites: string
@@ -201,12 +204,6 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           icon: Key,
           path: `/projects/${projectId}/api-keys`,
         },
-        {
-          id: 'playground',
-          label: sidebarCopy.items.playground,
-          icon: Joystick,
-          path: `/projects/${projectId}/playground`,
-        },
       ],
     },
     {
@@ -254,6 +251,13 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           icon: VIDEOS_PRODUCT_ICON,
           path: `/projects/${projectId}/videos`,
           launchedOn: INIT_5_LAUNCHES.videos,
+        },
+        {
+          id: 'ai',
+          label: sidebarCopy.items.ai,
+          icon: AI_PRODUCT_ICON,
+          path: `/projects/${projectId}/ai`,
+          launchedOn: AI_LAUNCHED_ON,
         },
       ],
     },
@@ -429,6 +433,10 @@ export function ConsoleSidebar({
             return (
               features.sandboxes &&
               canSeeProjectNavItem(access, features, item.id)
+            )
+          if (item.id === 'ai')
+            return (
+              features.ai && canSeeProjectNavItem(access, features, item.id)
             )
           if (item.id === 'reviews')
             return (

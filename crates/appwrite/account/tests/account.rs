@@ -281,3 +281,63 @@ async fn a_route_php_keeps_is_not_served() {
     }
     remove_databases("methods");
 }
+
+#[utopia_async::test]
+async fn a_rejected_access_update_keeps_the_stored_date_in_the_answer() {
+    use appwrite_core::database::{Project, documents::Attributes};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use utopia_database::{Database, Document, Value, database::Hook, event::Domain, hook::Lifecycle};
+
+    #[derive(Clone, Default)]
+    struct RejectUserUpdate(Arc<AtomicBool>);
+
+    #[async_trait::async_trait]
+    impl Lifecycle for RejectUserUpdate {
+        fn transactional(&self) -> bool {
+            true
+        }
+
+        async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+            if let Domain::DocumentUpdated { collection, document } = event
+                && collection == "users"
+                && document.id() == "u1"
+            {
+                self.0.store(true, Ordering::Relaxed);
+                return Err(utopia_database::Error::database("user update rejected"));
+            }
+            Ok(())
+        }
+    }
+
+    impl appwrite_core::platform::Hooks for RejectUserUpdate {
+        fn project_handle(&self, _: &Project, db: &Database) -> appwrite_core::Result<()> {
+            db.add_hook(Hook::lifecycle(Arc::new(self.clone())))?;
+            Ok(())
+        }
+    }
+
+    let pools = pools("access-rejected").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let old = "2020-06-01T00:00:00.000+00:00";
+    let mut stamp = Document::default();
+    stamp.put("accessedAt", Value::from(old));
+    db.update_document("users", "u1", stamp).await.unwrap();
+    let reject = Arc::new(RejectUserUpdate::default());
+    let platform = support::platform_with(
+        &pools,
+        Arc::new(Memory::new()),
+        fake_redis(Commands::default()),
+        None,
+        "self-hosted",
+        reject.clone(),
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let answer = get(&platform, "/v1/account", &[ADA]).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert!(reject.0.load(Ordering::Relaxed));
+    assert_eq!(answer.body["accessedAt"], old);
+    let user = db.get_document("users", "u1", Vec::new(), false).await.unwrap();
+    assert_eq!(user.datetime("accessedAt").unwrap().format_tz(), old);
+    remove_databases("access-rejected");
+}

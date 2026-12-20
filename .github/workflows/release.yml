@@ -65,6 +65,8 @@ jobs:
         image:
           - appwrite
           - api
+          - task-schedule-alerts
+          - task-schedule-functions
           - task-stats-resources
           - worker-executions
           - worker-functions
@@ -151,10 +153,13 @@ jobs:
         image:
           - appwrite
           - api
+          - task-schedule-alerts
+          - task-schedule-functions
           - task-stats-resources
           - worker-executions
           - worker-functions
           - worker-mails
+          - worker-screenshots
           - worker-webhooks
     env:
       FLAVOR: ${{ matrix.image != 'appwrite' && format('suffix=-{0},onlatest=true', matrix.image) || '' }}

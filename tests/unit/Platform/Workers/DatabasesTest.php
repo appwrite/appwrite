@@ -12,14 +12,18 @@ use PHPUnit\Framework\TestCase;
 use stdClass;
 use Utopia\Database\Adapter\MySQL;
 use Utopia\Database\Attribute;
+use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception as DatabaseException;
 use Utopia\Database\Exception\NotFound;
 use Utopia\Database\Exception\Timeout;
+use Utopia\Database\Index;
 use Utopia\Database\Relationship;
 use Utopia\Database\RelationshipDeleteAction;
 use Utopia\Database\RelationshipType;
+use Utopia\Database\Validator\Authorization;
+use Utopia\Query\OrderDirection;
 use Utopia\Query\Schema\ColumnType;
 use Utopia\Queue\Message;
 use Utopia\Queue\PermanentFailure;
@@ -231,6 +235,8 @@ final class DatabasesTest extends TestCase
     {
         $dbForProject = $this->createMock(Database::class);
         $dbForProject->method('getDocument')->willReturn(new Document());
+        $dbForProject->method('getAuthorization')->willReturn(new Authorization());
+        $dbForProject->expects($this->once())->method('find')->with('indexes')->willReturn([]);
         $dbForProject->expects($this->never())->method('updateDocument');
         $dbForProject->expects($this->once())
             ->method('deleteDocument')
@@ -247,6 +253,58 @@ final class DatabasesTest extends TestCase
             'key' => 'note',
             'type' => ColumnType::String->value,
         ], [], $dbForProject, $dbForDatabases);
+    }
+
+    public function testDeleteAttributeMirrorsTheIndexesTheLibraryKept(): void
+    {
+        $deleted = [];
+        $updated = [];
+
+        $dbForProject = $this->createMock(Database::class);
+        $dbForProject->method('getDocument')->willReturn(new Document());
+        $dbForProject->method('getAuthorization')->willReturn(new Authorization());
+        $dbForProject->expects($this->once())->method('find')->with('indexes')->willReturn([
+            new Document(['$id' => 'note_sku', 'key' => 'note_sku', 'status' => 'available', 'attributes' => ['note', 'sku'], 'lengths' => [], 'orders' => ['ASC', 'DESC']]),
+            new Document(['$id' => 'note_key', 'key' => 'note_key', 'status' => 'available', 'attributes' => ['note'], 'lengths' => [], 'orders' => ['ASC']]),
+            new Document(['$id' => 'sku_key', 'key' => 'sku_key', 'status' => 'available', 'attributes' => ['sku'], 'lengths' => [], 'orders' => ['ASC']]),
+            new Document(['$id' => 'pending', 'key' => 'pending', 'status' => 'processing', 'attributes' => ['note'], 'lengths' => [], 'orders' => []]),
+        ]);
+        $dbForProject->method('deleteDocument')->willReturnCallback(
+            static function (string $collection, string $id) use (&$deleted): bool {
+                $deleted[] = $collection . '/' . $id;
+
+                return true;
+            }
+        );
+        $dbForProject->method('updateDocument')->willReturnCallback(
+            static function (string $collection, string $id, Document $update) use (&$updated): Document {
+                $updated[$collection . '/' . $id] = $update->getAttributes();
+
+                return $update;
+            }
+        );
+
+        $dbForDatabases = $this->createMock(Database::class);
+        $dbForDatabases->expects($this->once())
+            ->method('deleteAttribute')
+            ->with(self::PHYSICAL_COLLECTION, 'note');
+        $dbForDatabases->expects($this->once())
+            ->method('findCollection')
+            ->with(self::PHYSICAL_COLLECTION)
+            ->willReturn(Collection::create(self::PHYSICAL_COLLECTION, indexes: [
+                Index::key('note_sku', ['sku'], [], [OrderDirection::Desc]),
+                Index::key('sku_key', ['sku'], [], [OrderDirection::Asc]),
+            ]));
+        $dbForDatabases->expects($this->never())->method('deleteIndex');
+
+        $this->process(DATABASE_TYPE_DELETE_ATTRIBUTE, [
+            '$id' => 'attr1',
+            'key' => 'note',
+            'type' => ColumnType::String->value,
+        ], [], $dbForProject, $dbForDatabases);
+
+        $this->assertSame(['attributes/attr1', 'indexes/note_key'], $deleted, 'an index the library dropped loses its record, and a pending one is left to its own job');
+        $this->assertSame(['indexes/note_sku' => ['attributes' => ['sku'], 'orders' => ['DESC']]], $updated, 'an index the library shrank is updated with only the fields that changed');
     }
 
     public function testDeleteRelationshipFailureMarksBothSidesStuck(): void
