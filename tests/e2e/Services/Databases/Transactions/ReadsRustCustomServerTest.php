@@ -224,6 +224,19 @@ final class ReadsRustCustomServerTest extends Scope
             $this->assertRowView($path, $other, $tx, $outside);
         }
 
+        // A posted ID filter must apply the transaction only for its owner.
+        $params = $tx + ['queries' => [Query::equal('$id', ['stored', 'removable', 'new'])->toString()]];
+        foreach ([[$owner, ['stored'], 'Third'], [$other, ['stored', 'removable'], 'First']] as [$observer, $expected, $title]) {
+            $reference = $this->php->call(Client::METHOD_POST, "$rows/query", $observer, $params, followRedirects: false);
+            $actual = $this->rust->call(Client::METHOD_POST, "$rows/query", $observer + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+            $this->assertSame(200, $reference['headers']['status-code']);
+            $this->assertSame(200, $actual['headers']['status-code']);
+            $this->assertSame($expected, \array_column($actual['body']['rows'], '$id'));
+            $this->assertSame(\count($expected), $actual['body']['total']);
+            $this->assertSame($title, $actual['body']['rows'][0]['title']);
+            $this->assertEquals($reference['body'], $actual['body']);
+        }
+
         $finished = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$id}", $owner, [$finish => true]);
         $this->assertSame(200, $finished['headers']['status-code']);
         $expected = $finish === 'commit' ? $upserted : $original;
@@ -718,6 +731,23 @@ final class ReadsRustCustomServerTest extends Scope
             $this->assertSame(201, $created['headers']['status-code']);
 
             foreach (['rows' => $rows, 'documents' => $documents] as $resource => $path) {
+                $both = Query::equal('$id', ['staged', 'stored'])->toString();
+                foreach ([
+                    [[$both], ['stored', 'staged'], 2],
+                    [[$both, Query::offset(1)->toString(), Query::limit(1)->toString()], ['staged'], 2],
+                    [[Query::notEqual('$id', 'stored')->toString()], ['staged'], 1],
+                    [[Query::notEqual('$id', 'staged')->toString()], ['stored'], 1],
+                ] as [$queries, $expected, $total]) {
+                    $params = ['transactionId' => $id, 'queries' => $queries];
+                    $reference = $this->php->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
+                    $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
+                    $this->assertSame(200, $reference['headers']['status-code']);
+                    $this->assertSame(200, $actual['headers']['status-code']);
+                    $this->assertSame($expected, \array_column($actual['body'][$resource], '$id'));
+                    $this->assertSame($total, $actual['body']['total']);
+                    $this->assertEquals($reference['body'], $actual['body']);
+                }
+
                 $this->assertTransactionBypassesListCache($headers, $path, $resource, $id);
                 $this->assertQueryLengthBoundary($headers, $path, $resource);
                 foreach ([[], ['transactionId' => $id]] as $transaction) {

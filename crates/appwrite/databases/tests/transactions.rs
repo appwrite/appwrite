@@ -387,11 +387,20 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
     .await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    let cases: [(&[&str], &[&str], i64); 8] = [
+    let selected = r#"{"method":"equal","attribute":"$id","values":["b1","n1","b2"]}"#;
+    let cases: [(&[&str], &[&str], i64); 14] = [
         // No order: `orders()` (`:442-459`) adds `$sequence` ascending; `sortKey()` (`:523-538`)
         // puts the pending `n1` ([2, 0, 0]) after every stored row ([1, sequence, 0]). Total
         // (`:259`): 3 counted - 2 stored staged rows (b1, b2) + 2 matching (n1, b1) = 3.
         (&[], &["b1", "b3", "n1"], 3),
+        // A stored update and pending create survive the ID filter. The staged delete does not.
+        (&[selected], &["b1", "n1"], 2),
+        // Apply the window after replay. Even an empty page retains the filtered total.
+        (&[selected, r#"{"method":"offset","values":[1]}"#, r#"{"method":"limit","values":[1]}"#], &["n1"], 2),
+        (&[selected, r#"{"method":"offset","values":[2]}"#], &[], 2),
+        (&[r#"{"method":"equal","attribute":"$id","values":["b2"]}"#], &[], 0),
+        (&[r#"{"method":"notEqual","attribute":"$id","values":["b1"]}"#], &["b3", "n1"], 2),
+        (&[r#"{"method":"notEqual","attribute":"$id","values":["n1"]}"#], &["b1", "b3"], 2),
         // By pages: n1 7, b3 249, b1 412 + 100.
         (&[r#"{"method":"orderAsc","attribute":"pages"}"#], &["n1", "b3", "b1"], 3),
         // `array_slice($rows, 1, 1)` (`:374`) of the same order; the total ignores the window.
@@ -453,6 +462,14 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
     assert_eq!(ids(&ada), (owned(&["b1", "b3", "n1"]), 3), "{}", ada.raw);
     let bob = stack.get(&listing("t1", &[]), &[BOB]).await;
     assert_eq!(ids(&bob), (owned(&["b1", "b2", "b3"]), 3), "{}", bob.raw);
+    // The same filter selects a pending create for the owner and the stored row
+    // hidden by the pending delete for another reader.
+    let filter = Query::equal("$id", ["n1", "b2"]).to_json().unwrap();
+    let target = listing("t1", &[&filter]);
+    for (reader, expected) in [(ADA, "n1"), (BOB, "b2")] {
+        let listed = stack.get(&target, &[reader]).await;
+        assert_eq!(ids(&listed), (owned(&[expected]), 1), "{}", listed.raw);
+    }
     remove_databases("tx-staged-lists");
 }
 
@@ -549,6 +566,7 @@ async fn lists_lay_bulk_staged_rows_over_the_stored_ones() {
         assert_eq!(listed.status, 200, "{}", listed.raw);
         assert!(!ids(&listed).0.iter().any(|id| id == "k1"), "{}", listed.raw);
     }
+    let exclude = Query::not_equal("$id", "k2").to_json().unwrap();
     let minimum = Query::greater_than_equal("pages", 2).to_json().unwrap();
     let maximum = Query::less_than("pages", 3).to_json().unwrap();
     let edited = Query::equal("title", ["Edited"]).to_json().unwrap();
@@ -558,14 +576,27 @@ async fn lists_lay_bulk_staged_rows_over_the_stored_ones() {
         "pending",
         &[],
         &[
-            ("bulkCreate", None, json!([{"$id":"k1","title":"K1","pages":2},{"$id":"k2","title":"K2","pages":3}])),
+            // Both k1 and k2 become Edited. Only the ID exclusion protects k2.
+            (
+                "bulkCreate",
+                None,
+                json!([
+                    {"$id":"k1","title":"K1","pages":2},
+                    {"$id":"k2","title":"K2","pages":2},
+                    {"$id":"k3","title":"K3","pages":3}
+                ]),
+            ),
             ("bulkUpdate", None, json!({"queries":[minimum,maximum],"data":{"title":"Edited"}})),
-            ("bulkDelete", None, json!({"queries":[edited]})),
+            ("bulkDelete", None, json!({"queries":[edited,exclude]})),
         ],
     )
     .await;
     let listed = stack.get(&listing("scalar", &[]), &keyed).await;
-    assert_eq!(ids(&listed), (owned(&["b1", "b2", "b3", "k2"]), 4), "{}", listed.raw);
+    assert_eq!(ids(&listed), (owned(&["b1", "b2", "b3", "k2", "k3"]), 5), "{}", listed.raw);
+    let kept = stack.get(&format!("{BOOKS}/k2?transactionId=scalar"), &keyed).await;
+    assert_eq!(kept.body["title"], "Edited");
+    let outside = stack.get(&format!("{BOOKS}/k3?transactionId=scalar"), &keyed).await;
+    assert_eq!(outside.body["title"], "K3");
     let deleted = stack.get(&format!("{BOOKS}/k1?transactionId=scalar"), &keyed).await;
     assert_eq!(deleted.status, 404, "{}", deleted.raw);
     remove_databases("tx-bulk-lists");
@@ -1516,7 +1547,7 @@ async fn operation_upserts_keep_literal_ids_and_merge_partial_writes() {
     let added = write(&stack, "POST", &target, &keyed, batch).await;
     assert_eq!(added.status, 201);
     assert_eq!(staged(&stack, "open").await, (3, 3));
-    // Staged lists filter on schema attributes. Check the literal ID in the response.
+    // Check the literal ID in the response as well as the partial update.
     let filter = urlencode(r#"{"method":"equal","attribute":"title","values":["Changed"]}"#);
     let list = format!("{BOOKS}?queries[]={filter}");
     let check_row = |rows: Answer| {
