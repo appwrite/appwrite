@@ -658,6 +658,19 @@ async fn sync_executions_run_on_the_executor() {
         |config| config.executor_host = url,
     )
     .await;
+    // A multipart reply must be declined before consuming the one executor answer.
+    let declined = send_body(
+        &api,
+        "POST",
+        "/v1/functions/fn1/executions",
+        &[("content-type", "application/json"), ("accept", "multipart/form-data, application/json")],
+        "{}".into(),
+    )
+    .await;
+    assert_eq!(declined.status, 405);
+    assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("executionForm"));
+    assert!(seen.lock().unwrap().is_empty());
+
     let reply = send_body(
         &api,
         "POST",
@@ -677,7 +690,7 @@ async fn sync_executions_run_on_the_executor() {
     let names: Vec<_> = reply.body["responseHeaders"].as_array().unwrap().iter().map(|h| h["name"].clone()).collect();
     assert_eq!(names, ["content-type", "x-private", "x-appwrite-execution-id"]);
     let request = seen.lock().unwrap().clone();
-    assert!(request.contains("APPWRITE_FUNCTION_ID") && request.contains("ping"), "{request}");
+    assert!(request.contains("APPWRITE_FUNCTION_ID") && request.contains("ping"));
     utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
         .await
         .expect("execution shutdown did not finish");

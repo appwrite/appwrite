@@ -1,9 +1,9 @@
-//! Immediate asynchronous executions (Modules/Functions/Http/Executions/Create.php).
+//! Immediate synchronous and asynchronous executions (Modules/Functions/Http/Executions/Create.php).
 
 mod message;
 mod sync;
 
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
 use appwrite_compute::model::{self, EXECUTION};
 use appwrite_core::database::documents::{Attributes, sequence_text};
@@ -60,7 +60,8 @@ fn before_auth(context: &mut Context) -> Result<()> {
     // A copy never reaches the executor, and a multipart reply is not rendered here.
     if !valid
         || (!is_async(params.get("async"))
-            && (context.state.is_shadow()
+            && (context.state.config.executor_host.is_empty()
+                || context.state.is_shadow()
                 || appwrite_core::shadow::dry_run().is_some()
                 || sync::multipart_reply(request.header_or_empty("accept"))))
     {
@@ -138,16 +139,15 @@ fn invalid_headers() -> Error {
     )
 }
 
-static RUNTIMES: LazyLock<RuntimeRegistry> = LazyLock::new(|| {
-    let list = std::env::var("_APP_FUNCTIONS_RUNTIMES").unwrap_or_default();
-    let allowed = if list.is_empty() || list == "0" { vec![] } else { list.split(',').map(str::to_owned).collect() };
-    RuntimeRegistry::for_host(&allowed)
-});
+fn runtimes(context: &Context) -> &'static RuntimeRegistry {
+    static RUNTIMES: OnceLock<RuntimeRegistry> = OnceLock::new();
+    RUNTIMES.get_or_init(|| RuntimeRegistry::for_host(&context.state.config.functions_runtimes))
+}
 
 async fn deployment(context: &mut Context, function: &Document) -> Result<Document> {
     let version = function.string("version").unwrap_or_else(|| "v2".into());
     let runtime = function.string_or_empty("runtime");
-    if RUNTIMES.get(&version, &runtime).is_none() {
+    if runtimes(context).get(&version, &runtime).is_none() {
         return Err(Error::with_message(
             ErrorType::FunctionRuntimeUnsupported,
             format!("Runtime \"{runtime}\" is not supported"),
@@ -177,8 +177,8 @@ async fn deployment(context: &mut Context, function: &Document) -> Result<Docume
     Ok(deployment)
 }
 
-fn lost(context: &Context, id: &str, step: &'static str) {
-    tracing::error!(execution_id = id, step, "execution publish failed");
+fn lost(context: &Context, step: &'static str) {
+    tracing::error!(step, "execution publish failed");
     context
         .state
         .telemetry
@@ -186,12 +186,41 @@ fn lost(context: &Context, id: &str, step: &'static str) {
         .add(1, &[("step", utopia_telemetry::Value::from(step))]);
 }
 
+async fn retain_executions(context: &Context, function: &Document) {
+    let config = &context.state.config;
+    let retention = config.executions_limit_on_route
+        && !context.project.is_console()
+        && context
+            .state
+            .hooks
+            .plan(context)
+            .and_then(|plan| plan.get("executionsRetentionCount").and_then(Value::as_i64))
+            .unwrap_or(100)
+            > 0;
+
+    if retention {
+        let delete = json!({
+            "project": message::project(context),
+            "type": "executionsLimit",
+            "document": null,
+            "resource": sequence_text(function),
+            "resourceType": "functions",
+            "datetime": null
+        });
+        if context.state.publisher.publish_value(&config.queue_deletes, delete).await.is_err() {
+            lost(context, "retention");
+        }
+    }
+}
+
 async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
     let function_id = context.required_str("functionId", &appwrite_core::validators::uid_for(&db))?;
     let form = Form::read(context)?;
+
     let function = super::load(context, &db, &function_id).await?;
     let deployment = deployment(context, &function).await?;
+
     let immediate = is_async(context.request.payload_params().get("async"));
     let mut job = message::build(context, &function, &deployment, form).await;
     if !immediate {
@@ -208,40 +237,19 @@ async fn action(context: &mut Context) -> Result<Response> {
     context.event_param("functionId", function.id());
     context.event_param("executionId", &id);
     let snapshot = json!({"project": job["project"], "execution": execution});
-    let config = &context.state.config;
-    let retention = config.executions_limit_on_route
-        && !context.project.is_console()
-        && context
-            .state
-            .hooks
-            .plan(context)
-            .and_then(|plan| plan.get("executionsRetentionCount").and_then(Value::as_i64))
-            .unwrap_or(100)
-            > 0;
 
     // The broker may have accepted the job even when it did not acknowledge it.
     context.commit();
     let state = &context.state;
     let config = &state.config;
     if state.publisher.publish_value(&config.queue_functions, job).await.is_err() {
-        lost(context, &id, "uncertain");
+        lost(context, "uncertain");
         return Err(Error::internal("Could not enqueue function execution"));
     }
     if state.publisher.publish_value(&config.queue_executions, snapshot).await.is_err() {
-        lost(context, &id, "waiting");
+        lost(context, "waiting");
     }
-    if retention {
-        let delete = json!({
-            "project": message::project(context),
-            "type": "executionsLimit",
-            "document": null,
-            "resource": sequence_text(&function),
-            "resourceType": "functions",
-            "datetime": null
-        });
-        if state.publisher.publish_value(&config.queue_deletes, delete).await.is_err() {
-            lost(context, &id, "retention");
-        }
-    }
+    retain_executions(context, &function).await;
+
     Ok(response)
 }

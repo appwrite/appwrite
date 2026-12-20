@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use utopia_database::{Document, datetime};
 use utopia_http::{Response, StatusCode};
 
-use super::{RUNTIMES, message};
+use super::{lost, retain_executions, runtimes};
 use crate::unported::Unported;
 use appwrite_compute::model::{self, EXECUTION};
 use appwrite_core::database::documents::{Attributes, sequence_text};
@@ -56,7 +56,7 @@ fn truncate(kind: &str, text: &str) -> String {
 fn executor(context: &Context) -> &'static Executor {
     static EXECUTOR: OnceLock<Executor> = OnceLock::new();
     let config = &context.state.config;
-    EXECUTOR.get_or_init(|| Executor::new(config.executor_host.clone(), config.executor_secret.clone()))
+    EXECUTOR.get_or_init(|| Executor::new(config.executor_host.clone(), config.executor_secret.expose().clone()))
 }
 
 fn text(document: &Document, key: &str) -> Value {
@@ -81,7 +81,7 @@ fn variables(context: &Context, function: &Document, deployment: &Document, job:
     let config = &context.state.config;
     let protocol = if config.force_https { "https" } else { "http" };
     let hostname = config.platform["apiHostname"].as_str().unwrap_or_default();
-    let runtime = RUNTIMES.get(&version, &function.string_or_empty("runtime"));
+    let runtime = runtimes(context).get(&version, &function.string_or_empty("runtime"));
     let spec = specification(&function.string_or_empty("runtimeSpecification"));
     for (key, value) in [
         ("APPWRITE_FUNCTION_API_ENDPOINT", json!(format!("{protocol}://{hostname}/v1"))),
@@ -148,8 +148,9 @@ pub(super) async fn run(
         return Err(unported::refuse(context, Unported::ExecutionForm));
     }
     let version = function.string("version").unwrap_or_else(|| "v2".into());
-    let runtime =
-        RUNTIMES.get(&version, &function.string_or_empty("runtime")).ok_or_else(|| Error::internal("runtime"))?;
+    let runtime = runtimes(context)
+        .get(&version, &function.string_or_empty("runtime"))
+        .ok_or_else(|| Error::internal("runtime"))?;
     let spec = specification(&function.string_or_empty("runtimeSpecification"));
     let body = job["body"].as_str().unwrap_or_default().to_owned();
     let headers = job["headers"].as_object().cloned().unwrap_or_default();
@@ -221,7 +222,7 @@ pub(super) async fn run(
     let publisher = &context.state.publisher;
     for (queue, message) in [(&config.queue_executions, snapshot), (&config.queue_usage, usage)] {
         if publisher.publish_value(queue, message).await.is_err() {
-            tracing::error!(execution_id = id, "execution completion publish failed");
+            lost(context, "completion");
         }
     }
     if timeout {
@@ -236,33 +237,10 @@ pub(super) async fn run(
         return Err(Error::internal("Invalid execution document"));
     };
     let document = Document::new(fields)?;
-    if context.state.config.executions_limit_on_route && retention(context) {
-        let delete = json!({
-            "project": message::project(context),
-            "type": "executionsLimit",
-            "document": null,
-            "resource": sequence_text(function),
-            "resourceType": "functions",
-            "datetime": null
-        });
-        if context.state.publisher.publish_value(&context.state.config.queue_deletes, delete).await.is_err() {
-            tracing::error!(execution_id = id, "execution retention publish failed");
-        }
-    }
+    retain_executions(context, function).await;
     let mut response = model::one(context, &EXECUTION, &document, &[])?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
-}
-
-fn retention(context: &Context) -> bool {
-    !context.project.is_console()
-        && context
-            .state
-            .hooks
-            .plan(context)
-            .and_then(|plan| plan.get("executionsRetentionCount").and_then(Value::as_i64))
-            .unwrap_or(100)
-            > 0
 }
 
 /// Usage/Listener `handleExecutionCompleted`.

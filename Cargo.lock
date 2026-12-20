@@ -261,6 +261,7 @@ dependencies = [
  "utopia-cache",
  "utopia-clickhouse",
  "utopia-client",
+ "utopia-config",
  "utopia-database",
  "utopia-domains",
  "utopia-dsn",

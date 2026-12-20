@@ -340,7 +340,8 @@ pub struct Config {
     /// `_APP_EXECUTOR_HOST` and `_APP_EXECUTOR_SECRET`: the OpenRuntimes executor synchronous
     /// executions run on.
     pub executor_host: String,
-    pub executor_secret: String,
+    pub executor_secret: utopia_config::Secret<String>,
+    pub functions_runtimes: Vec<String>,
     pub queue_webhooks: String,
     pub queue_deletes: String,
     pub queue_usage: String,
@@ -571,8 +572,9 @@ impl Config {
             queue_executions: env_or("_APP_EXECUTIONS_QUEUE_NAME", "v1-executions").into_owned(),
             executions_limit_on_route: env_or("_APP_EXECUTIONS_LIMIT_ON_ROUTE", "disabled") == "enabled",
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
-            executor_host: env_or("_APP_EXECUTOR_HOST", "http://proxy/v1").into_owned(),
-            executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned(),
+            executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
+            executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
+            functions_runtimes: list(env("_APP_FUNCTIONS_RUNTIMES")),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
             queue_usage: env_or("_APP_STATS_USAGE_QUEUE_NAME", "v1-stats-usage").into_owned(),

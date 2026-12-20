@@ -1,7 +1,10 @@
 //! OpenRuntimes Executor HTTP client (`src/Executor/Executor.php` + `BodyMultipart.php`).
 
+//! Adapted from apps/worker-functions/src/executor.rs. Keep the wire format in sync
+//! until the worker adopts this crate.
+
 use std::collections::HashMap;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 use utopia_client::{Client, Error as ClientError};
@@ -43,7 +46,7 @@ impl std::fmt::Display for ExecutorError {
 }
 
 /// Parameters for `POST /runtimes/{runtimeId}/executions`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ExecutionRequest {
     pub project_id: String,
     pub deployment_id: String,
@@ -66,7 +69,7 @@ pub struct ExecutionRequest {
 }
 
 /// Decoded response from `POST /runtimes/{runtimeId}/executions`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ExecutionResponse {
     pub status_code: i64,
     pub headers: Map<String, Value>,
@@ -74,6 +77,12 @@ pub struct ExecutionResponse {
     pub errors: String,
     /// The `body` part: the function's response body, as text.
     pub body: String,
+}
+
+impl std::fmt::Debug for ExecutionResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecutionResponse").field("status_code", &self.status_code).finish_non_exhaustive()
+    }
 }
 
 /// `Executor::runtimeId($projectId, $deploymentId)`.
@@ -393,11 +402,6 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-/// Current UNIX timestamp in seconds (fractional f64, matching PHP `microtime(true)`).
-pub fn microtime_now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
@@ -473,6 +477,8 @@ mod tests {
             "--b123\r\n",
             "Content-Disposition: form-data; name=\"headers\"\r\n\r\n{\"content-type\":\"application/json\",\"x-custom\":\"ok\"}\r\n",
             "--b123\r\n",
+            "Content-Disposition: form-data; name=\"body\"\r\n\r\n  hello ê\r\n\r\n",
+            "--b123\r\n",
             "Content-Disposition: form-data; name=\"logs\"\r\n\r\nhello log\r\n",
             "--b123\r\n",
             "Content-Disposition: form-data; name=\"errors\"\r\n\r\n\r\n",
@@ -522,6 +528,7 @@ mod tests {
 
         assert_eq!(res.status_code, 201);
         assert_eq!(res.logs, "hello log");
+        assert_eq!(res.body, "  hello ê\r\n");
         assert_eq!(res.headers.get("content-type").and_then(Value::as_str), Some("application/json"));
 
         let raw_req = captured.lock().unwrap().clone();
@@ -529,6 +536,38 @@ mod tests {
         assert!(raw_req.to_ascii_lowercase().contains("authorization: bearer exec-secret"));
         assert!(raw_req.contains("name=\"version\"\r\n\r\nv5\r\n"));
         assert!(!raw_req.contains("x-bad"));
+
+        // Fixed input from worker-functions' create_execution_sends_multipart_and_decodes_multipart_response.
+        // Compare every byte of the worker format except its random boundary.
+        let (head, body) = raw_req.split_once("\r\n\r\n").unwrap();
+        let boundary = head.lines().find_map(extract_boundary).unwrap();
+        let mut expected = String::new();
+        for (name, value) in [
+            ("runtimeId", "proj-1-dep1-6"),
+            ("variables", r#"{"FOO":"bar"}"#),
+            ("timeout", "15"),
+            ("path", "/run"),
+            ("method", "POST"),
+            ("headers", r#"{"content-type":"application/json"}"#),
+            ("image", "openruntimes/node:v5-22"),
+            ("source", "/builds/p1/d1.tar.gz"),
+            ("entrypoint", "src/main.js"),
+            ("cpus", "1"),
+            ("memory", "512"),
+            ("version", "v5"),
+            ("runtimeEntrypoint", r#"nohup helpers/start.sh "bash helpers/server.sh""#),
+            ("logging", "1"),
+            ("restartPolicy", "always"),
+            ("body", r#"{"a":1}"#),
+        ] {
+            expected.push_str(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n"));
+            if matches!(name, "variables" | "headers") {
+                expected.push_str("Content-Type: application/json\r\n");
+            }
+            expected.push_str(&format!("\r\n{value}\r\n"));
+        }
+        expected.push_str(&format!("--{boundary}--\r\n"));
+        assert!(body == expected, "multipart request differs from the worker format");
     }
 
     #[tokio::test]
