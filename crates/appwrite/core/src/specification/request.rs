@@ -476,3 +476,45 @@ pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Va
     catalogs.insert("MonitorSeverity".into(), json!(["info", "warning", "error", "critical"]));
     Ok(catalogs)
 }
+
+#[test]
+fn validator_catalogs_preserve_config_order_and_filter_unavailable_choices() -> io::Result<()> {
+    use std::fs;
+
+    let config = std::env::temp_dir().join(format!("appwrite-catalogs-{}", std::process::id()));
+    fs::create_dir(&config)?;
+    for directory in ["scopes", "locale", "storage", "avatars"] {
+        fs::create_dir(config.join(directory))?;
+    }
+    for file in [
+        "frameworks.json",
+        "oAuthProviders.json",
+        "protocols.json",
+        "scopes/project.json",
+        "auth-methods.json",
+        "function-frameworks.json",
+        "storage/outputs.json",
+    ] {
+        fs::write(config.join(file), r#"{"z":{},"a":{}}"#)?;
+    }
+    for file in ["browsers.json", "credit-cards.json", "flags.json"] {
+        fs::write(config.join("avatars").join(file), r#"{"z":{"name":"Zulu"},"a":{"name":"Alpha"}}"#)?;
+    }
+    fs::write(config.join("regions.json"), r#"{"z":{},"disabled":{"disabled":true},"a":{"disabled":false}}"#)?;
+    fs::write(config.join("services.json"), r#"{"z":{"optional":true},"core":{},"a":{"optional":true}}"#)?;
+    fs::write(config.join("locale/codes.json"), r#"[{"code":"fr"},{"code":"en"}]"#)?;
+    fs::write(config.join("locale/languages.json"), r#"[{"code2":"fr"},{"code2":"en"}]"#)?;
+    fs::write(config.join("locale/templates.json"), r#"{"email":["welcome","invite"]}"#)?;
+
+    let result = validator_catalogs(&config);
+    fs::remove_dir_all(config)?;
+    let catalogs = result?;
+    for name in ["ProjectScopes", "Region", "OptionalServices", "ThumbnailFormat"] {
+        assert_eq!(catalogs[name], json!(["z", "a"]), "{name}");
+    }
+    assert_eq!(catalogs["FunctionFramework"], json!(["", "z", "a"]));
+    assert_eq!(catalogs["ImageFormat"], json!(["z", "a", "auto"]));
+    assert_eq!(catalogs["LocaleCodes"], json!(["fr", "en"]));
+    assert_eq!(catalogs["Flag"].to_string(), r#"{"z":"Zulu","a":"Alpha"}"#);
+    Ok(())
+}
