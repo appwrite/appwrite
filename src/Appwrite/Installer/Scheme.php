@@ -12,22 +12,27 @@ final class Scheme
     public const string DISABLED = Https::DISABLED;
 
     private const string PREFIX = 'http://';
+    private const string LABEL_SEPARATOR = '.';
     private const string PORT_SEPARATOR = ':';
     private const string PORT_DEFAULT = '443';
     private const string BRACKETS = '[]';
+    private const array UNCERTIFIABLE_TLDS = ['arpa', 'onion'];
 
     public static function defaultFor(string $hostname): bool
     {
-        $host = \trim((string) \parse_url(self::PREFIX . \trim($hostname), PHP_URL_HOST), self::BRACKETS);
+        $host = \strtolower(\trim((string) \parse_url(self::PREFIX . \trim($hostname), PHP_URL_HOST), self::BRACKETS));
 
-        if ($host === '') {
+        if (!\str_contains($host, self::LABEL_SEPARATOR)) {
             return false;
         }
 
         try {
-            $domain = new Domain(\strtolower($host));
+            $domain = new Domain($host);
 
-            return $domain->isKnown() && !$domain->isTest();
+            return $domain->isKnown()
+                && !$domain->isTest()
+                && $domain->getName() !== ''
+                && !\in_array($domain->getTLD(), self::UNCERTIFIABLE_TLDS, true);
         } catch (\Throwable) {
             return false;
         }

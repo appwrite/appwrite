@@ -24,6 +24,8 @@ final class SchemeTest extends TestCase
     {
         yield 'public domain' => ['appwrite.example.com', true];
         yield 'public domain with port' => ['cloud.example.co.uk:8443', true];
+        yield 'apex domain' => ['appwrite.io', true];
+        yield 'apex domain under a multi-label suffix' => ['example.co.uk', true];
         yield 'mixed case public domain' => ['Appwrite.Example.COM', true];
         yield 'localhost' => ['localhost', false];
         yield 'localhost subdomain' => ['app.localhost', false];
@@ -33,6 +35,11 @@ final class SchemeTest extends TestCase
         yield 'loopback ipv6' => ['::1', false];
         yield 'bracketed ipv6 with port' => ['[::1]:80', false];
         yield 'single label' => ['appwrite', false];
+        yield 'single label that is a tld' => ['dev', false];
+        yield 'another single label that is a tld' => ['app', false];
+        yield 'bare public suffix' => ['co.uk', false];
+        yield 'home network domain' => ['nas.home.arpa', false];
+        yield 'onion domain' => ['appwrite.onion', false];
         yield 'lan domain' => ['nas.lan', false];
         yield 'local domain' => ['box.local', false];
         yield 'internal domain' => ['api.internal', false];
