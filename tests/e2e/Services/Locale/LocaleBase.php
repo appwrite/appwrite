@@ -4,6 +4,8 @@ namespace Tests\E2E\Services\Locale;
 
 use Exception;
 use Tests\E2E\Client;
+use Utopia\Database\Document;
+use Utopia\Database\Query;
 
 trait LocaleBase
 {
@@ -237,6 +239,33 @@ trait LocaleBase
          */
 
         return [];
+    }
+
+    public function testListCodesWithFilteredCursor(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $queries = [
+            Query::equal('code', ['fr', 'en', 'de'])->toString(),
+            Query::orderAsc('code')->toString(),
+            Query::cursorAfter(new Document(['$id' => 'de']))->toString(),
+            Query::limit(1)->toString(),
+        ];
+
+        // The cursor and limit narrow the page, while total counts all filtered codes.
+        foreach ([true, false] as $includeTotal) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers, [
+                'queries' => $queries,
+                'total' => $includeTotal,
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($includeTotal ? 3 : 0, $response['body']['total']);
+            $this->assertSame(['en'], \array_column($response['body']['localeCodes'], 'code'));
+        }
     }
 
     public function testListTotal(): void
