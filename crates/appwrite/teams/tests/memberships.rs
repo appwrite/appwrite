@@ -399,6 +399,71 @@ async fn deleting_a_confirmed_member_decrements_the_total_only_once() {
 }
 
 #[utopia_async::test]
+async fn accepting_an_old_invitation_cannot_increment_a_replacement_team() {
+    use appwrite_core::database::{Project, documents::Attributes};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use utopia_database::{Database, Document, Value, database::Hook, event::Domain, hook::Lifecycle};
+
+    // Replace the team after the action reads it, leaving the old invitation
+    // in place as it would be before membership cleanup finishes.
+    #[derive(Clone)]
+    struct ReplaceTeam {
+        db: Database,
+        replaced: Arc<AtomicBool>,
+    }
+
+    #[async_trait::async_trait]
+    impl Lifecycle for ReplaceTeam {
+        async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+            if let Domain::DocumentRead { collection, document } = event
+                && collection == "teams"
+                && document.id() == "team1"
+                && !self.replaced.swap(true, Ordering::SeqCst)
+            {
+                self.db.delete_document("teams", "team1").await?;
+                let replacement = support::document("team1", &[], &[("total", Value::Int(0))]);
+                self.db.create_document("teams", replacement).await?;
+            }
+            Ok(())
+        }
+    }
+
+    impl Hooks for ReplaceTeam {
+        fn project_handle(&self, _: &Project, db: &Database) -> appwrite_core::Result<()> {
+            db.add_hook(Hook::lifecycle(Arc::new(self.clone())))?;
+            Ok(())
+        }
+    }
+
+    let pools = pools("invite-team-reuse").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let mut pending = Document::default();
+    pending.put("confirm", Value::Bool(false));
+    pending.put("joined", Value::Null);
+    pending.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()));
+    pending.put("$permissions", support::strings(&[r#"read("any")"#, r#"update("user:u2")"#]));
+    let old = db.update_document("memberships", "m2", pending).await.unwrap();
+    let hooks = Arc::new(ReplaceTeam { db: db.clone(), replaced: Arc::new(AtomicBool::new(false)) });
+    let api =
+        platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None, hooks.clone()).await;
+    let headers = [BOB, ("content-type", "application/json")];
+    let body = r#"{"userId":"u2","secret":"proof"}"#;
+    let reply = support::send_body(&api, "PATCH", "/v1/teams/team1/memberships/m2/status", &headers, body.into()).await;
+    assert!(hooks.replaced.load(Ordering::SeqCst));
+    assert_eq!(reply.refusal(), (404, "team_not_found"));
+    db.purge_cached_document("teams", "team1").await.unwrap();
+    db.purge_cached_document("memberships", "m2").await.unwrap();
+    let replacement = db.get_document("teams", "team1", Vec::new(), false).await.unwrap();
+    assert!(!replacement.is_empty());
+    assert_ne!(replacement.sequence_text(), old.string_or_empty("teamInternalId"));
+    assert_eq!(replacement.get("total"), Some(&Value::Int(0)));
+    let invite = db.get_document("memberships", "m2", Vec::new(), false).await.unwrap();
+    assert_eq!(invite.boolean("confirm"), Some(false));
+    assert!(invite.get("joined").is_none());
+    remove_databases("invite-team-reuse");
+}
+
+#[utopia_async::test]
 async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
     use appwrite_core::database::{Project, documents::Attributes};
     use std::sync::atomic::{AtomicBool, Ordering};

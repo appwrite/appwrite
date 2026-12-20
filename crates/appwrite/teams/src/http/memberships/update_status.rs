@@ -170,6 +170,13 @@ async fn accept(
             if row.is_empty() || locked.sequence != user.sequence {
                 return Ok(Err(invite_mismatch(target)));
             }
+            // Match Invitation::store's lock order. A deleted team can leave
+            // invitations behind while another team claims its public ID.
+            let row = auth.skip(db.get_document("teams", &team.id, Vec::new(), true)).await?;
+            let locked_team = Team::from(&row);
+            if row.is_empty() || locked_team.sequence != team.sequence {
+                return Ok(Err(Error::new(ErrorType::TeamNotFound)));
+            }
             let row = auth.skip(db.get_document("memberships", id, Vec::new(), true)).await?;
             let current = Membership::from(&row);
             if row.is_empty() || !current.is_member(&locked) {
@@ -178,7 +185,7 @@ async fn accept(
             if current.confirm == Some(true) {
                 return Ok(Err(Error::new(ErrorType::MembershipAlreadyConfirmed)));
             }
-            if let Err(error) = check_invitation(&current, team, &locked.id, secret, target) {
+            if let Err(error) = check_invitation(&current, &locked_team, &locked.id, secret, target) {
                 return Ok(Err(error));
             }
             let email = locked.email.as_deref().filter(|value| !value.is_empty());
@@ -202,7 +209,7 @@ async fn accept(
             changes.put("confirm", Value::Bool(true));
             changes.put("joined", Timestamp::now().into());
             let updated = db.update_document("memberships", id, changes).await?;
-            auth.skip(db.increase_document_attribute("teams", &team.id, "total", Value::from(1), None)).await?;
+            auth.skip(db.increase_document_attribute("teams", &locked_team.id, "total", Value::from(1), None)).await?;
             let mut claimed = false;
             let mut verified_email = None;
             if let Some((attribute, provider, address, verified)) = proof {
