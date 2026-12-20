@@ -120,7 +120,9 @@ final class TeamsClientTest extends Scope
 
         $mail = $this->getLastEmailByAddress($email);
         $params = $this->extractQueryParamsFromEmailLink($mail['html']);
-        $this->assertTrue(isset($params['teamId'], $params['membershipId'], $params['userId'], $params['secret']));
+        foreach (['teamId', 'membershipId', 'userId', 'secret'] as $field) {
+            $this->assertNotEmpty($params[$field] ?? null, 'Missing invitation field ' . $field);
+        }
         $accept = [
             'query' => $this->getQuery(self::UPDATE_TEAM_MEMBERSHIP_STATUS),
             'variables' => [
@@ -134,16 +136,19 @@ final class TeamsClientTest extends Scope
         $this->assertTrue($accepted['body']['data']['teamsUpdateMembershipStatus']['confirm'] ?? null);
 
         $key = 'a_session_' . $projectId;
-        $this->assertTrue(isset($accepted['cookies'][$key], $accepted['cookies'][$key . '_legacy']));
+        $this->assertNotEmpty($accepted['cookies'][$key] ?? null);
+        $this->assertNotEmpty($accepted['cookies'][$key . '_legacy'] ?? null);
         $account = $this->client->call(Client::METHOD_GET, '/account', $headers + [
             'cookie' => $key . '=' . $accepted['cookies'][$key],
         ]);
         $this->assertSame(200, $account['headers']['status-code']);
-        $this->assertTrue($account['body']['$id'] === $invitation['body']['data']['teamsCreateMembership']['userId']);
+        $this->assertSame($invitation['body']['data']['teamsCreateMembership']['userId'], $account['body']['$id']);
 
         $retry = $this->client->call(Client::METHOD_POST, '/graphql', $headers, $accept);
-        $this->assertTrue(isset($retry['body']['errors'][0]));
-        $this->assertFalse(isset($retry['cookies'][$key]) || isset($retry['cookies'][$key . '_legacy']));
+        $this->assertNotEmpty($retry['body']['errors'] ?? null);
+        $cookieNames = \array_keys($retry['cookies']);
+        $this->assertNotContains($key, $cookieNames);
+        $this->assertNotContains($key . '_legacy', $cookieNames);
     }
 
     public function testGetTeams()
