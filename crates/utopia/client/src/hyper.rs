@@ -33,7 +33,7 @@ type InnerClient = LegacyClient<HttpsConnector<SafeConnector>, Full<Bytes>>;
 /// - Enforces [`Destinations`] on the exact [`IpAddr`] right before dialing
 ///   every TCP connection (including every redirect hop), preventing DNS
 ///   rebinding and IP-literal SSRF.
-/// - Builds `rustls` with an explicit `ring` crypto provider and either
+/// - Builds `rustls` with an explicit `aws-lc-rs` crypto provider and either
 ///   `webpki-roots` or a caller-supplied CA bundle, without touching global
 ///   provider state.
 /// - Pools idle keep-alive connections via `hyper-util` and `utopia-async`'s

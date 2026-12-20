@@ -10,9 +10,7 @@ use tokio_rustls::rustls::{self, pki_types::PrivatePkcs8KeyDer};
 
 #[tokio::test]
 async fn damaged_tls_reply_after_full_batch_is_unconfirmed_without_resending() {
-    // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange). Keep ring until the workspace chooses a post-quantum provider.
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let rcgen::CertifiedKey { cert, key_pair } = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
     let key = PrivatePkcs8KeyDer::from(key_pair.serialize_der());
     let config = rustls::ServerConfig::builder_with_provider(provider)

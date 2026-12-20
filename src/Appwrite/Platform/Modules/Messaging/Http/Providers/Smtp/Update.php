@@ -84,8 +84,8 @@ class Update extends Action
             ->param('port', null, new Nullable(new Range(1, 65535)), 'SMTP port.', true)
             ->param('username', '', new Text(0), 'Authentication username.', true)
             ->param('password', '', new PasswordFormat(new Text(0)), 'Authentication password.', true)
-            ->param('encryption', '', new WhiteList(['none', 'ssl', 'tls']), 'Encryption type. Can be \'ssl\' or \'tls\'', true, enum: new Enum(name: 'SmtpEncryption'))
-            ->param('autoTLS', null, new Nullable(new Boolean()), 'Enable SMTP AutoTLS feature.', true)
+            ->param('encryption', '', new WhiteList(['none', 'ssl', 'tls']), 'Encryption type. `tls` requires STARTTLS, `ssl` uses implicit TLS, and `none` sends mail and credentials in plaintext without STARTTLS. When omitted, the current setting is kept.', true, enum: new Enum(name: 'SmtpEncryption'))
+            ->param('autoTLS', null, new Nullable(new Boolean()), 'Used when no encryption type is set. When true, upgrade with STARTTLS if the server offers it, and refuse authentication if it does not. When false, send mail and credentials in plaintext.', true)
             ->param('mailer', '', new Text(0), 'The value to use for the X-Mailer header.', true)
             ->param('fromName', '', new Text(128), 'Sender Name.', true)
             ->param('fromEmail', '', new Email(), 'Sender email address.', true)
@@ -124,7 +124,7 @@ class Update extends Action
         $options = $provider->getAttribute('options');
 
         if (!empty($encryption)) {
-            $options['encryption'] = $encryption === 'none' ? '' : $encryption;
+            $options['encryption'] = $encryption;
         }
 
         if (!\is_null($autoTLS)) {

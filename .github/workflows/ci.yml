@@ -691,10 +691,12 @@ jobs:
         uses: $/.github/actions/nextest
 
       # The extension must not pull in tokio: Rust I/O runs outside Swoole's hooks, and a runtime
-      # does not survive Swoole's fork. utopia-queue's and worker-executions' ignored tests need a
-      # real JetStream server, and utopia-queue's, utopia-lock's, utopia-abuse's, utopia-feed's and
-      # utopia-schedule's a real Redis server. nextest runs the tests with the ignored ones, with the
-      # workspace's features so nothing builds twice; it runs no doctests, so cargo test runs those.
+      # does not survive Swoole's fork. rustls must not build on ring, in the workspace or any app:
+      # only aws-lc-rs offers the post-quantum key exchange (X25519MLKEM768). utopia-queue's and
+      # worker-executions' ignored tests need a real JetStream server, and utopia-queue's,
+      # utopia-lock's, utopia-abuse's, utopia-feed's and utopia-schedule's a real Redis server.
+      # nextest runs the tests with the ignored ones, with the workspace's features so nothing
+      # builds twice; it runs no doctests, so cargo test runs those.
       - name: Check the crates
         env:
           TASK: ${{ matrix.task }}
@@ -725,6 +727,15 @@ jobs:
               cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
               if cargo tree --locked -p utopia-extension -e normal --target all --prefix none --format "{p}" |
                 awk "{print \$1}" | grep -qxE "tokio|mio"; then echo "utopia-extension depends on tokio" >&2; false; fi &&
+              ring= &&
+              for manifest in Cargo.toml apps/*/Cargo.toml; do
+                if ! tree=$(cargo tree --locked --manifest-path "$manifest" -e normal,build,dev --target all --prefix none --format "{p}"); then
+                  echo "cargo tree failed for $manifest" >&2; ring=1
+                elif printf "%s\n" "$tree" | awk "{print \$1}" | grep -qx ring; then
+                  echo "$manifest depends on ring" >&2; ring=1
+                fi
+              done &&
+              [ -z "$ring" ] &&
               cargo fmt --all --check --manifest-path apps/task-schedule-alerts/Cargo.toml &&
               cargo clippy --manifest-path apps/task-schedule-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/task-schedule-alerts/Cargo.toml &&
@@ -798,9 +809,11 @@ jobs:
     # gcrunner refuses jobs from forks, so fork pull requests build on a
     # GitHub-hosted runner and hand the image on as an artifact instead.
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=build', github.run_id) || 'ubuntu-24.04' }}
-    # A push to main that misses the layer cache compiles the Rust stages with LTO in about 30
-    # minutes. A build cut off at 30 never writes its cache, so the next push compiled them again.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 60 }}
+    # A build that misses the layer cache compiles every Rust stage from scratch, all on the one
+    # builder: about 30 minutes for a push to main with LTO, and as long for a pull request that
+    # changes Cargo.lock. A build cut off at 30 never writes its cache, so every rerun compiled
+    # them again.
+    timeout-minutes: 60
     env:
       # Each pull request keeps a layer cache of its own beside main's, so builds of other
       # branches cannot evict it: one shared cache meant every build compiled the Rust stages.

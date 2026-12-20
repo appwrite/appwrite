@@ -32,7 +32,7 @@ webpki-roots.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-rustls.workspace = true
 
 [package.metadata.utopia]
 category = "transport"

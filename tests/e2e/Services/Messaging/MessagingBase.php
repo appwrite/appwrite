@@ -813,7 +813,7 @@ trait MessagingBase
                 'name' => 'SMTP1',
                 'host' => 'smtp.appwrite.io',
                 'port' => 587,
-                'security' => 'tls',
+                'encryption' => 'none',
                 'username' => 'my-username',
                 'password' => 'my-password',
                 'fromName' => 'sender name',
@@ -908,6 +908,9 @@ trait MessagingBase
             switch ($key) {
                 case 'apns':
                     $this->assertEquals(false, $response['body']['options']['sandbox']);
+                    break;
+                case 'smtp':
+                    $this->assertSame('none', $response['body']['options']['encryption']);
                     break;
             }
         }
@@ -1290,7 +1293,7 @@ trait MessagingBase
                 'name' => 'SMTP2',
                 'host' => 'smtp.appwrite.io',
                 'port' => 587,
-                'security' => 'tls',
+                'encryption' => 'none',
                 'username' => 'my-username',
                 'password' => 'my-password',
             ],
@@ -1363,7 +1366,7 @@ trait MessagingBase
             $this->assertEquals($providersParams[$name]['name'], $response['body']['name']);
 
             if ($name === 'smtp') {
-                $this->assertArrayHasKey('encryption', $response['body']['options']);
+                $this->assertSame('none', $response['body']['options']['encryption']);
                 $this->assertArrayHasKey('autoTLS', $response['body']['options']);
                 $this->assertArrayHasKey('mailer', $response['body']['options']);
                 $this->assertArrayNotHasKey('encryption', $response['body']['credentials']);
@@ -2794,6 +2797,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Appwrite',
             'fromEmail' => 'sender@appwrite.io',
             'enabled' => true,
@@ -3951,6 +3955,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Appwrite',
             'fromEmail' => 'attachments@appwrite.io',
             'enabled' => true,
@@ -4253,6 +4258,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Appwrite',
             'fromEmail' => 'sender@appwrite.io',
             'enabled' => true,
@@ -4892,6 +4898,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Sender',
             'fromEmail' => 'sender@appwrite.io',
             'enabled' => true,
