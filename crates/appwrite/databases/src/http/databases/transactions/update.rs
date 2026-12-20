@@ -157,8 +157,8 @@ pub(crate) async fn update(
                     let _ = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
                     return Err(error.into());
                 }
-                Err(error) if attempt == 3 => {
-                    tracing::error!(%error, "a transaction committed, but its status could not be stored");
+                Err(_) if attempt == 3 => {
+                    tracing::error!("a transaction committed, but its status could not be stored");
                 }
                 Err(_) => utopia_async::sleep(std::time::Duration::from_millis(100 * attempt)).await,
             }

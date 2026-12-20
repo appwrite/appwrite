@@ -42,7 +42,7 @@ use crate::geo::Geo;
 use crate::platform::context::{Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
-use crate::platform::{Finished, Group, Route, State};
+use crate::platform::{Emission, Finished, Group, Route, State};
 
 /// The shutdown work of a successful `api` request, prepared from its
 /// context when the response is final, and scheduled with the response's
@@ -89,7 +89,7 @@ pub(in crate::platform) struct Job {
     /// The bucket context of an event about a bucket's files.
     bucket: Option<Box<event::BucketContext>>,
     /// The events a commit wrote, one per document.
-    batch: Vec<super::super::Emission>,
+    batch: Vec<Emission>,
     created_users: Vec<(String, Bytes)>,
     /// An API key's disabled metrics: suffixes of the metric keys left out.
     disabled_metrics: Vec<String>,
@@ -314,10 +314,11 @@ impl Job {
         run.skipped("edition-shutdown");
         let project_payload = self.project.message_payload();
         let trimmed = project_payload.clone();
-        self.dispatch(&project_payload, &trimmed).await;
+        let batch = std::mem::take(&mut self.batch);
+        self.dispatch(&project_payload, &trimmed, batch).await;
     }
 
-    async fn run(self) {
+    async fn run(mut self) {
         // Functions, webhooks and events all carry the project's context.
         let project_payload = self.project.message_payload();
         let trimmed = project_payload.clone();
@@ -325,7 +326,8 @@ impl Job {
         abuse_reset::abuse_reset(&self.state, *self.route.labels(), self.abuse_trusted, &self.abuse_params).await;
         // The session limit only deletes rows and purges their cache, which
         // the work below neither reads nor orders against: it runs alongside.
-        utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed));
+        let batch = std::mem::take(&mut self.batch);
+        utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed, batch));
 
         // The edition's shutdown hooks: its groups' come after the `api` group's.
         let finished = Finished {
@@ -340,7 +342,7 @@ impl Job {
     }
 
     /// The messages, purges and records of the request, in PHP's order.
-    async fn dispatch(&self, project_payload: &Value, trimmed: &Value) {
+    async fn dispatch(&self, project_payload: &Value, trimmed: &Value, batch: Vec<Emission>) {
         let (project_payload, trimmed) = (project_payload.clone(), trimmed.clone());
         // `purge-function-events-cache`.
         if self.functions_changed
@@ -383,18 +385,20 @@ impl Job {
             }
         }
 
-        // One event for each document a commit wrote, published as the route's own is.
-        for emission in &self.batch {
+        // The batch was moved out before dispatch. Reuse one job for all document events
+        // without changing the request context used by audit, usage and edition hooks.
+        if !batch.is_empty() {
             let mut job = self.clone();
-            job.params = emission.params.clone();
-            job.payload = emission.payload.clone();
-            job.sensitive = emission.sensitive.clone();
-            job.database = emission.database.clone();
-            job.batch = Vec::new();
-            let database_type = job.database.as_ref().map(|database| database.kind.clone());
-            match event::generate_database_events(&emission.event, &job.params, database_type.as_deref()) {
-                Ok(events) => job.trigger(&events, &project_payload, &trimmed).await,
-                Err(e) => tracing::warn!(error = %e, pattern = emission.event, "event generation failed"),
+            for emission in batch {
+                job.params = emission.params;
+                job.payload = emission.payload;
+                job.sensitive = emission.sensitive;
+                job.database = emission.database;
+                let database_type = job.database.as_ref().map(|database| database.kind.as_str());
+                match event::generate_database_events(&emission.event, &job.params, database_type) {
+                    Ok(events) => job.trigger(&events, &project_payload, &trimmed).await,
+                    Err(e) => tracing::warn!(error = %e, pattern = emission.event, "event generation failed"),
+                }
             }
         }
 

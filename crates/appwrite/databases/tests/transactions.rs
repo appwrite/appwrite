@@ -1614,3 +1614,46 @@ async fn a_write_only_commit_publishes_to_the_reader() {
     assert_eq!(published[0]["data"]["payload"]["title"], "New");
     remove_databases("tx-write-only");
 }
+
+/// Only Ada can read n1. Bob can delete it without gaining read access.
+#[utopia_async::test]
+async fn a_write_only_delete_publishes_the_snapshot_only_to_the_reader() {
+    let stack = serving("tx-delete-only").await;
+    grant(&stack.seeded, "notes", &["delete(\"user:u2\")"]).await;
+    let target = "/v1/databases/legacy/collections/notes/documents/n1";
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    assert_eq!(stack.get(target, &[BOB]).await.status, 404);
+
+    // Stage with a key so the staging read succeeds. Commit as each transaction's owner.
+    for owner in [ADA, BOB] {
+        let created = write(&stack, "POST", TRANSACTIONS[0], &[owner], json!({})).await;
+        assert_eq!(created.status, 201);
+        let id = created.body["$id"].as_str().unwrap();
+        let staged = write(&stack, "DELETE", target, &keyed, json!({"transactionId": id})).await;
+        assert_eq!(staged.status, 204);
+        support::settle().await;
+        stack.sent.lock().unwrap().clear();
+
+        let path = format!("{}/{id}", TRANSACTIONS[0]);
+        let result = write(&stack, "PATCH", &path, &[owner], json!({"commit": true})).await;
+        support::settle().await;
+        let published = messages(&stack.sent, "PUBLISH", "realtime");
+        if owner == ADA {
+            assert_eq!((result.status, result.kind()), (401, "user_unauthorized"));
+            assert!(published.is_empty());
+            assert_eq!(stack.get(target, &[ADA]).await.body["text"], "Ada's");
+            continue;
+        }
+
+        assert_eq!(result.body["status"], "committed");
+        assert_eq!(stack.get(target, &keyed).await.status, 404);
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0]["roles"], json!(["user:u1"]));
+        assert_eq!(published[0]["data"]["events"][0], "databases.legacy.collections.notes.documents.n1.delete");
+        let payload = &published[0]["data"]["payload"];
+        assert_eq!(payload["$id"], "n1");
+        assert_eq!(payload["text"], "Ada's");
+    }
+    remove_databases("tx-delete-only");
+}

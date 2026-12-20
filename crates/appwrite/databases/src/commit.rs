@@ -200,7 +200,9 @@ pub(crate) async fn replay(db: &Database, plan: &Plan) -> std::result::Result<Re
                             }
                         }
                         Action::Delete => {
-                            let stored = db.get_document(table, id, Vec::new(), false).await?;
+                            // Lock the event snapshot until deletion. Only this read is internal.
+                            let read = db.get_document(table, id, Vec::new(), true);
+                            let stored = db.authorization().skip(read).await?;
                             removed = (!stored.is_empty()).then_some(stored);
                             let delete = db.delete_document(table, id);
                             let done = db.with_request_timestamp(if dependent { None } else { stamp() }, delete);
