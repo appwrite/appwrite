@@ -7,7 +7,7 @@ pub mod list;
 use php_std::datetime::TzInfo;
 use utopia_database::{Document, Value};
 
-use appwrite_core::platform::Context;
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 
 /// `APP_FUNCTION_EXECUTION_QUEUE_ALLOWANCE`: how long an execution may wait for an executor
@@ -20,14 +20,14 @@ const QUEUE_ALLOWANCE: i64 = 900;
 pub(crate) async fn function(context: &mut Context) -> Result<(Document, Option<Vec<String>>)> {
     let db = context.db()?;
     let id = context.required_str("functionId", &appwrite_core::validators::uid_for(&db))?;
-    let function = load(context, &db, &id).await?;
+    let function = load(&ActionContext::new(context), &db, &id).await?;
     let roles =
         if context.is_key() || context.is_privileged() { None } else { Some(context.authorization.role_names()) };
     Ok((function, roles))
 }
 
-async fn load(context: &Context, db: &utopia_database::Database, id: &str) -> Result<Document> {
-    let function = context.authorization.skip(db.get_document("functions", id, Vec::new(), false)).await?;
+async fn load(context: &ActionContext<'_>, db: &utopia_database::Database, id: &str) -> Result<Document> {
+    let function = context.authorization().skip(db.get_document("functions", id, Vec::new(), false)).await?;
     let unrestricted = context.is_key() || context.is_privileged();
     let enabled = function.get("enabled").is_some_and(|v| utopia_database::value::to_plain(v).truthy());
     if function.is_empty() || (!enabled && !unrestricted) {

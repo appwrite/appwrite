@@ -5,15 +5,15 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use appwrite_core::event::{self, Metric};
-use appwrite_core::platform::Context;
-use appwrite_core::{Error, ErrorType, Result, unported};
+use appwrite_core::platform::ActionContext;
+use appwrite_core::{Error, ErrorType, Result};
 use appwrite_executor::{ExecutionRequest, Executor, ExecutorError};
 use appwrite_runtimes::specification;
 use serde_json::{Map, Value, json};
 use utopia_database::{Document, datetime};
 use utopia_http::{Response, StatusCode};
 
-use super::{lost, retain_executions, runtimes};
+use super::{retain_executions, runtimes};
 use crate::unported::Unported;
 use appwrite_compute::model::{self, EXECUTION};
 use appwrite_core::database::documents::{Attributes, sequence_text};
@@ -53,9 +53,9 @@ fn truncate(kind: &str, text: &str) -> String {
     format!("{warning}{}", &text[start..])
 }
 
-fn executor(context: &Context) -> &'static Executor {
+fn executor(context: &ActionContext<'_>) -> &'static Executor {
     static EXECUTOR: OnceLock<Executor> = OnceLock::new();
-    let config = &context.state.config;
+    let config = context.config();
     EXECUTOR.get_or_init(|| Executor::new(config.executor_host.clone(), config.executor_secret.expose().clone()))
 }
 
@@ -63,7 +63,12 @@ fn text(document: &Document, key: &str) -> Value {
     Value::String(document.string(key).unwrap_or_default())
 }
 
-fn variables(context: &Context, function: &Document, deployment: &Document, job: &Value) -> Map<String, Value> {
+fn variables(
+    context: &ActionContext<'_>,
+    function: &Document,
+    deployment: &Document,
+    job: &Value,
+) -> Map<String, Value> {
     let version = function.string("version").unwrap_or_else(|| "v2".into());
     let headers = &job["headers"];
     let mut vars = Map::new();
@@ -78,7 +83,7 @@ fn variables(context: &Context, function: &Document, deployment: &Document, job:
             vars.insert(var.string_or_empty("key"), text(&var, "value"));
         }
     }
-    let config = &context.state.config;
+    let config = context.config();
     let protocol = if config.force_https { "https" } else { "http" };
     let hostname = config.platform["apiHostname"].as_str().unwrap_or_default();
     let runtime = runtimes(context).get(&version, &function.string_or_empty("runtime"));
@@ -88,13 +93,13 @@ fn variables(context: &Context, function: &Document, deployment: &Document, job:
         ("APPWRITE_FUNCTION_ID", json!(function.id())),
         ("APPWRITE_FUNCTION_NAME", text(function, "name")),
         ("APPWRITE_FUNCTION_DEPLOYMENT", json!(deployment.id())),
-        ("APPWRITE_FUNCTION_PROJECT_ID", json!(context.project.id)),
+        ("APPWRITE_FUNCTION_PROJECT_ID", json!(context.project().id)),
         ("APPWRITE_FUNCTION_RUNTIME_NAME", json!(runtime.map_or("", |r| r.name))),
         ("APPWRITE_FUNCTION_RUNTIME_VERSION", json!(runtime.map_or("", |r| r.version))),
         ("APPWRITE_FUNCTION_CPUS", json!(spec.cpus)),
         ("APPWRITE_FUNCTION_MEMORY", json!(spec.memory)),
         ("APPWRITE_VERSION", json!(VERSION)),
-        ("APPWRITE_REGION", text(&context.project.document, "region")),
+        ("APPWRITE_REGION", text(&context.project().document, "region")),
         ("APPWRITE_DEPLOYMENT_TYPE", text(deployment, "type")),
         ("APPWRITE_VCS_REPOSITORY_ID", text(deployment, "providerRepositoryId")),
         ("APPWRITE_VCS_REPOSITORY_NAME", text(deployment, "providerRepositoryName")),
@@ -138,14 +143,14 @@ fn name_values(headers: &Map<String, Value>, only: Option<&[&str]>) -> Vec<Value
 }
 
 pub(super) async fn run(
-    context: &mut Context,
+    context: &mut ActionContext<'_>,
     function: &Document,
     deployment: &Document,
-    job: &mut Value,
+    mut job: Value,
 ) -> Result<Response> {
     // The executor would run the customer's code: never for a copy.
-    if context.state.is_shadow() || appwrite_core::shadow::dry_run().is_some() {
-        return Err(unported::refuse(context, Unported::ExecutionForm));
+    if context.is_shadow() || appwrite_core::shadow::dry_run().is_some() {
+        return Err(context.refuse(Unported::ExecutionForm));
     }
     let version = function.string("version").unwrap_or_else(|| "v2".into());
     let runtime = runtimes(context)
@@ -155,10 +160,10 @@ pub(super) async fn run(
     let body = job["body"].as_str().unwrap_or_default().to_owned();
     let headers = job["headers"].as_object().cloned().unwrap_or_default();
     let request = ExecutionRequest {
-        project_id: context.project.id.clone(),
+        project_id: context.project().id.clone(),
         deployment_id: deployment.id().to_owned(),
         body: (!body.is_empty()).then_some(body),
-        variables: variables(context, function, deployment, job),
+        variables: variables(context, function, deployment, &job),
         timeout: function.get("timeout").map_or(0, utopia_database::value::to_long).max(0) as u64,
         image: runtime.image.clone(),
         source: deployment.string_or_empty("buildPath"),
@@ -218,11 +223,11 @@ pub(super) async fn run(
     execution["$updatedAt"] = json!(datetime::now());
     let snapshot = json!({"project": project, "execution": execution.clone()});
     let usage = usage(context, function, execution, spec.memory, spec.cpus);
-    let config = &context.state.config;
-    let publisher = &context.state.publisher;
+    let config = context.config();
+    let publisher = context.publisher();
     for (queue, message) in [(&config.queue_executions, snapshot), (&config.queue_usage, usage)] {
         if publisher.publish_value(queue, message).await.is_err() {
-            lost(context, "completion");
+            context.execution_publish_failed("completion");
         }
     }
     if timeout {
@@ -238,13 +243,13 @@ pub(super) async fn run(
     };
     let document = Document::new(fields)?;
     retain_executions(context, function).await;
-    let mut response = model::one(context, &EXECUTION, &document, &[])?;
+    let mut response = model::render_one(context.render(), &EXECUTION, &document, &[])?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
 }
 
 /// Usage/Listener `handleExecutionCompleted`.
-fn usage(context: &Context, function: &Document, execution: &Value, memory: i64, cpus: f64) -> Value {
+fn usage(context: &ActionContext<'_>, function: &Document, execution: &Value, memory: i64, cpus: f64) -> Value {
     let duration = execution["duration"].as_f64().unwrap_or(0.0);
     let compute = (duration * 1000.0) as i64;
     let mb_seconds = (memory as f64 * duration * cpus) as i64;
@@ -262,7 +267,7 @@ fn usage(context: &Context, function: &Document, execution: &Value, memory: i64,
         team_id: String::new(),
         team_internal_id: String::new(),
         country: String::new(),
-        region: context.state.config.region.clone(),
+        region: context.config().region.clone(),
         hostname: String::new(),
         user_agent: String::new(),
         ip: String::new(),
@@ -281,5 +286,5 @@ fn usage(context: &Context, function: &Document, execution: &Value, memory: i64,
         metric("executions.mbSeconds", mb_seconds),
         metric("functions.executions.mbSeconds", mb_seconds),
     ];
-    event::usage_message(context.project.trimmed_payload(), &metrics)
+    event::usage_message(context.project().trimmed_payload(), &metrics)
 }

@@ -331,7 +331,6 @@ dependencies = [
  "http-body-util",
  "serde_json",
  "tower",
- "tracing",
  "utopia-async",
  "utopia-cache",
  "utopia-database",
