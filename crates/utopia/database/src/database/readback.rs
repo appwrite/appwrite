@@ -101,6 +101,22 @@ pub(super) fn observe_link_insert(db: &Database, collection: &Collection, docume
     });
 }
 
+/// Keep the linked row's locked pre-image separate from its owner's.
+/// Leave the normal update future unchanged outside a sampled nested write.
+pub(crate) fn track_link_update<'a>(
+    table: &str,
+    write: super::BoxFuture<'a, Result<Document>>,
+) -> super::BoxFuture<'a, Result<Document>> {
+    if !LINK.try_with(|link| link.table == table).unwrap_or(false) {
+        return write;
+    }
+    Box::pin(async move {
+        let (result, snapshot) = capture_update(write).await;
+        let _ = LINK.try_with(|link| link.image.replace(snapshot.map(Box::new)));
+        result
+    })
+}
+
 /// Capture the last single insert of a create operation. The outer insert
 /// follows nested inserts. Discard the snapshot unless the operation commits.
 pub async fn capture<F: Future>(write: F) -> (F::Output, Option<Created>) {
@@ -401,7 +417,11 @@ impl Snapshot {
                 let old = patch.old.get_or(key, &Value::Null);
                 if let Some(link) = &attribute.relationship {
                     if link.has_column(attribute.side.unwrap_or(RelationshipSide::Parent)) {
-                        let intended = patch.requested.get(key).filter(|v| matches!(v, Value::Str(_))).unwrap_or(old);
+                        let intended = patch
+                            .requested
+                            .get(key)
+                            .filter(|v| matches!(v, Value::Str(_) | Value::Ext(Ext::Document(_))))
+                            .unwrap_or(old);
                         let same = match intended {
                             Value::Ext(Ext::Document(row)) => values_equal(stored, &Value::from(row.id())),
                             _ => values_equal(stored, intended),

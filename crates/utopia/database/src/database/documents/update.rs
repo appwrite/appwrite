@@ -113,6 +113,7 @@ impl Database {
                     let (collection, document, preparation, new_updated_at) =
                         (&collection, document.clone(), &preparation, &new_updated_at);
                     async move {
+                        super::super::readback::begin_links(collection);
                         let authorization = self.authorization();
                         let old = authorization
                             .skip(self.silent(self.skip_query_hooks(self.read_document(

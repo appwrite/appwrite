@@ -268,9 +268,19 @@ async fn excluded_writes_reach_php_before_effects() {
     drop(platform);
     // Only the declaring side has a relationship in Appwrite's catalog.
     let name = column(Attribute::string("name", 128), "string");
-    let teams = collection_of(&db, &legacy, "legacy", "teams", &[], false, true, vec![name]).await;
+    let teams = collection_of(&db, &legacy, "legacy", "teams", &[r#"read("any")"#], false, true, vec![name]).await;
     let team = support::relationship_column("team", "teams", "manyToOne", "players", "parent", false);
-    let players = collection_of(&db, &legacy, "legacy", "players", &[], false, true, vec![team]).await;
+    let players = collection_of(
+        &db,
+        &legacy,
+        "legacy",
+        "players",
+        &[r#"read("any")"#, r#"update("any")"#],
+        false,
+        true,
+        vec![team],
+    )
+    .await;
     let link = Relationship::many_to_one(&teams).key("team").two_way(false).two_way_key("players");
     db.create_relationship(&players, link).await.unwrap();
     // Staged single writes look up their transaction here instead of handing off.
@@ -410,6 +420,19 @@ async fn excluded_writes_reach_php_before_effects() {
                 "relationshipWrite",
             ),
             ("POST", players.to_owned(), json!({singular:"p4","data":{"team":null}}), "relationshipWrite"),
+            ("PATCH", format!("{players}/p1"), json!({"data":{"team":{"name":"No ID"}}}), "relationshipWrite"),
+            (
+                "PATCH",
+                format!("{players}/p1"),
+                json!({"data":{"team":{"$id":"t2","name":"Edited","$permissions":[]}}}),
+                "relationshipWrite",
+            ),
+            (
+                "PATCH",
+                format!("{players}/p1"),
+                json!({"data":{"team":{"$id":"t2","name":"Edited"}},"transactionId":"tx"}),
+                "relationshipWrite",
+            ),
             ("PATCH", format!("{players}/p1"), json!({"data":{"team":null}}), "relationshipWrite"),
             ("PATCH", format!("{players}/p1"), json!({"data":{"team":{"$id":"t2"}}}), "relationshipWrite"),
             ("PATCH", format!("{players}/p1"), json!({"data":{"team":"t2"},"transactionId":"tx"}), "relationshipWrite"),
@@ -518,6 +541,49 @@ async fn excluded_writes_reach_php_before_effects() {
         assert_eq!(db.adapter().count(&team_table, vec![], None).await.unwrap(), before);
         assert!(sent.lock().unwrap().is_empty());
     }
+    // A caller who can edit the parent and read the child still needs
+    // permission to edit the child. A rejected edit must leave the link alone.
+    let path = "/v1/databases/legacy/collections/players/documents/p1";
+    let edit = json!({"data":{"team":{"$id":"t2","name":"Edited"}}});
+    let denied = send_json(&platform, "PATCH", path, &[ADA], Some(&edit)).await;
+    assert_eq!(denied.kind(), "user_unauthorized");
+    let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
+    assert_eq!(stored.get("team"), Some(&Value::from("t1")));
+    let stored = db.adapter().get_document(&team_table, "t2", Vec::new(), false).await.unwrap();
+    assert_eq!(stored.get("name"), Some(&Value::from("Green")));
+
+    for (path, id, name) in [
+        (path, "t2", "Edited"),
+        ("/v1/tablesdb/legacy/tables/players/rows/p1", "t3", "Created"),
+        ("/v1/tablesdb/legacy/tables/players/rows/p1", "t3", "Renamed"),
+    ] {
+        let body = json!({"data":{"team":{"$id":id,"name":name}}});
+        let answer = send_json(&platform, "PATCH", path, &headers, Some(&body)).await;
+        assert_eq!(answer.status, 200);
+        assert_eq!(answer.body["team"]["$id"], id);
+        assert_eq!(answer.body["team"]["name"], name);
+        let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("team"), Some(&Value::from(id)));
+        let team = db.adapter().get_document(&team_table, id, Vec::new(), false).await.unwrap();
+        assert_eq!(team.get("name"), Some(&Value::from(name)));
+    }
+
+    // Reject the owner after the child was written. A PHP retry would
+    // duplicate the request and a partial commit would leave the new name.
+    let reject = format!(
+        "CREATE TRIGGER reject_owner BEFORE UPDATE ON {}_{players} WHEN OLD._uid = 'p1'
+        BEGIN SELECT RAISE(ABORT, 'owner refused'); END",
+        db.namespace()
+    );
+    db.adapter().raw_query().unwrap().raw_mutation(&reject, Default::default()).await.unwrap();
+    let body = json!({"data":{"team":{"$id":"t2","name":"Rolled back"}}});
+    let failed = send_json(&platform, "PATCH", path, &headers, Some(&body)).await;
+    assert!(failed.status >= 400);
+    let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
+    assert_eq!(stored.get("team"), Some(&Value::from("t3")));
+    let stored = db.adapter().get_document(&team_table, "t2", Vec::new(), false).await.unwrap();
+    assert_eq!(stored.get("name"), Some(&Value::from("Edited")));
+    assert!(sent.lock().unwrap().is_empty());
     drop(db);
     // A single upsert is served here, for a document and for a row. It is not handed off.
     for (target, field) in [(format!("{BOOKS}/b1"), "title"), (format!("{PEOPLE}/r1"), "name")] {

@@ -191,11 +191,14 @@ async fn direct_link(context: &mut Context, parents: &Parents) -> Result<bool> {
     }
     let nested = match fields.get(&key) {
         Some(Json::String(id)) if id != "0" && uid.is_valid(&Value::from(id.as_str())) => None,
-        Some(value @ Json::Object(child)) if create && !has_operator(value) => {
-            // Generated IDs cannot address an existing child. An explicit ID
-            // may update an existing row and needs the update readback path.
-            if child.get("$id").is_some_and(|id| id.as_str() != Some("unique()")) {
-                return Ok(false);
+        Some(value @ Json::Object(child)) if !has_operator(value) => {
+            // POST generates a fresh ID. PATCH names a specific child, which
+            // the relationship hook updates or creates in the same transaction.
+            match (create, child.get("$id")) {
+                (true, None) => {}
+                (true, Some(Json::String(id))) if id == "unique()" => {}
+                (false, Some(Json::String(id))) if id != "0" && uid.is_valid(&Value::from(id.as_str())) => {}
+                _ => return Ok(false),
             }
             let mut names = Vec::new();
             for (name, value) in child {
@@ -243,6 +246,7 @@ async fn direct_link(context: &mut Context, parents: &Parents) -> Result<bool> {
     }
     let related = Catalog::new(&catalog, parents).collection(&public_id).await?;
     if related.is_empty()
+        || !related.get("enabled").is_some_and(Value::truthy)
         || appwrite_core::database::filters::lacks_format_options(&related)
         || *target
             != format!(
@@ -253,7 +257,7 @@ async fn direct_link(context: &mut Context, parents: &Parents) -> Result<bool> {
     {
         return Ok(false);
     }
-    let schema = db.get_collection(target).await?;
+    let Some(schema) = db.find_collection(target).await? else { return Ok(false) };
     let attributes = schema.attributes()?;
     if !child.iter().all(|name| attributes.iter().any(|a| &a.key == name && a.relationship.is_none())) {
         return Ok(false);

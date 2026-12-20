@@ -385,6 +385,24 @@ async fn readback_checks_the_child_even_after_the_parent_changes() {
         }
         assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
     }
+    // Parent and child share an ID. The child must use its own locked
+    // image, including when a previously absent ID is created by PATCH.
+    for (id, name, verdict) in
+        [("same", "Edited", Verdict::Match), ("new", "Created", Verdict::Match), ("new", "Again", Verdict::Mismatch)]
+    {
+        let mut child = Document::default();
+        child.put("$id", Value::from(id)).put("name", Value::from(name));
+        let mut patch = Document::default();
+        patch.put("team", Value::from(child));
+        let update = db.update_document(&players, "same", patch);
+        let (result, snapshot) = capture_link(&players, "team", &teams, capture_update(update)).await;
+        result.unwrap();
+        if verdict == Verdict::Mismatch {
+            let edit = format!("UPDATE {}_{teams} SET name = 'other' WHERE _uid = 'new'", db.namespace());
+            assert_eq!(sql.raw_mutation(&edit, Default::default()).await.unwrap(), 1);
+        }
+        assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
+    }
     support::remove_databases(test);
 }
 

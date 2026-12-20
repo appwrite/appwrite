@@ -11123,6 +11123,28 @@ trait DatabasesBase
         $producer = $this->client->call(Client::METHOD_GET, $producerUrl, $headers);
         $this->assertSame(200, $producer['headers']['status-code']);
         $this->assertSame('Producer 1', $producer['body']['name']);
+
+        $albumUrl = $this->getRecordUrl($databaseId, $albumsId, 'album3');
+        $edited = $this->client->call(Client::METHOD_PATCH, $albumUrl, $headers, [
+            'data' => ['producer' => ['$id' => $producerId, 'name' => 'Producer 2']],
+        ]);
+        $this->assertSame(200, $edited['headers']['status-code']);
+        $this->assertSame($producerId, $edited['body']['producer']['$id']);
+        $producer = $this->client->call(Client::METHOD_GET, $producerUrl, $headers);
+        $this->assertSame(200, $producer['headers']['status-code']);
+        $this->assertSame('Producer 2', $producer['body']['name']);
+
+        $replacement = Id::unique();
+        $linked = $this->client->call(Client::METHOD_PATCH, $albumUrl, $headers, [
+            'data' => ['producer' => ['$id' => $replacement, 'name' => 'Producer 3']],
+        ]);
+        $this->assertSame(200, $linked['headers']['status-code']);
+        $stored = $this->client->call(Client::METHOD_GET, $albumUrl, $headers, [
+            'queries' => [Query::select(['*', 'producer.$id', 'producer.name'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($replacement, $stored['body']['producer']['$id']);
+        $this->assertSame('Producer 3', $stored['body']['producer']['name']);
     }
 
     public function testManyToManyRelationship(): void
