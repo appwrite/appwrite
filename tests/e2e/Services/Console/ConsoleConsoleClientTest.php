@@ -9,9 +9,9 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
-use Utopia\Config\Config;
 use Utopia\System\System;
 
 final class ConsoleConsoleClientTest extends Scope
