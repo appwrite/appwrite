@@ -157,8 +157,8 @@ fn event_bytes(content: php_std::Array) -> Bytes {
 /// The list as `$response->dynamic(new Document(['total' => $total, <group> => $documents]),
 /// MODEL_DOCUMENT_LIST | MODEL_ROW_LIST)` answers with it: `total`, then each document as
 /// [`document`] renders it, through the client's format filters (`V21::handleList()`).
-pub(crate) fn list(context: &Context, api: Api, total: i64, documents: Vec<Document>, kind: Kind) -> Result<Response> {
-    let cast = context.render().before(1, 9, 0);
+pub(crate) fn list(render: Render, api: Api, total: i64, documents: Vec<Document>, kind: Kind) -> Result<Response> {
+    let cast = render.before(1, 9, 0);
     let body = list_body(api, total, documents, kind, cast).map_err(unencodable)?;
     Ok(Response::json_bytes(StatusCode::OK, Bytes::from(body)))
 }

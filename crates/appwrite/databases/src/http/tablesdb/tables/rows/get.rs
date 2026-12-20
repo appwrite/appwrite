@@ -8,14 +8,14 @@ use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Labels, Route};
 use appwrite_core::{Result, ok, params};
 
-use crate::http::databases::collections::documents::get::{ReadQueries, TransactionId, read};
+use crate::http::databases::collections::documents::get::{QUERY_LENGTH, ReadQueries, TransactionId, read};
 use crate::{Api, GROUPS, LABELS, ROWS_READ};
 
 params! { Params {
     database_id: param!("databaseId", ProjectUid, "Database ID."),
     table_id: param!("tableId", ProjectUid, "Table ID. You can create a new table using the Database service [server integration](https://appwrite.io/docs/references/cloud/server-dart/tablesDB#createTable)."),
     row_id: param!("rowId", ProjectUid, "Row ID."),
-    queries: param!("queries", ReadQueries, "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long."),
+    queries: param!("queries", ReadQueries(QUERY_LENGTH), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long."),
     transaction_id: param!("transactionId", TransactionId, "Transaction ID to read uncommitted changes within the transaction."),
 } }
 

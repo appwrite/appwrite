@@ -539,7 +539,19 @@ fn every_route_is_its_php_action() {
                 vec!["databaseId", group, "key"]
             }
             "GET" | "POST" if route.name().starts_with("list") || sdk == "createQuery" => {
-                vec!["databaseId", group, "queries", "transactionId", "total", "ttl"]
+                let spec = spec.as_ref().expect("document and row lists declare SDK contracts");
+                let fields = spec["params"].as_array().unwrap();
+                assert_eq!(fields[2]["max"], if sdk == "createQuery" { 0 } else { 4096 }, "{at}");
+                assert_eq!(fields[2]["arrayMax"], 100, "{at}");
+                assert_eq!(fields[3]["nullable"], true, "{at}");
+                assert_eq!(fields[4]["default"], true, "{at}");
+                assert_eq!(fields[5]["max"], 86_400, "{at}");
+                assert_eq!(
+                    spec["responses"][0]["model"],
+                    if api == Api::Tables { "rowList" } else { "documentList" },
+                    "{at}"
+                );
+                fields.iter().map(|field| field["name"].as_str().unwrap()).collect()
             }
             "GET" => {
                 let spec = spec.as_ref().expect("single document and row reads declare SDK contracts");

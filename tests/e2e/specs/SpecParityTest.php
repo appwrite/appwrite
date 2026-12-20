@@ -143,6 +143,8 @@ final class SpecParityTest extends TestCase
             }
             if ($api === 'Databases') {
                 $contracts['Collections\\Documents\\Get'] = 'getDocument';
+                $contracts['Collections\\Documents\\XList'] = 'listDocuments';
+                $contracts['Collections\\Documents\\Queries\\Create'] = 'createDocumentsQuery';
                 $contracts['Collections\\Indexes\\XList'] = 'listIndexes';
                 $contracts['Collections\\Attributes\\Get'] = 'getAttribute';
                 $contracts['Collections\\Attributes\\XList'] = 'listAttributes';
@@ -152,6 +154,8 @@ final class SpecParityTest extends TestCase
             }
             if ($api === 'TablesDB') {
                 $contracts['Tables\\Rows\\Get'] = 'getRow';
+                $contracts['Tables\\Rows\\XList'] = 'listRows';
+                $contracts['Tables\\Rows\\Queries\\Create'] = 'createRowsQuery';
                 $contracts['Tables\\Columns\\Delete'] = 'deleteColumn';
                 $contracts['Tables\\Columns\\Boolean\\Create'] = 'createBooleanColumn';
                 $contracts['Tables\\Columns\\Boolean\\Update'] = 'updateBooleanColumn';

@@ -26,11 +26,11 @@ pub(crate) const QUERY_LENGTH: usize = 4096;
 /// `APP_LIMIT_ARRAY_PARAMS_SIZE`.
 pub(crate) const QUERY_COUNT: usize = 100;
 
-pub struct ReadQueries;
+pub struct ReadQueries(pub usize);
 
 impl Parameter for ReadQueries {
     fn metadata(&self) -> Json {
-        Field::ReadQueries(QUERY_LENGTH).metadata()
+        Field::ReadQueries(self.0).metadata()
     }
 }
 
@@ -38,7 +38,7 @@ impl Input for ReadQueries {
     type Output = Vec<String>;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        read_queries(context, name, QUERY_LENGTH)
+        read_queries(context, name, self.0)
     }
 }
 
@@ -64,7 +64,7 @@ params! { Params {
     database_id: param!("databaseId", ProjectUid, "Database ID."),
     collection_id: param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
     document_id: param!("documentId", ProjectUid, "Document ID."),
-    queries: param!("queries", ReadQueries, "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long."),
+    queries: param!("queries", ReadQueries(QUERY_LENGTH), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long."),
     transaction_id: param!("transactionId", TransactionId, "Transaction ID to read uncommitted changes within the transaction."),
 } }
 
@@ -105,11 +105,6 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 /// The validator takes any PHP array, so a list arrives as a JSON array and an array with other
 /// keys (`queries[1]=…&queries[0]=…`) as a JSON object, whose values are read in their order as
 /// PHP's `foreach` reads them.
-pub(crate) fn queries(context: &Context) -> Result<Vec<String>> {
-    let length = if context.request.method() == "POST" { 0 } else { QUERY_LENGTH };
-    read_queries(context, "queries", length)
-}
-
 fn read_queries(context: &Context, name: &str, length: usize) -> Result<Vec<String>> {
     let validator = ArrayList::new(Text::new(length), QUERY_COUNT);
     let value = context.optional(name, Json::Array(Vec::new()), &validator)?;
