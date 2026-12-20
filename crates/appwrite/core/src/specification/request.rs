@@ -453,5 +453,7 @@ pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Va
         }
         catalogs.insert(validator.into(), Value::Object(names));
     }
+    let runtimes = appwrite_runtimes::RuntimeRegistry::all_keys().map(Value::String).collect();
+    catalogs.insert("ComputeRuntime".into(), runtimes);
     Ok(catalogs)
 }

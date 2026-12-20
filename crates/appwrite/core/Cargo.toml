@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 aes-gcm.workspace = true
 appwrite-logging.workspace = true
+appwrite-runtimes = { path = "../runtimes" }
 async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
