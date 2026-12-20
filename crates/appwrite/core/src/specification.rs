@@ -7,6 +7,7 @@ mod request;
 mod response;
 pub use operation::Operation;
 pub use operation::Selection;
+pub use request::validator_catalogs;
 pub use response::{Condition, Model, Models};
 
 use std::collections::{HashMap, HashSet};

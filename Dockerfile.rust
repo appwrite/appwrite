@@ -50,7 +50,12 @@ FROM gcr.io/distroless/cc-debian12:nonroot AS production
 
 # Static data shared with the PHP API (same files, same semantics). The
 # Utopia crates embed their own data (domain lists, the Public Suffix List).
-COPY app/config/services.json app/config/sdk-security.json /usr/src/code/app/config/
+COPY app/config/auth-methods.json app/config/function-frameworks.json /usr/src/code/app/config/
+COPY app/config/services.json app/config/sdk-security.json app/config/frameworks.json app/config/regions.json app/config/protocols.json app/config/oAuthProviders.json /usr/src/code/app/config/
+COPY app/config/locale/codes.json app/config/locale/languages.json app/config/locale/templates.json /usr/src/code/app/config/locale/
+COPY app/config/scopes/project.json /usr/src/code/app/config/scopes/
+COPY app/config/storage/outputs.json /usr/src/code/app/config/storage/
+COPY app/config/avatars/browsers.json app/config/avatars/credit-cards.json app/config/avatars/flags.json /usr/src/code/app/config/avatars/
 COPY app/config/storage/logos /usr/src/code/app/config/storage/logos
 COPY app/config/locale/codes.json /usr/src/code/app/config/locale/codes.json
 COPY app/config/locale/phones.json /usr/src/code/app/config/locale/phones.json

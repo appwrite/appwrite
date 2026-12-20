@@ -1411,6 +1411,8 @@ jobs:
             crates
             apps/task-stats-resources
             app/assets/security
+            app/config/avatars
+            app/config/scopes
             app/config/locale
             app/config/storage/logos
 

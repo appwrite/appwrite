@@ -258,6 +258,13 @@ pub struct RuntimeRegistry {
 }
 
 impl RuntimeRegistry {
+    /// SDK catalogs list all runtime versions in declaration order, independent of host support.
+    pub fn all_keys() -> impl Iterator<Item = String> {
+        CATALOG
+            .iter()
+            .flat_map(|spec| spec.versions.iter().map(move |(version, _)| format!("{}-{version}", spec.family)))
+    }
+
     /// Builds runtime maps for the current host architecture (matching `app/config/runtimes.php`
     /// and `app/config/runtimes-v2.php`).
     pub fn for_host(v2_allowlist: &[String]) -> Self {

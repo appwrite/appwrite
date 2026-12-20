@@ -380,3 +380,141 @@ impl Operation {
         Ok(())
     }
 }
+
+/// Resolve validator choices from the same ordered configuration as the CE services.
+/// The first choice also supplies the SDK example for parameters without an override.
+pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Value>> {
+    fn read<T: serde::de::DeserializeOwned>(path: std::path::PathBuf) -> io::Result<T> {
+        serde_json::from_slice(&std::fs::read(&path)?)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {error}", path.display())))
+    }
+    let mut catalogs = Map::new();
+    for (validator, file) in [
+        ("SiteFramework", "frameworks.json"),
+        ("OAuthProviders", "oAuthProviders.json"),
+        ("Protocols", "protocols.json"),
+        ("ProjectScopes", "scopes/project.json"),
+        ("AuthMethods", "auth-methods.json"),
+        ("FunctionFramework", "function-frameworks.json"),
+        ("Region", "regions.json"),
+        ("OptionalServices", "services.json"),
+    ] {
+        let entries: Map<String, Value> = read(config.join(file))?;
+        let mut values: Vec<Value> = entries
+            .into_iter()
+            .filter(|(_, entry)| match validator {
+                "Region" => entry["disabled"] != true,
+                "OptionalServices" => entry["optional"] == true,
+                _ => true,
+            })
+            .map(|(key, _)| Value::String(key))
+            .collect();
+        if validator == "FunctionFramework" {
+            // An empty framework selects the default function runtime.
+            values.insert(0, Value::String(String::new()));
+        }
+        catalogs.insert(validator.to_owned(), Value::Array(values));
+    }
+    #[derive(serde::Deserialize)]
+    struct Locale {
+        code: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Language {
+        code2: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Templates {
+        email: Vec<String>,
+    }
+
+    let locales: Vec<Locale> = read(config.join("locale/codes.json"))?;
+    let languages: Vec<Language> = read(config.join("locale/languages.json"))?;
+    let templates: Templates = read(config.join("locale/templates.json"))?;
+    catalogs.insert("LocaleCodes".into(), locales.into_iter().map(|locale| Value::String(locale.code)).collect());
+    catalogs.insert(
+        "CaptionLanguage".into(),
+        languages.into_iter().map(|language| Value::String(language.code2)).collect(),
+    );
+    catalogs.insert("EmailTemplates".into(), templates.email.into());
+
+    let outputs: Map<String, Value> = read(config.join("storage/outputs.json"))?;
+    let mut formats: Vec<_> = outputs.into_iter().map(|(key, _)| Value::String(key)).collect();
+    catalogs.insert("ThumbnailFormat".into(), Value::Array(formats.clone()));
+    formats.push("auto".into());
+    catalogs.insert("ImageFormat".into(), Value::Array(formats));
+
+    for (validator, file) in [
+        ("Browser", "avatars/browsers.json"),
+        ("CreditCard", "avatars/credit-cards.json"),
+        ("Flag", "avatars/flags.json"),
+    ] {
+        let entries: Map<String, Value> = read(config.join(file))?;
+        let mut names = Map::new();
+        for (code, entry) in entries {
+            let name = entry["name"].as_str().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, format!("Missing name for {validator} {code}"))
+            })?;
+            names.insert(code, name.into());
+        }
+        catalogs.insert(validator.into(), Value::Object(names));
+    }
+    let runtimes = appwrite_runtimes::RuntimeRegistry::all_keys().map(Value::String).collect();
+    catalogs.insert("ComputeRuntime".into(), runtimes);
+    // PHP's default timezone_identifiers_list excludes backward compatibility aliases.
+    let mut timezones = Vec::new();
+    for name in php_std::datetime::identifiers() {
+        let zone = php_std::datetime::TzInfo::get(name)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("Invalid bundled timezone {name}")))?;
+        if zone.data().bc {
+            timezones.push(Value::String(name.to_owned()));
+        }
+    }
+    catalogs.insert("Timezone".into(), Value::Array(timezones));
+    // Preserve the declaration order of the Reviews Strength and Alert Severity enums.
+    catalogs.insert("ReviewStrength".into(), json!(["basic", "normal", "expert"]));
+    catalogs.insert("MonitorSeverity".into(), json!(["info", "warning", "error", "critical"]));
+    Ok(catalogs)
+}
+
+#[test]
+fn validator_catalogs_preserve_config_order_and_filter_unavailable_choices() -> io::Result<()> {
+    use std::fs;
+
+    let config = std::env::temp_dir().join(format!("appwrite-catalogs-{}", std::process::id()));
+    fs::create_dir(&config)?;
+    for directory in ["scopes", "locale", "storage", "avatars"] {
+        fs::create_dir(config.join(directory))?;
+    }
+    for file in [
+        "frameworks.json",
+        "oAuthProviders.json",
+        "protocols.json",
+        "scopes/project.json",
+        "auth-methods.json",
+        "function-frameworks.json",
+        "storage/outputs.json",
+    ] {
+        fs::write(config.join(file), r#"{"z":{},"a":{}}"#)?;
+    }
+    for file in ["browsers.json", "credit-cards.json", "flags.json"] {
+        fs::write(config.join("avatars").join(file), r#"{"z":{"name":"Zulu"},"a":{"name":"Alpha"}}"#)?;
+    }
+    fs::write(config.join("regions.json"), r#"{"z":{},"disabled":{"disabled":true},"a":{"disabled":false}}"#)?;
+    fs::write(config.join("services.json"), r#"{"z":{"optional":true},"core":{},"a":{"optional":true}}"#)?;
+    fs::write(config.join("locale/codes.json"), r#"[{"code":"fr"},{"code":"en"}]"#)?;
+    fs::write(config.join("locale/languages.json"), r#"[{"code2":"fr"},{"code2":"en"}]"#)?;
+    fs::write(config.join("locale/templates.json"), r#"{"email":["welcome","invite"]}"#)?;
+
+    let result = validator_catalogs(&config);
+    fs::remove_dir_all(config)?;
+    let catalogs = result?;
+    for name in ["ProjectScopes", "Region", "OptionalServices", "ThumbnailFormat"] {
+        assert_eq!(catalogs[name], json!(["z", "a"]), "{name}");
+    }
+    assert_eq!(catalogs["FunctionFramework"], json!(["", "z", "a"]));
+    assert_eq!(catalogs["ImageFormat"], json!(["z", "a", "auto"]));
+    assert_eq!(catalogs["LocaleCodes"], json!(["fr", "en"]));
+    assert_eq!(catalogs["Flag"].to_string(), r#"{"z":"Zulu","a":"Alpha"}"#);
+    Ok(())
+}
