@@ -4,6 +4,7 @@
 //! this crate, and neither depends on the other.
 #![forbid(unsafe_code)]
 
+pub mod configuration;
 pub mod deployments;
 pub mod listing;
 pub mod model;

@@ -222,57 +222,10 @@ final class SpecParityTest extends TestCase
         $this->assertSdkMetadata($actions);
     }
 
-    #[RunInSeparateProcess]
-    public function testComputeContractsDoNotLoadPhpActions(): void
-    {
-        $routes = $this->loadRustDeclarations();
-        foreach (['Functions' => ['Function', 'Execution'], 'Sites' => ['Site', 'Log']] as $module => $resources) {
-            $names = \array_column($routes[\strtolower($module)], 'name');
-            $expected = [
-                ($module === 'Functions' ? 'listFunctionFrameworks' : 'listFrameworks') => 'Frameworks\\XList',
-                'getTemplate' => 'Templates\\Get',
-                'listTemplates' => 'Templates\\XList',
-                'listSpecifications' => 'Specifications\\XList',
-                "get{$resources[0]}" => "{$module}\\Get",
-                "list{$module}" => "{$module}\\XList",
-                "update{$resources[0]}Deployment" => "{$module}\\Deployment\\Update",
-                'createDeployment' => 'Deployments\\Create',
-                'createTemplateDeployment' => 'Deployments\\Template\\Create',
-                'createVcsDeployment' => 'Deployments\\Vcs\\Create',
-                'getDeploymentDownload' => 'Deployments\\Download\\Get',
-                'createDuplicateDeployment' => 'Deployments\\Duplicate\\Create',
-                'updateDeploymentStatus' => 'Deployments\\Status\\Update',
-                'listDeployments' => 'Deployments\\XList',
-                'getDeployment' => 'Deployments\\Get',
-                'createVariable' => 'Variables\\Create',
-                'listVariables' => 'Variables\\XList',
-                'getVariable' => 'Variables\\Get',
-                'updateVariable' => 'Variables\\Update',
-            ];
-            if ($module === 'Functions') {
-                $expected['listRuntimes'] = 'Runtimes\\XList';
-                $expected['getExecution'] = 'Executions\\Get';
-                $expected['listExecutions'] = 'Executions\\XList';
-            } else {
-                $expected['getLog'] = 'Logs\\Get';
-                $expected['listLogs'] = 'Logs\\XList';
-            }
-            foreach ([...$resources, 'Deployment', 'Variable'] as $resource) {
-                $expected["delete{$resource}"] = "{$resource}s\\Delete";
-            }
-            foreach ($expected as $name => $class) {
-                $this->assertContains($name, $names);
-                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\{$module}\\Http\\{$class}", false), $name);
-            }
-            $service = $module === 'Functions' ? new FunctionsService() : new SitesService();
-            $actions = \array_intersect_key($service->getActions(), $expected);
-            $this->assertCount(\count($expected), $actions);
-            $this->assertSdkMetadata($actions);
-        }
-    }
-
     public static function completeServices(): \Generator
     {
+        yield 'Functions' => ['Functions', FunctionsService::class];
+        yield 'Sites' => ['Sites', SitesService::class];
         yield 'Teams' => ['Teams', TeamsService::class];
         yield 'VCS' => ['VCS', VCSService::class];
         yield 'Videos' => ['Videos', VideosService::class];
@@ -320,7 +273,7 @@ final class SpecParityTest extends TestCase
         // Only resolve the reference actions after checking that the exporter did not load them.
         $actions = (new $service())->getActions();
         $names = \array_column($routes[\strtolower($module)], 'name');
-        if (\in_array($module, ['Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Projects', 'GraphQL', 'Reviews', 'Videos'], true)) {
+        if (\in_array($module, ['Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Projects', 'GraphQL', 'Reviews', 'Videos', 'Functions'], true)) {
             // Callback and other internal actions have no SDK method.
             $actions = \array_filter($actions, static fn ($action) => !empty($action->getLabels()['sdk']));
         }
@@ -350,6 +303,21 @@ final class SpecParityTest extends TestCase
             );
             foreach ($action->getParams() as $key => $param) {
                 $expected = $param['validator'];
+                // A build plan can allow different sizes from a runtime plan.
+                if (\in_array($name, ['createFunction', 'updateFunction', 'createSite', 'updateSite'], true)
+                    && \in_array($key, ['buildSpecification', 'runtimeSpecification'], true)) {
+                    $actual = $route->getParams()[$key]['validator'];
+                    $this->assertIsCallable($actual);
+                    foreach (['buildSpecifications', 'runtimeSpecifications'] as $allowed) {
+                        $plan = ['buildSpecifications' => [], 'runtimeSpecifications' => []];
+                        $plan[$allowed] = ['s-1vcpu-512mb'];
+                        $reference = $expected($plan);
+                        $validator = $actual($plan);
+                        foreach ([null, 's-1vcpu-512mb', 'unknown'] as $size) {
+                            $this->assertSame($reference->isValid($size), $validator->isValid($size), "$name.$key.$allowed");
+                        }
+                    }
+                }
                 if ($name === 'createTextEmbeddings' && $key === 'model') {
                     $actual = $route->getParams()[$key]['validator'];
                     foreach (['nomic-embed-text', 'all-minilm', 'unknown'] as $model) {

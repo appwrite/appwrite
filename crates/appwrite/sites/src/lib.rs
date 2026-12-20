@@ -50,8 +50,10 @@ mod tests {
             .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
             .collect();
         let expected = [
+            ("POST", "/v1/sites", "createSite", "create"),
             ("GET", "/v1/sites/:siteId", "getSite", "get"),
             ("GET", "/v1/sites", "listSites", "list"),
+            ("PUT", "/v1/sites/:siteId", "updateSite", "update"),
             ("DELETE", "/v1/sites/:siteId", "deleteSite", "delete"),
             ("GET", "/v1/sites/frameworks", "listFrameworks", "listFrameworks"),
             ("POST", "/v1/sites/:siteId/deployments", "createDeployment", "createDeployment"),
@@ -157,6 +159,15 @@ mod tests {
                 assert_eq!(spec["contentType"], "*/*");
                 assert_eq!(spec["responses"][0]["code"], 200);
                 assert_eq!(spec["responses"][0]["model"], "none");
+                continue;
+            }
+            if matches!(route.name(), "createSite" | "updateSite") {
+                assert!(!route.is_rust());
+                let spec = route.spec().expect("configuration SDK contract");
+                let create = route.method() == Method::POST;
+                assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
+                assert_eq!(spec["responses"][0]["model"], "site");
+                assert_eq!(spec["params"][0]["validator"], if create { "CustomId" } else { "UID" });
                 continue;
             }
             if matches!(route.name(), "createVariable" | "updateVariable") {

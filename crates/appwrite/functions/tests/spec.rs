@@ -32,7 +32,77 @@ fn label(source: &str, name: &str) -> Vec<String> {
 #[test]
 fn every_route_is_its_php_action() {
     let files = [
+        (
+            "Functions/Create.php",
+            vec![
+                "functionId",
+                "name",
+                "runtime",
+                "execute",
+                "events",
+                "schedule",
+                "timeout",
+                "enabled",
+                "logging",
+                "entrypoint",
+                "commands",
+                "scopes",
+                "installationId",
+                "providerRepositoryId",
+                "providerBranch",
+                "providerSilentMode",
+                "providerRootDirectory",
+                "providerBranches",
+                "providerPaths",
+                "buildSpecification",
+                "runtimeSpecification",
+                "templateRepository",
+                "templateOwner",
+                "templateRootDirectory",
+                "templateVersion",
+                "deploymentRetention",
+                "interval",
+                "description",
+                "providerComments",
+                "providerDeployments",
+                "providerStatuses",
+                "framework",
+            ],
+        ),
         ("Functions/Get.php", vec!["functionId"]),
+        (
+            "Functions/Update.php",
+            vec![
+                "functionId",
+                "name",
+                "runtime",
+                "execute",
+                "events",
+                "schedule",
+                "timeout",
+                "enabled",
+                "logging",
+                "entrypoint",
+                "commands",
+                "scopes",
+                "installationId",
+                "providerRepositoryId",
+                "providerBranch",
+                "providerSilentMode",
+                "providerRootDirectory",
+                "providerBranches",
+                "providerPaths",
+                "buildSpecification",
+                "runtimeSpecification",
+                "deploymentRetention",
+                "interval",
+                "description",
+                "providerComments",
+                "providerDeployments",
+                "providerStatuses",
+                "framework",
+            ],
+        ),
         ("Functions/XList.php", vec!["queries", "search", "total"]),
         ("Functions/Delete.php", vec!["functionId"]),
         ("Runtimes/XList.php", vec!["total", "queries"]),
@@ -120,6 +190,8 @@ fn every_route_is_its_php_action() {
                 assert_eq!(field["name"], name, "{file}");
                 if name == "templateId" {
                     assert_eq!(field["max"], 128, "{file}");
+                } else if matches!(name, "installationId" | "providerRepositoryId") {
+                    assert_eq!(field["validator"], "Text", "{file}");
                 } else if name.ends_with("Id") {
                     assert_eq!(field["injections"][0], "dbForProject", "{file}");
                 }
