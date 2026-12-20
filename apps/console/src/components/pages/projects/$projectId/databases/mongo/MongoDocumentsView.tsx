@@ -365,7 +365,10 @@ export function MongoDocumentsView({
       toast.success(
         result.n === 1
           ? t('1 document deleted')
-          : `${result.n.toLocaleString()} ${t('documents deleted')}`,
+          : t('{count} documents deleted').replace(
+              '{count}',
+              result.n.toLocaleString(),
+            ),
       )
       setSelected(new Map())
       setDeleteSelectedOpen(false)
@@ -425,7 +428,7 @@ export function MongoDocumentsView({
         : t('Count unavailable')
       : total === 1
         ? t('1 document')
-        : `${total.toLocaleString()} ${t('documents')}`
+        : t('{count} documents').replace('{count}', total.toLocaleString())
 
   const results = (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -655,12 +658,15 @@ export function MongoDocumentsView({
       </DatabaseRowsFullscreenShell>
 
       {selected.size > 0 ? (
-        <div className="fixed bottom-4 start-1/2 z-50 w-[min(100%,calc(100vw-2rem))] max-w-md -translate-x-1/2 px-2 sm:w-auto sm:max-w-none sm:px-0">
+        <div className="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit max-w-[calc(100dvw-2rem)]">
           <div className="mx-auto flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border bg-background px-4 py-3 sm:min-w-[400px] sm:gap-3 sm:px-6">
             <Badge variant="secondary" className="h-6 px-2.5">
               {selected.size === 1
                 ? t('1 document selected')
-                : `${selected.size} ${t('documents selected')}`}
+                : t('{count} documents selected').replace(
+                    '{count}',
+                    selected.size.toLocaleString(),
+                  )}
             </Badge>
             <div className="flex items-center gap-2">
               <Button
@@ -693,6 +699,13 @@ export function MongoDocumentsView({
         collection={collection}
         state={editorState}
         fields={fields}
+        updateDisabledReason={
+          info?.type === 'timeseries'
+            ? t(
+                'MongoDB cannot replace a single document in a time series collection.',
+              )
+            : undefined
+        }
       />
       <MongoBulkWriteDialog
         open={bulkKind !== null}

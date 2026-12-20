@@ -388,8 +388,29 @@ async fn resource_tokens() {
         claims.insert("tokenId".into(), id.into());
         appwrite_core::auth::jwt::encode(OPENSSL_KEY, claims, 900)
     };
-    let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
     let closed = "/v1/storage/buckets/closed/files/shut";
+    // A failed access timestamp must leave the token's file grant intact.
+    struct ReadOnly;
+    impl appwrite_core::platform::Hooks for ReadOnly {
+        fn project_handle(&self, _: &appwrite_core::database::Project, db: &Database) -> appwrite_core::Result<()> {
+            db.set_read_only(Some(Arc::new(|_| {})));
+            Ok(())
+        }
+    }
+    let readonly = support::platform_with(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(ReadOnly),
+    )
+    .await;
+    let download = format!("{closed}/download?token={}", jwt("t1"));
+    assert_eq!(get(&readonly, &download, &[]).await.status, 200);
+    let token = db.get_document("resourceTokens", "t1", Vec::new(), false).await.unwrap();
+    assert!(token.get("accessedAt").is_none_or(|value| matches!(value, Value::Null)));
+
+    let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
     let answer = get(&platform, &format!("{closed}/download?token={}", jwt("t1")), &[]).await;
     assert_eq!((answer.status, answer.body.len()), (200, 100_000), "{}", answer.kind());
     assert_eq!(get(&platform, &format!("{closed}/view?token={}", jwt("t1")), &[]).await.status, 200);
@@ -402,6 +423,136 @@ async fn resource_tokens() {
     let forged = get(&platform, &format!("{closed}/download?token=x.y.z"), &[]).await;
     assert_eq!((forged.status, forged.kind()), (401, "user_unauthorized".to_owned()));
     cleanup("contents-tokens");
+}
+
+/// Stateless `resourceToken` JWTs (push notification images on `/view` and data exports on
+/// `project=console` `/download`) grant access to their exact file without any `resourceTokens`
+/// database row, and fail closed on project/type/expiry/id/sequence mismatches.
+#[utopia_async::test]
+async fn stateless_resource_tokens() {
+    let pools = pools("contents-stateless-tokens").await;
+    let (platform_db, db) = seed(&pools).await;
+    let dir = directory("contents-stateless-tokens");
+
+    // Project `p1`: closed bucket file (push image pattern).
+    let small = bytes(4096, 7);
+    put(&db, &dir, ("closed", "bucket_3"), Fixture::plain("shut", &small)).await;
+    let shut = db.authorization().skip(db.get_document("bucket_3", "shut", Vec::new(), false)).await.unwrap();
+    let shut_seq = appwrite_core::database::documents::sequence_text(&shut);
+
+    // Platform `console`: default bucket export file (data export pattern).
+    support::collections(&platform_db).await;
+    let console_bucket = support::bucket(&platform_db, "default", Vec::new(), true, true).await;
+    let console_bucket_seq = console_bucket.trim_start_matches("bucket_").to_owned();
+    let csv = b"id,name\n1,Ada\n";
+    put(
+        &platform_db,
+        &dir,
+        ("default", &console_bucket),
+        Fixture {
+            id: "export1",
+            name: "users.csv",
+            mime: "text/csv",
+            stored: csv.to_vec(),
+            size: csv.len(),
+            fields: Vec::new(),
+        },
+    )
+    .await;
+    let export = platform_db
+        .authorization()
+        .skip(platform_db.get_document(&console_bucket, "export1", Vec::new(), false))
+        .await
+        .unwrap();
+    let export_seq = appwrite_core::database::documents::sequence_text(&export);
+
+    let mint = |project_id: &str, bucket_id: &str, file_id: &str, bucket_seq: &str, file_seq: &str, max_age: i64| {
+        let mut claims = serde_json::Map::new();
+        claims.insert("resourceType".into(), "files".into());
+        claims.insert("projectId".into(), project_id.into());
+        claims.insert("bucketId".into(), bucket_id.into());
+        claims.insert("fileId".into(), file_id.into());
+        claims.insert("bucketInternalId".into(), bucket_seq.into());
+        claims.insert("fileInternalId".into(), file_seq.into());
+        appwrite_core::auth::jwt::encode(OPENSSL_KEY, claims, max_age)
+    };
+
+    let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
+    let closed = "/v1/storage/buckets/closed/files/shut";
+
+    // 1. Push image pattern: `/view` and `/download` succeed with zero `resourceTokens` rows.
+    let valid_p1 = mint("p1", "closed", "shut", "3", &shut_seq, 900);
+    assert!(valid_p1.len() <= 512, "token must fit Text(512) validator: len={}", valid_p1.len());
+    let view = get(&platform, &format!("{closed}/view?token={valid_p1}"), &[]).await;
+    assert_eq!((view.status, view.body.as_ref()), (200, small.as_slice()), "{}", view.kind());
+    assert!(view.header("content-disposition").starts_with("inline;"));
+
+    let download = get(&platform, &format!("{closed}/download?token={valid_p1}"), &[]).await;
+    assert_eq!((download.status, download.body.as_ref()), (200, small.as_slice()), "{}", download.kind());
+    assert!(download.header("content-disposition").starts_with("attachment;"));
+
+    // 2. Data export pattern: browser GET with `?project=console&token=...` and no auth headers.
+    let valid_console = mint("console", "default", "export1", &console_bucket_seq, &export_seq, 900);
+    assert!(valid_console.len() <= 512, "token must fit Text(512) validator: len={}", valid_console.len());
+    let export_res = get(
+        &platform,
+        &format!("/v1/storage/buckets/default/files/export1/download?project=console&token={valid_console}"),
+        &[("x-appwrite-project", "")],
+    )
+    .await;
+    assert_eq!((export_res.status, export_res.body.as_ref()), (200, csv.as_slice()), "{}", export_res.kind());
+    assert_eq!(
+        export_res.header("content-disposition"),
+        "attachment; filename=\"users.csv\"; filename*=UTF-8''users.csv"
+    );
+
+    // 3. Refusal cases: wrong project, wrong resourceType, expired, missing exp, wrong file/bucket/sequence.
+    let other_file = db.authorization().skip(db.get_document("bucket_3", "c", Vec::new(), false)).await.unwrap();
+    let other_file_seq = appwrite_core::database::documents::sequence_text(&other_file);
+    let wrong_project = mint("other", "closed", "shut", "3", &shut_seq, 900);
+    let expired = mint("p1", "closed", "shut", "3", &shut_seq, -60);
+    let wrong_file = mint("p1", "closed", "c", "3", &other_file_seq, 900);
+    let wrong_bucket = mint("p1", "public", "shut", "1", &shut_seq, 900);
+    let stale_sequence = mint("p1", "closed", "shut", "3", "999999", 900);
+
+    let mut wrong_type_claims = serde_json::Map::new();
+    wrong_type_claims.insert("resourceType".into(), "buckets".into());
+    wrong_type_claims.insert("projectId".into(), "p1".into());
+    wrong_type_claims.insert("bucketId".into(), "closed".into());
+    wrong_type_claims.insert("fileId".into(), "shut".into());
+    wrong_type_claims.insert("bucketInternalId".into(), "3".into());
+    wrong_type_claims.insert("fileInternalId".into(), shut_seq.clone().into());
+    let wrong_type = appwrite_core::auth::jwt::encode(OPENSSL_KEY, wrong_type_claims, 900);
+
+    // Setting `iat` without `exp` skips auto-`exp` in `jwt::encode`; stateless tokens must reject it.
+    let mut no_exp_claims = serde_json::Map::new();
+    no_exp_claims.insert("resourceType".into(), "files".into());
+    no_exp_claims.insert("projectId".into(), "p1".into());
+    no_exp_claims.insert("bucketId".into(), "closed".into());
+    no_exp_claims.insert("fileId".into(), "shut".into());
+    no_exp_claims.insert("bucketInternalId".into(), "3".into());
+    no_exp_claims.insert("fileInternalId".into(), shut_seq.into());
+    no_exp_claims.insert("iat".into(), 1_700_000_000_i64.into());
+    let no_exp = appwrite_core::auth::jwt::encode(OPENSSL_KEY, no_exp_claims, 900);
+
+    for (label, token) in [
+        ("wrong_project", wrong_project),
+        ("expired", expired),
+        ("wrong_file", wrong_file),
+        ("wrong_bucket", wrong_bucket),
+        ("stale_sequence", stale_sequence),
+        ("wrong_type", wrong_type),
+        ("no_exp", no_exp),
+    ] {
+        let res = get(&platform, &format!("{closed}/view?token={token}"), &[]).await;
+        assert_eq!((res.status, res.kind()), (401, "user_unauthorized".to_owned()), "{label}");
+    }
+
+    // Console export token cannot be replayed against `p1` (or vice versa).
+    let replay = get(&platform, &format!("{closed}/download?token={valid_console}"), &[]).await;
+    assert_eq!((replay.status, replay.kind()), (401, "user_unauthorized".to_owned()));
+
+    cleanup("contents-stateless-tokens");
 }
 
 /// The usage counts the bytes sent; a shadow process reads the same bytes, and answers a tee that

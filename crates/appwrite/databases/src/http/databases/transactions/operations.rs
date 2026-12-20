@@ -31,7 +31,12 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "createOperations",
     scopes: DOCUMENTS_WRITE,
     groups: GROUPS,
-    labels: Labels { abuse: WRITE_LIMITS, dry_run: true, ..LABELS },
+    labels: Labels {
+        abuse: WRITE_LIMITS,
+        dry_run: true,
+        before_abuse: Some(|context| Box::pin(check_databases(context, Api::Collections))),
+        ..LABELS
+    },
     action: action,
 );
 
@@ -54,11 +59,21 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     create(context, Api::Collections).await
 }
 
-/// `Operations\Create::action()`: `operations` checked one after another, each as the ones before
-/// it leave its document, then all of them staged in the transaction at once.
-pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> {
-    let db = context.db()?;
-    let transaction_id = context.required_str("transactionId", &api::uid(&db))?;
+#[derive(Clone)]
+struct Batch {
+    transaction_id: String,
+    transaction: Document,
+    operations: Vec<Json>,
+    max: i64,
+    databases: HashMap<String, Result<(Document, Database)>>,
+}
+
+#[derive(Clone)]
+struct CheckedBatch(Result<Batch>);
+
+/// Validate the complete envelope and the caller's transaction before opening any database.
+async fn batch(context: &mut Context, api: Api, db: &Database) -> Result<Batch> {
+    let transaction_id = context.required_str("transactionId", &api::uid(db))?;
     if let Some(reason) = context.param("operations").and_then(unported) {
         return Err(refuse(context, reason));
     }
@@ -72,31 +87,77 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         return Err(Error::with_message(ErrorType::GeneralBadRequest, "Operations array cannot be empty"));
     }
 
-    let transaction = staging::transaction(context, &db, &transaction_id).await?;
+    let transaction = staging::transaction(context, db, &transaction_id).await?;
     let settled = || Error::with_message(ErrorType::GeneralBadRequest, "Invalid or non\u{2011}pending transaction");
     let max = staging::check(context, &transaction, &transaction_id, operations.len(), settled)?;
 
+    Ok(Batch { transaction_id, transaction, operations, max, databases: HashMap::new() })
+}
+
+/// Resolve every distinct database before metering, without reading or staging documents.
+/// Validation and missing parents still fail in the action, in operation order.
+pub(crate) async fn check_databases(context: &mut Context, api: Api) -> Result<()> {
+    if context.state.config.edition != "cloud"
+        || context.state.is_shadow()
+        || context.param("operations").and_then(unported).is_some()
+    {
+        return Ok(());
+    }
+
+    let db = context.db()?;
+    let mut checked = batch(context, api, &db).await;
+    if let Ok(batch) = &mut checked {
+        for operation in &batch.operations {
+            let id = operation["databaseId"].as_str().unwrap_or_default();
+            if batch.databases.contains_key(id) {
+                continue;
+            }
+            let database = match api::database(context, &db, id).await {
+                Ok(database) => database,
+                Err(error) => {
+                    batch.databases.insert(id.to_owned(), Err(error));
+                    break;
+                }
+            };
+            let handle = write::write_database(context, &database).await?;
+            batch.databases.insert(id.to_owned(), Ok((database, handle)));
+        }
+    }
+    context.extensions.insert(CheckedBatch(checked));
+    Ok(())
+}
+
+/// `Operations\Create::action()`: `operations` checked one after another, each as the ones before
+/// it leave its document, then all of them staged in the transaction at once.
+pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> {
+    let db = context.db()?;
+    let Batch { transaction_id, transaction, operations, max, mut databases } = match context.extensions.remove() {
+        Some(CheckedBatch(checked)) => checked?,
+        None => batch(context, api, &db).await?,
+    };
     let trusted = api::trusted(context);
     // The transaction's operations, then those of this request as each is checked.
     let mut known = staging::known(&db, &transaction).await?;
     let stored = known.len();
-    let mut databases: HashMap<String, (Document, Database)> = HashMap::new();
     let mut collections: HashMap<(String, String), Parents> = HashMap::new();
     for operation in &operations {
         let field = |name: &str| operation.get(name).and_then(Json::as_str).unwrap_or_default();
         let (database_id, collection_id) = (field("databaseId"), field(api.group_param()));
         let (document_id, action) = (field(api.resource_param()), field("action"));
+        // The commit stores the ID a create names as it is staged, so `unique()` gets its generated ID here.
+        let generated = (action == "create" && document_id == "unique()").then(appwrite_core::database::unique_id);
+        let document_id = generated.as_deref().unwrap_or(document_id);
 
         let (database, databases_db) = match databases.entry(database_id.to_owned()) {
             Entry::Occupied(found) => found.into_mut(),
             Entry::Vacant(slot) => {
                 let database = api::database(context, &db, database_id).await?;
-                let Some(databases_db) = context.databases_db(&database).await? else {
-                    return Err(refuse(context, Unported::DedicatedDatabase));
-                };
-                slot.insert((database, databases_db))
+                let handle = write::write_database(context, &database).await?;
+                slot.insert(Ok((database, handle)))
             }
-        };
+        }
+        .as_ref()
+        .map_err(Clone::clone)?;
         let parents = match collections.entry((database_id.to_owned(), collection_id.to_owned())) {
             Entry::Occupied(found) => found.into_mut(),
             Entry::Vacant(slot) => {
@@ -129,6 +190,11 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
             Some(Value::Array(data)) => data,
             _ => Array::new(),
         };
+        if let Some(id) = &generated
+            && data.get_str("$id").is_some()
+        {
+            data.set(key("$id"), Value::from(id.as_str()));
+        }
         if let Some(permissions) = data.get_str("$permissions").filter(|value| !matches!(value, Value::Null)) {
             let permissions = permissions_of(permissions)?;
             let permissions = write::permissions(context, Some(permissions))?.unwrap_or_default();
@@ -148,7 +214,8 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
     }
 
     let staged = known.split_off(stored);
-    let transaction = db.authorization().skip(staging::stage(context, &db, &transaction_id, staged, max)).await?;
+    let transaction =
+        db.authorization().skip(staging::stage_operations(context, &db, &transaction_id, staged, max)).await?;
     let mut response = super::render(&transaction)?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
@@ -245,6 +312,10 @@ impl Operation {
         match fields.get(document) {
             None => return Some(format!("Key '{document}' is required for action '{action}'")),
             Some(id) if blank(id) => return Some(format!("Key '{document}' must be a non-empty string")),
+            // `unique()` is only for creating. A document may be stored under that text.
+            Some(Json::String(id)) if matches!(action, "update" | "delete") && id == "unique()" => {
+                return Some(format!("Key '{document}' must not be 'unique()' for action '{action}'"));
+            }
             Some(_) => {}
         }
         let array = |data: &Json| match data {

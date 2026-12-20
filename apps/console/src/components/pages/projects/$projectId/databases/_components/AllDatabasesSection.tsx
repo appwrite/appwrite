@@ -89,6 +89,7 @@ import {
 } from '@/lib/databases/database-compute'
 import { engineFromDatabaseTypeValue } from '@/lib/databases/database-type'
 import { DEDICATED_FEATURE_UNAVAILABLE } from '@/lib/databases/dedicated-engine'
+import { isMongoEngine } from '@/lib/databases/native-database-engines'
 import { mapDedicatedDatabaseSpecifications } from '@/lib/database-specs'
 import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { useT } from '@/lib/i18n/translate'
@@ -466,6 +467,7 @@ function AllDatabasesDedicatedGridCard({
           replicaCount={replicaCount}
           nodeStatuses={nodeStatuses}
           nodeMetrics={nodeMetrics}
+          replicaNoun={isMongoEngine(dedicated.engine) ? 'secondary' : 'replica'}
           withSectionDivider={false}
           className="h-full"
         />

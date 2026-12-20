@@ -213,6 +213,21 @@ impl Adapter for Sql {
         &self.state
     }
 
+    /// `SELECT ... FOR UPDATE` holds the row until commit. SQLite has no row
+    /// locks, but a stale snapshot fails to write instead of matching nothing.
+    fn locks_rows(&self) -> bool {
+        self.in_transaction()
+    }
+
+    fn engine_name(&self) -> &'static str {
+        match self.engine {
+            Engine::Postgres => "postgres",
+            Engine::MariaDb => "mariadb",
+            Engine::MySql => "mysql",
+            Engine::Sqlite => "sqlite",
+        }
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

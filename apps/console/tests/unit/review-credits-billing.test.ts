@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { Models } from '@appwrite.io/console'
 import {
   getReachedPlanUsageLimitKeys,
+  getSingleRecognizedPlanUsageLimitLabel,
   isPlanUsageLimitReached,
   isProjectLockedByPlanUsage,
   isReviewCreditsLimitReached,
@@ -11,20 +12,44 @@ import { buildOrganizationUsageCategoriesFromAggregation } from '@/lib/billing/p
 import { allowsReviewCreditsOverage } from '@/lib/appwrite/organization-review-credits'
 
 describe('review credits billing limits', () => {
-  test('spent review credits never suspend the project', () => {
+  test('spent review credits suspend the organization like any other limit', () => {
     const billingLimits = { reviewCredits: 120 }
 
-    expect(getReachedPlanUsageLimitKeys(billingLimits)).toEqual([])
-    expect(isPlanUsageLimitReached({ billingLimits })).toBe(false)
-    expect(isProjectLockedByPlanUsage({ billingLimits })).toBe(false)
+    expect(getReachedPlanUsageLimitKeys(billingLimits)).toEqual([
+      'reviewCredits',
+    ])
+    expect(isPlanUsageLimitReached({ billingLimits })).toBe(true)
+    expect(isProjectLockedByPlanUsage({ billingLimits })).toBe(true)
     expect(isReviewCreditsLimitReached(billingLimits)).toBe(true)
+    expect(getSingleRecognizedPlanUsageLimitLabel(billingLimits)).toBe(
+      'Code review credits',
+    )
   })
 
-  test('other limits still suspend alongside review credits', () => {
+  test('feature-metered limits are named in the message', () => {
+    expect(
+      getSingleRecognizedPlanUsageLimitLabel({ analyticsEvents: 101 }),
+    ).toBe('Analytics events')
+    expect(
+      getSingleRecognizedPlanUsageLimitLabel({ embeddingsNomicTokens: 101 }),
+    ).toBe('Text embeddings (Nomic)')
+    expect(
+      getSingleRecognizedPlanUsageLimitLabel({ embeddingsMinilmTokens: 101 }),
+    ).toBe('Text embeddings (MiniLM)')
+  })
+
+  test('several limits fall back to the generic message', () => {
     const billingLimits = { reviewCredits: 120, GBHours: 101 }
 
-    expect(getReachedPlanUsageLimitKeys(billingLimits)).toEqual(['GBHours'])
-    expect(isProjectLockedByPlanUsage({ billingLimits })).toBe(true)
+    expect(getReachedPlanUsageLimitKeys(billingLimits)).toEqual([
+      'reviewCredits',
+      'GBHours',
+    ])
+    expect(getSingleRecognizedPlanUsageLimitLabel(billingLimits)).toBeNull()
+  })
+
+  test('the budget cap is not a plan usage limit', () => {
+    expect(getReachedPlanUsageLimitKeys({ budgetLimit: 120 })).toEqual([])
   })
 
   test('credits under the allowance are not a limit', () => {

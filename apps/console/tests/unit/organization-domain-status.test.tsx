@@ -28,13 +28,14 @@ const children = ({ children }: { children?: ReactNode }) =>
 // The hooks pull in billing; loading Stripe would inject its script into the DOM
 mock.module('@stripe/stripe-js', () => ({ loadStripe: async () => null }))
 
+let tab = ''
 mock.module('@tanstack/react-router', () => ({
   ...actualRouter,
   Link: children,
   useNavigate: () => () => {},
   useParams: () => ({ orgId: 'org1', domainId: 'domain1' }),
   useLocation: () => ({
-    pathname: '/organizations/org1/domains/domain1',
+    pathname: `/organizations/org1/domains/domain1${tab}`,
     search: '',
     searchStr: '',
     hash: '',
@@ -86,7 +87,18 @@ const { View } = await import(
   )
 )
 
-function renderView(nameservers: string, deadline?: string | null) {
+const { DomainPrivacyCard } = await import(
+  join(
+    consoleRoot,
+    'src/components/pages/organizations/$orgId/domains/_components/DomainPrivacyCard.tsx',
+  )
+)
+
+function renderView(
+  nameservers: string,
+  deadline?: string | null,
+  attributes: { registrar?: string; transferStatus?: string } = {},
+) {
   const domain = {
     $id: 'domain1',
     domain: 'example.com',
@@ -95,6 +107,7 @@ function renderView(nameservers: string, deadline?: string | null) {
     autoRenewal: false,
     registrantVerificationEmail: 'owner@example.com',
     registrantVerificationDeadline: deadline,
+    ...attributes,
   } as unknown as Models.Domain
   return render(
     createElement(
@@ -107,7 +120,10 @@ function renderView(nameservers: string, deadline?: string | null) {
   )
 }
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  tab = ''
+})
 
 afterAll(async () => {
   mock.restore()
@@ -192,5 +208,94 @@ describe('organization domain registrant verification', () => {
     await waitFor(() =>
       expect(error).toHaveBeenCalledWith('Please try again in 15 minutes.'),
     )
+  })
+})
+
+describe('organization domain WHOIS privacy', () => {
+  function renderCard() {
+    return render(
+      createElement(
+        QueryClientProvider,
+        {
+          client: new QueryClient({
+            defaultOptions: { queries: { retry: false } },
+          }),
+        },
+        createElement(DomainPrivacyCard, { domainId: 'domain1' }),
+      ),
+    )
+  }
+
+  test('turns privacy off, and keeps it when the API refuses', async () => {
+    let refuse = false
+    let enabled = true
+    const call = spyOn(
+      sdk.forConsole.domains.client,
+      'call',
+    ).mockImplementation(async (method, _url, _headers, payload) => {
+      if (method === 'patch') {
+        if (refuse) throw new Error('Not supported')
+        enabled = payload?.enabled
+      }
+      return { enabled }
+    })
+    call.mockClear()
+    const view = renderCard()
+    const toggle = view.getByRole('switch') as HTMLButtonElement
+    const update = view.getByRole('button', {
+      name: 'Update',
+    }) as HTMLButtonElement
+
+    await waitFor(() => expect(view.getByText('Enabled')).toBeTruthy())
+    expect(update.disabled).toBe(true)
+
+    fireEvent.click(toggle)
+    fireEvent.click(update)
+    await waitFor(() => expect(enabled).toBe(false))
+    await waitFor(() => expect(view.getByText('Disabled')).toBeTruthy())
+    const [method, url] = call.mock.calls.at(-1)!
+    expect(method).toBe('patch')
+    expect(url.pathname).toEndWith('/domains/domain1/privacy')
+
+    refuse = true
+    await waitFor(() => expect(toggle.disabled).toBe(false))
+    fireEvent.click(toggle)
+    fireEvent.click(update)
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(view.getByText('Disabled')).toBeTruthy())
+  })
+
+  test.each([
+    ['registered with Appwrite', { registrar: 'appwrite' }, true],
+    ['at another registrar', { registrar: '' }, false],
+    [
+      'being transferred',
+      { registrar: 'appwrite', transferStatus: 'pending_registry' },
+      false,
+    ],
+  ])('for a domain %s', (_, attributes, shown) => {
+    const call = spyOn(sdk.forConsole.domains.client, 'call').mockResolvedValue(
+      { enabled: true },
+    )
+    call.mockClear()
+    tab = '/settings'
+    const view = renderView('Appwrite', null, attributes)
+
+    expect(view.getByText('Auto renewal')).toBeTruthy()
+    expect(view.queryByText('WHOIS privacy') !== null).toBe(shown)
+    const paths = call.mock.calls.map(([, url]) => url.pathname)
+    expect(paths.some((path) => path.endsWith('/privacy'))).toBe(shown)
+  })
+
+  test('cannot be changed while the setting is unknown', async () => {
+    spyOn(sdk.forConsole.domains.client, 'call').mockRejectedValue(
+      new Error('Route not found'),
+    )
+    const view = renderCard()
+
+    await waitFor(() =>
+      expect(view.getByText(/Could not load this setting/)).toBeTruthy(),
+    )
+    expect((view.getByRole('switch') as HTMLButtonElement).disabled).toBe(true)
   })
 })

@@ -1,5 +1,10 @@
 import type { DedicatedDatabaseCredentials } from '@/lib/databases/dedicated-engine'
 import type { CodeBlockLanguage } from '@/components/global/shared/CodeBlock'
+import {
+  maskMongoConnectionStringPassword as maskPassword,
+  mongoConnectionStringAuthSource,
+  mongoConnectionStringTls,
+} from '@/lib/mongo/connection-string'
 
 const MASKED_PASSWORD = '••••••••'
 
@@ -58,17 +63,29 @@ export function getMongoConnectionString(
   return `mongodb://${user}:${password}@${credentials.host}${port}/${database}?${params.toString()}`
 }
 
+/** The connection string with its password hidden, however it is encoded. */
 export function maskMongoConnectionStringPassword(
   connectionString: string,
-  password?: string,
 ): string {
-  if (!password) return connectionString
-  for (const candidate of [password, encodeURIComponent(password)]) {
-    if (connectionString.includes(`:${candidate}@`)) {
-      return connectionString.replace(`:${candidate}@`, `:${MASKED_PASSWORD}@`)
-    }
-  }
-  return connectionString
+  return maskPassword(connectionString, MASKED_PASSWORD)
+}
+
+/** The database users authenticate against: the URI's `authSource`, else the database. */
+export function getMongoAuthDatabase(
+  credentials: DedicatedDatabaseCredentials,
+): string {
+  return (
+    mongoConnectionStringAuthSource(getMongoConnectionString(credentials)) ??
+    credentials.database
+  )
+}
+
+/** Whether clients connect over TLS, read from the connection string. */
+export function getMongoTlsEnabled(
+  credentials: DedicatedDatabaseCredentials,
+): boolean {
+  const uri = getMongoConnectionString(credentials)
+  return uri ? mongoConnectionStringTls(uri) : credentials.ssl
 }
 
 function quoteJs(value: string): string {
@@ -77,6 +94,11 @@ function quoteJs(value: string): string {
 
 function quoteDouble(value: string): string {
   return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+}
+
+/** POSIX shell single quotes: nothing inside expands, not even `!` or `$`. */
+function quoteShell(value: string): string {
+  return `'${value.split("'").join("'\\''")}'`
 }
 
 export type MongoConnectSnippetContext = {
@@ -91,9 +113,7 @@ export function buildMongoEnv(
   masked: boolean,
 ): string {
   const uri = getMongoConnectionString(context.credentials)
-  const shown = masked
-    ? maskMongoConnectionStringPassword(uri, context.credentials.password)
-    : uri
+  const shown = masked ? maskMongoConnectionStringPassword(uri) : uri
   return `MONGODB_URI=${quoteDouble(shown)}`
 }
 
@@ -105,30 +125,31 @@ export function buildMongoConnectSnippet(
   const { credentials, collection } = context
   const database = credentials.database
   const uri = getMongoConnectionString(credentials)
-  const shownUri = masked
-    ? maskMongoConnectionStringPassword(uri, credentials.password)
-    : uri
+  const shownUri = masked ? maskMongoConnectionStringPassword(uri) : uri
 
   switch (tab) {
     case 'node':
       return `// npm install mongodb
+// Save as index.mjs, an ES module, so top-level await works.
 import { MongoClient } from 'mongodb'
 
 const client = new MongoClient(process.env.MONGODB_URI)
-await client.connect()
 
-const db = client.db(${quoteJs(database)})
-const documents = await db
-  .collection(${quoteJs(collection)})
-  .find()
-  .limit(10)
-  .toArray()
-console.log(documents)
-
-await client.close()
+try {
+  const documents = await client
+    .db(${quoteJs(database)})
+    .collection(${quoteJs(collection)})
+    .find()
+    .limit(10)
+    .toArray()
+  console.log(documents)
+} finally {
+  await client.close()
+}
 `
     case 'mongoose':
       return `// npm install mongoose
+// Save as index.mjs, an ES module, so top-level await works.
 import mongoose from 'mongoose'
 
 await mongoose.connect(process.env.MONGODB_URI)
@@ -192,7 +213,7 @@ func main() {
 }
 `
     case 'java':
-      return `// Gradle: implementation("org.mongodb:mongodb-driver-sync")
+      return `// Gradle: implementation("org.mongodb:mongodb-driver-sync:5.17.0")
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import org.bson.Document;
@@ -213,6 +234,7 @@ public class Main {
 `
     case 'php':
       return `<?php
+// pecl install mongodb (enable extension=mongodb in php.ini)
 // composer require mongodb/mongodb
 require 'vendor/autoload.php';
 
@@ -224,7 +246,7 @@ foreach ($collection->find([], ['limit' => 10]) as $document) {
 }
 `
     case 'mongosh':
-      return `mongosh ${quoteDouble(shownUri)}
+      return `mongosh ${quoteShell(shownUri)}
 
 # Then, at the prompt:
 show collections
@@ -243,8 +265,8 @@ export function buildMongoCopyAllText(
     `Username: ${credentials.username}`,
     `Password: ${credentials.password}`,
     `Database: ${credentials.database}`,
-    `Authentication database: ${credentials.database}`,
-    `TLS: ${credentials.ssl ? 'required' : 'off'}`,
+    `Authentication database: ${getMongoAuthDatabase(credentials)}`,
+    `TLS: ${getMongoTlsEnabled(credentials) ? 'required' : 'off'}`,
     `Connection string: ${getMongoConnectionString(credentials)}`,
   ]
     .filter(Boolean)

@@ -131,7 +131,9 @@ function ExplainOutput({ explain }: { explain: EJsonObject }) {
       <MongoExplainSummaryView summary={summary} executed={executed} />
       <details className="group">
         <summary className="flex cursor-pointer list-none items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground">
-          <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" />
+          {/* Points to the inline end when closed and down when open, in
+              either direction: the open rotation outranks the RTL turn. */}
+          <ChevronRight className="icon-no-rtl-flip h-3.5 w-3.5 transition-transform rtl:rotate-180 group-open:rotate-90" />
           {t('Full explain output')}
         </summary>
         <div className="mt-2 max-h-96 overflow-auto rounded-md bg-muted/30 px-3 py-2">
@@ -241,7 +243,10 @@ function ShellBlock({
           <span aria-hidden className="select-none text-muted-foreground/60">
             &gt;
           </span>
-          <span className="line-clamp-3 whitespace-pre-wrap break-all">
+          <span
+            dir="ltr"
+            className="line-clamp-3 whitespace-pre-wrap break-all"
+          >
             {block.statement}
           </span>
         </button>
@@ -439,6 +444,7 @@ export function MongoShellOutput({
                         key={example}
                         type="button"
                         onClick={() => onExample(example)}
+                        dir="ltr"
                         className="rounded-md border border-border bg-background px-2 py-1 font-mono text-[12px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
                       >
                         {example}

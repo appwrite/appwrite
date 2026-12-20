@@ -34,11 +34,16 @@
  * (see `fetchPostgresDatabaseConnections` / `fetchPostgresActiveConnections`).
  * Query EXPLAIN runs via `postgresql.createExecution` with `EXPLAIN (FORMAT JSON)`.
  *
- * Note: `mongo` has no `getPooler`, and its `createExecution` (hand-written
- * in `@/lib/appwrite/mongo`) takes a command document instead of SQL.
+ * Note: `mongo` has no `getPooler`, and its `createExecution` takes a
+ * `runCommand` document instead of SQL.
  */
 import type { Models } from '@appwrite.io/console'
 import type { ProjectSdk } from '@/lib/appwrite/sdk'
+import {
+  isMongoConnectionString,
+  mongoConnectionStringDatabase,
+  mongoConnectionStringTls,
+} from '@/lib/mongo/connection-string'
 
 /** Route a dedicated-DB call to the engine-specific service. Defaults to postgres. */
 export function dedicatedEngineService(
@@ -93,6 +98,14 @@ function parseDedicatedConnectionString(connectionString: string): {
   database: string
   ssl: boolean
 } {
+  // MongoDB URIs can list several hosts, which `new URL` rejects, and
+  // `mongodb+srv://` implies TLS.
+  if (isMongoConnectionString(connectionString)) {
+    return {
+      database: mongoConnectionStringDatabase(connectionString),
+      ssl: mongoConnectionStringTls(connectionString),
+    }
+  }
   try {
     const url = new URL(connectionString)
     const database = url.pathname.replace(/^\//, '') || ''

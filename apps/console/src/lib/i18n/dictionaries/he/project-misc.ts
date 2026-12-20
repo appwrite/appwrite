@@ -2108,6 +2108,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Compute over time': 'חישוב לאורך זמן',
   'Copy API endpoint': 'העתקת נקודת קצה של API',
   'Copy project ID': 'העתקת מזהה פרויקט',
+  'Copy environment ID': 'העתקת מזהה סביבה',
   "Couldn't load bandwidth": 'לא ניתן היה לטעון נתוני רוחב פס',
   "Couldn't load compute": 'לא ניתן היה לטעון נתוני חישוב',
   "Couldn't load executions": 'לא ניתן היה לטעון הרצות',
@@ -3812,6 +3813,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'השתמשו באותיות קטנות, ספרות ומקפים, והתחילו באות או בספרה.',
   'What your apps pass as the environment next to the project ID, so pick one you can type: staging, preview, qa.':
     'מה שהאפליקציות שלכם מעבירות כסביבה לצד מזהה הפרויקט, אז בחרו משהו שנוח להקליד: staging, preview, qa.',
+  'Use your project ID and environment ID, joined by a slash, as the access key and an API key with these Storage scopes as the secret:':
+    'השתמשו במזהה הפרויקט ובמזהה הסביבה, מופרדים בלוכסן, כמפתח הגישה, ובמפתח API עם הרשאות Storage אלה כסוד:',
   'Connect to this environment': 'התחברות לסביבה הזו',
   'Same endpoint and project ID as production. The environment ID is what tells them apart.':
     'אותו endpoint ואותו מזהה פרויקט כמו בפרודקשן. מזהה הסביבה הוא מה שמבדיל ביניהם.',
@@ -4811,7 +4814,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Log volume': 'נפח לוגים',
   'Message copied': 'ההודעה הועתקה',
   'Newer line': 'שורה חדשה יותר',
-  'No deployment selected': 'לא נבחרה פריסה',
   'No lines in this time range': 'אין שורות בטווח הזמן הזה',
   'No matching lines': 'אין שורות תואמות',
   'No resources found': 'לא נמצאו משאבים',
@@ -4821,7 +4823,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Only this resource': 'רק המשאב הזה',
   'Open function': 'פתיחת הפונקציה',
   'Open site': 'פתיחת האתר',
-  'Pick a deployment to see its logs.': 'בחרו פריסה כדי לראות את הלוגים שלה.',
   'Reset zoom': 'איפוס זום',
   'Search logs': 'חיפוש בלוגים',
   'Search resources': 'חיפוש משאבים',
@@ -4840,8 +4841,10 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'התוכנית שלכם שומרת לוגים לזמן מוגבל. בחרו טווח עדכני יותר, או שדרגו את התוכנית לשמירה ארוכה יותר.',
   'Show the last 24 hours': 'הצגת 24 השעות האחרונות',
   "Your project's runtime logs": 'לוגי זמן הריצה של הפרויקט',
-  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.':
-    'השורות שהפונקציות, האתרים ומסדי הנתונים הייעודיים שלכם כותבים יופיעו כאן תוך שניות, מוכנות לחיפוש, לסינון ולבדיקה. עדיין לא נכתב דבר בטווח הזמן הזה.',
+  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in the last 24 hours.':
+    'השורות שהפונקציות, האתרים ומסדי הנתונים הייעודיים שלכם כותבים יופיעו כאן תוך שניות, מוכנות לחיפוש, לסינון ולבדיקה. לא נכתב דבר ב-24 השעות האחרונות.',
+  'Nothing was written in this range. Pick a longer one to look further back.':
+    'לא נכתב דבר בטווח הזה. בחרו טווח ארוך יותר כדי להסתכל אחורה.',
   "Logs may not be collected in this project's region yet.":
     'ייתכן שעדיין לא נאספים לוגים באזור של הפרויקט הזה.',
   'Every line, as it is written': 'כל שורה, ברגע שנכתבת',
@@ -4963,4 +4966,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   Outage: 'השבתה',
   'Down for': 'לא זמין במשך',
   'Endpoints affected': 'נקודות קצה שנפגעו',
+  'The operation already finished.': 'הפעולה כבר הסתיימה.',
+  'Scan the collection and its indexes for corruption and inconsistencies. The standard check runs in the background without blocking reads and writes. The full check is slower and locks the collection while it runs.':
+    'סרקו את האוסף ואת האינדקסים שלו כדי לאתר נתונים פגומים וחוסר עקביות. הבדיקה הרגילה רצה ברקע בלי לחסום קריאות וכתיבות. הבדיקה המלאה איטית יותר ונועלת את האוסף בזמן שהיא רצה.',
 }

@@ -160,6 +160,19 @@ class Update extends Action
             throw new Exception(Exception::TRANSACTION_EXPIRED);
         }
 
+        $claim = function (string $status) use ($dbForProject, $transactionId) {
+            // Re-read under a lock, a concurrent commit of the same transaction must not apply its operations twice,
+            // a rollback must not mark a transaction rolled back after a commit claimed it,
+            // and staging, which takes the same lock, must not add operations after they are read below
+            $current = $dbForProject->getDocument('transactions', $transactionId, forUpdate: true);
+
+            if ($current->getAttribute('status', '') !== 'pending') {
+                return new Document();
+            }
+
+            return $dbForProject->updateDocument('transactions', $transactionId, new Document(['status' => $status]));
+        };
+
         if ($commit) {
             $operations = [];
             $totalOperations = 0;
@@ -173,21 +186,9 @@ class Update extends Action
             /** @var int|float|null $currentChange */
             $currentChange = null;
 
-            $claim = function () use ($dbForProject, $transactionId) {
-                // Re-read under a lock, a concurrent commit of the same transaction must not apply its operations twice,
-                // and staging, which takes the same lock, must not add operations after they are read below
-                $current = $dbForProject->getDocument('transactions', $transactionId, forUpdate: true);
-
-                if ($current->getAttribute('status', '') !== 'pending') {
-                    return new Document();
-                }
-
-                return $dbForProject->updateDocument('transactions', $transactionId, new Document(['status' => 'committing']));
-            };
-
             $transaction = ($isAPIKey || $isPrivilegedUser)
-                ? $authorization->skip(fn () => $dbForProject->withTransaction($claim))
-                : $dbForProject->withTransaction($claim);
+                ? $authorization->skip(fn () => $dbForProject->withTransaction(fn () => $claim('committing')))
+                : $dbForProject->withTransaction(fn () => $claim('committing'));
 
             if ($transaction->isEmpty()) {
                 throw new Exception(Exception::TRANSACTION_NOT_READY);
@@ -311,10 +312,21 @@ class Update extends Action
                                 $this->handleDeleteOperation($dbForDatabases, $collectionId, $documentId, $createdAt, $state);
                                 break;
                             case 'increment':
-                                $this->handleIncrementOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state);
-                                break;
                             case 'decrement':
-                                $this->handleDecrementOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state);
+                                try {
+                                    if ($action === 'increment') {
+                                        $this->handleIncrementOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state);
+                                    } else {
+                                        $this->handleDecrementOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state);
+                                    }
+                                } catch (NotFoundException $e) {
+                                    // Check visibility as the caller before earlier writes roll back.
+                                    if ($currentAttribute === null || $dbForDatabases->getDocument($collectionId, $documentId)->isEmpty()) {
+                                        throw $e;
+                                    }
+                                    $type = $this->isCollectionsAPI() ? Exception::ATTRIBUTE_NOT_FOUND : Exception::COLUMN_NOT_FOUND;
+                                    throw new Exception($type, previous: $e, params: [$currentAttribute]);
+                                }
                                 break;
                             case 'bulkCreate':
                                 $count = $this->handleBulkCreateOperation($dbForDatabases, $collectionId, $data, $createdAt, $state, $bulkDocuments[$operation->getId()]);
@@ -372,7 +384,10 @@ class Update extends Action
                 $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
                     'status' => 'failed',
                 ])));
-                throw new Exception(Exception::ATTRIBUTE_LIMIT_EXCEEDED, $e->getMessage());
+                $type = $currentAttribute !== null && !$this->isCollectionsAPI()
+                    ? Exception::COLUMN_LIMIT_EXCEEDED
+                    : Exception::ATTRIBUTE_LIMIT_EXCEEDED;
+                throw new Exception($type, $e->getMessage());
             } catch (TypeException $e) {
                 $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
                     'status' => 'failed',
@@ -621,11 +636,13 @@ class Update extends Action
         }
 
         if ($rollback) {
-            $transaction = $authorization->skip(fn () => $dbForProject->updateDocument(
-                'transactions',
-                $transactionId,
-                new Document(['status' => 'failed'])
-            ));
+            $transaction = ($isAPIKey || $isPrivilegedUser)
+                ? $authorization->skip(fn () => $dbForProject->withTransaction(fn () => $claim('rolled_back')))
+                : $dbForProject->withTransaction(fn () => $claim('rolled_back'));
+
+            if ($transaction->isEmpty()) {
+                throw new Exception(Exception::TRANSACTION_NOT_READY);
+            }
 
             $this->queueCleanup($publisherForDeletes, $project, $transaction);
         }

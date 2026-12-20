@@ -49,6 +49,13 @@ export const DEFAULT_SCOPES = [
   'distribution.submissions.write',
   'sandboxes.read',
   'sandboxes.write',
+  'ai.generations.read',
+  'ai.generations.write',
+  'ai.guardrails.read',
+  'ai.guardrails.write',
+  'ai.providers.read',
+  'ai.providers.write',
+  'project.policies.read',
   'domains.write',
   'executions.write',
   'migrations.write',
@@ -82,6 +89,11 @@ export type ConsoleAccess = {
   canSeeDistributionCredentials: boolean
   canSeeDistributionSubmissions: boolean
   canSeeSandboxes: boolean
+  canSeeAIGenerations: boolean
+  canSeeAIGuardrails: boolean
+  canSeeAIProviders: boolean
+  /** Project policies, such as the AI data policy (`project.policies.read`). */
+  canSeeProjectPolicies: boolean
   /** Activity / audit log events (`GET /activities/events`). */
   canSeeEvents: boolean
   canSeeBilling: boolean
@@ -109,6 +121,9 @@ export type ConsoleAccess = {
   canWriteDistributionCredentials: boolean
   canWriteDistributionSubmissions: boolean
   canWriteSandboxes: boolean
+  canWriteAIGenerations: boolean
+  canWriteAIGuardrails: boolean
+  canWriteAIProviders: boolean
   canWriteDomains: boolean
   canWriteExecutions: boolean
   canWriteMigrations: boolean
@@ -148,6 +163,10 @@ export function deriveAccessFromRolesScopes(
     canSeeDistributionCredentials: has('distribution.credentials.read'),
     canSeeDistributionSubmissions: has('distribution.submissions.read'),
     canSeeSandboxes: has('sandboxes.read'),
+    canSeeAIGenerations: has('ai.generations.read'),
+    canSeeAIGuardrails: has('ai.guardrails.read'),
+    canSeeAIProviders: has('ai.providers.read'),
+    canSeeProjectPolicies: has('project.policies.read'),
     canSeeEvents: has('events.read'),
     canSeeBilling: has('billing.read'),
     canWriteProjects: has('projects.write'),
@@ -181,6 +200,9 @@ export function deriveAccessFromRolesScopes(
     canWriteDistributionCredentials: has('distribution.credentials.write'),
     canWriteDistributionSubmissions: has('distribution.submissions.write'),
     canWriteSandboxes: has('sandboxes.write'),
+    canWriteAIGenerations: has('ai.generations.write'),
+    canWriteAIGuardrails: has('ai.guardrails.write'),
+    canWriteAIProviders: has('ai.providers.write'),
     canWriteDomains: has('domains.write'),
     canWriteExecutions: has('executions.write'),
     canWriteMigrations: has('migrations.write'),
