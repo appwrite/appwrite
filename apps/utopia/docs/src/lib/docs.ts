@@ -26,12 +26,15 @@ export interface Size {
 export interface LibrarySummary {
   slug: string
   title: string
+  /** Listed only while the debug menu is open (`debug` in content/categories.json); never in the site-wide figures. */
+  debug?: boolean
   category: string
   description: string
   status: Status
   /** The PHP package: `dir` is null once the whole package is removed, `version` set for one Composer installs. */
   php: { package: string; dir: string | null; version: string | null } | null
-  rust: { name: string; crate: string; dir: string; version: string; docs: string } | null
+  /** The crate on crates.io and docs.rs, and its mirror repository on GitHub with that repository's stars (null when GitHub did not answer the build). */
+  rust: { name: string; crate: string; dir: string; version: string; docs: string; repository: string; stars: number | null } | null
   /** PHP classes the extension serves from Rust, and classes of the package still written in PHP (null when its source is not in this repository). */
   classes: { rust: number; php: number | null }
   counts: {
@@ -217,6 +220,8 @@ export interface GraphNode {
   id: string
   kind: 'library' | 'app'
   title: string
+  /** Drawn only while the debug menu is open. */
+  debug?: boolean
   category: string | null
   status: Status | null
   description: string
@@ -255,6 +260,8 @@ export interface Library {
   library: LibrarySummary
   install: { cargo: string }
   overview: string
+  /** The crate docs' closing `# PHP` section: the PHP library it replaces and how the two differ (the vs PHP page's). */
+  php_notes?: string
   guide: GuideBlock[]
   dependencies: Dependencies
   /** The PHP classes the extension serves from this crate, and the package's classes still written in PHP. */
@@ -289,17 +296,30 @@ export async function loadLibrary(slug: string): Promise<Library | null> {
 
 export const STATUS: Record<Status, { label: string; note: string }> = {
   rust: { label: 'Rust', note: 'Appwrite runs the Rust crate: the PHP extension serves the library and none of its PHP is left.' },
-  partial: { label: 'Partly Rust', note: 'Appwrite runs some of its classes from the Rust crate; the rest are still PHP.' },
+  partial: { label: 'Partly Rust', note: 'The Rust crate is published and runs in Appwrite alongside the remaining PHP classes.' },
   switchable: { label: 'Rust, switchable', note: 'The Rust crate serves the PHP classes when switched on; the PHP source is still there to fall back to.' },
-  planned: { label: 'PHP', note: 'Written in PHP; no Rust crate yet.' },
+  planned: { label: 'PHP', note: 'Appwrite runs the PHP package.' },
 }
 
 /** Furthest along first. */
 export const STATUSES: Status[] = ['rust', 'partial', 'switchable', 'planned']
 
+/** Whether a library is listed: always, or only while the debug menu is open (`debug`). */
+export function listed(library: { debug?: boolean }, debug: boolean) {
+  return debug || !library.debug
+}
+
+/**
+ * The libraries with a Rust crate, which the site is about; the ones still only in PHP show on the vs PHP page alone.
+ * `debug`: whether the debug menu is open, which lists the debug-only crates too.
+ */
+export function crates<T extends { rust: unknown; debug?: boolean }>(libraries: T[], debug: boolean): T[] {
+  return libraries.filter((l) => l.rust && listed(l, debug))
+}
+
 /**
  * How many of the PHP libraries have a Rust crate behind them (partly or switchable included), of how
- * many PHP libraries there are. Crates with no PHP library (php-std) are not part of the move.
+ * many PHP libraries there are. Crates with no PHP library are not part of the move.
  */
 export function progress(libraries: Pick<LibrarySummary, 'status' | 'php'>[]) {
   const php = libraries.filter((l) => l.php)

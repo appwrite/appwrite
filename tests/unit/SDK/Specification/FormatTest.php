@@ -1495,6 +1495,36 @@ final class FormatTest extends TestCase
         $this->assertArrayNotHasKey('produces', $openApiMethod['x-appwrite']);
     }
 
+    public function testEventStreamResponseEmitsItsModel(): void
+    {
+        Method::$processed = [];
+        Method::$errors = [];
+
+        $route = (new Route('GET', '/v1/tests/stream'))
+            ->desc('Get test stream')
+            ->label('sdk', new Method(
+                namespace: 'test',
+                group: null,
+                name: 'getTestStream',
+                description: 'Get test stream.',
+                auth: [AuthType::ADMIN],
+                responses: [
+                    new SDKResponse(
+                        code: 200,
+                        model: Response::MODEL_HEALTH_STATUS,
+                    ),
+                ],
+                contentType: ContentType::EVENT_STREAM,
+            ));
+
+        $openApi = (new OpenAPI3(new Container(), [], [$route], [new HealthStatus()], [], ['console' => 0], 'console'))->parse();
+
+        $this->assertSame(
+            ['text/event-stream' => ['schema' => ['$ref' => '#/components/schemas/healthStatus']]],
+            $openApi['paths']['/tests/stream']['get']['responses']['200']['content']
+        );
+    }
+
     public function testAdditionalParametersAreIncludedInRequestBody(): void
     {
         Method::$processed = [];

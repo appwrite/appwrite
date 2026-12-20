@@ -36,7 +36,6 @@ use Utopia\Cache\Adapter\Filesystem;
 use Utopia\Cache\Adapter\Storage;
 use Utopia\Cache\Cache;
 use Utopia\Cdn\Certificates\Provider;
-use Utopia\Config\Config;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -46,7 +45,6 @@ use Utopia\Database\Exception\Conflict;
 use Utopia\Database\Exception\Restricted;
 use Utopia\Database\Exception\Structure;
 use Utopia\Database\Query;
-use Utopia\DSN\DSN;
 use Utopia\Lock\Distributed;
 use Utopia\Lock\Exception\Contention as LockContention;
 use Utopia\Platform\Action;
@@ -59,8 +57,6 @@ use Utopia\Storage\Exception\NotFoundException;
 use Utopia\System\System;
 use Utopia\Telemetry\Adapter as Telemetry;
 use Utopia\Usage\Tenant as UsageTenant;
-
-use function Swoole\Coroutine\batch;
 
 class Deletes extends Action
 {
@@ -500,44 +496,39 @@ class Deletes extends Action
         ], $dbForPlatform);
     }
 
-    private function cleanDatabase(
-        Document $databaseDoc,
-        callable $executionActionPerDatabase,
-        bool $projectTables,
-        array $projectCollectionIds
-    ): void {
-        $executionActionPerDatabase(
-            $databaseDoc,
-            fn (Database $dbForDatabases) => $this->cleanDatabaseCollections(
-                $dbForDatabases,
-                $projectTables,
-                $projectCollectionIds
-            )
-        );
-    }
+    private function cleanDatabaseCollections(Database $database, string $projectInternalId): void
+    {
+        $shared = $database->hasSharedTables();
+        $tenant = $database->getTenant();
+        if ($shared && ($tenant === null || (string) $tenant !== $projectInternalId)) {
+            throw new \RuntimeException('Project deletion requires the project tenant');
+        }
 
-    private function cleanDatabaseCollections(
-        Database $dbForDatabases,
-        bool $projectTables,
-        array $projectCollectionIds
-    ): void {
-        foreach ($dbForDatabases->cursor(Database::METADATA, batchSize: 25) as $collection) {
-            $collectionId = $collection->getId();
+        // A previous attempt may already have finished this dedicated database.
+        if (!$database->collectionExists(Database::METADATA)) {
+            return;
+        }
 
-            try {
-                if ($projectTables || !\in_array($collectionId, $projectCollectionIds, true)) {
-                    $dbForDatabases->deleteCollection($collectionId);
-                    continue;
-                }
+        $globals = [...$database->getGlobalCollections(), AbuseDatabase::COLLECTION];
+        foreach ($database->cursor(Database::METADATA, batchSize: 25) as $collection) {
+            $id = $collection->getId();
+            $owner = $collection->getTenant();
 
-                $this->deleteByGroup(
-                    $collectionId,
-                    [Query::orderAsc()],
-                    database: $dbForDatabases
-                );
-            } catch (Throwable $e) {
-                Console::error('Error deleting ' . $collectionId . ' ' . $e->getMessage());
+            if ($id === Database::METADATA || ($shared && $owner !== null && $owner !== $tenant)) {
+                continue;
             }
+
+            // Global metadata can precede this worker's config during a rollout.
+            if ($shared && ($owner === null || \in_array($id, $globals, true))) {
+                $database->deleteDocuments($id, [Query::orderAsc()]);
+                continue;
+            }
+
+            $database->deleteCollection($id);
+        }
+
+        if (!$shared) {
+            $database->deleteCollection(Database::METADATA);
         }
     }
 
@@ -1393,20 +1384,15 @@ class Deletes extends Action
         }
 
         $projectInternalId = $document->getSequence();
+        if ($projectInternalId === null || $projectInternalId === '') {
+            throw new \Exception('Missing project sequence');
+        }
 
-        $executionStore?->deleteProject($projectId);
         try {
             $logs?->delete($projectId);
         } catch (\Throwable $th) {
             // Rows expire with their TTL, so an unreachable log store must not block the deletion.
             Console::error("Failed to delete logs of project {$projectId}: " . $th->getMessage());
-        }
-
-        try {
-            $dsn = new DSN($document->getAttribute('database', 'console'));
-        } catch (\InvalidArgumentException) {
-            // TODO: Temporary until all projects are using shared tables
-            $dsn = new DSN('mysql://' . $document->getAttribute('database', 'console'));
         }
 
         // Delete Platforms
@@ -1567,101 +1553,31 @@ class Deletes extends Action
          */
         $dbForProject = $getProjectDB($document);
 
+        $dbForProject->setValidation(false);
         try {
-            /**
-             * Disable validation because of Cursor validation on $id underscores
-             */
-            $dbForProject->setValidation(false);
-
-
-            $projectCollectionIds = [
-                ...\array_keys(Config::getParam('collections', [])['projects']),
-                AbuseDatabase::COLLECTION,
-            ];
-
-            $sharedTables = \explode(',', System::getEnv('_APP_DATABASE_SHARED_TABLES', ''));
-
-            $projectTables = !\in_array($dsn->getHost(), $sharedTables);
-
-            $allDatabases = [
-                new Document([
-                    'database' => $document->getAttribute('database')
-                ]),
-                ...$dbForProject->find('databases', [
+            // The primary catalog is the only record of secondary pools. Keep it until every
+            // secondary finishes, and let failures reach the queue so a retry can rediscover them.
+            if ($dbForProject->collectionExists('databases')) {
+                $seen = [$document->getAttribute('database') => true];
+                foreach ($dbForProject->cursor('databases', [
                     Query::equal('type', [DATABASE_TYPE_DOCUMENTSDB, DATABASE_TYPE_VECTORSDB]),
-                    Query::limit(5000),
-                ]),
-            ];
-            $databasesToClean = [];
-
-            foreach ($allDatabases as $db) {
-                $key = $db->getAttribute('database');
-
-                if ($key) {
-                    $databasesToClean[$key] ??= $db;
-                }
-            }
-
-            $databasesToClean = array_values($databasesToClean);
-
-            $executionActionPerDatabase = function (Document $databaseDoc, $callback) use ($getDatabasesDB, $document) {
-                /**
-                * @var Database $dbForDatabases
-                */
-                $dbForDatabases = $getDatabasesDB($databaseDoc, $document);
-                $callback($dbForDatabases);
-            };
-
-            batch(array_map(
-                fn ($databaseDoc) => function () use ($databaseDoc, $executionActionPerDatabase, $projectTables, $projectCollectionIds) {
-                    try {
-                        $this->cleanDatabase(
-                            $databaseDoc,
-                            $executionActionPerDatabase,
-                            $projectTables,
-                            $projectCollectionIds
-                        );
-                    } catch (Throwable $th) {
-                        Console::error('Failed to delete database ' . $databaseDoc->getAttribute('database') . ': ' . $th->getMessage());
+                ]) as $database) {
+                    $dsn = $database->getAttribute('database');
+                    if (!$dsn || isset($seen[$dsn])) {
+                        continue;
                     }
-                },
-                $databasesToClean
-            ));
+                    $seen[$dsn] = true;
 
-            // Delete metadata table
-            if ($projectTables) {
-                batch(array_map(
-                    fn ($databaseDoc) => function () use ($databaseDoc, $executionActionPerDatabase) {
-                        try {
-                            $executionActionPerDatabase(
-                                $databaseDoc,
-                                fn (Database $dbForDatabases) =>
-                                    $dbForDatabases->deleteCollection(Database::METADATA)
-                            );
-                        } catch (Throwable $th) {
-                            Console::error('Failed to delete metadata table for database ' . $databaseDoc->getAttribute('database') . ': ' . $th->getMessage());
-                        }
-                    },
-                    $databasesToClean
-                ));
-            } else {
-                $queries = \array_map(
-                    fn ($id) => Query::notEqual('$id', $id),
-                    $projectCollectionIds
-                );
+                    $secondary = $getDatabasesDB($database, $document);
+                    // Two pools can point to the same physical namespace, e.g. VectorsDB on PostgreSQL.
+                    if ($secondary->collectionExists('databases') && !$secondary->findOne('databases', [Query::equal('$id', [$database->getId()])])->isEmpty()) {
+                        continue;
+                    }
 
-                $queries[] = Query::orderAsc();
-
-                try {
-                    $this->deleteByGroup(
-                        Database::METADATA,
-                        $queries,
-                        $dbForProject
-                    );
-                } catch (Throwable $th) {
-                    Console::error('Failed to delete metadata documents: ' . $th->getMessage());
+                    $this->cleanDatabaseCollections($secondary, $projectInternalId);
                 }
             }
+            $this->cleanDatabaseCollections($dbForProject, $projectInternalId);
 
             // Delete all storage directories
             try {
@@ -1734,6 +1650,10 @@ class Deletes extends Action
         } finally {
             $dbForProject->setValidation(true);
         }
+
+        // Last, so an unreachable execution store fails the job without leaving the
+        // project's rules, keys and databases behind; a retry deletes the rows.
+        $executionStore?->deleteProject($projectId);
     }
 
     private function deleteTeam(callable $getProjectDB, Document $document, Document $project): void
@@ -2473,7 +2393,8 @@ class Deletes extends Action
         /**
          * Delete deployment files
          */
-        match ($document->getAttribute('resourceType')) {
+        // Untyped deployments predate Sites and belong to Functions.
+        match ($document->getAttribute('resourceType') ?: 'functions') {
             'functions' => $this->deleteDeploymentFiles($deviceForFunctions, $document),
             'sites' => $this->deleteDeploymentFiles($deviceForSites, $document),
             default => throw new Exception('Invalid resource type')

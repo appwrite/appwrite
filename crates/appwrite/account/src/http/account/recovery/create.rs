@@ -2,22 +2,28 @@
 
 use serde_json::Value as Json;
 use utopia_database::datetime::Timestamp;
-use utopia_emails::EmailValidator;
 use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
-use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
+use appwrite_core::params;
+use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
 use appwrite_core::template::with_query;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::recovery::{issue, respond};
-use crate::links::{LinkMail, Redirect, base_template, link_mail};
+use crate::http::inputs::{EmailInput, RedirectUrl};
+use crate::links::{LinkMail, base_template, link_mail};
 use crate::{SESSIONS_WRITE, audit};
 
 const LIMITS: &[Limit] = &[
     Limit::attempts(&[Part::ProjectId, Part::Url, Part::Param("email")], 10, 3600),
     Limit::attempts(&[Part::Url, Part::Ip], 10, 3600),
 ];
+
+params! { Params {
+    email: param!("email", EmailInput, "User email."),
+    url: param!("url", RedirectUrl(false), "URL to redirect the user back to your app from the recovery email. Only URLs from hostnames in your project platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API."),
+} }
 
 pub const ROUTE: Route = route!(
     POST "/v1/account/recovery",
@@ -28,17 +34,22 @@ pub const ROUTE: Route = route!(
     audit: audit("recovery.create", ""),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Create password recovery",
+    description: "/docs/references/account/create-recovery.md",
+    group: "recovery",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(201, "token")],
+    serve: Rust(action)
 );
 
 /// `POST /v1/account/recovery`: a link that resets the password of the address's account,
 /// mailed to it, back to `url` on an allowed host. An address without an account answers the
 /// same and nothing is sent.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let email = context.required_str("email", &EmailValidator::default())?;
-    let redirect = Redirect::of(context);
-    let url = context.required_str("url", &redirect)?;
-    if context.state.config.smtp_host.is_empty() {
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let email = params.email;
+    let url = params.url;
+    if context.config().smtp_host.is_empty() {
         return Err(Error::with_message(ErrorType::GeneralSmtpDisabled, "SMTP Disabled"));
     }
     let email = email.to_lowercase();
@@ -63,7 +74,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
                 heading: false,
             },
         )?;
-        mail.enqueue(context).await;
+        context.enqueue_mail(&mail).await;
     }
     Ok(respond(context, &issued, &secret, ""))
 }

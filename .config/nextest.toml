@@ -1,8 +1,6 @@
 [profile.ci]
 fail-fast = false
 failure-output = "immediate-final"
-# The large-population measurements (2.5 to 8 minutes each, the slowest tests in the run) run
-# nightly instead: nightly.yml, "Measure / large populations". `--ignore-default-filter` runs them here.
 default-filter = """
 not (
   test(=hook::relationships::engine::large_population::a_large_population_sets_its_documents_in_linear_time)

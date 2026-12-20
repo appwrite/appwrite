@@ -209,9 +209,20 @@ export const FILTER_OPERATORS: FilterOperatorDef[] = [
 /** Get operators allowed for a column type. Excludes search/notSearch unless fulltextSearchable. For enum, excludes is null / is not null unless optional. */
 export function getOperatorsForType(
   columnType: FilterColumnType,
-  options?: { fulltextSearchable?: boolean; enumOptional?: boolean },
+  options?: {
+    fulltextSearchable?: boolean
+    enumOptional?: boolean
+    /** An array of enum values, such as a model's types, also takes `contains`. */
+    array?: boolean
+  },
 ): FilterOperatorDef[] {
-  let base = FILTER_OPERATORS.filter((op) => op.types.includes(columnType))
+  let base = FILTER_OPERATORS.filter(
+    (op) =>
+      op.types.includes(columnType) ||
+      (columnType === 'enum' &&
+        options?.array === true &&
+        op.key === 'contains'),
+  )
   if (options?.fulltextSearchable !== true) {
     base = base.filter((op) => op.key !== 'search' && op.key !== 'notSearch')
   }
@@ -230,6 +241,7 @@ export function getOperatorsForColumn(
   const base = getOperatorsForType(columnType, {
     fulltextSearchable: column.customAttributeSlot ? false : !!column.fulltextSearchable,
     enumOptional: columnType === 'enum' ? column.optional : undefined,
+    array: column.array,
   })
   if (!column.allowedOperators?.length) return base
   const allowed = new Set(column.allowedOperators)

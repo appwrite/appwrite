@@ -23,6 +23,7 @@ utopia-http.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
 [dev-dependencies]
+appwrite-account.workspace = true
 appwrite-logging.workspace = true
 http-body-util.workspace = true
 tower.workspace = true

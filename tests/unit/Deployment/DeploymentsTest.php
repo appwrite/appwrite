@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Deployment;
 
+use Appwrite\Auth\Key;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Extend\Exception;
 use OpenRuntimes\Orchestrator\Model\Artifact\Artifact;
@@ -209,6 +210,12 @@ final class DeploymentsTest extends TestCase
         $this->assertSame(['users.read'], Deployments::scopes($site));
     }
 
+    public function testClaimsNameTheFunctionOrSite(): void
+    {
+        $this->assertSame(['functionId' => 'function1'], Deployments::claims(new Document(['$id' => 'function1', '$collection' => 'functions'])));
+        $this->assertSame(['siteId' => 'site1'], Deployments::claims(new Document(['$id' => 'site1', '$collection' => 'sites'])));
+    }
+
     private function buildPayload(array $vars, string $projectId = 'project1'): array
     {
         // Presigned-URL and ephemeral-key signing both run before the
@@ -244,6 +251,15 @@ final class DeploymentsTest extends TestCase
             $this->assertStringContainsString(\json_encode("A\x00C\x00M\x00E_KEY"), $error->getMessage());
             $this->assertStringNotContainsString('secret', $error->getMessage());
         }
+    }
+
+    public function testPayloadKeyNamesTheFunctionItBuilds(): void
+    {
+        $payload = $this->buildPayload([]);
+
+        $key = Key::decode(new Document(['$id' => 'project1']), new Document(), new Document(), $payload['environment']['APPWRITE_FUNCTION_API_KEY']);
+        $this->assertSame('function1', $key->getFunctionId());
+        $this->assertSame('', $key->getSiteId());
     }
 
     public function testPayloadKeepsLegacyKeysTheClusterAccepts(): void

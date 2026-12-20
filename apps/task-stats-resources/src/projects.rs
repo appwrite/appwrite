@@ -317,6 +317,8 @@ mod pg_tls {
     fn client_config() -> Arc<rustls::ClientConfig> {
         static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
         Arc::clone(CONFIG.get_or_init(|| {
+            // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange). Keep ring until the workspace chooses a post-quantum provider.
+            #[allow(deprecated)]
             let provider = Arc::new(rustls::crypto::ring::default_provider());
             let mut roots = rustls::RootCertStore::empty();
             roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());

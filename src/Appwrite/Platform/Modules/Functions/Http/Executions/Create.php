@@ -3,8 +3,8 @@
 namespace Appwrite\Platform\Modules\Functions\Http\Executions;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Bus\Events\ExecutionCompleted;
 use Appwrite\Bus\Events\ExecutionScheduled;
 use Appwrite\Deployment\Deployments;
@@ -229,7 +229,7 @@ class Create extends Base
 
             if (!$current->isEmpty()) {
                 $jwtExpiry = $function->getAttribute('timeout', 900) + 60; // 1min extra to account for possible cold-starts
-                $jwtObj = new JWT(EncryptionKey::current(), 'HS256', $jwtExpiry, 0);
+                $jwtObj = new JWT(SigningKey::current(), 'HS256', $jwtExpiry, 0);
                 $jwt = $jwtObj->encode([
                     'projectId' => $project->getId(),
                     'userId' => $user->getId(),
@@ -242,12 +242,13 @@ class Create extends Base
         }
 
         $jwtExpiry = $function->getAttribute('timeout', 900) + 60; // 1min extra to account for possible cold-starts
-        $jwtObj = new JWT(EncryptionKey::current(), 'HS256', $jwtExpiry, 0);
+        $jwtObj = new JWT(SigningKey::current(), 'HS256', $jwtExpiry, 0);
         $apiKey = $jwtObj->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
             'projectSequence' => $project->getSequence(),
-            'scopes' => Deployments::scopes($function)
+            'scopes' => Deployments::scopes($function),
+            ...Deployments::claims($function),
         ]);
 
         $executionId = Id::unique();

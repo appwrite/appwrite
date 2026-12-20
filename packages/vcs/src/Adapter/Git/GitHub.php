@@ -38,6 +38,8 @@ class GitHub extends Git
      */
     public const GITHUB_APP_JWT_EXPIRY = 60 * 9;
 
+    protected const string APP_JWT_ALGORITHM = 'RS256';
+
     #[\Override]
     protected string $endpoint = 'https://api.github.com';
 
@@ -705,8 +707,7 @@ class GitHub extends Git
             'iss' => \is_string($appId) && ctype_digit($appId) ? (int) $appId : $appId,
         ];
 
-        // generate access token
-        $jwt = new JWT($privateKeyObj, 'RS256');
+        $jwt = new JWT($privateKeyObj, self::APP_JWT_ALGORITHM);
         $token = $jwt->encode($payload);
         $this->jwtToken = $token;
         $response = $this->call(self::METHOD_POST, '/app/installations/' . $this->installationId . '/access_tokens', ['Authorization' => 'Bearer ' . $token]);
