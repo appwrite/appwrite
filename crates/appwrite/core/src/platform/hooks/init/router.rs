@@ -437,8 +437,10 @@ mod tests {
         );
         let (kind, status, _, _) = refused(protected(forwarded)).expect("refused");
         assert_eq!((kind, status), ("general_access_forbidden", 401));
-        // Reserved domains are refused even to an internal request.
-        assert!(internal_domains(&platform, true, true).refusal("appwrite.global", &Document::default()).is_some());
+        assert!(
+            internal_domains(&platform, true, true).refusal("appwrite.global", &Document::default()).is_some(),
+            "a reserved domain must be refused even to an internal request"
+        );
     }
 
     fn request(target: &str, headers: &[(&str, &str)]) -> Request {
