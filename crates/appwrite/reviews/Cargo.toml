@@ -1,0 +1,20 @@
+[package]
+name = "appwrite-reviews"
+description = "Appwrite reviews and their SDK route declarations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+appwrite-core.workspace = true
+indexmap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+utopia-database.workspace = true
+utopia-http.workspace = true
+utopia-validators.workspace = true
+
+[lints]
+workspace = true

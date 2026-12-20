@@ -2,33 +2,10 @@
 
 namespace Appwrite\Platform\Tasks;
 
-use Appwrite\Network\Validator\PublicHostname;
-use Appwrite\Network\Validator\PublicURL;
-use Appwrite\Network\Validator\Redirect;
-use Appwrite\SDK\AuthType;
-use Appwrite\SDK\Method;
-use Appwrite\SDK\Specification\Format\OpenAPI3;
-use Appwrite\SDK\Specification\Specification;
-use Appwrite\Utopia\Request as AppwriteRequest;
-use Appwrite\Utopia\Response as AppwriteResponse;
 use Exception;
-use Swoole\Http\Request as SwooleRequest;
-use Swoole\Http\Response as SwooleResponse;
-use Utopia\Cache\Adapter\None;
-use Utopia\Cache\Cache;
-use Utopia\Client\Client;
-use Utopia\Client\Destinations\Anywhere;
-use Utopia\Config\Config;
+use RuntimeException;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
-use Utopia\Database\Adapter\MySQL;
-use Utopia\Database\Database;
-use Utopia\Database\Document;
-use Utopia\DI\Container;
-use Utopia\DNS\Lookup\Recursive;
-use Utopia\Http\Http;
-use Utopia\Http\Request as UtopiaRequest;
-use Utopia\Http\Response as UtopiaResponse;
 use Utopia\Platform\Action;
 use Utopia\System\System;
 use Utopia\Validator\Nullable;
@@ -52,24 +29,6 @@ class Specs extends Action
     public static function getName(): string
     {
         return 'specs';
-    }
-
-    public function getRequest(): UtopiaRequest
-    {
-        return new AppwriteRequest(new SwooleRequest());
-    }
-
-    public function getResponse(): UtopiaResponse
-    {
-        return new AppwriteResponse(new SwooleResponse());
-    }
-
-    protected function getFormatInstance(string $format, array $arguments)
-    {
-        return match ($format) {
-            'open-api3' => new OpenAPI3(...$arguments),
-            default => throw new Exception('Format not found: ' . $format)
-        };
     }
 
     /**
@@ -117,230 +76,29 @@ class Specs extends Action
             ->argument('--mode=examples');
     }
 
-    /**
-     * Number of authentication methods supported by each platform
-     * client: 1 (Session or JWT), server: 2 (Key and JWT), console: 1 (Admin)
-     *
-     * @return array{client: int, console: int, server: int}
-     */
-    protected function getAuthCounts(): array
-    {
-        return [
-            'client' => 1,
-            'server' => 2,
-            'console' => 1,
-        ];
-    }
-
-    /**
-     * Keys for each platform
-     *
-     * @return array{client: array, server: array, console: array}
-     */
-    protected function getKeys(): array
-    {
-        $config = \json_decode((string) \file_get_contents(__DIR__ . '/../../../../app/config/sdk-security.json'), true, flags: JSON_THROW_ON_ERROR);
-        $keys = [];
-        foreach ($config['platforms'] as $platform => $names) {
-            foreach ($names as $name) {
-                $keys[$platform][$name] = $config['keys'][$name];
-            }
-        }
-
-        return $keys;
-    }
-
-    public function getSDKPlatformsForRouteSecurity(array $routeSecurity): array
-    {
-        $platforms = [];
-        foreach ($routeSecurity as $auth) {
-            $platform = $auth instanceof AuthType ? $auth->getPlatform() : null;
-            if ($platform !== null) {
-                $platforms[] = $platform;
-            }
-        }
-
-        return $platforms;
-    }
-
     /** @return \Generator<int, array{?string, string}> */
-    protected function renderDocuments(bool $mocks): \Generator
+    private function renderDocuments(bool $mocks): \Generator
     {
-        $appRoutes = Http::getRoutes();
+        foreach ([...static::getPlatforms(), null] as $platform) {
+            yield [$platform, $this->renderDocument($platform, $mocks)];
+        }
+    }
 
-        /** @var AppwriteResponse $response */
-        $response = $this->getResponse();
-
-        // Mock dependencies needed by param validator injections in route definitions
-        $specsContainer = new Container();
-        $specsContainer->set('request', fn () => $this->getRequest());
-        $specsContainer->set('response', fn () => $response);
-        $mockDatabase = fn () => new Database(new MySQL(new \stdClass()), new Cache(new None()));
-        $specsContainer->set('dbForPlatform', $mockDatabase);
-        $specsContainer->set('dbForProject', $mockDatabase);
-        $specsContainer->set('redirectValidator', fn () => new Redirect([], []));
-        $specsContainer->set('publicURL', fn () => new PublicURL(new PublicHostname(new Anywhere(), new Recursive(['127.0.0.1']))));
-        $specsContainer->set('project', fn () => new Document([]));
-        $specsContainer->set('passwordsDictionary', fn () => []);
-        $specsContainer->set('localeCodes', fn () => \array_map(fn ($locale) => $locale['code'], Config::getParam('locale-codes', [])));
-        $specsContainer->set('plan', fn () => []);
-
-        $platforms = \array_values(static::getPlatforms());
-        $authCounts = $this->getAuthCounts();
-        $platformKeys = $this->getKeys();
-        $keys = [];
-
-        foreach ($platforms as $platform) {
-            $keys[$platform] = $platformKeys[$platform] ?? [];
+    private function renderDocument(?string $platform, bool $mocks): string
+    {
+        $preview = System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled';
+        $mode = $mocks ? 'mocks' : ($preview ? 'preview' : 'normal');
+        $command = (new Command('/usr/local/bin/appwrite-rust'))->argument('specs')->argument("--mode=$mode");
+        if ($platform !== null) {
+            $command->argument("--platform=$platform");
         }
 
-        $endpoint = System::getEnv('_APP_HOME', 'https://appwrite.io');
-        $email = System::getEnv('_APP_SYSTEM_TEAM_EMAIL', 'team@appwrite.io');
-        // Resolve full auth arrays through the active task (including subclass platforms).
-        foreach ($appRoutes as $method) {
-            foreach ($method as $route) {
-                $sdks = $route->getLabel('sdk', []);
-                foreach (\is_array($sdks) ? $sdks : [$sdks] as $sdk) {
-                    if ($sdk instanceof Method) {
-                        $sdk->setPlatforms($this->getSDKPlatformsForRouteSecurity($sdk->getAuth()));
-                    }
-                }
-            }
+        $stdout = '';
+        $stderr = '';
+        if (Console::execute($command, '', $stdout, $stderr) !== 0 || !\str_starts_with($stdout, '{') || !\json_validate($stdout)) {
+            throw new RuntimeException('Rust specification rendering failed');
         }
-
-        // One document per platform, then the canonical document (null) covering every platform.
-        foreach ([...$platforms, null] as $platform) {
-            $routes = [];
-            $models = [];
-            $services = [];
-            $routeNamespaces = [];
-
-            foreach ($appRoutes as $key => $method) {
-                foreach ($method as $route) {
-                    if (!$route->getLabel('docs', true) || (bool) $route->getLabel('mock', false) !== $mocks) {
-                        continue;
-                    }
-
-                    $sdks = $route->getLabel('sdk', false);
-
-                    if (empty($sdks)) {
-                        continue;
-                    }
-
-                    if (!\is_array($sdks)) {
-                        $sdks = [$sdks];
-                    }
-
-                    foreach ($sdks as $sdk) {
-                        $sdkPlatforms = $sdk->getPlatforms();
-
-                        if ($platform === null ? $sdkPlatforms === [] : !\in_array($platform, $sdkPlatforms, true)) {
-                            continue;
-                        }
-
-                        $routes[\spl_object_id($route)] = $route;
-                        $routeNamespaces[$sdk->getNamespace()] = true;
-                    }
-                }
-            }
-
-            /**
-             * Tag names must match Method namespaces (path tags), e.g. tablesDB.
-             * Service config keys stay lowercase (tablesdb); descriptions resolve
-             * case-insensitively from services.php.
-             */
-            $serviceDescriptions = [];
-            $configuredServices = [];
-
-            foreach (Config::getParam('services', []) as $service) {
-                $serviceKey = $service['key'] ?? '';
-                if ($serviceKey === '') {
-                    continue;
-                }
-
-                $serviceDescriptions[\strtolower($serviceKey)] = $service['subtitle'] ?? '';
-
-                if (
-                    !isset($service['docs']) // Skip service if not part of the public API
-                    || !isset($service['sdk'])
-                    || !$service['docs']
-                    || !$service['sdk']
-                ) {
-                    continue;
-                }
-
-                $servicePlatforms = $service['platforms'] ?? [];
-
-                if ($platform === null ? \array_intersect($servicePlatforms, $platforms) === [] : !\in_array($platform, $servicePlatforms)) {
-                    continue;
-                }
-
-                $configuredServices[$serviceKey] = $service['subtitle'] ?? '';
-            }
-
-            $seenServices = [];
-
-            foreach (\array_keys($routeNamespaces) as $namespace) {
-                $services[] = [
-                    'name' => $namespace,
-                    'description' => $serviceDescriptions[\strtolower($namespace)] ?? '',
-                ];
-                $seenServices[\strtolower($namespace)] = true;
-            }
-
-            foreach ($configuredServices as $serviceKey => $description) {
-                if (isset($seenServices[\strtolower($serviceKey)])) {
-                    continue;
-                }
-
-                $services[] = [
-                    'name' => $serviceKey,
-                    'description' => $description,
-                ];
-            }
-
-            $models = $response->getModels();
-
-            foreach ($models as $key => $value) {
-                if ($platform !== null && $platform !== APP_SDK_PLATFORM_CONSOLE && !$value->isPublic()) {
-                    unset($models[$key]);
-                }
-            }
-
-            $arguments = [
-                $specsContainer,
-                $services,
-                $routes,
-                $models,
-                $keys,
-                $authCounts,
-                $platform,
-            ];
-
-            foreach (['open-api3'] as $format) {
-                $formatInstance = $this->getFormatInstance($format, $arguments);
-                $specs = new Specification($formatInstance);
-
-                $formatInstance
-                    ->setParam('name', APP_NAME)
-                    ->setParam('description', 'Appwrite backend as a service cuts up to 70% of the time and costs required for building a modern application. We abstract and simplify common development tasks behind a REST APIs, to help you develop your app in a fast and secure way. For full API documentation and tutorials go to [https://appwrite.io/docs](https://appwrite.io/docs)')
-                    ->setParam('endpoint', 'https://cloud.appwrite.io/v1')
-                    ->setParam('endpoint.docs', 'https://<REGION>.cloud.appwrite.io/v1')
-                    ->setParam('version', APP_VERSION_STABLE)
-                    ->setParam('terms', $endpoint . '/policy/terms')
-                    ->setParam('support.email', $email)
-                    ->setParam('support.url', $endpoint . '/support')
-                    ->setParam('contact.name', APP_NAME . ' Team')
-                    ->setParam('contact.email', $email)
-                    ->setParam('contact.url', $endpoint . '/support')
-                    ->setParam('license.name', 'BSD-3-Clause')
-                    ->setParam('license.url', 'https://raw.githubusercontent.com/appwrite/appwrite/master/LICENSE')
-                    ->setParam('docs.description', 'Full API docs, specs and tutorials')
-                    ->setParam('docs.url', $endpoint . '/docs');
-
-                yield [$platform, \json_encode($specs->parse(), JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)];
-            }
-        }
+        return $stdout;
     }
 
     public function action(string $version, string $mode, ?string $git, ?string $message, ?string $branch): void
