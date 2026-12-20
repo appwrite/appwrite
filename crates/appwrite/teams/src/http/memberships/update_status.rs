@@ -36,6 +36,7 @@ pub const ROUTE: Route = route!(
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params {
+        // Verify the invitation against both path IDs before issuing a session.
         team_id,
         membership_id,
         user_id,

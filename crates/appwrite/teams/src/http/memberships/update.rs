@@ -36,6 +36,7 @@ pub const ROUTE: Route = route!(
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params {
+        // The membership must belong to this team before its roles can change.
         team_id,
         membership_id,
         roles,

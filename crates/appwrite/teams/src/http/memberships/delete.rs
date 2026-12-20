@@ -35,6 +35,7 @@ const LAST_OWNER: &str = "There must be at least one owner in the organization."
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params {
+        // Both path IDs must refer to the same team.
         team_id,
         membership_id,
     } = params;

@@ -6,7 +6,7 @@
 //! response models. The memberships apply the project's membership privacy
 //! policy as PHP does.
 //!
-//! PHP still owns invitation creation.
+//! Invitations also use the project authentication policy.
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Module, Route};
@@ -50,7 +50,7 @@ macro_rules! route {
             sdk: $sdk,
             scopes: $scopes,
             $(event: Some($event), audit: Some($audit),)?
-            groups: $crate::GROUPS,
+            groups: route!(@groups $method $(, $abuse)?),
             labels: route!(@labels $serve $method $(, $abuse)?),
             summary: $summary,
             description: $description,
@@ -62,14 +62,20 @@ macro_rules! route {
             serve: $serve $(($action))?,
         }
     };
-    (@labels Php $method:ident $(, $abuse:expr)?) => {
-        $crate::Labels { $(abuse: $abuse,)? ..$crate::Labels::NONE }
-    };
+    (@groups POST, $abuse:expr) => { &[$crate::Group::Api, $crate::Group::Teams, $crate::Group::Auth] };
+    (@groups $method:ident $(, $abuse:expr)?) => { $crate::GROUPS };
     (@labels Rust GET) => { $crate::LABELS };
-    (@labels Rust POST) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
-    (@labels Rust DELETE) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
-    (@labels Rust PATCH $(, $abuse:expr)?) => { $crate::Labels { dry_run: true, $(abuse: $abuse,)? ..$crate::Labels::NONE } };
-    (@labels Rust PUT) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
+    (@labels Rust POST, $abuse:expr) => {
+        $crate::Labels {
+            authentication: Some(appwrite_core::platform::Authentication::Invites),
+            dry_run: true,
+            abuse: $abuse,
+            ..$crate::Labels::NONE
+        }
+    };
+    (@labels Rust $method:ident $(, $abuse:expr)?) => {
+        $crate::Labels { dry_run: true, $(abuse: $abuse,)? ..$crate::Labels::NONE }
+    };
 }
 
 mod http;
@@ -95,12 +101,7 @@ mod tests {
         let routes = Teams.routes();
         assert_eq!(routes.len(), 13);
         assert!(routes.iter().all(|route| route.spec().is_some()));
-        assert!(routes.iter().all(|route| route.is_rust()
-            == (route.method() == Method::GET
-                || route.method() == Method::PUT
-                || route.method() == Method::DELETE
-                || route.name() == "createTeam"
-                || route.method() == Method::PATCH)));
+        assert!(routes.iter().all(Route::is_rust));
         let routes: Vec<(&str, &str, &str, &str)> = routes
             .iter()
             .filter(|route| route.is_rust())
@@ -114,6 +115,7 @@ mod tests {
             ("PUT", "/v1/teams/:teamId", "updateTeamName", "updateName"),
             ("GET", "/v1/teams/:teamId/prefs", "getTeamPreferences", "getPrefs"),
             ("PUT", "/v1/teams/:teamId/prefs", "updateTeamPreferences", "updatePrefs"),
+            ("POST", "/v1/teams/:teamId/memberships", "createTeamMembership", "createMembership"),
             ("GET", "/v1/teams/:teamId/memberships/:membershipId", "getTeamMembership", "getMembership"),
             ("GET", "/v1/teams/:teamId/memberships", "listTeamMemberships", "listMemberships"),
             ("PATCH", "/v1/teams/:teamId/memberships/:membershipId", "updateTeamMembership", "updateMembership"),
@@ -132,7 +134,11 @@ mod tests {
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Teams.routes().into_iter().filter(Route::is_rust) {
-            assert_eq!(route.groups(), [Group::Api, Group::Teams], "{}", route.path());
+            if route.name() == "createTeamMembership" {
+                assert_eq!(route.groups(), [Group::Api, Group::Teams, Group::Auth]);
+            } else {
+                assert_eq!(route.groups(), GROUPS);
+            }
             if route.method() != Method::GET {
                 assert_eq!(
                     route.scopes(),

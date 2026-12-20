@@ -107,6 +107,17 @@ async fn shadow_teams_reads_write_nothing() {
 async fn team_update_dry_runs_return_changes_without_persisting_or_delivering_them() {
     let pools = pools("shadow-updates").await;
     let (platform_db, project_db) = seed(&pools, "{}").await;
+    let mut pending = utopia_database::Document::default();
+    pending.put("confirm", utopia_database::Value::Bool(false));
+    pending.put(
+        "secret",
+        utopia_database::Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()),
+    );
+    pending.put(
+        "$permissions",
+        support::strings(&[r#"read("any")"#, r#"update("user:u2")"#, r#"delete("team:team1/owner")"#]),
+    );
+    project_db.update_document("memberships", "m2", pending).await.unwrap();
     let before = rows(&platform_db, &project_db).await;
     let commands = Commands::default();
     let cache = Arc::new(CountingCache::default());
@@ -128,7 +139,33 @@ async fn team_update_dry_runs_return_changes_without_persisting_or_delivering_th
         assert_eq!(reply.body["status"], 200);
         assert_eq!(reply.body["body"][field], expected);
         settle().await;
-        assert_eq!(rows(&platform_db, &project_db).await, before);
+        assert!(rows(&platform_db, &project_db).await == before, "dry run changed stored state");
+        assert_eq!(cache.writes(), 0);
+        assert!(effects(&commands).is_empty());
+        assert_eq!(shadow.blocked_total(), 0);
+    }
+    let writer = support::key(&["teams.write", "teams.read"]);
+    let mut request = headers;
+    for (actor, method, target, payload, expected) in [
+        (ADA, "POST", "/v1/teams", r#"{"teamId":"shadow-team","name":"Shadow"}"#, 201),
+        (ADA, "PATCH", "/v1/teams/team1/memberships/m3", r#"{"roles":["editor"]}"#, 200),
+        (support::BOB, "PATCH", "/v1/teams/team1/memberships/m2/status", r#"{"userId":"u2","secret":"proof"}"#, 200),
+        (
+            ("x-appwrite-key", writer.as_str()),
+            "POST",
+            "/v1/teams/team1/memberships",
+            r#"{"userId":"u4","roles":["guest"]}"#,
+            201,
+        ),
+        (ADA, "DELETE", "/v1/teams/team1/memberships/m3", "", 204),
+        (ADA, "DELETE", "/v1/teams/team1", "", 204),
+    ] {
+        request[0] = actor;
+        let reply = support::send_body(&shadowed, method, target, &request, payload.into()).await;
+        assert_eq!(reply.status, 200, "{method} {target}");
+        assert_eq!(reply.body["status"], expected, "{method} {target}");
+        settle().await;
+        assert!(rows(&platform_db, &project_db).await == before, "dry run changed stored state");
         assert_eq!(cache.writes(), 0);
         assert!(effects(&commands).is_empty());
         assert_eq!(shadow.blocked_total(), 0);

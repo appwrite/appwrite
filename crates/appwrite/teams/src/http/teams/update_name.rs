@@ -33,6 +33,7 @@ pub const ROUTE: Route = route!(
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params {
+        // The path ID also supplies the search prefix.
         team_id,
         name,
     } = params;

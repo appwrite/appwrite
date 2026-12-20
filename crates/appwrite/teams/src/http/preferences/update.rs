@@ -33,6 +33,7 @@ pub const ROUTE: Route = route!(
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params {
+        // The path ID takes precedence over any body field of the same name.
         team_id,
         prefs,
     } = params;

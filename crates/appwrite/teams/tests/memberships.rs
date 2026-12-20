@@ -424,3 +424,33 @@ async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
     assert_eq!(get(&api, "/v1/teams/team1", &[ADA]).await.body["total"], 5);
     remove_databases("invite-accept");
 }
+
+#[utopia_async::test]
+async fn server_membership_creation_confirms_immediately_and_rejects_retries() {
+    let platform = serving("membership-create", "{}").await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let headers = [("x-appwrite-key", writer.as_str()), ("content-type", "application/json")];
+    let path = "/v1/teams/team1/memberships";
+    let body = r#"{"membershipId":"added","userId":"u4","roles":["guest"]}"#;
+    let created = support::send_body(&platform, "POST", path, &headers, body.into()).await;
+    assert_eq!(created.status, 201);
+    assert_eq!(created.body["$id"], "added");
+    assert_eq!(created.body["confirm"], true);
+    assert_eq!(created.body["roles"], json!(["guest"]));
+    let retry = support::send_body(&platform, "POST", path, &headers, body.into()).await;
+    assert_eq!(retry.refusal(), (409, "membership_already_confirmed"));
+    assert_eq!(get(&platform, "/v1/teams/team1", &headers).await.body["total"], 5);
+    remove_databases("membership-create");
+}
+
+#[utopia_async::test]
+async fn disabled_invitations_refuse_the_request_before_creating_a_member() {
+    let platform = serving("invites-off", r#"{"invites":false}"#).await;
+    let target = "/v1/teams/team1/memberships";
+    let headers = [ADA, ("content-type", "application/json")];
+    let payload = r#"{"userId":"u4","roles":["guest"],"url":"https://localhost/accept"}"#;
+    let result = support::send_body(&platform, "POST", target, &headers, payload.into()).await;
+    assert_eq!(result.refusal(), (501, "user_auth_method_unsupported"));
+    assert_eq!(get(&platform, "/v1/teams/team1", &[ADA]).await.body["total"], 4);
+    remove_databases("invites-off");
+}

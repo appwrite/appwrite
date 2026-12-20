@@ -13,11 +13,14 @@ pub(super) enum Field {
     Name,
     OwnerRoles,
     MembershipRoles,
-    OptionalEmail,
-    OptionalUid,
-    OptionalPhone,
-    OptionalRedirect,
-    OptionalCustomId,
+}
+
+pub(super) struct Optional(pub(super) Kind);
+
+pub(super) enum Kind {
+    Phone,
+    Redirect,
+    CustomId,
 }
 
 impl Parameter for Field {
@@ -32,13 +35,18 @@ impl Parameter for Field {
                 "validator": "Roles", "max": LIMIT_ARRAY_PARAMS_SIZE, "length": LIMIT_ROLE_LENGTH,
                 "default": [], "injections": ["project"], "example": r#"["editor"]"#,
             }),
-            Self::OptionalEmail => json!({"validator": "Email", "default": "", "optional": true}),
-            Self::OptionalUid => json!({"validator": "UID", "default": "", "optional": true}),
-            Self::OptionalPhone => json!({"validator": "Phone", "default": "", "optional": true}),
-            Self::OptionalRedirect => json!({
+        }
+    }
+}
+
+impl Parameter for Optional {
+    fn metadata(&self) -> Value {
+        match self.0 {
+            Kind::Phone => json!({"validator": "Phone", "default": "", "optional": true}),
+            Kind::Redirect => json!({
                 "validator": "Redirect", "default": "", "optional": true, "injections": ["redirectValidator"],
             }),
-            Self::OptionalCustomId => json!({"validator": "CustomId", "default": "", "optional": true}),
+            Kind::CustomId => json!({"validator": "CustomId", "default": "", "optional": true}),
         }
     }
 }
@@ -109,5 +117,28 @@ impl Input for OwnerRoles {
             roles.push("owner".to_owned());
         }
         Ok(roles)
+    }
+}
+
+impl Input for Optional {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        match self.0 {
+            Kind::Phone => {
+                Ok(context.optional_str(name, "", &appwrite_core::validators::Phone::default())?.unwrap_or_default())
+            }
+            Kind::CustomId => {
+                Ok(context.optional_str(name, "", &appwrite_core::validators::CustomId)?.unwrap_or_default())
+            }
+            Kind::Redirect => {
+                let Some(value) = context.param(name).filter(|value| !value.is_null()) else {
+                    return Ok(String::new());
+                };
+                let url = value.as_str().ok_or_else(|| Error::invalid_param(name, "Invalid URI."))?;
+                context.validate_redirect(url).map_err(|error| Error::invalid_param(name, &error))?;
+                Ok(url.to_owned())
+            }
+        }
     }
 }

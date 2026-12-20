@@ -97,8 +97,6 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.validate_membership_delete(db, team, profile).await
     }
 
-    /// The request's scoped platform database. It stays read-only in shadow mode
-    /// and never uses the project database's dry-run overlay.
     /// The database a document write of `database` goes to (`$getDatabasesDB($database)`), `None`
     /// for one on another server that the edition does not open.
     pub async fn databases_db(&mut self, database: &Document) -> Result<Option<Database>> {
@@ -110,6 +108,8 @@ impl<'a> ActionContext<'a> {
         self.0.resource_metric(key, value, kind, id, internal_id);
     }
 
+    /// The request's scoped platform database. It stays read-only in shadow mode
+    /// and never uses the project database's dry-run overlay.
     pub fn platform_db(&self) -> Result<Database> {
         self.0.platform_db()
     }
@@ -338,6 +338,19 @@ impl Input for CustomId {
 impl Parameter for CustomId {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "CustomId"})
+    }
+}
+
+pub struct OptionalEmail;
+impl Input for OptionalEmail {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &utopia_emails::EmailValidator::default())?.unwrap_or_default())
+    }
+}
+impl Parameter for OptionalEmail {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Email", "optional": true})
     }
 }
 

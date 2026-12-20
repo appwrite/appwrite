@@ -37,6 +37,7 @@ pub const ROUTE: Route = route!(
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params {
+        // Resolve unique() once, outside transaction retries.
         team_id,
         name,
         roles,
