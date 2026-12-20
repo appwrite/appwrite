@@ -380,3 +380,29 @@ impl Operation {
         Ok(())
     }
 }
+
+/// Resolve validator choices from the same ordered configuration as the CE services.
+/// The first choice also supplies the SDK example for parameters without an override.
+pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Value>> {
+    let mut catalogs = Map::new();
+    for (validator, file) in [
+        ("SiteFramework", "frameworks.json"),
+        ("OAuthProviders", "oAuthProviders.json"),
+        ("Protocols", "protocols.json"),
+        ("Region", "regions.json"),
+        ("OptionalServices", "services.json"),
+    ] {
+        let entries: Map<String, Value> = serde_json::from_slice(&std::fs::read(config.join(file))?)?;
+        let values = entries
+            .into_iter()
+            .filter(|(_, entry)| match validator {
+                "Region" => entry["disabled"] != true,
+                "OptionalServices" => entry["optional"] == true,
+                _ => true,
+            })
+            .map(|(key, _)| Value::String(key))
+            .collect();
+        catalogs.insert(validator.to_owned(), Value::Array(values));
+    }
+    Ok(catalogs)
+}

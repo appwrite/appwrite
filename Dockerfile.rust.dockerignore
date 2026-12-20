@@ -11,6 +11,10 @@
 !app/config/locale/templates
 !app/config/services.json
 !app/config/sdk-security.json
+!app/config/frameworks.json
+!app/config/regions.json
+!app/config/protocols.json
+!app/config/oAuthProviders.json
 !app/config/storage/logos
 !app/assets/security/10k-common-passwords
 **/target
