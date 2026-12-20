@@ -474,6 +474,17 @@ export function VideoStreamPlayer({
   const { state, setLevel, setSubtitleTrack, setAudioTrack, clearEvents } =
     useStreamPlayer(videoRef, playerSource, reloadToken, streamAccess, jwt)
 
+  // The Console marks a protected stream in the player; viewers of an embed see
+  // the video alone. The source file is the clear original.
+  const playerProtection =
+    isProtected && !embed && output !== 'source'
+      ? {
+          keySystem: state.drm?.keySystem ?? null,
+          scheme: state.drm?.scheme ?? null,
+          licenseTime: state.drm?.licenseTime ?? null,
+        }
+      : null
+
   // While the visitor stream is refused and the Console retry is about to
   // start, keep the video mounted and show no error.
   const memberRetryPending =
@@ -1183,6 +1194,7 @@ export function VideoStreamPlayer({
   const playerControls =
     controls && !state.fatalError && !locked ? (
       <VideoStreamPlayerControls
+        protection={playerProtection}
         videoRef={videoRef}
         output={output}
         outputOptions={outputOptions}

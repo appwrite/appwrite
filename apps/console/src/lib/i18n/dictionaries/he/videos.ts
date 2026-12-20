@@ -1443,4 +1443,7 @@ export const heVideosDictionary: Record<string, string> = {
     'תעודת האפליקציה של FairPlay Streaming שקיבלתם מ-Apple. מכשירי Apple מורידים אותה לפני שהם מבקשים רישיון.',
   'Your FairPlay key server. Appwrite posts each license request to it, signed with the shared secret.':
     'שרת המפתחות של FairPlay שלכם. Appwrite שולח אליו כל בקשת רישיון, חתומה בסוד המשותף.',
+  'Protected with DRM': 'מוגן ב-DRM',
+  'Protected with {system}': 'מוגן ב-{system}',
+  'Waiting for a license': 'ממתין לרישיון',
 }

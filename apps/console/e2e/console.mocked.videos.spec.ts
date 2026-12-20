@@ -2191,6 +2191,10 @@ test.describe('video DRM (mocked API)', () => {
     expect(
       api.manifests.some((url) => url.pathname.endsWith('/master.m3u8')),
     ).toBe(false)
+    // The player marks the stream as protected and names its key system.
+    await expect(
+      page.locator('[data-player-protection="org.w3.clearkey"]'),
+    ).toHaveAttribute('aria-label', 'Protected with Clear Key')
     // The license request carries the Console's access, like the segments.
     expect(stream.licenses.length).toBeGreaterThanOrEqual(1)
     expect(stream.licenses[0].url.searchParams.get('mode')).toBe('admin')

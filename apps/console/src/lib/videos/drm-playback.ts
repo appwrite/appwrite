@@ -177,6 +177,16 @@ export async function probeDrmSupport(
   return support
 }
 
+/** A key system ID as people know it, like `Widevine` for `com.widevine.alpha`. */
+export function keySystemName(id: string | null | undefined): string | null {
+  if (!id) return null
+  if (id.startsWith('com.widevine')) return 'Widevine'
+  if (id.startsWith('com.microsoft.playready')) return 'PlayReady'
+  if (id.startsWith('org.w3.clearkey')) return 'Clear Key'
+  if (id.startsWith('com.apple.fps')) return 'FairPlay'
+  return null
+}
+
 /** The systems this player can use for a scheme: every one but FairPlay. */
 const PLAYER_SYSTEMS: VideoDrmSystem[] = ['widevine', 'playready', 'clearkey']
 

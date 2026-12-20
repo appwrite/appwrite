@@ -1479,4 +1479,7 @@ export const jaVideosDictionary: Record<string, string> = {
     'Apple から発行された FairPlay Streaming のアプリケーション証明書です。Apple デバイスはライセンスを要求する前にこれを取得します。',
   'Your FairPlay key server. Appwrite posts each license request to it, signed with the shared secret.':
     'FairPlay のキーサーバーです。Appwrite は各ライセンスリクエストを共有シークレットで署名して送信します。',
+  'Protected with DRM': 'DRM で保護',
+  'Protected with {system}': '{system} で保護',
+  'Waiting for a license': 'ライセンス待ち',
 }

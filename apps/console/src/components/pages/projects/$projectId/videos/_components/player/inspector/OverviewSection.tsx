@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { keySystemName } from '@/lib/videos/drm-playback'
 import {
   AlertTriangle,
   ArrowDown,
@@ -732,14 +733,6 @@ function SessionDetails({
 
 /** A key system ID as people know it, like `Widevine (com.widevine.alpha)`. */
 function keySystemLabel(id: string): string {
-  const name = id.startsWith('com.widevine')
-    ? 'Widevine'
-    : id.startsWith('com.microsoft.playready')
-      ? 'PlayReady'
-      : id.startsWith('org.w3.clearkey')
-        ? 'Clear Key'
-        : id.startsWith('com.apple.fps')
-          ? 'FairPlay'
-          : null
+  const name = keySystemName(id)
   return name ? `${name} (${id})` : id
 }
