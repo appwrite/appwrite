@@ -1415,6 +1415,7 @@ jobs:
             app/config/scopes
             app/config/locale
             app/config/storage/logos
+            docs/references
 
       - name: Choose the Rust profile
         id: rust

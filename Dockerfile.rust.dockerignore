@@ -16,6 +16,8 @@
 !app/config/locale/eu.json
 !app/config/locale/translations
 !app/config/locale/templates
+!docs/references
+!app/config/alerts.json
 !app/config/auth-methods.json
 !app/config/function-frameworks.json
 !app/config/services.json

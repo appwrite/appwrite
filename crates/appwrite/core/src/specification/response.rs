@@ -1,23 +1,23 @@
 //! OpenAPI responses and unions. Keep model declaration order when choosing a discriminator.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io;
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-pub type Models = HashMap<String, Model>;
+/// Registry order determines component order, even for models referenced by several services.
+pub type Models = indexmap::IndexMap<String, Model>;
 
+/// A single model definition supplies both the response union and its component schema.
+/// Conditions contain only discriminator values. Field rules determine requiredness and enums.
+#[derive(Default)]
 pub struct Model {
     pub name: String,
-    pub conditions: Vec<Condition>,
-}
-
-pub struct Condition {
-    pub field: String,
-    pub value: Value,
-    pub required: bool,
-    pub allowed: Option<Vec<Value>>,
+    pub rules: Map<String, Value>,
+    pub conditions: Map<String, Value>,
+    pub additional_properties: bool,
+    pub sample: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -112,14 +112,18 @@ fn scalar(value: &Value) -> bool {
 fn discriminator(field: &str, members: &[(&str, &Model)]) -> Option<Value> {
     let mut mapping = Map::new();
     for &(name, model) in members {
-        let rule = model.conditions.iter().find(|c| c.field == field && c.required)?;
-        let values = rule.value.as_array().map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(&rule.value));
+        let condition = model.conditions.get(field)?;
+        let rule = model.rules.get(field)?;
+        if rule["required"] != true {
+            return None;
+        }
+        let values = condition.as_array().map(Vec::as_slice).unwrap_or_else(|| std::slice::from_ref(condition));
         let mut matched = false;
         for value in values {
             if !scalar(value) {
                 return None;
             }
-            if rule.allowed.as_ref().is_some_and(|allowed| !allowed.contains(value)) {
+            if rule["enum"].as_array().is_some_and(|allowed| !allowed.contains(value)) {
                 continue;
             }
             let key = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
@@ -145,13 +149,13 @@ fn compound(members: &[(&str, &Model)]) -> Option<Value> {
     for &(name, model) in members {
         let mut properties = Map::new();
         let mut signature = Vec::new();
-        for condition in &model.conditions {
-            if !condition.required || !scalar(&condition.value) {
+        for (field, value) in &model.conditions {
+            if model.rules.get(field)?["required"] != true || !scalar(value) {
                 return None;
             }
-            fields.insert(&condition.field);
-            properties.insert(condition.field.clone(), json!({"enum":[condition.value]}));
-            signature.push((&condition.field, condition.value.to_string()));
+            fields.insert(field);
+            properties.insert(field.clone(), json!({"enum":[value]}));
+            signature.push((field, value.to_string()));
         }
         signature.sort_unstable();
         if signature.is_empty() || !signatures.insert(signature) {
@@ -171,12 +175,12 @@ pub(super) fn union(members: &[(&str, &Model)], inclusive: bool) -> Value {
     let mut result =
         json!({(composition):members.iter().map(|(name,_)|json!({"$ref":reference(name)})).collect::<Vec<_>>()});
     if let Some((_, first)) = members.first() {
-        for rule in &first.conditions {
-            if !members.iter().all(|(_, model)| model.conditions.iter().any(|c| c.field == rule.field)) {
+        for field in first.conditions.keys() {
+            if !members.iter().all(|(_, model)| model.conditions.contains_key(field)) {
                 continue;
             }
             common = true;
-            if let Some(mapping) = discriminator(&rule.field, members) {
+            if let Some(mapping) = discriminator(field, members) {
                 result["discriminator"] = mapping;
                 return result;
             }
@@ -186,4 +190,39 @@ pub(super) fn union(members: &[(&str, &Model)], inclusive: bool) -> Value {
         return schema;
     }
     result
+}
+
+impl Model {
+    pub(super) fn named(name: &str) -> Self {
+        Self { name: name.into(), ..Self::default() }
+    }
+
+    pub(super) fn required(
+        &mut self,
+        field: &str,
+        kind: impl Into<Value>,
+        description: &str,
+        default: impl Into<Value>,
+        example: impl Into<Value>,
+    ) {
+        self.rules.insert(
+            field.into(),
+            json!({
+                "required":true,"type":kind.into(),"description":description,
+                "default":default.into(),"example":example.into()
+            }),
+        );
+    }
+
+    pub(super) fn optional(
+        &mut self,
+        field: &str,
+        kind: impl Into<Value>,
+        description: &str,
+        default: impl Into<Value>,
+        example: impl Into<Value>,
+    ) {
+        self.required(field, kind, description, default, example);
+        self.rules[field]["required"] = false.into();
+    }
 }

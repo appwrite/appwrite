@@ -1,20 +1,50 @@
 //! OpenAPI 3 document assembly shared by the SDK variants.
 //! Map insertion order, empty PHP arrays and JSON escaping are part of the published format.
 
+mod account;
 mod component;
+mod compute;
+mod database;
+mod lists;
+mod oauth;
 mod operation;
+mod policy;
+mod project;
 mod request;
 mod response;
-pub use operation::Operation;
-pub use operation::Selection;
+mod reviews;
+mod services;
+mod storage;
+mod usage;
+
+pub use operation::{Operation, Selection};
 pub use request::validator_catalogs;
-pub use response::{Condition, Model, Models};
+pub use response::{Model, Models};
 
 use std::collections::{HashMap, HashSet};
 
 use php_std::json::{DEFAULT_DEPTH, Error, Flags, encode};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+
+const DATETIME: &str = "2020-10-15T06:38:00.000+00:00";
+
+/// Register response models once in the order used by the CE SDK. In particular,
+/// Storage entities precede resource tokens, independently of HTTP module order.
+pub fn ce_models(config: &std::path::Path, catalogs: &Map<String, Value>) -> std::io::Result<Models> {
+    let mut models = lists::general_and_list_models();
+    database::register_database_models(&mut models);
+    account::register_account_models(&mut models);
+    storage::register_storage_models(&mut models);
+    compute::register_compute_models(&mut models);
+    project::register_project_models(&mut models, config, catalogs)?;
+    oauth::register_oauth_models(&mut models);
+    policy::register_policy_models(&mut models);
+    usage::register_usage_models(&mut models);
+    services::register_services_models(&mut models);
+    reviews::register_reviews_models(&mut models);
+    Ok(models)
+}
 
 #[derive(Deserialize)]
 pub struct Service {

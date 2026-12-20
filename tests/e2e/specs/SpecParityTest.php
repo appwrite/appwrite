@@ -74,18 +74,10 @@ final class SpecParityTest extends TestCase
         $this->assertCount(4, $reference);
         foreach (['', '-client', '-server', '-console'] as $suffix) {
             $this->assertArrayHasKey("open-api3-$prefix$suffix.json", $reference);
-            if ($mode === 'mocks') {
-                $render = (new Command('/usr/local/bin/appwrite-rust'))->argument('specs')->argument('--mode=mocks');
-                if ($suffix !== '') {
-                    $render->argument('--platform=' . \substr($suffix, 1));
-                }
-                $stdout = '';
-                $stderr = '';
-                $this->assertSame(0, Console::execute($render, '', $stdout, $stderr), 'Rust mock rendering failed');
-                $this->assertSame($reference["open-api3-$prefix$suffix.json"], \hash('sha256', $stdout), $suffix);
-            }
         }
 
+        // Exercise the shipped CE entry point without PHP HTTP registration.
+        // collect() compares SHA-256 for each complete document against PHP.
         $command = (new Command(PHP_BINARY))
             ->argument($root . '/app/cli.php')
             ->argument('specs')
@@ -120,6 +112,18 @@ final class SpecParityTest extends TestCase
             $this->assertSame($format, $param['format'], "$path $name");
             $this->assertSame($example, $param['example'], "$path $name");
         }
+    }
+
+    #[RunInSeparateProcess]
+    public function testContractRegistrationUsesOnlyExportedRoutes(): void
+    {
+        $routes = $this->exportRustDeclarations();
+        (new SpecPlatform(['ping' => $routes['ping']]))->init(Service::TYPE_HTTP);
+
+        $registered = Http::getRoutes();
+        [$path] = Router::preparePath('/v1/ping');
+        $this->assertArrayHasKey($path, $registered['GET']);
+        $this->assertSame(1, \array_sum(\array_map('count', $registered)));
     }
 
     public static function completeServices(): \Generator

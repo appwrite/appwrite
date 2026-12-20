@@ -186,6 +186,19 @@ impl Specification<'_> {
 }
 
 impl Selection<'_> {
+    /// Build the selected SDK directly from the ordered HTTP module registry.
+    pub fn ce_operations<'a>(&self, modules: impl IntoIterator<Item = &'a [Value]>) -> io::Result<super::Operations> {
+        let config = self.root.join("app/config");
+        let catalogs = super::validator_catalogs(&config)?;
+        let models = super::ce_models(&config, &catalogs)?;
+        let mut output = super::Operations::default();
+        for definitions in modules {
+            self.append_module(&mut output, definitions, &models, &catalogs)?;
+        }
+        output.build_schemas(&models)?;
+        Ok(output)
+    }
+
     fn visible(&self, platforms: &[&str]) -> bool {
         self.target.map_or(!platforms.is_empty(), |name| platforms.contains(&name))
     }

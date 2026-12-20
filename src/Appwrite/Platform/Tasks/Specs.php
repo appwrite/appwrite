@@ -163,26 +163,13 @@ class Specs extends Action
         return $platforms;
     }
 
-    public function action(string $version, string $mode, ?string $git, ?string $message, ?string $branch): void
+    /** @return \Generator<int, array{?string, string}> */
+    protected function renderDocuments(bool $mocks): \Generator
     {
-        if (\is_null($git)) {
-            $git = Console::confirm('Should we push specs to the appwrite/specs repo? (yes/no)');
-        }
-
-        if ($git === 'yes' && \is_null($message)) {
-            $message = Console::confirm('Please enter your commit message:');
-        }
-
-        if (\is_null($branch)) {
-            $branch = 'main';
-        }
-
         $appRoutes = Http::getRoutes();
 
         /** @var AppwriteResponse $response */
         $response = $this->getResponse();
-
-        $mocks = ($mode === 'mocks');
 
         // Mock dependencies needed by param validator injections in route definitions
         $specsContainer = new Container();
@@ -207,16 +194,8 @@ class Specs extends Action
             $keys[$platform] = $platformKeys[$platform] ?? [];
         }
 
-        /** @var array<string, string|null> $generatedFiles Spec file path to its platform, null for the canonical document. */
-        $generatedFiles = [];
         $endpoint = System::getEnv('_APP_HOME', 'https://appwrite.io');
         $email = System::getEnv('_APP_SYSTEM_TEAM_EMAIL', 'team@appwrite.io');
-        $specsDir = __DIR__ . '/../../../../app/config/specs';
-
-        if (!is_dir($specsDir) && !@mkdir($specsDir, 0755, true) && !is_dir($specsDir)) {
-            throw new Exception('Failed to create specs directory: ' . $specsDir);
-        }
-
         // Resolve full auth arrays through the active task (including subclass platforms).
         foreach ($appRoutes as $method) {
             foreach ($method as $route) {
@@ -359,39 +338,48 @@ class Specs extends Action
                     ->setParam('docs.description', 'Full API docs, specs and tutorials')
                     ->setParam('docs.url', $endpoint . '/docs');
 
+                yield [$platform, \json_encode($specs->parse(), JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR)];
+            }
+        }
+    }
+
+    public function action(string $version, string $mode, ?string $git, ?string $message, ?string $branch): void
+    {
+        if (\is_null($git)) {
+            $git = Console::confirm('Should we push specs to the appwrite/specs repo? (yes/no)');
+        }
+
+        if ($git === 'yes' && \is_null($message)) {
+            $message = Console::confirm('Please enter your commit message:');
+        }
+
+        if (\is_null($branch)) {
+            $branch = 'main';
+        }
+
+        $mocks = $mode === 'mocks';
+        $generatedFiles = [];
+        $specsDir = __DIR__ . '/../../../../app/config/specs';
+
+        if (!is_dir($specsDir) && !@mkdir($specsDir, 0755, true) && !is_dir($specsDir)) {
+            throw new Exception('Failed to create specs directory: ' . $specsDir);
+        }
+
+        try {
+            foreach ($this->renderDocuments($mocks) as [$platform, $encodedSpecs]) {
                 $suffix = $platform === null ? '' : '-' . $platform;
-                $path = $mocks
-                    ? $specsDir . '/' . $format . '-mocks' . $suffix . '.json'
-                    : $specsDir . '/' . $format . '-' . $version . $suffix . '.json';
-
-                try {
-                    $parsedSpecs = $specs->parse();
-                } catch (\RuntimeException $e) {
-                    // A throw is reported and carried on from, so stop here
-                    Console::error('Spec generation failed for ' . ($platform ?? 'canonical') . " ({$format}): " . $e->getMessage());
-                    Console::exit(1);
-                    return;
-                }
-
-                $encodedSpecs = \json_encode($parsedSpecs, JSON_PRETTY_PRINT);
-
-                unset($parsedSpecs);
-
-                if ($encodedSpecs === false) {
-                    throw new Exception('Failed to encode ' . ($mocks ? 'mocks ' : '') . 'spec file: ' . \json_last_error_msg());
-                }
-
+                $path = $specsDir . '/open-api3-' . ($mocks ? 'mocks' : $version) . $suffix . '.json';
                 if (\file_put_contents($path, $encodedSpecs) === false) {
-                    throw new Exception('Failed to save ' . ($mocks ? 'mocks ' : '') . 'spec file: ' . $path);
+                    throw new Exception('Failed to save spec file: ' . $path);
                 }
 
                 $generatedFiles[realpath($path)] = $platform;
                 Console::success('Saved ' . ($mocks ? 'mocks ' : '') . 'spec file: ' . realpath($path));
-
-                unset($encodedSpecs, $specs, $formatInstance);
             }
-
-            unset($arguments, $models, $routes, $services);
+        } catch (\RuntimeException $e) {
+            Console::error('Spec generation failed: ' . $e->getMessage());
+            Console::exit(1);
+            return;
         }
 
         if ($git === 'yes') {
