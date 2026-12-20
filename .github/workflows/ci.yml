@@ -1546,6 +1546,8 @@ jobs:
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/storage/buckets/unknown/files/unknown/preview \
+            /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
+            /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
@@ -1687,6 +1689,15 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Account \
             --exclude-group abuseEnabled
+
+      - name: Run review reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Reviews \
+            --filter 'testListReview|testGetReview' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

@@ -1,11 +1,9 @@
 //! Preview-only Reviews SDK declarations in PHP service order.
-use appwrite_core::platform::params::{Bool, OptionalUid, Parameter, ProjectUid};
+use appwrite_core::platform::params::{Input, OptionalUid, Parameter, ProjectUid};
 use appwrite_core::platform::{Group, Labels, Route};
 use appwrite_core::{param, params, route};
 use serde_json::{Value, json};
 use utopia_http::Method;
-
-use crate::http::StaticQueries;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Reviews];
 
@@ -15,7 +13,6 @@ enum Field {
     DefaultStrength,
     Strength,
     NewRepositories,
-    Range,
 }
 
 impl Parameter for Field {
@@ -28,10 +25,32 @@ impl Parameter for Field {
             }
             Self::Strength => json!({"default":"","validator":"ReviewStrength","enum":{"name":"ReviewStrength"}}),
             Self::NewRepositories => json!({"default":false,"validator":"Boolean","loose":true}),
-            Self::Range => {
-                json!({"default":"30d","validator":"WhiteList","values":["7d","30d","90d"],"strict":true,"optional":true})
-            }
         }
+    }
+}
+
+struct ReviewRange;
+
+impl ReviewRange {
+    const VALUES: &[&str] = &["7d", "30d", "90d"];
+}
+
+impl Parameter for ReviewRange {
+    fn metadata(&self) -> Value {
+        json!({"default":"30d","validator":"WhiteList","values":Self::VALUES,"strict":true,"optional":true})
+    }
+}
+
+impl Input for ReviewRange {
+    type Output = i64;
+
+    fn read(&self, context: &mut appwrite_core::platform::Context, name: &str) -> appwrite_core::Result<i64> {
+        let validator = utopia_validators::object::WhiteList::new(Self::VALUES);
+        Ok(match context.optional_str(name, "30d", &validator)?.as_deref() {
+            Some("7d") => 7,
+            Some("90d") => 90,
+            _ => 30,
+        })
     }
 }
 

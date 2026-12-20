@@ -64,6 +64,31 @@ pub const RULES: Schema = Schema {
     ],
 };
 
+/// `Queries\ReviewLearnings` on the project database.
+pub const REVIEW_LEARNINGS: Schema =
+    Schema { attributes: &[("repositoryId", STRING, false), ("author", STRING, false)] };
+
+/// `Queries\ReviewRepositories` on the platform database.
+pub const REVIEW_REPOSITORIES: Schema =
+    Schema { attributes: &[("installationId", STRING, false), ("providerRepositoryId", STRING, false)] };
+
+/// `Queries\ReviewEvents`.
+pub const REVIEW_EVENTS: Schema = Schema { attributes: &[("type", STRING, false), ("time", DATETIME, false)] };
+
+/// `Queries\Reviews`.
+pub const REVIEWS: Schema = Schema {
+    attributes: &[
+        ("repositoryId", STRING, false),
+        ("providerPullRequestId", STRING, false),
+        ("providerPullRequestAuthor", STRING, false),
+        ("providerCommitHash", STRING, false),
+        ("trigger", STRING, false),
+        ("status", STRING, false),
+        ("verdict", STRING, false),
+        ("tier", STRING, false),
+    ],
+};
+
 /// `Queries\Buckets`.
 pub const BUCKETS: Schema = Schema {
     attributes: &[

@@ -20,6 +20,8 @@ fn public_imports_resolve() {
     use appwrite::php_std as _;
     #[cfg(feature = "proxy")]
     use appwrite::proxy as _;
+    #[cfg(feature = "reviews")]
+    use appwrite::reviews as _;
     #[cfg(feature = "sites")]
     use appwrite::sites as _;
     #[cfg(feature = "storage")]

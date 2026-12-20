@@ -607,6 +607,14 @@ impl Queries {
         }
     }
 
+    /// Apply a chronological default only when the caller supplied no ordering.
+    pub fn default_order_asc(&mut self, attribute: &str) {
+        use utopia_query::Method;
+        if !self.0.iter().any(|q| matches!(q.method(), Method::OrderAsc | Method::OrderDesc | Method::OrderRandom)) {
+            self.push(Query::order_asc(attribute, None));
+        }
+    }
+
     /// Count matching rows without pagination, and skip the count entirely when disabled.
     pub async fn find_page<T: for<'a> From<&'a Document>>(
         self,
