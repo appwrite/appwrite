@@ -520,26 +520,35 @@ async fn excluded_writes_reach_php_before_effects() {
         assert!(sent.lock().unwrap().is_empty());
     }
     let team_table = db.get_collection(&teams).await.unwrap();
-    for (path, param, id) in [
-        ("/v1/databases/legacy/collections/players/documents", "documentId", "p4"),
-        ("/v1/tablesdb/legacy/tables/players/rows", "rowId", "p5"),
+    for (path, param, prefix) in [
+        ("/v1/databases/legacy/collections/players/documents", "documentId", "doc"),
+        ("/v1/tablesdb/legacy/tables/players/rows", "rowId", "row"),
     ] {
-        let body = json!({param:id,"data":{"team":{"name":"New"}}});
-        let answer = send_json(&platform, "POST", path, &headers, Some(&body)).await;
-        assert_eq!(answer.status, 201);
-        let child = answer.body["team"]["$id"].as_str().unwrap();
-        assert!(!child.is_empty());
-        let stored = db.adapter().get_document(&player_table, id, Vec::new(), false).await.unwrap();
-        assert_eq!(stored.get("team"), Some(&Value::from(child)));
-        let team = db.adapter().get_document(&team_table, child, Vec::new(), false).await.unwrap();
-        assert_eq!(team.get("name"), Some(&Value::from("New")));
+        let mut previous = None;
+        for (suffix, team) in
+            [("implicit", json!({"name":"New"})), ("explicit", json!({"$id":"unique()","name":"New"}))]
+        {
+            let id = format!("{prefix}-{suffix}");
+            let body = json!({param:id,"data":{"team":team}});
+            let answer = send_json(&platform, "POST", path, &headers, Some(&body)).await;
+            assert_eq!(answer.status, 201);
+            let child = answer.body["team"]["$id"].as_str().unwrap();
+            assert!(!child.is_empty());
+            assert_ne!(child, "unique()");
+            assert_ne!(previous.as_deref(), Some(child));
+            previous = Some(child.to_owned());
+            let stored = db.adapter().get_document(&player_table, &id, Vec::new(), false).await.unwrap();
+            assert_eq!(stored.get("team"), Some(&Value::from(child)));
+            let team = db.adapter().get_document(&team_table, child, Vec::new(), false).await.unwrap();
+            assert_eq!(team.get("name"), Some(&Value::from("New")));
 
-        // The child insert precedes the duplicate parent. Neither can survive a failed attempt.
-        let before = db.adapter().count(&team_table, vec![], None).await.unwrap();
-        let duplicate = send_json(&platform, "POST", path, &headers, Some(&body)).await;
-        assert_eq!(duplicate.status, 409);
-        assert_eq!(db.adapter().count(&team_table, vec![], None).await.unwrap(), before);
-        assert!(sent.lock().unwrap().is_empty());
+            // The child insert precedes the duplicate parent. Neither can survive a failed attempt.
+            let before = db.adapter().count(&team_table, vec![], None).await.unwrap();
+            let duplicate = send_json(&platform, "POST", path, &headers, Some(&body)).await;
+            assert_eq!(duplicate.status, 409);
+            assert_eq!(db.adapter().count(&team_table, vec![], None).await.unwrap(), before);
+            assert!(sent.lock().unwrap().is_empty());
+        }
     }
     // A caller who can edit the parent and read the child still needs
     // permission to edit the child. A rejected edit must leave the link alone.
