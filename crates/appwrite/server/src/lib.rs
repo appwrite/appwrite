@@ -36,12 +36,12 @@ impl Module for PhpService {
 pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&PhpService("ping", &[http::ping::get::ROUTE]), Routing::Php),
     (&appwrite_account::Account, Routing::Live(1)),
-    (&PhpService("avatars", &[]), Routing::Php),
+    (&PhpService("avatars", http::avatars::ROUTES), Routing::Php),
     (&appwrite_databases::Databases, Routing::Shadow(3)),
-    (&PhpService("projects", &[]), Routing::Php),
-    (&PhpService("presences", &[]), Routing::Php),
+    (&PhpService("projects", http::projects::ROUTES), Routing::Php),
+    (&PhpService("presences", http::presences::ROUTES), Routing::Php),
     (&appwrite_functions::Functions, Routing::Shadow(5)),
-    (&PhpService("graphql", &[]), Routing::Php),
+    (&PhpService("graphql", http::graphql::ROUTES), Routing::Php),
     (&appwrite_health::Health, Routing::Shadow(8)),
     (&PhpService("locale", http::locale::ROUTES), Routing::Php),
     (&appwrite_messaging::Messaging, Routing::Live(6)),
@@ -62,9 +62,9 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&PhpService("organization", http::organization::ROUTES), Routing::Php),
     (&PhpService("project", http::project::ROUTES), Routing::Php),
     (&PhpService("advisor", http::advisor::ROUTES), Routing::Php),
-    (&PhpService("reviews", &[]), Routing::Php),
-    (&PhpService("videos", &[]), Routing::Php),
-    (&PhpService("alerts", &[]), Routing::Php),
+    (&PhpService("reviews", http::reviews::ROUTES), Routing::Php),
+    (&PhpService("videos", http::videos::ROUTES), Routing::Php),
+    (&PhpService("alerts", http::alerts::ROUTES), Routing::Php),
 ];
 
 /// Modules whose PHP actions are deleted: only Rust serves them, and nothing is left for its

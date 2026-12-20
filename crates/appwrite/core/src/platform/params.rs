@@ -635,6 +635,8 @@ pub struct SdkMethod {
 
 #[derive(Clone, Copy, Debug)]
 pub enum SdkOptions {
+    /// Ordered security schemes for SDK location URLs.
+    LocationAuth(&'static [&'static str]),
     /// The main method uses the route's metadata and a subset of its inputs.
     Overloads {
         /// Use the HTTP summary unless the SDK method has its own.
@@ -736,6 +738,9 @@ impl Route {
                 }));
             }
             spec["sdkMethods"] = Value::Array(methods);
+        }
+        if let SdkOptions::LocationAuth(schemes) = contract.options {
+            spec["locationAuth"] = json!(schemes);
         }
         if let SdkOptions::Deprecated { since, replacement } = contract.options {
             spec["deprecated"] = json!({"since": since, "replaceWith": replacement});

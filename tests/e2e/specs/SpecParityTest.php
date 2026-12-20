@@ -5,13 +5,20 @@ declare(strict_types=1);
 namespace Tests\E2E\Specs;
 
 use Appwrite\Platform\Modules\Advisor\Services\Http as AdvisorService;
+use Appwrite\Platform\Modules\Alerts\Services\Http as AlertsService;
+use Appwrite\Platform\Modules\Avatars\Services\Http as AvatarsService;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
+use Appwrite\Platform\Modules\GraphQL\Services\Http as GraphQLService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Migrations\Services\Http as MigrationsService;
 use Appwrite\Platform\Modules\Organization\Services\Http as OrganizationService;
+use Appwrite\Platform\Modules\Presences\Services\Http as PresencesService;
 use Appwrite\Platform\Modules\Project\Services\Http as ProjectService;
+use Appwrite\Platform\Modules\Projects\Services\Http as ProjectsService;
+use Appwrite\Platform\Modules\Reviews\Services\Http as ReviewsService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\VCS\Services\Http as VCSService;
+use Appwrite\Platform\Modules\Videos\Services\Http as VideosService;
 use Appwrite\Platform\Modules\Webhooks\Services\Http as WebhooksService;
 use Appwrite\Platform\Tasks\Specs;
 use Appwrite\Runtimes\Runtimes;
@@ -185,11 +192,18 @@ final class SpecParityTest extends TestCase
     {
         yield 'Teams' => ['Teams', TeamsService::class];
         yield 'VCS' => ['VCS', VCSService::class];
+        yield 'Videos' => ['Videos', VideosService::class];
         yield 'Webhooks' => ['Webhooks', WebhooksService::class];
         yield 'Migrations' => ['Migrations', MigrationsService::class];
         yield 'Organization' => ['Organization', OrganizationService::class];
         yield 'Advisor' => ['Advisor', AdvisorService::class];
+        yield 'Alerts' => ['Alerts', AlertsService::class];
+        yield 'Avatars' => ['Avatars', AvatarsService::class];
+        yield 'Presences' => ['Presences', PresencesService::class];
         yield 'Project' => ['Project', ProjectService::class];
+        yield 'Projects' => ['Projects', ProjectsService::class];
+        yield 'GraphQL' => ['GraphQL', GraphQLService::class];
+        yield 'Reviews' => ['Reviews', ReviewsService::class];
         yield 'Messaging' => ['Messaging', MessagingService::class];
     }
 
@@ -217,13 +231,13 @@ final class SpecParityTest extends TestCase
     {
         $routes = $this->loadRustDeclarations();
         $prefix = "Appwrite\\Platform\\Modules\\$module\\Http\\";
-        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, $prefix));
+        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \stripos($class, $prefix) === 0);
         $this->assertSame([], $loaded);
 
         // Only resolve the reference actions after checking that the exporter did not load them.
         $actions = (new $service())->getActions();
         $names = \array_column($routes[\strtolower($module)], 'name');
-        if (\in_array($module, ['VCS', 'Webhooks', 'Organization', 'Project'], true)) {
+        if (\in_array($module, ['Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Projects', 'GraphQL', 'Reviews', 'Videos'], true)) {
             // Callback and other internal actions have no SDK method.
             $actions = \array_filter($actions, static fn ($action) => !empty($action->getLabels()['sdk']));
         }
@@ -286,6 +300,15 @@ final class SpecParityTest extends TestCase
                     }
                 }
                 $actual = $route->getParams()[$key]['validator'] ?? null;
+                if ($key === 'expiresAt' && \in_array($name, ['upsertPresence', 'updatePresence'], true)) {
+                    $this->assertIsCallable($actual);
+                    $reference = $expected();
+                    $validator = $actual();
+                    foreach (['-1 day', '+1 day', '+31 days'] as $offset) {
+                        $date = (new \DateTimeImmutable($offset))->format(DATE_ATOM);
+                        $this->assertSame($reference->isValid($date), $validator->isValid($date), "$name.$key.$offset");
+                    }
+                }
                 if ($key === 'default' && \in_array($name, ['createDatetimeAttribute', 'updateDatetimeAttribute', 'createDatetimeColumn', 'updateDatetimeColumn'], true)) {
                     // Resolve the same adapter limits that the specs task injects at render time.
                     $db = new Database(new MySQL(new \stdClass()), new Cache(new None()));
@@ -330,7 +353,7 @@ final class SpecParityTest extends TestCase
     {
         $methods = [];
         foreach (\is_array($sdk) ? $sdk : [$sdk] as $method) {
-            $metadata = ['contentType' => $method->getContentType()];
+            $metadata = ['contentType' => $method->getContentType(), 'locationAuth' => $method->getLocationAuth()];
             // A shared route can expose different required inputs and auth for each SDK method.
             if ($method->getParameters() !== []) {
                 $metadata['summary'] = $method->getSummary();
