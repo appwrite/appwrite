@@ -26,7 +26,8 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     // `accept: text/html` too, so only requests without `x-sdk-name`. An error thrown with its
     // own view (the router's refusals) shows the page to every client.
     let view = context.error_view.as_deref();
-    if view.is_some() || (context.route.labels.error_page && context.request.header_or_empty("x-sdk-name").is_empty()) {
+    if view.is_some() || (context.route.labels().error_page && context.request.header_or_empty("x-sdk-name").is_empty())
+    {
         failed(state, Some(context), &error);
         let url = if state.config.development {
             format!("{}://localhost", state.config.link_scheme)

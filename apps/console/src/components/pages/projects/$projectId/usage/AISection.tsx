@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { DateRange } from 'react-day-picker'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
@@ -24,6 +24,8 @@ import {
   useProjectAIUsageChart,
 } from '@/lib/react-query/hooks'
 import { useRefresh } from '@/components/global/shared/RefreshContext'
+import { periodFilter } from '@/lib/ai/generation-links'
+import { ViewGenerationsButton } from '../shared/ViewGenerations'
 import { UsageTimeSeriesChartCard } from './_components/UsageTimeSeriesChartCard'
 import { UsageBreakdownCard } from './_components/UsageMetricCard'
 
@@ -89,6 +91,11 @@ export function AISection({
     return () => unregisterRefreshHandler()
   }, [queryClient, projectId, registerRefreshHandler, unregisterRefreshHandler])
 
+  // Without requests there are no generations to show.
+  const period = periodFilter(dateRange)
+  const hasRequests =
+    sumUsageChartPoints(requestsQuery.data?.chartPoints ?? []) > 0
+
   const handleRetryAll = () => {
     void refetchProjectAIUsageQueries(queryClient, projectId)
   }
@@ -102,6 +109,14 @@ export function AISection({
         chartGradientId="usage-ai-requests-gradient"
         query={requestsQuery}
         onRetry={handleRetryAll}
+        headerAction={
+          hasRequests ? (
+            <ViewGenerationsButton
+              projectId={projectId}
+              filters={period ? [period] : []}
+            />
+          ) : null
+        }
       />
 
       <div className="grid items-stretch gap-6 lg:grid-cols-2">
@@ -150,6 +165,7 @@ type AIChartCardProps = {
   chartGradientId: string
   query: ReturnType<typeof useProjectAIUsageChart>
   onRetry: () => void
+  headerAction?: ReactNode
 }
 
 /** One AI metric over time. */
@@ -160,6 +176,7 @@ function AIChartCard({
   chartGradientId,
   query,
   onRetry,
+  headerAction,
 }: AIChartCardProps) {
   const chartPoints = query.isError ? [] : (query.data?.chartPoints ?? [])
   const chartLoading = getUsageChartLoadingProps(query, chartPoints)
@@ -182,6 +199,7 @@ function AIChartCard({
       formatTotal={formatAICount}
       formatValue={formatAICount}
       onRetry={onRetry}
+      headerAction={headerAction}
     />
   )
 }

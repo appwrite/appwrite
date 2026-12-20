@@ -362,6 +362,9 @@ impl Adapter for Observed {
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool> {
         self.inner.delete_index(collection, key).await
     }
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.inner.shared_indexes(collection, owner).await
+    }
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         self.inner.rename_index(collection, old, new).await
     }
@@ -468,6 +471,13 @@ impl Adapter for Observed {
     }
     fn served_by_replica(&self) -> bool {
         self.inner.served_by_replica()
+    }
+    fn locks_rows(&self) -> bool {
+        self.inner.locks_rows()
+    }
+
+    fn engine_name(&self) -> &'static str {
+        self.inner.engine_name()
     }
     fn transaction_scope<'a>(
         &'a self,

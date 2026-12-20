@@ -118,7 +118,7 @@ The agent running the release does the steps below with the `gh` CLI (and `aws` 
 
 ## Specs
 
-Versioned API specs and SDK examples live in [`appwrite/specs`](https://github.com/appwrite/specs) (`specs/X.Y.x/open-api3-X.Y.x.json`, `examples/X.Y.x/`). They are published by the **Generate Specs** workflow (`.github/workflows/specs.yml`) in `appwrite-labs/cloud`, which pulls this repo in as `appwrite/server-ce` (`dev-main`). Both runs go from cloud `main`, never from a one-off branch. `X.Y.x` must describe exactly the released code, so that run pins `server-ce` to the release tag inside the job instead of using the locked `dev-main`, which may lack release-only fixes and carry unreleased work from `main`. `latest` describes `main` and keeps the locked `dev-main`.
+Versioned API specs and SDK examples live in [`appwrite/specs`](https://github.com/appwrite/specs) (`specs/X.Y.x/open-api3-X.Y.x.json`, `examples/X.Y.x/`). They are published by the **Generate Specs** workflow (`.github/workflows/specs.yml`) in `appwrite-labs/cloud`, which pulls this repo in as `appwrite/server-ce` (`dev-main`). The `latest` run goes from cloud `main`. The `X.Y.x` run goes from cloud `main` for `X.Y.0` and from the cloud branch `specs-X.Y.x` for every patch after it ([Release line branch](#release-line-branch)), never from a one-off branch. `X.Y.x` must describe exactly the released code, so that run pins `server-ce` to the release tag inside the job instead of using the locked `dev-main`, which may lack release-only fixes and carry unreleased work from `main`. `latest` describes `main` and keeps the locked `dev-main`.
 
 ### Cloud PR
 
@@ -133,11 +133,20 @@ Merge it once cloud CI is green. The lock also moves what Cloud builds from, so 
 
 ### Generate
 
-1. `gh workflow run specs.yml -R appwrite-labs/cloud --ref main -f version=X.Y.x -f server-ce-version=X.Y.Z`. The `Pin appwrite/server-ce` step requires the release tag; check that its `composer show` output names `X.Y.Z`. It generates the spec and SDK examples and opens `feat: API specs update for version X.Y.x` on `appwrite/specs` from `feat-X.Y.x-specs`.
+1. `gh workflow run specs.yml -R appwrite-labs/cloud --ref main -f version=X.Y.x -f server-ce-version=X.Y.Z`, with `--ref specs-X.Y.x` for a patch. The `Pin appwrite/server-ce` step requires the release tag; check that its `composer show` output names `X.Y.Z`. It generates the spec and SDK examples and opens `feat: API specs update for version X.Y.x` on `appwrite/specs` from `feat-X.Y.x-specs`.
 2. `gh workflow run specs.yml -R appwrite-labs/cloud --ref main -f version=latest` to refresh `specs/latest`.
 3. Review and merge both `appwrite/specs` PRs, then add the `X.Y.x` row to the **Available Versions** table in its README (#117 did this for 2.1.x and 2.2.x). The workflow opens them as `appwrite-specifications[bot]`, which has no write access to `appwrite/specs`, so the review bot only comments (even at Tier S) and never approves, and the merge stays blocked. Reopen each from a maintainer account on the same commit (`gh api repos/appwrite/specs/git/refs -f ref=refs/heads/<branch> -f sha=<head sha>`, then `gh pr create -R appwrite/specs --base main --head <branch>`), close the bot's PR with a link, and merge once the bot approves the new one.
 
 `latest` is regenerated whenever the API changes. `X.Y.x` is regenerated for each `X.Y` patch until the next minor ships, then it is frozen; a patch skips the cloud PR's version choice, since `X.Y.x` is already listed.
+
+### Release line branch
+
+Cloud `main` follows `server-ce` `main`, so within days of `X.Y.0` it calls code no `X.Y` tag has, and the CLI no longer boots once the job pins the tag. The 2.8.1 run from `main` died nine days after 2.8.0 on `Undefined constant Appwrite\SDK\ContentType::EVENT_STREAM`. Cloud keeps one branch per release line for that reason.
+
+- After the `X.Y.0` run in step 1 succeeds, create `specs-X.Y.x` at the cloud commit it ran on: `gh api repos/appwrite-labs/cloud/git/refs -f ref=refs/heads/specs-X.Y.x -f sha=<the run's head sha>`.
+- A patch runs step 1 from that branch. The branch carries its own copy of `specs.yml`, so it needs no cloud PR.
+- A cloud fix the `X.Y.x` spec needs is cherry-picked onto the branch with `git cherry-pick -x`. Nothing else goes on it: a cloud route added after `X.Y.0` belongs in `latest`.
+- Step 2 still runs from `main`.
 
 ## Website and docs
 

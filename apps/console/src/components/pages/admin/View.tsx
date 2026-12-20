@@ -11,7 +11,6 @@ import {
   RESOURCE_CARD_BASE_CLASSNAME,
   RESOURCE_CARD_INTERACTIVE_CLASSNAME,
 } from '@/components/pages/projects/$projectId/shared/ResourceCard'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   adminCountQueryOptions,
   adminDailyCountsQueryOptions,
@@ -32,6 +31,7 @@ import {
   IconTile,
   Money,
   RESOURCE_ICONS,
+  REVEAL_CLASSNAME,
   Panel,
   PlanBadge,
   When,
@@ -277,10 +277,8 @@ function Figure({
       <span className="mt-1 flex h-8 items-center text-[24px] font-semibold tabular-nums text-foreground">
         {isError ? (
           <span className="text-muted-foreground">—</span>
-        ) : value === undefined ? (
-          <Skeleton className="h-6 w-16" />
-        ) : (
-          formatCount(value)
+        ) : value === undefined ? null : (
+          <span className={REVEAL_CLASSNAME}>{formatCount(value)}</span>
         )}
       </span>
       <span className="mt-0.5 block h-4 truncate text-[12px] text-muted-foreground">
@@ -317,10 +315,8 @@ function FigureRows({
       {rows.map((row, index) => {
         const value = row.query.isError ? (
           <span className="text-muted-foreground">—</span>
-        ) : row.query.data === undefined ? (
-          <Skeleton className="h-4 w-10" />
-        ) : (
-          formatCount(row.query.data)
+        ) : row.query.data === undefined ? null : (
+          <span className={REVEAL_CLASSNAME}>{formatCount(row.query.data)}</span>
         )
         const content = (
           <>
@@ -386,8 +382,8 @@ function CountChart({
 const RECENT_ROWS = 5
 
 /**
- * A short list of the newest records: five rows of fixed height, skeletons
- * of the same height while loading.
+ * A short list of the newest records: five rows of fixed height. The list
+ * keeps their space while it loads and the rows fade in.
  */
 function RecentList<T>({
   title,
@@ -423,22 +419,17 @@ function RecentList<T>({
       <ul className="-my-1" style={{ minHeight: RECENT_ROWS * 52 }}>
         {query.isError ? (
           <li className="py-4 text-[13px] text-muted-foreground">Could not load.</li>
-        ) : !query.data ? (
-          Array.from({ length: RECENT_ROWS }, (_, index) => (
-            <li key={index} className="flex h-[52px] items-center gap-4">
-              <div className="flex-1 space-y-1.5">
-                <Skeleton className="h-3.5 w-40" />
-                <Skeleton className="h-3 w-28" />
-              </div>
-              <Skeleton className="h-3.5 w-20" />
-            </li>
-          ))
-        ) : query.data.length === 0 ? (
+        ) : !query.data ? null : query.data.length === 0 ? (
           <li className="py-4 text-[13px] text-muted-foreground">{empty}</li>
         ) : (
           query.data.map((item, index) => (
             <AdminContextMenu key={index} menu={menu(item)}>
-              <li className="flex h-[52px] items-center gap-4 border-b border-border/60 last:border-b-0">
+              <li
+                className={cn(
+                  'flex h-[52px] items-center gap-4 border-b border-border/60 last:border-b-0',
+                  REVEAL_CLASSNAME,
+                )}
+              >
                 {row(item)}
               </li>
             </AdminContextMenu>
