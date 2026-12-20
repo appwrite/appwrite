@@ -332,7 +332,9 @@ test.describe('Distribution app settings', () => {
     await expect(page.getByText('FLUTTER_BUILD_MODE')).toBeVisible()
     await expect(page.getByText('SENTRY_DSN')).toBeVisible()
     await expect(
-      page.getByRole('button', { name: 'Same name as a project variable' }),
+      page
+        .getByRole('row', { name: /API_ENDPOINT/ })
+        .getByText('Overrides project'),
     ).toBeVisible()
     await screenshot(page, 'distribution-variables.png')
   })
