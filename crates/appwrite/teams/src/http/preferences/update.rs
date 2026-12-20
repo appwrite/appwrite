@@ -2,13 +2,13 @@ use utopia_database::{Document, Value};
 use utopia_http::Response;
 
 use appwrite_core::platform::params::{Assoc, Uid};
-use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::platform::{ActionContext, Audit, Route};
 use appwrite_core::response::PreferencesModel;
 use appwrite_core::{Error, ErrorType, Result, ok, params};
 
+use crate::WRITE;
 use crate::http::teams::get::team_or_404;
 use crate::http::write::update_team;
-use crate::{UPDATE_AUDIT, WRITE};
 
 params! { Params {
     team_id: param!("teamId", Uid, "Team ID."),
@@ -27,7 +27,7 @@ pub const ROUTE: Route = route!(
     params: Params,
     responses: &[ok!("preferences")],
     event: "teams.[teamId].update.prefs",
-    audit: UPDATE_AUDIT,
+    audit: Audit { event: "team.update", resource: "team/{request.teamId}" },
     serve: Rust(action)
 );
 

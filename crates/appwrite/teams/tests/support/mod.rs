@@ -541,8 +541,19 @@ pub async fn platform_with(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    platform_for_edition(pools, cache, redis_port, shadow, hooks, "self-hosted").await
+}
+
+pub async fn platform_for_edition(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    edition: &str,
+) -> Platform {
     let mut config = Config::from_env();
-    config.edition = "self-hosted".to_owned();
+    config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;

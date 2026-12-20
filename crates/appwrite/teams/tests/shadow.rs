@@ -123,12 +123,13 @@ async fn team_update_dry_runs_return_changes_without_persisting_or_delivering_th
     let cache = Arc::new(CountingCache::default());
     let shadow = Arc::new(Shadow::new("teams-fixture"));
     let notifications = Arc::new(support::VerifiedEmails::default());
-    let shadowed = support::platform_with(
+    let shadowed = support::platform_for_edition(
         &pools,
         cache.clone(),
         fake_redis(commands.clone()),
         Some(shadow.clone()),
         notifications.clone(),
+        "cloud",
     )
     .await;
     let headers = [
@@ -146,6 +147,12 @@ async fn team_update_dry_runs_return_changes_without_persisting_or_delivering_th
         assert_eq!(reply.status, 200);
         assert_eq!(reply.body["status"], 200);
         assert_eq!(reply.body["body"][field], expected);
+        let jobs = reply.body["effects"]["queues"].as_array().unwrap();
+        let mut audits = jobs.iter().filter(|job| job["queue"] == "v1-audits");
+        let audit = &audits.next().expect("team update must produce an audit")["payload"];
+        assert_eq!(audit["resource"], "team/team1");
+        assert_eq!(audit["event"], "team.update");
+        assert!(audits.next().is_none());
         settle().await;
         assert!(rows(&platform_db, &project_db).await == before, "dry run changed stored state");
         assert_eq!(cache.writes(), 0);
