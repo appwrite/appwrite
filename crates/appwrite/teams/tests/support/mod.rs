@@ -320,12 +320,14 @@ async fn collections(db: &Database) {
     let authenticators =
         vec![Attribute::string("userInternalId", 64), Attribute::string("type", 64), Attribute::boolean("verified")];
     let teams = vec![
+        Attribute::string("labels", 64).array(true),
         Attribute::string("name", 128),
         Attribute::integer("total"),
         Attribute::string("search", 16384),
         filtered("prefs", "json"),
     ];
     let memberships = vec![
+        Attribute::string("secret", 256),
         Attribute::string("userId", 64),
         Attribute::string("userInternalId", 64),
         Attribute::string("teamId", 64),

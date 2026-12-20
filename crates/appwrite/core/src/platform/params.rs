@@ -74,6 +74,25 @@ impl<'a> ActionContext<'a> {
         hooks.user_created(&*self.0, db, user).await
     }
 
+    pub fn single_organization(&self) -> bool {
+        self.project().is_console() && self.0.state.hooks.single_organization()
+    }
+
+    /// Share the PHP lease across all callers. A failed acquisition must
+    /// never run the critical section unlocked. Dry runs use only the overlay.
+    pub async fn with_organization_lock<T: Send>(&self, section: impl Future<Output = Result<T>> + Send) -> Result<T> {
+        use utopia_lock::{Distributed, Lock, Wait};
+        if self.is_shadow() || !self.single_organization() {
+            return section.await;
+        }
+        let lock = Distributed::new(self.0.state.lock.redis().clone(), "console:organizations:create", 600);
+        match lock.with_lock(Wait::For(std::time::Duration::from_secs(3)), section).await {
+            Ok(result) => result,
+            Err(utopia_lock::Error::Contention(_)) => Err(crate::Error::new(crate::ErrorType::GeneralResourceLocked)),
+            Err(_) => Err(crate::Error::new(crate::ErrorType::GeneralServerError)),
+        }
+    }
+
     pub async fn validate_membership_delete(&self, db: &Database, team: &Team, profile: &User) -> Result<()> {
         self.0.state.hooks.validate_membership_delete(db, team, profile).await
     }

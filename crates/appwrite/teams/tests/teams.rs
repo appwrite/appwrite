@@ -455,3 +455,29 @@ async fn deleting_a_team_cleans_up_only_its_memberships() {
     assert!(!db.get_document("memberships", "m4", Vec::new(), false).await.unwrap().is_empty());
     remove_databases("team-delete");
 }
+
+#[utopia_async::test]
+async fn team_creation_is_atomic_and_server_keys_do_not_join() {
+    let platform = serving("team-create", "{}").await;
+    let json = ("content-type", "application/json");
+    let payload = r#"{"teamId":"new-team","name":"New","roles":["editor"]}"#;
+    let created = support::send_body(&platform, "POST", "/v1/teams", &[ADA, json], payload.into()).await;
+    assert_eq!(created.status, 201);
+    assert_eq!(created.body["total"], 1);
+    let retry = support::send_body(&platform, "POST", "/v1/teams", &[ADA, json], payload.into()).await;
+    assert_eq!(retry.refusal(), (409, "team_already_exists"));
+    let members = get(&platform, "/v1/teams/new-team/memberships", &[ADA]).await;
+    assert_eq!(members.body["total"], 1);
+    let member = &members.body["memberships"][0];
+    assert_eq!(member["confirm"], true);
+    assert_eq!(member["roles"], json!(["editor", "owner"]));
+
+    let writer = key(&["teams.write"]);
+    let headers = [("x-appwrite-key", writer.as_str()), json];
+    let payload = r#"{"teamId":"unique()","name":"Service"}"#;
+    let server = support::send_body(&platform, "POST", "/v1/teams", &headers, payload.into()).await;
+    assert_eq!(server.status, 201);
+    assert_eq!(server.body["total"], 0);
+    assert_ne!(server.body["$id"], "unique()");
+    remove_databases("team-create");
+}

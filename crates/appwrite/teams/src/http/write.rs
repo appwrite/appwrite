@@ -10,7 +10,6 @@ use appwrite_core::validators::{LIMIT_ARRAY_PARAMS_SIZE, LIMIT_ROLE_LENGTH};
 use appwrite_core::{Error, ErrorType, Result};
 
 pub(super) enum Field {
-    CustomId,
     Name,
     OwnerRoles,
     MembershipRoles,
@@ -24,7 +23,6 @@ pub(super) enum Field {
 impl Parameter for Field {
     fn metadata(&self) -> Value {
         match self {
-            Self::CustomId => json!({"validator": "CustomId", "default": ""}),
             Self::Name => json!({"validator": "Text", "max": 128, "default": null}),
             Self::OwnerRoles => json!({
                 "validator": "Roles", "max": LIMIT_ARRAY_PARAMS_SIZE, "length": LIMIT_ROLE_LENGTH,
@@ -89,5 +87,27 @@ impl Input for Roles {
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         let roles = context.required(name, &appwrite_core::validators::roles())?;
         serde_json::from_value(roles).map_err(|_| Error::invalid_param(name, "Expected an array of roles."))
+    }
+}
+
+pub(super) struct OwnerRoles;
+
+impl Parameter for OwnerRoles {
+    fn metadata(&self) -> Value {
+        Field::OwnerRoles.metadata()
+    }
+}
+
+impl Input for OwnerRoles {
+    type Output = Vec<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let roles = context.optional(name, json!(["owner"]), &appwrite_core::validators::roles())?;
+        let mut roles: Vec<String> =
+            serde_json::from_value(roles).map_err(|_| Error::invalid_param(name, "Expected an array of roles."))?;
+        if !roles.iter().any(|role| role == "owner") {
+            roles.push("owner".to_owned());
+        }
+        Ok(roles)
     }
 }

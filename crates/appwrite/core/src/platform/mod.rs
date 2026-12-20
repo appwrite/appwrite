@@ -853,6 +853,11 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Self-hosted installations allow one console organization.
+    fn single_organization(&self) -> bool {
+        true
+    }
+
     /// Editions may protect a membership that owns a billing resource.
     fn validate_membership_delete<'a>(
         &'a self,

@@ -6,7 +6,7 @@
 //! response models. The memberships apply the project's membership privacy
 //! policy as PHP does.
 //!
-//! PHP still owns creation and invitations.
+//! PHP still owns invitations and acceptance.
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Module, Route};
@@ -66,6 +66,7 @@ macro_rules! route {
         $crate::Labels { $(abuse: $abuse,)? ..$crate::Labels::NONE }
     };
     (@labels Rust GET) => { $crate::LABELS };
+    (@labels Rust POST) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
     (@labels Rust DELETE) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
     (@labels Rust PATCH) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
     (@labels Rust PUT) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
@@ -98,6 +99,7 @@ mod tests {
             == (route.method() == Method::GET
                 || route.method() == Method::PUT
                 || route.method() == Method::DELETE
+                || route.name() == "createTeam"
                 || route.name() == "updateTeamMembership")));
         let routes: Vec<(&str, &str, &str, &str)> = routes
             .iter()
@@ -105,6 +107,7 @@ mod tests {
             .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
             .collect();
         let expected = [
+            ("POST", "/v1/teams", "createTeam", "create"),
             ("GET", "/v1/teams/:teamId", "getTeam", "get"),
             ("GET", "/v1/teams", "listTeams", "list"),
             ("DELETE", "/v1/teams/:teamId", "deleteTeam", "delete"),
