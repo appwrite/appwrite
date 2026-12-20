@@ -6,8 +6,6 @@ namespace Tests\Unit\SDK;
 
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
-use Appwrite\SDK\Specification\Format;
-use Appwrite\SDK\Specification\SpecPlatform;
 use PHPUnit\Framework\TestCase;
 use Utopia\Http\Http;
 
@@ -36,13 +34,15 @@ final class ParametersTest extends TestCase
     /**
      * The registered routes' SDK methods, each with its params in SDK order.
      *
+     * @param array<array<\Utopia\Http\Route>>|null $registered
+     *
      * @return array<string, array<string, list<string>>>
      */
-    public static function methods(): array
+    public static function methods(?array $registered = null): array
     {
         $collected = [];
 
-        foreach (Http::getRoutes() as $routes) {
+        foreach ($registered ?? Http::getRoutes() as $routes) {
             foreach ($routes as $route) {
                 if (!$route->getLabel('docs', true) || $route->getLabel('mock', false)) {
                     continue;
@@ -56,7 +56,7 @@ final class ParametersTest extends TestCase
                         continue;
                     }
 
-                    // Mirrors Format::getMethodParameters(): what the spec emits for this method
+                    // Keep the released positional order even when the server allows omission.
                     $params = \array_merge($route->getParams(), $method->getAdditionalParameters());
                     foreach ($method->getParameters() as $parameter) {
                         $name = $parameter->getName();
@@ -80,7 +80,7 @@ final class ParametersTest extends TestCase
                             continue;
                         }
                         $path = \array_intersect([':' . $name, ...\array_map(fn (string $alias) => ':' . $alias, $param['aliases'] ?? [])], $segments) !== [];
-                        $entry = ['name' => $name, 'required' => $path || Format::isRequired((bool) $param['optional'], $method->getNamespace() . '.' . $method->getMethodName(), $name)];
+                        $entry = ['name' => $name, 'required' => $path || self::isRequired((bool) $param['optional'], $method->getNamespace() . '.' . $method->getMethodName(), $name)];
                         if ($path || \in_array(\array_values($route->getMethods())[0], ['GET', 'DELETE'], true)) {
                             $listed[] = $entry;
                         } else {
@@ -112,6 +112,16 @@ final class ParametersTest extends TestCase
         }
 
         return $collected;
+    }
+
+    private static function isRequired(bool $optional, string $methodName, string $paramName): bool
+    {
+        return !$optional || match ($paramName) {
+            'hostname' => \in_array($methodName, ['project.createWebPlatform', 'project.updateWebPlatform'], true),
+            'userId' => \in_array($methodName, ['account.createEmailToken', 'account.createPhoneToken', 'account.createMagicURLToken'], true),
+            'tokenId' => \in_array($methodName, ['account.createSession', 'account.updateRecoveryOTP'], true),
+            default => false,
+        };
     }
 
     public function testReleasedOrderIsKept(): void
@@ -165,7 +175,7 @@ final class ParametersTest extends TestCase
      */
     public static function rustOnly(string $name): bool
     {
-        return \array_key_exists(\explode('.', $name)[0], SpecPlatform::RUST_ONLY);
+        return \str_starts_with($name, 'users.');
     }
 
     /**
