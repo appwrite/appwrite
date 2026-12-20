@@ -12,40 +12,86 @@ import { buildOrganizationUsageCategoriesFromAggregation } from '@/lib/billing/p
 import { allowsReviewCreditsOverage } from '@/lib/appwrite/organization-review-credits'
 
 describe('review credits billing limits', () => {
-  test('spent review credits suspend the organization like any other limit', () => {
-    const billingLimits = { reviewCredits: 120 }
+  const free = 'tier-0'
 
-    expect(getReachedPlanUsageLimitKeys(billingLimits)).toEqual([
-      'reviewCredits',
-    ])
-    expect(isPlanUsageLimitReached({ billingLimits })).toBe(true)
-    expect(isProjectLockedByPlanUsage({ billingLimits })).toBe(true)
-    expect(isReviewCreditsLimitReached(billingLimits)).toBe(true)
-    expect(getSingleRecognizedPlanUsageLimitLabel(billingLimits)).toBe(
-      'Code review credits',
-    )
+  test('feature-only limits suspend a Free organization', () => {
+    for (const billingLimits of [
+      { reviewCredits: 120 },
+      { analyticsEvents: 101 },
+    ]) {
+      const organization = { billingLimits, billingPlan: free }
+
+      expect(isPlanUsageLimitReached(organization)).toBe(true)
+      expect(isProjectLockedByPlanUsage(organization)).toBe(true)
+    }
+    expect(isReviewCreditsLimitReached({ reviewCredits: 120 })).toBe(true)
+    expect(
+      getSingleRecognizedPlanUsageLimitLabel({ reviewCredits: 120 }, free),
+    ).toBe('Code review credits')
+  })
+
+  test('feature-only limits never suspend other plans', () => {
+    for (const billingPlan of ['auto-1', 'prepaid-tier-1']) {
+      for (const billingLimits of [
+        { reviewCredits: 120 },
+        { analyticsEvents: 101 },
+        { databasesReads: 101, embeddingsMinilmTokens: 101 },
+      ]) {
+        const organization = { billingLimits, billingPlan }
+
+        expect(
+          getReachedPlanUsageLimitKeys(billingLimits, billingPlan),
+        ).toEqual([])
+        expect(isPlanUsageLimitReached(organization)).toBe(false)
+        expect(isProjectLockedByPlanUsage(organization)).toBe(false)
+      }
+    }
+  })
+
+  test('other limits suspend every plan', () => {
+    const organization = {
+      billingLimits: { analyticsEvents: 101, GBHours: 101 },
+      billingPlan: 'auto-1',
+    }
+
+    expect(isPlanUsageLimitReached(organization)).toBe(true)
+    expect(isProjectLockedByPlanUsage(organization)).toBe(true)
+    expect(
+      getSingleRecognizedPlanUsageLimitLabel(
+        organization.billingLimits,
+        organization.billingPlan,
+      ),
+    ).toBe('GB-hours')
   })
 
   test('feature-metered limits are named in the message', () => {
     expect(
-      getSingleRecognizedPlanUsageLimitLabel({ analyticsEvents: 101 }),
+      getSingleRecognizedPlanUsageLimitLabel({ analyticsEvents: 101 }, free),
     ).toBe('Analytics events')
     expect(
-      getSingleRecognizedPlanUsageLimitLabel({ embeddingsNomicTokens: 101 }),
+      getSingleRecognizedPlanUsageLimitLabel(
+        { embeddingsNomicTokens: 101 },
+        free,
+      ),
     ).toBe('Text embeddings (Nomic)')
     expect(
-      getSingleRecognizedPlanUsageLimitLabel({ embeddingsMinilmTokens: 101 }),
+      getSingleRecognizedPlanUsageLimitLabel(
+        { embeddingsMinilmTokens: 101 },
+        free,
+      ),
     ).toBe('Text embeddings (MiniLM)')
   })
 
   test('several limits fall back to the generic message', () => {
     const billingLimits = { reviewCredits: 120, GBHours: 101 }
 
-    expect(getReachedPlanUsageLimitKeys(billingLimits)).toEqual([
+    expect(getReachedPlanUsageLimitKeys(billingLimits, free)).toEqual([
       'reviewCredits',
       'GBHours',
     ])
-    expect(getSingleRecognizedPlanUsageLimitLabel(billingLimits)).toBeNull()
+    expect(
+      getSingleRecognizedPlanUsageLimitLabel(billingLimits, free),
+    ).toBeNull()
   })
 
   test('the budget cap is not a plan usage limit', () => {
