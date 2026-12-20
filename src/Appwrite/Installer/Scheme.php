@@ -48,11 +48,14 @@ final readonly class Scheme
         return $value === null || $value === '' ? self::DISABLED : $value;
     }
 
+    public static function nonstandard(?string $value): bool
+    {
+        return !\in_array(self::carried($value), [self::ENABLED, self::DISABLED], true);
+    }
+
     public static function kept(bool $upgrade, ?string $value): ?string
     {
-        $carried = self::carried($value);
-
-        return $upgrade && !\in_array($carried, [self::ENABLED, self::DISABLED], true) ? $carried : null;
+        return $upgrade && self::nonstandard($value) ? self::carried($value) : null;
     }
 
     public static function preset(bool $upgrade, string $hostname, string $value): bool

@@ -184,6 +184,13 @@ final class InstallTest extends TestCase
         return $call($installer);
     }
 
+    private static function nonstandardHttpsWarning(string $value): ?string
+    {
+        $call = \Closure::bind(static fn (Install $installer): ?string => $installer->nonstandardHttpsWarning($value), null, Install::class);
+
+        return $call(new Install());
+    }
+
     /**
      * @param array<string, mixed> $input
      * @return array<string, string>
@@ -442,6 +449,33 @@ final class InstallTest extends TestCase
     public function testRequestedHttpsTreatsAnEmptyOptionAsAbsent(?string $value, ?string $expected): void
     {
         $this->assertSame($expected, self::requestedHttps($value));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function standardHttpsProvider(): iterable
+    {
+        yield 'missing' => [''];
+        yield 'enabled' => [Scheme::ENABLED];
+        yield 'disabled' => [Scheme::DISABLED];
+    }
+
+    #[DataProvider('standardHttpsProvider')]
+    public function testNoHttpsWarningForAStandardValue(string $value): void
+    {
+        $this->assertNull(self::nonstandardHttpsWarning($value));
+    }
+
+    public function testHttpsWarningNamesTheKeptValueAndTheWayToSwitchHttpsOn(): void
+    {
+        $warning = self::nonstandardHttpsWarning(self::LEGACY_TRUE);
+
+        $this->assertNotNull($warning, 'A legacy value must warn');
+        $this->assertStringContainsString(Scheme::VARIABLE . '=' . self::LEGACY_TRUE, $warning);
+        $this->assertStringContainsString("only 'enabled' turns HTTPS on", $warning);
+        $this->assertStringContainsString('serves plain HTTP links', $warning);
+        $this->assertStringContainsString('--force-https=' . Scheme::ENABLED, $warning);
     }
 
     public function testApiHeadersForwardHttpsWhenForced(): void

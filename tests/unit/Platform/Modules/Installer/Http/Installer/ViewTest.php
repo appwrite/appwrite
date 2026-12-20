@@ -110,8 +110,28 @@ final class ViewTest extends TestCase
         ]);
 
         $this->assertStringContainsString('data-force-https-pending="true"', $html);
-        $this->assertPending($html);
+        $this->assertPending($html, true);
         $this->assertSame('Keep current value (true)', $this->hintText($html));
+    }
+
+    public function testHttpsUpgradeWarnsThatALegacyValueServesHttp(): void
+    {
+        $html = $this->render([
+            'isUpgrade' => true,
+            'vars' => [
+                '_APP_DOMAIN' => ['default' => 'appwrite.example.com'],
+                '_APP_OPTIONS_FORCE_HTTPS' => ['default' => 'true'],
+            ],
+        ]);
+
+        $warning = $this->warning($html);
+
+        $this->assertStringStartsWith('<span id="force-https-warning" class="typography-text-xs-400 text-warning" data-force-https-warning>', $warning);
+        $this->assertSame(
+            "Only 'enabled' turns HTTPS on, so the current value serves plain HTTP links. Turn this on, or upgrade with --force-https=enabled, to switch to HTTPS.",
+            $this->text($warning),
+        );
+        $this->assertGreaterThan(strpos($html, '<span id="force-https-pending"'), strpos($html, '<span id="force-https-warning"'), 'The warning follows the kept value');
     }
 
     public function testHttpsUpgradeEscapesLegacyValue(): void
@@ -239,18 +259,20 @@ final class ViewTest extends TestCase
 
     private function assertAutomatic(string $html): void
     {
-        $this->assertPending($html);
+        $this->assertPending($html, false);
         $this->assertStringStartsWith('Automatic: ', $this->hintText($html));
     }
 
-    private function assertPending(string $html): void
+    private function assertPending(string $html, bool $warned): void
     {
         $toggle = $this->toggle($html);
+        $describedBy = 'force-https-description force-https-pending' . ($warned ? ' force-https-warning' : '');
 
         $this->assertStringContainsString(' data-pending', $toggle);
         $this->assertStringNotContainsString(' checked', $toggle);
-        $this->assertStringContainsString('aria-describedby="force-https-description force-https-pending"', $toggle);
+        $this->assertStringContainsString('aria-describedby="' . $describedBy . '"', $toggle);
         $this->assertStringNotContainsString('is-hidden', $this->hint($html));
+        $this->assertSame($warned, str_contains($html, ' data-force-https-warning'));
     }
 
     private function assertCarriedOver(string $html, bool $enabled): void
@@ -261,6 +283,7 @@ final class ViewTest extends TestCase
         $this->assertSame($enabled, str_contains($toggle, ' checked'));
         $this->assertStringContainsString('aria-describedby="force-https-description"', $toggle);
         $this->assertStringContainsString('is-hidden', $this->hint($html));
+        $this->assertStringNotContainsString(' data-force-https-warning', $html);
     }
 
     private function assertReviewBadge(string $html, string $variant, string $label): void
@@ -289,9 +312,17 @@ final class ViewTest extends TestCase
 
     private function hintText(string $html): string
     {
-        $hint = $this->hint($html);
+        return $this->text($this->hint($html));
+    }
 
-        return substr($hint, strpos($hint, '>') + 1, -strlen('</span>'));
+    private function warning(string $html): string
+    {
+        return $this->element($html, '<span id="force-https-warning"', '</span>', 'Step 1 renders the HTTPS warning');
+    }
+
+    private function text(string $span): string
+    {
+        return substr($span, strpos($span, '>') + 1, -strlen('</span>'));
     }
 
     private function element(string $html, string $opening, string $closing, string $message): string

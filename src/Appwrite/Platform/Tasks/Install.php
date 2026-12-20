@@ -599,6 +599,11 @@ class Install extends Action
             $input[Scheme::VARIABLE] = $this->reusedHttps((string) ($input[Scheme::VARIABLE] ?? ''), $httpsExplicit);
         }
 
+        $httpsWarning = $this->nonstandardHttpsWarning((string) ($input[Scheme::VARIABLE] ?? ''));
+        if ($httpsWarning !== null && $source !== Report::SOURCE_WEB) {
+            Console::warning($httpsWarning);
+        }
+
         if ($isLocalInstall) {
             $image = 'appwrite';
             $organization = 'appwrite';
@@ -1981,6 +1986,21 @@ class Install extends Action
         );
 
         return $existing;
+    }
+
+    private function nonstandardHttpsWarning(string $value): ?string
+    {
+        if (!Scheme::nonstandard($value)) {
+            return null;
+        }
+
+        $variable = Scheme::VARIABLE;
+        $enabled = Scheme::ENABLED;
+        $disabled = Scheme::DISABLED;
+
+        return "Keeping {$variable}={$value}: only '{$enabled}' turns HTTPS on, so this installation serves plain HTTP links."
+            . " To switch HTTPS on, run the upgrade command with --force-https={$enabled}."
+            . " To keep HTTP and stop this warning, run it with --force-https={$disabled}.";
     }
 
     private function existingHttps(string $compose): ?string

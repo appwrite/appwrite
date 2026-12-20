@@ -14,6 +14,14 @@ $forceHttpsChecked = !$forceHttpsPending && $defaultForceHttps;
 $forceHttpsHint = $keptForceHttps === null
     ? 'Automatic: on for public domains, off for localhost, IPs and local names.'
     : 'Keep current value (' . htmlspecialchars((string) $keptForceHttps, ENT_QUOTES, 'UTF-8') . ')';
+$forceHttpsWarning = $keptForceHttps === null
+    ? null
+    : "Only 'enabled' turns HTTPS on, so the current value serves plain HTTP links. Turn this on, or upgrade with --force-https=enabled, to switch to HTTPS.";
+$forceHttpsDescribedBy = \implode(' ', \array_filter([
+    'force-https-description',
+    $forceHttpsPending ? 'force-https-pending' : null,
+    $forceHttpsWarning === null ? null : 'force-https-warning',
+]));
 $defaultDatabase ??= 'postgresql';
 $enabledDatabases ??= ['postgresql', 'mariadb', 'mongodb'];
 $selectedDatabase = $lockedDatabase ?: $defaultDatabase;
@@ -61,9 +69,12 @@ $sslEmailValue = htmlspecialchars((string) $defaultEmailCertificates, ENT_QUOTES
                     <span class="typography-text-m-500 text-neutral-primary">Use HTTPS</span>
                     <span id="force-https-description" class="typography-text-xs-400 text-neutral-tertiary">Behind a proxy that terminates TLS, forward it to the HTTPS port or turn this off.</span>
                     <span id="force-https-pending" class="typography-text-xs-400 text-neutral-tertiary<?php echo $forceHttpsPending ? '' : ' is-hidden'; ?>" data-force-https-pending><?php echo $forceHttpsHint; ?></span>
+                    <?php if ($forceHttpsWarning !== null) { ?>
+                    <span id="force-https-warning" class="typography-text-xs-400 text-warning" data-force-https-warning><?php echo $forceHttpsWarning; ?></span>
+                    <?php } ?>
                 </span>
                 <span class="toggle-switch">
-                    <input type="checkbox" id="force-https" name="forceHttps" class="sr-only" aria-describedby="force-https-description<?php echo $forceHttpsPending ? ' force-https-pending' : ''; ?>"<?php echo $forceHttpsPending ? ' data-pending' : ''; ?><?php echo $forceHttpsChecked ? ' checked' : ''; ?>>
+                    <input type="checkbox" id="force-https" name="forceHttps" class="sr-only" aria-describedby="<?php echo $forceHttpsDescribedBy; ?>"<?php echo $forceHttpsPending ? ' data-pending' : ''; ?><?php echo $forceHttpsChecked ? ' checked' : ''; ?>>
                     <span class="toggle-switch-track" aria-hidden="true">
                         <span class="toggle-switch-thumb"></span>
                     </span>

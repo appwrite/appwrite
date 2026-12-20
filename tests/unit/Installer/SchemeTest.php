@@ -82,6 +82,27 @@ final class SchemeTest extends TestCase
         yield 'legacy true' => ['true', 'true'];
     }
 
+    #[DataProvider('nonstandardValues')]
+    public function testNonstandard(?string $value, bool $expected): void
+    {
+        $this->assertSame($expected, Scheme::nonstandard($value));
+    }
+
+    /**
+     * @return \Iterator<string, array{0: ?string, 1: bool}>
+     */
+    public static function nonstandardValues(): \Iterator
+    {
+        yield 'missing' => [null, false];
+        yield 'empty' => ['', false];
+        yield 'enabled' => [Scheme::ENABLED, false];
+        yield 'disabled' => [Scheme::DISABLED, false];
+        yield 'legacy true' => ['true', true];
+        yield 'legacy false' => ['false', true];
+        yield 'upper case enabled' => ['ENABLED', true];
+        yield 'padded enabled' => [' enabled', true];
+    }
+
     #[DataProvider('keptValues')]
     public function testKept(bool $upgrade, ?string $value, ?string $expected): void
     {
@@ -99,6 +120,7 @@ final class SchemeTest extends TestCase
         yield 'upgrade disabled' => [true, Scheme::DISABLED, null];
         yield 'upgrade legacy true' => [true, 'true', 'true'];
         yield 'upgrade legacy false' => [true, 'false', 'false'];
+        yield 'upgrade upper case enabled' => [true, 'ENABLED', 'ENABLED'];
         yield 'fresh legacy true' => [false, 'true', null];
     }
 

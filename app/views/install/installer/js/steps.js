@@ -123,6 +123,7 @@
         const pending = Boolean(isForceHttpsPending?.());
         const description = root.querySelector('#force-https-description');
         const hint = root.querySelector('[data-force-https-pending]');
+        const warning = root.querySelector('[data-force-https-warning]');
 
         toggle.indeterminate = pending;
         toggle.toggleAttribute('data-pending', pending);
@@ -133,7 +134,8 @@
         }
 
         hint?.classList.toggle('is-hidden', !pending);
-        const describedBy = [description?.id, pending ? hint?.id : null].filter(Boolean).join(' ');
+        warning?.classList.toggle('is-hidden', !pending);
+        const describedBy = [description?.id, pending ? hint?.id : null, pending ? warning?.id : null].filter(Boolean).join(' ');
         if (describedBy) {
             toggle.setAttribute('aria-describedby', describedBy);
         }

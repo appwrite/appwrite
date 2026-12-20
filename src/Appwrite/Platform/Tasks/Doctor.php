@@ -125,7 +125,9 @@ class Doctor extends Action
         }
 
         if (!Https::enabled()) {
-            Console::log('🔴 HTTPS force option is disabled');
+            $forceHttps = System::getEnv(Https::VARIABLE_FORCE) ?? '';
+            $found = $forceHttps === '' ? 'is not set' : "is '{$forceHttps}'";
+            Console::log('🔴 HTTPS force option is disabled: ' . Https::VARIABLE_FORCE . ' ' . $found . ", and only '" . Https::ENABLED . "' turns HTTPS on");
         } else {
             Console::log('🟢 HTTPS force option is enabled');
         }
