@@ -11,6 +11,7 @@ use utopia_database::{Document, Value};
 use utopia_http::Response;
 
 use appwrite_core::platform::Context;
+use appwrite_core::response::Render;
 use appwrite_core::{Error, Result};
 
 use crate::Api;
@@ -114,8 +115,12 @@ fn content(api: Api, mut document: Document, kind: Kind) -> php_std::Array {
 /// filtered, copied as an array, through the client's format filters, then `{}` when nothing is
 /// left.
 pub(crate) fn document(context: &Context, api: Api, document: Document) -> Result<Response> {
+    render_document(context.render(), api, document)
+}
+
+pub(crate) fn render_document(render: Render, api: Api, document: Document) -> Result<Response> {
     let mut content = content(api, document, Kind::Document);
-    if context.render().before(1, 9, 0) {
+    if render.before(1, 9, 0) {
         cast_sequence(&mut content);
     }
     json(&content)

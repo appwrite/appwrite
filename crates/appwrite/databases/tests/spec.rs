@@ -541,7 +541,18 @@ fn every_route_is_its_php_action() {
             "GET" | "POST" if route.name().starts_with("list") || sdk == "createQuery" => {
                 vec!["databaseId", group, "queries", "transactionId", "total", "ttl"]
             }
-            "GET" => vec!["databaseId", group, resource, "queries", "transactionId"],
+            "GET" => {
+                let spec = spec.as_ref().expect("single document and row reads declare SDK contracts");
+                let fields = spec["params"].as_array().unwrap();
+                for index in [0, 1, 2, 4] {
+                    assert_eq!(fields[index]["injections"][0], "dbForProject", "{at}");
+                }
+                assert_eq!(fields[3]["max"], 4096, "{at}");
+                assert_eq!(fields[3]["arrayMax"], 100, "{at}");
+                assert_eq!(fields[4]["nullable"], true, "{at}");
+                assert_eq!(spec["responses"][0]["model"], if api == Api::Tables { "row" } else { "document" }, "{at}");
+                fields.iter().map(|field| field["name"].as_str().unwrap()).collect()
+            }
             "POST" => vec!["databaseId", resource, group, "data", "permissions", api.sdk_group(), "transactionId"],
             "PATCH" if route.name().starts_with("increment") || route.name().starts_with("decrement") => {
                 let field = if api == Api::Collections { "attribute" } else { "column" };

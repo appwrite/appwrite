@@ -13,7 +13,6 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use appwrite_core::database::documents::sequence_text;
-use appwrite_core::platform::Context;
 use appwrite_core::{Error, ErrorType, Result};
 
 use php_std::value::Number;
@@ -46,7 +45,11 @@ pub(crate) enum Staged {
 /// endpoint's own check): refused as not found when a key or privileged user names a missing one,
 /// or when it is of a type the API does not serve. `None` when it is not pending, or not visible
 /// to the caller, so the read sees the stored document alone.
-pub(crate) async fn transaction(context: &Context, db: &Database, transaction_id: &str) -> Result<Option<Document>> {
+pub(crate) async fn transaction(
+    context: &impl crate::api::Caller,
+    db: &Database,
+    transaction_id: &str,
+) -> Result<Option<Document>> {
     let trusted = crate::api::trusted(context);
     let transaction = crate::staging::transaction(context, db, transaction_id).await?;
     if (trusted && transaction.is_empty()) || (!transaction.is_empty() && mismatch(&transaction)) {
