@@ -371,8 +371,10 @@ final class ReadsRustCustomServerTest extends Scope
                 $id = $this->startTransaction($headers);
                 $transaction = "/$api/transactions/$id";
                 $queries = [Query::equal('$id', [$expected[0]['$id'], $expected[2]['$id']])->toString()];
+                $updates = [Query::equal('$id', [$expected[1]['$id'], $expected[2]['$id']])->toString()];
                 $staged = $this->php->call(Client::METHOD_POST, "$transaction/operations", $headers, [
                     'operations' => [
+                        ['databaseId' => $database, $container => 'books', 'action' => 'bulkUpdate', 'data' => ['queries' => $updates, 'data' => ['position' => 9]]],
                         ['databaseId' => $database, $container => 'books', 'action' => 'bulkDelete', 'data' => ['queries' => $queries]],
                     ],
                 ]);
@@ -381,7 +383,7 @@ final class ReadsRustCustomServerTest extends Scope
                 $this->assertSame(200, $finished['headers']['status-code']);
                 $this->assertSame('committed', $finished['body']['status']);
                 foreach ($expected as $index => $row) {
-                    $this->assertRowView($rows . '/' . $row['$id'], $headers, [], $index === 1 ? ['position' => $row['position']] : null);
+                    $this->assertRowView($rows . '/' . $row['$id'], $headers, [], $index === 1 ? ['position' => 9] : null);
                 }
             }
 

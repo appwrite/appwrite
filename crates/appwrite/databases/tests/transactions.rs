@@ -1981,14 +1981,24 @@ async fn bulk_upserts_check_independent_rows_and_keep_dependent_fields() {
 
 #[utopia_async::test]
 async fn bulk_delete_checks_independent_rows_and_emits_only_deleted_snapshots() {
-    let stack = serving("tx-commit-bulk-delete").await;
+    check_filtered_write("tx-commit-bulk-delete", "bulkDelete").await;
+}
+
+#[utopia_async::test]
+async fn bulk_update_checks_independent_rows_and_preserves_untouched_fields() {
+    check_filtered_write("tx-commit-bulk-update", "bulkUpdate").await;
+}
+
+async fn check_filtered_write(test: &str, action: &str) {
+    let stack = serving(test).await;
     let key = key(&["documents.read", "documents.write"]);
     let keyed = [("x-appwrite-key", key.as_str())];
     let filter = json!({"method":"equal","attribute":"$id","values":["b1","b3","absent"]}).to_string();
-    let operations = [
-        ("bulkCreate", None, json!([{"$id":"b3","title":"First","pages":7}])),
-        ("bulkDelete", None, json!({"queries":[filter]})),
-    ];
+    let mut data = json!({"queries":[filter]});
+    if action == "bulkUpdate" {
+        data["data"] = json!({"title":"Edited"});
+    }
+    let operations = [("bulkCreate", None, json!([{"$id":"b3","title":"First","pages":7}])), (action, None, data)];
     stage(&stack, "stale", "pending", &[], &operations).await;
     utopia_async::sleep(Duration::from_millis(5)).await;
     let db = &stack.seeded.db;
@@ -2014,16 +2024,25 @@ async fn bulk_delete_checks_independent_rows_and_emits_only_deleted_snapshots() 
     let published = messages(&stack.sent, "PUBLISH", "realtime");
     assert_eq!(published.len(), 3);
     assert_eq!(published[0]["data"]["events"][0], "databases.legacy.collections.books.documents.b3.create");
-    for (id, title) in [("b1", "Concurrent"), ("b3", "First")] {
-        assert_eq!(stack.get(&format!("{BOOKS}/{id}"), &keyed).await.status, 404);
-        let name = format!("databases.legacy.collections.books.documents.{id}.delete");
+    assert_eq!(published[0]["data"]["payload"]["title"], "First");
+    for (id, title, pages) in [("b1", "Concurrent", 412), ("b3", "First", 7)] {
+        let row = stack.get(&format!("{BOOKS}/{id}"), &keyed).await;
+        let (suffix, expected) = if action == "bulkUpdate" {
+            assert_eq!(row.body["title"], "Edited");
+            assert_eq!(row.body["pages"], pages);
+            ("update", "Edited")
+        } else {
+            assert_eq!(row.status, 404);
+            ("delete", title)
+        };
+        let name = format!("databases.legacy.collections.books.documents.{id}.{suffix}");
         assert!(
             published[1..]
                 .iter()
-                .any(|event| event["data"]["events"][0] == name && event["data"]["payload"]["title"] == title)
+                .any(|event| event["data"]["events"][0] == name && event["data"]["payload"]["title"] == expected)
         );
     }
-    for (id, data) in [
+    for (id, mut data) in [
         ("missing", json!({})),
         ("empty", json!({"queries":[]})),
         ("invalid", json!({"queries":["invalid"]})),
@@ -2033,12 +2052,26 @@ async fn bulk_delete_checks_independent_rows_and_emits_only_deleted_snapshots() 
         ),
         ("unfiltered", json!({"queries":[json!({"method":"limit","values":[1]}).to_string()]})),
     ] {
-        stage(&stack, id, "pending", &[], &[("bulkDelete", None, data)]).await;
+        if action == "bulkUpdate" {
+            data["data"] = json!({"title":"Never"});
+        }
+        stage(&stack, id, "pending", &[], &[(action, None, data)]).await;
         let path = format!("{}/{id}", TRANSACTIONS[0]);
         let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
         assert_eq!(declined.headers["x-appwrite-unported-reason"], "transaction");
         assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
     }
     assert_eq!(stack.get(&format!("{BOOKS}/b2"), &keyed).await.body["title"], "Emma");
-    remove_databases("tx-commit-bulk-delete");
+    if action == "bulkUpdate" {
+        for (id, patch) in
+            [("blank", json!({})), ("grants", json!({"$permissions":[]})), ("metadata", json!({"$id":"b2"}))]
+        {
+            stage(&stack, id, "pending", &[], &[(action, None, json!({"queries":[filter],"data":patch}))]).await;
+            let path = format!("{}/{id}", TRANSACTIONS[0]);
+            let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+            assert_eq!(declined.headers["x-appwrite-unported-reason"], "transaction");
+            assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
+        }
+    }
+    remove_databases(test);
 }

@@ -1,6 +1,7 @@
 //! Committing a transaction's staged operations (the commit of `Transactions\Update::action()`):
-//! replay single writes, bulk creates, upserts and ID-filtered deletes in order as the caller, in one database transaction. A document's
-//! first mutation uses its staging timestamp. Later writes see the prior result. A delete
+//! replay single writes, bulk creates and upserts, and ID-filtered updates and deletes
+//! in order as the caller, in one database transaction. The first mutation of each row
+//! uses its staging timestamp. Later writes see the prior result. A delete
 //! clears that state. Unsupported plans are left to PHP before the transaction is claimed.
 
 use std::borrow::Cow;
@@ -30,6 +31,7 @@ enum Action {
     Create,
     BulkCreate(Vec<Document>),
     BulkUpsert(Vec<Document>),
+    BulkUpdate(Vec<Query>),
     BulkDelete(Vec<Query>),
     Update,
     Upsert,
@@ -39,13 +41,13 @@ enum Action {
 
 impl Action {
     fn bulk(&self) -> bool {
-        matches!(self, Self::BulkCreate(_) | Self::BulkUpsert(_) | Self::BulkDelete(_))
+        matches!(self, Self::BulkCreate(_) | Self::BulkUpsert(_) | Self::BulkUpdate(_) | Self::BulkDelete(_))
     }
 
     fn event(&self) -> &'static str {
         match self {
             Self::Create | Self::BulkCreate(_) => "create",
-            Self::Update | Self::Upsert | Self::Change { .. } => "update",
+            Self::Update | Self::BulkUpdate(_) | Self::Upsert | Self::Change { .. } => "update",
             Self::BulkUpsert(_) => "upsert",
             Self::Delete | Self::BulkDelete(_) => "delete",
         }
@@ -83,6 +85,24 @@ struct Operation {
 }
 
 impl Operation {
+    /// The pre-image is checked only on the first write to this row in the transaction.
+    fn record_bulk_write(
+        &self,
+        state: &mut ReplayState<'_>,
+        keep_documents: bool,
+        document: &Document,
+        old: Option<Document>,
+    ) -> utopia_database::Result<()> {
+        let key = (self.collection, Cow::Owned(document.id().to_owned()));
+        if let Some(old) = old
+            && !state.contains_key(&key)
+        {
+            check_timestamp(&old, &self.created_at)?;
+        }
+        state.insert(key, if keep_documents { document.clone() } else { Document::empty() });
+        Ok(())
+    }
+
     /// A dependent upsert overlays the previous write result, preserving its id.
     /// Strip response metadata after merging so it cannot re-enter the write.
     fn document(&self, prior: Option<Document>) -> utopia_database::Result<Document> {
@@ -165,8 +185,8 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
                 let Some(change) = change(api, &data, name == "increment") else { return Ok(None) };
                 change
             }
-            "bulkDelete" => {
-                // Never turn a missing or unrecognized filter into an unrestricted delete.
+            "bulkUpdate" | "bulkDelete" => {
+                // Never turn a missing or unrecognized filter into an unrestricted write.
                 let Some(Value::Array(filters)) = data.get_str("queries") else { return Ok(None) };
                 if !filters.is_list() || filters.len() != 1 {
                     return Ok(None);
@@ -181,8 +201,21 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
                 {
                     return Ok(None);
                 }
-                data = Array::new();
-                Action::BulkDelete(vec![query, Query::limit(BATCH_SIZE)])
+                let queries = vec![query, Query::limit(BATCH_SIZE)];
+                if name == "bulkUpdate" {
+                    let Some(patch) = data.get_str("data").and_then(fields) else { return Ok(None) };
+                    let json = php_std::Value::Array(patch.clone()).to_json();
+                    let Some(attributes) = json.as_object() else { return Ok(None) };
+                    if attributes.is_empty() || attributes.keys().any(|key| key.starts_with('$')) || has_operator(&json)
+                    {
+                        return Ok(None);
+                    }
+                    data = patch;
+                    Action::BulkUpdate(queries)
+                } else {
+                    data = Array::new();
+                    Action::BulkDelete(queries)
+                }
             }
             "delete" => Action::Delete,
             _ => return Ok(None),
@@ -336,13 +369,7 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                                 merge_upserts(operation.collection, &mut documents, &state)?;
                             }
                             let mut collect = |(document, old): (Document, Option<Document>)| {
-                                let key = (operation.collection, Cow::Owned(document.id().to_owned()));
-                                if let Some(old) = old
-                                    && !state.contains_key(&key)
-                                {
-                                    check_timestamp(&old, &operation.created_at)?;
-                                }
-                                state.insert(key, if keep_documents { document.clone() } else { Document::empty() });
+                                operation.record_bulk_write(&mut state, keep_documents, &document, old)?;
                                 events.push((index, Some(document)));
                                 Ok(())
                             };
@@ -353,6 +380,18 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                                 let write = db.create_documents(table, documents, BATCH_SIZE, Some(&mut collect));
                                 db.with_request_timestamp(stamp, write).await?
                             };
+                            continue;
+                        }
+                        Action::BulkUpdate(queries) => {
+                            let mut collect = |(document, old): (Document, Option<Document>)| {
+                                operation.record_bulk_write(&mut state, keep_documents, &document, old)?;
+                                events.push((index, Some(document)));
+                                Ok(())
+                            };
+                            let patch = operation.document(None)?;
+                            let update =
+                                db.update_documents(table, patch, queries.clone(), BATCH_SIZE, Some(&mut collect));
+                            writes += db.with_request_timestamp(None, update).await?;
                             continue;
                         }
                         Action::BulkDelete(queries) => {
