@@ -107,22 +107,30 @@ async fn shadow_teams_reads_write_nothing() {
 async fn team_update_dry_runs_return_changes_without_persisting_or_delivering_them() {
     let pools = pools("shadow-updates").await;
     let (platform_db, project_db) = seed(&pools, "{}").await;
-    let mut pending = utopia_database::Document::default();
-    pending.put("confirm", utopia_database::Value::Bool(false));
-    pending.put(
-        "secret",
-        utopia_database::Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()),
-    );
-    pending.put(
-        "$permissions",
-        support::strings(&[r#"read("any")"#, r#"update("user:u2")"#, r#"delete("team:team1/owner")"#]),
-    );
-    project_db.update_document("memberships", "m2", pending).await.unwrap();
+    for (membership, user) in [("m2", "u2"), ("m5", "u5")] {
+        let mut pending = utopia_database::Document::default();
+        pending.put("confirm", utopia_database::Value::Bool(false));
+        pending.put(
+            "secret",
+            utopia_database::Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()),
+        );
+        let update = format!(r#"update("user:{user}")"#);
+        pending.put("$permissions", support::strings(&[r#"read("any")"#, &update, r#"delete("team:team1/owner")"#]));
+        project_db.update_document("memberships", membership, pending).await.unwrap();
+    }
     let before = rows(&platform_db, &project_db).await;
     let commands = Commands::default();
     let cache = Arc::new(CountingCache::default());
     let shadow = Arc::new(Shadow::new("teams-fixture"));
-    let shadowed = platform(&pools, cache.clone(), fake_redis(commands.clone()), Some(shadow.clone())).await;
+    let notifications = Arc::new(support::VerifiedEmails::default());
+    let shadowed = support::platform_with(
+        &pools,
+        cache.clone(),
+        fake_redis(commands.clone()),
+        Some(shadow.clone()),
+        notifications.clone(),
+    )
+    .await;
     let headers = [
         ADA,
         ("content-type", "application/json"),
@@ -150,6 +158,7 @@ async fn team_update_dry_runs_return_changes_without_persisting_or_delivering_th
         (ADA, "POST", "/v1/teams", r#"{"teamId":"shadow-team","name":"Shadow"}"#, 201),
         (ADA, "PATCH", "/v1/teams/team1/memberships/m3", r#"{"roles":["editor"]}"#, 200),
         (support::BOB, "PATCH", "/v1/teams/team1/memberships/m2/status", r#"{"userId":"u2","secret":"proof"}"#, 200),
+        (support::EVE, "PATCH", "/v1/teams/team1/memberships/m5/status", r#"{"userId":"u5","secret":"proof"}"#, 200),
         (
             ("x-appwrite-key", writer.as_str()),
             "POST",
@@ -170,5 +179,6 @@ async fn team_update_dry_runs_return_changes_without_persisting_or_delivering_th
         assert!(effects(&commands).is_empty());
         assert_eq!(shadow.blocked_total(), 0);
     }
+    assert_eq!(notifications.count(), 0, "a dry run notified email verification listeners");
     remove_databases("shadow-updates");
 }

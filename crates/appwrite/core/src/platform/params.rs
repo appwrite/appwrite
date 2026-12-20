@@ -74,6 +74,14 @@ impl<'a> ActionContext<'a> {
         hooks.user_created(&*self.0, db, user).await
     }
 
+    /// Dry-run invites must not notify external listeners.
+    pub async fn email_verified(&self, user: &User) -> Result<()> {
+        if self.is_shadow() {
+            return Ok(());
+        }
+        self.0.state.hooks.email_verified(self.project(), user).await
+    }
+
     pub fn single_organization(&self) -> bool {
         self.project().is_console() && self.0.state.hooks.single_organization()
     }

@@ -853,6 +853,12 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Synchronous edition listeners for the PHP EmailVerified event. Invitation
+    /// acceptance invokes them after the transaction commits and before the response.
+    fn email_verified<'a>(&'a self, _project: &'a Project, _user: &'a User) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Self-hosted installations allow one console organization.
     fn single_organization(&self) -> bool {
         true

@@ -497,6 +497,31 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
     (platform, db)
 }
 
+#[derive(Default)]
+pub struct VerifiedEmails(AtomicUsize);
+
+impl VerifiedEmails {
+    pub fn count(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl Hooks for VerifiedEmails {
+    fn email_verified<'a>(
+        &'a self,
+        project: &'a appwrite_core::database::Project,
+        user: &'a appwrite_core::database::documents::User,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async move {
+            assert_eq!(project.id, "p1");
+            assert_eq!(user.id, "u5");
+            assert_eq!(user.email_verification, Some(true));
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+    }
+}
+
 /// A platform serving the Teams module over `pools`, `cache` and a Redis at
 /// `redis_port`, in shadow mode when `shadow` is given.
 pub async fn platform(

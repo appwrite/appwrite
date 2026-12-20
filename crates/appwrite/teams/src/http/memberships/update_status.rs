@@ -72,8 +72,12 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     context.authorization().add_role(&Role::user(&user_id, "").to_string());
 
     context.commit();
-    let (confirmed, claimed) = accept(&db, &team, &user, &membership_id, &secret, session.as_ref(), console).await?;
+    let Acceptance { confirmed, claimed, verified_email } =
+        accept(&db, &team, &user, &membership_id, &secret, session.as_ref(), console).await?;
     db.purge_cached_document("users", &user.id).await?;
+    if let Some(verified) = verified_email {
+        context.email_verified(&verified).await?;
+    }
     if claimed && !context.is_shadow() {
         context.mqtt_revoke(&user.id).await;
         context.realtime_sessions_deleted(&user.id).await;
@@ -124,6 +128,12 @@ async fn prepare_session(context: &ActionContext<'_>, user: &User) -> Result<Pen
     Ok(PendingSession { document, encoded: proofs::session_store(&user.id, &secret)?, expire })
 }
 
+struct Acceptance {
+    confirmed: Membership,
+    claimed: bool,
+    verified_email: Option<User>,
+}
+
 /// Recheck the invitation under the user's address-change lock. A retry
 /// starts with fresh documents and no state from a previous claim.
 async fn accept(
@@ -134,7 +144,7 @@ async fn accept(
     secret: &str,
     session: Option<&PendingSession>,
     console: bool,
-) -> Result<(Membership, bool)> {
+) -> Result<Acceptance> {
     Box::pin(db.with_transaction(|| {
         Box::pin(async {
             let auth = db.authorization();
@@ -177,6 +187,7 @@ async fn accept(
             let updated = db.update_document("memberships", id, changes).await?;
             auth.skip(db.increase_document_attribute("teams", &team.id, "total", Value::from(1), None)).await?;
             let mut claimed = false;
+            let mut verified_email = None;
             if let Some((attribute, provider, address, verified)) = proof {
                 if session.is_some() && verified != Some(true) {
                     let proven = if provider == "phone" { "sms" } else { "email" };
@@ -187,7 +198,10 @@ async fn accept(
                 }
                 let mut changes = Document::default();
                 changes.put(attribute, Value::Bool(true));
-                auth.skip(db.update_document("users", &user.id, changes)).await?;
+                let saved = auth.skip(db.update_document("users", &user.id, changes)).await?;
+                if provider == "email" && verified != Some(true) {
+                    verified_email = Some(User::from(&saved));
+                }
                 if let Some(session) = session {
                     let mut document = session.document.clone();
                     document.put("provider", Value::from(provider));
@@ -196,7 +210,7 @@ async fn accept(
                     db.create_document("sessions", document).await?;
                 }
             }
-            Ok(Ok((Membership::from(&updated), claimed)))
+            Ok(Ok(Acceptance { confirmed: Membership::from(&updated), claimed, verified_email }))
         })
     }))
     .await?
