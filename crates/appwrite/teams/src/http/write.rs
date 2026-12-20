@@ -74,3 +74,20 @@ pub(super) async fn update_team(context: &mut ActionContext<'_>, id: &str, chang
     context.event_param("teamId", updated.id().to_owned());
     Ok(Team::from(&updated))
 }
+
+pub(super) struct Roles;
+
+impl Parameter for Roles {
+    fn metadata(&self) -> Value {
+        Field::MembershipRoles.metadata()
+    }
+}
+
+impl Input for Roles {
+    type Output = Vec<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let roles = context.required(name, &appwrite_core::validators::roles())?;
+        serde_json::from_value(roles).map_err(|_| Error::invalid_param(name, "Expected an array of roles."))
+    }
+}

@@ -382,7 +382,9 @@ async fn membership(db: &Database, id: &str, (user, user_sequence): (&str, &str)
         ("joined", Value::from("2026-01-02T00:00:00.000+00:00")),
         ("confirm", Value::Bool(true)),
     ];
-    db.create_document("memberships", document(id, &readers(&["any"]), &fields)).await.unwrap();
+    let mut permissions = readers(&["any"]);
+    permissions.push(format!(r#"update("team:{}/owner")"#, team.0));
+    db.create_document("memberships", document(id, &permissions, &fields)).await.unwrap();
 }
 
 /// Seeds the databases, outside shadow mode. `auths` is project `p1`'s.

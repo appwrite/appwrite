@@ -6,7 +6,7 @@
 //! response models. The memberships apply the project's membership privacy
 //! policy as PHP does.
 //!
-//! PHP still owns creation, deletion and membership changes.
+//! PHP still owns creation, deletion and invitations.
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Module, Route};
@@ -66,6 +66,7 @@ macro_rules! route {
         $crate::Labels { $(abuse: $abuse,)? ..$crate::Labels::NONE }
     };
     (@labels Rust GET) => { $crate::LABELS };
+    (@labels Rust PATCH) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
     (@labels Rust PUT) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
 }
 
@@ -92,7 +93,10 @@ mod tests {
         let routes = Teams.routes();
         assert_eq!(routes.len(), 13);
         assert!(routes.iter().all(|route| route.spec().is_some()));
-        assert!(routes.iter().all(|route| route.is_rust() == matches!(*route.method(), Method::GET | Method::PUT)));
+        assert!(routes.iter().all(|route| route.is_rust()
+            == (route.method() == Method::GET
+                || route.method() == Method::PUT
+                || route.name() == "updateTeamMembership")));
         let routes: Vec<(&str, &str, &str, &str)> = routes
             .iter()
             .filter(|route| route.is_rust())
@@ -106,6 +110,7 @@ mod tests {
             ("PUT", "/v1/teams/:teamId/prefs", "updateTeamPreferences", "updatePrefs"),
             ("GET", "/v1/teams/:teamId/memberships/:membershipId", "getTeamMembership", "getMembership"),
             ("GET", "/v1/teams/:teamId/memberships", "listTeamMemberships", "listMemberships"),
+            ("PATCH", "/v1/teams/:teamId/memberships/:membershipId", "updateTeamMembership", "updateMembership"),
         ];
         assert_eq!(routes, expected);
     }
@@ -115,7 +120,7 @@ mod tests {
     fn routes_carry_the_php_labels() {
         for route in Teams.routes().into_iter().filter(Route::is_rust) {
             assert_eq!(route.groups(), [Group::Api, Group::Teams], "{}", route.path());
-            if route.method() == Method::PUT {
+            if route.method() != Method::GET {
                 assert_eq!(route.scopes(), WRITE);
                 assert!(route.labels().dry_run);
                 assert!(route.audit().is_some() && route.event().is_some());

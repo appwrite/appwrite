@@ -365,3 +365,24 @@ async fn an_older_format_leaves_the_newer_fields_out() {
     }
     remove_databases("memberships-format");
 }
+
+#[utopia_async::test]
+async fn role_updates_require_an_owner_and_respect_the_member_privacy_policy() {
+    let platform = serving("membership-update", HIDDEN).await;
+    let path = "/v1/teams/team1/memberships/m2";
+    let json = ("content-type", "application/json");
+    let roles = r#"{"roles":["editor"]}"#;
+    let denied = support::send_body(&platform, "PATCH", path, &[BOB, json], roles.into()).await;
+    assert_eq!(denied.refusal(), (401, "user_unauthorized"));
+    let invalid = support::send_body(&platform, "PATCH", path, &[ADA, json], r#"{"roles":["bad role"]}"#.into()).await;
+    assert_eq!(invalid.status, 400);
+    let unchanged = get(&platform, path, &[ADA]).await;
+    assert_eq!(unchanged.body["roles"], json!(["member"]));
+    let changed = support::send_body(&platform, "PATCH", path, &[ADA, json], roles.into()).await;
+    assert_eq!(changed.status, 200);
+    assert_eq!(changed.body["roles"], json!(["editor"]));
+    assert_eq!(changed.body["userName"], "");
+    assert_eq!(changed.body["userEmail"], "");
+    assert_eq!(get(&platform, path, &[BOB]).await.body["roles"], json!(["editor"]));
+    remove_databases("membership-update");
+}
