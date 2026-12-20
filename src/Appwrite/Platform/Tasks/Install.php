@@ -592,15 +592,10 @@ class Install extends Action
         $this->applyLocalPaths($isLocalInstall, false);
 
         $isCLI = php_sapi_name() === 'cli';
-        if ($isLocalInstall || $isUpgrade) {
-            $useExistingConfig = false;
-        } else {
-            $useExistingConfig = file_exists($this->path . '/' . $this->getComposeFileName())
-                    && file_exists($this->path . '/' . $this->getEnvFileName());
-        }
+        $useExistingConfig = $this->reusesExistingConfig($isUpgrade);
 
-        if ($useExistingConfig && $httpsExplicit) {
-            $input[Scheme::VARIABLE] = $this->ignoreForcedHttps((string) ($input[Scheme::VARIABLE] ?? ''));
+        if ($useExistingConfig) {
+            $input[Scheme::VARIABLE] = $this->reusedHttps((string) ($input[Scheme::VARIABLE] ?? ''), $httpsExplicit);
         }
 
         if ($isLocalInstall) {
@@ -1951,9 +1946,24 @@ class Install extends Action
         return false;
     }
 
-    private function ignoreForcedHttps(string $requested): string
+    private function reusesExistingConfig(bool $isUpgrade): bool
+    {
+        if ($this->isLocalInstall() || $isUpgrade) {
+            return false;
+        }
+
+        return \file_exists($this->path . '/' . $this->getComposeFileName())
+            && \file_exists($this->path . '/' . $this->getEnvFileName());
+    }
+
+    private function reusedHttps(string $requested, bool $explicit): string
     {
         $existing = Scheme::carried($this->existingHttps($this->readExistingCompose()));
+
+        if (!$explicit) {
+            return $existing;
+        }
+
         $compose = $this->getComposeFileName();
         $env = $this->getEnvFileName();
         $variable = Scheme::VARIABLE;

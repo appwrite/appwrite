@@ -163,9 +163,16 @@ final class InstallTest extends TestCase
         return $call($installer);
     }
 
-    private function ignoreForcedHttps(Install $installer, string $requested): string
+    private function reusesExistingConfig(Install $installer, bool $isUpgrade): bool
     {
-        $call = \Closure::bind(static fn (Install $installer): string => $installer->ignoreForcedHttps($requested), null, Install::class);
+        $call = \Closure::bind(static fn (Install $installer): bool => $installer->reusesExistingConfig($isUpgrade), null, Install::class);
+
+        return $call($installer);
+    }
+
+    private function reusedHttps(Install $installer, string $requested, bool $explicit): string
+    {
+        $call = \Closure::bind(static fn (Install $installer): string => $installer->reusedHttps($requested, $explicit), null, Install::class);
 
         return $call($installer);
     }
@@ -347,23 +354,70 @@ final class InstallTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{?string, string, string}>
+     * @return iterable<string, array{bool, bool, bool, bool}>
      */
-    public static function ignoredForcedHttpsProvider(): iterable
+    public static function reusesExistingConfigProvider(): iterable
     {
-        yield 'enabled over disabled' => [Scheme::DISABLED, Scheme::ENABLED, Scheme::DISABLED];
-        yield 'disabled over enabled' => [Scheme::ENABLED, Scheme::DISABLED, Scheme::ENABLED];
-        yield 'enabled over a missing value' => [null, Scheme::ENABLED, Scheme::DISABLED];
+        yield 'fresh install over both files' => [true, true, false, true];
+        yield 'upgrade over both files' => [true, true, true, false];
+        yield 'fresh install over compose only' => [true, false, false, false];
+        yield 'fresh install over .env only' => [false, true, false, false];
+        yield 'fresh install over nothing' => [false, false, false, false];
     }
 
-    #[DataProvider('ignoredForcedHttpsProvider')]
-    public function testIgnoredForcedHttpsKeepsTheExistingValue(?string $existing, string $requested, string $expected): void
+    #[DataProvider('reusesExistingConfigProvider')]
+    public function testReusesExistingConfig(bool $compose, bool $env, bool $isUpgrade, bool $expected): void
+    {
+        $installer = $this->installer();
+
+        if ($compose) {
+            $this->write(self::COMPOSE_FILE, self::compose(false));
+        }
+
+        if ($env) {
+            $this->write(self::ENV_FILE, self::env(Scheme::ENABLED));
+        }
+
+        $this->assertSame($expected, $this->reusesExistingConfig($installer, $isUpgrade));
+    }
+
+    /**
+     * @return iterable<string, array{?string, string, bool, string}>
+     */
+    public static function reusedHttpsProvider(): iterable
+    {
+        yield 'option enabled over disabled' => [Scheme::DISABLED, Scheme::ENABLED, true, Scheme::DISABLED];
+        yield 'option disabled over enabled' => [Scheme::ENABLED, Scheme::DISABLED, true, Scheme::ENABLED];
+        yield 'option enabled over a missing value' => [null, Scheme::ENABLED, true, Scheme::DISABLED];
+        yield 'toggle enabled over disabled' => [Scheme::DISABLED, Scheme::ENABLED, false, Scheme::DISABLED];
+        yield 'toggle disabled over enabled' => [Scheme::ENABLED, Scheme::DISABLED, false, Scheme::ENABLED];
+        yield 'toggle enabled over legacy true' => [self::LEGACY_TRUE, Scheme::ENABLED, false, self::LEGACY_TRUE];
+    }
+
+    #[DataProvider('reusedHttpsProvider')]
+    public function testReusedHttpsKeepsTheExistingValue(?string $existing, string $requested, bool $explicit, string $expected): void
     {
         $installer = $this->installer();
         $this->write(self::COMPOSE_FILE, self::compose(false));
         $this->write(self::ENV_FILE, self::env($existing));
 
-        $this->assertSame($expected, $this->ignoreForcedHttps($installer, $requested));
+        $this->assertSame($expected, $this->reusedHttps($installer, $requested, $explicit));
+    }
+
+    public function testReusedHttpsForwardsTheExistingSchemeToTheApi(): void
+    {
+        $installer = $this->installer();
+        $this->write(self::COMPOSE_FILE, self::compose(true));
+        $this->write(self::ENV_FILE, self::env(Scheme::ENABLED));
+
+        $this->assertTrue($this->reusesExistingConfig($installer, false));
+        $this->assertSame(
+            [Header::HOST => self::PUBLIC_DOMAIN, Https::HEADER_FORWARDED_PROTOCOL => Https::SCHEME],
+            self::apiHeaders([
+                '_APP_DOMAIN' => self::PUBLIC_DOMAIN,
+                Scheme::VARIABLE => $this->reusedHttps($installer, Scheme::DISABLED, false),
+            ]),
+        );
     }
 
     public function testApiHeadersForwardHttpsWhenForced(): void
