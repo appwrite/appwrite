@@ -13,6 +13,7 @@ use Appwrite\Event\Publisher\Mail as MailPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\Https;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Services\DocumentsDB;
@@ -1002,11 +1003,8 @@ class Migrations extends Action
             'fileInternalId' => (string) $file->getSequence(),
         ]);
 
-        // Generate download URL with stateless resource token
-        $endpoint = System::getEnv('_APP_DOMAIN', '');
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'enabled' ? 'https' : 'http';
-
-        $downloadUrl = "{$protocol}://{$endpoint}/v1/storage/buckets/{$bucketId}/files/{$fileId}/download?project=console&token={$jwt}";
+        $domain = System::getEnv('_APP_DOMAIN', '');
+        $downloadUrl = Https::scheme() . "://{$domain}/v1/storage/buckets/{$bucketId}/files/{$fileId}/download?project=console&token={$jwt}";
 
         $options['downloadUrl'] = $downloadUrl;
         $migration->setAttribute('options', $options);

@@ -27,6 +27,7 @@ use Appwrite\Event\Publisher\Notification as NotificationPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
+use Appwrite\Network\Https;
 use Appwrite\Platform\Action;
 use Appwrite\Usage\Connection;
 use Appwrite\Usage\Context as UsageContext;
@@ -508,7 +509,7 @@ class Alerts extends Action
         $region = (string) $project->getAttribute('region', '');
         $regionName = (string) (Config::getParam('regions', [])[$region]['name'] ?? '');
         $consoleUrl = (string) ($platform['consoleUrl'] ?? '');
-        $endpoint = (System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'disabled' ? 'http' : 'https') . '://' . ($platform['apiHostname'] ?? System::getEnv('_APP_DOMAIN', 'localhost')) . '/v1';
+        $endpoint = Https::scheme() . '://' . ($platform['apiHostname'] ?? System::getEnv('_APP_DOMAIN', 'localhost')) . '/v1';
         $unsubscribe = new Unsubscribe([SigningKey::current()]);
         $type = (string) $monitor->getAttribute('type');
         $typeConfig = Config::getParam('alerts', [])['types'][$type] ?? [];

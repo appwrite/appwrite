@@ -26,6 +26,7 @@ use Appwrite\GraphQL\ResolverLock;
 use Appwrite\GraphQL\Schema;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
+use Appwrite\Network\Https;
 use Appwrite\Network\Platform;
 use Appwrite\Network\PlatformHosts;
 use Appwrite\Network\Validator\Origin;
@@ -448,13 +449,13 @@ return function (Container $context): void {
 
     $context->set(
         'originValidator',
-        fn (array $allowedHostnames, array $allowedSchemes) => new Origin($allowedHostnames, $allowedSchemes, System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'enabled'),
+        fn (array $allowedHostnames, array $allowedSchemes) => new Origin($allowedHostnames, $allowedSchemes, Https::enabled()),
         ['allowedHostnames', 'allowedSchemes']
     );
 
     $context->set(
         'redirectValidator',
-        fn (array $allowedHostnames, array $allowedSchemes) => new Redirect($allowedHostnames, $allowedSchemes, System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'enabled'),
+        fn (array $allowedHostnames, array $allowedSchemes) => new Redirect($allowedHostnames, $allowedSchemes, Https::enabled()),
         ['allowedHostnames', 'allowedSchemes']
     );
 

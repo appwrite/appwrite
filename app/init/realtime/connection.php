@@ -4,6 +4,7 @@ use Ahc\Jwt\JWTException;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\Https;
 use Appwrite\Network\Platform;
 use Appwrite\Network\Validator\Origin;
 use Appwrite\Utopia\Database\Documents\Project;
@@ -168,7 +169,7 @@ return function (Container $container): void {
             $allowedSchemes = [...$allowedSchemes, ...Platform::getSchemes($project->getAttribute('platforms', []))];
         }
 
-        return new Origin(\array_unique($allowedHostnames), \array_unique($allowedSchemes), System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'enabled');
+        return new Origin(\array_unique($allowedHostnames), \array_unique($allowedSchemes), Https::enabled());
     }, ['platform', 'request', 'project', 'authorization', 'mode']);
 
     $container->set('proofForToken', function (): Token {

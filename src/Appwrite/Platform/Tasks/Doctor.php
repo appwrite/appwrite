@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Tasks;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\JobsSecret;
 use Appwrite\ClamAV\Network;
+use Appwrite\Network\Https;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
 use Appwrite\Storage\Bytes;
 use Utopia\Cache\Adapter\Pool as CachePool;
@@ -123,7 +124,7 @@ class Doctor extends Action
             Console::log('🟢 Console access limits are enabled');
         }
 
-        if ('enabled' !== System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled')) {
+        if (!Https::enabled()) {
             Console::log('🔴 HTTPS force option is disabled');
         } else {
             Console::log('🟢 HTTPS force option is enabled');
