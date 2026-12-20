@@ -627,6 +627,30 @@ final class ReadsRustCustomServerTest extends Scope
                 $this->assertSame($expected, $answers);
             }
         }
+
+        // Stage identical operations on separate rows and commit directly on each runtime.
+        // The upsert targets an existing row and leaves its permissions unchanged.
+        foreach (['left' => $this->php, 'right' => $this->rust] as $rowId => $finisher) {
+            $created = $this->php->call(Client::METHOD_POST, $rows, $headers, ['rowId' => $rowId, 'data' => ['balance' => 10]]);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $id = $this->startTransaction($headers);
+            $tx = ['transactionId' => $id];
+            $upsert = $this->php->call(Client::METHOD_PUT, "$rows/$rowId", $headers, $tx + ['data' => ['balance' => 20]]);
+            $this->assertSame(201, $upsert['headers']['status-code']);
+            $direct = $headers + ['x-appwrite-fallback' => '1'];
+            $added = $this->rust->call(Client::METHOD_PATCH, "$documents/$rowId/balance/increment", $direct, $tx + ['value' => 3, 'max' => 23], followRedirects: false);
+            $this->assertSame(200, $added['headers']['status-code']);
+            $subtracted = $this->rust->call(Client::METHOD_PATCH, "$rows/$rowId/balance/decrement", $direct, $tx + ['value' => 2, 'min' => 21], followRedirects: false);
+            $this->assertSame(200, $subtracted['headers']['status-code']);
+            $before = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers);
+            $this->assertSame(10, $before['body']['balance']);
+            $finished = $finisher->call(Client::METHOD_PATCH, "/tablesdb/transactions/$id", $direct, ['commit' => true], followRedirects: false);
+            $this->assertSame(200, $finished['headers']['status-code']);
+            $this->assertSame('committed', $finished['body']['status']);
+            $this->assertSame(3, $finished['body']['operations']);
+            $stored = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers);
+            $this->assertSame(21, $stored['body']['balance']);
+        }
     }
 
     public function testTransactionListBeyondQueryValueLimit(): void

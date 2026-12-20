@@ -2,8 +2,8 @@
 //! `Modules/Databases/Http/Databases/Transactions/Update.php`, which TablesDB's `updateTransaction`
 //! extends ([`update`]).
 //!
-//! A rollback, a commit of a transaction that staged nothing, and a commit of plain staged creates,
-//! updates and deletes ([`crate::commit`]) are served here. Any other commit is left to PHP.
+//! A rollback, a commit of a transaction that staged nothing, and a commit of plain staged single
+//! writes ([`crate::commit`]) are served here. Any other commit is left to PHP.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -103,13 +103,16 @@ pub(crate) async fn update(
         let plan = if logs.is_empty() {
             None
         } else {
-            match replay::plan(&db, &logs).await? {
+            match replay::plan(&db, api, &logs).await? {
                 Some(plan) => Some(plan),
                 None => return Err(context.refuse(Unported::Transaction)),
             }
         };
         let target = match &plan {
             Some(plan) => match context.databases_db(&plan.database).await? {
+                Some(target) if plan.needs_upserts() && target.adapter().upserts().is_none() => {
+                    return Err(context.refuse(Unported::UpsertAdapter));
+                }
                 Some(target) => Some(target),
                 None => return Err(context.refuse(Unported::DedicatedDatabase)),
             },
