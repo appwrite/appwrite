@@ -4,7 +4,6 @@
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
-use appwrite_core::platform::Context;
 use appwrite_core::platform::params::ObserveWrite;
 use utopia_async::sync::{Semaphore, SemaphorePermit};
 use utopia_database::database::readback::{Mismatch, Snapshot, Verdict};
@@ -52,12 +51,12 @@ pub(crate) struct Nested {
 }
 
 /// Keep both images under the same queue permit, deadline and commit receipt.
-pub(crate) async fn with_nested<T>(
-    context: &Context,
+pub(crate) async fn capture_nested<T>(
+    link: Option<&Nested>,
     owner: &str,
     capture: impl std::future::Future<Output = (utopia_database::Result<T>, Option<Snapshot>)>,
 ) -> (utopia_database::Result<T>, Option<Snapshot>) {
-    match context.extensions.get::<Nested>() {
+    match link {
         Some(link) => {
             Box::pin(utopia_database::database::readback::capture_link(owner, &link.key, &link.table, capture)).await
         }

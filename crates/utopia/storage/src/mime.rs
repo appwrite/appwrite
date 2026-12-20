@@ -6,8 +6,23 @@
 //! libmagic does; anything else is `application/octet-stream`. See the
 //! deviation recorded in `tests/compat/storage/spec.json`.
 
-/// How many leading bytes [`detect`] looks at.
+/// How many leading bytes [`detect`] looks at by default.
 pub const SNIFF_LENGTH: usize = 8192;
+
+/// Upper bound when extending a sniff to validate a complete JSON document
+/// (matching libmagic's `MAGIC_PARAM_JSON_MAX`, 1 MiB).
+pub const JSON_SNIFF_LENGTH: usize = 1024 * 1024;
+
+/// Whether `head` (read up to [`SNIFF_LENGTH`] bytes) looks like the start of
+/// a JSON document that was truncated at [`SNIFF_LENGTH`] and should be read up
+/// to [`JSON_SNIFF_LENGTH`] before calling [`detect`].
+pub fn needs_full_json_sniff(head: &[u8]) -> bool {
+    if head.len() < SNIFF_LENGTH || binary(head).is_some() || !is_text(head) {
+        return false;
+    }
+    let trimmed = trim_start(head);
+    trimmed.starts_with(b"{") || trimmed.starts_with(b"[")
+}
 
 /// The MIME type of content starting with `head` (at least its first
 /// [`SNIFF_LENGTH`] bytes, or all of it when shorter).
@@ -137,6 +152,9 @@ fn text(h: &[u8]) -> &'static str {
     if (trimmed.starts_with(b"{") || trimmed.starts_with(b"[")) && is_json(trimmed) {
         return "application/json";
     }
+    if is_csv(h) {
+        return "text/csv";
+    }
     "text/plain"
 }
 
@@ -152,4 +170,125 @@ fn contains(h: &[u8], needle: &[u8]) -> bool {
 /// A complete JSON document, as libmagic's JSON test requires.
 fn is_json(h: &[u8]) -> bool {
     php_std::json::validate(h, 512, php_std::json::Flags::default()).is_ok()
+}
+
+/// Comma-separated values, matching libmagic's `file_is_csv()` (`src/is_csv.c`):
+/// up to 10 records (at least 2), each with the same field count of at least 3
+/// (2 commas), respecting RFC 4180 double-quoted fields.
+fn is_csv(h: &[u8]) -> bool {
+    const MAX_RECORDS: usize = 10;
+    let truncated = h.len() >= SNIFF_LENGTH;
+    let mut records = 0usize;
+    let mut expected_fields: Option<usize> = None;
+    let mut i = 0usize;
+
+    while i < h.len() && records < MAX_RECORDS {
+        let record_start = i;
+        let mut fields = 1usize;
+        let mut in_quotes = false;
+        let mut ended_with_newline = false;
+
+        while i < h.len() {
+            match h[i] {
+                b'"' => {
+                    if in_quotes && i + 1 < h.len() && h[i + 1] == b'"' {
+                        i += 2;
+                        continue;
+                    }
+                    in_quotes = !in_quotes;
+                    i += 1;
+                }
+                b',' if !in_quotes => {
+                    fields += 1;
+                    i += 1;
+                }
+                b'\r' if !in_quotes => {
+                    i += 1;
+                    if i < h.len() && h[i] == b'\n' {
+                        i += 1;
+                    }
+                    ended_with_newline = true;
+                    break;
+                }
+                b'\n' if !in_quotes => {
+                    i += 1;
+                    ended_with_newline = true;
+                    break;
+                }
+                _ => {
+                    i += 1;
+                }
+            }
+        }
+
+        if in_quotes {
+            return truncated && records >= 2;
+        }
+        if !ended_with_newline && truncated {
+            break;
+        }
+        // Skip empty trailing/blank lines only at EOF.
+        let line_end = if ended_with_newline { i } else { h.len() };
+        if record_start == line_end
+            || (ended_with_newline && h[record_start..line_end].iter().all(|b| *b == b'\r' || *b == b'\n'))
+        {
+            if i >= h.len() {
+                break;
+            }
+            return false;
+        }
+
+        if fields < 3 {
+            return false;
+        }
+        match expected_fields {
+            None => expected_fields = Some(fields),
+            Some(expected) if fields != expected => return false,
+            Some(_) => {}
+        }
+        records += 1;
+    }
+
+    records >= 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_valid_csv_and_rejects_non_csv() {
+        let valid = b"$id,name,age\n1,Ada,36\n2,Grace,85\n";
+        assert_eq!(detect(valid), "text/csv");
+
+        let crlf = b"$id,name,age,email\r\n1,Ada,36,ada@example.com\r\n";
+        assert_eq!(detect(crlf), "text/csv");
+
+        let quoted =
+            b"$id,embeddings,metadata\nvector-doc-1,\"[0.15,0.25,0.35]\",\"{\"\"title\"\":\"\"Vector Alpha\"\",\"\"category\"\":\"\"science\"\"}\"";
+        assert_eq!(detect(quoted), "text/csv");
+
+        // Fewer than 3 columns (2 fields, 1 comma): libmagic returns text/plain.
+        assert_eq!(detect(b"$id,name\n1,Ada\n2,Grace\n"), "text/plain");
+        // Mismatched column count across rows: text/plain.
+        assert_eq!(detect(b"$id,name,age\n1,Ada\n2,Grace\n"), "text/plain");
+        // Single line only: text/plain.
+        assert_eq!(detect(b"$id,name,age\n"), "text/plain");
+    }
+
+    #[test]
+    fn detects_large_json_documents_past_default_sniff_length() {
+        let mut json = String::from("[");
+        for i in 0..400 {
+            if i > 0 {
+                json.push(',');
+            }
+            json.push_str(&format!("{{\"$id\":\"id_{i}\",\"name\":\"User {i}\",\"age\":{i}}}"));
+        }
+        json.push(']');
+        assert!(json.len() > SNIFF_LENGTH);
+        assert!(needs_full_json_sniff(&json.as_bytes()[..SNIFF_LENGTH]));
+        assert_eq!(detect(json.as_bytes()), "application/json");
+        assert!(!needs_full_json_sniff(b"plain text without braces"));
+    }
 }

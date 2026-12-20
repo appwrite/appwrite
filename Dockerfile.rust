@@ -57,6 +57,13 @@ COPY app/config/scopes/project.json /usr/src/code/app/config/scopes/
 COPY app/config/storage/outputs.json /usr/src/code/app/config/storage/
 COPY app/config/avatars/browsers.json app/config/avatars/credit-cards.json app/config/avatars/flags.json /usr/src/code/app/config/avatars/
 COPY app/config/storage/logos /usr/src/code/app/config/storage/logos
+COPY app/config/locale/codes.json /usr/src/code/app/config/locale/codes.json
+COPY app/config/locale/phones.json /usr/src/code/app/config/locale/phones.json
+COPY app/config/locale/currencies.json /usr/src/code/app/config/locale/currencies.json
+COPY app/config/locale/languages.json /usr/src/code/app/config/locale/languages.json
+COPY app/config/locale/continents.json /usr/src/code/app/config/locale/continents.json
+COPY app/config/locale/countries.json /usr/src/code/app/config/locale/countries.json
+COPY app/config/locale/eu.json /usr/src/code/app/config/locale/eu.json
 COPY app/config/locale/translations /usr/src/code/app/config/locale/translations
 COPY app/config/locale/templates /usr/src/code/app/config/locale/templates
 COPY app/assets/security/10k-common-passwords /usr/src/code/app/assets/security/10k-common-passwords

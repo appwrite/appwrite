@@ -19,9 +19,11 @@ pub const ROUTE: Route = route!(
     group: "presences", auth: &["Session", "Admin"],
     params: Params, responses: &[ok!("presence")],
     sdk_options: SdkOptions::Overloads {
+        deprecated: None,
         summary: None,
         parameters: &[Required("presenceId"), Optional("status"), Optional("expiresAt"), Optional("metadata"), Optional("permissions"), Optional("purge")],
         additional: &[SdkMethod {
+            deprecated: None,
             name: "update",
             summary: "Update presence",
             description: "/docs/references/presences/update.md",

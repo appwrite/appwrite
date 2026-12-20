@@ -402,11 +402,12 @@ class Get extends Action
             negotiated: $negotiated,
         ));
 
-        if ($negotiated) {
+        if ($negotiated && ! $response->hasHeader('Vary')) {
             $response->addHeader('Vary', 'Accept');
         }
 
         $response
+            ->removeHeader('Cache-Control')
             ->addHeader('Cache-Control', $cacheControl)
             ->setContentType($contentType)
             ->file($data);

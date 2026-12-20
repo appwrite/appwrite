@@ -4,6 +4,8 @@ namespace Tests\E2E\Services\Locale;
 
 use Exception;
 use Tests\E2E\Client;
+use Utopia\Database\Document;
+use Utopia\Database\Query;
 
 trait LocaleBase
 {
@@ -70,6 +72,31 @@ trait LocaleBase
         return [];
     }
 
+    public function testListCountriesWithMembershipFilter(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-locale' => 'es',
+        ], $this->getHeaders());
+
+        // Both pages start with Germany, but only the worldwide total includes the US.
+        foreach (['/locale/countries' => 2, '/locale/countries/eu' => 1] as $path => $total) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+                'queries' => [
+                    Query::equal('code', ['US', 'DE'])->toString(),
+                    Query::orderAsc('code')->toString(),
+                    Query::limit(1)->toString(),
+                ],
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code'], $path);
+            $this->assertSame($total, $response['body']['total'], $path);
+            $this->assertSame(['DE'], \array_column($response['body']['countries'], 'code'), $path);
+            $this->assertSame('Alemania', $response['body']['countries'][0]['name'], $path);
+        }
+    }
+
     public function testGetCountriesEU(): array
     {
         /**
@@ -133,6 +160,53 @@ trait LocaleBase
         return [];
     }
 
+    public function testListCountriesPhonesWithSharedPrefix(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-locale' => 'es',
+        ], $this->getHeaders());
+
+        foreach ([['CA', 'Canadá'], ['US', 'Estados Unidos']] as $offset => [$country, $name]) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/countries/phones', $headers, [
+                'queries' => [
+                    Query::equal('code', ['+1'])->toString(),
+                    Query::limit(1)->toString(),
+                    Query::offset($offset)->toString(),
+                ],
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(2, $response['body']['total']);
+            $this->assertSame([$country], \array_column($response['body']['phones'], 'countryCode'));
+            $this->assertSame($name, $response['body']['phones'][0]['countryName']);
+        }
+    }
+
+    public function testListContinentsByTranslatedName(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-locale' => 'es',
+        ], $this->getHeaders());
+
+        foreach (['NA', 'SA'] as $offset => $code) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/continents', $headers, [
+                'queries' => [
+                    Query::startsWith('name', 'América')->toString(),
+                    Query::offset($offset)->toString(),
+                    Query::limit(1)->toString(),
+                ],
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(2, $response['body']['total']);
+            $this->assertSame([$code], \array_column($response['body']['continents'], 'code'));
+        }
+    }
+
     public function testGetContinents(): array
     {
         /**
@@ -185,6 +259,7 @@ trait LocaleBase
         $this->assertEquals(120, $response['body']['total']);
         $this->assertEquals($response['body']['currencies'][0]['symbol'], '$');
         $this->assertEquals($response['body']['currencies'][0]['name'], 'US Dollar');
+        $this->assertArrayNotHasKey('locations', $response['body']['currencies'][0]);
 
         $currencies = \array_column($response['body']['currencies'], null, 'code');
 
@@ -204,6 +279,32 @@ trait LocaleBase
          */
 
         return [];
+    }
+
+    public function testListCurrenciesByRounding(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $queries = [
+            Query::equal('decimalDigits', [2])->toString(),
+            Query::greaterThan('rounding', 0.01)->toString(),
+        ];
+
+        foreach ([true, false] as $includeTotal) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/currencies', $headers, [
+                'queries' => $queries,
+                'total' => $includeTotal,
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($includeTotal ? 1 : 0, $response['body']['total']);
+            $this->assertSame(['CHF'], \array_column($response['body']['currencies'], 'code'));
+            $this->assertSame(2, $response['body']['currencies'][0]['decimalDigits']);
+            $this->assertSame(0.05, $response['body']['currencies'][0]['rounding']);
+        }
     }
 
     public function testGetLanguages(): array
@@ -237,6 +338,107 @@ trait LocaleBase
          */
 
         return [];
+    }
+
+    public function testListLanguagesByNativeName(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $queries = [
+            Query::equal('nativeName', ['Deutsch', 'Español'])->toString(),
+            Query::orderDesc('code')->toString(),
+            Query::limit(1)->toString(),
+        ];
+
+        foreach ([true, false] as $includeTotal) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/languages', $headers, [
+                'queries' => $queries,
+                'total' => $includeTotal,
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($includeTotal ? 2 : 0, $response['body']['total']);
+            $this->assertSame(['es'], \array_column($response['body']['languages'], 'code'));
+            $this->assertSame('Español', $response['body']['languages'][0]['nativeName']);
+        }
+    }
+
+    public function testListCodesWithFilteredCursor(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $queries = [
+            Query::equal('code', ['fr', 'en', 'de'])->toString(),
+            Query::orderAsc('code')->toString(),
+            Query::cursorAfter(new Document(['$id' => 'de']))->toString(),
+            Query::limit(1)->toString(),
+        ];
+
+        // The cursor and limit narrow the page, while total counts all filtered codes.
+        foreach ([true, false] as $includeTotal) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers, [
+                'queries' => $queries,
+                'total' => $includeTotal,
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($includeTotal ? 3 : 0, $response['body']['total']);
+            $this->assertSame(['en'], \array_column($response['body']['localeCodes'], 'code'));
+        }
+    }
+
+    public function testListCodesWithoutLimit(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $all = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers);
+        $this->assertSame(200, $all['headers']['status-code']);
+        $codes = \array_column($all['body']['localeCodes'], 'code');
+        $this->assertGreaterThan(25, \count($codes));
+        \sort($codes);
+
+        $ordered = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers, [
+            'queries' => [Query::orderAsc('code')->toString()],
+        ]);
+        $this->assertSame(200, $ordered['headers']['status-code']);
+        $this->assertSame($codes, \array_column($ordered['body']['localeCodes'], 'code'));
+
+        $missing = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers, [
+            'queries' => [Query::cursorAfter(new Document(['$id' => 'missing']))->toString()],
+        ]);
+        $this->assertSame(400, $missing['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $missing['body']['type']);
+    }
+
+    public function testListCodesQueryAttributes(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $response = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers, [
+            'queries' => [Query::equal('$id', ['en'])->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(['en'], \array_column($response['body']['localeCodes'], 'code'));
+
+        foreach ([Query::orderAsc('$createdAt'), Query::select(['name'])] as $query) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers, [
+                'queries' => [$query->toString()],
+            ]);
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+        }
     }
 
     public function testListTotal(): void

@@ -12,7 +12,6 @@ pub mod alerts;
 pub mod avatars;
 pub mod console;
 pub mod graphql;
-pub mod locale;
 pub mod migrations;
 pub mod notifications;
 pub mod organization;

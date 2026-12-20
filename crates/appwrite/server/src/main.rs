@@ -195,11 +195,14 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes Storage and accepts `localhost`.
+        // Development also routes Locale and Storage and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
-        let expected = format!("{hosts} && ({} || PathPrefix(`/v1/storage`)) && {guard}", prefixes(&modules));
+        let expected = format!(
+            "{hosts} && ({} || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/storage`)) && {guard}",
+            prefixes(&modules)
+        );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             assert_eq!(normalised(&compose_rule(&development, router)), expected, "{router}");
         }
@@ -219,7 +222,9 @@ mod tests {
         assert!(live.contains("Method(`GET`)"));
         assert!(live.contains("Path(`/v1/teams`)"));
         assert!(!live.contains("PathPrefix("));
-        for path in ["/v1/databases", "/v1/tablesdb", "/v1/functions", "/v1/sites", "/v1/health", "/v1/mock"] {
+        for path in
+            ["/v1/databases", "/v1/tablesdb", "/v1/functions", "/v1/sites", "/v1/health", "/v1/locale", "/v1/mock"]
+        {
             assert!(!live.contains(path), "{path} must stay out of the live matcher");
         }
     }
@@ -252,8 +257,16 @@ mod tests {
 
     #[test]
     fn the_routes_command_lists_every_module_s_routes() {
-        let routes = super::routes(MODULES.iter().map(|(module, _)| *module));
+        let routes = super::routes(super::runtime_modules().map(|(module, _)| module));
         for path in [
+            "/v1/locale",
+            "/v1/locale/codes",
+            "/v1/locale/currencies",
+            "/v1/locale/languages",
+            "/v1/locale/continents",
+            "/v1/locale/countries",
+            "/v1/locale/countries/eu",
+            "/v1/locale/countries/phones",
             "/v1/users",
             "/v1/teams",
             "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",

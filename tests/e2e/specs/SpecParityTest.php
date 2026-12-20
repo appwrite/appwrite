@@ -121,133 +121,11 @@ final class SpecParityTest extends TestCase
         }
     }
 
-    #[RunInSeparateProcess]
-    public function testDatabaseContractsDoNotLoadPhpActions(): void
-    {
-        $names = \array_column($this->loadRustDeclarations()['databases'], 'name');
-        foreach (['Databases' => '', 'TablesDB' => 'Tables', 'DocumentsDB' => 'DocumentsDB', 'VectorsDB' => 'VectorsDB'] as $api => $database) {
-            $contracts = [
-                'Get' => "get{$database}Database",
-                'XList' => "list{$database}Databases",
-                'Create' => "create{$database}Database",
-                'Update' => "update{$database}Database",
-                'Delete' => "delete{$database}Database",
-            ];
-            if ($api === 'Databases' || $api === 'TablesDB') {
-                $bulk = $api === 'Databases' ? 'Collections\\Documents\\Bulk' : 'Tables\\Rows\\Bulk';
-                $plural = $api === 'Databases' ? 'Documents' : 'Rows';
-                foreach (['Update', 'Upsert', 'Delete'] as $verb) {
-                    $contracts["$bulk\\$verb"] = \lcfirst($verb) . $plural;
-                }
-                $folder = $api === 'Databases' ? 'Collections\\Attributes' : 'Tables\\Columns';
-                $suffix = $api === 'Databases' ? 'Attribute' : 'Column';
-                foreach (['Email', 'IP', 'URL', 'Datetime', 'Enum', 'Float', 'Integer', 'BigInt', 'String', 'Varchar', 'Text', 'Mediumtext', 'Longtext', 'Point', 'Line', 'Polygon', 'Relationship'] as $class) {
-                    $type = match ($class) {
-                        'IP' => 'Ip',
-                        'URL' => 'Url',
-                        default => $class,
-                    };
-                    $contracts["$folder\\$class\\Create"] = "create$type$suffix";
-                    $contracts["$folder\\$class\\Update"] = "update$type$suffix";
-                }
-            }
-            if ($api === 'Databases') {
-                $contracts['Collections\\Documents\\Get'] = 'getDocument';
-                $contracts['Collections\\Documents\\Delete'] = 'deleteDocument';
-                $contracts['Collections\\Documents\\XList'] = 'listDocuments';
-                $contracts['Collections\\Documents\\Queries\\Create'] = 'createDocumentsQuery';
-                $contracts['Collections\\Documents\\Attribute\\Decrement'] = 'decrementDocumentAttribute';
-                $contracts['Collections\\Documents\\Attribute\\Increment'] = 'incrementDocumentAttribute';
-                $contracts['Collections\\Indexes\\XList'] = 'listIndexes';
-                $contracts['Collections\\Attributes\\Get'] = 'getAttribute';
-                $contracts['Collections\\Attributes\\XList'] = 'listAttributes';
-                $contracts['Collections\\Attributes\\Delete'] = 'deleteAttribute';
-                $contracts['Collections\\Attributes\\Boolean\\Create'] = 'createBooleanAttribute';
-                $contracts['Collections\\Attributes\\Boolean\\Update'] = 'updateBooleanAttribute';
-            }
-            if ($api === 'TablesDB') {
-                $contracts['Tables\\Rows\\Get'] = 'getRow';
-                $contracts['Tables\\Rows\\Delete'] = 'deleteRow';
-                $contracts['Tables\\Rows\\XList'] = 'listRows';
-                $contracts['Tables\\Rows\\Queries\\Create'] = 'createRowsQuery';
-                $contracts['Tables\\Rows\\Column\\Decrement'] = 'decrementRowColumn';
-                $contracts['Tables\\Rows\\Column\\Increment'] = 'incrementRowColumn';
-                $contracts['Tables\\Columns\\Delete'] = 'deleteColumn';
-                $contracts['Tables\\Columns\\Boolean\\Create'] = 'createBooleanColumn';
-                $contracts['Tables\\Columns\\Boolean\\Update'] = 'updateBooleanColumn';
-                $contracts['Tables\\Get'] = 'getTable';
-                $contracts['Tables\\XList'] = 'listTables';
-                $contracts['Tables\\Columns\\Get'] = 'getColumn';
-                $contracts['Tables\\Columns\\XList'] = 'listColumns';
-                $contracts['Tables\\Delete'] = 'deleteTable';
-                $contracts['Tables\\Update'] = 'updateTable';
-                $contracts['Tables\\Create'] = 'createTable';
-                $contracts['Tables\\Indexes\\Get'] = 'getColumnIndex';
-                $contracts['Tables\\Indexes\\XList'] = 'listColumnIndexes';
-                $contracts['Tables\\Indexes\\Create'] = 'createColumnIndex';
-                $contracts['Tables\\Indexes\\Delete'] = 'deleteColumnIndex';
-            } else {
-                $contracts['Collections\\Delete'] = "delete{$database}Collection";
-                $contracts['Collections\\Update'] = "update{$database}Collection";
-                $contracts['Collections\\Get'] = "get{$database}Collection";
-                $contracts['Collections\\XList'] = "list{$database}Collections";
-                $contracts['Collections\\Create'] = "create{$database}Collection";
-                $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
-                $contracts['Collections\\Indexes\\Create'] = "create{$database}Index";
-                $contracts['Collections\\Indexes\\Delete'] = "delete{$database}Index";
-            }
-            if (\in_array($api, ['DocumentsDB', 'VectorsDB'], true)) {
-                $contracts['Transactions\\Operations\\Create'] = "create{$database}Operations";
-                $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
-                $contracts['Collections\\Documents\\Get'] = "get{$database}Document";
-                $contracts['Collections\\Documents\\XList'] = "list{$database}Documents";
-                $contracts['Collections\\Documents\\Queries\\Create'] = "create{$database}DocumentsQuery";
-                $contracts['Collections\\Documents\\Create'] = "create{$database}Document";
-                $contracts['Collections\\Documents\\Delete'] = "delete{$database}Document";
-                $contracts['Collections\\Documents\\Update'] = "update{$database}Document";
-                $contracts['Collections\\Documents\\Upsert'] = "upsert{$database}Document";
-                $contracts['Collections\\Documents\\Bulk\\Delete'] = "delete{$database}Documents";
-                $contracts['Collections\\Documents\\Bulk\\Update'] = "update{$database}Documents";
-                $contracts['Collections\\Documents\\Bulk\\Upsert'] = "upsert{$database}Documents";
-            }
-            if ($api === 'DocumentsDB') {
-                $contracts['Collections\\Documents\\Attribute\\Increment'] = 'incrementDocumentsDBDocumentAttribute';
-                $contracts['Collections\\Documents\\Attribute\\Decrement'] = 'decrementDocumentsDBDocumentAttribute';
-            }
-            foreach ($contracts as $class => $name) {
-                $this->assertContains($name, $names);
-                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\$class", false), $name);
-            }
-
-            if ($api === 'Databases' || $api === 'TablesDB') {
-                $name = $api === 'Databases' ? 'createDatabasesTransactionOperations' : 'createOperations';
-                $this->assertContains($name, $names);
-                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\Transactions\\Operations\\Create", false), $name);
-            }
-            $prefix = $api === 'TablesDB' ? '' : $api;
-            foreach ([
-                'Create' => "create{$prefix}Transaction",
-                'Delete' => "delete{$prefix}Transaction",
-                'Get' => "get{$prefix}Transaction",
-                'XList' => "list{$prefix}Transactions",
-                'Update' => "update{$prefix}Transaction",
-            ] as $class => $name) {
-                $this->assertContains($name, $names);
-                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\Transactions\\$class", false), $name);
-            }
-        }
-
-        $this->assertContains('createTextEmbeddings', $names);
-        $this->assertFalse(\class_exists(\Appwrite\Platform\Modules\Databases\Http\Embeddings\Text\Create::class, false));
-        $actions = \array_intersect_key((new DatabasesService())->getActions(), \array_flip($names));
-        $this->assertCount(\count($names), $actions);
-        $this->assertSdkMetadata($actions);
-    }
-
     public static function completeServices(): \Generator
     {
         yield 'Functions' => ['Functions', FunctionsService::class];
         yield 'Sites' => ['Sites', SitesService::class];
+        yield 'Databases' => ['Databases', DatabasesService::class];
         yield 'Teams' => ['Teams', TeamsService::class];
         yield 'VCS' => ['VCS', VCSService::class];
         yield 'Videos' => ['Videos', VideosService::class];
@@ -295,14 +173,14 @@ final class SpecParityTest extends TestCase
         // Only resolve the reference actions after checking that the exporter did not load them.
         $actions = (new $service())->getActions();
         $names = \array_column($routes[\strtolower($module)], 'name');
-        if (\in_array($module, ['Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Projects', 'GraphQL', 'Reviews', 'Videos', 'Functions'], true)) {
+        if (\in_array($module, ['Databases', 'Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Projects', 'GraphQL', 'Reviews', 'Videos', 'Functions'], true)) {
             // Callback and other internal actions have no SDK method.
             $actions = \array_filter($actions, static fn ($action) => !empty($action->getLabels()['sdk']));
         }
-        if ($module !== 'Teams') {
+        if (!\in_array($module, ['Teams', 'Databases'], true)) {
             $this->assertSame(\array_keys($actions), $names);
         } else {
-            // Teams retains its HTTP dispatch order.
+            // Teams and Databases retain their HTTP dispatch order.
             $this->assertEqualsCanonicalizing(\array_keys($actions), $names);
         }
 
@@ -357,16 +235,6 @@ final class SpecParityTest extends TestCase
                             $this->assertSame($reference->isValid($texts), $validator->isValid($texts), "$name.$key.$limit");
                         }
                     }
-                }
-                // Both APIs publish arrays, but their operation identifiers differ.
-                if ($key === 'operations' && \in_array($name, ['createDatabasesTransactionOperations', 'createOperations'], true)) {
-                    $actual = $route->getParams()[$key]['validator'];
-                    $delete = ['action' => 'delete', 'databaseId' => 'db'];
-                    $document = [$delete + ['collectionId' => 'books', 'documentId' => 'book']];
-                    $row = [$delete + ['tableId' => 'books', 'rowId' => 'book']];
-                    $this->assertSame($name === 'createOperations', $actual->isValid($row), $name);
-                    $this->assertSame($name === 'createDatabasesTransactionOperations', $actual->isValid($document), $name);
-                    $this->assertSame($expected->isValid([$delete]), $actual->isValid([$delete]), $name);
                 }
                 // Rendered schemas cannot prove that the plan controls the batch size.
                 if ($key === 'documents' && \in_array($name, ['upsertDocumentsDBDocuments', 'upsertVectorsDBDocuments', 'createDocumentsDBDocument', 'createVectorsDBDocument'], true)) {

@@ -4,6 +4,9 @@ mod account;
 mod databases;
 pub use databases::{ObserveWrite, WriteObservation};
 mod executions;
+mod static_list;
+
+pub use static_list::StaticList;
 
 use std::sync::Arc;
 
@@ -15,10 +18,12 @@ use super::{Context, Route};
 use crate::Result;
 use crate::database::{
     LIMIT_COUNT, Project,
-    collections::Schema,
+    collections::{Schema, StaticSchema},
     cursor,
     documents::{self, Device, Team, User},
 };
+use crate::locale::phones::Phones;
+use crate::locale::places::{Catalog, Places};
 use crate::response::{Extension, ModelAttribute, Render};
 use crate::share::Share;
 
@@ -76,8 +81,37 @@ impl<'a> ActionContext<'a> {
         hooks.user_created(&*self.0, db, user).await
     }
 
-    /// The request's scoped platform database. It stays read-only in shadow mode
-    /// and never uses the project database's dry-run overlay.
+    /// Dry-run invites must not notify external listeners.
+    pub async fn email_verified(&self, user: &User) -> Result<()> {
+        if self.is_shadow() {
+            return Ok(());
+        }
+        self.0.state.hooks.email_verified(self.project(), user).await
+    }
+
+    pub fn single_organization(&self) -> bool {
+        self.project().is_console() && self.0.state.hooks.single_organization()
+    }
+
+    /// Share the PHP lease across all callers. A failed acquisition must
+    /// never run the critical section unlocked. Dry runs use only the overlay.
+    pub async fn with_organization_lock<T: Send>(&self, section: impl Future<Output = Result<T>> + Send) -> Result<T> {
+        use utopia_lock::{Distributed, Lock, Wait};
+        if self.is_shadow() || !self.single_organization() {
+            return section.await;
+        }
+        let lock = Distributed::new(self.0.state.lock.redis().clone(), "console:organizations:create", 600);
+        match lock.with_lock(Wait::For(std::time::Duration::from_secs(3)), section).await {
+            Ok(result) => result,
+            Err(utopia_lock::Error::Contention(_)) => Err(crate::Error::new(crate::ErrorType::GeneralResourceLocked)),
+            Err(_) => Err(crate::Error::new(crate::ErrorType::GeneralServerError)),
+        }
+    }
+
+    pub async fn validate_membership_delete(&self, db: &Database, team: &Team, profile: &User) -> Result<()> {
+        self.0.state.hooks.validate_membership_delete(db, team, profile).await
+    }
+
     /// The database a document write of `database` goes to (`$getDatabasesDB($database)`), `None`
     /// for one on another server that the edition does not open.
     pub async fn databases_db(&mut self, database: &Document) -> Result<Option<Database>> {
@@ -94,6 +128,8 @@ impl<'a> ActionContext<'a> {
         self.0.resource_metric(key, value, kind, id, internal_id);
     }
 
+    /// The request's scoped platform database. It stays read-only in shadow mode
+    /// and never uses the project database's dry-run overlay.
     pub fn platform_db(&self) -> Result<Database> {
         self.0.platform_db()
     }
@@ -297,6 +333,37 @@ impl<'a> ActionContext<'a> {
         self.0.no_content()
     }
 
+    pub async fn user_locale(&self) -> Option<crate::locale::user::UserLocale> {
+        crate::locale::user::UserLocale::lookup(self.0).await
+    }
+
+    pub fn phones(&self) -> Option<Phones> {
+        let state = &self.0.state;
+        Some(Phones::translated(state.phone_codes.as_deref()?, state.translations.for_code(&self.0.locale)))
+    }
+
+    pub fn places(&self, catalog: Catalog) -> Option<Places> {
+        let state = &self.0.state;
+        let codes = match catalog {
+            Catalog::Countries => state.country_codes.as_deref(),
+            Catalog::EuropeanUnion => state.eu_codes.as_deref(),
+            Catalog::Continents => state.continent_codes.as_deref(),
+        }?;
+        Some(Places::translated(catalog, codes, state.translations.for_code(&self.0.locale)))
+    }
+
+    pub fn locale_currencies(&self) -> Option<&[crate::locale::currencies::Currency]> {
+        self.0.state.locale_currencies.as_deref()
+    }
+
+    pub fn locale_languages(&self) -> Option<&[crate::locale::languages::Language]> {
+        self.0.state.locale_languages.as_deref()
+    }
+
+    pub fn locale_codes(&self) -> Option<&[crate::locale::codes::Code]> {
+        self.0.state.locale_codes.as_deref()
+    }
+
     pub fn ok<T: Serialize>(&self, model: &T) -> super::Reply {
         self.0.ok(model)
     }
@@ -340,6 +407,19 @@ impl Input for CustomId {
 impl Parameter for CustomId {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "CustomId"})
+    }
+}
+
+pub struct OptionalEmail;
+impl Input for OptionalEmail {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &utopia_emails::EmailValidator::default())?.unwrap_or_default())
+    }
+}
+impl Parameter for OptionalEmail {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Email", "optional": true})
     }
 }
 
@@ -471,6 +551,15 @@ pub struct StaticQueries(pub &'static str);
 impl Parameter for StaticQueries {
     fn metadata(&self) -> Value {
         json!({"validator":self.0,"default":[],"optional":true})
+    }
+}
+
+/// Runtime counterpart of the PHP-only static query declaration.
+pub struct StaticQueryList(pub &'static StaticSchema, pub &'static str);
+
+impl Parameter for StaticQueryList {
+    fn metadata(&self) -> Value {
+        StaticQueries(self.1).metadata()
     }
 }
 
@@ -678,12 +767,19 @@ fn sdk_parameters(parameters: &[SdkParameter]) -> Value {
 
 #[derive(Clone, Copy, Debug)]
 pub struct SdkMethod {
+    pub deprecated: Option<SdkDeprecation>,
     pub name: &'static str,
     pub summary: &'static str,
     pub description: &'static str,
     pub auth: &'static [&'static str],
     pub parameters: &'static [SdkParameter],
     pub responses: &'static [(u16, &'static str)],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SdkDeprecation {
+    pub since: &'static str,
+    pub replacement: &'static str,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -697,6 +793,7 @@ pub enum SdkOptions {
         /// Use the HTTP summary unless the SDK method has its own.
         summary: Option<&'static str>,
         parameters: &'static [SdkParameter],
+        deprecated: Option<SdkDeprecation>,
         additional: &'static [SdkMethod],
     },
     Default,
@@ -781,16 +878,24 @@ impl Route {
         spec["name"] = self.name.into();
         let current = contract.sdk_current.unwrap_or(self.sdk_method);
         spec["sdk"] = current.into();
-        if let SdkOptions::Overloads { summary, parameters, additional } = contract.options {
+        if let SdkOptions::Overloads { summary, parameters, deprecated, additional } = contract.options {
             let mut methods = vec![json!({
                 "sdk": current, "sdkSummary": summary.unwrap_or(contract.summary), "parameters": sdk_parameters(parameters),
             })];
+            if let Some(deprecation) = deprecated {
+                methods[0]["deprecated"] = json!({"since": deprecation.since, "replaceWith": deprecation.replacement});
+            }
             for method in additional {
-                methods.push(json!({
+                let mut overload = json!({
                     "sdk": method.name, "sdkSummary": method.summary, "description": method.description,
                     "auth": method.auth, "parameters": sdk_parameters(method.parameters),
                     "responses": sdk_responses(method.responses),
-                }));
+                });
+                if let Some(deprecation) = method.deprecated {
+                    overload["deprecated"] =
+                        json!({"since": deprecation.since, "replaceWith": deprecation.replacement});
+                }
+                methods.push(overload);
             }
             spec["sdkMethods"] = Value::Array(methods);
         }

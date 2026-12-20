@@ -739,6 +739,9 @@ jobs:
               cargo fmt --all --check --manifest-path apps/task-schedule-alerts/Cargo.toml &&
               cargo clippy --manifest-path apps/task-schedule-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/task-schedule-alerts/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/task-schedule-executions/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-schedule-executions/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-schedule-executions/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/task-schedule-functions/Cargo.toml &&
               cargo clippy --manifest-path apps/task-schedule-functions/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/task-schedule-functions/Cargo.toml &&
@@ -832,7 +835,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -884,6 +887,22 @@ jobs:
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-alerts
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-alerts
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-alerts,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push task-schedule-executions
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/task-schedule-executions/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-schedule-executions-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-executions
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-executions
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
@@ -1519,7 +1538,10 @@ jobs:
             /v1/tablesdb/unknown/tables/unknown/rows/unknown
           )
           printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
-          for path in /v1/functions /v1/sites /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+          for path in /v1/functions /v1/sites \
+            /v1/locale /v1/locale/codes /v1/locale/currencies /v1/locale/languages \
+            /v1/locale/continents /v1/locale/countries /v1/locale/countries/eu /v1/locale/countries/phones \
+            /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
             /v1/databases/transactions /v1/tablesdb/transactions \
             /v1/databases/transactions/unknown /v1/tablesdb/transactions/unknown "${schema_paths[@]}" \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
@@ -1629,6 +1651,16 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
+
+      - name: Run locale reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Locale \
+            --filter 'testGet|testList' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1877,26 +1909,26 @@ jobs:
       - name: Replay immediate async executions on the shadow API
         run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
 
-      - name: Run the Account suite, each write dry-run on Rust first
+      - name: Run Account and Teams with each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Account; do
+          for suite in Account Teams; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
-              -e _APP_E2E_DRY_RUN_PATHS=/v1/account \
+              -e _APP_E2E_DRY_RUN_PATHS=/v1/account,/v1/teams \
               -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
               --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-with-dry-runs.xml" \
               || echo "::warning::the ${suite} suite failed with the dry runs"
           done
 
-      - name: Run the Account suite without the dry runs
+      - name: Run Account and Teams without the dry runs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Account; do
+          for suite in Account Teams; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
@@ -1929,7 +1961,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         run: |
           status=0
-          for suite in Account; do
+          for suite in Account Teams; do
             echo "${suite}:"
             python3 tests/e2e/dry-run/compare.py junit "dry-run/${suite}-with-dry-runs.xml" "dry-run/${suite}-without-dry-runs.xml" || status=1
           done

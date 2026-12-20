@@ -343,16 +343,12 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     let mut response = Response::new();
     if !shadow {
         // The init hook's miss.
-        response
-            .add_header("Cache-Control", "no-cache, no-store, must-revalidate")
-            .add_header("Pragma", "no-cache")
-            .add_header("Expires", "0")
-            .add_header("X-Appwrite-Cache", "miss");
+        response.add_header("Pragma", "no-cache").add_header("Expires", "0").add_header("X-Appwrite-Cache", "miss");
     }
     if negotiated_output {
         response.add_header("Vary", "Accept");
     }
-    response.add_header("Cache-Control", cache_control);
+    response.set("cache-control", &cache_control);
     response.set_content_type(content_type, "");
     response.stage(data.clone());
 

@@ -11,7 +11,6 @@
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
-use utopia_http::Method;
 
 /// The Databases module.
 pub struct Databases;
@@ -26,67 +25,6 @@ const ROWS_WRITE: &[&str] = &["rows.write", "documents.write"];
 /// request is authenticated ([`read_ahead`]).
 const LABELS: Labels =
     Labels { resource_type: Some("databases"), read_ahead: Some(read_ahead::read_ahead), ..Labels::NONE };
-
-/// A Databases route: `METHOD "path"`, its SDK namespace, then its labels by name (`usage`:
-/// `usage.resource`).
-macro_rules! route {
-    (
-        $method:ident $path:literal,
-        namespace: $namespace:literal,
-        name: $name:literal,
-        sdk: $sdk:literal,
-        scopes: $scopes:expr,
-        usage: $usage:literal,
-        $(before_auth: $check:path,)?
-        action: $action:path
-    ) => {
-        appwrite_core::route! {
-            $crate::Method::$method, $path,
-            namespace: $namespace,
-            name: $name,
-            sdk: $sdk,
-            scopes: $scopes,
-            groups: $crate::GROUPS,
-            labels: $crate::Labels { usage_resource: $usage, $(before_auth: Some($check),)? ..$crate::LABELS },
-            action: $action,
-        }
-    };
-    // A write: its event (`None` for one the action sets), audit and rate limits, which a shadow
-    // process may run as a dry run (`appwrite_core::shadow`).
-    (
-        $method:ident $path:literal,
-        namespace: $namespace:literal,
-        name: $name:literal,
-        sdk: $sdk:literal,
-        scopes: $scopes:expr,
-        event: $event:expr,
-        audit: ($audit_event:literal, $audit_resource:literal),
-        abuse: $abuse:expr,
-        $(check_relationships: $api:expr,)?
-        usage: $usage:literal,
-        action: $action:path
-    ) => {
-        appwrite_core::route! {
-            $crate::Method::$method, $path,
-            namespace: $namespace,
-            name: $name,
-            sdk: $sdk,
-            scopes: $scopes,
-            event: $event,
-            audit: Some(appwrite_core::platform::Audit { event: $audit_event, resource: $audit_resource }),
-            groups: $crate::GROUPS,
-            labels: $crate::Labels {
-                usage_resource: $usage,
-                abuse: $abuse,
-                dry_run: true,
-                before_auth: Some($crate::write::before_auth),
-                $(before_abuse: Some(|context| Box::pin($crate::write::check_relationships(context, $api))),)?
-                ..$crate::LABELS
-            },
-            action: $action,
-        }
-    };
-}
 
 mod api;
 mod commit;
