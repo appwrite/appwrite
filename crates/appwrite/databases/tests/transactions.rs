@@ -1937,7 +1937,8 @@ async fn bulk_delete_checks_independent_rows_and_emits_only_deleted_snapshots() 
     db.authorization().skip(db.update_document(&stack.seeded.books, "b1", patch)).await.unwrap();
     let path = format!("{}/stale", TRANSACTIONS[0]);
     let conflict = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-    assert_eq!(conflict.kind(), "transaction_conflict");
+    assert_eq!((conflict.status, conflict.kind()), (409, "transaction_conflict"));
+    assert_eq!(stack.get(&path, &keyed).await.body["status"], "failed");
     assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "Concurrent");
     assert_eq!(stack.get(&format!("{BOOKS}/b3"), &keyed).await.status, 404);
     assert!(!stack.usage().await.iter().any(|m| m.0 == "databases.operations.writes"));
@@ -1966,6 +1967,10 @@ async fn bulk_delete_checks_independent_rows_and_emits_only_deleted_snapshots() 
         ("missing", json!({})),
         ("empty", json!({"queries":[]})),
         ("invalid", json!({"queries":["invalid"]})),
+        (
+            "oversize",
+            json!({"queries":[json!({"method":"equal","attribute":"$id","values":vec!["b2"; 1001]}).to_string()]}),
+        ),
         ("unfiltered", json!({"queries":[json!({"method":"limit","values":[1]}).to_string()]})),
     ] {
         stage(&stack, id, "pending", &[], &[("bulkDelete", None, data)]).await;

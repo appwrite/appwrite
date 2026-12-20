@@ -16,6 +16,7 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\System\System;
 
 #[Group('mysqlWriteReadback')]
@@ -118,6 +119,60 @@ final class WriteReadbackRustCustomServerTest extends Scope
         $php = (new Client())->setEndpoint('http://appwrite/v1');
         $rust = (new Client())->setEndpoint($endpoint);
         return [$php, $rust];
+    }
+
+    public function testBulkDeleteCommitRechecksTheLockedRow(): void
+    {
+        [$php, $rust] = $this->clients();
+        [$path, $table] = $this->fixture($php, 'tablesdb', 'tables', 'rows', 'row', true);
+        $database = explode('/', $path)[2];
+        $created = $php->call('POST', $path, $this->headers, ['rowId' => 'target', 'data' => ['label' => 'before']]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $started = $php->call('POST', '/tablesdb/transactions', $this->headers, ['ttl' => 120]);
+        $this->assertSame(201, $started['headers']['status-code']);
+        $transaction = '/tablesdb/transactions/' . $started['body']['$id'];
+        $base = ['databaseId' => $database, 'tableId' => 'records'];
+        $staged = $php->call('POST', "$transaction/operations", $this->headers, [
+            'operations' => [
+                $base + ['action' => 'bulkCreate', 'data' => [['$id' => 'earlier', 'label' => 'staged']]],
+                $base + ['action' => 'bulkDelete', 'data' => ['queries' => [Query::equal('$id', ['target'])->toString()]]],
+            ],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code']);
+
+        // Let the candidate query see the original row. Commit the competing write
+        // only once Rust is waiting to lock that row, before it decides to delete.
+        $db = $this->writer();
+        $waiting = $db->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST
+            WHERE ID <> CONNECTION_ID() AND LOCATE(?, INFO) > 0 AND INFO LIKE '%FOR UPDATE%'");
+        $db->beginTransaction();
+        try {
+            $this->assertIsInt($db->query("SELECT _id FROM $table WHERE _uid = 'target' FOR UPDATE")->fetchColumn());
+            $deadline = microtime(true) + 10;
+            $request = ['PATCH', $transaction, $this->headers + ['x-appwrite-fallback' => '1'], ['commit' => true], $rust->getEndpoint()];
+            [$response] = $this->client->callConcurrently([$request], followRedirects: false, onProgress: function () use ($db, $waiting, $table, $deadline): void {
+                if (!$db->inTransaction()) {
+                    return;
+                }
+                $waiting->execute([$table]);
+                if ($waiting->fetchColumn() > 0) {
+                    $this->assertSame(1, $db->exec("UPDATE $table SET label = 'newer', _updatedAt = UTC_TIMESTAMP(3) WHERE _uid = 'target'"));
+                    $db->commit();
+                } elseif (microtime(true) >= $deadline) {
+                    $this->fail('The commit did not lock the delete target');
+                }
+            });
+            $this->assertFalse($db->inTransaction());
+        } finally {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+        }
+        $this->assertSame(409, $response['headers']['status-code']);
+        $this->assertSame('transaction_conflict', $response['body']['type']);
+        $failed = $php->call('GET', $transaction, $this->headers);
+        $this->assertSame('failed', $failed['body']['status']);
+        $this->assertSame(['target' => 'newer'], $db->query("SELECT _uid, label FROM $table")->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
     #[DataProvider('apis')]

@@ -176,12 +176,13 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
                 if query.method() != utopia_query::Method::Equal
                     || query.attribute() != "$id"
                     || query.values().is_empty()
+                    || query.values().len() > BATCH_SIZE as usize
                     || !query.values().values().all(|v| matches!(v, utopia_query::Value::Str(id) if !id.is_empty()))
                 {
                     return Ok(None);
                 }
                 data = Array::new();
-                Action::BulkDelete(vec![query])
+                Action::BulkDelete(vec![query, Query::limit(BATCH_SIZE)])
             }
             "delete" => Action::Delete,
             _ => return Ok(None),
@@ -355,17 +356,28 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                             continue;
                         }
                         Action::BulkDelete(queries) => {
-                            // The callback receives the stored document as it was before deletion.
-                            let mut deleted = |document: Document| {
-                                let key = (operation.collection, Cow::Owned(document.id().to_owned()));
-                                if state.remove(&key).is_none() {
-                                    check_timestamp(&document, &operation.created_at)?;
+                            // The ID filter bounds this selection to one batch. Only use it to identify
+                            // candidates the caller can delete. Its snapshots can already be stale.
+                            let find = db.find(table, queries.clone(), PermissionType::Delete);
+                            let candidates = db.silent(db.skip_query_hooks(find)).await?;
+                            for candidate in candidates {
+                                let id = candidate.id();
+                                let read = db.get_document(table, id, Vec::new(), true);
+                                let stored = db.authorization().skip(read).await?;
+                                if stored.is_empty() || sequence_text(&stored) != sequence_text(&candidate) {
+                                    return Err(utopia_database::Error::new(Kind::Conflict, "Delete target changed"));
                                 }
-                                events.push((index, Some(document)));
-                                Ok(())
-                            };
-                            let delete = db.delete_documents(table, queries.clone(), BATCH_SIZE, Some(&mut deleted));
-                            writes += db.with_request_timestamp(None, delete).await?;
+                                let key = (operation.collection, Cow::Owned(id.to_owned()));
+                                let stamp = state.remove(&key).is_none().then(|| operation.created_at.clone());
+                                // delete_document verifies caller permissions and the timestamp under
+                                // the same lock. Keep the protected image for post-commit delivery.
+                                let delete = db.delete_document(table, id);
+                                if !db.with_request_timestamp(stamp, delete).await? {
+                                    return Err(utopia_database::Error::new(Kind::Conflict, "Delete target changed"));
+                                }
+                                writes += 1;
+                                events.push((index, Some(stored)));
+                            }
                             continue;
                         }
                         Action::Create => {
