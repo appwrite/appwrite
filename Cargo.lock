@@ -147,6 +147,7 @@ dependencies = [
  "appwrite-locale",
  "appwrite-messaging",
  "appwrite-proxy",
+ "appwrite-reviews",
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
@@ -413,6 +414,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-reviews"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "indexmap",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
@@ -424,6 +438,7 @@ dependencies = [
  "appwrite-locale",
  "appwrite-messaging",
  "appwrite-proxy",
+ "appwrite-reviews",
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",

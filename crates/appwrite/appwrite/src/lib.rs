@@ -19,6 +19,8 @@ pub use appwrite_locale as locale;
 pub use appwrite_messaging as messaging;
 #[cfg(feature = "proxy")]
 pub use appwrite_proxy as proxy;
+#[cfg(feature = "reviews")]
+pub use appwrite_reviews as reviews;
 #[cfg(feature = "sites")]
 pub use appwrite_sites as sites;
 #[cfg(feature = "storage")]
