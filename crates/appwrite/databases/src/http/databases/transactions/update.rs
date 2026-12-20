@@ -3,7 +3,7 @@
 //! extends ([`update`]).
 //!
 //! A rollback, a commit of a transaction that staged nothing, and a commit of plain staged single
-//! writes ([`crate::commit`]) are served here. Any other commit is left to PHP.
+//! writes, bulk creates and bulk upserts ([`crate::commit`]) are served here. Any other commit is left to PHP.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -133,10 +133,16 @@ pub(crate) async fn update(
                 let outcome = replay::replay(&target, &plan).await;
                 match outcome {
                     Ok(done) => {
+                        let writes = done.writes;
                         context.events().batch = replay::emissions(&target, api, &plan, done).await;
-                        let (database, operations) = replay::usage(&plan);
-                        let sequence = appwrite_core::database::documents::sequence_text(&database);
-                        context.resource_metric(write::METRIC_WRITES, operations, "database", database.id(), &sequence);
+                        let sequence = sequence_text(&plan.database);
+                        context.resource_metric(
+                            write::METRIC_WRITES,
+                            writes,
+                            "database",
+                            plan.database.id(),
+                            &sequence,
+                        );
                         replayed = Some(());
                     }
                     Err(failure) => {
