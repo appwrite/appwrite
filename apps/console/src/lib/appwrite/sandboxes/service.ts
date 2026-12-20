@@ -110,6 +110,22 @@ export class Sandboxes {
     )
   }
 
+  /**
+   * Create a new sandbox from this one's files. A running sandbox is saved
+   * first and keeps running; a stopped one is forked from what it saved. The
+   * fork gets the same size, timeouts and variables, and its own URLs.
+   */
+  createFork(params: { sandboxId: string; forkId?: string }): Promise<Sandbox> {
+    const payload: Record<string, unknown> = {}
+    if (typeof params.forkId !== 'undefined') payload['forkId'] = params.forkId
+    return this.client.call(
+      'POST',
+      this.uri(`${this.sandbox(params.sandboxId)}/forks`),
+      this.json(),
+      payload,
+    )
+  }
+
   /** Run a command to completion. 409 while another command runs. */
   createExecution(params: {
     sandboxId: string

@@ -287,7 +287,7 @@ class Create extends Action
             ]);
         }
 
-        $transaction = $authorization->skip(fn () => $this->stage($dbForProject, $transactionId, $staged, $maxBatch));
+        $transaction = $authorization->skip(fn () => $this->stage($dbForProject, $transactionId, $staged, $maxBatch, readBack: true));
 
         $response
             ->setStatusCode(SwooleResponse::STATUS_CODE_CREATED)

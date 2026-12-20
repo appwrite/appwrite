@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use utopia_cache::Cache;
 use utopia_cache::redis::aio::ConnectionManager;
-use utopia_database::Adapter;
+use utopia_database::adapter::mongo::Mongo;
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
@@ -54,10 +54,12 @@ pub struct State {
     pub http: HttpInstruments,
     /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
     pub dry_runs: Counter,
-    /// Confirmed Cloud creates eligible for verification, before sampling.
+    /// Confirmed Cloud creates and updates eligible for verification, before sampling.
     pub eligible_creates: Counter,
-    /// Temporary Cloud create readbacks by operation, verdict and skip reason.
+    /// Temporary Cloud create and update readbacks by operation, verdict and skip reason.
     pub create_readbacks: Counter,
+    /// Concurrent after-send writer checks. Leave room for foreground requests.
+    pub readback_readers: Arc<utopia_async::sync::Semaphore>,
     /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
     pub dry_run_results: Counter,
     /// `rust.writes.results`, by [`crate::shadow::WriteResult`]: a live process's writes.
@@ -122,9 +124,9 @@ impl State {
         let mut pools: HashMap<String, Connections> = HashMap::new();
         let mut console: Option<Connections> = None;
         for dsn in &config.databases {
-            let engine = engine_of(&dsn.scheme).ok_or_else(|| {
+            let engine = backend_of(&dsn.scheme).ok_or_else(|| {
                 format!(
-                    "database '{}' uses '{}'; the Rust API supports mariadb, mysql and postgresql",
+                    "database '{}' uses '{}'; the Rust API supports mariadb, mysql, postgresql and mongodb",
                     dsn.name, dsn.scheme
                 )
             })?;
@@ -301,6 +303,7 @@ impl State {
             certified: std::sync::Mutex::default(),
             shadow,
             shares: crate::share::Shares::with_percent(&NoTelemetry, config.db_project_share_percent),
+            readback_readers: Arc::new(utopia_async::sync::Semaphore::new((config.db_pool_size / 2).clamp(1, 32))),
             config,
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
@@ -523,14 +526,56 @@ fn redis_scheme(dsn: &RedisDsn) -> Result<(), BootError> {
     }
 }
 
-/// The SQL engine of a database DSN's scheme, as `app/init/registers.php` picks the adapter:
-/// `mariadb` and `mysql` (MariaDB's adapter with MySQL's differences) and `postgresql`.
+/// The adapter a database DSN's scheme opens, as `app/init/registers.php` picks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Backend {
+    /// `mariadb` and `mysql` (MariaDB's adapter with MySQL's differences) and `postgresql`.
+    Sql(Engine),
+    /// `mongodb`: `Utopia\Database\Adapter\Mongo` over `Utopia\Mongo\Client`.
+    Mongo,
+}
+
+/// The SQL engine of a database DSN's scheme: `mariadb`, `mysql` and `postgresql`.
 fn engine_of(scheme: &str) -> Option<Engine> {
     match scheme {
         "mariadb" => Some(Engine::MariaDb),
         "mysql" => Some(Engine::MySql),
         "postgresql" | "postgres" => Some(Engine::Postgres),
         _ => None,
+    }
+}
+
+/// The adapter of a database DSN's scheme: a SQL engine ([`engine_of`]) or `mongodb`.
+fn backend_of(scheme: &str) -> Option<Backend> {
+    match scheme {
+        "mongodb" => Some(Backend::Mongo),
+        _ => engine_of(scheme).map(Backend::Sql),
+    }
+}
+
+/// The client settings a `mongodb` pool connects with, as `app/init/registers.php` builds
+/// `new Client($dsnDatabase, $dsnHost, $dsnPort, $dsnUser, $dsnPass, false)`: no TLS.
+fn mongo_config(dsn: &DatabaseDsn) -> utopia_mongo::Config {
+    utopia_mongo::Config::new(&dsn.database, &dsn.host, i64::from(dsn.port), &dsn.user, &dsn.password)
+}
+
+/// One adapter of a pool: a SQL connection, or a connected MongoDB client.
+async fn open(
+    backend: Backend,
+    sql: Option<DriverConfig>,
+    mongo: Option<utopia_mongo::Config>,
+) -> utopia_database::Result<Pooled> {
+    match backend {
+        Backend::Sql(engine) => {
+            let config = sql.expect("a SQL pool has driver settings");
+            Ok(Pooled::new(Sql::connect(engine, config).await?))
+        }
+        Backend::Mongo => {
+            let config = mongo.expect("a MongoDB pool has client settings");
+            let client = utopia_mongo::Client::new(config).map_err(utopia_database::adapter::mongo::from_client)?;
+            client.connect().await.map_err(utopia_database::adapter::mongo::from_client)?;
+            Ok(Pooled::new(Mongo::new(Arc::new(client)).await?))
+        }
     }
 }
 
@@ -554,22 +599,26 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
 async fn connect(
     dsn: &DatabaseDsn,
     name: &str,
-    engine: Engine,
+    backend: Backend,
     size: usize,
     telemetry: &dyn Telemetry,
 ) -> Result<Connections, BootError> {
-    let config = driver_config(dsn, engine);
+    let sql = match backend {
+        Backend::Sql(engine) => Some(driver_config(dsn, engine)),
+        Backend::Mongo => None,
+    };
+    let mongo = (backend == Backend::Mongo).then(|| mongo_config(dsn));
     let database = dsn.database.clone();
     let pool = utopia_pools::Pool::with_telemetry(
         utopia_pools::Channel::new(),
         name,
         size.max(1),
         move || {
-            let (config, database) = (config.clone(), database.clone());
+            let (sql, mongo, database) = (sql.clone(), mongo.clone(), database.clone());
             async move {
-                let adapter = Sql::connect(engine, config).await?;
-                adapter.set_database(&database);
-                Ok::<_, utopia_database::Error>(Pooled::new(adapter))
+                let adapter = open(backend, sql, mongo).await?;
+                adapter.0.set_database(&database);
+                Ok::<_, utopia_database::Error>(adapter)
             }
         },
         10.0,
@@ -1191,6 +1240,14 @@ mod tests {
         assert!(matches!(engine_of("postgresql"), Some(Engine::Postgres)));
         assert!(matches!(engine_of("postgres"), Some(Engine::Postgres)));
         assert!(engine_of("mongodb").is_none());
+        assert_eq!(backend_of("mongodb"), Some(Backend::Mongo));
+        assert_eq!(backend_of("postgresql"), Some(Backend::Sql(Engine::Postgres)));
+        assert_eq!(backend_of("sqlite"), None);
+        let mongo = mongo_config(&dsn("mongodb", 27017));
+        assert_eq!(
+            (mongo.host.as_str(), mongo.port, mongo.database.as_str(), mongo.tls),
+            ("db", 27017, "appwrite", false)
+        );
 
         let mariadb = driver_config(&dsn("mariadb", 3306), Engine::MariaDb);
         assert_eq!(mariadb, DriverConfig::mysql("db", 3306).user("user").password("password").database("appwrite"));

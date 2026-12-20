@@ -972,7 +972,9 @@ fn head_response(
             for (name, values) in headers {
                 let Ok(name) = HeaderName::from_bytes(name.as_bytes()) else { continue };
                 for v in values {
-                    if let Ok(v) = HeaderValue::from_str(v) {
+                    // From the bytes: http 1.6 refuses non-ASCII text from a `&str` (obs-text,
+                    // e.g. a UTF-8 file name), which PHP sends as it is.
+                    if let Ok(v) = HeaderValue::from_bytes(v.as_bytes()) {
                         headers_out.append(name.clone(), v);
                     }
                 }
@@ -998,6 +1000,15 @@ fn head_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_ascii_header_values_are_sent() {
+        let mut r = Response::with_body(StatusCode::OK, "text/plain", "");
+        r.add_header("content-disposition", "attachment; filename=\"café.txt\"");
+        let http = r.into_http();
+        let value = http.headers().get("content-disposition").expect("header kept");
+        assert_eq!(value.as_bytes(), "attachment; filename=\"café.txt\"".as_bytes());
+    }
 
     #[test]
     fn staged_stream() {

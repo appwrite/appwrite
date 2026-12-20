@@ -956,6 +956,14 @@ impl Adapter for Overlay {
     fn served_by_replica(&self) -> bool {
         self.inner.served_by_replica()
     }
+
+    fn locks_rows(&self) -> bool {
+        self.inner.locks_rows()
+    }
+
+    fn engine_name(&self) -> &'static str {
+        self.inner.engine_name()
+    }
 }
 
 fn number(value: &Value) -> Option<f64> {

@@ -273,6 +273,8 @@ async fn excluded_writes_reach_php_before_effects() {
     let players = collection_of(&db, &legacy, "legacy", "players", &[], false, true, vec![team]).await;
     let link = Relationship::many_to_one(&teams).key("team").two_way(false).two_way_key("players");
     db.create_relationship(&players, link).await.unwrap();
+    // Staged single writes look up their transaction here instead of handing off.
+    support::transaction_collections(&db).await;
     db.create_document(&teams, document("t1", &[], &[("name", Value::from("Blue"))])).await.unwrap();
     db.create_document(&players, document("p1", &[], &[("team", Value::from("t1"))])).await.unwrap();
     drop(db);
@@ -294,6 +296,7 @@ async fn excluded_writes_reach_php_before_effects() {
     let key = write_key();
     let operator = json!({"method":"increment","values":[8]});
     let grant = json!({"permissions": ["read(\"any\")", "update(\"any\")"]});
+    let mut staged = Vec::new();
     for (base, id, plural, singular, field) in
         [(BOOKS, "b1", "documents", "documentId", "title"), (PEOPLE, "r1", "rows", "rowId", "name")]
     {
@@ -338,7 +341,8 @@ async fn excluded_writes_reach_php_before_effects() {
             ("POST", base.to_owned(), json!({singular:"new","data":false}), "writeShape"),
             ("POST", base.to_owned(), json!({"data":{field:"New"}}), "writeShape"),
             ("PATCH", item.clone(), json!({}), "writeShape"),
-            ("PUT", item.clone(), update.clone(), "writeShape"),
+            ("PUT", item.clone(), json!({}), "writeShape"),
+            ("PUT", item.clone(), json!({"data":{"pages":operator}}), "operator"),
             ("PATCH", item.clone(), json!({"data":update["data"].to_string()}), "writeShape"),
             ("PATCH", item.clone(), json!({"data":{field:"Changed"}, "permissions":{}}), "writeShape"),
             ("PATCH", item.clone(), json!({"data":{field:"Changed"}, "queries":[]}), "writeShape"),
@@ -362,7 +366,15 @@ async fn excluded_writes_reach_php_before_effects() {
         ] {
             cases.push((method, format!("{path}?transactionId=tx"), body.clone(), "transaction"));
             body["transactionId"] = json!("tx");
-            cases.push((method, path, body, "transaction"));
+            // Single creates, updates and deletes named in the body are staged here, not handed off.
+            let mut empty = body.clone();
+            empty["transactionId"] = json!("");
+            cases.push((method, path.clone(), empty, "transaction"));
+            if method == "PUT" || path.ends_with("crement") {
+                cases.push((method, path, body, "transaction"));
+            } else {
+                staged.push((method, path, body));
+            }
         }
         if base == BOOKS {
             cases.push(("PATCH", format!("{NOTES}/n2?transactionId=tx"), grant.clone(), "transaction"));
@@ -392,6 +404,14 @@ async fn excluded_writes_reach_php_before_effects() {
             ),
             ("POST", posts.to_owned(), json!({singular:"p3","data":{"author":{"name":"New"}}}), "relationshipWrite"),
             ("PATCH", format!("{posts}/p1"), json!({"data":{"author":"a2"}}), "relationshipWrite"),
+            // An upsert that names a relationship stays with PHP, on either path.
+            ("PUT", format!("{posts}/p1"), json!({"data":{"author":"a2"}}), "relationshipWrite"),
+            (
+                "PUT",
+                format!("{posts}/p9"),
+                json!({"data":{"title":"New","author":{"name":"New"}}}),
+                "relationshipWrite",
+            ),
             ("PATCH", format!("{posts}/p1"), json!({"data":{"author":null}}), "relationshipWrite"),
             ("PATCH", format!("{authors}/a1"), json!({"data":{"posts":[]}}), "relationshipWrite"),
             ("PATCH", format!("{authors}/a1"), json!({"data":{"posts":["p2"]}}), "relationshipWrite"),
@@ -427,6 +447,22 @@ async fn excluded_writes_reach_php_before_effects() {
     assert_eq!(support::effects(&commands), Vec::<String>::new());
     assert!(files() == before, "SQLite changed");
     assert!(cache.take_purged().is_empty());
+    // A single upsert is served here, for a document and for a row. It is not handed off.
+    for (target, field) in [(format!("{BOOKS}/b1"), "title"), (format!("{PEOPLE}/r1"), "name")] {
+        let body = json!({"data":{field:"Upserted"}});
+        let answer = send_json(&platform, "PUT", &target, &headers, Some(&body)).await;
+        assert_eq!(answer.status, 200, "PUT {target}: {}", answer.raw);
+        assert_eq!(answer.body[field], "Upserted", "PUT {target}");
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "PUT {target}");
+        assert!(sent.lock().unwrap().is_empty(), "PUT {target}");
+    }
+    assert_eq!(staged.len(), 6);
+    for (method, target, body) in staged {
+        let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
+        assert_eq!(answer.kind(), "transaction_not_found", "{method} {target} {body}: {}", answer.raw);
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "{method} {target}");
+        assert!(sent.lock().unwrap().is_empty(), "{method} {target}");
+    }
 
     // A single write stays here and exercises the same recorders.
     let create = json!({"rowId":"r2", "data":{"name":"Grace"}});

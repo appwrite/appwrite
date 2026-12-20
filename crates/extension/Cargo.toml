@@ -24,7 +24,6 @@ php-std = { workspace = true, features = ["filter", "hash", "yaml"] }
 stacker.workspace = true
 psm.workspace = true
 libc.workspace = true
-utopia-abuse.workspace = true
 utopia-auth.workspace = true
 utopia-balancer.workspace = true
 utopia-compression.workspace = true

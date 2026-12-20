@@ -7,7 +7,9 @@ use utopia_http::Response;
 use appwrite_core::auth::otp_token::OtpToken;
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents;
-use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
+use appwrite_core::params;
+use appwrite_core::platform::params::Bool;
+use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::tokens::{TokenMail, token_mail};
@@ -16,6 +18,10 @@ use crate::links::base_template;
 use crate::{ACCOUNT, audit};
 
 const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::UserId], 10, 3600)];
+
+params! { Params {
+    phrase: param!("phrase", Bool(false), "Toggle for security phrase. If enabled, email will be sent with a randomly generated phrase and the phrase will also be included in the response. Confirming phrases match increases the security of your authentication flow."),
+} }
 
 pub const ROUTE: Route = route!(
     POST "/v1/account/verifications/email/otp",
@@ -26,17 +32,23 @@ pub const ROUTE: Route = route!(
     audit: audit("verification.create", "user/{response.userId}"),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Create email verification (OTP)",
+    description: "/docs/references/account/create-email-verification-otp.md",
+    group: "verification",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(201, "token")],
+    serve: Rust(action)
 );
 
 /// `POST /v1/account/verifications/email/otp`: a 6-digit code that proves the account's
 /// address, mailed to it.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let phrase = context.optional_bool("phrase", false)?;
-    if context.state.config.smtp_host.is_empty() {
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let phrase = params.phrase;
+    if context.config().smtp_host.is_empty() {
         return Err(Error::with_message(ErrorType::GeneralSmtpDisabled, "SMTP Disabled"));
     }
-    let Some(user) = context.user.clone() else {
+    let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserNotFound));
     };
     let email = user.email.clone().unwrap_or_default().to_lowercase();
@@ -53,7 +65,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let token = crate::base::token_document(
         context,
         &user.id,
-        documents::internal_id(user.sequence),
+        documents::internal_id(&user.sequence),
         proofs::TOKEN_TYPE_VERIFICATION_OTP,
         &proofs::token_hash(&secret)?,
         expire.into(),
@@ -79,7 +91,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             console_sender: true,
         },
     )?;
-    mail.headers = OtpToken::headers(&secret, &context.request.origin(""));
-    mail.enqueue(context).await;
+    mail.headers = OtpToken::headers(&secret, &context.origin(""));
+    context.enqueue_mail(&mail).await;
     Ok(respond(context, &token, Some(&secret), &phrase, true))
 }

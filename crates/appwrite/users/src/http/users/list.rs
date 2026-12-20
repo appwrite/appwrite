@@ -1,50 +1,58 @@
 //! `GET /v1/users`: `Modules/Users/Http/Users/XList.php`.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use utopia_database::{Database, Document, PermissionType, Query};
+use utopia_database::{Database, Document, Query};
+use utopia_emails::EmailValidator;
 use utopia_http::Response;
-use utopia_validators::object::Text;
 
 use appwrite_core::Result;
 use appwrite_core::database::documents::{self, Target, User};
 use appwrite_core::database::{LIMIT_COUNT, collections, filters};
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::platform::params::{Bool, QueryList, Text};
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::UserListModel;
 use appwrite_core::share::Share;
+use appwrite_core::{ok, params};
 
 use crate::READ;
-use crate::base;
+
+params! { Params {
+    queries: param!("queries", QueryList(&collections::USERS, "Users"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: name, email, phone, status, passwordUpdate, registration, emailVerification, phoneVerification, passwordPwned, labels, impersonator, accessedAt"),
+    search: param!("search", Text(256, ""), "Search term to filter your list results. Max length: 256 chars."),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
 
 pub const ROUTE: Route = route!(
     GET "/v1/users",
     name: "listUsers",
     sdk: "list",
     scopes: READ,
-    action: action
+    summary: "List users",
+    description: "Get a list of all the project's users. You can use the query params to filter your results.",
+    group: "users",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("userList")],
+    serve: Rust(action)
 );
 
 /// `GET /v1/users`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let mut queries = context.queries(&collections::USERS)?;
-    let search = context.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
-    let include_total = context.optional_bool("total", true)?;
-
-    if !search.is_empty() {
-        queries.push(Query::search("search", &search));
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { mut queries, search, total: include_total } = params;
+    // A complete address can use the tenant's unique email index, even on a miss.
+    let email = search.trim();
+    if EmailValidator::default().is_valid_address(email) {
+        queries.push(Query::equal("email", [email.to_lowercase()]));
+    } else {
+        queries.search(&search);
     }
     let db = context.db()?;
-    // Before the first connection: limit a project's concurrent lists to its configured share
-    // (a quarter by default). A shadow's pool already bounds its long reads.
-    let share = if context.state.is_shadow() {
-        None
-    } else {
-        context.state.shares.take(&db, &context.project.id, context.route.path).await?
-    };
-    // The cursor only orders the list, and targets are loaded below for every user at once.
+    let share = context.list_share(&db).await?;
+    // The cursor only orders the list. Targets are loaded once for the whole page.
     let skipped = filters::names(filters::USERS_SUBQUERIES);
-    db.skip_filters(Some(skipped.as_slice()), base::resolve_cursor(&db, "users", &mut queries, "User")).await?;
+    db.skip_filters(Some(skipped.as_slice()), queries.resolve_cursor::<User>(&db, "users", "User", |_| true)).await?;
+    let queries = queries.into_inner();
     // The page and its total are read at once, on two connections, when the pool and the
     // project's share have both to spare. A search reads its matches for each, so it keeps to one.
     let second = share
@@ -52,7 +60,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         .filter(|_| include_total && search.is_empty() && has_room(&db))
         .and_then(|share| share.another())
         .map(Arc::new);
-    let page = find(&db, "users", queries.clone(), Some(skipped.clone()));
+    let page = find::<User>(&db, "users", queries.clone(), Some(skipped.clone()));
     let total = async |share: Option<&Arc<Share>>| {
         if !include_total {
             return Ok(0);
@@ -64,7 +72,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         run(share, count).await
     };
     // The page's error comes first either way, as in PHP.
-    let (users, total) = match &second {
+    let (mut users, total) = match &second {
         Some(second) => {
             let (users, total) = utopia_async::join!(run(share.as_ref(), page), total(Some(second)));
             (users?, total?)
@@ -72,27 +80,12 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         None => (run(share.as_ref(), page).await?, total(share.as_ref()).await?),
     };
     drop(second);
-    let mut users: Vec<User> = documents::all(&users);
-
-    let sequences: Vec<String> = users.iter().map(|u| u.sequence.to_string()).collect();
-    let targets = if users.is_empty() {
-        Vec::new()
-    } else {
-        let of_users = vec![Query::equal("userInternalId", sequences.as_slice()), Query::limit(i64::MAX)];
+    if !users.is_empty() {
         let authorization = db.authorization();
-        let targets = find(&db, "targets", of_users, None);
-        run(share.as_ref(), async move { authorization.skip(targets).await }).await?
-    };
-    // Nothing is read past here: the next list need not wait for this one's answer.
-    drop(share);
-    let mut positions: HashMap<&str, usize> = HashMap::with_capacity(sequences.len());
-    for (position, sequence) in sequences.iter().enumerate() {
-        positions.entry(sequence.as_str()).or_insert(position);
-    }
-    for target in documents::all::<Target>(&targets) {
-        if let Some(&position) = positions.get(target.user_internal_id.as_str()) {
-            users[position].targets.push(target);
-        }
+        let targets = find::<Target>(&db, "targets", User::page_targets(&users), None);
+        let targets = run(share.as_ref(), async move { authorization.skip(targets).await }).await?;
+        drop(share);
+        User::attach_targets(&mut users, targets);
     }
 
     Ok(context.ok(&UserListModel { total, users: &users, render: context.render() }))
@@ -104,15 +97,15 @@ fn has_room(db: &Database) -> bool {
 }
 
 /// Reads `collection` without the filters `skipped`, owning what it needs ([`Share::run`]).
-fn find(
+fn find<T: for<'a> From<&'a Document> + Send + 'static>(
     db: &Database,
     collection: &'static str,
     queries: Vec<Query>,
     skipped: Option<Vec<String>>,
-) -> impl Future<Output = utopia_database::Result<Vec<Document>>> + Send + 'static {
+) -> impl Future<Output = Result<Vec<T>>> + Send + 'static {
     let db = db.clone();
     async move {
-        let read = db.find(collection, queries, PermissionType::Read);
+        let read = documents::find::<T>(&db, collection, queries);
         match &skipped {
             Some(skipped) => db.skip_filters(Some(skipped.as_slice()), read).await,
             None => read.await,

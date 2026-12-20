@@ -6,6 +6,7 @@ require_once __DIR__ . '/init/span.php';
 $setRequestContext = require __DIR__ . '/init/resources/request.php';
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Platform\Retired;
 use Appwrite\SMTP\Secure;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -469,6 +470,17 @@ $swoole->onRequest(function ($utopiaRequest, $utopiaResponse) use ($files, $swoo
             ->addHeader('Cache-Control', 'public, max-age=' . $time)
             ->addHeader('Expires', \date('D, d M Y H:i:s', \time() + $time) . ' GMT') // 45 days cache
             ->send($files->getFileContents($request->getURI()));
+
+        return;
+    }
+
+    // A retired module has no routes here: the Rust API answers for it.
+    $rust = System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
+    if ($rust !== '' && Retired::serves($request)) {
+        $status = (new Retired($rust))->forward($request, $utopiaResponse->getSwooleResponse());
+        Span::add('http.forwarded', 'rust');
+        Span::add('http.response.code', $status);
+        Span::current()?->finish();
 
         return;
     }

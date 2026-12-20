@@ -78,7 +78,7 @@ const OMITTED_ENV_KEYS = [
 const BLANKED_ENV_KEYS = ['_APP_REVIEWS_SECRET']
 
 // Keys whose upstream .env value suits development only. The docs ship the value
-// the installer writes for a new install (app/config/variables.php) instead:
+// the installer writes for a new install (app/config/variables.json) instead:
 //   - _APP_SMTP_* point upstream at the plaintext Maildev server, which the docs
 //     compose does not run. A new install sends no mail until a host is set, and
 //     requires STARTTLS once it is.

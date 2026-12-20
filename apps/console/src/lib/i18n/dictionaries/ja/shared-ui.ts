@@ -24,6 +24,7 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'per page': '件/ページ',
   'scopes.': 'スコープ。',
   'already exists': 'は既に存在します',
+  'is defined more than once': 'は複数回定義されています',
   'is longer than 8192 allowed characters':
     'は許可される8192文字を超えています',
   'to include more repos.': 'して、さらに多くのリポジトリを含めてください。',
@@ -326,6 +327,13 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Rows per page': 'ページあたりの行数',
   'Same as saved filter': '保存済みフィルターと同じ',
   'Same name as a project variable': 'プロジェクト変数と同じ名前',
+  'Inherited from project': 'プロジェクトから継承',
+  'Override value': '値を上書き',
+  'Update project variable': 'プロジェクト変数を更新',
+  Overridden: '上書き済み',
+  'Overrides project': 'プロジェクトを上書き',
+  'Used instead of the project variable with the same key. Delete it to use the project value again.':
+    '同じキーのプロジェクト変数の代わりに使われます。削除するとプロジェクトの値に戻ります。',
   'Save current filters with a name:': '現在のフィルターに名前を付けて保存:',
   'Save filter': 'フィルターを保存',
   'Save for later': '後で保存',
@@ -1520,4 +1528,25 @@ export const jaSharedUiDictionary: Record<string, string> = {
     'このコレクションではインデックスのビルドに長時間かかる場合があります',
   '4: also punctuation that levels 1 to 3 ignore': '4: レベル 1〜3 で無視される句読点も区別',
   '5: identical, ties broken by code point': '5: 完全一致 (同順位はコードポイントで判定)',
+  // 2027 roadmap feedback (header banner and form)
+  "We are planning Appwrite's 2027 roadmap. Tell us how Appwrite worked for you in 2026 and what should come next.":
+    '2027年の Appwrite ロードマップを計画しています。2026年に Appwrite を使ってみてどうだったか、次に何が必要かをお聞かせください。',
+  'Share feedback':
+    'フィードバックを共有',
+  '2027 roadmap feedback':
+    '2027年ロードマップへのフィードバック',
+  'Help shape the 2027 roadmap':
+    '2027年のロードマップづくりにご協力ください',
+  'Every question is optional, and candid answers help us most.':
+    'すべての質問は任意です。率直なご意見がいちばん参考になります。',
+  'What in Appwrite was most useful to you in 2026?':
+    '2026年、Appwrite で最も役に立ったものは何ですか?',
+  'What is missing, or harder than it should be?':
+    '足りないもの、または必要以上に手間がかかるものは何ですか?',
+  'If we could build or fix one thing in 2027, what should it be?':
+    '2027年に 1 つだけ開発または改善できるとしたら、何にすべきですか?',
+  'Your answers are sent to the Appwrite team with your account email.':
+    '回答はアカウントのメールアドレスとともに Appwrite チームに送信されます。',
+  'Your answers have been sent to the Appwrite team.':
+    '回答を Appwrite チームに送信しました。',
 }

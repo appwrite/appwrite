@@ -298,6 +298,8 @@ pub struct Config {
     pub assets: PathBuf,
     /// `APP_STORAGE_CACHE`: the response cache's files (`app-<projectId>/<key>`).
     pub storage_cache: PathBuf,
+    /// `_APP_AUTOGRAVITY_HOST`: empty when automatic preview gravity is disabled.
+    pub autogravity_host: String,
     pub port: u16,
     pub db_pool_size: usize,
     /// `_APP_RUST_DB_PROJECT_SHARE_PERCENT` limits one project's concurrent list
@@ -314,7 +316,7 @@ pub struct Config {
     pub telemetry_service: String,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
-    /// Temporary Cloud create verification fraction. Zero disables readback.
+    /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
     pub create_readback_rate: f64,
     /// `_APP_RUST_FALLBACK_ENDPOINT`: the PHP API that serves what this process declines
     /// ([`crate::fallback`]); `None` answers the refusal.
@@ -338,6 +340,7 @@ pub struct Config {
     pub queue_webhooks: String,
     pub queue_deletes: String,
     pub queue_usage: String,
+    pub queue_stats_resources: String,
     pub queue_audits: String,
     pub queue_mails: String,
     pub queue_messaging: String,
@@ -458,7 +461,7 @@ fn list(value: Option<String>) -> Vec<String> {
 }
 
 impl Config {
-    /// Sample Cloud creates independently of route selection and shadow traffic.
+    /// Sample Cloud creates and PATCH independently of route selection and shadow traffic.
     pub fn sample_create_readback(&self) -> bool {
         let rate = self.create_readback_rate;
         rate == 1.0 || (rate > 0.0 && getrandom::u32().is_ok_and(|n| f64::from(n) < rate * 4294967296.0))
@@ -542,6 +545,7 @@ impl Config {
             geo_secret: env("_APP_GEO_SECRET"),
             assets: PathBuf::from(env_or("_APP_RUST_ASSETS", "/usr/src/code").as_ref()),
             storage_cache: PathBuf::from(env_or("_APP_RUST_STORAGE_CACHE", "/storage/cache").as_ref()),
+            autogravity_host: env_or("_APP_AUTOGRAVITY_HOST", "").into_owned(),
             port: env_int("_APP_RUST_PORT", 8080) as u16,
             db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
                 .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
@@ -566,6 +570,7 @@ impl Config {
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
             queue_usage: env_or("_APP_STATS_USAGE_QUEUE_NAME", "v1-stats-usage").into_owned(),
+            queue_stats_resources: env_or("_APP_STATS_RESOURCES_QUEUE_NAME", "v1-stats-resources").into_owned(),
             queue_audits: env_or("_APP_AUDITS_QUEUE_NAME", "v1-audits").into_owned(),
             queue_mails: env_or("_APP_MAILS_QUEUE_NAME", "v1-mails").into_owned(),
             queue_messaging: env_or("_APP_MESSAGING_QUEUE_NAME", "v1-messaging").into_owned(),

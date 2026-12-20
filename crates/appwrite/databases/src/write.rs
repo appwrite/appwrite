@@ -43,7 +43,7 @@ pub(crate) const DELETE_LIMITS: &[Limit] =
 
 /// The permissions a write may set (`[Read, Update, Delete, Write]`); `Write` stands for the
 /// other two.
-const ALLOWED: [PermissionType; 4] =
+pub(crate) const ALLOWED: [PermissionType; 4] =
     [PermissionType::Read, PermissionType::Update, PermissionType::Delete, PermissionType::Write];
 
 /// What `Permission::aggregate()` expands `write` into, and keeps.
@@ -126,13 +126,17 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     let request = &context.request;
     let body = request.payload_params();
     let supplied = |key| body.contains_key(key) || request.query(key).is_some();
-    let reason = if supplied("transactionId") {
+    // Single creates, updates and deletes stage here when the body names the transaction.
+    // PHP commits them. A collection with relationships is refused by the action itself.
+    let staged_here = stages_here(context.route.name()) && body.get("transactionId").is_some_and(named);
+    let reason = if supplied("transactionId") && !staged_here {
         Unported::Transaction
     } else if supplied("documents") || supplied("rows") {
         Unported::Bulk
     } else if !single_write(context) {
         Unported::WriteShape
-    } else if matches!(context.route.name, "updateDocument" | "updateRow") && body.get("data").is_some_and(has_operator)
+    } else if matches!(context.route.name(), "updateDocument" | "updateRow" | "upsertDocument" | "upsertRow")
+        && body.get("data").is_some_and(has_operator)
     {
         Unported::Operator
     } else {
@@ -165,14 +169,14 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
     }
     // With no fallback an empty update reaches the action for missing-payload validation.
     // An empty permissions list clears grants, and numeric PATCHes default to a change of one.
-    if matches!(context.route.name, "updateDocument" | "updateRow")
+    if matches!(context.route.name(), "updateDocument" | "updateRow")
         && context.param("data").is_none()
         && context.param("permissions").is_none()
     {
         return Ok(());
     }
-    let delete = context.route.method == http::Method::DELETE;
-    let create = context.route.method == http::Method::POST;
+    let delete = context.route.method() == http::Method::DELETE;
+    let create = context.route.method() == http::Method::POST;
     let body = context.request.payload_params();
     let empty_create =
         create && !body.is_empty() && body.get("data").and_then(Json::as_object).is_none_or(|fields| fields.is_empty());
@@ -240,6 +244,16 @@ pub(crate) async fn parents(
     api::collection(context, api, db, database, collection_id).await
 }
 
+/// A transaction named by a non-empty string. An empty one stays with PHP.
+fn named(value: &Json) -> bool {
+    value.as_str().is_some_and(|id| !id.is_empty())
+}
+
+/// The single writes Rust stages into a transaction. Upserts and numeric updates stay with PHP.
+fn stages_here(route: &str) -> bool {
+    matches!(route, "createDocument" | "createRow" | "updateDocument" | "updateRow" | "deleteDocument" | "deleteRow")
+}
+
 /// Check the envelope only. The action still validates field values and permissions.
 fn single_write(context: &Context) -> bool {
     let request = &context.request;
@@ -258,10 +272,11 @@ fn single_write(context: &Context) -> bool {
     let validate_empty = body.is_empty() && context.state.config.fallback.is_none();
     let data = body.get("data").and_then(Json::as_object).is_some_and(|fields| !fields.is_empty());
     let create = |id: &str| body.get(id).is_some_and(Json::is_string);
-    let allowed: &[&str] = match context.route.name {
+    let allowed: &[&str] = match context.route.name() {
         "createDocument" if validate_empty || create("documentId") => &["documentId", "data", "permissions"],
         "createRow" if validate_empty || create("rowId") => &["rowId", "data", "permissions"],
-        "updateDocument" | "updateRow"
+        // An upsert takes the update's envelope. One without data or permissions stays with PHP.
+        "updateDocument" | "updateRow" | "upsertDocument" | "upsertRow"
             if validate_empty || data || body.get("permissions").is_some_and(Json::is_array) =>
         {
             &["data", "permissions"]
@@ -269,12 +284,14 @@ fn single_write(context: &Context) -> bool {
         "deleteDocument" | "deleteRow" => &[],
         "incrementDocumentAttribute" | "incrementRowColumn" => &["value", "max"],
         "decrementDocumentAttribute" | "decrementRowColumn" => &["value", "min"],
-        // Upserts stay with PHP.
         _ => return false,
     };
     body.iter().all(|(key, value)| {
         if key == "project" {
             return value.is_string();
+        }
+        if key == "transactionId" {
+            return named(value) && stages_here(context.route.name());
         }
         allowed.contains(&key.as_str())
             && match key.as_str() {
@@ -290,7 +307,7 @@ fn single_write(context: &Context) -> bool {
 
 /// Before the schema is available, conservatively include nested and relationship values.
 /// Operators can arrive as objects or JSON strings.
-fn has_operator(value: &Json) -> bool {
+pub(crate) fn has_operator(value: &Json) -> bool {
     match value {
         Json::Object(map) => {
             map.get("method").and_then(Json::as_str).is_some_and(Operator::is_method) || map.values().any(has_operator)

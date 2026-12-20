@@ -72,6 +72,8 @@ type CardAction = {
 export function OverviewListCard({
   icon: Icon,
   title,
+  titleLink,
+  titleTrack,
   count,
   action,
   bodyHeight,
@@ -81,6 +83,9 @@ export function OverviewListCard({
 }: {
   icon: ComponentType<{ className?: string }>
   title: string
+  /** Makes the icon and title a link, usually to the service's list page. */
+  titleLink?: LinkProps
+  titleTrack?: OverviewTrack
   /** Resource count, as reported by its list `total`; rendered as `5,000+` once clamped. */
   count?: number
   /** Header quick action; rendered as an icon button with a tooltip. */
@@ -100,12 +105,21 @@ export function OverviewListCard({
       )}
     >
       <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border ps-4 pe-2.5">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground">
-          <Icon className="h-3.5 w-3.5" />
-        </span>
-        <h3 className="min-w-0 truncate text-[14px] font-medium text-foreground">
-          {title}
-        </h3>
+        {titleLink ? (
+          <CardTitleLink link={titleLink} track={titleTrack}>
+            <CardIcon icon={Icon} />
+            <h3 className="min-w-0 truncate text-[14px] font-medium text-foreground underline-offset-4 group-hover/title:underline">
+              {title}
+            </h3>
+          </CardTitleLink>
+        ) : (
+          <>
+            <CardIcon icon={Icon} />
+            <h3 className="min-w-0 truncate text-[14px] font-medium text-foreground">
+              {title}
+            </h3>
+          </>
+        )}
         {count != null && count > 0 ? (
           <span className="shrink-0 rounded-full bg-muted px-1.5 py-px font-mono text-[11px] tabular-nums text-muted-foreground">
             {formatListTotal(count)}
@@ -121,6 +135,40 @@ export function OverviewListCard({
       </div>
       {footer}
     </section>
+  )
+}
+
+function CardIcon({
+  icon: Icon,
+}: {
+  icon: ComponentType<{ className?: string }>
+}) {
+  return (
+    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50 text-muted-foreground transition-colors group-hover/title:text-foreground">
+      <Icon className="h-3.5 w-3.5" />
+    </span>
+  )
+}
+
+function CardTitleLink({
+  link,
+  track,
+  children,
+}: {
+  link: LinkProps
+  track?: OverviewTrack
+  children: ReactNode
+}) {
+  const { trackAttrs, onTrack } = useOverviewTrack(track)
+  return (
+    <Link
+      {...link}
+      onClick={onTrack}
+      className="group/title flex min-w-0 items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+      {...trackAttrs}
+    >
+      {children}
+    </Link>
   )
 }
 

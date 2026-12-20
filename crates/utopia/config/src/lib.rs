@@ -75,6 +75,7 @@ pub use reader::{Error, Errors, Reader, check, list, parse};
 pub use secret::Secret;
 pub use source::{Environment, File, Found, Key, Parser, Source, Yaml};
 /// Implements [`Config`] for a struct with named fields.
+/// Use `#[config(crate = path)]` on the struct when deriving through a re-export.
 ///
 /// Each field has one attribute:
 ///

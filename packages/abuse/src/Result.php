@@ -24,11 +24,15 @@ final readonly class Result
         $limited = $available < 1;
         $balance = $consumed && !$limited ? $available - 1 : $available;
 
+        // A full bucket can round up to 2^63 and a slow refill can exceed the timestamp range.
+        $whole = $limited ? 0 : ($available >= PHP_INT_MAX ? PHP_INT_MAX : (int) $available);
+        $reset = \ceil($now + ($tokens - $balance) / $refillRate);
+
         return new self(
             $limited,
             $tokens,
-            \max(0, (int) \floor($available) - 1),
-            (int) \ceil($now + ($tokens - $balance) / $refillRate),
+            \max(0, $whole - 1),
+            $reset >= PHP_INT_MAX ? PHP_INT_MAX : (int) \max(PHP_INT_MIN, $reset),
         );
     }
 }

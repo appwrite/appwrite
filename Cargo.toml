@@ -11,6 +11,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension"]
+exclude = ["apps/task-stats-resources"]
 
 [workspace.package]
 version = "0.1.0"
@@ -217,6 +218,10 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc
 # libzstd 1.5.7, built from source and linked statically, as PHP's ext-zstd links it. No
 # `zstdmt`: multithreaded compression would start threads in a process that forks.
 zstd-safe = { version = "8", default-features = false, features = ["std"] }
+# The libzstd zstd-safe builds: pinned exactly, because zstd-sys ships new libzstd releases in
+# patch and minor versions (2.2.0 bundles 1.6.0) and utopia-compression's output must stay
+# byte for byte PHP's. Move it only together with the libzstd PHP's ext-zstd links.
+zstd-sys = { version = "=2.1.2", default-features = false }
 # libwebp, built from source and linked statically: lossy WebP. utopia-image's `libwebp` feature.
 webp = { version = "0.3", default-features = false }
 

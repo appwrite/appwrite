@@ -34,7 +34,7 @@ use tower::{Service, ServiceBuilder};
 use utopia_database::{Authorization, Database};
 use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Router};
 
-pub use context::{Context, EventState, Mode, Store};
+pub use context::{Context, Emission, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
 pub use params::ActionContext;
 pub use read_ahead::remember;
@@ -90,28 +90,44 @@ pub struct Audit {
     pub resource: &'static str,
 }
 
-/// A route and its labels (`Utopia\Platform\Action`).
+/// Only Rust handlers can enter the HTTP router. Both variants describe SDK operations.
+#[derive(Clone, Copy)]
+pub enum Serve {
+    Php,
+    Rust(Action),
+}
+
+/// A route and its labels (`Utopia\Platform\Action`). Declare it with [`crate::route!`].
+///
+/// ```compile_fail
+/// use appwrite_core::platform::Route;
+/// fn change_path(route: &mut Route) {
+///     route.path = "/v1/other";
+/// }
+/// ```
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct Route {
-    pub method: Method,
-    pub path: &'static str,
+    source: &'static str,
+    method: Method,
+    path: &'static str,
     /// `httpAlias()`: other paths that reach the route. The route keeps its
     /// own path (`$route->getPath()`) whichever one matched.
-    pub aliases: &'static [&'static str],
+    aliases: &'static [&'static str],
     /// `getName()`.
-    pub name: &'static str,
+    name: &'static str,
     /// SDK namespace (`users`), used for service toggles and onboarding.
-    pub namespace: &'static str,
+    namespace: &'static str,
     /// SDK method name (`create`), used for onboarding and format filters.
-    pub sdk_method: &'static str,
+    sdk_method: &'static str,
     /// Any-of scopes.
-    pub scopes: &'static [&'static str],
+    scopes: &'static [&'static str],
     /// Event pattern (`users.[userId].update.name`).
-    pub event: Option<&'static str>,
-    pub audit: Option<Audit>,
-    pub groups: &'static [Group],
-    pub labels: Labels,
-    pub action: Action,
+    event: Option<&'static str>,
+    audit: Option<Audit>,
+    groups: &'static [Group],
+    labels: Labels,
+    action: Serve,
 }
 
 /// A route group (`groups()`): which init and shutdown hooks wrap the route.
@@ -133,6 +149,8 @@ pub enum Group {
     Organization,
     /// `database`, a project service the console has none of.
     Database,
+    /// Database schema operations.
+    Schema,
     /// `functions`, a project service the console has none of.
     Functions,
     /// `sites`, a project service the console has none of.
@@ -141,13 +159,19 @@ pub enum Group {
     Messaging,
     Account,
     Health,
+    Locale,
+    Notifications,
     /// `mock`: the routes the e2e suites stand in for third parties with, served in development
     /// only.
     Mock,
     Presences,
     Projects,
+    Proxy,
     Storage,
     Teams,
+    Token,
+    Tokens,
+    Usage,
     /// `transactions`: the databases' transactions.
     Transactions,
     Users,
@@ -351,6 +375,97 @@ impl std::fmt::Display for Part {
 }
 
 impl Route {
+    // An exported macro expands in the caller's crate, so its const constructor must be public.
+    #[doc(hidden)]
+    #[allow(clippy::too_many_arguments)]
+    pub const fn __from_macro(
+        source: &'static str,
+        method: Method,
+        path: &'static str,
+        aliases: &'static [&'static str],
+        name: &'static str,
+        namespace: &'static str,
+        sdk_method: &'static str,
+        scopes: &'static [&'static str],
+        event: Option<&'static str>,
+        audit: Option<Audit>,
+        groups: &'static [Group],
+        labels: Labels,
+        action: Serve,
+    ) -> Self {
+        Self {
+            source,
+            method,
+            path,
+            aliases,
+            name,
+            namespace,
+            sdk_method,
+            scopes,
+            event,
+            audit,
+            groups,
+            labels,
+            action,
+        }
+    }
+
+    pub const fn source(&self) -> &'static str {
+        self.source
+    }
+
+    pub const fn method(&self) -> &Method {
+        &self.method
+    }
+
+    pub const fn path(&self) -> &'static str {
+        self.path
+    }
+
+    pub const fn aliases(&self) -> &'static [&'static str] {
+        self.aliases
+    }
+
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub const fn namespace(&self) -> &'static str {
+        self.namespace
+    }
+
+    pub const fn sdk_method(&self) -> &'static str {
+        self.sdk_method
+    }
+
+    pub const fn scopes(&self) -> &'static [&'static str] {
+        self.scopes
+    }
+
+    pub const fn event(&self) -> Option<&'static str> {
+        self.event
+    }
+
+    pub const fn audit(&self) -> Option<Audit> {
+        self.audit
+    }
+
+    pub const fn groups(&self) -> &'static [Group] {
+        self.groups
+    }
+
+    pub const fn labels(&self) -> &Labels {
+        &self.labels
+    }
+
+    pub const fn action(&self) -> Serve {
+        self.action
+    }
+
+    pub fn is_rust(&self) -> bool {
+        matches!(self.action, Serve::Rust(_))
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -368,7 +483,7 @@ macro_rules! action {
                 $f(&mut $crate::platform::ActionContext::new(context), params).await
             })
         }
-        __action as $crate::platform::Action
+        $crate::platform::Serve::Rust(__action)
     }};
     ($f:path) => {{
         fn __action(
@@ -376,7 +491,7 @@ macro_rules! action {
         ) -> $crate::platform::BoxFuture<'_, $crate::Result<$crate::platform::Reply>> {
             Box::pin($f(context))
         }
-        __action as $crate::platform::Action
+        $crate::platform::Serve::Rust(__action)
     }};
 }
 
@@ -398,33 +513,54 @@ macro_rules! route {
         labels: $labels:expr,
         $(summary: $summary:expr,
           description: $description:expr,
-          group: $group:expr,
+          $(group: $group:expr,)?
           auth: $auth:expr,
+          $(preview_only_platforms: $preview_only_platforms:expr,)?
+          $(method_type: $method_type:expr,)?
+          $(content_type: $content_type:expr,)?
           params: $params:ident,
-          responses: $responses:expr,)?
-        action: $action:path $(,)?
+          responses: $responses:expr,
+          $(request_examples: $examples:expr,)?
+          $(sdk_options: $options:expr,)?
+          $(public: $public:literal,)?
+          $(sdk_current: $sdk_current:expr,)?
+          $(sdk_aliases: $sdk_aliases:expr,)?)?
+        $(serve: $serve:ident $(($handler:path))? $(,)?)?
+        $(action: $action:path $(,)?)?
     ) => {
-        $crate::platform::Route {
-            method: $method,
-            path: $path,
-            aliases: $crate::route!(@or [&[]] $($aliases)?),
-            name: $name,
-            namespace: $namespace,
-            sdk_method: $sdk,
-            scopes: $scopes,
-            event: $crate::route!(@or [None] $($event)?),
-            audit: $crate::route!(@or [None] $($audit)?),
-            groups: $groups,
-            labels: $crate::platform::Labels {
+        $crate::platform::Route::__from_macro(
+            ::core::file!(),
+            $method,
+            $path,
+            $crate::route!(@or [&[]] $($aliases)?),
+            $name,
+            $namespace,
+            $sdk,
+            $scopes,
+            $crate::route!(@or [None] $($event)?),
+            $crate::route!(@or [None] $($audit)?),
+            $groups,
+            $crate::platform::Labels {
                 $(contract: Some(&$crate::platform::params::Contract {
-                    summary: $summary, description: $description, group: $group, auth: $auth,
+                    summary: $summary, description: $description, group: $crate::route!(@or [None] $(Some($group))?), auth: $auth,
+                    preview_only_platforms: $crate::route!(@or [&[]] $($preview_only_platforms)?),
+                    method_type: $crate::route!(@or [None] $(Some($method_type))?),
+                    content_type: $crate::route!(@or [None] $(Some($content_type))?),
                     params: $params::FIELDS, responses: $responses,
+                    request_examples: $crate::route!(@or [None] $(Some(|| $examples))?),
+                    options: $crate::route!(@or [$crate::platform::params::SdkOptions::Default] $($options)?),
+                    public: $crate::route!(@or [true] $($public)?),
+                    sdk_current: $crate::route!(@or [None] $(Some($sdk_current))?),
+                    sdk_aliases: $crate::route!(@or [None] $(Some($sdk_aliases))?),
                 }),)?
                 ..$labels
             },
-            action: $crate::action!($action $(, $params)?),
-        }
+            $crate::route!(@handler [$($params)?] $(serve: $serve $(($handler))?)? $(action: $action)?),
+        )
     };
+    (@handler [$params:ident] serve: Php $(,)?) => { $crate::platform::Serve::Php };
+    (@handler [$($params:ident)?] serve: Rust($action:path) $(,)?) => { $crate::action!($action $(, $params)?) };
+    (@handler [$($params:ident)?] action: $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
     (@or [$default:expr]) => { $default };
     (@or [$default:expr] $value:expr) => { $value };
 }
@@ -436,6 +572,12 @@ pub type Reply = Response;
 pub trait Module: Send + Sync {
     fn name(&self) -> &'static str;
     fn routes(&self) -> Vec<Route>;
+
+    fn rust_routes(&self) -> std::vec::IntoIter<Route> {
+        let mut routes = self.routes();
+        routes.retain(Route::is_rust);
+        routes.into_iter()
+    }
 }
 
 /// Inputs available to an edition after project resolution and before authentication.
@@ -680,6 +822,23 @@ pub trait Hooks: Send + Sync + 'static {
         Ok(())
     }
 
+    /// Runs in `Users\Base::createUser` once the user is inserted, before its targets are made, for
+    /// every route that creates a user through it: an edition that bounds the users a project holds
+    /// (Cloud's environments hold 100, whatever their user-limit policy allows) counts them here
+    /// and refuses. The edition removes the user it refuses: an error fails the request and leaves
+    /// the document as it is. The count must be exact (read on the primary, after the insert's
+    /// commit, as PHP's `Decorator` on `users` creates does), so that concurrent creations cannot
+    /// pass the bound. Not called for sign-up and the other creations that have no `createUser`.
+    /// Nothing by default.
+    fn user_created<'a>(
+        &'a self,
+        _context: &'a Context,
+        _db: &'a Database,
+        _user: &'a utopia_database::Document,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Runs after a successful `api` request's shutdown work, in the same background task: the
     /// `shutdown` hooks an edition registers for its groups. Never called in shadow mode, which
     /// has no shutdown work.
@@ -713,6 +872,11 @@ pub trait Hooks: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Option<Database>>> {
         Box::pin(async { Ok(None) })
     }
+
+    /// Runs after a file upload completes (`createFile`), before the response is sent:
+    /// Cloud queues a threat scan (`v1-threats`) with the completed file document (including
+    /// `$sequence`, which the response model omits). Nothing by default.
+    fn file_created(&self, _context: &mut Context, _file: &utopia_database::Document) {}
 
     /// Runs after a list of a database's documents was read, before the response is sent
     /// (`XList::afterQuery()`, where Cloud logs slow queries). It must not fail the request.
@@ -772,6 +936,22 @@ pub trait Hooks: Send + Sync + 'static {
     /// databases alone, so every other project's reads run no hook for it.
     fn tenant_hooks(&self, _config: &Config) -> HashMap<i64, Vec<utopia_database::database::Hook>> {
         HashMap::new()
+    }
+
+    /// The `Cache-Control` header for a Storage preview (`cacheControlForStorage`).
+    ///
+    /// CE always answers `private, max-age={max_age}`. An edition may answer `public,
+    /// max-age={max_age}` for projects it caches at a CDN when the response is not negotiated
+    /// (`output=auto`), carries no resource token, and grants public read access.
+    fn storage_cache_control(
+        &self,
+        _context: &Context,
+        _bucket: &utopia_database::Document,
+        _file: &utopia_database::Document,
+        max_age: i64,
+        _negotiated: bool,
+    ) -> String {
+        format!("private, max-age={max_age}")
     }
 }
 
@@ -858,7 +1038,7 @@ struct Routes {
 
 impl Routes {
     fn disabled(&self, route: &Route) -> bool {
-        self.disabled.contains(&(route.method.clone(), route.path))
+        self.disabled.contains(&(route.method().clone(), route.path()))
     }
 }
 
@@ -869,7 +1049,8 @@ fn switches_off(entry: &str, module: &str, route: &Route) -> bool {
     entry.eq_ignore_ascii_case(module)
         || entry.split_once(' ').is_some_and(|(method, path)| {
             let path = path.trim();
-            method.eq_ignore_ascii_case(route.method.as_str()) && (path == route.path || route.aliases.contains(&path))
+            method.eq_ignore_ascii_case(route.method().as_str())
+                && (path == route.path() || route.aliases().contains(&path))
         })
 }
 
@@ -887,30 +1068,30 @@ impl Platform {
         Self { state, routes: Arc::new(routes) }
     }
 
-    /// Registers every route of a module.
+    /// Registers only the Rust handlers of a module.
     ///
     /// # Panics
     ///
     /// When the platform was cloned: modules are registered before it serves.
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
-        for route in module.routes() {
+        for route in module.rust_routes() {
             let entries = &self.state.config.routes_disabled;
             if entries.iter().any(|entry| switches_off(entry, module.name(), &route)) {
-                tracing::info!(method = %route.method, path = route.path, "route switched off");
-                routes.disabled.insert((route.method.clone(), route.path));
+                tracing::info!(method = %route.method(), path = route.path(), "route switched off");
+                routes.disabled.insert((route.method().clone(), route.path()));
                 routes.unmatched.retain(|entry| !switches_off(entry, module.name(), &route));
             }
             let retired = &self.state.config.fallback_retired;
             if retired.iter().any(|entry| switches_off(entry, module.name(), &route)) {
-                tracing::info!(method = %route.method, path = route.path, "route's fallback retired");
-                routes.retired.insert((route.method.clone(), route.path));
+                tracing::info!(method = %route.method(), path = route.path(), "route's fallback retired");
+                routes.retired.insert((route.method().clone(), route.path()));
                 routes.retired_unmatched.retain(|entry| !switches_off(entry, module.name(), &route));
             }
             let route = Arc::new(route);
-            for path in std::iter::once(route.path).chain(route.aliases.iter().copied()) {
-                routes.paths.push((route.method.clone(), path));
-                routes.router.add(route.method.clone(), path, route.clone());
+            for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
+                routes.paths.push((route.method().clone(), path));
+                routes.router.add(route.method().clone(), path, route.clone());
             }
         }
         tracing::info!(module = module.name(), "module registered");
