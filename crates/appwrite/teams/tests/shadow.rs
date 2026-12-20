@@ -183,7 +183,15 @@ async fn team_update_dry_runs_return_changes_without_persisting_or_delivering_th
         settle().await;
         assert!(rows(&platform_db, &project_db).await == before, "dry run changed stored state");
         assert_eq!(cache.writes(), 0);
-        assert!(effects(&commands).is_empty());
+        // A shadow peeks at abuse counters on invitations and acceptance.
+        // Check each request separately without logging Redis keys.
+        let observed = effects(&commands);
+        let limited = (method == "POST" && target.ends_with("/memberships")) || target.ends_with("/status");
+        assert!(
+            observed.iter().all(|command| limited && command.starts_with("GET abuse__")),
+            "unexpected Redis activity during {method} {target}"
+        );
+        commands.lock().unwrap().clear();
         assert_eq!(shadow.blocked_total(), 0);
     }
     assert_eq!(notifications.count(), 0, "a dry run notified email verification listeners");
