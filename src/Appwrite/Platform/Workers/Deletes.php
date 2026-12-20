@@ -2787,6 +2787,12 @@ class Deletes extends Action
             Query::orderAsc(),
         ], $dbForProject);
 
+        $this->listByGroup('distributionTargets', [
+            Query::equal('appInternalId', [$appInternalId]),
+        ], $dbForProject, function (Document $target) use ($deviceForDistribution, $project) {
+            $this->deleteDistributionPath($deviceForDistribution, Builds::caches($project, $target->getId()));
+        });
+
         $this->listByGroup('distributionListings', [
             Query::equal('appInternalId', [$appInternalId]),
         ], $dbForProject, function (Document $listing) use ($deviceForDistribution) {

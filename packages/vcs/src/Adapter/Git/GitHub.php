@@ -997,11 +997,11 @@ class GitHub extends Git
 
         $responseHeaders = $response['headers'] ?? [];
         $responseHeadersStatusCode = $responseHeaders['status-code'] ?? 0;
-        if ($responseHeadersStatusCode === 404) {
+        if ($responseHeadersStatusCode === 404 || $responseHeadersStatusCode === 422) {
             throw new RepositoryNotFound('Commit not found.');
         }
-        if ($responseHeadersStatusCode === 422) {
-            throw new Exception('Commit not found or inaccessible.');
+        if ($responseHeadersStatusCode >= 400) {
+            throw new Exception('Commit not found or inaccessible.', \is_int($responseHeadersStatusCode) ? $responseHeadersStatusCode : 0);
         }
 
         $responseBody = $response['body'] ?? [];
