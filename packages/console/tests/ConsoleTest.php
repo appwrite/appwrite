@@ -175,6 +175,27 @@ final class ConsoleTest extends TestCase
         $this->assertSame(0, $code);
     }
 
+    public function testExecuteDrainsOutputWrittenDuringProgress(): void
+    {
+        $command = new Command(PHP_BINARY)
+            ->option('-r', 'echo "start"; usleep(100000); echo "end"; fwrite(STDERR, "done");');
+        $output = '';
+        $stderr = '';
+        $stream = '';
+        $code = Console::execute($command, '', $output, $stderr, 10, function (string $chunk) use (&$stream): void {
+            $stream .= $chunk;
+            if ($chunk === 'start') {
+                // Let the child finish between the first read and the next poll.
+                usleep(300000);
+            }
+        });
+
+        $this->assertSame(0, $code);
+        $this->assertSame('startend', $output);
+        $this->assertSame($output, $stream);
+        $this->assertSame('done', $stderr);
+    }
+
     public function testExecuteStdOut(): void
     {
         $command = new Command(PHP_BINARY)
