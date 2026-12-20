@@ -235,6 +235,7 @@ final class SpecParityTest extends TestCase
                 'updateDeploymentStatus' => 'Deployments\\Status\\Update',
                 'getDeployment' => 'Deployments\\Get',
                 'createVariable' => 'Variables\\Create',
+                'listVariables' => 'Variables\\XList',
                 'getVariable' => 'Variables\\Get',
                 'updateVariable' => 'Variables\\Update',
             ];

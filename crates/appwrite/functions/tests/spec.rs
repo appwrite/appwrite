@@ -98,6 +98,7 @@ fn every_route_is_its_php_action() {
         let read_model = match route.name() {
             "getFunction" => Some("function"),
             "listFunctions" => Some("functionList"),
+            "listVariables" => Some("variableList"),
             "getVariable" => Some("variable"),
             "getDeployment" => Some("deployment"),
             _ => None,

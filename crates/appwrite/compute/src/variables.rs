@@ -1,9 +1,11 @@
 //! Environment variables shared by Functions and Sites.
-use appwrite_core::database::documents::{is_text, sequence_text};
-use appwrite_core::platform::params::Parameter;
+use appwrite_core::database::LIMIT_COUNT;
+use appwrite_core::database::cursor::{cursor_id, set_cursor};
+use appwrite_core::database::documents::{is_text, resource_internal_id, sequence_text};
+use appwrite_core::platform::params::{Parameter, Queries};
 use appwrite_core::{Error, ErrorType, Result};
 use serde_json::{Value, json};
-use utopia_database::{Database, Document};
+use utopia_database::{Database, Document, PermissionType, Query};
 
 pub enum VariableField {
     Id,
@@ -51,4 +53,41 @@ pub async fn get(db: &Database, owner: &Document, resource_type: &str, id: &str)
         return Err(Error::new(ErrorType::VariableNotFound));
     }
     Ok(variable)
+}
+
+/// A variable cursor must belong to this parent, just like the page itself.
+pub async fn list(
+    db: &Database,
+    owner: &Document,
+    resource_type: &str,
+    queries: Queries,
+    include_total: bool,
+) -> Result<(Vec<Document>, i64)> {
+    let mut queries = queries.into_inner();
+    queries.push(Query::equal("resourceType", [resource_type]));
+    queries.push(resource_internal_id(owner));
+    queries.push(Query::order_asc("", None));
+    if let Some(id) = cursor_id(&queries)? {
+        let cursor = db
+            .find_one(
+                "variables",
+                vec![
+                    Query::equal("$id", [id.as_str()]),
+                    Query::equal("resourceType", [resource_type]),
+                    resource_internal_id(owner),
+                ],
+            )
+            .await?;
+        if cursor.is_empty() {
+            return Err(Error::with_message(
+                ErrorType::GeneralCursorNotFound,
+                format!("Variable '{id}' for the 'cursor' value not found."),
+            ));
+        }
+        set_cursor(&mut queries, cursor);
+    }
+    let filters = Query::group_by_type(&queries)?.filters;
+    let variables = db.find("variables", queries, PermissionType::Read).await?;
+    let total = if include_total { db.count("variables", filters, Some(LIMIT_COUNT)).await? } else { 0 };
+    Ok((variables, total))
 }
