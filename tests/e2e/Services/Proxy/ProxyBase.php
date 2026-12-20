@@ -831,17 +831,20 @@ trait ProxyBase
         $this->assertEquals(200, $rule['headers']['status-code']);
         $this->assertEquals($domain, $rule['body']['domain']);
         $this->assertEquals('manual', $rule['body']['trigger']);
-        $this->assertArrayHasKey('$id', $rule['body']);
+        $this->assertSame($ruleId, $rule['body']['$id']);
+        $this->assertSame('api', $rule['body']['type']);
+        $this->assertArrayNotHasKey('projectInternalId', $rule['body']);
+        $this->assertArrayNotHasKey('certificateId', $rule['body']);
         $this->assertArrayHasKey('domain', $rule['body']);
-        $this->assertArrayHasKey('type', $rule['body']);
         $this->assertArrayHasKey('redirectUrl', $rule['body']);
         $this->assertArrayHasKey('redirectStatusCode', $rule['body']);
         $this->assertArrayHasKey('deploymentResourceType', $rule['body']);
+        $this->assertNull($rule['body']['deploymentResourceType']);
         $this->assertArrayHasKey('deploymentId', $rule['body']);
         $this->assertArrayHasKey('deploymentResourceId', $rule['body']);
         $this->assertArrayHasKey('deploymentVcsProviderBranch', $rule['body']);
         $this->assertArrayHasKey('logs', $rule['body']);
-        $this->assertArrayHasKey('renewAt', $rule['body']);
+        $this->assertSame('', $rule['body']['renewAt']);
         // No certificate was requested for an unverified domain
         $this->assertArrayHasKey('expireAt', $rule['body']);
         $this->assertSame('', $rule['body']['expireAt']);
@@ -849,6 +852,29 @@ trait ProxyBase
         $this->assertSame('', $rule['body']['certificateStatus']);
 
         $this->cleanupRule($ruleId);
+    }
+
+    public function testGetRuleFromOtherProject(): void
+    {
+        $other = $this->getProject(true);
+        $created = $this->createAPIRuleFor($other['$id'], \uniqid() . '-other.custom.localhost');
+        $this->assertSame(201, $created['headers']['status-code']);
+        $ruleId = $created['body']['$id'];
+
+        try {
+            $owned = $this->getRuleFor($other['$id'], $ruleId);
+            $this->assertSame(200, $owned['headers']['status-code']);
+            $this->assertSame($ruleId, $owned['body']['$id']);
+
+            // A rule belonging to another project looks just like a missing rule.
+            foreach ([$ruleId, \uniqid('missing')] as $id) {
+                $response = $this->getRule($id);
+                $this->assertSame(404, $response['headers']['status-code']);
+                $this->assertSame('rule_not_found', $response['body']['type']);
+            }
+        } finally {
+            $this->cleanupRuleFor($other['$id'], $ruleId);
+        }
     }
 
     public function testListRules()
