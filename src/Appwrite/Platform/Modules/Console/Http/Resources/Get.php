@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Console\Http\Resources;
 
 use Appwrite\Abuse\Limit;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\PlatformHosts;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -72,9 +73,8 @@ class Get extends Action
         array $platform,
         Authorization $authorization,
     ) {
-        $domains = $platform['hostnames'] ?? [];
         if ($type === 'rules') {
-            $deniedDomains = [...$domains];
+            $deniedDomains = PlatformHosts::fromPlatform($platform)->reserved();
             $restrictions = [];
 
             $sitesDomains = System::getEnv('_APP_DOMAIN_SITES', '');

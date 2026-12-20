@@ -27,6 +27,7 @@ use Appwrite\GraphQL\Schema;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
 use Appwrite\Network\Platform;
+use Appwrite\Network\PlatformHosts;
 use Appwrite\Network\Validator\Origin;
 use Appwrite\Network\Validator\Redirect;
 use Appwrite\Usage\Connection as UsageConnection;
@@ -262,6 +263,8 @@ return function (Container $context): void {
             );
         };
     }, ['databaseFactory', 'dbForPlatform', 'request']);
+
+    $context->set('platformHosts', fn (array $platform): PlatformHosts => PlatformHosts::fromPlatform($platform), ['platform']);
 
     /**
      * List of allowed request hostnames for the request: where it may come from and redirect to.

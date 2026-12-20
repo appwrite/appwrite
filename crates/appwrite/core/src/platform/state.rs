@@ -1,5 +1,6 @@
 //! Process-wide state: pools, caches, publishers and static data.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -340,8 +341,8 @@ impl State {
     }
 
     /// The platform's hostnames: the edition's ([`crate::platform::Hooks::platform_hostnames`]), else CE's.
-    pub fn platform_hostnames(&self) -> Vec<String> {
-        self.hooks.platform_hostnames().unwrap_or_else(|| self.config.platform_hostnames())
+    pub fn platform_hostnames(&self) -> Cow<'_, [String]> {
+        self.hooks.platform_hostnames().map_or(Cow::Borrowed(self.config.platform_hostnames()), Cow::Owned)
     }
 
     /// Whether this process runs in shadow mode.

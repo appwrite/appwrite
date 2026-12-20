@@ -116,7 +116,7 @@ async fn options(platform: &Platform, request: Request) -> Response {
 /// page's title) as it injects it, then runs `router()`.
 async fn routed_preflight(context: &mut Context) -> Result<()> {
     let platform_db = context.platform_db()?;
-    let host = router::lookup(&context.state, &platform_db, context.hostname.clone()).await?;
+    let host = router::lookup(&context.state, &platform_db, &context.request, context.hostname.clone()).await?;
     if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
         return Err(unported::refuse(context, reason));
     }
@@ -328,14 +328,14 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
     // Its rule is read alongside: a rule PHP serves (a function or site domain, a redirect) is
     // declined before anything could refuse the request otherwise, and PHP serves it whole.
     let domain = hostnames::origin_domain(&context.request);
-    let hostname = context.hostname.clone();
+    let lookup = router::lookup(&state, &platform_db, &context.request, context.hostname.clone());
     // The loads the edition's hooks, the user's lookup and the action make start alongside the
     // project's lookup, from the copy of the project kept in process (`super::read_ahead`).
     let ahead = super::read_ahead::start(context, &platform_db);
     let (supplied_project, rule, host, ()) = futures_util::future::join4(
         resources::project::resolve(context, &platform_db),
         hostnames::rule_document(&state, &platform_db, domain.as_deref()),
-        router::lookup(&state, &platform_db, hostname),
+        lookup,
         async {
             if let Some(ahead) = ahead {
                 ahead.await;
