@@ -440,7 +440,16 @@ pub fn select(selected: &[String], items: &mut [Plain]) {
 
 /// `$response->dynamic($document, $model)`: the model, through the client's format filters.
 pub fn one(context: &Context, model: &Model, document: &Document, attributes: &[ModelAttribute]) -> Result<Response> {
-    let render = context.render();
+    render_one(context.render(), model, document, attributes)
+}
+
+/// Render one model with the filters available to a typed action.
+pub fn render_one(
+    render: Render,
+    model: &Model,
+    document: &Document,
+    attributes: &[ModelAttribute],
+) -> Result<Response> {
     let mut content = output(model, document, render.sensitive, attributes)?;
     format(render, model.kind, false, &mut content);
     json(&content)

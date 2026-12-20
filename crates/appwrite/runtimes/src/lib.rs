@@ -17,6 +17,18 @@ pub struct RuntimeInfo {
     pub start_command: &'static str,
 }
 
+impl RuntimeInfo {
+    /// Deployments::defaultStartCommand for functions (app/config/function-frameworks.php).
+    pub fn function_start_command(&self, framework: &str) -> &'static str {
+        match framework {
+            "express" | "nestjs" => "bash helpers/express/server.sh",
+            "flask" => "bash helpers/flask/server.sh",
+            "django" => "bash helpers/django/server.sh",
+            _ => self.start_command,
+        }
+    }
+}
+
 struct RuntimeSpec {
     family: &'static str,
     name: &'static str,
@@ -301,4 +313,41 @@ pub fn function_scopes(function_scopes: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+/// `APP_COMPUTE_SPECIFICATION_DEFAULT`.
+pub const DEFAULT_SPECIFICATION: &str = "s-1vcpu-512mb";
+/// `APP_COMPUTE_CPUS_DEFAULT`.
+pub const DEFAULT_CPUS: f64 = 0.5;
+/// `APP_COMPUTE_MEMORY_DEFAULT`.
+pub const DEFAULT_MEMORY: i64 = 512;
+
+/// A compute specification from `app/config/specifications.php`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Specification {
+    pub slug: &'static str,
+    pub memory: i64,
+    pub cpus: f64,
+}
+
+const SPECIFICATIONS: &[Specification] = &[
+    Specification { slug: "s-0.5vcpu-512mb", memory: 512, cpus: 0.5 },
+    Specification { slug: "s-1vcpu-512mb", memory: 512, cpus: 1.0 },
+    Specification { slug: "s-1vcpu-1gb", memory: 1024, cpus: 1.0 },
+    Specification { slug: "s-2vcpu-2gb", memory: 2048, cpus: 2.0 },
+    Specification { slug: "s-2vcpu-4gb", memory: 4096, cpus: 2.0 },
+    Specification { slug: "s-4vcpu-4gb", memory: 4096, cpus: 4.0 },
+    Specification { slug: "s-4vcpu-8gb", memory: 8192, cpus: 4.0 },
+    Specification { slug: "s-8vcpu-4gb", memory: 4096, cpus: 8.0 },
+    Specification { slug: "s-8vcpu-8gb", memory: 8192, cpus: 8.0 },
+];
+
+/// Looks up a compute specification by slug, falling back to [`DEFAULT_SPECIFICATION`].
+pub fn specification(slug: &str) -> Specification {
+    let key = if slug.is_empty() { DEFAULT_SPECIFICATION } else { slug };
+    SPECIFICATIONS.iter().copied().find(|s| s.slug == key).unwrap_or(Specification {
+        slug: DEFAULT_SPECIFICATION,
+        memory: DEFAULT_MEMORY,
+        cpus: DEFAULT_CPUS,
+    })
 }

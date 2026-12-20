@@ -2539,6 +2539,8 @@ final class FunctionsCustomServerTest extends Scope
             ]);
             $data = ['functionId' => $functionId, 'deploymentId' => $deploymentId];
 
+            $this->assertSyncExecutionStatus($functionId);
+
             /**
              * Test for SUCCESS
              */

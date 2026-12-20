@@ -206,6 +206,7 @@ error_types! {
     StorageFileNotPublic => ("storage_file_not_public", 403, "The requested file is not publicly readable."),
     StorageBucketTransformationsDisabled => ("storage_bucket_transformations_disabled", 403, "Image transformations are disabled for the requested bucket."),
     FunctionRuntimeUnsupported => ("function_runtime_unsupported", 404, "The requested runtime is either inactive or unsupported. Please check the value of the _APP_FUNCTIONS_RUNTIMES environment variable."),
+    FunctionSynchronousTimeout => ("function_synchronous_timeout", 408, "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds."),
     BuildNotReady => ("build_not_ready", 400, "Build with the requested ID is building and not ready for execution."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),

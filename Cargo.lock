@@ -261,6 +261,7 @@ dependencies = [
  "utopia-cache",
  "utopia-clickhouse",
  "utopia-client",
+ "utopia-config",
  "utopia-database",
  "utopia-domains",
  "utopia-dsn",
@@ -308,17 +309,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-executor"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "hex",
+ "serde_json",
+ "tokio",
+ "utopia-client",
+]
+
+[[package]]
 name = "appwrite-functions"
 version = "0.1.0"
 dependencies = [
  "appwrite-compute",
  "appwrite-core",
+ "appwrite-executor",
  "appwrite-runtimes",
  "bytes",
  "http-body-util",
  "serde_json",
  "tower",
- "tracing",
  "utopia-async",
  "utopia-cache",
  "utopia-database",
