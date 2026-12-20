@@ -167,6 +167,7 @@ pub enum Group {
     /// only.
     Mock,
     Presences,
+    Project,
     Projects,
     Proxy,
     Storage,

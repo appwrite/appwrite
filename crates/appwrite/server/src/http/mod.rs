@@ -18,6 +18,7 @@ pub mod locale;
 pub mod migrations;
 pub mod notifications;
 pub mod organization;
+pub mod project;
 pub mod proxy;
 pub mod tokens;
 pub mod usage;
