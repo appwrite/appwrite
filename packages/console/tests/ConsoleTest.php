@@ -196,6 +196,19 @@ final class ConsoleTest extends TestCase
         $this->assertSame('done', $stderr);
     }
 
+    public function testExecutePreservesLiteralZeroOnBothStreams(): void
+    {
+        $command = new Command(PHP_BINARY)
+            ->option('-r', 'fwrite(STDOUT, "0"); fwrite(STDERR, "0"); exit(7);');
+        $output = '';
+        $stderr = '';
+        $code = Console::execute($command, '', $output, $stderr, 3);
+
+        $this->assertSame('0', $output);
+        $this->assertSame('0', $stderr);
+        $this->assertSame(7, $code);
+    }
+
     public function testExecuteStdOut(): void
     {
         $command = new Command(PHP_BINARY)
