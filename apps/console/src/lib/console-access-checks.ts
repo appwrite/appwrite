@@ -234,6 +234,17 @@ export function canManageDistributionSubmissions(
   return whenOrgRoles(access, features, access.canWriteDistributionSubmissions)
 }
 
+export function canPublishDistributionApp(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(
+    access,
+    features,
+    access.canWriteDistribution && access.canWriteDistributionSubmissions,
+  )
+}
+
 /** Create and delete sandboxes, and run commands, files and terminals in them (`sandboxes.write`). */
 export function canWriteSandboxes(
   access: ConsoleAccess,
