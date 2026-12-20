@@ -5,6 +5,21 @@ use appwrite_core::database::documents::Attributes;
 use serde::Serialize;
 use utopia_database::{Database, Document, Value};
 
+/// Keep the stored document until ownership has been checked and the certificate loaded.
+pub(crate) struct RuleRow(pub Document);
+
+impl From<&Document> for RuleRow {
+    fn from(row: &Document) -> Self {
+        Self(row.clone())
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct RuleList {
+    pub rules: Vec<Rule>,
+    pub total: i64,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Rule {

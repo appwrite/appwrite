@@ -275,6 +275,7 @@ mod tests {
             "/v1/locale/countries/eu",
             "/v1/locale/countries/phones",
             "/v1/users",
+            "/v1/proxy/rules",
             "/v1/proxy/rules/:ruleId",
             "/v1/teams",
             "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",

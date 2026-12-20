@@ -1017,6 +1017,34 @@ trait ProxyBase
         $this->assertCount(0, $rules['body']['rules']);
     }
 
+    public function testListRulesFilteredCursorTotals(): void
+    {
+        $prefix = \uniqid();
+        $ids = [];
+        try {
+            foreach (['a', 'b', 'c'] as $suffix) {
+                $ids[] = $this->setupAPIRule($prefix . '-' . $suffix . '.custom.localhost');
+            }
+            [$first, $second] = $ids;
+            $queries = [
+                Query::equal('$id', [$first, $second])->toString(),
+                Query::orderAsc('domain')->toString(),
+                Query::cursorAfter(new Document(['$id' => $first]))->toString(),
+                Query::limit(1)->toString(),
+            ];
+            foreach ([true, false] as $includeTotal) {
+                $page = $this->listRules(['queries' => $queries, 'total' => $includeTotal]);
+                $this->assertSame(200, $page['headers']['status-code']);
+                $this->assertSame($includeTotal ? 2 : 0, $page['body']['total']);
+                $this->assertSame([$second], \array_column($page['body']['rules'], '$id'));
+            }
+        } finally {
+            foreach ($ids as $id) {
+                $this->cleanupRule($id);
+            }
+        }
+    }
+
     public function testListRulesCursorFromOtherProject(): void
     {
         $other = $this->getProject(true);
@@ -1034,6 +1062,15 @@ trait ProxyBase
         /**
          * Test for SUCCESS
          */
+        $page = $this->listRules([
+            'queries' => [
+                Query::equal('$id', [$ruleId, $otherRule['body']['$id']])->toString(),
+            ],
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertSame(1, $page['body']['total']);
+        $this->assertSame([$ruleId], \array_column($page['body']['rules'], '$id'));
+
         $rules = $this->listRules([
             'queries' => [
                 Query::cursorAfter(new Document(['$id' => $ruleId]))->toString(),
