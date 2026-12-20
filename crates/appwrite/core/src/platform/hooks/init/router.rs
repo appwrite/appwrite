@@ -2,6 +2,10 @@
 //! init hook and `Http::options()` call for a host that is not one of the platform's): a custom
 //! domain's rule decides whether the request is the API's.
 //!
+//! A platform hostname, or an [`internal`] request (straight from a container on the Docker network
+//! to `_APP_MIGRATION_HOST` or the `_APP_JOBS_ENDPOINT` host), is the platform's: no router
+//! ([`serves`]). The same host through the proxy is routed as any other.
+//!
 //! [`lookup`] reads the rule of the request's host as PHP does (`rules` by the MD5 of the domain
 //! with `_APP_RULES_FORMAT=md5`, a cached `getDocument` both processes share; else by `domain`)
 //! and drops a contested one. A rule of any type but `api` (a function or site's `deployment`, a
@@ -11,8 +15,8 @@
 //!
 //! [`route`] runs where PHP's hook runs `router()`, once the project, user and key are resolved:
 //! the refusals of a reserved domain, a fallback domain more than one level deep, an unknown host
-//! (router protection, which spares an internal request) and a project whose `proxy` service is
-//! off, each with PHP's error page, and the rule's project's access time.
+//! (router protection) and a project whose `proxy` service is off, each with PHP's error page,
+//! and the rule's project's access time.
 
 use std::sync::Arc;
 
@@ -108,14 +112,26 @@ pub(in crate::platform) fn overrides_host(request: &Request, development: bool) 
     development || request.header_line("x-appwrite-key").is_some_and(|key| !key.is_empty())
 }
 
-/// Whether `hostname` is one of the platform's: the router leaves those alone.
-pub(in crate::platform) fn is_platform(state: &State, hostname: &str) -> bool {
-    state.platform_hostnames().iter().any(|platform| platform == hostname)
+/// Whether the platform serves `request` to `hostname` ([`serves`]) with the edition's hostnames
+/// ([`State::platform_hostnames`]): the router leaves it alone.
+pub(in crate::platform) fn is_platform(state: &State, request: &Request, hostname: &str) -> bool {
+    serves(&state.platform_hostnames(), &state.config.internal_hosts, request, hostname)
 }
 
-/// The rule of the request's `host` (`router()`'s lookup), dropped when contested.
-pub(in crate::platform) async fn lookup(state: &State, platform_db: &Database, host: String) -> Result<Host> {
-    if is_platform(state, &host) {
+/// Whether `hostname` is one of `platform`, or `request` is [`internal`] to one of `internal_hosts`.
+fn serves(platform: &[String], internal_hosts: &[String], request: &Request, hostname: &str) -> bool {
+    platform.iter().any(|platform| platform == hostname) || internal(request, internal_hosts)
+}
+
+/// The rule of the request's `host` (`router()`'s lookup), dropped when contested: none for a
+/// request the platform serves (`platform`, [`is_platform`]).
+pub(in crate::platform) async fn lookup(
+    state: &State,
+    platform_db: &Database,
+    host: String,
+    platform: bool,
+) -> Result<Host> {
+    if platform {
         return Ok(Host::Platform);
     }
     let rule = hostnames::rule_document(state, platform_db, Some(&host)).await?;
@@ -174,7 +190,6 @@ pub(in crate::platform) async fn route(context: &mut Context, platform_db: &Data
         functions_fallback: &config.functions_fallback_domains,
         platform: &platform,
         protection: config.router_protection,
-        internal: config.router_protection && internal(&context.request, &config.internal_hosts),
         console_url: config.platform.get("consoleUrl").and_then(Value::as_str).unwrap_or_default(),
     };
     if let Some(Refusal { error, ctas }) = domains.refusal(host, rule) {
@@ -213,9 +228,6 @@ struct Domains<'a> {
     platform: &'a [String],
     /// `_APP_OPTIONS_ROUTER_PROTECTION=enabled`.
     protection: bool,
-    /// The request came straight from a container on the Docker network
-    /// ([`internal`]): router protection spares it.
-    internal: bool,
     /// `$platform['consoleUrl']`.
     console_url: &'a str,
 }
@@ -251,7 +263,7 @@ impl Domains<'_> {
             let cta = Cta { label: "Start with this domain".to_owned(), url: self.console_url.to_owned() };
             return refused(ErrorType::RuleNotFound, RULE_NOT_FOUND, vec![cta]);
         }
-        if self.protection && !self.internal && !self.platform.iter().any(|platform| platform == host) {
+        if self.protection && !self.platform.iter().any(|platform| platform == host) {
             let message = "Router protection does not allow accessing Appwrite over this domain. Please add it as custom domain to your project or disable _APP_OPTIONS_ROUTER_PROTECTION environment variable.";
             return refused(ErrorType::GeneralAccessForbidden, message, Vec::new());
         }
@@ -345,10 +357,6 @@ mod tests {
     }
 
     fn domains<'a>(platform: &'a [String], protection: bool) -> Domains<'a> {
-        internal_domains(platform, protection, false)
-    }
-
-    fn internal_domains<'a>(platform: &'a [String], protection: bool, internal: bool) -> Domains<'a> {
         static APPWRITE: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
             ["appwrite.global", "fra.appwrite.run", "appwrite.network"].map(str::to_owned).to_vec()
         });
@@ -359,7 +367,6 @@ mod tests {
             functions_fallback: FALLBACK.as_slice(),
             platform,
             protection,
-            internal,
             console_url: "https://cloud.appwrite.io/console",
         }
     }
@@ -419,28 +426,51 @@ mod tests {
         assert!(domains(&platform, true).refusal("cloud.appwrite.io", &Document::default()).is_none());
     }
 
-    #[test]
-    fn router_protection_spares_an_internal_request_only() {
-        let platform = vec!["cloud.appwrite.io".to_owned()];
-        let hosts = ["appwrite".to_owned()];
-        let protected = |request: Request| {
-            let direct = internal(&request, &hosts);
-            internal_domains(&platform, true, direct).refusal("appwrite", &Document::default())
+    /// The platform's hostnames with `_APP_MIGRATION_HOST=appwrite`, as CE configures them.
+    fn platform_with_migration_host() -> Vec<String> {
+        let env = |name: &str| match name {
+            "_APP_DOMAIN" => Some("cloud.appwrite.io".to_owned()),
+            "_APP_MIGRATION_HOST" => Some("appwrite".to_owned()),
+            _ => None,
         };
-        let direct = Request::new("POST", "/v1/jobs/event", [("host", "appwrite")], bytes::Bytes::new());
-        assert!(protected(direct).is_none());
-        let forwarded = Request::new(
-            "POST",
-            "/v1/jobs/event",
-            [("host", "appwrite"), ("x-forwarded-proto", "http")],
-            bytes::Bytes::new(),
+        crate::config::hostnames(&env)
+    }
+
+    fn sent_to(host: &str, headers: &[(&str, &str)]) -> Request {
+        let headers: Vec<(&str, &str)> = [("host", host)].into_iter().chain(headers.iter().copied()).collect();
+        Request::new("POST", "/v1/jobs/event", headers, bytes::Bytes::new())
+    }
+
+    const PROXIED: (&str, &str) = ("x-forwarded-proto", "http");
+
+    #[test]
+    fn a_proxied_request_to_an_internal_host_is_refused() {
+        let platform = platform_with_migration_host();
+        let internal_hosts = ["appwrite".to_owned()];
+        assert!(serves(&platform, &internal_hosts, &sent_to("appwrite", &[]), "appwrite"));
+        assert!(serves(&platform, &internal_hosts, &sent_to("cloud.appwrite.io", &[PROXIED]), "cloud.appwrite.io"));
+        assert!(
+            !serves(&platform, &internal_hosts, &sent_to("appwrite", &[PROXIED]), "appwrite"),
+            "through the proxy, the migration host is not the platform's"
         );
-        let (kind, status, _, _) = refused(protected(forwarded)).expect("refused");
+        let (kind, status, _, _) =
+            refused(domains(&platform, true).refusal("appwrite", &Document::default())).expect("refused");
         assert_eq!((kind, status), ("general_access_forbidden", 401));
         assert!(
-            internal_domains(&platform, true, true).refusal("appwrite.global", &Document::default()).is_some(),
-            "a reserved domain must be refused even to an internal request"
+            domains(&platform, true).refusal("appwrite.global", &Document::default()).is_some(),
+            "a reserved domain is refused"
         );
+    }
+
+    #[test]
+    fn a_proxied_request_to_the_jobs_endpoint_host_is_refused() {
+        let platform = platform_with_migration_host();
+        let internal_hosts = ["appwrite".to_owned(), "jobs".to_owned()];
+        assert!(serves(&platform, &internal_hosts, &sent_to("jobs:8080", &[]), "jobs"));
+        assert!(!serves(&platform, &internal_hosts, &sent_to("jobs:8080", &[PROXIED]), "jobs"));
+        let (kind, status, _, _) =
+            refused(domains(&platform, true).refusal("jobs", &Document::default())).expect("refused");
+        assert_eq!((kind, status), ("general_access_forbidden", 401));
     }
 
     fn request(target: &str, headers: &[(&str, &str)]) -> Request {

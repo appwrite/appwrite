@@ -760,8 +760,8 @@ pub trait Hooks: Send + Sync + 'static {
     }
 
     /// The platform's own hostnames (`$platform['hostnames']`, `app/config/platform.php`), in place
-    /// of CE's (`_APP_DOMAIN`, `_APP_CONSOLE_DOMAIN`, `_APP_MIGRATION_HOST`) when the edition
-    /// configures its own: every project allows them as origins, and they get no certificate.
+    /// of CE's (`_APP_DOMAIN`, `_APP_CONSOLE_DOMAIN`) when the edition configures its own: the
+    /// router leaves them alone, every project allows them as origins, and they get no certificate.
     fn platform_hostnames(&self) -> Option<Vec<String>> {
         None
     }
