@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
   generateFiles,
+  HTTPS_REDIRECT_AVAILABLE,
   type ComposeDatabase,
   type ComposeTopology,
 } from '@/lib/docs/compose-generator/generate'
@@ -149,7 +150,7 @@ export function ComposeGenerator() {
   const [database, setDatabase] = useState<ComposeDatabase>('postgresql')
   const [topology, setTopology] = useState<ComposeTopology>('combined')
   const [autogravity, setAutogravity] = useState(true)
-  const [https, setHttps] = useState(true)
+  const [https, setHttps] = useState(HTTPS_REDIRECT_AVAILABLE)
   const [activeFileId, setActiveFileId] = useState('docker-compose.yml')
 
   const files = useMemo(
@@ -182,13 +183,15 @@ export function ComposeGenerator() {
         value={autogravity ? 'enabled' : 'disabled'}
         onChange={(value) => setAutogravity(value === 'enabled')}
       />
-      <OptionGroup
-        groupId="compose-https"
-        label="HTTPS"
-        options={HTTPS_OPTIONS}
-        value={https ? 'enabled' : 'disabled'}
-        onChange={(value) => setHttps(value === 'enabled')}
-      />
+      {HTTPS_REDIRECT_AVAILABLE && (
+        <OptionGroup
+          groupId="compose-https"
+          label="HTTPS"
+          options={HTTPS_OPTIONS}
+          value={https ? 'enabled' : 'disabled'}
+          onChange={(value) => setHttps(value === 'enabled')}
+        />
+      )}
       <ConnectCodeExample
         code={activeFile.content}
         language={activeFile.language}

@@ -33,7 +33,7 @@ export const TOPOLOGY_SERVICES = {
 
 export const AUTOGRAVITY_SERVICE = 'appwrite-autogravity'
 
-export const HTTPS_REDIRECT_SERVICE = 'appwrite'
+export const HTTPS_REDIRECT_SERVICE: string | null = 'appwrite'
 
 export const HTTPS_REDIRECT_LABELS: readonly string[] = [
   'traefik.http.routers.appwrite_https_redirect.entrypoints=appwrite_web',

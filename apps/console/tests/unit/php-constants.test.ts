@@ -141,6 +141,19 @@ describe('php constants', () => {
     expect(constants().get(GENERATOR, 'DECLARED')).toBe('contract')
   })
 
+  test('reports whether a class or its parents declare a constant', () => {
+    expect(constants().has(GENERATOR, 'LABELS')).toBe(true)
+    expect(constants().has(GENERATOR, 'INHERITED')).toBe(true)
+    expect(constants().has(GENERATOR, 'DECLARED')).toBe(true)
+    for (const name of ['ABSENT', 'NOT_PARSED', 'IGNORED', 'FAKE']) {
+      expect(constants().has(GENERATOR, name)).toBe(false)
+    }
+    expect(constants().has('Broken', 'SUM')).toBe(true)
+    expect(() => constants().has('Mismatched', 'ANY')).toThrow(
+      'the source declares Other',
+    )
+  })
+
   test('ignores constants named in comments, strings and heredocs', () => {
     for (const name of ['NOT_PARSED', 'IGNORED', 'FAKE']) {
       expect(() => constants().get(GENERATOR, name)).toThrow('is not defined')

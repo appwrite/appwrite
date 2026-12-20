@@ -503,6 +503,10 @@ export class PhpConstants {
 
   constructor(private readonly source: ClassSource) {}
 
+  has(className: string, constant: string): boolean {
+    return this.find(className, constant) !== null
+  }
+
   get(className: string, constant: string): PhpValue {
     const label = `${className}::${constant}`
     const cached = this.values.get(label)

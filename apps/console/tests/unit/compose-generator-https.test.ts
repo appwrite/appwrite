@@ -4,6 +4,7 @@ import { HTTPS_REDIRECT_LABELS } from '@/lib/docs/compose-generator/composeData'
 import {
   generateCompose,
   generateEnv,
+  HTTPS_REDIRECT_AVAILABLE,
   type ComposeDatabase,
   type ComposeOptions,
   type ComposeTopology,
@@ -50,43 +51,46 @@ function label(key: string): string | undefined {
   )?.slice(key.length + 1)
 }
 
-describe('compose generator with https enabled', () => {
-  test('permanently redirects the web entrypoint except localhost and acme challenges', () => {
-    expect(label(`${ROUTER_LABEL}.entrypoints`)).toBe('appwrite_web')
-    expect(label(`${ROUTER_LABEL}.middlewares`)).toBe(ROUTER)
-    expect(label(`${MIDDLEWARE_LABEL}.scheme`)).toBe('https')
-    expect(label(`${MIDDLEWARE_LABEL}.permanent`)).toBe('true')
-    expect(label(`${MIDDLEWARE_LABEL}.port`)).toBeUndefined()
+describe.if(HTTPS_REDIRECT_AVAILABLE)(
+  'compose generator with https enabled',
+  () => {
+    test('permanently redirects the web entrypoint except localhost and acme challenges', () => {
+      expect(label(`${ROUTER_LABEL}.entrypoints`)).toBe('appwrite_web')
+      expect(label(`${ROUTER_LABEL}.middlewares`)).toBe(ROUTER)
+      expect(label(`${MIDDLEWARE_LABEL}.scheme`)).toBe('https')
+      expect(label(`${MIDDLEWARE_LABEL}.permanent`)).toBe('true')
+      expect(label(`${MIDDLEWARE_LABEL}.port`)).toBeUndefined()
 
-    const rule = label(`${ROUTER_LABEL}.rule`)
-    expect(rule).toContain('!Host(`localhost`)')
-    expect(rule).toContain('!PathPrefix(`/.well-known/acme-challenge`)')
-  })
-
-  for (const options of optionsFor(true)) {
-    test(`redirects to https on the appwrite service only for ${describeOptions(options)}`, () => {
-      const output = generateCompose(options)
-      const compose = load(output) as Compose
-      const plain = load(
-        generateCompose({ ...options, https: false }),
-      ) as Compose
-
-      expect(compose.services.appwrite?.labels).toEqual([
-        ...(plain.services.appwrite?.labels ?? []),
-        ...HTTPS_REDIRECT_LABELS,
-      ])
-
-      const others = Object.entries(compose.services)
-        .filter(([name]) => name !== 'appwrite')
-        .filter(([, service]) => JSON.stringify(service).includes(ROUTER))
-        .map(([name]) => name)
-      expect(others).toEqual([])
-
-      expect(output).not.toContain('redirectscheme.port')
-      expect(forceHttps(options)).toBe('enabled')
+      const rule = label(`${ROUTER_LABEL}.rule`)
+      expect(rule).toContain('!Host(`localhost`)')
+      expect(rule).toContain('!PathPrefix(`/.well-known/acme-challenge`)')
     })
-  }
-})
+
+    for (const options of optionsFor(true)) {
+      test(`redirects to https on the appwrite service only for ${describeOptions(options)}`, () => {
+        const output = generateCompose(options)
+        const compose = load(output) as Compose
+        const plain = load(
+          generateCompose({ ...options, https: false }),
+        ) as Compose
+
+        expect(compose.services.appwrite?.labels).toEqual([
+          ...(plain.services.appwrite?.labels ?? []),
+          ...HTTPS_REDIRECT_LABELS,
+        ])
+
+        const others = Object.entries(compose.services)
+          .filter(([name]) => name !== 'appwrite')
+          .filter(([, service]) => JSON.stringify(service).includes(ROUTER))
+          .map(([name]) => name)
+        expect(others).toEqual([])
+
+        expect(output).not.toContain('redirectscheme.port')
+        expect(forceHttps(options)).toBe('enabled')
+      })
+    }
+  },
+)
 
 describe('compose generator with https disabled', () => {
   for (const options of optionsFor(false)) {
@@ -96,6 +100,24 @@ describe('compose generator with https disabled', () => {
 
       expect(output).not.toContain(ROUTER)
       expect(forceHttps(options)).toBe('disabled')
+    })
+  }
+})
+
+describe('compose generator for a release without the https redirect', () => {
+  for (const options of optionsFor(true)) {
+    test(`adds no redirect for ${describeOptions(options)}`, () => {
+      const output = generateCompose(options, {
+        service: null,
+        labels: [],
+      })
+      load(output)
+
+      expect(output).not.toContain(ROUTER)
+      expect(output).toBe(generateCompose({ ...options, https: false }))
+      expect(
+        generateCompose(options, { service: 'appwrite', labels: [] }),
+      ).toBe(output)
     })
   }
 })

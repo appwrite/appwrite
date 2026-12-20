@@ -27,6 +27,18 @@ export type ComposeOptions = {
   https: boolean
 }
 
+export type HttpsRedirect = {
+  service: string | null
+  labels: readonly string[]
+}
+
+const INSTALLER_HTTPS_REDIRECT: HttpsRedirect = {
+  service: HTTPS_REDIRECT_SERVICE,
+  labels: HTTPS_REDIRECT_LABELS,
+}
+
+export const HTTPS_REDIRECT_AVAILABLE = HTTPS_REDIRECT_LABELS.length > 0
+
 const AUTOGRAVITY_HOST = `http://${AUTOGRAVITY_SERVICE}:8080`
 
 const LABELS_PATTERN = /^ {4}labels:(?:\n {6}- .*)+/m
@@ -47,14 +59,15 @@ export { APPWRITE_VERSION }
  * container and leaves _APP_AUTOGRAVITY_HOST empty, so the feature is off.
  * The generator instead drops the container and its depends_on entry when
  * AutoGravity is off, and fills the host when it is on. With HTTPS on, the
- * appwrite service carries the installer's HTTP-to-HTTPS redirect router.
+ * appwrite service carries the installer's HTTP-to-HTTPS redirect router,
+ * unless the release's installer predates it and renders no redirect labels.
  */
-export function generateCompose({
-  database,
-  topology,
-  autogravity,
-  https,
-}: ComposeOptions): string {
+export function generateCompose(
+  { database, topology, autogravity, https }: ComposeOptions,
+  redirect: HttpsRedirect = INSTALLER_HTTPS_REDIRECT,
+): string {
+  const redirected =
+    https && redirect.labels.length > 0 ? redirect.service : null
   const excluded = new Set<string>([
     ...DATABASE_SERVICES.filter((service) => service !== database),
     ...TOPOLOGY_SERVICES[topology === 'combined' ? 'separate' : 'combined'],
@@ -69,8 +82,8 @@ export function generateCompose({
 
   const services = COMPOSE_SERVICES.filter((s) => !excluded.has(s.name))
     .map((s) =>
-      https && s.name === HTTPS_REDIRECT_SERVICE
-        ? addHttpsRedirect(s.block)
+      s.name === redirected
+        ? addHttpsRedirect(s.block, redirect.labels)
         : s.block,
     )
     .map((block) =>
@@ -90,11 +103,9 @@ export function generateCompose({
   return compose.replaceAll('${_APP_DB_HOST:-postgresql}', database)
 }
 
-function addHttpsRedirect(block: string): string {
-  return block.replace(LABELS_PATTERN, (labels) =>
-    [labels, ...HTTPS_REDIRECT_LABELS.map((label) => `      - ${label}`)].join(
-      '\n',
-    ),
+function addHttpsRedirect(block: string, labels: readonly string[]): string {
+  return block.replace(LABELS_PATTERN, (existing) =>
+    [existing, ...labels.map((label) => `      - ${label}`)].join('\n'),
   )
 }
 

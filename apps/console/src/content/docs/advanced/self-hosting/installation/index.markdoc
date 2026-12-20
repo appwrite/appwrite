@@ -152,7 +152,7 @@ For advanced users who prefer manual setup, you can install Appwrite using Docke
 
 {% compose_generator %}{% /compose_generator %}
 
-The **HTTPS** option is enabled by default. It sets `_APP_OPTIONS_FORCE_HTTPS` to `enabled` and adds Traefik labels to the `appwrite` service that permanently redirect HTTP to HTTPS on the Appwrite API and Console domains, keeping `localhost` and the ACME challenge path on HTTP. Turn it off for `localhost`, an IP address, a LAN hostname such as `nas.lan`, or a proxy that terminates TLS and forwards to port 80.
+From version 2.9.0, the generator has an **HTTPS** option, enabled by default. It sets `_APP_OPTIONS_FORCE_HTTPS` to `enabled` and adds Traefik labels to the `appwrite` service that permanently redirect HTTP to HTTPS on the Appwrite API and Console domains, keeping `localhost` and the ACME challenge path on HTTP. Turn it off for `localhost`, an IP address, a LAN hostname such as `nas.lan`, or a proxy that terminates TLS and forwards to port 80.
 
 To opt out after generating the files, set `_APP_OPTIONS_FORCE_HTTPS=disabled` in `.env` and delete the `traefik.http.routers.appwrite_https_redirect.*` and `traefik.http.middlewares.appwrite_https_redirect.*` labels from the `appwrite` service in `docker-compose.yml`.
 

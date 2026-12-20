@@ -12,12 +12,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { load as loadYaml } from 'js-yaml'
 import { format, resolveConfig } from 'prettier'
-import {
-  PhpConstants,
-  phpArray,
-  phpString,
-  type ClassSource,
-} from './lib/php-constants'
+import { installerHttpsRedirect } from './lib/installer-https-redirect'
+import { PhpConstants, type ClassSource } from './lib/php-constants'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const VIBES_ROOT = join(__dirname, '..')
@@ -48,7 +44,6 @@ const KEPT_PROFILES = ['embedding', 'reviews']
 const KNOWN_PROFILES = [SEPARATE_TOPOLOGY_PROFILE, ...KEPT_PROFILES]
 const DATABASE_SERVICES = ['postgresql', 'mariadb', 'mongodb']
 const AUTOGRAVITY_SERVICE = 'appwrite-autogravity'
-const INSTALLER_GENERATOR = 'Appwrite\\Docker\\Compose\\Generator'
 
 // The appwrite repo's .env is a development file. These keys are dropped from the
 // .env the docs hand to a self-hoster:
@@ -153,26 +148,6 @@ function composerClassSource(): ClassSource {
       }
     }
     throw new Error(`Class ${name} is not autoloaded by composer.json`)
-  }
-}
-
-/**
- * The labels Generator::addHttpsRedirect() appends at the default HTTPS port,
- * rendered as `key=value` in the installer's order.
- */
-function installerHttpsRedirect(): { service: string; labels: string[] } {
-  const installer = new PhpConstants(composerClassSource())
-  const constant = (name: string) => ({
-    label: `${INSTALLER_GENERATOR}::${name}`,
-    value: installer.get(INSTALLER_GENERATOR, name),
-  })
-  const service = constant('HTTPS_REDIRECT_SERVICE')
-  const labels = constant('HTTPS_REDIRECT_LABELS')
-  return {
-    service: phpString(service.value, service.label),
-    labels: [...phpArray(labels.value, labels.label)].map(
-      ([key, value]) => `${key}=${phpString(value, labels.label)}`,
-    ),
   }
 }
 
@@ -430,17 +405,16 @@ async function main() {
   })
   const volumes = splitBlocks(volumesSection, '  ', true)
 
-  const httpsRedirect = installerHttpsRedirect()
-  if (httpsRedirect.labels.length === 0) {
-    throw new Error(`${INSTALLER_GENERATOR} renders no HTTPS redirect labels`)
-  }
+  const httpsRedirect = installerHttpsRedirect(
+    new PhpConstants(composerClassSource()),
+  )
 
   const knownNames = new Set(services.map((s) => s.name))
   const expected = [
     ...DATABASE_SERVICES,
     ...TOPOLOGY_SERVICES.combined,
     AUTOGRAVITY_SERVICE,
-    httpsRedirect.service,
+    ...(httpsRedirect.service === null ? [] : [httpsRedirect.service]),
   ]
   for (const name of expected) {
     if (!knownNames.has(name)) {
@@ -463,7 +437,7 @@ export const TOPOLOGY_SERVICES = ${JSON.stringify(TOPOLOGY_SERVICES)}
 
 export const AUTOGRAVITY_SERVICE = ${literal(AUTOGRAVITY_SERVICE)}
 
-export const HTTPS_REDIRECT_SERVICE = ${literal(httpsRedirect.service)}
+export const HTTPS_REDIRECT_SERVICE: string | null = ${httpsRedirect.service === null ? 'null' : literal(httpsRedirect.service)}
 
 export const HTTPS_REDIRECT_LABELS: readonly string[] = ${JSON.stringify(httpsRedirect.labels)}
 
