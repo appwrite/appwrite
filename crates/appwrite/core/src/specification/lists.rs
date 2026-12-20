@@ -221,3 +221,26 @@ pub fn general_and_list_models() -> Models {
     models.insert("reviewLearningList".into(), list("Review Learnings List", "learnings", "reviewLearning"));
     models
 }
+
+#[test]
+fn repository_lists_share_a_required_discriminator_in_registration_order() {
+    let models = general_and_list_models();
+    let members: Vec<_> = models
+        .iter()
+        .filter(|(_, model)| model.conditions.contains_key("type"))
+        .map(|(name, model)| (name.as_str(), model))
+        .collect();
+    let response = super::response::union(&members, false);
+    assert_eq!(
+        response["discriminator"],
+        json!({
+            "propertyName": "type",
+            "mapping": {
+                "framework": "#/components/schemas/providerRepositoryFrameworkList",
+                "runtime": "#/components/schemas/providerRepositoryRuntimeList"
+            }
+        })
+    );
+    assert_eq!(response["oneOf"][0]["$ref"], "#/components/schemas/providerRepositoryFrameworkList");
+    assert_eq!(response["oneOf"][1]["$ref"], "#/components/schemas/providerRepositoryRuntimeList");
+}
