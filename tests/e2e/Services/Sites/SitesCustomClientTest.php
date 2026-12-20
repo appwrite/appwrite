@@ -8,6 +8,8 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Utopia\Database\Document;
+use Utopia\Database\Query;
 
 final class SitesCustomClientTest extends Scope
 {
@@ -48,8 +50,10 @@ final class SitesCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 1,
-            'offset' => 2
+            'queries' => [
+                Query::limit(1)->toString(),
+                Query::offset(2)->toString(),
+            ],
         ]);
         $this->assertEquals(200, $templatesOffset['headers']['status-code']);
         $this->assertCount(1, $templatesOffset['body']['templates']);
@@ -60,8 +64,10 @@ final class SitesCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'useCases' => ['starter'],
-            'frameworks' => ['nuxt']
+            'queries' => [
+                Query::containsAny('useCases', ['starter'])->toString(),
+                Query::containsAny('frameworks', ['nuxt'])->toString(),
+            ],
         ]);
         $this->assertEquals(200, $templates['headers']['status-code']);
         $this->assertGreaterThan(0, $templates['body']['total']);
@@ -77,10 +83,12 @@ final class SitesCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 5,
-            'offset' => 0,
-            'useCases' => ['starter'],
-            'frameworks' => ['nextjs']
+            'queries' => [
+                Query::containsAny('useCases', ['starter'])->toString(),
+                Query::containsAny('frameworks', ['nextjs'])->toString(),
+                Query::limit(5)->toString(),
+                Query::offset(0)->toString(),
+            ],
         ]);
 
         $this->assertEquals(200, $templates['headers']['status-code']);
@@ -97,25 +105,57 @@ final class SitesCustomClientTest extends Scope
         /**
          * Test for FAILURE
          */
-        // List templates with invalid limit
+        // List templates with a field that is not queryable
         $templates = $this->client->call(Client::METHOD_GET, '/sites/templates', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 5001,
-            'offset' => 10,
+            'queries' => [
+                Query::equal('score', [1])->toString(),
+            ],
         ]);
         $this->assertEquals(400, $templates['headers']['status-code']);
 
-        // List templates with invalid offset
+        // List templates after an unknown cursor
         $templates = $this->client->call(Client::METHOD_GET, '/sites/templates', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 5,
-            'offset' => 5001,
+            'queries' => [
+                Query::cursorAfter(new Document(['$id' => 'unknown']))->toString(),
+            ],
         ]);
         $this->assertEquals(400, $templates['headers']['status-code']);
+    }
+
+    public function testListTemplatesWithOldParams(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-response-format' => '2.8.0',
+        ], $this->getHeaders());
+
+        $all = $this->client->call(Client::METHOD_GET, '/sites/templates', $headers, [
+            'useCases' => ['starter'],
+            'frameworks' => ['nextjs'],
+        ]);
+        $this->assertSame(200, $all['headers']['status-code']);
+        $this->assertGreaterThan(0, $all['body']['total']);
+        foreach ($all['body']['templates'] as $template) {
+            $this->assertContains('starter', $template['useCases']);
+            $this->assertContains('nextjs', \array_column($template['frameworks'], 'key'));
+        }
+
+        $page = $this->client->call(Client::METHOD_GET, '/sites/templates', $headers, [
+            'limit' => 1,
+            'offset' => 1,
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertCount(1, $page['body']['templates']);
+
+        $first = $this->client->call(Client::METHOD_GET, '/sites/templates', $headers, ['limit' => 2]);
+        $this->assertSame($first['body']['templates'][1]['key'], $page['body']['templates'][0]['key']);
     }
 
     public function testListTemplatesTotal(): void
@@ -142,7 +182,9 @@ final class SitesCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
-            'limit' => 5000,
+            'queries' => [
+                Query::limit(5000)->toString(),
+            ],
         ]);
 
         $this->assertEquals(200, $templates['headers']['status-code']);

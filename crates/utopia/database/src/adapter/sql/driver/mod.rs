@@ -613,6 +613,9 @@ impl Connection {
         phase::record(phase::SQL_QUERY, started.elapsed());
         match rows {
             Err(e) if crate::connection::is_lost(&e) => {
+                if crate::database::readback::WRITER_READBACK.try_with(|_| ()).is_ok() {
+                    return Err(e);
+                }
                 let in_transaction = self.link.in_transaction();
                 self.recover(&e).await?;
                 if in_transaction {

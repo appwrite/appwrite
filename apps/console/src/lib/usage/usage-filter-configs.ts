@@ -294,6 +294,12 @@ const VIDEOS_FILTER_COLUMNS: FilterColumn[] = [
   stringColumn('country', 'Country'),
 ]
 
+/** AI requests and tokens (listEvents). The model as sent is the resource ID. */
+const AI_EVENT_FILTER_COLUMNS: FilterColumn[] = [
+  stringColumn('resourceId', 'Model'),
+  stringColumn('status', 'Status'),
+]
+
 const CATEGORY_FILTER_COLUMNS: Record<string, FilterColumn[]> = {
   requests: NETWORK_EVENT_FILTER_COLUMNS,
   bandwidth: NETWORK_EVENT_FILTER_COLUMNS,
@@ -308,6 +314,7 @@ const CATEGORY_FILTER_COLUMNS: Record<string, FilterColumn[]> = {
   messaging: MESSAGING_FILTER_COLUMNS,
   webhooks: WEBHOOKS_FILTER_COLUMNS,
   videos: VIDEOS_FILTER_COLUMNS,
+  ai: AI_EVENT_FILTER_COLUMNS,
 }
 
 const CATEGORY_QUERY_SURFACE: Record<string, UsageFilterQuerySurface> = {
@@ -324,6 +331,7 @@ const CATEGORY_QUERY_SURFACE: Record<string, UsageFilterQuerySurface> = {
   messaging: 'mixed',
   webhooks: 'mixed',
   videos: 'mixed',
+  ai: 'events',
 }
 
 export function getUsageQuerySurfaceForCategory(
