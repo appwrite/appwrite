@@ -294,6 +294,10 @@ impl<'a> ActionContext<'a> {
         Some(Places::translated(catalog, codes, state.translations.for_code(&self.0.locale)))
     }
 
+    pub fn locale_currencies(&self) -> Option<&[crate::locale::currencies::Currency]> {
+        self.0.state.locale_currencies.as_deref()
+    }
+
     pub fn locale_languages(&self) -> Option<&[crate::locale::languages::Language]> {
         self.0.state.locale_languages.as_deref()
     }

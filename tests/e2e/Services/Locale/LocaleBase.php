@@ -256,6 +256,32 @@ trait LocaleBase
         return [];
     }
 
+    public function testListCurrenciesByRounding(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $queries = [
+            Query::equal('decimalDigits', [2])->toString(),
+            Query::greaterThan('rounding', 0.01)->toString(),
+        ];
+
+        foreach ([true, false] as $includeTotal) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/currencies', $headers, [
+                'queries' => $queries,
+                'total' => $includeTotal,
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($includeTotal ? 1 : 0, $response['body']['total']);
+            $this->assertSame(['CHF'], \array_column($response['body']['currencies'], 'code'));
+            $this->assertSame(2, $response['body']['currencies'][0]['decimalDigits']);
+            $this->assertSame(0.05, $response['body']['currencies'][0]['rounding']);
+        }
+    }
+
     public function testGetLanguages(): array
     {
         /**

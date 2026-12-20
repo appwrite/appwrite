@@ -52,6 +52,7 @@ FROM gcr.io/distroless/cc-debian12:nonroot AS production
 # Utopia crates embed their own data (domain lists, the Public Suffix List).
 COPY app/config/storage/logos /usr/src/code/app/config/storage/logos
 COPY app/config/locale/codes.json /usr/src/code/app/config/locale/codes.json
+COPY app/config/locale/currencies.json /usr/src/code/app/config/locale/currencies.json
 COPY app/config/locale/languages.json /usr/src/code/app/config/locale/languages.json
 COPY app/config/locale/continents.json /usr/src/code/app/config/locale/continents.json
 COPY app/config/locale/countries.json /usr/src/code/app/config/locale/countries.json

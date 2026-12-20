@@ -1510,7 +1510,7 @@ jobs:
             /v1/tablesdb/unknown/tables/unknown/rows/unknown
           )
           printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
-          for path in /v1/functions /v1/sites /v1/locale/codes /v1/locale/languages /v1/locale/continents /v1/locale/countries /v1/locale/countries/eu /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+          for path in /v1/functions /v1/sites /v1/locale/codes /v1/locale/currencies /v1/locale/languages /v1/locale/continents /v1/locale/countries /v1/locale/countries/eu /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
             /v1/databases/transactions /v1/tablesdb/transactions \
             /v1/databases/transactions/unknown /v1/tablesdb/transactions/unknown "${schema_paths[@]}" \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
@@ -1623,7 +1623,7 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Locale \
-            --filter 'testGetLanguages|testListLanguages|testListCodes|testGetContinents|testListContinents|testGetCountries(EU)?$|testListCountries' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testGetCurrencies|testListCurrencies|testGetLanguages|testListLanguages|testListCodes|testGetContinents|testListContinents|testGetCountries(EU)?$|testListCountries' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
