@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use appwrite_core::database::documents::sequence_text;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::params::ObserveWrite;
 use hmac::{Hmac, Mac};
 use utopia_database::database::CommitOutcome;
 use utopia_database::value::to_text;
@@ -99,7 +99,7 @@ fn correlation(secret: &str, project: &str, table: &str, id: &str) -> Option<Str
 }
 
 pub(crate) async fn record_with_commit<T>(
-    context: &Context,
+    context: &impl ObserveWrite,
     parents: &Parents,
     db: &Database,
     write: impl Future<Output = Result<T>>,
@@ -107,18 +107,16 @@ pub(crate) async fn record_with_commit<T>(
     row_id: Option<&str>,
     confirmed: impl Fn(Option<&str>) + Send + Sync + 'static,
 ) -> Result<T> {
-    if context.state.config.edition != "cloud"
-        || context.state.is_shadow()
-        || appwrite_core::shadow::dry_run().is_some()
-    {
+    let context = context.write_observation();
+    if context.config.edition != "cloud" || context.shadow || appwrite_core::shadow::dry_run().is_some() {
         return write.await;
     }
     let receipt = Arc::new(Receipt {
-        build: context.state.config.version.clone(),
+        build: context.config.version.clone(),
         correlation: row_id
-            .and_then(|id| correlation(&context.state.config.openssl_key_v1, &context.project.id, &parents.table, id)),
-        counter: context.state.telemetry.counter(COMMITTED, Some("{write}"), None),
-        operation: context.route.name(),
+            .and_then(|id| correlation(&context.config.openssl_key_v1, &context.project.id, &parents.table, id)),
+        counter: context.telemetry.counter(COMMITTED, Some("{write}"), None),
+        operation: context.operation,
         project: context.project.sequence.parse().ok(),
         database: parents.database_sequence().parse().ok(),
         table: sequence_text(&parents.collection).parse().ok(),
