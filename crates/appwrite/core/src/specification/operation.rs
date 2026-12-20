@@ -6,7 +6,8 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{Specification, entries};
+use super::response::{Response, responses};
+use super::{Models, Specification, entries};
 
 #[derive(Deserialize)]
 struct Parameter {
@@ -89,7 +90,8 @@ struct Method {
     sdk_summary: String,
     description: String,
     auth: Vec<String>,
-    responses: Vec<Value>,
+    responses: Vec<Response>,
+    content_type: Option<String>,
     #[serde(default)]
     parameters: Vec<Parameter>,
     deprecated: Option<Value>,
@@ -161,7 +163,7 @@ impl Method {
     }
 }
 
-/// A selected route before response models and request schemas are attached.
+/// A selected route before request schemas are attached.
 pub struct Operation {
     pub path: String,
     pub method: String,
@@ -264,17 +266,7 @@ impl Selection<'_> {
         }
         let params = if method.parameters.is_empty() { &route.params } else { &method.parameters };
         let offered = self.credentials(method, Some(method.binding()));
-        let mut responses = Vec::new();
-        for response in &method.responses {
-            let mut entry = json!({"code": response["code"]});
-            let reference = |name: &str| format!("#/components/schemas/{name}");
-            if let Some(names) = response["model"].as_array() {
-                entry["model"] = json!(names.iter().filter_map(Value::as_str).map(reference).collect::<Vec<_>>());
-            } else if response["code"] != 204 {
-                entry["model"] = json!(reference(response["model"].as_str().unwrap_or_default()));
-            }
-            responses.push(entry);
-        }
+        let responses: Vec<_> = method.responses.iter().map(Response::sdk).collect();
         let mut result = json!({
             "name": method.sdk, "namespace": route.namespace, "platforms": platforms,
             "summary": method.sdk_summary, "auth": self.example_auth(&platforms,&offered,&[]),
@@ -289,7 +281,7 @@ impl Selection<'_> {
         Ok(Some(result))
     }
 
-    pub fn operation(&self, definition: &Value) -> io::Result<Option<Operation>> {
+    pub fn operation(&self, definition: &Value, models: &Models) -> io::Result<Option<Operation>> {
         let route: Declaration = serde_json::from_value(definition.clone())?;
         let overloaded = route.sdk_methods.is_some() || route.sdk_aliases.is_some();
         let mut methods = Vec::new();
@@ -327,7 +319,7 @@ impl Selection<'_> {
             "operationId": format!("{}{name}",route.namespace),
             "tags":[route.namespace],
             "description":method.description(self.root)?,
-            "responses":[],
+            "responses":responses(&method.responses,method.content_type.as_deref().unwrap_or("application/json"),models)?,
             "deprecated":method.deprecated.is_some(),
             "x-appwrite":{
                 "group":route.group,

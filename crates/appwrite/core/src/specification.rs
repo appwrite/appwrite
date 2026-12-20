@@ -2,7 +2,9 @@
 //! Map insertion order, empty PHP arrays and JSON escaping are part of the published format.
 
 mod operation;
+mod response;
 pub use operation::Operation;
+pub use response::{Condition, Model, Models};
 
 use std::collections::{HashMap, HashSet};
 
