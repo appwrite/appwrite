@@ -71,6 +71,7 @@ import {
   getDatabasesFilterColumns,
   getDatabaseTypeFilterOptions,
   getSelectedDatabaseTypesFromFilterMap,
+  getDatabasesFilterQueries,
   omitDatabaseTypeFilters,
   setSelectedDatabaseTypesInFilterMap,
 } from '@/lib/table-filters'
@@ -140,8 +141,7 @@ export function View() {
     () => databaseListParams?.filterMap ?? new Map(),
     [databaseListParams],
   )
-  const filterQueries =
-    filterMap.size > 0 ? Array.from(filterMap.values()) : undefined
+  const filterQueries = getDatabasesFilterQueries(filterMap)
   const filterQueryString = filterMap.size > 0 ? mapToQueryParam(filterMap) : ''
   const databasesFilterColumns = useMemo(
     () => getDatabasesFilterColumns(),
