@@ -3,6 +3,7 @@
 namespace Appwrite\Vcs;
 
 use Appwrite\Extend\Exception;
+use Appwrite\Network\Https;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
@@ -63,7 +64,7 @@ class RepositoryWebhooks
     {
         $endpoint = System::getEnv('_APP_VCS_WEBHOOK_URL', '');
         if (empty($endpoint)) {
-            $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+            $protocol = Https::scheme();
             $endpoint = $protocol . '://' . System::getEnv('_APP_DOMAIN', 'localhost');
         }
 

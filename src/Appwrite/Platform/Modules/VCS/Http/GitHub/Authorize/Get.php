@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\GitHub\Authorize;
 
 use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\Https;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -80,7 +81,7 @@ class Get extends Action
         }
 
         $appName = System::getEnv('_APP_VCS_GITHUB_APP_NAME');
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+        $protocol = Https::scheme();
         $hostname = $platform['consoleHostname'] ?? '';
 
         if (empty($appName)) {

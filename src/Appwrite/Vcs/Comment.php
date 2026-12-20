@@ -2,8 +2,8 @@
 
 namespace Appwrite\Vcs;
 
+use Appwrite\Network\Https;
 use Utopia\Database\Document;
-use Utopia\System\System;
 
 // TODO this class should be moved to a more appropriate place in the architecture
 
@@ -85,7 +85,7 @@ class Comment
 
         $i = 0;
         foreach ($projects as $projectId => $project) {
-            $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+            $protocol = Https::scheme();
             $hostname = $this->platform['consoleHostname'] ?? '';
 
             $text .= "Project **{$project['name']}** · `{$projectId}`\n\n";
@@ -220,7 +220,7 @@ class Comment
             return '';
         }
 
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+        $protocol = Https::scheme();
         $hostname = $this->platform['consoleHostname'] ?? '';
 
         $imageLight = $protocol . '://' . $hostname . $pathLight;

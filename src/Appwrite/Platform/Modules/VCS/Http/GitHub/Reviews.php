@@ -6,6 +6,7 @@ use Appwrite\Event\Message\Review as ReviewMessage;
 use Appwrite\Event\Message\ReviewChat as ReviewChatMessage;
 use Appwrite\Event\Publisher\Review as ReviewPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\Https;
 use Appwrite\Reviews\Provider;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
@@ -18,7 +19,6 @@ use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
-use Utopia\System\System;
 
 /**
  * Code review for a provider's webhook handler: queues reviews of pull requests and answers to
@@ -649,7 +649,7 @@ trait Reviews
         // For the status images in the summary comment, served from here as for Sites and Functions comments.
         $hostname = $platform['consoleHostname'] ?? '';
         if ($hostname !== '') {
-            $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+            $protocol = Https::scheme();
             $reviewRepository['imagesUrl'] = $protocol . '://' . $hostname;
         }
 

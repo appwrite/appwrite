@@ -2,6 +2,7 @@
 
 namespace Appwrite\Deployment;
 
+use Appwrite\Network\Https;
 use Appwrite\Vcs\Comment;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Utopia\Console\Console;
@@ -279,7 +280,7 @@ final class GitAction
             return '';
         }
 
-        $https = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') !== 'disabled' || System::getEnv('_APP_OPTIONS_ROUTER_FORCE_HTTPS', 'disabled') === 'enabled';
+        $https = Https::enabled() || System::getEnv('_APP_OPTIONS_ROUTER_FORCE_HTTPS', 'disabled') === 'enabled';
 
         return ($https ? 'https' : 'http') . '://' . $rule->getAttribute('domain', '');
     }

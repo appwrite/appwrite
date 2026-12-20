@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\Origin\Authorize;
 
 use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\Https;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -110,7 +111,7 @@ class Get extends Action
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Redirect URLs are too long to complete the installation. Please use shorter success and failure URLs.');
         }
 
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+        $protocol = Https::scheme();
         $callback = $protocol . '://' . ($platform['consoleHostname'] ?? '') . '/v1/vcs/origin/callback';
 
         /** @var \Utopia\VCS\Adapter\Git\Origin $vcs */

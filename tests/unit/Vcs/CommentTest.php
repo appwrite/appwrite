@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Vcs;
 
+use Appwrite\Network\Https;
 use Appwrite\Vcs\Comment;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Network\Environment;
 use Utopia\Database\Document;
-use Utopia\System\System;
 
 final class CommentTest extends TestCase
 {
+    use Environment;
+
     public function testCommitIsNamedForSitesAndFunctions(): void
     {
         $comment = new Comment(['consoleHostname' => 'localhost']);
@@ -43,20 +47,50 @@ final class CommentTest extends TestCase
 
     public function testSitesAndFunctionsShareRowShape(): void
     {
-        $comment = new Comment(['consoleUrl' => 'https://cloud.appwrite.io/console', 'consoleHostname' => 'cloud.appwrite.io'], false);
-        $project = new Document(['$id' => 'project1', 'name' => 'Test Project', 'region' => 'default']);
-        $comment->addBuild($project, new Document(['$id' => 'landing', 'name' => 'Landing']), 'site', 'ready', 'dep1', ['type' => 'logs'], 'https://landing.appwrite.network', 'cc9b0134304a79ee544b145f9ed3c1ca96e79b05');
-        $comment->addBuild($project, new Document(['$id' => 'billing', 'name' => 'Billing']), 'function', 'ready', 'dep2', ['type' => 'logs'], '', 'cc9b0134304a79ee544b145f9ed3c1ca96e79b05');
+        $this->withEnvironment([Https::VARIABLE_FORCE => Https::ENABLED], function (): void {
+            $comment = new Comment(['consoleUrl' => 'https://cloud.appwrite.io/console', 'consoleHostname' => 'cloud.appwrite.io'], false);
+            $project = new Document(['$id' => 'project1', 'name' => 'Test Project', 'region' => 'default']);
+            $comment->addBuild($project, new Document(['$id' => 'landing', 'name' => 'Landing']), 'site', 'ready', 'dep1', ['type' => 'logs'], 'https://landing.appwrite.network', 'cc9b0134304a79ee544b145f9ed3c1ca96e79b05');
+            $comment->addBuild($project, new Document(['$id' => 'billing', 'name' => 'Billing']), 'function', 'ready', 'dep2', ['type' => 'logs'], '', 'cc9b0134304a79ee544b145f9ed3c1ca96e79b05');
 
-        $text = $comment->generateComment();
+            $text = $comment->generateComment();
 
-        // Name, commit and status first, the Console link last; a site adds its preview in between
-        $this->assertStringContainsString("| Site | Commit | Status | Preview | QR | Details |\n", $text);
-        $this->assertStringContainsString("| Function | Commit | Status | Details |\n", $text);
-        // The QR link's scheme follows _APP_OPTIONS_FORCE_HTTPS
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
-        $this->assertStringContainsString('| **Landing** | `cc9b013` |  _Ready_ | [Preview URL](https://landing.appwrite.network) | [QR Code](' . $protocol . '://cloud.appwrite.io/v1/avatars/qr?text=https%3A%2F%2Flanding.appwrite.network) | [View logs](https://cloud.appwrite.io/console/projects/project1/sites/landing/deployments/dep1) |', $text);
-        $this->assertStringContainsString('| **Billing** | `cc9b013` |  _Ready_ | [View logs](https://cloud.appwrite.io/console/projects/project1/functions/billing/deployments/dep2) |', $text);
+            // Name, commit and status first, the Console link last; a site adds its preview in between
+            $this->assertStringContainsString("| Site | Commit | Status | Preview | QR | Details |\n", $text);
+            $this->assertStringContainsString("| Function | Commit | Status | Details |\n", $text);
+            $this->assertStringContainsString('| **Landing** | `cc9b013` |  _Ready_ | [Preview URL](https://landing.appwrite.network) | [QR Code](https://cloud.appwrite.io/v1/avatars/qr?text=https%3A%2F%2Flanding.appwrite.network) | [View logs](https://cloud.appwrite.io/console/projects/project1/sites/landing/deployments/dep1) |', $text);
+            $this->assertStringContainsString('| **Billing** | `cc9b013` |  _Ready_ | [View logs](https://cloud.appwrite.io/console/projects/project1/functions/billing/deployments/dep2) |', $text);
+        });
+    }
+
+    /**
+     * @param array<string, string> $variables
+     */
+    #[DataProvider('forcedHttpsCases')]
+    public function testConsoleLinksFollowForcedHttps(array $variables, string $scheme): void
+    {
+        $this->withEnvironment($variables, function () use ($scheme): void {
+            $comment = new Comment(['consoleUrl' => 'https://cloud.appwrite.io/console', 'consoleHostname' => 'cloud.appwrite.io']);
+            $project = new Document(['$id' => 'project1', 'name' => 'Test Project', 'region' => 'default']);
+            $comment->addBuild($project, new Document(['$id' => 'landing', 'name' => 'Landing']), 'site', 'ready', 'dep1', ['type' => 'logs'], 'https://landing.appwrite.network', 'cc9b0134304a79ee544b145f9ed3c1ca96e79b05');
+
+            $text = $comment->generateComment();
+
+            $this->assertStringContainsString('](' . $scheme . '://cloud.appwrite.io/v1/avatars/qr?text=', $text);
+            $this->assertStringContainsString('src="' . $scheme . '://cloud.appwrite.io/images/vcs/status-ready-light.png"', $text);
+        });
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, string}>
+     */
+    public static function forcedHttpsCases(): array
+    {
+        return [
+            'unset' => [[], 'http'],
+            'disabled' => [[Https::VARIABLE_FORCE => Https::DISABLED], 'http'],
+            'enabled' => [[Https::VARIABLE_FORCE => Https::ENABLED], 'https'],
+        ];
     }
 
     public function testCanceledBuildShowsItsStatus(): void

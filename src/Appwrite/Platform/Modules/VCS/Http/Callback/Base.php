@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\Callback;
 use Appwrite\Auth\OAuth2;
 use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\Https;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Permission as AppwritePermission;
 use Appwrite\Utopia\Database\Documents\User;
@@ -20,7 +21,6 @@ use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\System\System;
 use Utopia\Validator\Text;
 
 /**
@@ -134,7 +134,7 @@ abstract class Base extends Action
             return;
         }
 
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+        $protocol = Https::scheme();
         $hostname = $platform['consoleHostname'] ?? '';
         $callback = $protocol . '://' . $hostname . '/v1/vcs/' . $key . '/callback';
         // The VCS endpoints are the operator's own (_APP_VCS_*), which may be on a private network

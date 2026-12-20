@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Unit\Deployment;
 
 use Appwrite\Deployment\GitAction;
+use Appwrite\Network\Https;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -13,6 +15,7 @@ use Utopia\VCS\Adapter\Git;
 final class GitActionTest extends TestCase
 {
     private const array PLATFORM = ['consoleUrl' => 'https://cloud.appwrite.io/console'];
+    private const string VARIABLE_ROUTER_FORCE = '_APP_OPTIONS_ROUTER_FORCE_HTTPS';
 
     /** @var list<array<string, string>> The deployments reported to the provider, in order */
     private array $deployments = [];
@@ -73,6 +76,48 @@ final class GitActionTest extends TestCase
         $this->assertSame([], $this->checks, 'The build result stands after its deployment is deleted');
         $this->assertSame('inactive', $this->deployments[0]['state']);
         $this->assertSame('', $this->deployments[0]['url']);
+    }
+
+    /**
+     * @param array<string, string> $variables
+     */
+    #[DataProvider('previewSchemeCases')]
+    public function testPreviewUrlFollowsForcedHttps(array $variables, string $url): void
+    {
+        $this->assertSame($url, $this->previewUrl($variables));
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, string}>
+     */
+    public static function previewSchemeCases(): array
+    {
+        return [
+            'unset' => [[], 'http://landing-build.appwrite.network'],
+            'legacy true' => [[Https::VARIABLE_FORCE => 'true'], 'http://landing-build.appwrite.network'],
+            'enabled' => [[Https::VARIABLE_FORCE => Https::ENABLED], 'https://landing-build.appwrite.network'],
+            'router forced' => [[self::VARIABLE_ROUTER_FORCE => Https::ENABLED], 'https://landing-build.appwrite.network'],
+        ];
+    }
+
+    /**
+     * @param array<string, string> $variables the forcing variables left out are unset
+     */
+    private function previewUrl(array $variables): string
+    {
+        $previous = [];
+        foreach ([Https::VARIABLE_FORCE, self::VARIABLE_ROUTER_FORCE] as $name) {
+            $previous[$name] = \getenv($name);
+            \putenv(\array_key_exists($name, $variables) ? $name . '=' . $variables[$name] : $name);
+        }
+
+        try {
+            return GitAction::previewUrl(new Document(['domain' => 'landing-build.appwrite.network']));
+        } finally {
+            foreach ($previous as $name => $value) {
+                \putenv($value === false ? $name : $name . '=' . $value);
+            }
+        }
     }
 
     private function vcs(): Git
