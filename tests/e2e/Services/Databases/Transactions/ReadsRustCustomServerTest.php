@@ -434,7 +434,7 @@ final class ReadsRustCustomServerTest extends Scope
         }
     }
 
-    public function testMixedBatchFallsBackBeforeStagingAcrossBothApis(): void
+    public function testStageCounterOperationsAcrossBothApis(): void
     {
         $headers = $this->headers + $this->getHeaders();
         $database = Id::unique();
@@ -444,6 +444,47 @@ final class ReadsRustCustomServerTest extends Scope
             ['databases', 'collectionId', 'documentId', 'attribute'],
             ['tablesdb', 'tableId', 'rowId', 'column'],
         ] as [$api, $container, $item, $field]) {
+            foreach ([$this->php, $this->rust] as $writer) {
+                $id = $this->startTransaction($headers);
+                $transaction = "/$api/transactions/$id";
+                $record = Id::unique();
+                $target = ['databaseId' => $database, $container => 'books', $item => $record];
+                $batch = ['operations' => [
+                    $target + ['action' => 'create', 'data' => ['balance' => 10]],
+                    $target + ['action' => 'increment', 'data' => [$field => 'balance', 'value' => 3]],
+                    $target + ['action' => 'decrement', 'data' => [$field => 'balance']],
+                ]];
+                $direct = $headers + ['x-appwrite-fallback' => '1'];
+                $bad = $batch;
+                $bad['operations'][2]['data']['value'] = 'three';
+                $refused = $writer->call(Client::METHOD_POST, "$transaction/operations", $direct, $bad, followRedirects: false);
+                $this->assertSame(400, $refused['headers']['status-code']);
+                $this->assertStringEndsWith("Key 'value' must be a numeric value for decrement", $refused['body']['message']);
+                $empty = $this->php->call(Client::METHOD_GET, $transaction, $headers);
+                $this->assertSame(0, $empty['body']['operations']);
+
+                $staged = $writer->call(Client::METHOD_POST, "$transaction/operations", $direct, $batch, followRedirects: false);
+                $this->assertSame(201, $staged['headers']['status-code']);
+                $this->assertSame(3, $staged['body']['operations']);
+                $this->assertRowView("$rows/$record", $headers, ['transactionId' => $id], ['balance' => 12]);
+                $this->assertRowView("$rows/$record", $headers, [], null);
+                $finished = $this->php->call(Client::METHOD_PATCH, $transaction, $headers, ['commit' => true]);
+                $this->assertSame(200, $finished['headers']['status-code']);
+                $this->assertRowView("$rows/$record", $headers, [], ['balance' => 12]);
+            }
+        }
+    }
+
+    public function testMixedBatchFallsBackBeforeStagingAcrossBothApis(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $database = Id::unique();
+        $rows = $this->rows([['key' => 'balance', 'type' => 'integer', 'required' => true]], $database);
+
+        foreach ([
+            ['databases', 'collectionId', 'documentId'],
+            ['tablesdb', 'tableId', 'rowId'],
+        ] as [$api, $container, $item]) {
             $counter = Id::unique();
             $record = Id::unique();
             $seed = $this->php->call(Client::METHOD_POST, $rows, $headers, ['rowId' => $counter, 'data' => ['balance' => 10]]);
@@ -454,7 +495,7 @@ final class ReadsRustCustomServerTest extends Scope
             $target = ['databaseId' => $database, $container => 'books'];
             $batch = ['operations' => [
                 $target + ['action' => 'create', $item => $record, 'data' => ['balance' => 1]],
-                $target + ['action' => 'increment', $item => $counter, 'data' => [$field => 'balance', 'value' => 3]],
+                $target + ['action' => 'upsert', $item => $counter, 'data' => ['balance' => 13]],
             ]];
 
             // Block forwarding first. Even the supported create must remain unstaged.
