@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Console\Http\Variables;
 
+use Appwrite\Network\Https;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
@@ -116,7 +117,7 @@ class Get extends Action
             '_APP_REVIEWS_ENABLED' => System::getEnv('_APP_REVIEWS_SECRET', '') !== '',
             '_APP_DOMAIN_SITES' => $platform['sitesDomain'],
             '_APP_DOMAIN_FUNCTIONS' => $platform['functionsDomain'],
-            '_APP_OPTIONS_FORCE_HTTPS' => System::getEnv('_APP_OPTIONS_FORCE_HTTPS'),
+            Https::VARIABLE_FORCE => System::getEnv(Https::VARIABLE_FORCE),
             '_APP_DOMAINS_NAMESERVERS' => System::getEnv('_APP_DOMAINS_NAMESERVERS'),
             '_APP_DB_ADAPTER' => System::getEnv('_APP_DB_ADAPTER', 'mariadb'),
             'supportForAttributes' => $adapter->supports(Capability::DefinedAttributes),

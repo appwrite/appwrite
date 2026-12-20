@@ -214,12 +214,12 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
     $type = $rule->getAttribute('type', '');
 
     if ($type === 'deployment') {
-        if (System::getEnv('_APP_OPTIONS_ROUTER_FORCE_HTTPS', 'disabled') === 'enabled') { // Force HTTPS
-            if ($request->getProtocol() !== 'https') {
+        if (Https::forces(System::getEnv(Https::VARIABLE_ROUTER_FORCE))) {
+            if ($request->getProtocol() !== Https::SCHEME) {
                 if ($request->getMethod() !== Request::METHOD_GET) {
                     throw new AppwriteException(AppwriteException::GENERAL_PROTOCOL_UNSUPPORTED, 'Method unsupported over HTTP. Please use HTTPS instead.', view: $errorView);
                 }
-                $response->redirect('https://' . $request->getHostname() . $request->getURI());
+                $response->redirect(Https::SCHEME . '://' . $request->getHostname() . $request->getURI());
                 return false;
             }
         }

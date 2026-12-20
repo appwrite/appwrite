@@ -3,6 +3,7 @@
 namespace Appwrite\Deployment;
 
 use Appwrite\Network\Https;
+use Appwrite\Network\Platform;
 use Appwrite\Vcs\Comment;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Utopia\Console\Console;
@@ -17,7 +18,7 @@ use Utopia\VCS\Adapter\Git;
  * commit, the deployed resource where the provider shows deployments and,
  * for pull-request deployments, the PR comment listing the build with its
  * console and preview links. Shared by both build backends; callers own
- * error handling — a failed report never fails a build.
+ * error handling, so a failed report never fails a build.
  */
 final class GitAction
 {
@@ -280,9 +281,9 @@ final class GitAction
             return '';
         }
 
-        $https = Https::enabled() || System::getEnv('_APP_OPTIONS_ROUTER_FORCE_HTTPS', 'disabled') === 'enabled';
+        $https = Https::enabled() || Https::forces(System::getEnv(Https::VARIABLE_ROUTER_FORCE));
 
-        return ($https ? 'https' : 'http') . '://' . $rule->getAttribute('domain', '');
+        return ($https ? Platform::SCHEME_HTTPS : Platform::SCHEME_HTTP) . '://' . $rule->getAttribute('domain', '');
     }
 
     /**

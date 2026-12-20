@@ -130,7 +130,7 @@ class Doctor extends Action
             Console::log('🟢 HTTPS force option is enabled');
         }
 
-        if ('enabled' !== System::getEnv('_APP_OPTIONS_ROUTER_FORCE_HTTPS', 'disabled')) {
+        if (!Https::forces(System::getEnv(Https::VARIABLE_ROUTER_FORCE))) {
             Console::log('🔴 HTTPS force option is disabled for function/site domains');
         } else {
             Console::log('🟢 HTTPS force option is enabled for function/site domains');

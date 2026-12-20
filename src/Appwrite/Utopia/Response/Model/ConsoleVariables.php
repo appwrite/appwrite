@@ -2,6 +2,7 @@
 
 namespace Appwrite\Utopia\Response\Model;
 
+use Appwrite\Network\Https;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Model;
 
@@ -110,7 +111,7 @@ class ConsoleVariables extends Model
                 'example' => 'functions.localhost',
             ])
             ->addRule(
-                '_APP_OPTIONS_FORCE_HTTPS',
+                Https::VARIABLE_FORCE,
                 [
                     'type' => self::TYPE_STRING,
                     'description' => 'Defines if HTTPS is enforced for all requests.',

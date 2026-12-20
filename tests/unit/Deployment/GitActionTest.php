@@ -8,14 +8,16 @@ use Appwrite\Deployment\GitAction;
 use Appwrite\Network\Https;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Network\Environment;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\VCS\Adapter\Git;
 
 final class GitActionTest extends TestCase
 {
+    use Environment;
+
     private const array PLATFORM = ['consoleUrl' => 'https://cloud.appwrite.io/console'];
-    private const string VARIABLE_ROUTER_FORCE = '_APP_OPTIONS_ROUTER_FORCE_HTTPS';
 
     /** @var list<array<string, string>> The deployments reported to the provider, in order */
     private array $deployments = [];
@@ -96,7 +98,7 @@ final class GitActionTest extends TestCase
             'unset' => [[], 'http://landing-build.appwrite.network'],
             'legacy true' => [[Https::VARIABLE_FORCE => 'true'], 'http://landing-build.appwrite.network'],
             'enabled' => [[Https::VARIABLE_FORCE => Https::ENABLED], 'https://landing-build.appwrite.network'],
-            'router forced' => [[self::VARIABLE_ROUTER_FORCE => Https::ENABLED], 'https://landing-build.appwrite.network'],
+            'router forced' => [[Https::VARIABLE_ROUTER_FORCE => Https::ENABLED], 'https://landing-build.appwrite.network'],
         ];
     }
 
@@ -105,19 +107,7 @@ final class GitActionTest extends TestCase
      */
     private function previewUrl(array $variables): string
     {
-        $previous = [];
-        foreach ([Https::VARIABLE_FORCE, self::VARIABLE_ROUTER_FORCE] as $name) {
-            $previous[$name] = \getenv($name);
-            \putenv(\array_key_exists($name, $variables) ? $name . '=' . $variables[$name] : $name);
-        }
-
-        try {
-            return GitAction::previewUrl(new Document(['domain' => 'landing-build.appwrite.network']));
-        } finally {
-            foreach ($previous as $name => $value) {
-                \putenv($value === false ? $name : $name . '=' . $value);
-            }
-        }
+        return $this->withEnvironment($variables, fn (): string => GitAction::previewUrl(new Document(['domain' => 'landing-build.appwrite.network'])));
     }
 
     private function vcs(): Git

@@ -8,19 +8,15 @@ use Appwrite\Network\Https;
 use Appwrite\Network\InternalHosts;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Network\Environment;
 
 final class PlatformTest extends TestCase
 {
+    use Environment;
+
     private const string CONFIG = __DIR__ . '/../../../app/config/platform.php';
-    private const string VARIABLE_CONSOLE_URL = '_APP_CONSOLE_URL';
     private const string DOMAIN = 'appwrite.example.com';
     private const string CONSOLE_DOMAIN = 'console.example.com';
-    private const array VARIABLES = [
-        Https::VARIABLE_FORCE,
-        self::VARIABLE_CONSOLE_URL,
-        InternalHosts::VARIABLE_DOMAIN,
-        InternalHosts::VARIABLE_CONSOLE_DOMAIN,
-    ];
 
     /**
      * @return array<string, array{?string, string}>
@@ -78,23 +74,7 @@ final class PlatformTest extends TestCase
      */
     private function load(array $variables): array
     {
-        $previous = [];
-        foreach (self::VARIABLES as $name) {
-            $previous[$name] = \getenv($name);
-        }
-
-        try {
-            foreach (self::VARIABLES as $name) {
-                $value = $variables[$name] ?? null;
-                \putenv($value === null ? $name : $name . '=' . $value);
-            }
-
-            $platform = include self::CONFIG;
-        } finally {
-            foreach ($previous as $name => $value) {
-                \putenv($value === false ? $name : $name . '=' . $value);
-            }
-        }
+        $platform = $this->withEnvironment($variables, fn (): mixed => include self::CONFIG);
 
         $this->assertIsArray($platform);
 

@@ -129,6 +129,7 @@ final class HttpsTest extends TestCase
     {
         $variables = $force === null ? [] : [Https::VARIABLE_FORCE => $force];
 
+        $this->assertSame($enabled, Https::forces($force));
         $this->withEnvironment($variables, function () use ($enabled, $scheme): void {
             $this->assertSame($enabled, Https::enabled());
             $this->assertSame($scheme, Https::scheme());

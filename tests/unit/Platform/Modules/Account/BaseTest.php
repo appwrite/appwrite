@@ -10,6 +10,7 @@ use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Request;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Network\Environment;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
 
@@ -91,20 +92,18 @@ final class OwnCallbackProject extends Project
  */
 final class BaseTest extends TestCase
 {
-    private string|false $forceHttps = false;
+    use Environment;
 
     /** @var array<string, mixed>|null */
     private ?array $providers = null;
 
     protected function setUp(): void
     {
-        $this->forceHttps = \getenv(Https::VARIABLE_FORCE);
         $this->providers = Config::getParam('oAuthProviders', null);
     }
 
     protected function tearDown(): void
     {
-        \putenv($this->forceHttps === false ? Https::VARIABLE_FORCE : Https::VARIABLE_FORCE . '=' . $this->forceHttps);
         Config::setParam('oAuthProviders', $this->providers);
     }
 
@@ -126,21 +125,23 @@ final class BaseTest extends TestCase
     #[DataProvider('callbacks')]
     public function testOAuth2CallbackIsOnTheHostTheRequestCameTo(?string $forceHttps, string $hostname, string $port, string $origin): void
     {
-        \putenv($forceHttps === null ? Https::VARIABLE_FORCE : Https::VARIABLE_FORCE . '=' . $forceHttps);
         $project = new Document(['$id' => 'shop']);
         $request = new FakeRequest($hostname, $port);
 
-        $this->assertSame($origin . '/v1/account/sessions/oauth2/callback/github/shop', (new StockFlow())->callbackFor('github', $project, $request));
-        $this->assertSame($origin . '/v1/own/callback', (new OwnRouteFlow())->callbackFor('own', $project, $request), 'A flow on a route of its own changes the path, not the host.');
+        $this->withEnvironment([Https::VARIABLE_FORCE => $forceHttps], function () use ($origin, $project, $request): void {
+            $this->assertSame($origin . '/v1/account/sessions/oauth2/callback/github/shop', (new StockFlow())->callbackFor('github', $project, $request));
+            $this->assertSame($origin . '/v1/own/callback', (new OwnRouteFlow())->callbackFor('own', $project, $request), 'A flow on a route of its own changes the path, not the host.');
+        });
     }
 
     public function testOAuth2CallbackPathIsTheProjects(): void
     {
-        \putenv(Https::VARIABLE_FORCE . '=' . Https::ENABLED);
         $request = new FakeRequest('cloud.example.com', '443');
 
-        $this->assertSame('https://cloud.example.com/v1/account/sessions/oauth2/callback/github/shop', (new StockFlow())->callbackFor('github', new Project(['$id' => 'shop']), $request));
-        $this->assertSame('https://cloud.example.com/v1/own/github/shop', (new StockFlow())->callbackFor('github', new OwnCallbackProject(['$id' => 'shop']), $request));
+        $this->withEnvironment([Https::VARIABLE_FORCE => Https::ENABLED], function () use ($request): void {
+            $this->assertSame('https://cloud.example.com/v1/account/sessions/oauth2/callback/github/shop', (new StockFlow())->callbackFor('github', new Project(['$id' => 'shop']), $request));
+            $this->assertSame('https://cloud.example.com/v1/own/github/shop', (new StockFlow())->callbackFor('github', new OwnCallbackProject(['$id' => 'shop']), $request));
+        });
     }
 
     public function testOAuth2ProviderIsWhatTheConfigListsForIt(): void

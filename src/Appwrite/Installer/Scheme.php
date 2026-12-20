@@ -40,7 +40,7 @@ final readonly class Scheme
 
     public static function fromExisting(?string $value): bool
     {
-        return $value === self::ENABLED;
+        return Https::forces($value);
     }
 
     public static function carried(?string $value): string

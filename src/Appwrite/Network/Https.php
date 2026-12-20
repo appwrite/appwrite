@@ -6,11 +6,12 @@ use Utopia\System\System;
 
 final readonly class Https
 {
-    public const string SCHEME = 'https';
+    public const string SCHEME = Platform::SCHEME_HTTPS;
     public const string HEADER_FORWARDED_PROTOCOL = 'x-forwarded-proto';
     public const string ENABLED = 'enabled';
     public const string DISABLED = 'disabled';
     public const string VARIABLE_FORCE = '_APP_OPTIONS_FORCE_HTTPS';
+    public const string VARIABLE_ROUTER_FORCE = '_APP_OPTIONS_ROUTER_FORCE_HTTPS';
     public const string LOCALHOST = 'localhost';
 
     private const string PORT_SEPARATOR = ':';
@@ -34,14 +35,19 @@ final readonly class Https
         );
     }
 
+    public static function forces(?string $value): bool
+    {
+        return $value === self::ENABLED;
+    }
+
     public static function enabled(): bool
     {
-        return System::getEnv(self::VARIABLE_FORCE, self::DISABLED) === self::ENABLED;
+        return self::forces(System::getEnv(self::VARIABLE_FORCE));
     }
 
     public static function scheme(): string
     {
-        return self::enabled() ? self::SCHEME : Platform::SCHEME_HTTP;
+        return self::enabled() ? Platform::SCHEME_HTTPS : Platform::SCHEME_HTTP;
     }
 
     public function refuses(string $protocol, string $host, string $forwardedProtocol): bool

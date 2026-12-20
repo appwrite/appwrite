@@ -10,20 +10,26 @@ use Appwrite\Network\RouterProtection;
 
 trait Environment
 {
+    private const string VARIABLE_CONSOLE_URL = '_APP_CONSOLE_URL';
+
     private const array VARIABLES = [
         Https::VARIABLE_FORCE,
+        Https::VARIABLE_ROUTER_FORCE,
         RouterProtection::VARIABLE,
         InternalHosts::VARIABLE_JOBS_ENDPOINT,
         InternalHosts::VARIABLE_MIGRATION_HOST,
         InternalHosts::VARIABLE_DOMAIN,
         InternalHosts::VARIABLE_CONSOLE_DOMAIN,
+        self::VARIABLE_CONSOLE_URL,
     ];
 
     /**
-     * @param array<string, string> $variables the variables of VARIABLES left out are unset
-     * @param \Closure(): void $test
+     * @template T
+     * @param array<string, ?string> $variables a null value, or a variable of VARIABLES left out, is unset
+     * @param \Closure(): T $test
+     * @return T
      */
-    private function withEnvironment(array $variables, \Closure $test): void
+    private function withEnvironment(array $variables, \Closure $test): mixed
     {
         $previous = [];
         foreach (self::VARIABLES as $name) {
@@ -32,10 +38,11 @@ trait Environment
 
         try {
             foreach (self::VARIABLES as $name) {
-                \putenv(\array_key_exists($name, $variables) ? $name . '=' . $variables[$name] : $name);
+                $value = $variables[$name] ?? null;
+                \putenv($value === null ? $name : $name . '=' . $value);
             }
 
-            $test();
+            return $test();
         } finally {
             foreach ($previous as $name => $value) {
                 \putenv($value === false ? $name : $name . '=' . $value);
