@@ -6,6 +6,8 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\StaticList;
+use Appwrite\Utopia\Database\Validator\Queries\Scopes;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
@@ -45,16 +47,15 @@ class XList extends Action
                 contentType: ContentType::JSON
             ))
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
+            ->param('queries', [], new Scopes(), 'Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries are allowed, each ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long. You may filter on the following attributes: ' . \implode(', ', Scopes::ALLOWED_ATTRIBUTES), true)
             ->inject('response')
             ->callback($this->action(...));
     }
 
-    public function action(bool $includeTotal, Response $response): void
+    public function action(bool $includeTotal, array $queries, Response $response): void
     {
-        $scopesConfig = Config::getParam('projectScopes', []);
-
         $scopes = [];
-        foreach ($scopesConfig as $scopeId => $scope) {
+        foreach (Config::getParam('projectScopes', []) as $scopeId => $scope) {
             $scopes[] = new Document([
                 '$id' => $scopeId,
                 'description' => $scope['description'] ?? '',
@@ -63,9 +64,12 @@ class XList extends Action
             ]);
         }
 
+        $list = new StaticList('scopes', Scopes::attributes(), $scopes);
+        ['documents' => $documents, 'total' => $total] = $list->find($queries, $includeTotal);
+
         $response->dynamic(new Document([
-            'total' => $includeTotal ? \count($scopes) : 0,
-            'scopes' => $scopes,
+            'total' => $total,
+            'scopes' => $documents,
         ]), Response::MODEL_CONSOLE_KEY_SCOPE_LIST);
     }
 }

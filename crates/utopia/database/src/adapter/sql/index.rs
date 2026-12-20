@@ -6,7 +6,7 @@
 //! `createFulltextIndex()`, `getTenantSqlLiteral()`,
 //! `dropFulltextIndexById()`, `resolveFulltextTableById()`,
 //! `getFulltextTablesByIndexId()`, `findFulltextTables()`,
-//! `escapeLikePattern()`.
+//! `escapeLikePattern()`; MariaDB `getSharedIndexes()`.
 
 use utopia_query::schema::{ColumnType, IndexOptions, IndexType};
 
@@ -444,6 +444,33 @@ impl Sql {
         self.execute(&mut prepared).await
     }
 
+    /// MariaDB `getSharedIndexes()`: the lowercased keys of the indexes the
+    /// stored definitions of `collection` list for every tenant but `owner`,
+    /// under shared tables; empty otherwise, and on Postgres and SQLite.
+    #[cfg(feature = "mariadb")]
+    pub(crate) async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        if !self.engine.is_mariadb_family() || !self.shared_tables() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} = ? AND NOT ({} <=> ?)",
+            self.quote(crate::collection::INDEXES),
+            self.table(database::METADATA),
+            self.quote(storage::UID),
+            self.quote(storage::TENANT)
+        );
+        let mut prepared = self.prepare_statement(&sql, Some(Event::IndexDelete)).await?;
+        prepared.bind_value(1, string(collection), ParamType::Str)?;
+        prepared.bind_value(2, owner.clone(), ParamType::Str)?;
+        let definitions = async {
+            self.execute(&mut prepared).await?;
+            prepared.column(0)
+        }
+        .await
+        .map_err(|e| self.process_exception(e))?;
+        Ok(definitions.iter().flat_map(crate::adapter::index_keys).collect())
+    }
+
     /// `deleteIndex()`
     pub(crate) async fn delete_index(&self, collection: &str, key: &str) -> Result<bool> {
         self.delete_index_with_event(collection, key, Event::IndexDelete).await
@@ -620,7 +647,8 @@ impl Sql {
     }
 
     /// SQLite `dropFulltextIndexById()`: drops the FTS5 table backing index
-    /// `id` and its triggers; `false` when the collection has none.
+    /// `id` and its triggers; `false` when the collection has none, or every
+    /// one serves another index of the stored definition.
     pub(crate) async fn drop_fulltext_index_by_id(&self, collection: &str, id: &str, event: Event) -> Result<bool> {
         let tables = self.find_fulltext_tables(collection).await?;
         if tables.is_empty() {
@@ -628,12 +656,19 @@ impl Sql {
         }
         let fts = match self.resolve_fulltext_table_by_id(collection, id, &tables).await? {
             Some(table) => table,
-            None if tables.len() == 1 => tables[0].clone(),
             None => {
-                return Err(Error::database(format!(
-                    "Cannot resolve fulltext index '{id}' on '{collection}': {} FTS5 tables exist and metadata does not match any of them.",
-                    tables.len()
-                )));
+                let mapped = self.fulltext_tables_by_index_id(collection).await?;
+                let mut unmapped: Vec<String> =
+                    tables.into_iter().filter(|table| !mapped.iter().any(|(_, served)| served == table)).collect();
+                match unmapped.len() {
+                    0 => return Ok(false),
+                    1 => unmapped.remove(0),
+                    count => {
+                        return Err(Error::database(format!(
+                            "Cannot resolve fulltext index '{id}' on '{collection}': {count} FTS5 tables exist and metadata does not match any of them."
+                        )));
+                    }
+                }
             }
         };
         self.start_transaction().await?;
