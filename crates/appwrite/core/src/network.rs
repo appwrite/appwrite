@@ -11,7 +11,23 @@ pub const CORS_ALLOW_METHODS: &str = "GET, POST, PUT, PATCH, DELETE";
 pub const CORS_ALLOW_HEADERS: &str = "Accept, Origin, Cookie, Set-Cookie, Content-Type, Content-Range, X-Appwrite-Project, X-Appwrite-Key, X-Appwrite-Locale, X-Appwrite-Mode, X-Appwrite-JWT, X-Appwrite-Organization, X-Appwrite-Environment, X-Appwrite-Response-Format, X-Appwrite-Timeout, X-Appwrite-ID, X-Appwrite-Timestamp, X-Appwrite-Session, X-Appwrite-Platform, X-Appwrite-Impersonate-User-Id, X-Appwrite-Impersonate-User-Email, X-Appwrite-Impersonate-User-Phone, X-Appwrite-Reason, X-SDK-Version, X-SDK-Name, X-SDK-Language, X-SDK-Platform, X-SDK-GraphQL, X-SDK-Profile, Range, Cache-Control, Expires, Pragma, X-Fallback-Cookies, X-Requested-With, X-Forwarded-For, X-Forwarded-User-Agent, X-Forwarded-IP";
 pub const CORS_EXPOSE_HEADERS: &str = "X-Appwrite-Session, X-Fallback-Cookies";
 
+pub const FORCE_HTTPS: &str = "_APP_OPTIONS_FORCE_HTTPS";
+pub const FORCE_HTTPS_ENABLED: &str = "enabled";
+pub const SCHEME_HTTP: &str = "http";
+pub const SCHEME_HTTPS: &str = "https";
+
 const LOOPBACK_ALIASES: [&str; 2] = ["127.0.0.1", "[::1]"];
+
+/// `Https::enabled()`: only `enabled` forces https, so a missing, empty, `disabled` or legacy
+/// value such as `true` serves http, as the force-HTTPS guard and the installer read it.
+pub fn https_forced(value: Option<&str>) -> bool {
+    value == Some(FORCE_HTTPS_ENABLED)
+}
+
+/// `Https::scheme()`.
+pub fn scheme(forced: bool) -> &'static str {
+    if forced { SCHEME_HTTPS } else { SCHEME_HTTP }
+}
 
 /// Host of a URL (`parse_url($url, PHP_URL_HOST)`), lower-cased.
 pub fn url_host(url: &str) -> Option<String> {
@@ -463,6 +479,23 @@ mod tests {
         let value = |name: &str| cors.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).unwrap();
         assert_eq!(value("access-control-allow-headers"), format!("{CORS_ALLOW_HEADERS}, X-Edition, Authorization"));
         assert_eq!(value("access-control-expose-headers"), "X-Appwrite-Session, X-Fallback-Cookies, Date");
+    }
+
+    #[test]
+    fn only_enabled_forces_https() {
+        for value in [None, Some(""), Some("true"), Some("disabled"), Some("Enabled"), Some(" enabled")] {
+            assert!(!https_forced(value), "{value:?}");
+        }
+        assert!(https_forced(Some("enabled")));
+    }
+
+    #[test]
+    fn the_scheme_follows_forced_https() {
+        assert_eq!(scheme(true), "https");
+        assert_eq!(scheme(false), "http");
+        assert_eq!(scheme(https_forced(None)), "http");
+        assert_eq!(scheme(https_forced(Some("true"))), "http");
+        assert_eq!(scheme(https_forced(Some("enabled"))), "https");
     }
 
     /// With HTTPS forced (`_APP_OPTIONS_FORCE_HTTPS`), plain `http` is refused unless the host is

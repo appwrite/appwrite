@@ -8,14 +8,15 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::network;
 use appwrite_core::platform::{DefaultHooks, Platform};
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use serde_json::{Map, Value as Json, json};
 use support::{
-    Answer, Arguments, Commands, get, platform_configured, recording_redis, remove_databases, send, send_json, stack,
-    stack_with_mock,
+    Answer, Arguments, Commands, Stack, get, platform_configured, recording_redis, remove_databases, send, send_json,
+    stack, stack_configured, stack_with_mock,
 };
 use tower::Service;
 use utopia_client::adapter::{Adapter, ChunkSink, ResponseHook, TransportConfig};
@@ -226,14 +227,29 @@ async fn the_callback_forwards_to_the_redirect() {
     assert_eq!(answer.status, 301, "{}", answer.body);
     assert_eq!(
         location(&answer),
-        "https://localhost/v1/account/sessions/oauth2/mock/redirect?code=abcdef&state=s+t&project=p1"
+        "http://localhost/v1/account/sessions/oauth2/mock/redirect?code=abcdef&state=s+t&project=p1"
     );
     remove_databases("oauth2_callback");
 }
 
 #[utopia_async::test]
-async fn the_form_post_callback_forwards_the_submitted_fields() {
-    let stack = stack("oauth2_form_post", "{}").await;
+async fn the_callback_forwards_to_the_redirect_over_forced_https() {
+    let stack = stack_configured("oauth2_callback_https", "{}", |config| {
+        config.link_scheme = network::scheme(network::https_forced(Some(network::FORCE_HTTPS_ENABLED)));
+    })
+    .await;
+    let answer =
+        get(&stack.platform, "/v1/account/sessions/oauth2/callback/mock/p1?code=abcdef&state=s%20t", &[]).await;
+    assert_eq!(answer.status, 301, "{}", answer.body);
+    assert_eq!(
+        location(&answer),
+        "https://localhost/v1/account/sessions/oauth2/mock/redirect?code=abcdef&state=s+t&project=p1"
+    );
+    remove_databases("oauth2_callback_https");
+}
+
+/// Posts the Apple form post callback to `stack` and answers where it forwards.
+async fn form_post_callback(stack: &Stack) -> String {
     let mut service = stack.platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let headers = [("host", "localhost"), ("content-type", "application/x-www-form-urlencoded")];
@@ -242,12 +258,30 @@ async fn the_form_post_callback_forwards_the_submitted_fields() {
         utopia_http::Request::new("POST", "/v1/account/sessions/oauth2/callback/apple/p1", headers.to_vec(), body);
     let response = service.call(request).await.unwrap().into_http();
     assert_eq!(response.status().as_u16(), 301);
-    let to = response.headers().get("location").and_then(|value| value.to_str().ok()).unwrap_or_default();
+    response.headers().get("location").and_then(|value| value.to_str().ok()).unwrap_or_default().to_owned()
+}
+
+#[utopia_async::test]
+async fn the_form_post_callback_forwards_the_submitted_fields() {
+    let stack = stack("oauth2_form_post", "{}").await;
     assert_eq!(
-        to,
-        "https://localhost/v1/account/sessions/oauth2/apple/redirect?code=abcdef&state=s+t&user=%7B%22name%22%3A%22Ada%22%7D&project=p1"
+        form_post_callback(&stack).await,
+        "http://localhost/v1/account/sessions/oauth2/apple/redirect?code=abcdef&state=s+t&user=%7B%22name%22%3A%22Ada%22%7D&project=p1"
     );
     remove_databases("oauth2_form_post");
+}
+
+#[utopia_async::test]
+async fn the_form_post_callback_forwards_over_forced_https() {
+    let stack = stack_configured("oauth2_form_post_https", "{}", |config| {
+        config.link_scheme = network::scheme(network::https_forced(Some(network::FORCE_HTTPS_ENABLED)));
+    })
+    .await;
+    assert_eq!(
+        form_post_callback(&stack).await,
+        "https://localhost/v1/account/sessions/oauth2/apple/redirect?code=abcdef&state=s+t&user=%7B%22name%22%3A%22Ada%22%7D&project=p1"
+    );
+    remove_databases("oauth2_form_post_https");
 }
 
 #[utopia_async::test]

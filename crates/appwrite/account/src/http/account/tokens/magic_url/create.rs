@@ -6,6 +6,7 @@ use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::{Attributes, Token};
+use appwrite_core::network;
 use appwrite_core::params;
 use appwrite_core::platform::params::Bool;
 use appwrite_core::platform::{ActionContext, Authentication, Labels, Limit, Part, Route};
@@ -118,7 +119,7 @@ fn default_url(context: &ActionContext<'_>) -> String {
     let protocol = config.link_scheme;
     let port = context.port();
     let mut base = config.platform.get("consoleUrl").and_then(Json::as_str).unwrap_or("").to_owned();
-    let default = if protocol == "https" { "443" } else { "80" };
+    let default = if protocol == network::SCHEME_HTTPS { "443" } else { "80" };
     if !config.console_url_explicit && !port.is_empty() && port != default {
         base.push(':');
         base.push_str(&port);

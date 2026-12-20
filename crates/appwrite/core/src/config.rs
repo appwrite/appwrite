@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use utopia_system::{env, env_or, env_raw, env_value};
 
+use crate::network;
+
 /// An integer setting: the variable (trimmed) when it is set, not empty or
 /// `"0"`, and an integer; `default` otherwise.
 pub fn env_int(name: &str, default: i64) -> i64 {
@@ -360,8 +362,8 @@ pub struct Config {
     pub system_email_name: String,
     /// `_APP_CONSOLE_URL` is set explicitly (it then carries its own port).
     pub console_url_explicit: bool,
-    /// The scheme the OAuth2 and magic URL links use: `http` when
-    /// `_APP_OPTIONS_FORCE_HTTPS` is `disabled`, else `https`.
+    /// The scheme the OAuth2 and magic URL links use: `https` only when
+    /// `_APP_OPTIONS_FORCE_HTTPS` is `enabled`, else `http`.
     pub link_scheme: &'static str,
     /// `_APP_CONSOLE_ROOT_SESSION=enabled`: console cookies go on the
     /// registrable domain.
@@ -501,9 +503,9 @@ impl Config {
     pub fn from_env() -> Self {
         let domain = env_or("_APP_DOMAIN", "localhost").into_owned();
         let console_domain = env("_APP_CONSOLE_DOMAIN").unwrap_or_else(|| domain.clone());
-        let force_https = env_or("_APP_OPTIONS_FORCE_HTTPS", "disabled") == "enabled";
+        let force_https = network::https_forced(env(network::FORCE_HTTPS).as_deref());
         let console_url = env("_APP_CONSOLE_URL")
-            .unwrap_or_else(|| format!("{}://{}", if force_https { "https" } else { "http" }, console_domain))
+            .unwrap_or_else(|| format!("{}://{}", network::scheme(force_https), console_domain))
             .trim_end_matches('/')
             .to_owned();
 
@@ -615,7 +617,7 @@ impl Config {
             system_email_address: env_or("_APP_SYSTEM_EMAIL_ADDRESS", "team@localhost.test").into_owned(),
             system_email_name: env_or("_APP_SYSTEM_EMAIL_NAME", "Appwrite Server").into_owned(),
             console_url_explicit: env("_APP_CONSOLE_URL").is_some(),
-            link_scheme: if env("_APP_OPTIONS_FORCE_HTTPS").as_deref() == Some("disabled") { "http" } else { "https" },
+            link_scheme: network::scheme(force_https),
             console_root_session: env_or("_APP_CONSOLE_ROOT_SESSION", "disabled") == "enabled",
             console_trusted_projects: list(env("_APP_CONSOLE_TRUSTED_PROJECTS")),
             rules_md5: env_or("_APP_RULES_FORMAT", "") == "md5",
@@ -698,7 +700,7 @@ fn platform(raw: &dyn Fn(&str) -> Option<String>, hostnames: &[String]) -> serde
     let first = |name: &str| env_or(name, "").split(',').next().unwrap_or("").to_owned();
     let domain = env_or("_APP_DOMAIN", "localhost");
     let console_domain = env_or("_APP_CONSOLE_DOMAIN", &domain);
-    let scheme = if env("_APP_OPTIONS_FORCE_HTTPS").as_deref() == Some("disabled") { "http" } else { "https" };
+    let scheme = network::scheme(network::https_forced(env(network::FORCE_HTTPS).as_deref()));
     let console_url =
         env_or("_APP_CONSOLE_URL", &format!("{scheme}://{console_domain}")).trim_end_matches('/').to_owned();
     let mut m = Map::new();

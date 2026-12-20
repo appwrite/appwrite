@@ -15,6 +15,7 @@ use utopia_validators::object::{ArrayList, Text, WhiteList};
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::Project;
+use appwrite_core::network;
 use appwrite_core::params;
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::platform::{ActionContext, Context};
@@ -100,7 +101,7 @@ const ARRAY_ELEMENT_SIZE: usize = 4096;
 /// `APP_LIMIT_ARRAY_PARAMS_SIZE`.
 const ARRAY_PARAMS_SIZE: usize = 100;
 
-/// `System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https'`.
+/// `Https::scheme()`: `https` only when `_APP_OPTIONS_FORCE_HTTPS` is `enabled`.
 pub(crate) fn protocol(context: &ActionContext<'_>) -> &'static str {
     context.config().link_scheme
 }
@@ -125,7 +126,7 @@ pub(crate) fn host_base(context: &ActionContext<'_>) -> String {
 }
 
 fn default_port(protocol: &str) -> &'static str {
-    if protocol == "https" { "443" } else { "80" }
+    if protocol == network::SCHEME_HTTPS { "443" } else { "80" }
 }
 
 /// `$project->getAttribute('oAuthProviders', [])[$key] ?? $default`.
@@ -285,7 +286,7 @@ pub(crate) async fn start(context: &mut ActionContext<'_>, params: Params, token
         expire: Some(now + 3600),
         path: Some("/".to_owned()),
         domain: None,
-        secure: Some(protocol == "https"),
+        secure: Some(protocol == network::SCHEME_HTTPS),
         http_only: Some(true),
         same_site: Some(same_site::LAX.to_owned()),
     });

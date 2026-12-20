@@ -20,6 +20,7 @@ use utopia_database::{Database, Document, PermissionType};
 
 use super::documents::{Attributes, entries, json_fields};
 use crate::Result;
+use crate::network;
 
 /// A project API key (`keys` with `resourceType = projects`).
 #[derive(Debug, Clone)]
@@ -182,11 +183,7 @@ impl Project {
         // `PasskeyConsole::getAuths($platform['consoleUrl'], _APP_CONSOLE_PASSKEY_ORIGINS)`.
         let domain = utopia_system::env_or("_APP_DOMAIN", "localhost").into_owned();
         let console_domain = utopia_system::env_or("_APP_CONSOLE_DOMAIN", &domain).into_owned();
-        let scheme = if utopia_system::env("_APP_OPTIONS_FORCE_HTTPS").as_deref() == Some("disabled") {
-            "http"
-        } else {
-            "https"
-        };
+        let scheme = network::scheme(network::https_forced(utopia_system::env(network::FORCE_HTTPS).as_deref()));
         let console_url = utopia_system::env_or("_APP_CONSOLE_URL", &format!("{scheme}://{console_domain}"))
             .trim_end_matches('/')
             .to_owned();

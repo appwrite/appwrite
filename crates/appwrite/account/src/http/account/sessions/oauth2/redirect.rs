@@ -9,6 +9,7 @@ use utopia_validators::object::Validator;
 
 use appwrite_core::auth::{self, jwt, proofs};
 use appwrite_core::database::documents::{self, Attributes, Session, User};
+use appwrite_core::network;
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::platform::{ActionContext, Context, Labels, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
@@ -843,7 +844,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
                 expire: Some(expire.unix()),
                 path: Some("/".to_owned()),
                 domain: domain.clone(),
-                secure: Some(protocol == "https"),
+                secure: Some(protocol == network::SCHEME_HTTPS),
                 http_only: Some(true),
                 same_site: same_site.map(str::to_owned),
             });
