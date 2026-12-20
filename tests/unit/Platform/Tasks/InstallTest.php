@@ -64,7 +64,7 @@ final class InstallTest extends TestCase
         return $value === null ? $env : $env . Scheme::VARIABLE . '=' . $value . "\n";
     }
 
-    private static function compose(bool $redirect, ?string $inline = null): string
+    private static function compose(bool $redirect, ?string $inline = null, bool $commented = false): string
     {
         $router = 'traefik.http.routers.' . Generator::ROUTER_HTTPS_REDIRECT;
         $middleware = 'traefik.http.middlewares.' . Generator::ROUTER_HTTPS_REDIRECT . '.redirectscheme';
@@ -75,19 +75,17 @@ final class InstallTest extends TestCase
             'traefik.http.routers.appwrite_api_http.rule=PathPrefix(`/`)',
             'traefik.http.routers.appwrite_api_http.service=appwrite_api',
         ];
-
-        if ($redirect) {
-            \array_push(
-                $labels,
-                $router . '.entrypoints=appwrite_web',
-                $router . '.rule=(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !PathPrefix(`/.well-known/acme-challenge`)',
-                $router . '.priority=2000',
-                $router . '.middlewares=' . Generator::ROUTER_HTTPS_REDIRECT,
-                $router . '.service=noop@internal',
-                $middleware . '.scheme=https',
-                $middleware . '.permanent=true',
-            );
-        }
+        $redirects = [
+            $router . '.entrypoints=appwrite_web',
+            $router . '.rule=(Host(`${_APP_DOMAIN}`) || Host(`${_APP_CONSOLE_DOMAIN:-${_APP_DOMAIN}}`)) && !PathPrefix(`/.well-known/acme-challenge`)',
+            $router . '.priority=2000',
+            $router . '.middlewares=' . Generator::ROUTER_HTTPS_REDIRECT,
+            $router . '.service=noop@internal',
+            $middleware . '.scheme=https',
+            $middleware . '.permanent=true',
+        ];
+        $item = static fn (string $label): string => '      - ' . $label;
+        $comment = static fn (string $label): string => '      # - ' . $label;
 
         $environment = [
             '_APP_ENV',
@@ -109,7 +107,8 @@ final class InstallTest extends TestCase
             '    container_name: appwrite',
             '    image: appwrite/appwrite:1.9.0',
             '    labels:',
-            ...\array_map(static fn (string $label): string => '      - ' . $label, $labels),
+            ...\array_map($item, $labels),
+            ...\array_map($commented ? $comment : $item, $redirect || $commented ? $redirects : []),
             '    environment:',
             ...\array_map(static fn (string $variable): string => '      - ' . $variable, $environment),
         ];
@@ -269,6 +268,7 @@ final class InstallTest extends TestCase
         yield 'nothing on disk' => [null, null, Scheme::ENABLED, false, true];
         yield '.env enabled without the router' => [self::compose(false), self::env(Scheme::ENABLED), Scheme::ENABLED, false, false];
         yield '.env enabled with the router' => [self::compose(true), self::env(Scheme::ENABLED), Scheme::ENABLED, false, true];
+        yield '.env enabled with a commented-out router' => [self::compose(false, commented: true), self::env(Scheme::ENABLED), Scheme::ENABLED, false, false];
         yield '.env without the key' => [self::compose(false), self::env(null), Scheme::ENABLED, false, true];
         yield '.env legacy true turned on' => [self::compose(false), self::env(self::LEGACY_TRUE), Scheme::ENABLED, false, true];
         yield '.env legacy true kept' => [self::compose(false), self::env(self::LEGACY_TRUE), self::LEGACY_TRUE, false, false];

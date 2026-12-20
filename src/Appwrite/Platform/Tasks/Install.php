@@ -1899,9 +1899,30 @@ class Install extends Action
         return Scheme::redirects(
             enabled: Scheme::fromExisting($input[Scheme::VARIABLE] ?? null),
             previous: $existing === null ? null : Scheme::fromExisting($existing),
-            previouslyRedirected: \str_contains($compose, Generator::ROUTER_HTTPS_REDIRECT),
+            previouslyRedirected: $this->hasHttpsRedirect($compose),
             explicit: $explicit,
         );
+    }
+
+    private function hasHttpsRedirect(string $compose): bool
+    {
+        if ($compose === '') {
+            return false;
+        }
+
+        try {
+            $labels = (new Compose($compose))->getService(Generator::HTTPS_REDIRECT_SERVICE)->getLabels();
+        } catch (\Throwable) {
+            return false;
+        }
+
+        foreach (\array_keys($labels) as $label) {
+            if (\str_starts_with($label, Generator::HTTPS_REDIRECT_ROUTER . '.')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function existingHttps(string $compose): ?string

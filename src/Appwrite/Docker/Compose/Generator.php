@@ -8,9 +8,9 @@ class Generator
 {
     public const string ROUTER_HTTPS_REDIRECT = 'appwrite_https_redirect';
 
-    private const string HTTPS_REDIRECT_SERVICE = 'appwrite';
+    public const string HTTPS_REDIRECT_SERVICE = 'appwrite';
 
-    private const string HTTPS_REDIRECT_ROUTER = 'traefik.http.routers.' . self::ROUTER_HTTPS_REDIRECT;
+    public const string HTTPS_REDIRECT_ROUTER = 'traefik.http.routers.' . self::ROUTER_HTTPS_REDIRECT;
 
     private const string HTTPS_REDIRECT_MIDDLEWARE = 'traefik.http.middlewares.' . self::ROUTER_HTTPS_REDIRECT . '.redirectscheme';
 
