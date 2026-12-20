@@ -112,6 +112,7 @@ class Install extends Action
         string $domain = '',
         ?string $forceHttps = null
     ): void {
+        $forceHttps = $this->requestedHttps($forceHttps);
         $this->channel = $channel;
         $isUpgrade = $this->isUpgrade;
         $defaultHttpPort = '80';
@@ -1944,6 +1945,11 @@ class Install extends Action
         }
 
         return false;
+    }
+
+    private function requestedHttps(?string $value): ?string
+    {
+        return $value === '' ? null : $value;
     }
 
     private function reusesExistingConfig(bool $isUpgrade): bool

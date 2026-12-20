@@ -170,6 +170,13 @@ final class InstallTest extends TestCase
         return $call($installer);
     }
 
+    private static function requestedHttps(?string $value): ?string
+    {
+        $call = \Closure::bind(static fn (Install $installer): ?string => $installer->requestedHttps($value), null, Install::class);
+
+        return $call(new Install());
+    }
+
     private function reusedHttps(Install $installer, string $requested, bool $explicit): string
     {
         $call = \Closure::bind(static fn (Install $installer): string => $installer->reusedHttps($requested, $explicit), null, Install::class);
@@ -418,6 +425,23 @@ final class InstallTest extends TestCase
                 Scheme::VARIABLE => $this->reusedHttps($installer, Scheme::DISABLED, false),
             ]),
         );
+    }
+
+    /**
+     * @return iterable<string, array{?string, ?string}>
+     */
+    public static function requestedHttpsProvider(): iterable
+    {
+        yield 'absent' => [null, null];
+        yield 'empty' => ['', null];
+        yield 'enabled' => [Scheme::ENABLED, Scheme::ENABLED];
+        yield 'disabled' => [Scheme::DISABLED, Scheme::DISABLED];
+    }
+
+    #[DataProvider('requestedHttpsProvider')]
+    public function testRequestedHttpsTreatsAnEmptyOptionAsAbsent(?string $value, ?string $expected): void
+    {
+        $this->assertSame($expected, self::requestedHttps($value));
     }
 
     public function testApiHeadersForwardHttpsWhenForced(): void
