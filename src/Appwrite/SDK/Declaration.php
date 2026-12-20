@@ -34,6 +34,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Escalations;
 use Appwrite\Utopia\Database\Validator\Queries\FileTokens;
 use Appwrite\Utopia\Database\Validator\Queries\FunctionFrameworks;
 use Appwrite\Utopia\Database\Validator\Queries\FunctionRuntimes;
+use Appwrite\Utopia\Database\Validator\Queries\Functions;
 use Appwrite\Utopia\Database\Validator\Queries\FunctionTemplates;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Indexes;
@@ -64,6 +65,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Rules;
 use Appwrite\Utopia\Database\Validator\Queries\Schedules;
 use Appwrite\Utopia\Database\Validator\Queries\Scopes;
 use Appwrite\Utopia\Database\Validator\Queries\SiteFrameworks;
+use Appwrite\Utopia\Database\Validator\Queries\Sites;
 use Appwrite\Utopia\Database\Validator\Queries\SiteTemplates;
 use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
 use Appwrite\Utopia\Database\Validator\Queries\Tables;
@@ -265,6 +267,8 @@ final class Declaration
             'Providers' => new Providers(),
             'Rules' => new Rules(),
             'FileTokens' => new FileTokens(),
+            'Sites' => new Sites(),
+            'Functions' => new Functions(),
             'FunctionFrameworks' => new FunctionFrameworks(),
             'FunctionRuntimes' => new FunctionRuntimes(),
             'FunctionTemplates' => new FunctionTemplates(),

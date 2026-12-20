@@ -224,6 +224,8 @@ final class SpecParityTest extends TestCase
                 'getTemplate' => 'Templates\\Get',
                 'listTemplates' => 'Templates\\XList',
                 'listSpecifications' => 'Specifications\\XList',
+                "get{$resources[0]}" => "{$module}\\Get",
+                "list{$module}" => "{$module}\\XList",
                 "update{$resources[0]}Deployment" => "{$module}\\Deployment\\Update",
                 'createDeployment' => 'Deployments\\Create',
                 'createTemplateDeployment' => 'Deployments\\Template\\Create',

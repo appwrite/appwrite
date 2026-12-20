@@ -183,6 +183,14 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.team_attributes(self.0)
     }
 
+    pub fn function_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.function_attributes(self.0)
+    }
+
+    pub fn site_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.site_attributes(self.0)
+    }
+
     pub fn team_model(&self, team: &Team) -> Option<Extension> {
         self.0.state.hooks.team_model(self.0, team)
     }

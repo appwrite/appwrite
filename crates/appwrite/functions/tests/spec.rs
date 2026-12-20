@@ -95,16 +95,20 @@ fn every_route_is_its_php_action() {
                 assert_eq!(label(&source, "audits.resource"), [audit.resource], "{file}");
             }
         }
-        if matches!(route.name(), "getVariable" | "getDeployment") {
+        let read_model = match route.name() {
+            "getFunction" => Some("function"),
+            "listFunctions" => Some("functionList"),
+            "getVariable" => Some("variable"),
+            "getDeployment" => Some("deployment"),
+            _ => None,
+        };
+        if let Some(model) = read_model {
             assert!(route.is_rust(), "{file}");
             let spec = route.spec().expect("typed SDK read");
             assert_eq!(spec["responses"][0]["code"], 200);
-            assert_eq!(
-                spec["responses"][0]["model"],
-                if route.name() == "getVariable" { "variable" } else { "deployment" }
-            );
+            assert_eq!(spec["responses"][0]["model"], model);
         }
-        if !route.is_rust() || matches!(route.name(), "getVariable" | "getDeployment") {
+        if !route.is_rust() || read_model.is_some() {
             let spec = route.spec().unwrap();
             let fields = spec["params"].as_array().unwrap();
             assert_eq!(fields.len(), params.len(), "{file}");

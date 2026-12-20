@@ -10,7 +10,7 @@ pub mod variables;
 
 use utopia_database::{Database, Document};
 
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::platform::Route;
 use appwrite_core::{Error, ErrorType, Result};
 
 pub const ROUTES: &[Route] = &[
@@ -52,12 +52,4 @@ pub(crate) async fn site(db: &Database, id: &str) -> Result<Document> {
         return Err(Error::new(ErrorType::SiteNotFound));
     }
     Ok(site)
-}
-
-/// The `siteId` parameter's site.
-pub(crate) async fn site_param(context: &mut Context) -> Result<(Database, Document)> {
-    let db = context.db()?;
-    let id = context.required_str("siteId", &appwrite_core::validators::uid_for(&db))?;
-    let site = site(&db, &id).await?;
-    Ok((db, site))
 }

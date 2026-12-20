@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod deployments;
+pub mod listing;
 pub mod model;
 pub mod specifications;
 pub mod variables;

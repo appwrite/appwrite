@@ -11,7 +11,7 @@ pub mod variables;
 
 use utopia_database::{Database, Document};
 
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::platform::Route;
 use appwrite_core::{Error, ErrorType, Result};
 
 pub const ROUTES: &[Route] = &[
@@ -48,14 +48,7 @@ pub const ROUTES: &[Route] = &[
     templates::list::ROUTE,
 ];
 
-/// The `functionId` parameter and its function (`$dbForProject->getDocument('functions', $functionId)`),
-/// or `function_not_found`.
-pub(crate) async fn function(context: &mut Context) -> Result<Document> {
-    let db = context.db()?;
-    let id = context.required_str("functionId", &appwrite_core::validators::uid_for(&db))?;
-    find_function(&db, &id).await
-}
-
+/// Load the parent function before reading its resources.
 pub(crate) async fn find_function(db: &Database, id: &str) -> Result<Document> {
     let function = db.get_document("functions", id, Vec::new(), false).await?;
     if function.is_empty() {
