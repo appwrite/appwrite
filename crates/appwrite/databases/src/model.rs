@@ -121,10 +121,28 @@ pub(crate) fn document(context: &Context, api: Api, document: Document) -> Resul
     json(&content)
 }
 
+/// A stored write returns the same JSON it gives to events, except that
+/// older clients receive integer sequences and an empty response is an
+/// object while its event is an array.
+pub(crate) fn written(context: &Context, api: Api, document: Document) -> Result<(Response, Bytes)> {
+    let content = content(api, document, Kind::Document);
+    if context.render().before(1, 9, 0) {
+        let mut legacy = content.clone();
+        cast_sequence(&mut legacy);
+        return Ok((json(&legacy)?, event_bytes(content)));
+    }
+    let body = json_body(&content)?;
+    let event = if content.is_empty() { Bytes::from_static(b"[]") } else { body.clone() };
+    Ok((Response::json_bytes(StatusCode::OK, body), event))
+}
+
 /// The document as `$response->output($document, MODEL_DOCUMENT | MODEL_ROW)` gives it to an
 /// event (`setPayload()`): filtered, copied as an array, in the latest format.
 pub(crate) fn payload(api: Api, document: Document) -> Bytes {
-    let content = content(api, document, Kind::Document);
+    event_bytes(content(api, document, Kind::Document))
+}
+
+fn event_bytes(content: php_std::Array) -> Bytes {
     Bytes::from(
         php_std::json::encode(&php_std::Value::Array(content), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
             .unwrap_or_else(|_| "[]".to_owned()),
@@ -196,6 +214,10 @@ fn unencodable(error: php_std::json::Error) -> Error {
 /// `json()`: `json_encode($content, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)`, `{}` for an
 /// empty array.
 pub(crate) fn json(content: &php_std::Array) -> Result<Response> {
+    Ok(Response::json_bytes(StatusCode::OK, json_body(content)?))
+}
+
+fn json_body(content: &php_std::Array) -> Result<Bytes> {
     let body = if content.is_empty() {
         "{}".to_owned()
     } else {
@@ -206,7 +228,7 @@ pub(crate) fn json(content: &php_std::Array) -> Result<Response> {
         body.shrink_to_fit();
         body
     };
-    Ok(Response::json_bytes(StatusCode::OK, Bytes::from(body)))
+    Ok(Bytes::from(body))
 }
 
 #[cfg(test)]
