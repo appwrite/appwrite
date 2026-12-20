@@ -238,9 +238,7 @@ impl BulkChange {
     fn parse(action: &str, data: &Value) -> Option<Self> {
         let data = fields(data)?;
         let Value::Array(queries) = data.get_str("queries")? else { return None };
-        if queries.is_empty() {
-            return None;
-        }
+        // An empty filter list matches every live entry staged so far.
         let mut filters = Vec::new();
         for raw in queries.values() {
             let Value::Str(raw) = raw else { return None };

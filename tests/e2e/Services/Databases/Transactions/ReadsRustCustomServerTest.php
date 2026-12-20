@@ -559,6 +559,38 @@ final class ReadsRustCustomServerTest extends Scope
         }
     }
 
+    public function testEmptyBulkFiltersMatchOnlyRowsStagedSoFar(): void
+    {
+        $headers = $this->headers + $this->getHeaders();
+        $database = Id::unique();
+        $rows = $this->rows([['key' => 'balance', 'type' => 'integer', 'required' => true]], $database);
+        $id = $this->startTransaction($headers);
+        $transaction = "/tablesdb/transactions/$id";
+        $tx = ['transactionId' => $id];
+        $base = ['databaseId' => $database, 'tableId' => 'books'];
+        $first = Id::unique();
+        $later = Id::unique();
+        try {
+            $created = $this->php->call(Client::METHOD_POST, "$transaction/operations", $headers, ['operations' => [
+                $base + ['action' => 'bulkCreate', 'data' => [['$id' => $first, 'balance' => 1]]],
+                $base + ['action' => 'bulkUpdate', 'data' => ['queries' => [], 'data' => ['balance' => 5]]],
+            ]]);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $this->assertRowView("$rows/$first", $headers, $tx, ['balance' => 5]);
+            $changed = $this->rust->call(Client::METHOD_POST, "$transaction/operations", $headers + ['x-appwrite-fallback' => '1'], ['operations' => [
+                $base + ['action' => 'bulkDelete', 'data' => ['queries' => []]],
+                $base + ['action' => 'bulkCreate', 'data' => [['$id' => $later, 'balance' => 3]]],
+            ]], followRedirects: false);
+            $this->assertSame(201, $changed['headers']['status-code']);
+            $this->assertRowView("$rows/$first", $headers, $tx, null);
+            $this->assertRowView("$rows/$later", $headers, $tx, ['balance' => 3]);
+        } finally {
+            $finish = $this->php->call(Client::METHOD_PATCH, $transaction, $headers, ['rollback' => true]);
+            $this->assertSame(200, $finish['headers']['status-code']);
+        }
+        $this->assertRowView("$rows/$later", $headers, [], null);
+    }
+
     public function testMixedBatchFallsBackBeforeStagingAcrossBothApis(): void
     {
         $headers = $this->headers + $this->getHeaders();
