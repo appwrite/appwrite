@@ -1405,7 +1405,7 @@ jobs:
 
       - name: Set up kache
         id: kache
-        uses: $/.github/actions/kache
+        uses: ./.github/actions/kache
         with:
           bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
           repository: kache-rust
