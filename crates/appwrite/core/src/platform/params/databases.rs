@@ -5,6 +5,14 @@ use crate::telemetry::ListTimeoutStage;
 use crate::unported::{self, Reason};
 
 impl ActionContext<'_> {
+    pub fn write_timestamp_header(&self) -> &str {
+        self.0.request.header_or_empty("x-appwrite-timestamp")
+    }
+
+    pub async fn publish_realtime(&self, message: &[u8]) -> utopia_cache::redis::RedisResult<()> {
+        self.0.state.publish("realtime", message).await
+    }
+
     pub fn fallback_serves(&self) -> bool {
         crate::fallback::serves(&self.0.state, &self.0.request)
     }

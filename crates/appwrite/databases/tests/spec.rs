@@ -583,7 +583,16 @@ fn every_route_is_its_php_action() {
                 fields.iter().map(|field| field["name"].as_str().unwrap()).collect()
             }
             "PATCH" | "PUT" => vec!["databaseId", group, resource, "data", "permissions", "transactionId"],
-            _ => vec!["databaseId", group, resource, "transactionId"],
+            "DELETE" => {
+                let spec = spec.as_ref().expect("single deletes declare SDK contracts");
+                assert_eq!(spec["contentType"], "", "{at}");
+                let fields = spec["params"].as_array().unwrap();
+                assert_eq!(fields[3]["nullable"], true, "{at}");
+                assert_eq!(spec["responses"][0]["code"], 204, "{at}");
+                assert_eq!(spec["responses"][0]["model"], "none", "{at}");
+                fields.iter().map(|field| field["name"].as_str().unwrap()).collect()
+            }
+            _ => panic!("unexpected document operation {at}"),
         };
         assert_eq!(action.params, params, "{at}");
     }
