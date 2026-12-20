@@ -400,18 +400,70 @@ async fn deleting_a_confirmed_member_decrements_the_total_only_once() {
 
 #[utopia_async::test]
 async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
-    use utopia_database::{Document, Value};
+    use appwrite_core::database::{Project, documents::Attributes};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use utopia_database::{Database, Document, Value, database::Hook, event::Domain, hook::Lifecycle};
+
+    // Fail the final write after confirmation and the count increment. Keep
+    // rejecting it across transaction retries until the test releases it.
+    #[derive(Clone, Default)]
+    struct Verification {
+        reject: Arc<AtomicBool>,
+        rejected: Arc<AtomicBool>,
+        notifications: Arc<support::VerifiedEmails>,
+    }
+
+    #[async_trait::async_trait]
+    impl Lifecycle for Verification {
+        fn transactional(&self) -> bool {
+            true
+        }
+
+        async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+            if let Domain::DocumentUpdated { collection, document } = event
+                && collection == "users"
+                && document.id() == "u5"
+                && document.boolean("emailVerification") == Some(true)
+                && self.reject.load(Ordering::SeqCst)
+            {
+                self.rejected.store(true, Ordering::SeqCst);
+                return Err(utopia_database::Error::database("verification update rejected"));
+            }
+            Ok(())
+        }
+    }
+
+    impl Hooks for Verification {
+        fn project_handle(&self, _: &Project, db: &Database) -> appwrite_core::Result<()> {
+            db.add_hook(Hook::lifecycle(Arc::new(self.clone())))?;
+            Ok(())
+        }
+
+        fn email_verified<'a>(
+            &'a self,
+            project: &'a Project,
+            user: &'a appwrite_core::database::documents::User,
+        ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<()>> {
+            self.notifications.email_verified(project, user)
+        }
+    }
 
     let pools = pools("invite-accept").await;
     let (_, db) = seed(&pools, "{}").await;
+    // One of the four seeded members has an outstanding invitation.
+    let mut team = Document::default();
+    team.put("total", Value::Int(3));
+    db.update_document("teams", "team1", team).await.unwrap();
     let mut pending = Document::default();
     pending.put("confirm", Value::Bool(false));
+    pending.put("joined", Value::Null);
     pending.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()));
     pending.put("$permissions", support::strings(&[r#"read("any")"#, r#"update("user:u5")"#]));
     db.update_document("memberships", "m5", pending).await.unwrap();
-    let notifications = Arc::new(support::VerifiedEmails::default());
+    let verification = Arc::new(Verification::default());
+    let notifications = verification.notifications.clone();
     let api =
-        platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None, notifications.clone())
+        platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None, verification.clone())
             .await;
     let target = "/v1/teams/team1/memberships/m5/status";
     let headers = [EVE, ("content-type", "application/json")];
@@ -420,13 +472,30 @@ async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
     assert_eq!(refused.refusal(), (401, "team_invalid_secret"));
     assert_eq!(notifications.count(), 0);
     let body = r#"{"userId":"u5","secret":"proof"}"#;
+    verification.reject.store(true, Ordering::SeqCst);
+    let failed = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
+    assert!(verification.rejected.load(Ordering::SeqCst));
+    assert_eq!(failed.status, 500);
+    assert_eq!(notifications.count(), 0);
+    // The fixture handle has its own cache, independent of the request.
+    db.purge_cached_document("memberships", "m5").await.unwrap();
+    db.purge_cached_document("users", "u5").await.unwrap();
+    let membership = db.get_document("memberships", "m5", Vec::new(), false).await.unwrap();
+    assert_eq!(membership.boolean("confirm"), Some(false));
+    assert!(membership.get("joined").is_none_or(|value| matches!(value, Value::Null)));
+    let user = db.get_document("users", "u5", Vec::new(), false).await.unwrap();
+    assert!(!user.is_empty());
+    assert_ne!(user.boolean("emailVerification"), Some(true));
+    assert_eq!(get(&api, "/v1/teams/team1", &[ADA]).await.body["total"], 3);
+
+    verification.reject.store(false, Ordering::SeqCst);
     let accepted = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
     assert_eq!(accepted.status, 200);
     assert_eq!(accepted.body["confirm"], true);
     assert_eq!(notifications.count(), 1);
     let retry = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
     assert_eq!(retry.refusal(), (409, "membership_already_confirmed"));
-    assert_eq!(get(&api, "/v1/teams/team1", &[ADA]).await.body["total"], 5);
+    assert_eq!(get(&api, "/v1/teams/team1", &[ADA]).await.body["total"], 4);
     assert_eq!(notifications.count(), 1);
     remove_databases("invite-accept");
 }
@@ -447,6 +516,43 @@ async fn server_membership_creation_confirms_immediately_and_rejects_retries() {
     assert_eq!(retry.refusal(), (409, "membership_already_confirmed"));
     assert_eq!(get(&platform, "/v1/teams/team1", &headers).await.body["total"], 5);
     remove_databases("membership-create");
+}
+
+#[utopia_async::test]
+async fn server_confirmation_keeps_the_pending_invitation_id_and_roles_on_retry() {
+    use utopia_database::{Document, Value};
+
+    let pools = pools("invite-confirm").await;
+    let (_, db) = seed(&pools, "{}").await;
+    // One of the four seeded members has an outstanding invitation.
+    let mut team = Document::default();
+    team.put("total", Value::Int(3));
+    db.update_document("teams", "team1", team).await.unwrap();
+    let mut pending = Document::default();
+    pending.put("confirm", Value::Bool(false));
+    pending.put("joined", Value::Null);
+    db.update_document("memberships", "m2", pending).await.unwrap();
+    let api = platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let headers = [("x-appwrite-key", writer.as_str()), ("content-type", "application/json")];
+    let path = "/v1/teams/team1/memberships";
+    let body = r#"{"membershipId":"replacement","userId":"u2","roles":["editor"]}"#;
+
+    let confirmed = support::send_body(&api, "POST", path, &headers, body.into()).await;
+    assert_eq!(confirmed.status, 201);
+    assert_eq!(confirmed.body["$id"], "m2");
+    assert_eq!(confirmed.body["roles"], json!(["member"]));
+    assert_eq!(confirmed.body["confirm"], true);
+
+    let retry = support::send_body(&api, "POST", path, &headers, body.into()).await;
+    assert_eq!(retry.refusal(), (409, "membership_already_confirmed"));
+    let stored = get(&api, "/v1/teams/team1/memberships/m2", &headers).await;
+    assert_eq!(stored.status, 200);
+    assert_eq!(stored.body["roles"], json!(["member"]));
+    assert_eq!(stored.body["joined"], confirmed.body["joined"]);
+    assert_eq!(get(&api, "/v1/teams/team1/memberships/replacement", &headers).await.status, 404);
+    assert_eq!(get(&api, "/v1/teams/team1", &headers).await.body["total"], 4);
+    remove_databases("invite-confirm");
 }
 
 #[utopia_async::test]
