@@ -161,6 +161,7 @@ pub enum Group {
     Advisor,
     Alerts,
     Escalations,
+    GraphQL,
     Health,
     Locale,
     Migrations,

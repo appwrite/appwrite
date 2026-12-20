@@ -13,6 +13,7 @@ use Appwrite\Network\Validator\Fingerprint;
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
 use Appwrite\Reviews\Strength;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
+use Appwrite\Task\Validator\Cron;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\KeywordId;
@@ -54,6 +55,7 @@ use Appwrite\Utopia\Database\Validator\Queries\ReviewLearnings;
 use Appwrite\Utopia\Database\Validator\Queries\ReviewRepositories;
 use Appwrite\Utopia\Database\Validator\Queries\Reviews;
 use Appwrite\Utopia\Database\Validator\Queries\Rules;
+use Appwrite\Utopia\Database\Validator\Queries\Schedules;
 use Appwrite\Utopia\Database\Validator\Queries\Scopes;
 use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
@@ -246,6 +248,8 @@ final class Declaration
             'PresenceExpiry' => static fn () => new Datetime(new \DateTime(), (new \DateTime())->modify('+30 days'), requireDateInFuture: true),
             'PoliciesQueries' => new Policies(),
             'ProjectScopes' => new WhiteList(array_keys(Config::getParam('projectScopes')), $param['strict']),
+            'SchedulesQueries' => new Schedules(),
+            'Cron' => new Cron(),
             'Projects' => new Projects(),
             'Keys' => new Keys(),
             'Transfers' => new Transfers(),

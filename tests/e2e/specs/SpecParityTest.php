@@ -7,11 +7,13 @@ namespace Tests\E2E\Specs;
 use Appwrite\Platform\Modules\Advisor\Services\Http as AdvisorService;
 use Appwrite\Platform\Modules\Alerts\Services\Http as AlertsService;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
+use Appwrite\Platform\Modules\GraphQL\Services\Http as GraphQLService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Migrations\Services\Http as MigrationsService;
 use Appwrite\Platform\Modules\Organization\Services\Http as OrganizationService;
 use Appwrite\Platform\Modules\Presences\Services\Http as PresencesService;
 use Appwrite\Platform\Modules\Project\Services\Http as ProjectService;
+use Appwrite\Platform\Modules\Projects\Services\Http as ProjectsService;
 use Appwrite\Platform\Modules\Reviews\Services\Http as ReviewsService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\VCS\Services\Http as VCSService;
@@ -194,6 +196,8 @@ final class SpecParityTest extends TestCase
         yield 'Alerts' => ['Alerts', AlertsService::class];
         yield 'Presences' => ['Presences', PresencesService::class];
         yield 'Project' => ['Project', ProjectService::class];
+        yield 'Projects' => ['Projects', ProjectsService::class];
+        yield 'GraphQL' => ['GraphQL', GraphQLService::class];
         yield 'Reviews' => ['Reviews', ReviewsService::class];
         yield 'Messaging' => ['Messaging', MessagingService::class];
     }
@@ -228,7 +232,7 @@ final class SpecParityTest extends TestCase
         // Only resolve the reference actions after checking that the exporter did not load them.
         $actions = (new $service())->getActions();
         $names = \array_column($routes[\strtolower($module)], 'name');
-        if (\in_array($module, ['Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Reviews'], true)) {
+        if (\in_array($module, ['Alerts', 'VCS', 'Webhooks', 'Organization', 'Project', 'Projects', 'GraphQL', 'Reviews'], true)) {
             // Callback and other internal actions have no SDK method.
             $actions = \array_filter($actions, static fn ($action) => !empty($action->getLabels()['sdk']));
         }
