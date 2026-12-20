@@ -145,6 +145,7 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
         }
     } else if p.get("arrayMax").is_some() {
         let items = match validator {
+            "Float" => json!({"type":"number","format":"double"}),
             "JSONObject" | "JSON" => json!({"type":"object"}),
             "IndexLength" | "Integer" => json!({"type":"integer"}),
             "Domain" | "Text" | "UID" | "Email" | "CompoundUID" | "IndexAttribute" | "Event" | "FunctionEvent"
@@ -551,6 +552,15 @@ mod tests {
         assert_eq!(schema("name", &name, &catalogs).unwrap(), json!({"type":"string"}));
         assert_eq!(schema("queries", &queries, &catalogs).unwrap(), json!({"type":"array","items":{"type":"string"}}));
         assert!(schema("name", &json!({"validator":"Unknown"}), &catalogs).is_err());
+    }
+
+    #[test]
+    fn metric_arrays_use_double_precision() {
+        let field = json!({"validator":"Float","arrayMax":1000});
+        assert_eq!(
+            schema("cpuPercents", &field, &Map::new()).unwrap(),
+            json!({"type":"array","items":{"type":"number","format":"double"}})
+        );
     }
 
     #[test]
