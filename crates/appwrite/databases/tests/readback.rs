@@ -17,8 +17,8 @@ use utopia_telemetry::{Kind, MemoryTelemetry};
 #[utopia_async::test]
 async fn live_creates_and_updates_check_the_writer_after_send() {
     support::set_encryption_key();
-    check_http("readback-http", "cloud", 1.0, 7).await;
-    check_http("readback-off", "cloud", 0.0, 7).await;
+    check_http("readback-http", "cloud", 1.0, 9).await;
+    check_http("readback-off", "cloud", 0.0, 9).await;
     check_http("readback-ce", "self-hosted", 1.0, 0).await;
 }
 
@@ -117,6 +117,8 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             "/v1/databases/legacy/collections/vaults/documents/v",
             json!({"data":{"text":"new","ratio":42,"weights":[-2,0.5]},"permissions":[]}),
         ),
+        ("PATCH", "/v1/databases/legacy/collections/books/documents/b1/pages/increment", json!({"max":413})),
+        ("PATCH", "/v1/tablesdb/legacy/tables/books/rows/b2/pages/decrement", json!({"min":473})),
         // An upsert reads back whether it creates the row or replaces one whose own readback is done.
         ("PUT", "/v1/tablesdb/tables/tables/people/rows/fresh", json!({"data":{"name":"Fourth"}})),
         (
@@ -151,7 +153,12 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             if expected > 0 {
                 // MemoryTelemetry retains only the last per-request receipt counter.
                 let receipts = telemetry.points(Kind::Counter, "databases.writes.committed").unwrap();
-                let route = if path.ends_with("/v") { "updateDocument" } else { "updateRow" };
+                let route = match path.rsplit('/').next().unwrap() {
+                    "increment" => "incrementDocumentAttribute",
+                    "decrement" => "decrementRowColumn",
+                    "v" => "updateDocument",
+                    _ => "updateRow",
+                };
                 assert_eq!(receipts.len(), 1);
                 assert_eq!(receipts[0].attributes, vec![("operation".into(), route.into())]);
             }
@@ -203,14 +210,27 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     }
     stop.send(()).unwrap();
     server.await.unwrap().unwrap();
+    if probe {
+        let output = log.0.lock().unwrap();
+        let logs = String::from_utf8_lossy(&output);
+        for route in ["incrementDocumentAttribute", "decrementRowColumn"] {
+            assert!(logs.lines().any(|line| line.contains(route) && line.contains("database update readback")));
+        }
+    }
     assert_eq!(points().len(), expected);
     let eligible = || telemetry.points(Kind::Counter, "databases.creates.eligible").unwrap_or_default();
     assert_eq!(eligible().len(), expected);
     if expected > 0 {
         let (word, reason) = if rate == 0.0 { ("skipped", "sampling") } else { ("match", "none") };
-        for (operation, count) in
-            [("createDocument", 1), ("createRow", 2), ("updateDocument", 1), ("updateRow", 1), ("upsertRow", 2)]
-        {
+        for (operation, count) in [
+            ("createDocument", 1),
+            ("createRow", 2),
+            ("updateDocument", 1),
+            ("updateRow", 1),
+            ("upsertRow", 2),
+            ("incrementDocumentAttribute", 1),
+            ("decrementRowColumn", 1),
+        ] {
             let labels = vec![("operation".into(), operation.into())];
             assert_eq!(eligible().iter().filter(|p| p.attributes == labels).count(), count);
             let mismatches = usize::from(probe && operation == "createRow");
@@ -260,6 +280,15 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             written.unwrap();
             let loss = format!("UPDATE {table} SET _permissions = '[]' WHERE _uid = 'upserted'");
             assert_eq!(sql.raw_mutation(&loss, Default::default()).await.unwrap(), 1);
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Mismatch);
+
+            // A counter returns the old timestamp. Using it for the comparison
+            // would misclassify corruption at the written version as Changed.
+            let (written, snapshot) =
+                capture_update(db.increase_document_attribute(&vaults, "v", "ratio", Value::Int(1), None)).await;
+            written.unwrap();
+            let change = format!("UPDATE {table} SET ratio = 99 WHERE _uid = 'v'");
+            sql.raw_mutation(&change, Default::default()).await.unwrap();
             assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Mismatch);
 
             // The integer response must agree exactly with the writer. Rounding

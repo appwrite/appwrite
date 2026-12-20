@@ -36,6 +36,8 @@ pub struct Snapshot {
 struct Patch {
     old: Document,
     requested: Document,
+    // Arithmetic returns the previous timestamp even though the adapter writes a new one.
+    counter_time: Option<String>,
     /// The row stayed locked from the pre-image read through commit.
     locked: bool,
 }
@@ -82,7 +84,11 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
                 if patch.old.id() != response.id() {
                     return None;
                 }
-                Some(Snapshot { db, collection, tenant, document: response.clone(), patch: Some(patch), engine })
+                let mut document = response.clone();
+                if let Some(time) = &patch.counter_time {
+                    document.put(crate::document::UPDATED_AT, Value::from(time.as_str()));
+                }
+                Some(Snapshot { db, collection, tenant, document, patch: Some(patch), engine })
             });
             (result, snapshot)
         })
@@ -90,9 +96,28 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
 }
 
 pub(super) fn observe_update(db: &Database, collection: &Collection, old: &Document, requested: &Document) {
+    observe_patch(db, collection, old, Some(requested), None);
+}
+
+pub(super) fn observe_counter(db: &Database, collection: &Collection, old: &Document, time: &str) {
+    observe_patch(db, collection, old, None, Some(time));
+}
+
+fn observe_patch(
+    db: &Database,
+    collection: &Collection,
+    old: &Document,
+    requested: Option<&Document>,
+    time: Option<&str>,
+) {
     let _ = UPDATE.try_with(|slot| {
         let locked = db.adapter().locks_rows();
-        let patch = Patch { old: old.clone(), requested: requested.clone(), locked };
+        let patch = Patch {
+            old: old.clone(),
+            requested: requested.cloned().unwrap_or_default(),
+            counter_time: time.map(str::to_owned),
+            locked,
+        };
         slot.replace(Some((db.clone(), collection.clone(), db.tenant(), patch, db.adapter().engine_name())));
     });
 }
