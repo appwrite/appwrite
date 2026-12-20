@@ -56,7 +56,7 @@ fn change(api: Api, data: &Array, increase: bool) -> Option<Action> {
     let value = get("value").cloned().unwrap_or(Value::Int(1));
     let bound = get(if increase { "max" } else { "min" }).cloned();
     if attribute.is_empty()
-        || !matches!(value, Value::Int(_) | Value::Float(_))
+        || crate::transaction::counter_amount(&value).is_none()
         || !matches!(bound, None | Some(Value::Int(_) | Value::Float(_)))
     {
         return None;

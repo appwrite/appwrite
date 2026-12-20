@@ -451,7 +451,7 @@ final class ReadsRustCustomServerTest extends Scope
                 $target = ['databaseId' => $database, $container => 'books', $item => $record];
                 $batch = ['operations' => [
                     $target + ['action' => 'create', 'data' => ['balance' => 10]],
-                    $target + ['action' => 'increment', 'data' => [$field => 'balance', 'value' => 3]],
+                    $target + ['action' => 'increment', 'data' => [$field => 'balance', 'value' => '3']],
                     $target + ['action' => 'decrement', 'data' => [$field => 'balance']],
                 ]];
                 $direct = $headers + ['x-appwrite-fallback' => '1'];

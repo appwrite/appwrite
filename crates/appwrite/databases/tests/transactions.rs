@@ -1032,7 +1032,7 @@ async fn counter_operations_validate_the_whole_batch_before_staging() {
             "action":action,"databaseId":"legacy","collectionId":"books","documentId":id,"data":data
         })
     };
-    let increment = operation("increment", "b1", json!({"attribute":"pages","value":3}));
+    let increment = operation("increment", "b1", json!({"attribute":"pages","value":"3"}));
     for (second, message) in [
         (
             operation("increment", "unique()", json!({"attribute":"pages"})),
@@ -1064,9 +1064,17 @@ async fn counter_operations_validate_the_whole_batch_before_staging() {
     stage(&stack, "text", "pending", &[], &[]).await;
     let target = format!("{}/text/operations", TRANSACTIONS[0]);
     let numeric = operation("increment", "b1", json!({"attribute":"pages","value":" 3e1 "}));
-    let added = write(&stack, "POST", &target, &keyed, json!({"operations":[numeric]})).await;
+    let subtract = operation("decrement", "b1", json!({"attribute":"pages","value":"2"}));
+    let added = write(&stack, "POST", &target, &keyed, json!({"operations":[numeric,subtract]})).await;
     assert_eq!(added.status, 201);
-    assert_eq!(staged(&stack, "text").await, (1, 1));
+    assert_eq!(staged(&stack, "text").await, (2, 2));
+    let view = stack.get(&format!("{BOOKS}/b1?transactionId=text"), &keyed).await;
+    assert_eq!(view.body["pages"].as_f64(), Some(442.0));
+    // The integer writer still receives the original exponent string.
+    let path = format!("{}/text", TRANSACTIONS[0]);
+    let rejected = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+    assert_eq!(rejected.kind(), "attribute_type_invalid");
+    assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["pages"], 414);
     remove_databases("tx-stage-counters");
 }
 
