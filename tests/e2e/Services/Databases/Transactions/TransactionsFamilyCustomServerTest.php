@@ -141,7 +141,7 @@ final class TransactionsFamilyCustomServerTest extends Scope
             'rollback' => true,
         ]);
         $this->assertSame(200, $rollbackOnFamily['headers']['status-code']);
-        $this->assertSame('failed', $rollbackOnFamily['body']['status']);
+        $this->assertSame('rolled_back', $rollbackOnFamily['body']['status']);
 
         $tablesdb = $this->client->call(Client::METHOD_POST, $families['tablesdb'], $headers);
         $this->assertSame(201, $tablesdb['headers']['status-code']);

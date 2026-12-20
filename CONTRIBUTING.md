@@ -4,7 +4,7 @@ We would :heart: you to contribute to Appwrite and help make it better. All cont
 
 Coding conventions, architecture, tests, and how to run the stack live in [AGENTS.md](AGENTS.md). That file is the coding contract for every contributor, human or agent. Using AI does not lower the bar: you own the pull request, you must follow those standards, and you must review and oversee any agent-generated work against them. The same rules apply whether you write the code yourself or with an assistant.
 
-The SDK release how-to is in [docs/tutorials/release-sdks.md](docs/tutorials/release-sdks.md). The Console UI is a [separate repository](https://github.com/appwrite/console/blob/main/CONTRIBUTING.md).
+The SDK release how-to is in [docs/tutorials/release-sdks.md](docs/tutorials/release-sdks.md). The Console UI lives under [apps/console](apps/console/AGENTS.md).
 
 ## Here for Hacktoberfest?
 
@@ -39,7 +39,7 @@ Branch names follow `TYPE-ISSUE_ID-DESCRIPTION`, for example `doc-548-submit-a-p
 Every PR needs a commit message that describes the change.
 
 1. Fork the repo and keep your default branch up to date (`git pull`).
-2. Create a branch from `master` with the naming convention above.
+2. Create a branch from `main` with the naming convention above.
 3. Make commits on that branch. Follow [AGENTS.md](AGENTS.md) for format, tests, and architecture — including when an agent drafted the change. You still review it.
 4. Push and open a pull request against this repository.
 5. Wait for a core developer to review. After approval, the PR can be merged; GitHub deletes the branch.

@@ -1,0 +1,86 @@
+{
+  "bytesUsed": 14611,
+  "fields": [
+    {
+      "input": {"key":"author","type":"relationship","options":{"relatedCollection":"writers","relationType":"manyToOne","twoWay":true,"twoWayKey":"works","onDelete":"cascade","side":"parent"}},
+      "expected": {"key":"author","description":"","type":"relationship","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","relatedCollection":"writers","relationType":"manyToOne","twoWay":true,"twoWayKey":"works","onDelete":"cascade","side":"parent"},
+      "column": {"key":"author","description":"","type":"relationship","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","relatedTable":"writers","relationType":"manyToOne","twoWay":true,"twoWayKey":"works","onDelete":"cascade","side":"parent"}
+    },
+    {
+      "input": {"key":"category","type":"string","format":"enum","size":255,"formatOptions":{"elements":["novel","poetry"]}},
+      "expected": {"key":"category","description":"","type":"string","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","elements":["novel","poetry"],"format":"enum","default":null}
+    },
+    {
+      "input": {"key":"integerRange","type":"integer","size":4,"formatOptions":{"min":-5,"max":20}},
+      "expected": {"key":"integerRange","description":"","type":"integer","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","min":-5,"max":20,"default":null}
+    },
+    {
+      "input": {"key":"integerFree","type":"integer","size":4},
+      "expected": {"key":"integerFree","description":"","type":"integer","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","min":null,"max":null,"default":null}
+    },
+    {
+      "input": {"key":"bigintRange","type":"bigint","size":8,"formatOptions":{"min":-5,"max":20}},
+      "expected": {"key":"bigintRange","description":"","type":"bigint","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","min":-5,"max":20,"default":null}
+    },
+    {
+      "input": {"key":"bigintFree","type":"bigint","size":8},
+      "expected": {"key":"bigintFree","description":"","type":"bigint","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","min":null,"max":null,"default":null}
+    },
+    {
+      "input": {"key":"doubleRange","type":"double","size":0,"formatOptions":{"min":-5,"max":20}},
+      "expected": {"key":"doubleRange","description":"","type":"double","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","min":-5,"max":20,"default":null}
+    },
+    {
+      "input": {"key":"doubleFree","type":"double","size":0},
+      "expected": {"key":"doubleFree","description":"","type":"double","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","min":null,"max":null,"default":null}
+    },
+    {
+      "input": {"key":"email","type":"string","format":"email","size":254},
+      "expected": {"key":"email","description":"","type":"string","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","format":"email","default":null}
+    },
+    {
+      "input": {"key":"url","type":"string","format":"url","size":2000},
+      "expected": {"key":"url","description":"","type":"string","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","format":"url","default":null}
+    },
+    {
+      "input": {"key":"ip","type":"string","format":"ip","size":39},
+      "expected": {"key":"ip","description":"","type":"string","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","format":"ip","default":null}
+    },
+    {
+      "input": {"key":"date","type":"datetime","format":"datetime"},
+      "expected": {"key":"date","description":"","type":"datetime","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","format":"datetime","default":null}
+    },
+    {
+      "input": {"key":"secret","type":"string","size":512,"filters":["encrypt"]},
+      "expected": {"key":"secret","description":"","type":"string","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","size":512,"default":null,"encrypt":true}
+    },
+    {
+      "input": {"key":"short","type":"varchar","size":32},
+      "expected": {"key":"short","description":"","type":"varchar","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","size":32,"default":null,"encrypt":false}
+    },
+    {
+      "input": {"key":"text","type":"text"},
+      "expected": {"key":"text","description":"","type":"text","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","default":null,"encrypt":false}
+    },
+    {
+      "input": {"key":"mediumtext","type":"mediumtext"},
+      "expected": {"key":"mediumtext","description":"","type":"mediumtext","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","default":null,"encrypt":false}
+    },
+    {
+      "input": {"key":"longtext","type":"longtext"},
+      "expected": {"key":"longtext","description":"","type":"longtext","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","default":null,"encrypt":false}
+    },
+    {
+      "input": {"key":"point","type":"point"},
+      "expected": {"key":"point","description":"","type":"point","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","default":null}
+    },
+    {
+      "input": {"key":"linestring","type":"linestring"},
+      "expected": {"key":"linestring","description":"","type":"linestring","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","default":null}
+    },
+    {
+      "input": {"key":"polygon","type":"polygon"},
+      "expected": {"key":"polygon","description":"","type":"polygon","status":"available","error":"","required":false,"array":false,"$createdAt":"","$updatedAt":"","default":null}
+    }
+  ]
+}

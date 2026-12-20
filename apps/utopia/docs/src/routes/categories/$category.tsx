@@ -1,6 +1,7 @@
 import { createFileRoute, getRouteApi, notFound } from '@tanstack/react-router'
-import { LayoutToggle, LibraryList, PageHeader, Section } from '@/components/Page'
-import { loadIndex, STATUS, STATUSES } from '@/lib/docs'
+import { LayoutToggle, LibraryList, PageHeader } from '@/components/Page'
+import { crates, loadIndex } from '@/lib/docs'
+import { useDebug } from '@/lib/prefs'
 import { share } from '@/lib/share'
 
 const root = getRouteApi('__root__')
@@ -19,22 +20,16 @@ export const Route = createFileRoute('/categories/$category')({
 function CategoryPage() {
   const index = root.useLoaderData()
   const { category } = Route.useParams()
+  const debug = useDebug()
   const c = index?.categories.find((x) => x.id === category)
   if (!index || !c) return null
-  const libs = c.libraries.map((s) => index.libraries.find((l) => l.slug === s)).filter((l) => !!l)
+  const libs = crates(c.libraries.map((s) => index.libraries.find((l) => l.slug === s)).filter((l) => !!l), debug)
   return (
     <div className="mx-auto grid max-w-[1100px] gap-10">
       <PageHeader eyebrow="Category" title={c.title} aside={<LayoutToggle />}>
         {c.description}
       </PageHeader>
-      {STATUSES.map((s) => {
-        const list = libs.filter((l) => l.status === s)
-        return list.length ? (
-          <Section key={s} title={STATUS[s].label} description={STATUS[s].note}>
-            <LibraryList libs={list} />
-          </Section>
-        ) : null
-      })}
+      <LibraryList libs={libs} />
     </div>
   )
 }

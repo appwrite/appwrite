@@ -60,8 +60,11 @@ impl HttpClient {
     pub fn new() -> Result<Self> {
         let mut http = utopia_async::hyper::Connector::new();
         http.enforce_http(false);
+        // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange). Keep ring until the workspace chooses a post-quantum provider.
+        #[allow(deprecated)]
+        let tls_provider = rustls::crypto::ring::default_provider();
         let https = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
+            .with_provider_and_webpki_roots(tls_provider)
             .map_err(|e| Error::Client(format!("TLS setup failed: {e}")))?
             .https_or_http()
             .enable_http1()

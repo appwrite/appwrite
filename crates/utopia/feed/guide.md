@@ -1,6 +1,6 @@
 # Getting started with `utopia-feed`
 
-`utopia-feed` implements pull-based CloudEvents v1.0 event feeds ([http-feeds.org](https://www.http-feeds.org/)) that share the exact Redis Stream layout (`feed:<name>`) and cursor keys (`feed:<name>:cursor:<consumer>`) with `utopia-php/feed`.
+`utopia-feed` implements pull-based CloudEvents v1.0 event feeds ([http-feeds.org](https://www.http-feeds.org/)). A producer appends events to a store, a server hands them out in batches, and a consumer reads them and keeps its position in a cursor. In Redis, a feed lives in a stream under `feed:<name>` and each consumer's cursor under `feed:<name>:cursor:<consumer>`.
 
 ## Producing and serving events
 

@@ -31,6 +31,23 @@ export function isMultiRelationship(columnInfo?: unknown): boolean {
   return false
 }
 
+export function storesRelatedRowId(columnInfo?: unknown): boolean {
+  const side = getRelationshipSide(columnInfo)
+  switch (getRelationshipKind(columnInfo)) {
+    case 'oneToOne':
+      return (
+        side === 'parent' ||
+        (columnInfo as { twoWay?: boolean } | undefined)?.twoWay === true
+      )
+    case 'oneToMany':
+      return side === 'child'
+    case 'manyToOne':
+      return side === 'parent'
+    default:
+      return false
+  }
+}
+
 /** Related row id, from either an id string or a populated related row. */
 export function toRelatedRowId(value: unknown): string | null {
   if (typeof value === 'string') return value.trim() ? value : null
