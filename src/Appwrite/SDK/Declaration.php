@@ -11,6 +11,7 @@ use Appwrite\Auth\Validator\Phone;
 use Appwrite\Event\Validator\Event;
 use Appwrite\Network\Validator\Fingerprint;
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
+use Appwrite\Reviews\Strength;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
@@ -48,6 +49,10 @@ use Appwrite\Utopia\Database\Validator\Queries\Presences;
 use Appwrite\Utopia\Database\Validator\Queries\Projects;
 use Appwrite\Utopia\Database\Validator\Queries\Providers;
 use Appwrite\Utopia\Database\Validator\Queries\Reports;
+use Appwrite\Utopia\Database\Validator\Queries\ReviewEvents;
+use Appwrite\Utopia\Database\Validator\Queries\ReviewLearnings;
+use Appwrite\Utopia\Database\Validator\Queries\ReviewRepositories;
+use Appwrite\Utopia\Database\Validator\Queries\Reviews;
 use Appwrite\Utopia\Database\Validator\Queries\Rules;
 use Appwrite\Utopia\Database\Validator\Queries\Scopes;
 use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
@@ -225,9 +230,14 @@ final class Declaration
             'AuthMethods' => new WhiteList(array_keys(Config::getParam('auth')), $param['strict']),
             'OAuthProviders' => new WhiteList(array_keys(Config::getParam('oAuthProviders', [])), $param['strict']),
             'OAuth2ProvidersQueries' => new OAuth2Providers(),
+            'ReviewsQueries' => new Reviews(),
+            'ReviewRepositoriesQueries' => new ReviewRepositories(),
+            'ReviewEventsQueries' => new ReviewEvents(),
+            'ReviewLearningsQueries' => new ReviewLearnings(),
             'AlertsQueries' => new Alerts(),
             'MonitorsQueries' => new Monitors(),
             'EscalationsQueries' => new Escalations(),
+            'ReviewStrength' => new WhiteList(Strength::values(), true),
             'MonitorSeverity' => new WhiteList(Severity::values(), true),
             'AlertRoles' => new WhiteList(Config::getParam('alerts', [])['roles'] ?? [], true),
             'EscalationReference' => static fn (Database $dbForPlatform) => new AnyOf([new WhiteList([''], true), new UID($dbForPlatform->getMaxUidLength())], AnyOf::TYPE_STRING),

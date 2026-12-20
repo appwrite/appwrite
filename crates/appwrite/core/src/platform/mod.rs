@@ -172,6 +172,7 @@ pub enum Group {
     Project,
     Projects,
     Proxy,
+    Reviews,
     Storage,
     Teams,
     Token,

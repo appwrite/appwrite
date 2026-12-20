@@ -22,6 +22,7 @@ pub mod organization;
 pub mod presences;
 pub mod project;
 pub mod proxy;
+pub mod reviews;
 pub mod tokens;
 pub mod usage;
 pub mod vcs;
