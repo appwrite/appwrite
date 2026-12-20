@@ -1,10 +1,10 @@
 //! Committing a transaction's staged operations (the commit of `Transactions\Update::action()`):
-//! replay single writes and bulk creates in order as the caller, in one database transaction. A document's
+//! replay single writes, bulk creates and bulk upserts in order as the caller, in one database transaction. A document's
 //! first mutation uses its staging timestamp. Later writes see the prior result. A delete
 //! clears that state. Unsupported plans are left to PHP before the transaction is claimed.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bytes::Bytes;
@@ -29,6 +29,7 @@ const METADATA: [&str; 4] = ["$databaseId", "$collectionId", "$tableId", "$seque
 enum Action {
     Create,
     BulkCreate(Vec<Document>),
+    BulkUpsert(Vec<Document>),
     Update,
     Upsert,
     Change { increase: bool, attribute: String, value: Value, bound: Option<Value> },
@@ -40,6 +41,7 @@ impl Action {
         match self {
             Self::Create | Self::BulkCreate(_) => "create",
             Self::Update | Self::Upsert | Self::Change { .. } => "update",
+            Self::BulkUpsert(_) => "upsert",
             Self::Delete => "delete",
         }
     }
@@ -104,7 +106,7 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub fn needs_upserts(&self) -> bool {
-        self.operations.iter().any(|op| matches!(op.action, Action::Upsert))
+        self.operations.iter().any(|op| matches!(op.action, Action::Upsert | Action::BulkUpsert(_)))
     }
 }
 
@@ -126,10 +128,12 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
         let name = text(log.get("action"));
         let action = match name.as_str() {
             "create" => Action::Create,
-            "bulkCreate" => {
+            "bulkCreate" | "bulkUpsert" => {
                 if !data.is_list() || data.is_empty() || has_operator(&php_std::Value::Array(data.clone()).to_json()) {
                     return Ok(None);
                 }
+                let upsert = name == "bulkUpsert";
+                let mut ids = HashSet::new();
                 let mut documents = Vec::with_capacity(data.len());
                 for item in data.values() {
                     let Some(document) = fields(item).and_then(|row| Document::new(row).ok()) else {
@@ -138,10 +142,17 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
                     if document.id().is_empty() || document.id() == "unique()" {
                         return Ok(None);
                     }
+                    if upsert
+                        && (document.id() == "0"
+                            || document.has("$permissions")
+                            || !ids.insert(document.id().to_owned()))
+                    {
+                        return Ok(None);
+                    }
                     documents.push(document);
                 }
                 data = Array::new();
-                Action::BulkCreate(documents)
+                if upsert { Action::BulkUpsert(documents) } else { Action::BulkCreate(documents) }
             }
             "update" => Action::Update,
             "upsert" => Action::Upsert,
@@ -153,10 +164,11 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
             _ => return Ok(None),
         };
         let document_id = text(log.get("documentId"));
-        if document_id.is_empty() != matches!(action, Action::BulkCreate(_)) {
+        let bulk = matches!(action, Action::BulkCreate(_) | Action::BulkUpsert(_));
+        if document_id.is_empty() != bulk {
             return Ok(None);
         }
-        if !matches!(action, Action::Delete | Action::BulkCreate(_)) {
+        if !bulk && !matches!(action, Action::Delete) {
             let json = php_std::Value::Array(data.clone()).to_json();
             if has_operator(&json)
                 || (matches!(action, Action::Update | Action::Upsert) && data.get_str("$permissions").is_some())
@@ -216,8 +228,46 @@ async fn find(db: &Database, collection: &str, sequence: &str) -> Result<Documen
     Ok(found.into_iter().next().unwrap_or_default())
 }
 
+type ReplayState<'a> = HashMap<(usize, Cow<'a, str>), Document>;
+
+/// Apply a staged bulk upsert to the results of preceding writes. Do not mark
+/// independent rows as dependent until the database reports an actual write.
+fn merge_upserts(
+    collection: usize,
+    documents: &mut [Document],
+    state: &ReplayState<'_>,
+) -> utopia_database::Result<()> {
+    for document in documents {
+        for key in METADATA {
+            document.remove(key);
+        }
+        let key = (collection, Cow::Borrowed(document.id()));
+        if let Some(previous) = state.get(&key) {
+            let mut merged = previous.clone();
+            document.remove("$id");
+            merged.set_many(document.array_copy())?;
+            for key in METADATA {
+                merged.remove(key);
+            }
+            *document = merged;
+        }
+    }
+    Ok(())
+}
+
+/// A single timestamp on the entire batch would reject earlier writes in this
+/// transaction. Compare each independent row's pre-image instead, before commit.
+fn check_timestamp(old: &Document, staged: &DateTime) -> utopia_database::Result<()> {
+    let updated = DateTime::new(old.updated_at().unwrap_or("now").as_bytes(), None, &TzInfo::utc())
+        .map_err(|error| utopia_database::Error::new(Kind::DateMalformedString, error.message()))?;
+    if &updated > staged {
+        return Err(utopia_database::Error::new(Kind::Conflict, "Document was updated after the request timestamp"));
+    }
+    Ok(())
+}
+
 /// Only a successful transaction attempt returns its write count and ordered events.
-/// A snapshot preserves a bulk create or delete. Other events read the committed row.
+/// A snapshot preserves a bulk write or delete. Other events read the committed row.
 pub(crate) struct Replayed {
     pub writes: i64,
     events: Vec<(usize, Option<Document>)>,
@@ -242,7 +292,7 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                 // Rebuild state on every retry. Only upserts need the previous document.
                 current.store(usize::MAX, Ordering::Relaxed);
                 missing_field.store(false, Ordering::Relaxed);
-                let mut state: HashMap<(usize, Cow<'_, str>), Document> = HashMap::new();
+                let mut state = ReplayState::new();
                 let mut events = Vec::with_capacity(plan.operations.len());
                 let mut writes = 0;
                 for (index, operation) in plan.operations.iter().enumerate() {
@@ -255,15 +305,30 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                     let stamp = (!dependent || matches!(operation.action, Action::Create))
                         .then(|| operation.created_at.clone());
                     let written = match &operation.action {
-                        Action::BulkCreate(documents) => {
-                            let mut collect = |(document, _): (Document, Option<Document>)| {
+                        Action::BulkCreate(documents) | Action::BulkUpsert(documents) => {
+                            let upsert = matches!(operation.action, Action::BulkUpsert(_));
+                            let mut documents = documents.clone();
+                            if upsert {
+                                merge_upserts(operation.collection, &mut documents, &state)?;
+                            }
+                            let mut collect = |(document, old): (Document, Option<Document>)| {
                                 let key = (operation.collection, Cow::Owned(document.id().to_owned()));
+                                if let Some(old) = old
+                                    && !state.contains_key(&key)
+                                {
+                                    check_timestamp(&old, &operation.created_at)?;
+                                }
                                 state.insert(key, if keep_documents { document.clone() } else { Document::empty() });
                                 events.push((index, Some(document)));
                                 Ok(())
                             };
-                            let create = db.create_documents(table, documents.clone(), BATCH_SIZE, Some(&mut collect));
-                            writes += db.with_request_timestamp(stamp, create).await?;
+                            writes += if upsert {
+                                let write = db.upsert_documents(table, documents, BATCH_SIZE, Some(&mut collect), None);
+                                db.with_request_timestamp(None, write).await?
+                            } else {
+                                let write = db.create_documents(table, documents, BATCH_SIZE, Some(&mut collect));
+                                db.with_request_timestamp(stamp, write).await?
+                            };
                             continue;
                         }
                         Action::Create => {
@@ -388,7 +453,7 @@ pub(crate) fn refusal(api: Api, failure: Failure<'_>) -> Error {
     Error::with_message(kind, message)
 }
 
-/// Bulk creates and deletes carry the snapshot captured during replay. Single
+/// Bulk writes and deletes carry the snapshot captured during replay. Single
 /// creates and updates carry the document as the database holds it after commit.
 pub(crate) async fn emissions(db: &Database, api: Api, plan: &Plan, replayed: Replayed) -> Vec<Emission> {
     let mut emissions = Vec::with_capacity(replayed.events.len());
@@ -439,7 +504,7 @@ pub(crate) async fn emissions(db: &Database, api: Api, plan: &Plan, replayed: Re
             Api::Tables => ("tableId", "rowId"),
         };
         let collection_id = parents.collection.id().to_owned();
-        let document_id = if matches!(operation.action, Action::BulkCreate(_)) {
+        let document_id = if matches!(operation.action, Action::BulkCreate(_) | Action::BulkUpsert(_)) {
             document.id().to_owned()
         } else {
             operation.document_id.clone()

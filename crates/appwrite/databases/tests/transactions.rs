@@ -1839,3 +1839,82 @@ async fn failure_after_bulk_create_rolls_back_every_row_and_event() {
     assert!(messages(&stack.sent, "PUBLISH", "realtime").is_empty());
     remove_databases("tx-bulk-rollback");
 }
+
+/// Only rows written earlier in this transaction may bypass the upsert timestamp check.
+#[utopia_async::test]
+async fn bulk_upserts_check_independent_rows_and_keep_dependent_fields() {
+    let stack = serving("tx-commit-bulk-upsert").await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let operations = [
+        ("bulkCreate", None, json!([{"$id":"b3","title":"First","pages":7}])),
+        (
+            "bulkUpsert",
+            None,
+            json!([
+                {"$id":"b3","title":"Edited"},
+                {"$id":"b1","title":"Changed"},
+                {"$id":"b4","title":"New","pages":9}
+            ]),
+        ),
+    ];
+    stage(&stack, "stale", "pending", &[], &operations).await;
+    let db = &stack.seeded.db;
+    // Move past the millisecond in which the operation was staged.
+    utopia_async::sleep(Duration::from_millis(5)).await;
+    let mut patch = utopia_database::Document::default();
+    patch.put("title", Value::from("Concurrent"));
+    db.authorization().skip(db.update_document(&stack.seeded.books, "b1", patch)).await.unwrap();
+    let path = format!("{}/stale", TRANSACTIONS[0]);
+    let conflict = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+    assert_eq!(conflict.kind(), "transaction_conflict");
+    assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "Concurrent");
+    for id in ["b3", "b4"] {
+        assert_eq!(stack.get(&format!("{BOOKS}/{id}"), &keyed).await.status, 404);
+    }
+    assert!(!stack.usage().await.iter().any(|m| m.0 == "databases.operations.writes"));
+    assert!(messages(&stack.sent, "PUBLISH", "realtime").is_empty());
+
+    stage(&stack, "fresh", "pending", &[], &operations).await;
+    let path = format!("{}/fresh", TRANSACTIONS[0]);
+    let committed = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+    assert_eq!(committed.body["status"], "committed");
+    let writes: Vec<_> =
+        stack.usage().await.into_iter().filter(|m| m.0 == "databases.operations.writes").map(|m| m.1).collect();
+    assert_eq!(writes, [4]);
+    let published = messages(&stack.sent, "PUBLISH", "realtime");
+    assert_eq!(published.len(), 4);
+    for (event, (suffix, title)) in published.iter().zip([
+        ("b3.create", "First"),
+        ("b3.upsert", "Edited"),
+        ("b1.upsert", "Changed"),
+        ("b4.upsert", "New"),
+    ]) {
+        assert_eq!(event["data"]["events"][0], format!("databases.legacy.collections.books.documents.{suffix}"));
+        assert_eq!(event["data"]["payload"]["title"], title);
+    }
+    let edited = stack.get(&format!("{BOOKS}/b3"), &keyed).await;
+    assert_eq!(edited.body["title"], "Edited");
+    assert_eq!(edited.body["pages"], 7);
+
+    for (id, rows) in [
+        ("grants", json!([{"$id":"b1","$permissions":[]} ])),
+        ("duplicate", json!([{"$id":"b1"},{"$id":"b1"}])),
+        ("unnamed", json!([{"title":"Missing ID"}])),
+    ] {
+        stage(
+            &stack,
+            id,
+            "pending",
+            &[],
+            &[("update", Some("b1"), json!({"title":"Never"})), ("bulkUpsert", None, rows)],
+        )
+        .await;
+        let path = format!("{}/{id}", TRANSACTIONS[0]);
+        let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+        assert_eq!(declined.headers["x-appwrite-unported-reason"], "transaction");
+        assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
+        assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "Changed");
+    }
+    remove_databases("tx-commit-bulk-upsert");
+}
