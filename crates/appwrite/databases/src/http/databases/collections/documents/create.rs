@@ -188,8 +188,11 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         |batch| batch.first(),
         commit.observer(context),
     );
-    let (created, snapshot) =
-        if slot.is_ok() { utopia_database::database::readback::capture(write).await } else { (write.await, None) };
+    let (created, snapshot) = if slot.is_ok() {
+        crate::readback::with_nested(context, &parents.table, utopia_database::database::readback::capture(write)).await
+    } else {
+        (write.await, None)
+    };
     let mut created = match created {
         Ok(created) => created,
         Err(error) => {

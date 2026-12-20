@@ -164,8 +164,8 @@ pub(crate) async fn write_database(context: &mut Context, database: &Document) -
         .ok_or_else(|| appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
 }
 
-// Only the owning row changes when a one-way many-to-one link is assigned
-// by ID. Nested writes, clears and edits of the inverse side stay with PHP.
+// A single owning link, either by ID or by one flat related object.
+// The target schema must agree with the catalog before we accept a nested write.
 async fn direct_link(context: &mut Context, parents: &Parents) -> Result<bool> {
     let create = matches!(context.route.name(), "createDocument" | "createRow");
     if (!create && !matches!(context.route.name(), "updateDocument" | "updateRow"))
@@ -174,39 +174,96 @@ async fn direct_link(context: &mut Context, parents: &Parents) -> Result<bool> {
     {
         return Ok(false);
     }
-    let uid = api::uid(&context.db()?);
+    let catalog = context.db()?;
+    let uid = api::uid(&catalog);
     let Some(fields) = context.param("data").and_then(Json::as_object) else {
         return Ok(false);
     };
-    // A create may need ordinary required fields alongside the link.
     if !create && fields.len() != 1 {
         return Ok(false);
     }
     let mut links = relationships(&parents.collection).into_iter().filter(|(key, _)| fields.contains_key(key));
-    let Some((key, _)) = links.next() else {
+    let Some((key, definition)) = links.next() else {
         return Ok(false);
     };
-    let Some(Json::String(id)) = fields.get(&key) else {
-        return Ok(false);
-    };
-    if links.next().is_some() || id == "0" || !uid.is_valid(&Value::from(id.as_str())) {
+    if links.next().is_some() {
         return Ok(false);
     }
+    let nested = match fields.get(&key) {
+        Some(Json::String(id)) if id != "0" && uid.is_valid(&Value::from(id.as_str())) => None,
+        Some(value @ Json::Object(child)) if !has_operator(value) => {
+            // POST generates a fresh ID. PATCH names a specific child, which
+            // the relationship hook updates or creates in the same transaction.
+            match (create, child.get("$id")) {
+                (true, None) => {}
+                (true, Some(Json::String(id))) if id == "unique()" => {}
+                (false, Some(Json::String(id))) if id != "0" && uid.is_valid(&Value::from(id.as_str())) => {}
+                _ => return Ok(false),
+            }
+            let mut names = Vec::new();
+            for (name, value) in child {
+                if name == "$id" {
+                    continue;
+                }
+                if name.starts_with('$') || value.is_object() || value.is_array() {
+                    return Ok(false);
+                }
+                names.push(name.clone());
+            }
+            if names.is_empty() {
+                return Ok(false);
+            }
+            Some(names)
+        }
+        _ => return Ok(false),
+    };
     let names: Vec<_> = fields.keys().cloned().collect();
     let db = write_database(context, &parents.database).await?;
     let table = db.get_collection(&parents.table).await?;
-    context.extensions.insert(CheckedWriteDatabase(db));
+    context.extensions.insert(CheckedWriteDatabase(db.clone()));
     let attributes = table.attributes()?;
-    Ok(names.iter().all(|name| {
-        let Some(a) = attributes.iter().find(|a| a.key == *name) else {
-            return false;
-        };
-        if *name != key {
-            return a.relationship.is_none();
-        }
-        a.side == Some(RelationshipSide::Parent)
-            && a.relationship.as_ref().is_some_and(|link| link.kind == RelationshipType::ManyToOne && !link.two_way)
-    }))
+    let Some(owner) = attributes.iter().find(|a| a.key == key) else {
+        return Ok(false);
+    };
+    let Some(link) = &owner.relationship else { return Ok(false) };
+    if owner.side != Some(RelationshipSide::Parent)
+        || link.kind != RelationshipType::ManyToOne
+        || link.two_way
+        || !names
+            .iter()
+            .all(|name| name == &key || attributes.iter().any(|a| &a.key == name && a.relationship.is_none()))
+    {
+        return Ok(false);
+    }
+    let Some(child) = nested else { return Ok(true) };
+    let target = &link.related_collection;
+    if target == &parents.table {
+        return Ok(false);
+    }
+    let public_id = related_collection(&definition);
+    if public_id.is_empty() {
+        return Ok(false);
+    }
+    let related = Catalog::new(&catalog, parents).collection(&public_id).await?;
+    if related.is_empty()
+        || !related.get("enabled").is_some_and(Value::truthy)
+        || appwrite_core::database::filters::lacks_format_options(&related)
+        || *target
+            != format!(
+                "database_{}_collection_{}",
+                parents.database_sequence(),
+                appwrite_core::database::documents::sequence_text(&related)
+            )
+    {
+        return Ok(false);
+    }
+    let Some(schema) = db.find_collection(target).await? else { return Ok(false) };
+    let attributes = schema.attributes()?;
+    if !child.iter().all(|name| attributes.iter().any(|a| &a.key == name && a.relationship.is_none())) {
+        return Ok(false);
+    }
+    context.extensions.insert(crate::readback::Nested { key, table: target.clone() });
+    Ok(true)
 }
 
 pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Result<()> {

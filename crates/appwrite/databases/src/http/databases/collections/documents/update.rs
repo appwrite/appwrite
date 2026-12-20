@@ -215,7 +215,8 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
                 commit.observer(context),
             );
             let (result, snapshot) = if slot.is_ok() {
-                utopia_database::database::readback::capture_update(write).await
+                let capture = utopia_database::database::readback::capture_update(write);
+                crate::readback::with_nested(context, &parents.table, capture).await
             } else {
                 (write.await, None)
             };

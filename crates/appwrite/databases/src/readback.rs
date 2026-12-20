@@ -14,6 +14,26 @@ use utopia_telemetry::Counter;
 // A burst may fill the queue without taking that many database connections.
 static SNAPSHOTS: Semaphore = Semaphore::const_new(64);
 
+#[derive(Clone)]
+pub(crate) struct Nested {
+    pub key: String,
+    pub table: String,
+}
+
+/// Keep both images under the same queue permit, deadline and commit receipt.
+pub(crate) async fn with_nested<T>(
+    context: &Context,
+    owner: &str,
+    capture: impl std::future::Future<Output = (utopia_database::Result<T>, Option<Snapshot>)>,
+) -> (utopia_database::Result<T>, Option<Snapshot>) {
+    match context.extensions.get::<Nested>() {
+        Some(link) => {
+            Box::pin(utopia_database::database::readback::capture_link(owner, &link.key, &link.table, capture)).await
+        }
+        None => capture.await,
+    }
+}
+
 pub(crate) struct Slot {
     _snapshot: SemaphorePermit<'static>,
     readers: Arc<Semaphore>,
