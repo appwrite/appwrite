@@ -1,13 +1,11 @@
 //! Committing a transaction's staged operations (the commit of `Transactions\Update::action()`):
-//! the operations replayed in order inside one database transaction, as the caller, each with the
-//! `$createdAt` it was staged at as the request timestamp, then one event for each document written.
-//!
-//! Only plain `create`, `update` and `delete` of a collection without relationships, in one
-//! database on the project's own server, are replayed here ([`plan`]). Anything else, or any
-//! operation whose value is an operator, is left to PHP before the transaction is claimed.
+//! replay single writes in order as the caller, in one database transaction. A document's
+//! first mutation uses its staging timestamp. Later writes see the prior result. A delete
+//! clears that state. Unsupported plans are left to PHP before the transaction is claimed.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bytes::Bytes;
 use php_std::datetime::{DateTime, TzInfo};
@@ -27,21 +25,43 @@ use crate::write::{database_context_of, has_operator};
 /// What `stripResponseMetadata()` removes from a staged document.
 const METADATA: [&str; 4] = ["$databaseId", "$collectionId", "$tableId", "$sequence"];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Create,
     Update,
+    Upsert,
+    Change { increase: bool, attribute: String, value: Value, bound: Option<Value> },
     Delete,
 }
 
 impl Action {
-    fn event(self) -> &'static str {
+    fn event(&self) -> &'static str {
         match self {
             Self::Create => "create",
-            Self::Update => "update",
+            Self::Update | Self::Upsert | Self::Change { .. } => "update",
             Self::Delete => "delete",
         }
     }
+}
+
+/// Staging and commit can use different APIs. Prefer the committing API's field
+/// name and accept the other spelling, as TransactionState::attributeOf does.
+fn change(api: Api, data: &Array, increase: bool) -> Option<Action> {
+    let (primary, fallback) = match api {
+        Api::Collections => ("attribute", "column"),
+        Api::Tables => ("column", "attribute"),
+    };
+    let get = |key: &str| data.get_str(key).filter(|v| !matches!(v, Value::Null));
+    let Value::Str(name) = get(primary).or_else(|| get(fallback))? else { return None };
+    let attribute = name.as_str()?.to_owned();
+    let value = get("value").cloned().unwrap_or(Value::Int(1));
+    let bound = get(if increase { "max" } else { "min" }).cloned();
+    if attribute.is_empty()
+        || !matches!(value, Value::Int(_) | Value::Float(_))
+        || !matches!(bound, None | Some(Value::Int(_) | Value::Float(_)))
+    {
+        return None;
+    }
+    Some(Action::Change { increase, attribute, value, bound })
 }
 
 struct Operation {
@@ -53,6 +73,26 @@ struct Operation {
     collection: usize,
 }
 
+impl Operation {
+    /// A dependent upsert overlays the previous write result, preserving its id.
+    /// Strip response metadata after merging so it cannot re-enter the write.
+    fn document(&self, prior: Option<Document>) -> utopia_database::Result<Document> {
+        let mut data = self.data.clone();
+        let id = ArrayKey::normalize(Str::from("$id"));
+        if let Some(mut previous) = prior {
+            data.remove(&id);
+            previous.set_many(data)?;
+            data = previous.into_array();
+        } else if matches!(self.action, Action::Create | Action::Upsert) {
+            data.set(id, Value::from(self.document_id.as_str()));
+        }
+        for key in METADATA {
+            data.remove(&ArrayKey::normalize(Str::from(key)));
+        }
+        Document::new(data)
+    }
+}
+
 /// The staged operations of a transaction that this port replays.
 pub(crate) struct Plan {
     pub database: Document,
@@ -61,26 +101,23 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
+    pub fn needs_upserts(&self) -> bool {
+        self.operations.iter().any(|op| matches!(op.action, Action::Upsert))
+    }
+
     pub fn len(&self) -> usize {
         self.operations.len()
     }
 }
 
-/// `logs` as a plan, `None` when any operation is not one this port replays: an action other than
-/// `create`, `update` and `delete`, an operator, an update that sets permissions (PHP purges the
-/// collection's cached lists around it), a collection with relationships, or a second database.
-pub(crate) async fn plan(db: &Database, logs: &[Document]) -> Result<Option<Plan>> {
+/// Decline unsupported operations before the claim, including permission changes
+/// requiring list-cache purges, operators, relationships and multiple databases.
+pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<Option<Plan>> {
     let mut database: Option<(String, Document)> = None;
     let mut collections: Vec<(String, Parents)> = Vec::new();
     let mut operations = Vec::new();
 
     for log in logs {
-        let action = match text(log.get("action")).as_str() {
-            "create" => Action::Create,
-            "update" => Action::Update,
-            "delete" => Action::Delete,
-            _ => return Ok(None),
-        };
         let data = match log.get("data") {
             Some(value) => match fields(value) {
                 Some(data) => data,
@@ -88,13 +125,27 @@ pub(crate) async fn plan(db: &Database, logs: &[Document]) -> Result<Option<Plan
             },
             None => Array::new(),
         };
+        let name = text(log.get("action"));
+        let action = match name.as_str() {
+            "create" => Action::Create,
+            "update" => Action::Update,
+            "upsert" => Action::Upsert,
+            "increment" | "decrement" => {
+                let Some(change) = change(api, &data, name == "increment") else { return Ok(None) };
+                change
+            }
+            "delete" => Action::Delete,
+            _ => return Ok(None),
+        };
         let document_id = text(log.get("documentId"));
         if document_id.is_empty() {
             return Ok(None);
         }
-        if action != Action::Delete {
+        if !matches!(action, Action::Delete) {
             let json = php_std::Value::Array(data.clone()).to_json();
-            if has_operator(&json) || (action == Action::Update && data.get_str("$permissions").is_some()) {
+            if has_operator(&json)
+                || (matches!(action, Action::Update | Action::Upsert) && data.get_str("$permissions").is_some())
+            {
                 return Ok(None);
             }
         }
@@ -156,62 +207,76 @@ pub(crate) struct Replayed {
 }
 
 /// A replay that failed: the error, and the document it was working on.
-pub(crate) struct Failure {
-    pub error: Box<utopia_database::Error>,
-    pub document_id: Option<String>,
+pub(crate) struct Failure<'a> {
+    error: Box<utopia_database::Error>,
+    operation: Option<&'a Operation>,
 }
 
-/// The operations of `plan`, in one transaction of `db`, as the caller.
-pub(crate) async fn replay(db: &Database, plan: &Plan) -> std::result::Result<Replayed, Failure> {
-    let current: Mutex<Option<String>> = Mutex::new(None);
+/// The operations of the plan, in one transaction as the caller.
+pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Result<Replayed, Failure<'a>> {
+    let current = AtomicUsize::new(usize::MAX);
+    let keep_documents = plan.needs_upserts();
     let deleted: Mutex<Vec<Option<Document>>> = Mutex::new(Vec::new());
     let outcome = db
         .with_transaction(|| {
             let (current, deleted) = (&current, &deleted);
             async move {
-                let mut touched: HashSet<(usize, String)> = HashSet::new();
-                let mut before: Vec<Option<Document>> = Vec::with_capacity(plan.operations.len());
-                for operation in &plan.operations {
+                // Rebuild state on every retry. Only upserts need the previous document.
+                current.store(usize::MAX, Ordering::Relaxed);
+                let mut state: HashMap<(usize, &str), Document> = HashMap::new();
+                let mut before = Vec::with_capacity(plan.operations.len());
+                for (index, operation) in plan.operations.iter().enumerate() {
+                    current.store(index, Ordering::Relaxed);
                     let table = &plan.collections[operation.collection].table;
-                    let id = &operation.document_id;
-                    *current.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.clone());
-                    // A document an earlier operation of the commit wrote is written again now.
-                    let key = (operation.collection, id.clone());
-                    let dependent = match operation.action {
-                        Action::Delete => touched.remove(&key),
-                        Action::Create | Action::Update => !touched.insert(key),
-                    };
-                    let stamp = || Some(operation.created_at.clone());
-                    let mut data = operation.data.clone();
-                    for key in METADATA {
-                        data.remove(&ArrayKey::normalize(Str::from(key)));
-                    }
-                    let mut removed = None;
-                    match operation.action {
+                    let id = operation.document_id.as_str();
+                    let key = (operation.collection, id);
+                    let prior = state.remove(&key);
+                    let dependent = prior.is_some();
+                    let stamp = (!dependent || matches!(operation.action, Action::Create))
+                        .then(|| operation.created_at.clone());
+                    let written = match &operation.action {
                         Action::Create => {
-                            data.set(ArrayKey::normalize(Str::from("$id")), Value::from(id.as_str()));
-                            db.with_request_timestamp(stamp(), db.create_document(table, Document::new(data)?)).await?;
+                            let create = db.create_document(table, operation.document(None)?);
+                            db.with_request_timestamp(stamp, create).await?
                         }
                         Action::Update => {
-                            let update = db.update_document(table, id, Document::new(data)?);
-                            let written = db.with_request_timestamp(if dependent { None } else { stamp() }, update);
-                            if written.await?.is_empty() && !dependent {
+                            let update = db.update_document(table, id, operation.document(None)?);
+                            let document = db.with_request_timestamp(stamp, update).await?;
+                            if document.is_empty() && !dependent {
                                 return Err(utopia_database::Error::new(Kind::NotFound, ""));
                             }
+                            document
+                        }
+                        Action::Upsert => {
+                            let upsert = db.upsert_document(table, operation.document(prior)?);
+                            db.with_request_timestamp(stamp, upsert).await?
+                        }
+                        Action::Change { increase, attribute, value, bound } => {
+                            let change = async {
+                                if *increase {
+                                    db.increase_document_attribute(table, id, attribute, value.clone(), bound.clone())
+                                        .await
+                                } else {
+                                    db.decrease_document_attribute(table, id, attribute, value.clone(), bound.clone())
+                                        .await
+                                }
+                            };
+                            db.with_request_timestamp(stamp, change).await?
                         }
                         Action::Delete => {
                             // Lock the event snapshot until deletion. Only this read is internal.
                             let read = db.get_document(table, id, Vec::new(), true);
                             let stored = db.authorization().skip(read).await?;
-                            removed = (!stored.is_empty()).then_some(stored);
-                            let delete = db.delete_document(table, id);
-                            let done = db.with_request_timestamp(if dependent { None } else { stamp() }, delete);
-                            if !done.await? && !dependent {
+                            let done = db.with_request_timestamp(stamp, db.delete_document(table, id)).await?;
+                            if !done && !dependent {
                                 return Err(utopia_database::Error::new(Kind::NotFound, ""));
                             }
+                            before.push((!stored.is_empty()).then_some(stored));
+                            continue;
                         }
-                    }
-                    before.push(removed);
+                    };
+                    state.insert(key, if keep_documents { written } else { Document::empty() });
+                    before.push(None);
                 }
                 *deleted.lock().unwrap_or_else(|e| e.into_inner()) = before;
                 Ok(())
@@ -220,20 +285,17 @@ pub(crate) async fn replay(db: &Database, plan: &Plan) -> std::result::Result<Re
         .await;
     match outcome {
         Ok(()) => Ok(Replayed { deleted: deleted.into_inner().unwrap_or_else(|e| e.into_inner()) }),
-        Err(error) => Err(Failure {
-            error: Box::new(error),
-            document_id: current.into_inner().unwrap_or_else(|e| e.into_inner()),
-        }),
+        Err(error) => Err(Failure { error: Box::new(error), operation: plan.operations.get(current.into_inner()) }),
     }
 }
 
 /// What `Update.php`'s catch blocks answer a failed replay with.
-pub(crate) fn refusal(api: Api, failure: Failure) -> Error {
-    let Failure { error, document_id } = failure;
+pub(crate) fn refusal(api: Api, failure: Failure<'_>) -> Error {
+    let Failure { error, operation } = failure;
     let error = *error;
     let message = error.message().to_owned();
     if error.is_a(Kind::NotFound) {
-        return api.not_found(document_id.as_deref().unwrap_or("unknown"));
+        return api.not_found(operation.map_or("unknown", |op| op.document_id.as_str()));
     }
     if error.is_a(Kind::Duplicate) || error.is_a(Kind::Conflict) {
         return Error::new(ErrorType::TransactionConflict);
@@ -245,6 +307,16 @@ pub(crate) fn refusal(api: Api, failure: Failure) -> Error {
     } else if error.is_a(Kind::Limit) {
         ErrorType::AttributeLimitExceeded
     } else if error.is_a(Kind::Type) {
+        if let Some(Action::Change { attribute, value, .. }) = operation.map(|op| &op.action) {
+            if value.to_double() <= 0.0 {
+                return Error::with_message(ErrorType::GeneralArgumentInvalid, message);
+            }
+            let label = if api == Api::Tables { "Column" } else { "Attribute" };
+            return Error::with_message(
+                ErrorType::AttributeTypeInvalid,
+                format!("{label} \"{attribute}\" is not a number"),
+            );
+        }
         ErrorType::AttributeTypeInvalid
     } else if error.is_a(Kind::Transaction) {
         ErrorType::TransactionFailed
