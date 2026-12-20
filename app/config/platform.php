@@ -1,5 +1,6 @@
 <?php
 
+use Appwrite\Network\Https;
 use Utopia\System\System;
 
 // For now, take first domain as primary (for previews)
@@ -21,7 +22,7 @@ return [
     // Also serves the API (VCS OAuth callbacks, avatars, images); never point it at the console web origin
     'consoleHostname' => System::getEnv('_APP_CONSOLE_DOMAIN', System::getEnv('_APP_DOMAIN', 'localhost')),
     // Console web app origin for links; it can live apart from the API host above
-    'consoleUrl' => \rtrim(System::getEnv('_APP_CONSOLE_URL', (System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https') . '://' . System::getEnv('_APP_CONSOLE_DOMAIN', System::getEnv('_APP_DOMAIN', 'localhost'))), '/'),
+    'consoleUrl' => \rtrim(System::getEnv('_APP_CONSOLE_URL', Https::scheme() . '://' . System::getEnv('_APP_CONSOLE_DOMAIN', System::getEnv('_APP_DOMAIN', 'localhost'))), '/'),
     'hostnames' => array_filter(array_unique([
         System::getEnv('_APP_DOMAIN', 'localhost'),
         System::getEnv('_APP_CONSOLE_DOMAIN', 'localhost'),

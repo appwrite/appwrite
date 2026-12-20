@@ -1,4 +1,5 @@
 <?php
+use Appwrite\Network\Https;
 use Utopia\Config\Config;
 use Utopia\System\System;
 
@@ -7,7 +8,7 @@ $type = $this->getParam('type', 'general_server_error');
 $code = $this->getParam('code', 500);
 $message = $this->getParam('message', '');
 $trace = $this->getParam('trace', []);
-$title = $this->getParam('title', 'Error'); 
+$title = $this->getParam('title', 'Error');
 $exception = $this->getParam('exception', null);
 
 $isSimpleMessage = true;
@@ -15,7 +16,7 @@ $label = '';
 $labelClass = '';
 $buttons = [];
 
-$protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') == 'disabled' ? 'http' : 'https';
+$protocol = Https::scheme();
 $platform = Config::getParam('platform', []);
 $hostname = $platform['consoleHostname'] ?? '';
 // TODO: remove this later
@@ -25,10 +26,10 @@ if (System::getEnv('_APP_ENV') === 'development') {
 
 $url = $protocol . '://' . $hostname;
 
-if($exception !== null && method_exists($exception, 'getCTAs')) {
+if ($exception !== null && method_exists($exception, 'getCTAs')) {
     foreach ($exception->getCTAs() as $index => $cta) {
         $class = ($index === 0) ? 'bordered-button' : 'button';
-    
+
         $buttons[] = [
             'text' => $cta['label'],
             'url' => $cta['url'],
@@ -41,9 +42,9 @@ switch ($type) {
     case 'proxy_error_override':
         $type = '';
         $label = 'Error ' . $code;
-        
+
         $message = $code >= 500 ? 'An unexpected server error occured.' : 'An unexpected client error occured.';
-        switch($code) {
+        switch ($code) {
             case 401:
                 $message = 'You must sign in to access this page.';
                 break;
@@ -60,7 +61,7 @@ switch ($type) {
                 $message = 'This page is not implemented yet.';
                 break;
         }
-        
+
         break;
     case 'function_execute_permission_missing':
         $label = 'Execution not permitted';

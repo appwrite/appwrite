@@ -1,13 +1,13 @@
 <?php
 
+use Appwrite\Network\Https;
 use Utopia\Config\Config;
-use Utopia\System\System;
 
 /**
  * List of Appwrite Sites templates
  */
 
-$protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+$protocol = Https::scheme();
 $platform = Config::getParam('platform', []);
 $hostname = $platform['consoleHostname'] ?? '';
 $url = $protocol . '://' . $hostname;

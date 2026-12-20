@@ -535,7 +535,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             $vars[$var->getAttribute('key')] = $var->getAttribute('value', '');
         }
 
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') == 'disabled' ? 'http' : 'https';
+        $protocol = Https::scheme();
         $endpoint = "$protocol://{$platform['apiHostname']}/v1";
 
         // Appwrite vars
