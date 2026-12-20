@@ -5,7 +5,6 @@ namespace Appwrite\SDK\Specification;
 use Appwrite\Abuse\Limit;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Core;
-use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Tokens\Module as TokensModule;
 use Appwrite\SDK\Declaration;
 use Utopia\Platform;
@@ -38,12 +37,7 @@ final class SpecPlatform extends Appwrite
             if (empty($this->routes[$name])) {
                 throw new \LogicException("Missing Rust $name declarations");
             }
-            $service = new class () extends Service {
-            };
-            $service->setType(Service::TYPE_HTTP);
-            foreach ($this->routes[$name] as $definition) {
-                $service->addAction($definition['name'], $this->declaration($definition));
-            }
+            $service = $this->serviceFromRoutes($this->routes[$name]);
             $module = new class () extends Platform\Module {
             };
             $module->addService('http', $service);
@@ -83,17 +77,21 @@ final class SpecPlatform extends Appwrite
                 continue;
             }
 
-            // Actions in partially migrated services are still documented by PHP, in registration order.
-            if (!$service instanceof DatabasesService) {
-                $service = new class () extends Service {
-                };
-                $service->setType(Service::TYPE_HTTP);
-            }
-            foreach ($this->routes[$module] as $definition) {
-                $service->addAction($definition['name'], $this->declaration($definition));
-            }
-            parent::initHttp([$service]);
+            parent::initHttp([$this->serviceFromRoutes($this->routes[$module])]);
         }
+    }
+
+    /** @param list<array<string, mixed>> $routes */
+    private function serviceFromRoutes(array $routes): Service
+    {
+        $service = new class () extends Service {
+        };
+        $service->setType(Service::TYPE_HTTP);
+        foreach ($routes as $definition) {
+            $service->addAction($definition['name'], $this->declaration($definition));
+        }
+
+        return $service;
     }
 
     /** @param array<string, mixed> $definition */

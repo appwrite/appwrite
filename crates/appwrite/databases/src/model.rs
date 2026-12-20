@@ -10,7 +10,6 @@ use utopia_database::value::{Ext, to_text};
 use utopia_database::{Document, Value};
 use utopia_http::Response;
 
-use appwrite_core::platform::Context;
 use appwrite_core::response::Render;
 use appwrite_core::{Error, Result};
 
@@ -114,10 +113,6 @@ fn content(api: Api, mut document: Document, kind: Kind) -> php_std::Array {
 /// The document as `$response->dynamic($document, MODEL_DOCUMENT | MODEL_ROW)` answers with it:
 /// filtered, copied as an array, through the client's format filters, then `{}` when nothing is
 /// left.
-pub(crate) fn document(context: &Context, api: Api, document: Document) -> Result<Response> {
-    render_document(context.render(), api, document)
-}
-
 pub(crate) fn render_document(render: Render, api: Api, document: Document) -> Result<Response> {
     let mut content = content(api, document, Kind::Document);
     if render.before(1, 9, 0) {
@@ -129,10 +124,6 @@ pub(crate) fn render_document(render: Render, api: Api, document: Document) -> R
 /// A stored write returns the same JSON it gives to events, except that
 /// older clients receive integer sequences and an empty response is an
 /// object while its event is an array.
-pub(crate) fn written(context: &Context, api: Api, document: Document) -> Result<(Response, Bytes)> {
-    render_written(context.render(), api, document)
-}
-
 pub(crate) fn render_written(render: Render, api: Api, document: Document) -> Result<(Response, Bytes)> {
     let content = content(api, document, Kind::Document);
     if render.before(1, 9, 0) {

@@ -722,12 +722,19 @@ fn sdk_parameters(parameters: &[SdkParameter]) -> Value {
 
 #[derive(Clone, Copy, Debug)]
 pub struct SdkMethod {
+    pub deprecated: Option<SdkDeprecation>,
     pub name: &'static str,
     pub summary: &'static str,
     pub description: &'static str,
     pub auth: &'static [&'static str],
     pub parameters: &'static [SdkParameter],
     pub responses: &'static [(u16, &'static str)],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SdkDeprecation {
+    pub since: &'static str,
+    pub replacement: &'static str,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -741,6 +748,7 @@ pub enum SdkOptions {
         /// Use the HTTP summary unless the SDK method has its own.
         summary: Option<&'static str>,
         parameters: &'static [SdkParameter],
+        deprecated: Option<SdkDeprecation>,
         additional: &'static [SdkMethod],
     },
     Default,
@@ -825,16 +833,24 @@ impl Route {
         spec["name"] = self.name.into();
         let current = contract.sdk_current.unwrap_or(self.sdk_method);
         spec["sdk"] = current.into();
-        if let SdkOptions::Overloads { summary, parameters, additional } = contract.options {
+        if let SdkOptions::Overloads { summary, parameters, deprecated, additional } = contract.options {
             let mut methods = vec![json!({
                 "sdk": current, "sdkSummary": summary.unwrap_or(contract.summary), "parameters": sdk_parameters(parameters),
             })];
+            if let Some(deprecation) = deprecated {
+                methods[0]["deprecated"] = json!({"since": deprecation.since, "replaceWith": deprecation.replacement});
+            }
             for method in additional {
-                methods.push(json!({
+                let mut overload = json!({
                     "sdk": method.name, "sdkSummary": method.summary, "description": method.description,
                     "auth": method.auth, "parameters": sdk_parameters(method.parameters),
                     "responses": sdk_responses(method.responses),
-                }));
+                });
+                if let Some(deprecation) = method.deprecated {
+                    overload["deprecated"] =
+                        json!({"since": deprecation.since, "replaceWith": deprecation.replacement});
+                }
+                methods.push(overload);
             }
             spec["sdkMethods"] = Value::Array(methods);
         }
