@@ -19,12 +19,15 @@ use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Task\Validator\Cron;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Database\Validator\Filename;
+use Appwrite\Utopia\Database\Validator\Folder;
 use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Operation;
 use Appwrite\Utopia\Database\Validator\ProjectId;
 use Appwrite\Utopia\Database\Validator\Queries\Alerts;
 use Appwrite\Utopia\Database\Validator\Queries\Attributes;
 use Appwrite\Utopia\Database\Validator\Queries\Branches;
+use Appwrite\Utopia\Database\Validator\Queries\Buckets;
 use Appwrite\Utopia\Database\Validator\Queries\Collections;
 use Appwrite\Utopia\Database\Validator\Queries\Columns;
 use Appwrite\Utopia\Database\Validator\Queries\ConsoleOAuth2Providers;
@@ -35,6 +38,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Databases;
 use Appwrite\Utopia\Database\Validator\Queries\Deployments;
 use Appwrite\Utopia\Database\Validator\Queries\Escalations;
 use Appwrite\Utopia\Database\Validator\Queries\Executions;
+use Appwrite\Utopia\Database\Validator\Queries\Files;
 use Appwrite\Utopia\Database\Validator\Queries\FileTokens;
 use Appwrite\Utopia\Database\Validator\Queries\FunctionFrameworks;
 use Appwrite\Utopia\Database\Validator\Queries\FunctionRuntimes;
@@ -194,6 +198,12 @@ final class Declaration
             'InjectedPublicURL' => static fn (PublicURL $publicURL) => $publicURL,
             'PhotoUserId' => static fn (Database $dbForProject) => new KeywordId('current()', $dbForProject->getMaxUidLength()),
             'HexColor' => new HexColor(),
+            'Buckets' => new Buckets(),
+            'Files' => new Files(),
+            'Extensions' => new ArrayList(new Text(64), APP_LIMIT_ARRAY_PARAMS_SIZE),
+            'Filename' => new Filename(128),
+            'Folder' => new Folder(),
+            'FileSize' => static fn (array $plan) => new Range(0, empty($plan['fileSize']) ? (int) System::getEnv('_APP_STORAGE_LIMIT', 0) : $plan['fileSize'] * 1000 * 1000),
             'File' => new File(),
             'Timezone' => new WhiteList(\timezone_identifiers_list()),
             'CaptionLanguage' => new WhiteList(\array_column(Config::getParam('locale-languages'), 'code2')),

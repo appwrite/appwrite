@@ -1545,6 +1545,7 @@ jobs:
             /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
             /v1/databases/transactions /v1/tablesdb/transactions \
             /v1/databases/transactions/unknown /v1/tablesdb/transactions/unknown "${schema_paths[@]}" \
+            /v1/proxy/rules /v1/proxy/rules/unknown \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/storage/buckets/unknown/files/unknown/preview \
@@ -1671,6 +1672,15 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
             --exclude-group abuseEnabled
+
+      - name: Run proxy rule reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Proxy \
+            --filter 'testGetRule|testListRules' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Account suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

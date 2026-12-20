@@ -28,6 +28,7 @@ use utopia_validators::object::{Input, Nullable, Text, Type, Validator, Verdict}
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::event::BucketContext;
+use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::{CustomId, uid};
 use appwrite_core::{Error, ErrorType, Result};
@@ -71,6 +72,24 @@ const ALLOWED_PERMISSIONS: [PermissionType; 4] =
 const AGGREGATED_PERMISSIONS: [PermissionType; 3] =
     [PermissionType::Read, PermissionType::Update, PermissionType::Delete];
 
+appwrite_core::params! { spec Params {
+    appwrite_core::param!("bucketId", params::Uid, "Storage bucket unique ID. You can create a new storage bucket using the Storage service [server integration](https://appwrite.io/docs/server/storage#createBucket)."),
+    appwrite_core::param!("fileId", params::CustomId, "File ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    appwrite_core::param!("file", crate::contract::Field::File, "Binary file. Appwrite SDKs provide helpers to handle file input. [Learn about file input](https://appwrite.io/docs/products/storage/upload-download#input-file)."),
+    appwrite_core::param!("permissions", crate::contract::Field::FilePermissions, "An array of permission strings. By default, only the current user is granted all permissions. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    appwrite_core::param!("folder", crate::contract::Field::Folder, "Virtual folder to place the file in, for example \"photos/2026\". Nest folders with `/`. Defaults to the bucket root."),
+} }
+
+const SDK: params::Contract = params::Contract {
+    method_type: Some("upload"),
+    ..crate::contract::files(
+        "Create file",
+        "Create a new file. Before using this route, you should create a new bucket resource using either a [server integration](https://appwrite.io/docs/server/storage#storageCreateBucket) API or directly from your Appwrite console.\n\nLarger files should be uploaded using multiple requests with the [content-range](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Range) header to send a partial request with a maximum supported chunk of `5MB`. The `content-range` header values should always be in bytes.\n\nWhen the first request is sent, the server will return the **File** object, and the subsequent part request must include the file's **id** in `x-appwrite-id` header to allow the server to know that the partial upload is for the existing file and not for a new one.\n\nIf you're creating a new file using one of the Appwrite SDKs, all the chunking logic will be managed by the SDK internally.\n",
+        Params::FIELDS,
+        &[(201, "file")],
+    )
+};
+
 pub const ROUTE: Route = route!(
     POST "/v1/storage/buckets/:bucketId/files",
     name: "createFile",
@@ -79,6 +98,7 @@ pub const ROUTE: Route = route!(
     audit: ("file.create", "file/{response.$id}"),
     abuse: CREATE_LIMITS,
     usage: "bucket/{request.bucketId}/file/{response.$id}",
+    contract: SDK,
     action: action
 );
 

@@ -8,6 +8,7 @@ use utopia_http::Response;
 use utopia_validators::object::{ArrayList, Boolean, Nullable, Range, Text, WhiteList};
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
+use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
@@ -17,6 +18,29 @@ use super::{
 };
 use crate::{BUCKETS_WRITE, model};
 
+appwrite_core::params! { spec Params {
+    appwrite_core::param!("bucketId", params::Uid, "Bucket unique ID."),
+    appwrite_core::param!("name", crate::contract::Field::Name { update: true }, "Bucket name"),
+    appwrite_core::param!("permissions", crate::contract::Field::BucketPermissions, "An array of permission strings. By default, the current permissions are inherited. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    appwrite_core::param!("fileSecurity", crate::contract::Field::LooseBoolean, "Enables configuring permissions for individual file. A user needs one of file or bucket level permissions to access a file. By default, the current setting is kept. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    appwrite_core::param!("enabled", crate::contract::Field::LooseBoolean, "Is bucket enabled? When set to 'disabled', users cannot access the files in this bucket but Server SDKs with and API key can still access the bucket. No files are lost when this is toggled. By default, the current setting is kept."),
+    appwrite_core::param!("maximumFileSize", crate::contract::Field::FileSize { update: true }, "Maximum file size allowed in bytes. Maximum allowed value is {storageLimit}. Set to 0 to use the server or plan limit. By default, the current limit is kept."),
+    appwrite_core::param!("allowedFileExtensions", crate::contract::Field::Extensions { update: true }, "Allowed file extensions. Maximum of 100 extensions are allowed, each 64 characters long. By default, the current list is kept."),
+    appwrite_core::param!("compression", crate::contract::Field::Compression { update: true }, "Compression algorithm chosen for compression. Can be one of none, [gzip](https://en.wikipedia.org/wiki/Gzip), or [zstd](https://en.wikipedia.org/wiki/Zstd), For file size above 20MB compression is skipped even if it's enabled. By default, the current setting is kept."),
+    appwrite_core::param!("encryption", crate::contract::Field::LooseBoolean, "Is encryption enabled? Files of any size are encrypted. By default, the current setting is kept."),
+    appwrite_core::param!("antivirus", crate::contract::Field::LooseBoolean, "Is virus scanning enabled? For file size above 20MB AntiVirus scanning is skipped even if it's enabled. By default, the current setting is kept."),
+    appwrite_core::param!("transformations", crate::contract::Field::LooseBoolean, "Are image transformations enabled? By default, the current setting is kept."),
+    appwrite_core::param!("description", crate::contract::Field::Description { update: true }, "Optional description for the bucket."),
+    appwrite_core::param!("stripMetadata", crate::contract::Field::LooseBoolean, "Remove metadata such as location, device and capture time from uploaded images. The color profile and orientation are kept. For file size above 20MB metadata is not removed even if it's enabled. By default, the current setting is kept."),
+} }
+
+const SDK: params::Contract = crate::contract::buckets(
+    "Update bucket",
+    "Update a storage bucket by its unique ID.",
+    Params::FIELDS,
+    &[(200, "bucket")],
+);
+
 pub const ROUTE: Route = route!(
     PUT "/v1/storage/buckets/:bucketId",
     name: "updateBucket",
@@ -24,6 +48,7 @@ pub const ROUTE: Route = route!(
     event: Some("buckets.[bucketId].update"),
     audit: ("bucket.update", "bucket/{response.$id}"),
     usage: "bucket/{response.$id}",
+    contract: SDK,
     action: action
 );
 

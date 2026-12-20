@@ -105,6 +105,9 @@ final class SpecPlatform extends Appwrite
             }
             // PHP serializes the plan-dependent creation default as an empty object.
             // Associative JSON decoding loses the distinction between {} and [].
+            if ($param['validator'] === 'FileSize' && $param['default'] === []) {
+                $param['default'] = static fn (array $plan) => empty($plan['fileSize']) ? (int) System::getEnv('_APP_STORAGE_LIMIT', 0) : $plan['fileSize'] * 1000 * 1000;
+            }
             if ($param['validator'] === 'ComputeSpecification' && $param['default'] === []) {
                 $param['default'] = new \stdClass();
             }
