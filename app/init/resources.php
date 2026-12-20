@@ -172,6 +172,32 @@ $container->set('jobs', function () {
     return new Jobs($client);
 }, []);
 
+$container->set('jobsForDistribution', function () {
+    $client = (new Client(new CurlAdapter()))
+        ->withBearerAuth(System::getEnv('_APP_DISTRIBUTION_JOBS_SECRET', '') ?: System::getEnv('_APP_JOBS_SECRET', ''))
+        ->withTimeout(30);
+
+    $host = System::getEnv('_APP_DISTRIBUTION_JOBS_HOST', '') ?: System::getEnv('_APP_JOBS_HOST', '');
+    if ($host !== '') {
+        $client = $client->withBaseUri($host);
+    }
+
+    return new Jobs($client);
+}, []);
+
+$container->set('jobsForDistributionSigning', function () {
+    $client = (new Client(new CurlAdapter()))
+        ->withBearerAuth(System::getEnv('_APP_DISTRIBUTION_SIGNING_JOBS_SECRET', '') ?: System::getEnv('_APP_DISTRIBUTION_JOBS_SECRET', '') ?: System::getEnv('_APP_JOBS_SECRET', ''))
+        ->withTimeout(30);
+
+    $host = System::getEnv('_APP_DISTRIBUTION_SIGNING_JOBS_HOST', '') ?: System::getEnv('_APP_DISTRIBUTION_JOBS_HOST', '') ?: System::getEnv('_APP_JOBS_HOST', '');
+    if ($host !== '') {
+        $client = $client->withBaseUri($host);
+    }
+
+    return new Jobs($client);
+}, []);
+
 $container->set('autogravity', function (Cache $cache) {
     $host = System::getEnv('_APP_AUTOGRAVITY_HOST', '');
     $client = $host === ''
