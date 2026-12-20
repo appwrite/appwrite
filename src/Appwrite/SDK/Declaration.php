@@ -67,7 +67,11 @@ use Appwrite\Utopia\Database\Validator\Queries\Transfers;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
 use Appwrite\Utopia\Database\Validator\Queries\Variables;
 use Appwrite\Utopia\Database\Validator\Queries\VcsRepositories;
+use Appwrite\Utopia\Database\Validator\Queries\VideoCaptions;
+use Appwrite\Utopia\Database\Validator\Queries\VideoCodecs;
 use Appwrite\Utopia\Database\Validator\Queries\VideoProfiles;
+use Appwrite\Utopia\Database\Validator\Queries\VideoRenditions;
+use Appwrite\Utopia\Database\Validator\Queries\Videos;
 use Appwrite\Utopia\Database\Validator\Queries\Webhooks;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Request\Validator\File;
@@ -174,6 +178,8 @@ final class Declaration
             'HexColor' => new HexColor(),
             'File' => new File(),
             'Timezone' => new WhiteList(\timezone_identifiers_list()),
+            'CaptionLanguage' => new WhiteList(\array_column(Config::getParam('locale-languages'), 'code2')),
+            'ThumbnailFormat' => new WhiteList(\array_keys(Config::getParam('storage-outputs')), true),
             'ImageFormat' => new WhiteList([...\array_keys(Config::getParam('storage-outputs')), Request::NEGOTIATE_AUTO], true),
             'Range' => new Range($param['min'], $param['max']),
             'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
@@ -212,6 +218,7 @@ final class Declaration
                 $param['max'],
                 $param['min'] ?? 1,
                 allowList: match ($param['alphabet'] ?? null) {
+                    'caption' => [...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER, ...Text::NUMBERS, ' ', '-', '.', ',', '(', ')', '_', "'"],
                     'hex' => [...Text::NUMBERS, ...\range('a', 'f'), ...\range('A', 'F')],
                     'digits' => Text::NUMBERS,
                     'alphanumeric' => [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER],
@@ -259,6 +266,10 @@ final class Declaration
             'VariableKey' => new VariableKey($param['max']),
             'Platforms' => new Platforms(),
             'Variables' => new Variables(),
+            'VideosQueries' => new Videos(),
+            'VideoCaptionsQueries' => new VideoCaptions(),
+            'VideoCodecsQueries' => new VideoCodecs(),
+            'VideoRenditionsQueries' => new VideoRenditions(),
             'VideoProfiles' => new VideoProfiles(),
             'Protocols' => new WhiteList(array_keys(Config::getParam('protocols')), $param['strict']),
             'OptionalServices' => new WhiteList(array_keys(array_filter(Config::getParam('services'), static fn ($service) => $service['optional'])), $param['strict']),

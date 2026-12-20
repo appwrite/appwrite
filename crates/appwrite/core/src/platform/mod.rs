@@ -181,6 +181,7 @@ pub enum Group {
     Tokens,
     Usage,
     Vcs,
+    Videos,
     Webhooks,
     /// `transactions`: the databases' transactions.
     Transactions,

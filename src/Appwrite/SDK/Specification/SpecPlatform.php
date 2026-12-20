@@ -74,7 +74,7 @@ final class SpecPlatform extends Appwrite
 
             if (empty($this->routes[$module])) {
                 // A dropped export must never fall back to PHP for a migrated module.
-                if (\in_array($module, ['account', 'advisor', 'alerts', 'avatars', 'databases', 'graphql', 'messaging', 'migrations', 'organization', 'presences', 'project', 'projects', 'reviews', 'teams', 'vcs', 'webhooks'], true)) {
+                if (\in_array($module, ['account', 'advisor', 'alerts', 'avatars', 'databases', 'graphql', 'messaging', 'migrations', 'organization', 'presences', 'project', 'projects', 'reviews', 'teams', 'vcs', 'videos', 'webhooks'], true)) {
                     throw new \LogicException("Missing Rust $module declarations");
                 }
                 parent::initHttp([$service]);

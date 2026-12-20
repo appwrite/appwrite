@@ -1,14 +1,16 @@
 //! PHP-served Avatars SDK operations in service order.
-use appwrite_core::platform::params::{Bool, Parameter, RequiredText, SdkOptions, Text, Uid};
+use appwrite_core::platform::params::{Bool, Parameter, RequiredText, Text, Uid};
 use appwrite_core::platform::{Group, Labels, Limit, Part, Route};
 use appwrite_core::{param, params, route};
 use serde_json::{Value, json};
 use utopia_http::Method;
 
+use crate::http::LOCATION_AUTH;
+
 const GROUPS: &[Group] = &[Group::Api, Group::Avatars];
 const TEAM: &[Group] = &[Group::Api, Group::Avatars, Group::Teams];
 const AUTH: &[&str] = &["Admin", "Session", "Key", "JWT"];
-const LOCATION_AUTH: SdkOptions = SdkOptions::LocationAuth(&["Project", "Environment", "ImpersonateUserId"]);
+
 const REMOTE_IMAGE: Labels = Labels { abuse: &[Limit::attempts(&[Part::Url, Part::Ip], 60, 60)], ..Labels::NONE };
 const SCREENSHOT: Labels = Labels { abuse: &[Limit::attempts(&[Part::Url, Part::Ip], 60, 3600)], ..Labels::NONE };
 const PHOTO_WRITE: Labels =

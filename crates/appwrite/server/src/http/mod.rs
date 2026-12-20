@@ -1,7 +1,9 @@
 //! SDK declarations for services that PHP still serves, one route per file.
 
-use appwrite_core::platform::params::Parameter;
+use appwrite_core::platform::params::{Parameter, SdkOptions};
 use serde_json::{Value, json};
+
+const LOCATION_AUTH: SdkOptions = SdkOptions::LocationAuth(&["Project", "Environment", "ImpersonateUserId"]);
 
 /// Static list validators differ by the fields accepted by each endpoint.
 struct StaticQueries(&'static str);
@@ -29,4 +31,5 @@ pub mod reviews;
 pub mod tokens;
 pub mod usage;
 pub mod vcs;
+pub mod videos;
 pub mod webhooks;
