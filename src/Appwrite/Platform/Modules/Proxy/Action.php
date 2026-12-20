@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Proxy;
 use Appwrite\Bus\Events\RuleCreated;
 use Appwrite\Bus\Events\RuleDeleted;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\PlatformHosts;
 use Appwrite\Network\Validator\DNS as ValidatorDNS;
 use Appwrite\Platform\Action as PlatformAction;
 use Appwrite\Utopia\Database\Validator\CustomId;
@@ -503,9 +504,7 @@ class Action extends PlatformAction
      */
     protected function validateDomainRestrictions(string $domain, array $platform): void
     {
-        $domains = $platform['hostnames'] ?? [];
-
-        $deniedDomains = [...$domains];
+        $deniedDomains = PlatformHosts::fromPlatform($platform)->reserved();
         $restrictions = [];
 
         $sitesDomains = System::getEnv('_APP_DOMAIN_SITES', '');

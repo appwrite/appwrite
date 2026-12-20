@@ -6,6 +6,7 @@ namespace Tests\Unit\Network;
 
 use Appwrite\Network\Https;
 use Appwrite\Network\InternalHosts;
+use Appwrite\Network\PlatformHosts;
 use Appwrite\Network\RouterProtection;
 use PHPUnit\Framework\TestCase;
 
@@ -17,7 +18,9 @@ final class RouterProtectionTest extends TestCase
     private const string JOBS_HOST = 'appwrite';
     private const string DOMAIN = 'appwrite.example.com';
     private const string UNKNOWN = 'unknown.example.com';
+    private const string MIGRATION_HOST = 'appwrite';
     private const array PLATFORM_HOSTNAMES = [self::DOMAIN];
+    private const string PLATFORM = __DIR__ . '/../../../app/config/platform.php';
 
     private const array VARIABLES = [
         RouterProtection::VARIABLE,
@@ -30,7 +33,7 @@ final class RouterProtectionTest extends TestCase
     public function testDirectJobsCallbackIsServed(): void
     {
         $this->withProtection(function (RouterProtection $protection): void {
-            $refused = $protection->refuses(self::JOBS_HOST, self::PLATFORM_HOSTNAMES, self::JOBS_HOST, self::DIRECT);
+            $refused = $protection->refuses(self::JOBS_HOST, self::JOBS_HOST, self::DIRECT);
 
             $this->assertFalse($refused, 'A direct jobs callback must pass router protection (#15047)');
         });
@@ -39,23 +42,23 @@ final class RouterProtectionTest extends TestCase
     public function testProxiedJobsHostIsRefused(): void
     {
         $this->withProtection(function (RouterProtection $protection): void {
-            $this->assertTrue($protection->refuses(self::JOBS_HOST, self::PLATFORM_HOSTNAMES, self::JOBS_HOST, self::PROXIED));
+            $this->assertTrue($protection->refuses(self::JOBS_HOST, self::JOBS_HOST, self::PROXIED), 'A proxied request to the jobs host gets router protection');
         });
     }
 
     public function testUnknownHostIsRefused(): void
     {
         $this->withProtection(function (RouterProtection $protection): void {
-            $this->assertTrue($protection->refuses(self::UNKNOWN, self::PLATFORM_HOSTNAMES, self::UNKNOWN, self::DIRECT));
-            $this->assertTrue($protection->refuses(self::UNKNOWN, self::PLATFORM_HOSTNAMES, self::UNKNOWN, self::PROXIED));
+            $this->assertTrue($protection->refuses(self::UNKNOWN, self::UNKNOWN, self::DIRECT), 'A direct request to an unknown host is refused');
+            $this->assertTrue($protection->refuses(self::UNKNOWN, self::UNKNOWN, self::PROXIED), 'A proxied request to an unknown host is refused');
         });
     }
 
     public function testPlatformHostnameIsServed(): void
     {
         $this->withProtection(function (RouterProtection $protection): void {
-            $this->assertFalse($protection->refuses(self::DOMAIN, self::PLATFORM_HOSTNAMES, self::DOMAIN, self::DIRECT));
-            $this->assertFalse($protection->refuses(self::DOMAIN, self::PLATFORM_HOSTNAMES, self::DOMAIN, Https::SCHEME));
+            $this->assertFalse($protection->refuses(self::DOMAIN, self::DOMAIN, self::DIRECT), 'A direct request to the platform domain is served');
+            $this->assertFalse($protection->refuses(self::DOMAIN, self::DOMAIN, Https::SCHEME), 'A proxied request to the platform domain is served');
         });
     }
 
@@ -65,18 +68,42 @@ final class RouterProtectionTest extends TestCase
             RouterProtection::VARIABLE => Https::DISABLED,
             InternalHosts::VARIABLE_JOBS_ENDPOINT => self::JOBS_ENDPOINT,
         ], function (): void {
-            $protection = RouterProtection::fromEnvironment();
+            $protection = RouterProtection::fromEnvironment(self::hosts());
 
-            $this->assertFalse($protection->refuses(self::UNKNOWN, self::PLATFORM_HOSTNAMES, self::UNKNOWN, self::PROXIED));
-            $this->assertFalse($protection->refuses(self::JOBS_HOST, self::PLATFORM_HOSTNAMES, self::JOBS_HOST, self::PROXIED));
+            $this->assertFalse($protection->refuses(self::UNKNOWN, self::UNKNOWN, self::PROXIED), 'Disabled protection refuses no unknown host');
+            $this->assertFalse($protection->refuses(self::JOBS_HOST, self::JOBS_HOST, self::PROXIED), 'Disabled protection refuses no proxied jobs host');
         });
     }
 
     public function testProtectionIsDisabledByDefault(): void
     {
         $this->withEnvironment([], function (): void {
-            $this->assertFalse(RouterProtection::fromEnvironment()->refuses(self::UNKNOWN, self::PLATFORM_HOSTNAMES, self::UNKNOWN, self::PROXIED));
+            $this->assertFalse(RouterProtection::fromEnvironment(self::hosts())->refuses(self::UNKNOWN, self::UNKNOWN, self::PROXIED), 'Protection is disabled unless enabled');
         });
+    }
+
+    public function testProxiedMigrationHostIsRefused(): void
+    {
+        $this->withEnvironment([
+            RouterProtection::VARIABLE => Https::ENABLED,
+            InternalHosts::VARIABLE_MIGRATION_HOST => self::MIGRATION_HOST,
+            InternalHosts::VARIABLE_DOMAIN => self::DOMAIN,
+            InternalHosts::VARIABLE_CONSOLE_DOMAIN => self::DOMAIN,
+        ], function (): void {
+            $platform = include self::PLATFORM;
+
+            $this->assertIsArray($platform, 'The platform config is an array');
+
+            $protection = RouterProtection::fromEnvironment(PlatformHosts::fromPlatform($platform));
+
+            $this->assertTrue($protection->refuses(self::MIGRATION_HOST, self::MIGRATION_HOST, self::PROXIED), 'A proxied request to the migration host gets router protection');
+            $this->assertFalse($protection->refuses(self::MIGRATION_HOST, self::MIGRATION_HOST, self::DIRECT), 'A direct request to the migration host passes router protection');
+        });
+    }
+
+    private static function hosts(): PlatformHosts
+    {
+        return new PlatformHosts(self::PLATFORM_HOSTNAMES, InternalHosts::fromEnvironment());
     }
 
     /**
@@ -90,7 +117,7 @@ final class RouterProtectionTest extends TestCase
             InternalHosts::VARIABLE_MIGRATION_HOST => '',
             InternalHosts::VARIABLE_DOMAIN => self::DOMAIN,
         ], function () use ($test): void {
-            $test(RouterProtection::fromEnvironment());
+            $test(RouterProtection::fromEnvironment(self::hosts()));
         });
     }
 

@@ -10,25 +10,20 @@ final readonly class RouterProtection
 
     public function __construct(
         private bool $enabled,
-        private InternalHosts $internalHosts,
+        private PlatformHosts $hosts,
     ) {
     }
 
-    public static function fromEnvironment(): self
+    public static function fromEnvironment(PlatformHosts $hosts): self
     {
         return new self(
             System::getEnv(self::VARIABLE, Https::DISABLED) === Https::ENABLED,
-            InternalHosts::fromEnvironment(),
+            $hosts,
         );
     }
 
-    /**
-     * @param array<string> $platformHostnames
-     */
-    public function refuses(string $hostname, array $platformHostnames, string $host, string $forwardedProtocol): bool
+    public function refuses(string $hostname, string $host, string $forwardedProtocol): bool
     {
-        return $this->enabled
-            && !\in_array($hostname, $platformHostnames, true)
-            && !$this->internalHosts->matches($host, $forwardedProtocol);
+        return $this->enabled && !$this->hosts->serves($hostname, $host, $forwardedProtocol);
     }
 }

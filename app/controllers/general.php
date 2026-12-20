@@ -21,6 +21,7 @@ use Appwrite\Geo\Geo;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
 use Appwrite\Network\Https;
+use Appwrite\Network\PlatformHosts;
 use Appwrite\Network\RouterProtection;
 use Appwrite\Platform\Appwrite;
 use Appwrite\Platform\Modules\Proxy\Action as ProxyAction;
@@ -117,7 +118,6 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
 
     $errorView = __DIR__ . '/../views/general/error.phtml';
     $url = $platform['consoleUrl'] ?? '';
-    $platformHostnames = $platform['hostnames'] ?? [];
 
     $denyDomains = [];
     $denyEnvVars = [
@@ -156,7 +156,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             }
         }
 
-        if (RouterProtection::fromEnvironment()->refuses($host, $platformHostnames, $swooleRequest->header['host'] ?? '', $request->getHeaderLine(Https::HEADER_FORWARDED_PROTOCOL))) {
+        if (RouterProtection::fromEnvironment(PlatformHosts::fromPlatform($platform))->refuses($host, $swooleRequest->header['host'] ?? '', $request->getHeaderLine(Https::HEADER_FORWARDED_PROTOCOL))) {
             throw new AppwriteException(AppwriteException::GENERAL_ACCESS_FORBIDDEN, 'Router protection does not allow accessing Appwrite over this domain. Please add it as custom domain to your project or disable _APP_OPTIONS_ROUTER_PROTECTION environment variable.', view: $errorView);
         }
 
@@ -1054,9 +1054,8 @@ Http::init()
         * Appwrite Router
         */
         $hostname = $request->getHostname();
-        $platformHostnames = $platform['hostnames'] ?? [];
         // Only run Router when external domain
-        if (!\in_array($hostname, $platformHostnames) || !empty($previewHostname)) {
+        if (!PlatformHosts::fromPlatform($platform)->serves($hostname, $swooleRequest->header['host'] ?? '', $request->getHeaderLine(Https::HEADER_FORWARDED_PROTOCOL)) || !empty($previewHostname)) {
             if (router($utopia, $dbForPlatform, $getProjectDB, $swooleRequest, $request, $response, $queueForEvents, $bus, $executor, $geo, $getIsResourceBlocked, $platform, $previewHostname, $authorization, $apiKey, $publisherForDeletes, $executionsRetentionCount, $lock)) {
                 $utopia->match($request)?->route->label('router', true);
             }
@@ -1383,9 +1382,8 @@ Http::options()
         /*
         * Appwrite Router
         */
-        $platformHostnames = $platform['hostnames'] ?? [];
         // Only run Router when external domain
-        if (!in_array($request->getHostname(), $platformHostnames) || !empty($previewHostname)) {
+        if (!PlatformHosts::fromPlatform($platform)->serves($request->getHostname(), $swooleRequest->header['host'] ?? '', $request->getHeaderLine(Https::HEADER_FORWARDED_PROTOCOL)) || !empty($previewHostname)) {
             if (router($utopia, $dbForPlatform, $getProjectDB, $swooleRequest, $request, $response, $queueForEvents, $bus, $executor, $geo, $getIsResourceBlocked, $platform, $previewHostname, $authorization, $apiKey, $publisherForDeletes, $executionsRetentionCount, $lock)) {
                 $utopia->match($request)?->route->label('router', true);
             }
@@ -1640,8 +1638,7 @@ Http::get('/robots.txt')
     ->inject('executionsRetentionCount')
     ->inject('lock')
     ->action(function (Http $utopia, SwooleRequest $swooleRequest, Request $request, Response $response, Database $dbForPlatform, callable $getProjectDB, Event $queueForEvents, Bus $bus, Executor $executor, Geo $geo, callable $getIsResourceBlocked, array $platform, string $previewHostname, ?Key $apiKey, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {
-        $platformHostnames = $platform['hostnames'] ?? [];
-        if (in_array($request->getHostname(), $platformHostnames) || !empty($previewHostname)) {
+        if (PlatformHosts::fromPlatform($platform)->serves($request->getHostname(), $swooleRequest->header['host'] ?? '', $request->getHeaderLine(Https::HEADER_FORWARDED_PROTOCOL)) || !empty($previewHostname)) {
             $template = new View(__DIR__ . '/../views/general/robots.phtml');
             $response->text($template->render(false));
         } else {
@@ -1676,8 +1673,7 @@ Http::get('/humans.txt')
     ->inject('executionsRetentionCount')
     ->inject('lock')
     ->action(function (Http $utopia, SwooleRequest $swooleRequest, Request $request, Response $response, Database $dbForPlatform, callable $getProjectDB, Event $queueForEvents, Bus $bus, Executor $executor, Geo $geo, callable $getIsResourceBlocked, array $platform, string $previewHostname, ?Key $apiKey, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {
-        $platformHostnames = $platform['hostnames'] ?? [];
-        if (in_array($request->getHostname(), $platformHostnames) || !empty($previewHostname)) {
+        if (PlatformHosts::fromPlatform($platform)->serves($request->getHostname(), $swooleRequest->header['host'] ?? '', $request->getHeaderLine(Https::HEADER_FORWARDED_PROTOCOL)) || !empty($previewHostname)) {
             $template = new View(__DIR__ . '/../views/general/humans.phtml');
             $response->text($template->render(false));
         } else {
