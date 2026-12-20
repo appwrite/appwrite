@@ -73,6 +73,16 @@ final class SpecParityTest extends TestCase
         $this->assertCount(4, $reference);
         foreach (['', '-client', '-server', '-console'] as $suffix) {
             $this->assertArrayHasKey("open-api3-$prefix$suffix.json", $reference);
+            if ($mode === 'mocks') {
+                $render = (new Command('/usr/local/bin/appwrite-rust'))->argument('specs')->argument('--mode=mocks');
+                if ($suffix !== '') {
+                    $render->argument('--platform=' . \substr($suffix, 1));
+                }
+                $stdout = '';
+                $stderr = '';
+                $this->assertSame(0, Console::execute($render, '', $stdout, $stderr), 'Rust mock rendering failed');
+                $this->assertSame($reference["open-api3-$prefix$suffix.json"], \hash('sha256', $stdout), $suffix);
+            }
         }
 
         $command = (new Command(PHP_BINARY))

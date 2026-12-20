@@ -52,6 +52,7 @@ pub mod response;
 pub mod shadow;
 pub mod share;
 pub mod span;
+pub mod specification;
 pub mod telemetry;
 pub mod template;
 pub mod unported;

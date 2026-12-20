@@ -5,6 +5,42 @@ use std::collections::HashSet;
 use appwrite_server::{MODULES, Routing};
 use serde_json::{Value, json};
 
+/// Write exactly one document to stdout. Only mock documents have no route or model inputs.
+pub(crate) fn render(args: impl Iterator<Item = String>) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write;
+
+    use appwrite_core::specification::{Operations, Specification};
+
+    let mut mocks = false;
+    let mut platform = None;
+    for arg in args {
+        match arg.as_str() {
+            "--mode=mocks" if !mocks => mocks = true,
+            "--platform=client" | "--platform=server" | "--platform=console" if platform.is_none() => {
+                platform = arg.strip_prefix("--platform=").map(str::to_owned);
+            }
+            _ => return Err(format!("Unsupported specs argument {arg}").into()),
+        }
+    }
+    if !mocks {
+        return Err("The Rust renderer currently requires --mode=mocks".into());
+    }
+
+    let (home, team_email) = appwrite_core::config::spec_contacts();
+    let config = appwrite_core::config::assets_root().join("app/config");
+    let spec = Specification::from_config(
+        "Appwrite",
+        appwrite_core::VERSION,
+        &home,
+        &team_email,
+        &std::fs::read(config.join("services.json"))?,
+        &std::fs::read(config.join("sdk-security.json"))?,
+    )?;
+    let document = spec.render(platform.as_deref(), Operations::default())?;
+    std::io::stdout().lock().write_all(document.as_bytes())?;
+    Ok(())
+}
+
 pub(crate) fn routes() -> Value {
     let mut output = json!({});
     let mut modules = HashSet::new();
