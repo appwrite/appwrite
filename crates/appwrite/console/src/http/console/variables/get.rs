@@ -1,5 +1,5 @@
 use appwrite_core::platform::{ActionContext, Group, Labels, Reply, Route};
-use appwrite_core::{Result, ok, params, route};
+use appwrite_core::{Error, ErrorType, Result, ok, params, route};
 use utopia_http::Method;
 
 params! { Params {} }
@@ -27,6 +27,11 @@ pub const ROUTE: Route = route!(
 );
 
 async fn action(ctx: &mut ActionContext<'_>, _: Params) -> Result<Reply> {
+    // The PHP Projects initializer restricts this group to the Console project.
+    if !ctx.project().is_console() {
+        return Err(Error::new(ErrorType::GeneralAccessForbidden));
+    }
+
     let db = ctx.db()?;
     let Some(settings) = ctx.console_variables() else {
         return Err(ctx.refuse(MissingSettings));
