@@ -191,3 +191,38 @@ pub(super) fn union(members: &[(&str, &Model)], inclusive: bool) -> Value {
     }
     result
 }
+
+impl Model {
+    pub(super) fn named(name: &str) -> Self {
+        Self { name: name.into(), ..Self::default() }
+    }
+
+    pub(super) fn required(
+        &mut self,
+        field: &str,
+        kind: impl Into<Value>,
+        description: &str,
+        default: impl Into<Value>,
+        example: impl Into<Value>,
+    ) {
+        self.rules.insert(
+            field.into(),
+            json!({
+                "required":true,"type":kind.into(),"description":description,
+                "default":default.into(),"example":example.into()
+            }),
+        );
+    }
+
+    pub(super) fn optional(
+        &mut self,
+        field: &str,
+        kind: impl Into<Value>,
+        description: &str,
+        default: impl Into<Value>,
+        example: impl Into<Value>,
+    ) {
+        self.required(field, kind, description, default, example);
+        self.rules[field]["required"] = false.into();
+    }
+}

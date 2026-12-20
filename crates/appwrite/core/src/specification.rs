@@ -2,6 +2,8 @@
 //! Map insertion order, empty PHP arrays and JSON escaping are part of the published format.
 
 mod component;
+mod database;
+pub use database::register_database_models;
 mod lists;
 pub use lists::general_and_list_models;
 mod operation;
