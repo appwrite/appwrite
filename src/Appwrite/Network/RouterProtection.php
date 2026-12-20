@@ -22,8 +22,8 @@ final readonly class RouterProtection
         );
     }
 
-    public function refuses(string $hostname, string $host, string $forwardedProtocol): bool
+    public function refuses(string $hostname, string $authority, string $forwardedProtocol): bool
     {
-        return $this->enabled && !$this->hosts->serves($hostname, $host, $forwardedProtocol);
+        return $this->enabled && !$this->hosts->serves($hostname, $authority, $forwardedProtocol);
     }
 }

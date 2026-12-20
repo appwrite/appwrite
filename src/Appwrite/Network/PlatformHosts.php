@@ -24,10 +24,11 @@ final readonly class PlatformHosts
         );
     }
 
-    public function serves(string $hostname, string $host, string $forwardedProtocol): bool
+    public function serves(string $hostname, string $authority, string $forwardedProtocol): bool
     {
-        return \in_array($hostname, $this->hostnames, true)
-            || $this->internalHosts->matches($host, $forwardedProtocol);
+        // An edition may list an internal host among its own hostnames: only a direct request to it is the platform's.
+        return (\in_array($hostname, $this->hostnames, true) && !$this->internalHosts->contains($hostname))
+            || $this->internalHosts->matches($authority, $forwardedProtocol);
     }
 
     /**

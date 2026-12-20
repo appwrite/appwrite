@@ -12,23 +12,18 @@ use PHPUnit\Framework\TestCase;
 
 final class RouterProtectionTest extends TestCase
 {
+    use Environment;
+
     private const string DIRECT = '';
     private const string PROXIED = 'http';
-    private const string JOBS_ENDPOINT = 'http://appwrite';
-    private const string JOBS_HOST = 'appwrite';
+    private const string JOBS_ENDPOINT = 'http://appwrite-jobs';
+    private const string JOBS_HOST = 'appwrite-jobs';
     private const string DOMAIN = 'appwrite.example.com';
     private const string UNKNOWN = 'unknown.example.com';
     private const string MIGRATION_HOST = 'appwrite';
     private const array PLATFORM_HOSTNAMES = [self::DOMAIN];
+    private const array EDITION_HOSTNAMES = [self::DOMAIN, self::MIGRATION_HOST];
     private const string PLATFORM = __DIR__ . '/../../../app/config/platform.php';
-
-    private const array VARIABLES = [
-        RouterProtection::VARIABLE,
-        InternalHosts::VARIABLE_JOBS_ENDPOINT,
-        InternalHosts::VARIABLE_MIGRATION_HOST,
-        InternalHosts::VARIABLE_DOMAIN,
-        InternalHosts::VARIABLE_CONSOLE_DOMAIN,
-    ];
 
     public function testDirectJobsCallbackIsServed(): void
     {
@@ -101,47 +96,36 @@ final class RouterProtectionTest extends TestCase
         });
     }
 
-    private static function hosts(): PlatformHosts
+    public function testProxiedMigrationHostListedByTheEditionIsRefused(): void
     {
-        return new PlatformHosts(self::PLATFORM_HOSTNAMES, InternalHosts::fromEnvironment());
+        $this->withProtection(function (RouterProtection $protection): void {
+            $this->assertTrue($protection->refuses(self::MIGRATION_HOST, self::MIGRATION_HOST, self::PROXIED), 'A proxied request to a migration host the edition lists gets router protection');
+            $this->assertFalse($protection->refuses(self::MIGRATION_HOST, self::MIGRATION_HOST, self::DIRECT), 'A direct request to a migration host the edition lists passes router protection');
+            $this->assertFalse($protection->refuses(self::DOMAIN, self::DOMAIN, self::PROXIED), 'A proxied request to the edition\'s public domain is served');
+        }, self::EDITION_HOSTNAMES);
+    }
+
+    /**
+     * @param list<string> $hostnames
+     */
+    private static function hosts(array $hostnames = self::PLATFORM_HOSTNAMES): PlatformHosts
+    {
+        return new PlatformHosts($hostnames, InternalHosts::fromEnvironment());
     }
 
     /**
      * @param \Closure(RouterProtection): void $test
+     * @param list<string> $hostnames
      */
-    private function withProtection(\Closure $test): void
+    private function withProtection(\Closure $test, array $hostnames = self::PLATFORM_HOSTNAMES): void
     {
         $this->withEnvironment([
             RouterProtection::VARIABLE => Https::ENABLED,
             InternalHosts::VARIABLE_JOBS_ENDPOINT => self::JOBS_ENDPOINT,
-            InternalHosts::VARIABLE_MIGRATION_HOST => '',
+            InternalHosts::VARIABLE_MIGRATION_HOST => self::MIGRATION_HOST,
             InternalHosts::VARIABLE_DOMAIN => self::DOMAIN,
-        ], function () use ($test): void {
-            $test(RouterProtection::fromEnvironment(self::hosts()));
+        ], function () use ($test, $hostnames): void {
+            $test(RouterProtection::fromEnvironment(self::hosts($hostnames)));
         });
-    }
-
-    /**
-     * @param array<string, string> $variables the variables of VARIABLES left out are unset
-     * @param \Closure(): void $test
-     */
-    private function withEnvironment(array $variables, \Closure $test): void
-    {
-        $previous = [];
-        foreach (self::VARIABLES as $name) {
-            $previous[$name] = \getenv($name);
-        }
-
-        try {
-            foreach (self::VARIABLES as $name) {
-                \putenv(\array_key_exists($name, $variables) ? $name . '=' . $variables[$name] : $name);
-            }
-
-            $test();
-        } finally {
-            foreach ($previous as $name => $value) {
-                \putenv($value === false ? $name : $name . '=' . $value);
-            }
-        }
     }
 }

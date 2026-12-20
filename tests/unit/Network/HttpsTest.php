@@ -11,20 +11,14 @@ use PHPUnit\Framework\TestCase;
 
 final class HttpsTest extends TestCase
 {
+    use Environment;
+
     private const string PORT = '80';
     private const string PROTOCOL = 'http';
     private const string DIRECT = '';
     private const string PROXIED = 'http';
     private const string JOBS_ENDPOINT = 'http://appwrite';
     private const string DOMAIN = 'appwrite.example.com';
-
-    private const array VARIABLES = [
-        Https::VARIABLE_FORCE,
-        InternalHosts::VARIABLE_JOBS_ENDPOINT,
-        InternalHosts::VARIABLE_MIGRATION_HOST,
-        InternalHosts::VARIABLE_DOMAIN,
-        InternalHosts::VARIABLE_CONSOLE_DOMAIN,
-    ];
 
     public function testDirectJobsCallbackIsServedWithoutMigrationHost(): void
     {
@@ -128,29 +122,5 @@ final class HttpsTest extends TestCase
             $this->assertFalse($https->refuses(self::PROTOCOL, self::DOMAIN, self::PROXIED));
             $this->assertFalse($https->refuses(self::PROTOCOL, 'appwrite', self::PROXIED));
         });
-    }
-
-    /**
-     * @param array<string, string> $variables the variables of VARIABLES left out are unset
-     * @param \Closure(): void $test
-     */
-    private function withEnvironment(array $variables, \Closure $test): void
-    {
-        $previous = [];
-        foreach (self::VARIABLES as $name) {
-            $previous[$name] = \getenv($name);
-        }
-
-        try {
-            foreach (self::VARIABLES as $name) {
-                \putenv(\array_key_exists($name, $variables) ? $name . '=' . $variables[$name] : $name);
-            }
-
-            $test();
-        } finally {
-            foreach ($previous as $name => $value) {
-                \putenv($value === false ? $name : $name . '=' . $value);
-            }
-        }
     }
 }

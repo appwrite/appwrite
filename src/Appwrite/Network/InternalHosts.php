@@ -38,16 +38,21 @@ final readonly class InternalHosts
         return new self(\array_values(\array_diff($internal, $public)));
     }
 
-    public function matches(string $host, string $forwardedProtocol): bool
+    public function contains(string $hostname): bool
+    {
+        return \in_array(\strtolower($hostname), $this->hosts, true);
+    }
+
+    public function matches(string $authority, string $forwardedProtocol): bool
     {
         // Traefik sets X-Forwarded-Proto on every request it proxies, so only a direct request on the Docker network arrives without it.
         if ($forwardedProtocol !== '') {
             return false;
         }
 
-        $name = self::name($host);
+        $name = self::name($authority);
 
-        return $name !== null && \in_array($name, $this->hosts, true);
+        return $name !== null && $this->contains($name);
     }
 
     /**
