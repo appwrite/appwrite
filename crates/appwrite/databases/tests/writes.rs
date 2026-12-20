@@ -254,8 +254,12 @@ async fn bulk_and_staged_writes_are_left_to_php() {
 
 /// Exercise the real fallback transport. Repeat with the loop marker to observe the reason
 /// Rust would otherwise strip and ensure a request that cannot be forwarded stays refused.
-#[utopia_async::test]
-async fn excluded_writes_reach_php_before_effects() {
+#[test]
+fn excluded_writes_reach_php_before_effects() {
+    run_nested_write_test(check_write_fallback);
+}
+
+async fn check_write_fallback() {
     use appwrite_core::platform::DefaultHooks;
     use std::sync::{Arc, Mutex};
 
@@ -1332,14 +1336,17 @@ async fn upserts_and_counters_publish_the_result_and_meter_one_write() {
 /// An update writes a row's encrypted columns back as they were: the bytes `encrypt` was given,
 /// UTF-8 or not, in a column, an array and a related row. A value that does not decrypt stays as
 /// stored until a write replaces it.
-///
-/// On a larger stack: an unoptimized build needs just over a test thread's 2 MiB to update a row
-/// and its related row in one request.
 #[test]
 fn encrypted_values_are_written_back_exactly() {
+    run_nested_write_test(encrypted_values);
+}
+
+// Updating a row and its related row in one request needs more than the
+// default 2 MiB test thread stack in an unoptimized build.
+fn run_nested_write_test<F: Future<Output = ()> + 'static>(test: fn() -> F) {
     std::thread::Builder::new()
         .stack_size(8 * 1024 * 1024)
-        .spawn(|| utopia_async::Builder::current_thread().build().expect("a runtime").block_on(encrypted_values()))
+        .spawn(move || utopia_async::Builder::current_thread().build().expect("a runtime").block_on(test()))
         .expect("a thread")
         .join()
         .unwrap_or_else(|e| std::panic::resume_unwind(e));
