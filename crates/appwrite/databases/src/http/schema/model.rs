@@ -1,0 +1,194 @@
+//! Public schema fields in Response\\Model order. Attribute models are selected by
+//! type and format both for standalone reads and inside collections.
+
+use appwrite_core::Result;
+use appwrite_core::database::documents::Attributes;
+use appwrite_core::database::filters::decode_format_options;
+use appwrite_core::platform::Context;
+use appwrite_core::response::rules::{
+    Content, Default::*, Model, Plain, Rule, array, key, optional, output, rule, unfiltered,
+};
+use appwrite_core::unported::refuse;
+use utopia_database::value::to_plain;
+use utopia_database::{Collection, Database, Document, Value};
+
+use crate::Api;
+use crate::unported::Unported;
+
+const fn string(name: &'static str) -> Rule {
+    rule(name, "string", Str(""))
+}
+const CREATED: Rule = rule("$createdAt", "datetime", Str(""));
+const UPDATED: Rule = rule("$updatedAt", "datetime", Str(""));
+const ENABLED: Rule = rule("enabled", "boolean", Bool(true));
+
+const DATABASE: Model = Model {
+    kind: (),
+    list_key: "databases",
+    filter: unfiltered,
+    rules: &[
+        string("$id"),
+        string("name"),
+        string("description"),
+        CREATED,
+        UPDATED,
+        ENABLED,
+        rule("type", "string", Str("legacy")),
+        optional(string("status")),
+    ],
+};
+
+const COLLECTION: Model = Model {
+    kind: (),
+    list_key: "collections",
+    filter: unfiltered,
+    rules: &[
+        string("$id"),
+        CREATED,
+        UPDATED,
+        array(rule("$permissions", "string", List)),
+        string("databaseId"),
+        string("name"),
+        string("description"),
+        ENABLED,
+    ],
+};
+
+const ATTRIBUTE: Model = Model {
+    kind: (),
+    list_key: "attributes",
+    filter: unfiltered,
+    rules: &[
+        string("key"),
+        string("description"),
+        string("type"),
+        string("status"),
+        string("error"),
+        rule("required", "boolean", Bool(false)),
+        optional(rule("array", "boolean", Bool(false))),
+        CREATED,
+        UPDATED,
+    ],
+};
+
+const fn index_rules(field: &'static str) -> [Rule; 11] {
+    [
+        string("$id"),
+        CREATED,
+        UPDATED,
+        string("key"),
+        string("description"),
+        string("type"),
+        string("status"),
+        string("error"),
+        array(rule(field, "string", List)),
+        array(rule("lengths", "integer", List)),
+        optional(array(rule("orders", "string", List))),
+    ]
+}
+
+fn fields(api: Api) -> &'static str {
+    match api {
+        Api::Collections => "attributes",
+        Api::Tables => "columns",
+    }
+}
+
+pub(super) fn database(doc: &Document) -> Result<Content> {
+    output(&DATABASE, doc, false, &[])
+}
+
+pub(super) fn index(api: Api, doc: &Document) -> Result<Content> {
+    const INDEX: Model = Model { kind: (), list_key: "indexes", rules: &index_rules("attributes"), filter: unfiltered };
+    const COLUMN_INDEX: Model = Model {
+        rules: &index_rules("columns"),
+        filter: |doc| {
+            doc.put("columns", Value::Array(doc.array("attributes")));
+        },
+        ..INDEX
+    };
+    output(if api == Api::Tables { &COLUMN_INDEX } else { &INDEX }, doc, false, &[])
+}
+
+pub(super) fn collection(context: &mut Context, db: &Database, api: Api, doc: &Document) -> Result<Content> {
+    let mut out = output(&COLLECTION, doc, false, &[])?;
+    let security = if api == Api::Tables { "rowSecurity" } else { "documentSecurity" };
+    out.set(key(security), Plain::Bool(doc.boolean("documentSecurity").unwrap_or(false)));
+    let attributes = doc
+        .documents("attributes")?
+        .into_iter()
+        .map(|item| attribute(context, api, item).map(Plain::Array))
+        .collect::<Result<Vec<_>>>()?;
+    let indexes =
+        doc.documents("indexes")?.iter().map(|item| index(api, item).map(Plain::Array)).collect::<Result<Vec<_>>>()?;
+    out.set(key(fields(api)), Plain::Array(Content::from_list(attributes)));
+    out.set(key("indexes"), Plain::Array(Content::from_list(indexes)));
+    let width = Collection::from_document(doc)
+        .and_then(|c| db.adapter().attribute_width(&c))
+        .map_err(|_| refuse(context, Unported::SchemaModel))?;
+    out.set(key("bytesMax"), Plain::Int(db.adapter().limits().document_size));
+    out.set(key("bytesUsed"), Plain::Int(width));
+    Ok(out)
+}
+
+pub(super) fn attribute(context: &mut Context, api: Api, mut doc: Document) -> Result<Content> {
+    decode_format_options(&mut doc);
+    if doc.string("type").as_deref() == Some("biginteger") {
+        doc.put("type", Value::from("bigint"));
+    }
+    let mut out = output(&ATTRIBUTE, &doc, false, &[])?;
+    let kind = doc.string_or_empty("type");
+    let format = doc.string_or_empty("format");
+    let field = |name| doc.get(name).map(to_plain).unwrap_or(Plain::Null);
+    match kind.as_str() {
+        "relationship" => {
+            let options = doc.array("options");
+            for (name, default) in [
+                ("relatedCollection", Null),
+                ("relationType", Str("")),
+                ("twoWay", Bool(false)),
+                ("twoWayKey", Str("")),
+                ("onDelete", Str("restrict")),
+                ("side", Str("")),
+            ] {
+                let value = options
+                    .get_str(name)
+                    .or_else(|| doc.get(name))
+                    .map(to_plain)
+                    .unwrap_or_else(|| to_plain(&default.value()));
+                let name = if name == "relatedCollection" && api == Api::Tables { "relatedTable" } else { name };
+                out.set(key(name), value);
+            }
+            return Ok(out);
+        }
+        "integer" | "bigint" | "double" | "float" => {
+            out.set(key("min"), field("min"));
+            out.set(key("max"), field("max"));
+        }
+        "string" if matches!(format.as_str(), "ip" | "url" | "email" | "enum") => {
+            if format == "enum" {
+                if !matches!(doc.get("elements"), Some(Value::Array(_))) {
+                    return Err(refuse(context, Unported::SchemaModel));
+                }
+                out.set(key("elements"), field("elements"));
+            }
+            out.set(key("format"), field("format"));
+        }
+        "string" | "varchar" | "text" | "mediumtext" | "longtext" => {
+            if matches!(kind.as_str(), "string" | "varchar") {
+                out.set(key("size"), doc.get("size").map(to_plain).unwrap_or(Plain::Int(0)));
+            }
+            out.set(key("default"), field("default"));
+            let encrypt = doc.strings("filters").iter().any(|f| f == "encrypt");
+            out.set(key("encrypt"), Plain::Bool(encrypt));
+            return Ok(out);
+        }
+        "datetime" => {
+            out.set(key("format"), doc.get("format").map(to_plain).unwrap_or_else(|| Plain::from("datetime")));
+        }
+        "boolean" | "point" | "linestring" | "polygon" => {}
+        _ => return Err(refuse(context, Unported::SchemaModel)),
+    }
+    out.set(key("default"), field("default"));
+    Ok(out)
+}

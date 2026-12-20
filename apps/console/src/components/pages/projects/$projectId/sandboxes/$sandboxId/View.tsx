@@ -4,12 +4,14 @@ import {
   AlertCircle,
   ArrowLeft,
   Copy,
+  GitFork,
   Loader2,
   Play,
   Square,
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { ID } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -29,6 +31,7 @@ import type { Sandbox } from '@/lib/appwrite/sandboxes'
 import { canWriteSandboxes } from '@/lib/console-access-checks'
 import {
   useDeleteSandbox,
+  useForkSandbox,
   useOrganizationScopes,
   useProject,
   useSandbox,
@@ -43,6 +46,7 @@ import { Files } from '../_components/Files'
 import { Ports } from '../_components/Ports'
 import { SandboxState } from '../_components/SandboxState'
 import { Terminals } from '../_components/Terminals'
+import { ForkSandbox } from '../ForkSandbox'
 import { SandboxStatusBadge } from '../SandboxStatusBadge'
 import { ImageAvatar } from '../ImageAvatar'
 import { imageName, specificationName } from '../View'
@@ -79,7 +83,11 @@ export function View({ initialSandbox }: ViewProps = {}) {
   const deleteMutation = useDeleteSandbox(projectId)
   const [stopOpen, setStopOpen] = useState(false)
   const statusMutation = useUpdateSandboxStatus(projectId)
+  const [forkOpen, setForkOpen] = useState(false)
+  const forkMutation = useForkSandbox(projectId)
   const ready = sandbox?.status === 'ready'
+  // A fork copies saved files: a running sandbox saves first, a stopped one already has.
+  const forkable = ready || sandbox?.status === 'stopped'
 
   const backToList = () =>
     navigate({ to: '/projects/$projectId/sandboxes', params: { projectId } })
@@ -102,6 +110,23 @@ export function View({ initialSandbox }: ViewProps = {}) {
         status === 'stopped' ? t('Sandbox stopped') : t('Sandbox started'),
       )
       setStopOpen(false)
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  const handleFork = async (forkId: string | undefined) => {
+    try {
+      const fork = await forkMutation.mutateAsync({
+        sandboxId,
+        forkId: forkId || ID.unique(),
+      })
+      toast.success(t('Sandbox forked'))
+      setForkOpen(false)
+      navigate({
+        to: '/projects/$projectId/sandboxes/$sandboxId',
+        params: { projectId, sandboxId: fork.$id },
+      })
     } catch (error) {
       toast.error(getErrorMessage(error))
     }
@@ -187,6 +212,12 @@ export function View({ initialSandbox }: ViewProps = {}) {
               >
                 <MenuItemContent icon={Copy}>{t('Copy ID')}</MenuItemContent>
               </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!canWrite || !forkable}
+                onClick={() => setForkOpen(true)}
+              >
+                <MenuItemContent icon={GitFork}>{t('Fork')}</MenuItemContent>
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 disabled={!canWrite || sandbox.status === 'deleting'}
@@ -253,7 +284,11 @@ export function View({ initialSandbox }: ViewProps = {}) {
               {ready && (
                 <>
                   <TabsContent value="previews" className="mt-0">
-                    <Ports projectId={projectId} sandboxId={sandbox.$id} />
+                    <Ports
+                      projectId={projectId}
+                      sandboxId={sandbox.$id}
+                      canWrite={canWrite}
+                    />
                   </TabsContent>
                   <TabsContent value="files" className="mt-0">
                     <Files
@@ -285,6 +320,14 @@ export function View({ initialSandbox }: ViewProps = {}) {
         confirmVariant="destructive"
         onConfirm={handleDelete}
         isConfirming={deleteMutation.isPending}
+      />
+
+      <ForkSandbox
+        sandbox={sandbox}
+        open={forkOpen}
+        onOpenChange={setForkOpen}
+        onFork={(forkId) => void handleFork(forkId)}
+        isLoading={forkMutation.isPending}
       />
 
       <ConfirmActionDialog

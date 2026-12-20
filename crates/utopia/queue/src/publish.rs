@@ -11,7 +11,8 @@
 //! the envelope's `pid`, so a republish inside the stream's duplicate window is stored once. The
 //! publish waits for the stream's acknowledgement, and is repeated on `Broker\Nats`'s schedule
 //! while the failure says the server could not take it yet (no stream leader, a lost connection,
-//! an acknowledgement that never came) rather than that it refused it.
+//! an acknowledgement that never came) rather than that it refused it. The read of the stream's
+//! owner before a queue's first publish is repeated on the same schedule.
 //!
 //! On Redis a message is pushed onto `utopia-queue.queue.<name>`.
 
@@ -21,12 +22,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use async_nats::HeaderMap;
-use async_nats::jetstream::context::{GetStreamErrorKind, PublishErrorKind};
+use async_nats::jetstream::context::{
+    GetStreamError, GetStreamErrorKind, PublishErrorKind, RequestError, RequestErrorKind,
+};
 use async_nats::jetstream::{Context, ErrorCode};
 use redis::aio::ConnectionManager;
 use serde_json::Value;
 use utopia_dsn::Dsn;
 
+use crate::metrics::Failures;
 use crate::nats::{CONTENT_TYPE, nats, token};
 use crate::provision::{IDENTITY, NAMESPACE};
 use crate::{Error, Provision, Result, Worker};
@@ -40,11 +44,18 @@ const RETRY_DELAYS: [Duration; 4] =
     [Duration::ZERO, Duration::from_millis(250), Duration::from_secs(1), Duration::from_secs(2)];
 /// `Broker\Nats::PUBLISH_RETRY_BUDGET`: no republish starts after this.
 const RETRY_BUDGET: Duration = Duration::from_secs(10);
+/// `ConnectionOptions::$requestTimeout`: how long one JetStream API request or acknowledgement may
+/// take. The client's own default for an API request is the whole [`RETRY_BUDGET`].
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Publishes to one queue connection: a `nats://` or `redis://` DSN, as the PHP producers'
 /// `publisher_<name>` pools take it.
+///
+/// What it fails to enqueue is counted by queue in `messaging.publish.failures`, on the global meter
+/// provider installed when the publisher was made.
 pub struct Publisher {
     broker: Broker,
+    failures: Failures,
 }
 
 #[expect(clippy::large_enum_variant, reason = "one per connection")]
@@ -82,16 +93,21 @@ impl Publisher {
             }
             "redis" => {
                 let client = redis::Client::open(dsn)?;
-                Ok(Self { broker: Broker::Redis(client.get_connection_manager().await?) })
+                Ok(Self::new(Broker::Redis(client.get_connection_manager().await?)))
             }
             scheme => Err(Error::Dsn(format!("expected the nats or redis scheme, got {scheme}"))),
         }
     }
 
     /// A publisher on an existing JetStream context. A missing stream is created as `provision`
-    /// describes it.
-    pub fn nats(js: Context, provision: Provision) -> Self {
-        Self { broker: Broker::Nats(Nats { js, provision, owned: Mutex::default(), duplicates: AtomicU64::new(0) }) }
+    /// describes it. The publisher's own requests wait 5 seconds, whatever `js` waits.
+    pub fn nats(mut js: Context, provision: Provision) -> Self {
+        js.set_timeout(REQUEST_TIMEOUT);
+        Self::new(Broker::Nats(Nats { js, provision, owned: Mutex::default(), duplicates: AtomicU64::new(0) }))
+    }
+
+    fn new(broker: Broker) -> Self {
+        Self { broker, failures: Failures::new(&opentelemetry::global::meter("utopia-queue")) }
     }
 
     /// `publish(new Queue($queue), $payload)`: enqueues one message and returns its `pid`.
@@ -100,13 +116,7 @@ impl Publisher {
     pub async fn publish(&self, queue: &str, payload: &Value) -> Result<String> {
         let pid = crate::id::uniqid();
         let data = encode(queue, payload, now(), &pid)?;
-        match &self.broker {
-            Broker::Nats(broker) => broker.publish(queue, vec![(pid.clone(), data)]).await?,
-            Broker::Redis(redis) => {
-                let mut redis = redis.clone();
-                redis::cmd("LPUSH").arg(format!("{NAMESPACE}.queue.{queue}")).arg(data).exec_async(&mut redis).await?;
-            }
-        }
+        self.enqueue(queue, vec![(pid.clone(), data)]).await?;
         Ok(pid)
     }
 
@@ -123,8 +133,14 @@ impl Publisher {
         if messages.is_empty() {
             return Ok(pids);
         }
-        match &self.broker {
-            Broker::Nats(broker) => broker.publish(queue, messages).await?,
+        self.enqueue(queue, messages).await?;
+        Ok(pids)
+    }
+
+    async fn enqueue(&self, queue: &str, messages: Vec<(String, Vec<u8>)>) -> Result<()> {
+        let count = messages.len();
+        let enqueued = match &self.broker {
+            Broker::Nats(broker) => broker.publish(queue, messages).await,
             Broker::Redis(redis) => {
                 let mut redis = redis.clone();
                 let mut push = redis::cmd("LPUSH");
@@ -132,10 +148,11 @@ impl Publisher {
                 for (_, data) in messages {
                     push.arg(data);
                 }
-                push.exec_async(&mut redis).await?;
+                push.exec_async(&mut redis).await.map_err(Error::from)
             }
-        }
-        Ok(pids)
+        };
+        self.failures.published(queue, count, enqueued.is_err());
+        enqueued
     }
 
     /// Publishes the stream stored as duplicates of an id it already held (`duplicates()`): a
@@ -163,25 +180,14 @@ impl Nats {
     /// is read, and the whole batch is republished while the failure is one worth waiting out.
     async fn publish(&self, queue: &str, messages: Vec<(String, Vec<u8>)>) -> Result<()> {
         let subject = format!("q.{}.normal", token(queue).to_lowercase());
-        self.guard(queue).await?;
         let messages: Vec<(String, bytes::Bytes)> =
             messages.into_iter().map(|(pid, data)| (pid, data.into())).collect();
         let deadline = Instant::now() + RETRY_BUDGET;
         let mut provisioned = false;
         let mut republishes = 0;
         loop {
-            let error = match self.attempt(&subject, &messages).await {
+            let error = match self.provisioning_if_absent(queue, &subject, &messages, &mut provisioned).await {
                 Ok(()) => return Ok(()),
-                // provisioningIfAbsent(): only a stream known to be absent is created, once.
-                Err(Attempt::NoResponders(error)) if !provisioned && self.absent(queue).await => {
-                    provisioned = true;
-                    Worker::provision(&self.js, queue, &self.provision).await?;
-                    match self.attempt(&subject, &messages).await {
-                        Ok(()) => return Ok(()),
-                        Err(Attempt::Refused(error)) => return Err(error),
-                        Err(Attempt::NoResponders(_) | Attempt::Lost(_)) => error,
-                    }
-                }
                 Err(Attempt::NoResponders(error) | Attempt::Lost(error)) => error,
                 Err(Attempt::Refused(error)) => return Err(error),
             };
@@ -191,6 +197,26 @@ impl Nats {
             }
             republishes += 1;
             tokio::time::sleep(delay).await;
+        }
+    }
+
+    /// `provisioningIfAbsent()`: checks the stream's owner, then publishes. Only a stream known to
+    /// be absent is created, once.
+    async fn provisioning_if_absent(
+        &self,
+        queue: &str,
+        subject: &str,
+        messages: &[(String, bytes::Bytes)],
+        provisioned: &mut bool,
+    ) -> std::result::Result<(), Attempt> {
+        self.guard(queue).await?;
+        match self.attempt(subject, messages).await {
+            Err(Attempt::NoResponders(_)) if !*provisioned && self.absent(queue).await => {
+                *provisioned = true;
+                Worker::provision(&self.js, queue, &self.provision).await.map_err(Attempt::Refused)?;
+                self.attempt(subject, messages).await
+            }
+            outcome => outcome,
         }
     }
 
@@ -227,29 +253,30 @@ impl Nats {
     /// read per queue per process. Only a stream confirmed to be this queue's own is remembered,
     /// under the queue's identity, so a second queue whose name maps to the same stream is still
     /// checked. An absent stream is created by [`Worker::provision`], which runs the same check.
-    /// A read that fails otherwise fails the publish, as `guardStreamName()` rethrows it.
-    async fn guard(&self, queue: &str) -> Result<()> {
+    /// Nothing has been sent yet, so a read that got no answer is worth another attempt; an error
+    /// JetStream answered with is not, as `guardStreamName()` rethrows it.
+    async fn guard(&self, queue: &str) -> std::result::Result<(), Attempt> {
         let stream = work_stream(queue);
         let identity = identity(queue);
         if self.owned.lock().unwrap_or_else(|e| e.into_inner()).get(&stream) == Some(&identity) {
             return Ok(());
         }
         let owner = match self.js.get_stream(&stream).await {
-            Ok(mut found) => found.info().await.map_err(nats)?.config.metadata.get(IDENTITY).cloned(),
+            Ok(found) => found.cached_info().config.metadata.get(IDENTITY).cloned(),
             Err(error) if matches!(error.kind(), GetStreamErrorKind::JetStream(e) if e.error_code() == ErrorCode::STREAM_NOT_FOUND) =>
             {
                 return Ok(());
             }
-            Err(error) => return Err(nats(error)),
+            Err(error) => return Err(unread(error)),
         };
         match owner {
             Some(owner) if owner == identity => {
                 self.owned.lock().unwrap_or_else(|e| e.into_inner()).insert(stream, identity);
                 Ok(())
             }
-            Some(owner) => Err(Error::Dsn(format!(
+            Some(owner) => Err(Attempt::Refused(Error::Dsn(format!(
                 "NATS stream \"{stream}\" already belongs to queue \"{owner}\", not \"{identity}\"; rename one queue"
-            ))),
+            )))),
             // A stream with no owner recorded is published to, and read again next time.
             None => Ok(()),
         }
@@ -261,6 +288,19 @@ fn attempt(error: async_nats::jetstream::context::PublishError) -> Attempt {
         // async-nats reports a 503 No Responders as StreamNotFound.
         PublishErrorKind::StreamNotFound => Attempt::NoResponders(nats(error)),
         PublishErrorKind::TimedOut | PublishErrorKind::BrokenPipe => Attempt::Lost(nats(error)),
+        _ => Attempt::Refused(nats(error)),
+    }
+}
+
+/// Why the stream's owner could not be read. A request that got no answer says nothing about the
+/// stream; an answer that is an error would be the same again.
+fn unread(error: GetStreamError) -> Attempt {
+    let request = std::error::Error::source(&error)
+        .and_then(|source| source.downcast_ref::<RequestError>())
+        .map(|request| request.kind());
+    match request {
+        Some(RequestErrorKind::NoResponders) => Attempt::NoResponders(nats(error)),
+        Some(RequestErrorKind::TimedOut | RequestErrorKind::Other) => Attempt::Lost(nats(error)),
         _ => Attempt::Refused(nats(error)),
     }
 }

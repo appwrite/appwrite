@@ -29,9 +29,9 @@ faqs:
 
 **Appwrite and PocketBase** are both open-source backends that give you a database, authentication, file storage, and realtime updates in one place. The difference is how far each one takes you. PocketBase is a single Go executable with an embedded SQLite database that runs on one server. Appwrite is a complete backend platform with serverless functions, messaging, and web hosting, available on Appwrite Cloud or self-hosted, with managed PostgreSQL and MySQL also available on Appwrite Cloud.
 
-PocketBase is a lightweight option for single-server applications, while Appwrite offers a broader platform for building and scaling production applications.
+PocketBase stops at what one server can handle. Appwrite gives you a complete platform that takes the same app from prototype to production without a rewrite.
 
-This guide compares Appwrite vs PocketBase feature by feature, with sources, so you can see where each one fits.
+This guide compares Appwrite vs PocketBase feature by feature, with sources, so you can see why teams choose Appwrite as they grow.
 
 # Why Appwrite is the best PocketBase alternative
 
@@ -84,7 +84,7 @@ Appwrite runs on Appwrite Cloud or on your own servers, with the same APIs and S
 
 The [PocketBase FAQ](https://pocketbase.io/faq/) is clear about its scope. It calls PocketBase "a personal open source project with intentionally limited scope," built by volunteers with no company or paid team behind it. PocketBase's [documentation](https://pocketbase.io/docs/) notes that full backward compatibility is not guaranteed before v1.0.0.
 
-# Appwrite vs PocketBase: database
+# Database
 
 The database is the biggest difference between Appwrite and PocketBase.
 
@@ -102,7 +102,7 @@ Appwrite gives you the right database for each job, in one project:
 
 [PostgreSQL is the default database engine](/blog/post/appwrite-2-0-postgres-by-default) for new self-hosted Appwrite installations, with MariaDB and MongoDB also supported. For any app that needs PostgreSQL, vector search, replicas, or more than one data model, Appwrite is the clear choice.
 
-# Appwrite vs PocketBase: authentication
+# Authentication
 
 Both platforms include built-in auth, and Appwrite covers far more of what real apps need.
 
@@ -120,7 +120,7 @@ Both platforms include built-in auth, and Appwrite covers far more of what real 
 
 In PocketBase, roles are custom fields and API rules you design yourself. Appwrite has [Teams](/docs/products/auth/teams) built in, so sharing data with groups of users is a matter of setting [permissions](/docs/products/storage/permissions).
 
-# Appwrite vs PocketBase: storage and file handling
+# Storage
 
 PocketBase stores files on local disk or in S3-compatible storage and can generate image thumbnails. Its [docs](https://pocketbase.io/docs/files-handling/) note that uploading and serving large files can affect application performance.
 
@@ -131,7 +131,7 @@ Appwrite Storage is built for production file workloads:
 - Encryption for newly uploaded files of every size when bucket encryption is enabled
 - Adaptive video streaming with [Appwrite Videos](/products/videos), supporting HLS, DASH, and CMAF
 
-# Appwrite vs PocketBase: backend logic and functions
+# Functions
 
 The PocketBase FAQ states that it does not support cloud functions. You extend it with JavaScript hooks or Go code that run inside the same process as your database and API, so heavy custom logic competes with your app for resources.
 
@@ -143,13 +143,13 @@ Appwrite Functions run in isolated [runtimes](/docs/products/functions/runtimes)
 
 Appwrite lets your team write backend logic in the language it already knows, without redeploying the whole backend.
 
-# Appwrite vs PocketBase: realtime
+# Realtime
 
 PocketBase uses [Server-Sent Events (SSE)](https://pocketbase.io/docs/api-realtime/) for subscriptions to collections or records, and its FAQ reports 10,000+ connections on a small VPS.
 
 Appwrite uses [WebSockets](/docs/apis/realtime), with channels for database rows, files, auth events, and function executions. On Appwrite Cloud, the realtime infrastructure is managed for you, so you never size or tune a server for it.
 
-# Appwrite vs PocketBase: scaling and production
+# Scaling
 
 This is where Appwrite pulls furthest ahead.
 
@@ -164,7 +164,7 @@ This is where Appwrite pulls furthest ahead.
 
 When a PocketBase app outgrows its server, there is no horizontal scaling path. With Appwrite, you keep the same APIs as your app grows.
 
-# Appwrite vs PocketBase: pricing and maintenance
+# Pricing
 
 | | Appwrite | PocketBase |
 | --- | --- | --- |
@@ -193,10 +193,6 @@ Choose Appwrite when:
 
 Radar, a book discovery app, is a good example. Its team found that [early prototypes with PocketBase proved unsustainable](/blog/post/customer-story-radar) and moved its backend entirely to Appwrite.
 
-# When PocketBase can still make sense
-
-PocketBase can be a good fit for prototypes, hobby projects, internal tools, and small to midsize applications that can run on a single server. If you need managed infrastructure, greater scalability, or a broader set of backend services, Appwrite offers more flexibility as your application grows.
-
 # How to migrate from PocketBase to Appwrite
 
 Moving from PocketBase to Appwrite takes seven steps:
@@ -211,14 +207,16 @@ Moving from PocketBase to Appwrite takes seven steps:
 
 Preserve or map existing record and user IDs, update your application's SDK calls, reconfigure OAuth providers, and test authentication, relationships, and permissions before switching production traffic.
 
-# Appwrite vs PocketBase: the verdict
+# The verdict: Appwrite for apps that grow
 
 For most teams building an app they plan to grow, Appwrite is the stronger fit. It keeps the open-source, all-in-one simplicity that makes PocketBase appealing, and adds what production apps need: a managed cloud, managed PostgreSQL, isolated functions, messaging, frontend hosting, and AI-ready features.
 
-| Choose | If you need |
-| --- | --- |
-| **Appwrite** | A complete backend that scales from prototype to production, managed or self-hosted |
-| **PocketBase** | A minimal, single-server backend for a small project you will host yourself |
+With Appwrite, you get:
+
+- **One backend from prototype to production**, on Appwrite Cloud or self-hosted
+- **Managed PostgreSQL and MySQL** alongside TablesDB, DocumentsDB, and VectorsDB
+- **Isolated functions, messaging, and frontend hosting** in the same project
+- **Infrastructure handled for you** on Appwrite Cloud, so you don't manage servers, backups, or upgrades
 
 [Start building on Appwrite Cloud](https://cloud.appwrite.io) for free, or compare more options:
 

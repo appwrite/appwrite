@@ -82,4 +82,49 @@ final class Build
             $usage->reset();
         }
     }
+
+    /**
+     * Record compute a failed build accrued after it was published: it is
+     * published at its exit so a lost complete cannot leave it unbilled, and its
+     * output upload runs until the complete. The build itself was counted then,
+     * so only the extra seconds are.
+     */
+    public static function publishExtension(
+        Context $usage,
+        Document $resource,
+        Document $deployment,
+        Document $project,
+        UsagePublisher $publisherForUsage,
+        int $seconds,
+    ): void {
+        // As in publish(), a build without a start stamp bills no compute.
+        if ($seconds <= 0 || empty($deployment->getAttribute('buildStartedAt'))) {
+            return;
+        }
+
+        $spec = Config::getParam('specifications')[$resource->getAttribute('buildSpecification', APP_COMPUTE_SPECIFICATION_DEFAULT)];
+        $cpus = (int) ($spec['cpus'] ?? APP_COMPUTE_CPUS_DEFAULT);
+        $memory = (int) ($spec['memory'] ?? APP_COMPUTE_MEMORY_DEFAULT);
+        $resourceType = $deployment->getAttribute('resourceType');
+        $buildDuration = $seconds * 1000;
+        $mbSeconds = $memory * $seconds * $cpus;
+
+        $usage
+            ->setResource(rtrim($resourceType, 's'))
+            ->setResourceId($resource->getId())
+            ->setResourceInternalId((string) $resource->getSequence())
+            ->addMetric(METRIC_BUILDS_COMPUTE_FAILED, $buildDuration)
+            ->addMetric(str_replace(['{resourceType}'], [$resourceType], METRIC_RESOURCE_TYPE_BUILDS_COMPUTE_FAILED), $buildDuration)
+            ->addMetric(METRIC_BUILDS_COMPUTE, $buildDuration)
+            ->addMetric(METRIC_BUILDS_MB_SECONDS, $mbSeconds)
+            ->addMetric(str_replace(['{resourceType}'], [$resourceType], METRIC_RESOURCE_TYPE_BUILDS_COMPUTE), $buildDuration)
+            ->addMetric(str_replace(['{resourceType}'], [$resourceType], METRIC_RESOURCE_TYPE_BUILDS_MB_SECONDS), $mbSeconds);
+
+        $publisherForUsage->enqueue(new UsageMessage(
+            project: $project,
+            metrics: $usage->getMetrics(),
+            reduce: $usage->getReduce()
+        ));
+        $usage->reset();
+    }
 }

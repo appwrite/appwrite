@@ -6,6 +6,8 @@ Deployable applications that live in this repository but are not part of the PHP
 | ------------------ | ---------------------------------------------------------- | -------------- |
 | [console](console) | The Appwrite Console and appwrite.io, Bun + TanStack Start | `appwrite/new` |
 | [utopia/docs](utopia/docs) | API documentation of the Rust Utopia crates, Bun + TanStack Start | local tool |
+| [task-schedule-alerts](task-schedule-alerts) | The `v1-alerts` monitor & escalation scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-alerts` |
+| [task-schedule-functions](task-schedule-functions) | The `v1-functions` cron & interval function scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-functions` |
 | [task-stats-resources](task-stats-resources) | The `v1-stats-resources` scheduler & realtime concurrency sampler, Rust | `appwrite/appwrite:<version>-task-stats-resources` |
 | [worker-executions](worker-executions) | The `v1-executions` queue worker for NATS installations, Rust | `appwrite/appwrite:<version>-worker-executions` |
 | [worker-functions](worker-functions) | The `v1-functions` queue worker (NATS + Redis), Rust | `appwrite/appwrite:<version>-worker-functions` |

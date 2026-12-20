@@ -1,11 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronsUpDown, Search } from 'lucide-react'
 import { useTheme } from 'next-themes'
-import type {
-  Framework,
-  Models,
-  SiteTemplateUseCase,
-} from '@appwrite.io/console'
+import type { Framework, Models } from '@appwrite.io/console'
 import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
 import { Pagination } from '@/components/global/shared/Pagination'
 import {
@@ -35,6 +31,7 @@ import {
   SITE_TEMPLATE_GALLERY_DEFAULT_PAGE_SIZE,
   SITE_TEMPLATE_USE_CASE_OPTIONS,
   buildSiteTemplateFrameworkOptions,
+  type SiteTemplateUseCase,
 } from '@/lib/sites/site-template-wizard'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'

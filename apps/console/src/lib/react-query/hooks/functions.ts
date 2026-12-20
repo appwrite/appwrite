@@ -17,7 +17,6 @@ import {
   Query,
   Runtime,
   ProjectKeyScopes,
-  FunctionTemplateUseCase,
   ID,
   ProxyResourceType,
   StatusCode,
@@ -259,22 +258,19 @@ function templatesSortKey(arr: string[] | undefined): string {
   return [...arr].sort().join('\u0001')
 }
 
-/** Use case of the alert function templates. */
-export const ALERT_TEMPLATES_USE_CASE = FunctionTemplateUseCase.Monitoring
+/** Use case of the alert function templates, as the API's `useCases` values name it. */
+export const ALERT_TEMPLATES_USE_CASE = 'monitoring'
 
-/** SDK types use enum arrays; API accepts the same string values as the template catalog. */
-function listTemplatesFilterPayload(
+function listTemplatesQueries(
   runtimes: string[] | undefined,
   useCases: string[] | undefined,
-): { runtimes?: Runtime[]; useCases?: FunctionTemplateUseCase[] } {
-  return {
-    runtimes: runtimes?.length
-      ? z.array(z.enum(Runtime)).parse(runtimes)
-      : undefined,
-    useCases: useCases?.length
-      ? z.array(z.enum(FunctionTemplateUseCase)).parse(useCases)
-      : undefined,
-  }
+  limit: number,
+  offset: number,
+): string[] {
+  const queries = [Query.limit(limit), Query.offset(offset)]
+  if (runtimes?.length) queries.push(Query.containsAny('runtimes', runtimes))
+  if (useCases?.length) queries.push(Query.containsAny('useCases', useCases))
+  return queries
 }
 
 /**
@@ -294,9 +290,7 @@ export async function fetchFunctionTemplatesPage(
 
   const projectSdk = sdk.forProject(projectId)
   const response = await projectSdk.functions.listTemplates({
-    ...listTemplatesFilterPayload(runtimes, useCases),
-    limit,
-    offset,
+    queries: listTemplatesQueries(runtimes, useCases, limit, offset),
     total: true,
   })
 
@@ -363,9 +357,12 @@ export async function fetchAllFunctionTemplates(
   let total = 0
   while (true) {
     const response = await projectSdk.functions.listTemplates({
-      ...listTemplatesFilterPayload(filters?.runtimes, filters?.useCases),
-      limit: FUNCTION_TEMPLATES_LIST_BATCH,
-      offset,
+      queries: listTemplatesQueries(
+        filters?.runtimes,
+        filters?.useCases,
+        FUNCTION_TEMPLATES_LIST_BATCH,
+        offset,
+      ),
       total: offset === 0,
     })
 

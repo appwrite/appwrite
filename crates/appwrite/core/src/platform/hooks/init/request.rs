@@ -54,9 +54,9 @@ pub(in crate::platform) async fn filters(context: &mut Context) -> Result<()> {
     // Request filters for an older response format: `general.php` adds them,
     // and the first read of the params runs them, before its headers.
     if let Some(format) = context.format
-        && !context.route.namespace.is_empty()
+        && !context.route.namespace().is_empty()
     {
-        let model = format!("{}.{}", context.route.namespace, context.route.sdk_method);
+        let model = format!("{}.{}", context.route.namespace(), context.route.sdk_method());
         let mut params = context.request.params().clone();
         // `V20` (before 1.8.0) reads the project database and the route's
         // collection.
@@ -78,8 +78,8 @@ pub(in crate::platform) async fn filters(context: &mut Context) -> Result<()> {
         });
         crate::request::apply(format, &model, &mut params, related).await?;
         set_params(context, params);
-    } else if context.format.is_none() && !context.route.namespace.is_empty() {
-        let model = format!("{}.{}", context.route.namespace, context.route.sdk_method);
+    } else if context.format.is_none() && !context.route.namespace().is_empty() {
+        let model = format!("{}.{}", context.route.namespace(), context.route.sdk_method());
         let mut params = context.request.params().clone();
         if crate::request::unversioned(&model, &mut params) {
             set_params(context, params);
