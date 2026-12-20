@@ -88,8 +88,8 @@ final class InstallationRepositoriesTest extends TestCase
     private function adapter(array $scopes): Git&MockObject
     {
         $adapter = $this->createMock(Git::class);
-        $adapter->method('getOwnerName')->with('installation-1', 42)->willReturn('owner');
-        $adapter->method('getRepositoryName')->with('42')->willReturn('repo');
+        $adapter->expects($this->once())->method('getOwnerName')->with('installation-1', 42)->willReturn('owner');
+        $adapter->expects($this->once())->method('getRepositoryName')->with('42')->willReturn('repo');
         $adapter->method('getSupportedWebhookScopes')->willReturn($scopes);
 
         return $adapter;
