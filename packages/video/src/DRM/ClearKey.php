@@ -47,21 +47,13 @@ final class ClearKey extends DRM
         }
 
         $kid = self::encode(self::bytes($protection->key->id));
-        $named = false;
-
-        foreach ($request['kids'] as $requested) {
-            if (\is_string($requested) && \rtrim($requested, '=') === $kid) {
-                $named = true;
-
-                break;
-            }
-        }
+        $named = array_any($request['kids'], fn ($requested): bool => \is_string($requested) && \rtrim($requested, '=') === $kid);
 
         if (! $named) {
             throw new Input('The request names no key this content is encrypted with');
         }
 
-        $persistent = ($request['type'] ?? '') === 'persistent-license' && $policy !== null && $policy->persistent;
+        $persistent = ($request['type'] ?? '') === 'persistent-license' && $policy instanceof \Utopia\Video\Policy && $policy->persistent;
 
         return (string) \json_encode([
             'keys' => [[

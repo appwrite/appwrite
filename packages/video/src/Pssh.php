@@ -10,7 +10,7 @@ namespace Utopia\Video;
  *
  * All of it is public. It names the key ID, never the key.
  */
-final class Pssh
+final readonly class Pssh
 {
     /**
      * @param  string  $system  One of the Protection system names.
@@ -19,9 +19,9 @@ final class Pssh
      *                          carries as mspr:pro, base64.
      */
     public function __construct(
-        public readonly string $system,
-        public readonly string $box = '',
-        public readonly string $header = '',
+        public string $system,
+        public string $box = '',
+        public string $header = '',
     ) {
     }
 

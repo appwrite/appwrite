@@ -28,7 +28,7 @@ use Utopia\Video\Protection;
  */
 final class Widevine extends DRM
 {
-    public const ENDPOINT = 'https://license.widevine.com';
+    public const string ENDPOINT = 'https://license.widevine.com';
 
     /**
      * @param  string  $signer  The account name, which is also the provider the
@@ -85,7 +85,7 @@ final class Widevine extends DRM
             ]],
         ];
 
-        if ($policy !== null) {
+        if ($policy instanceof \Utopia\Video\Policy) {
             $overrides = ['can_play' => true, 'can_persist' => $policy->persistent];
 
             if ($policy->duration > 0) {

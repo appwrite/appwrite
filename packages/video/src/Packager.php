@@ -251,7 +251,7 @@ class Packager
 
         $protection = $this->target->protection();
 
-        if ($protection !== null && ! $this->adapter instanceof Protector) {
+        if ($protection instanceof \Utopia\Video\Protection && ! $this->adapter instanceof Protector) {
             throw new Unsupported(
                 $this->adapter->getName().' cannot encrypt; a protected output needs a packager that can, such as shaka',
             );
@@ -266,7 +266,7 @@ class Packager
         // Anything else may already have been handed to a SEGMENT listener, so
         // the caller has to treat this failure as one that leaked nothing only
         // if it discards what it was handed.
-        if ($protection !== null && (
+        if ($protection instanceof \Utopia\Video\Protection && (
             $package->scheme() !== $protection->scheme
             || ! $package->encrypted($protection->key->id)
         )) {

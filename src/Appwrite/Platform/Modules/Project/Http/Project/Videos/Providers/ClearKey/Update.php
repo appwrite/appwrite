@@ -16,6 +16,7 @@ use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\System\System;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Text;
@@ -54,7 +55,8 @@ class Update extends Base
                         model: Response::MODEL_VIDEO_PROVIDER,
                     )
                 ],
-                hide: true,
+                // Development mode only. Preview SDK builds show it.
+                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
             ))
             ->param('providerId', '', new UID(), 'Video provider unique ID.')
             ->param('name', null, new Nullable(new Text(128)), 'Video provider name. Max length: 128 chars.', true)

@@ -17,7 +17,7 @@ use Utopia\Video\Transport;
  * Redirects are refused because a licence request carries the content key, and
  * a server that sends it elsewhere should fail rather than be followed.
  */
-final class Curl implements Transport
+final readonly class Curl implements Transport
 {
     /**
      * @param  int  $timeout  Seconds the whole request may take.
@@ -26,9 +26,9 @@ final class Curl implements Transport
      *                        server on its own machine should turn this off.
      */
     public function __construct(
-        private readonly int $timeout = 15,
-        private readonly int $limit = 1048576,
-        private readonly bool $secure = true,
+        private int $timeout = 15,
+        private int $limit = 1048576,
+        private bool $secure = true,
     ) {
     }
 
@@ -82,7 +82,7 @@ final class Curl implements Transport
         ]);
 
         $done = \curl_exec($handle);
-        $status = (int) \curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        $status = \curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         $error = \curl_error($handle);
 
         if ($exceeded) {

@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace Utopia\Video\Tests\E2E;
 
-use Utopia\Video\Tests\Adapters;
-use Utopia\Video\Tests\Boxes;
 use Utopia\Video\Adapter\FFmpeg;
 use Utopia\Video\Adapter\Shaka;
 use Utopia\Video\Encoder;
 use Utopia\Video\Key;
-use Utopia\Video\Output;
 use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Output\Dash;
 use Utopia\Video\Package;
@@ -18,6 +15,8 @@ use Utopia\Video\Packager;
 use Utopia\Video\Process;
 use Utopia\Video\Protection;
 use Utopia\Video\Representation;
+use Utopia\Video\Tests\Adapters;
+use Utopia\Video\Tests\Boxes;
 use Utopia\Video\Track;
 
 /**
@@ -28,13 +27,13 @@ use Utopia\Video\Track;
  * read back, and ffmpeg is asked to decode it with the key, which has to give
  * the very frames the clear package gives, and without it, which must not.
  */
-class ShakaTest extends Adapters
+final class ShakaTest extends Adapters
 {
-    private const KID = '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e';
+    private const string KID = '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e';
 
-    private const VALUE = '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c';
+    private const string VALUE = '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c';
 
-    private const IV = 'd58ce954203b7c9a9a9d467f59839249';
+    private const string IV = 'd58ce954203b7c9a9a9d467f59839249';
 
     protected function available(): bool
     {
@@ -51,7 +50,7 @@ class ShakaTest extends Adapters
         return new Packager(new Shaka());
     }
 
-    protected function packaging(): Output
+    protected function packaging(): \Utopia\Video\Output\Dash
     {
         return (new Dash())->segment(2);
     }
@@ -175,7 +174,7 @@ class ShakaTest extends Adapters
             }
 
             $columns = \explode(',', $line);
-            $hashes[] = \trim((string) \end($columns));
+            $hashes[] = \trim(\end($columns));
         }
 
         return $hashes;
@@ -261,7 +260,7 @@ class ShakaTest extends Adapters
     public function testDescribesAPackageTheWayFFmpegDoes(): void
     {
         $describe = function (Package $package): array {
-            return \array_map(static fn ($variant): array => [
+            return \array_map(static fn (\Utopia\Video\Variant $variant): array => [
                 'type' => $variant->type,
                 'spoken' => $variant->language !== null,
                 'init' => $variant->segments[0]->file,
@@ -285,6 +284,6 @@ class ShakaTest extends Adapters
 
         $this->assertSame($describe($ffmpeg), $describe($shaka));
         $this->assertCount(3, $shaka->variants());
-        $this->assertSame(\count($ffmpeg->segments()), \count($shaka->segments()));
+        $this->assertCount(\count($ffmpeg->segments()), $shaka->segments());
     }
 }

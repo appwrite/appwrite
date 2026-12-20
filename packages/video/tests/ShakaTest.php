@@ -27,13 +27,13 @@ use Utopia\Video\Written;
  * that records how it was called. The real binary is exercised by the e2e
  * suite; this is where the command line and the key file are pinned down.
  */
-class ShakaTest extends TestCase
+final class ShakaTest extends TestCase
 {
-    private const KID = '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e';
+    private const string KID = '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e';
 
-    private const VALUE = '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c';
+    private const string VALUE = '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c';
 
-    private const IV = 'd58ce954203b7c9a9a9d467f59839249';
+    private const string IV = 'd58ce954203b7c9a9a9d467f59839249';
 
     private string $dir;
 
@@ -184,7 +184,7 @@ class ShakaTest extends TestCase
     {
         $package = $this->pack(new Dash());
 
-        $this->assertSame(['0', '1', '2'], \array_map(static fn ($variant): string => $variant->id, $package->variants()));
+        $this->assertSame(['0', '1', '2'], \array_map(static fn (\Utopia\Video\Variant $variant): string => $variant->id, $package->variants()));
         $this->assertSame('stream_init_1.m4s', $package->variants()[1]->segments[0]->file);
     }
 
@@ -257,7 +257,7 @@ class ShakaTest extends TestCase
         $this->assertCount(9, $shipped);
         $this->assertSame([1], \array_values(\array_unique($shipped)), 'nothing is reported twice');
         $this->assertArrayNotHasKey('.record.json', $shipped);
-        $this->assertSame(\array_sum(\array_map(static fn ($segment): int => $segment->size, $package->segments())), $package->size());
+        $this->assertSame(\array_sum(\array_map(static fn (\Utopia\Video\Segment $segment): int => $segment->size, $package->segments())), $package->size());
     }
 
     public function testRemovesTheKeyFileWhenTheRunFails(): void
@@ -352,6 +352,22 @@ class ShakaTest extends TestCase
         try {
             $this->pack(new Dash(), $shaka, 'broken.mp4');
         } catch (Runtime) {
+        }
+
+        $this->expectExceptionMessage('no source has been opened');
+
+        $shaka->output(new Dash())->pack($this->dir.'/out');
+    }
+
+    public function testEndsTheJobWhenItRefusesToStart(): void
+    {
+        $shaka = $this->shaka();
+
+        try {
+            $shaka->open($this->dir.'/720p.mp4', new Representation(1280, 720, 2538))
+                ->output(new Hls())
+                ->pack($this->dir.'/out');
+        } catch (Unsupported) {
         }
 
         $this->expectExceptionMessage('no source has been opened');

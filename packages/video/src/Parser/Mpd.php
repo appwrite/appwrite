@@ -26,9 +26,9 @@ use Utopia\Video\Variant;
 final class Mpd
 {
     /** The generic Common Encryption descriptor, whose value is the scheme. */
-    private const MP4PROTECTION = 'urn:mpeg:dash:mp4protection:2011';
+    private const string MP4PROTECTION = 'urn:mpeg:dash:mp4protection:2011';
 
-    private const CENC = 'urn:mpeg:cenc:2013';
+    private const string CENC = 'urn:mpeg:cenc:2013';
 
     /**
      * @param  array<string, int>  $shipped  Bytes of segments already moved off

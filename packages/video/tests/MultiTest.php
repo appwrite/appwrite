@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Utopia\Video\Tests;
 
-use Utopia\Video\DRM;
 use Utopia\Video\DRM\ClearKey;
 use Utopia\Video\DRM\FairPlay;
 use Utopia\Video\DRM\Multi;
@@ -14,9 +13,9 @@ use Utopia\Video\Exception\Input;
 use Utopia\Video\Exception\Unsupported;
 use Utopia\Video\Protection;
 
-class MultiTest extends Providers
+final class MultiTest extends Providers
 {
-    protected function provider(): DRM
+    protected function provider(): \Utopia\Video\DRM\Multi
     {
         return new Multi(
             new Widevine('widevine_test', \str_repeat('1a', 32), \str_repeat('d5', 16)),

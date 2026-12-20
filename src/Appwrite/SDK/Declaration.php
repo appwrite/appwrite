@@ -70,6 +70,7 @@ use Appwrite\Utopia\Database\Validator\Queries\VcsRepositories;
 use Appwrite\Utopia\Database\Validator\Queries\VideoCaptions;
 use Appwrite\Utopia\Database\Validator\Queries\VideoCodecs;
 use Appwrite\Utopia\Database\Validator\Queries\VideoProfiles;
+use Appwrite\Utopia\Database\Validator\Queries\VideoProviders;
 use Appwrite\Utopia\Database\Validator\Queries\VideoRenditions;
 use Appwrite\Utopia\Database\Validator\Queries\Videos;
 use Appwrite\Utopia\Database\Validator\Queries\Webhooks;
@@ -271,6 +272,7 @@ final class Declaration
             'VideoCodecsQueries' => new VideoCodecs(),
             'VideoRenditionsQueries' => new VideoRenditions(),
             'VideoProfiles' => new VideoProfiles(),
+            'VideoProviders' => new VideoProviders(),
             'Protocols' => new WhiteList(array_keys(Config::getParam('protocols')), $param['strict']),
             'OptionalServices' => new WhiteList(array_keys(array_filter(Config::getParam('services'), static fn ($service) => $service['optional'])), $param['strict']),
             'EmailTemplates' => new WhiteList(Config::getParam('locale-templates')['email'] ?? [], $param['strict']),

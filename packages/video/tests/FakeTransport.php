@@ -26,7 +26,7 @@ final class FakeTransport implements Transport
     {
         $this->sent[] = ['url' => $url, 'body' => $body, 'headers' => $headers];
 
-        if ($this->failure !== null) {
+        if ($this->failure instanceof \Utopia\Video\Exception\Runtime) {
             throw $this->failure;
         }
 

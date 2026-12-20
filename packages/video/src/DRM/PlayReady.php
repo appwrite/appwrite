@@ -29,13 +29,13 @@ use Utopia\Video\Protection;
 final class PlayReady extends DRM
 {
     /** The SOAP action of a licence request. */
-    public const ACQUIRE = 'http://schemas.microsoft.com/DRM/2007/03/protocols/AcquireLicense';
+    public const string ACQUIRE = 'http://schemas.microsoft.com/DRM/2007/03/protocols/AcquireLicense';
 
     /**
      * Every placeholder an endpoint template may carry. Public, so an
      * application can validate a template as the URL it becomes.
      */
-    public const PLACEHOLDERS = ['{kid}', '{kid:base64}', '{key:base64}', '{key:hex}', '{type}'];
+    public const array PLACEHOLDERS = ['{kid}', '{kid:base64}', '{key:base64}', '{key:hex}', '{type}'];
 
     /**
      * @param  string  $endpoint  The licence server URL, as a template.

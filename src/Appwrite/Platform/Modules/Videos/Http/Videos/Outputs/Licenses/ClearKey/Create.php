@@ -18,6 +18,7 @@ use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\System\System;
 use Utopia\Validator\WhiteList;
 use Utopia\Video\Protection;
 
@@ -44,8 +45,8 @@ class Create extends Base
                 namespace: 'videos',
                 group: 'playback',
                 name: 'createClearKeyLicense',
-                // W3C Clear Key hands the key out in the open: development mode only.
-                hide: true,
+                // W3C Clear Key hands the key out in the open: development mode only. Preview SDK builds show it.
+                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: <<<EOT
                 Answer a W3C Clear Key licence request for a protected video with the key, in the open. Available in development mode only.
                 EOT,

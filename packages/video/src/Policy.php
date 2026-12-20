@@ -12,7 +12,7 @@ use Utopia\Video\Exception\Input;
  * Only what every system can enforce is modelled. A provider that cannot
  * express one of these leaves it to its own defaults rather than failing.
  */
-final class Policy
+final readonly class Policy
 {
     /**
      * @param  int  $duration  Seconds a licence stays usable; 0 leaves it to the provider.
@@ -21,8 +21,8 @@ final class Policy
      * @throws Input
      */
     public function __construct(
-        public readonly int $duration = 0,
-        public readonly bool $persistent = false,
+        public int $duration = 0,
+        public bool $persistent = false,
     ) {
         if ($duration < 0) {
             throw new Input('A licence duration cannot be negative');

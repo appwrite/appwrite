@@ -80,11 +80,11 @@ class Http extends Service
         $this->addAction('getCaptionSegment', GetCaptionSegment::class);
 
         // Licences for protected videos
-        $this->addAction(CreateWidevineLicense::getName(), new CreateWidevineLicense());
-        $this->addAction(CreatePlayReadyLicense::getName(), new CreatePlayReadyLicense());
-        $this->addAction(CreateFairPlayLicense::getName(), new CreateFairPlayLicense());
-        $this->addAction(GetFairPlayCertificate::getName(), new GetFairPlayCertificate());
-        $this->addAction(CreateClearKeyLicense::getName(), new CreateClearKeyLicense());
+        $this->addAction('createWidevineLicense', CreateWidevineLicense::class);
+        $this->addAction('createPlayReadyLicense', CreatePlayReadyLicense::class);
+        $this->addAction('createFairPlayLicense', CreateFairPlayLicense::class);
+        $this->addAction('getFairPlayCertificate', GetFairPlayCertificate::class);
+        $this->addAction('createClearKeyLicense', CreateClearKeyLicense::class);
 
         // Codecs
         $this->addAction('listCodecs', ListCodecs::class);

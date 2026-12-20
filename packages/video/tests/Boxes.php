@@ -11,10 +11,10 @@ namespace Utopia\Video\Tests;
 final class Boxes
 {
     /** Boxes that hold nothing but other boxes. */
-    private const CONTAINERS = ['moov', 'trak', 'mdia', 'minf', 'stbl', 'sinf', 'schi', 'moof', 'traf', 'mvex', 'edts', 'dinf'];
+    private const array CONTAINERS = ['moov', 'trak', 'mdia', 'minf', 'stbl', 'sinf', 'schi', 'moof', 'traf', 'mvex', 'edts', 'dinf'];
 
     /** Sample entries, and the bytes of their own fields before their child boxes. */
-    private const ENTRIES = ['encv' => 78, 'avc1' => 78, 'hvc1' => 78, 'hev1' => 78, 'vp09' => 78, 'enca' => 28, 'mp4a' => 28];
+    private const array ENTRIES = ['encv' => 78, 'avc1' => 78, 'hvc1' => 78, 'hev1' => 78, 'vp09' => 78, 'enca' => 28, 'mp4a' => 28];
 
     /**
      * Every box in the file, depth first, with the body of each.

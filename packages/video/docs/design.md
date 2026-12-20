@@ -464,7 +464,8 @@ which is its reason to exist: it is the only backend that writes `cbcs`. It take
 (§1): ffmpeg encodes each rung, Shaka packages the files. Its limits: cannot encode, no progress of
 its own (segments are found on a timer instead, through `Process::run()`'s tick), DASH and CMAF
 only (HLS segments are MPEG-TS), and `SegmentTemplate` manifests, which `Parser\Mpd` reads back like
-ffmpeg's. It is pinned in the image at **v3.9.3**, the official static builds, by checksum.
+ffmpeg's. It is written against **v3.9.3**: the worker image and the package CI job install the official
+static build of that release, by checksum (`SHAKA_VERSION` in the root `Dockerfile`).
 
 ## 4. CMAF strategy
 

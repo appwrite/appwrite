@@ -46,13 +46,13 @@ RUN apk add --no-cache \
     && make install \
     && rm -rf /tmp/ffmpeg
 
-# Shaka Packager encrypts protected video renditions (utopia-php/video Adapter\Shaka).
-# Same pin as utopia-php/video (Dockerfile ARG SHAKA_VERSION and its two sums), so
-# Appwrite runs the binary the library is tested against. The official builds are
-# static (musl) and run on appwrite/base as they are. A bump has to bring the sums
-# of that release's two assets with it: the build refuses a binary whose sum or
-# reported version does not match.
-FROM appwrite/base:2.6.2@sha256:541abe0f7b66a08962250bbbf7a67e1780da3a35e4a347d891161a399dc56530 AS shaka
+# Shaka Packager encrypts protected video renditions (packages/video Adapter\Shaka).
+# The release packages/video is written against (docs/design.md); its CI job reads
+# this pin and installs the same binary. The official builds are static (musl) and
+# run on appwrite/base as they are. A bump has to bring the sums of that release's
+# two assets with it: the build refuses a binary whose sum or reported version does
+# not match.
+FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS shaka
 
 ARG SHAKA_VERSION=v3.9.3
 ARG SHAKA_SHA256_AMD64=7a3cf35ad146fd7810b4ededab363c8a3e6121d1b2c8391f53863126186f9ee6

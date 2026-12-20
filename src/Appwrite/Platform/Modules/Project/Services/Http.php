@@ -262,17 +262,17 @@ class Http extends Service
         $this->addAction('deleteVideoProfile', DeleteProfile::class);
 
         // Video DRM providers
-        $this->addAction(CreateWidevineProvider::getName(), new CreateWidevineProvider());
-        $this->addAction(UpdateWidevineProvider::getName(), new UpdateWidevineProvider());
-        $this->addAction(CreatePlayReadyProvider::getName(), new CreatePlayReadyProvider());
-        $this->addAction(UpdatePlayReadyProvider::getName(), new UpdatePlayReadyProvider());
-        $this->addAction(CreateFairPlayProvider::getName(), new CreateFairPlayProvider());
-        $this->addAction(UpdateFairPlayProvider::getName(), new UpdateFairPlayProvider());
-        $this->addAction(CreateClearKeyProvider::getName(), new CreateClearKeyProvider());
-        $this->addAction(UpdateClearKeyProvider::getName(), new UpdateClearKeyProvider());
-        $this->addAction(ListProviders::getName(), new ListProviders());
-        $this->addAction(GetProvider::getName(), new GetProvider());
-        $this->addAction(DeleteProvider::getName(), new DeleteProvider());
+        $this->addAction('createWidevineVideoProvider', CreateWidevineProvider::class);
+        $this->addAction('updateWidevineVideoProvider', UpdateWidevineProvider::class);
+        $this->addAction('createPlayReadyVideoProvider', CreatePlayReadyProvider::class);
+        $this->addAction('updatePlayReadyVideoProvider', UpdatePlayReadyProvider::class);
+        $this->addAction('createFairPlayVideoProvider', CreateFairPlayProvider::class);
+        $this->addAction('updateFairPlayVideoProvider', UpdateFairPlayProvider::class);
+        $this->addAction('createClearKeyVideoProvider', CreateClearKeyProvider::class);
+        $this->addAction('updateClearKeyVideoProvider', UpdateClearKeyProvider::class);
+        $this->addAction('listVideoProviders', ListProviders::class);
+        $this->addAction('getVideoProvider', GetProvider::class);
+        $this->addAction('deleteVideoProvider', DeleteProvider::class);
 
         // Auth Methods
         $this->addAction('updateProjectAuthMethod', UpdateAuthMethod::class);

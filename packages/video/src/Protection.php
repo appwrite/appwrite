@@ -13,35 +13,36 @@ use Utopia\Video\Exception\Input;
  * One key serves every track. Systems are signalled whether or not anyone can
  * license them yet: the signalling is public and costs a few hundred bytes,
  * while adding a system to media already encrypted means packaging it again.
+ * @see \Utopia\Video\Tests\ProtectionTest
  */
-final class Protection
+final readonly class Protection
 {
     /** AES-CTR over whole samples. What DASH players on every platform but Apple's expect. */
-    public const CENC = 'cenc';
+    public const string CENC = 'cenc';
 
     /** AES-CBC over a pattern of blocks. The one scheme every system, FairPlay included, can play. */
-    public const CBCS = 'cbcs';
+    public const string CBCS = 'cbcs';
 
-    public const SCHEMES = [self::CENC, self::CBCS];
+    public const array SCHEMES = [self::CENC, self::CBCS];
 
-    public const WIDEVINE = 'widevine';
+    public const string WIDEVINE = 'widevine';
 
-    public const PLAYREADY = 'playready';
+    public const string PLAYREADY = 'playready';
 
-    public const FAIRPLAY = 'fairplay';
+    public const string FAIRPLAY = 'fairplay';
 
     /**
      * W3C Clear Key: the key is handed to the browser in the open. For
      * development and tests, where it lets a protected package be played
      * without any DRM account.
      */
-    public const CLEARKEY = 'clearkey';
+    public const string CLEARKEY = 'clearkey';
 
     /**
      * The system ID each system is named by in a PSSH box and in a DASH
      * ContentProtection element. Clear Key reads the W3C common PSSH box.
      */
-    public const IDS = [
+    public const array IDS = [
         self::WIDEVINE => 'edef8ba9-79d6-4ace-a3c8-27dcd51d21ed',
         self::PLAYREADY => '9a04f079-9840-4286-ab92-e65be0885f95',
         self::FAIRPLAY => '94ce86fb-07ff-4f43-adb8-93d2fa968ca2',
@@ -51,13 +52,13 @@ final class Protection
     /**
      * Systems that can play each scheme. FairPlay only decrypts `cbcs`.
      */
-    public const PLAYS = [
+    public const array PLAYS = [
         self::CENC => [self::WIDEVINE, self::PLAYREADY, self::CLEARKEY],
         self::CBCS => [self::WIDEVINE, self::PLAYREADY, self::FAIRPLAY, self::CLEARKEY],
     ];
 
     /** @var list<string> */
-    public readonly array $systems;
+    public array $systems;
 
     /**
      * @param  list<string>|null  $systems  Systems to signal; null signals every
@@ -66,8 +67,8 @@ final class Protection
      * @throws Input
      */
     public function __construct(
-        public readonly string $scheme,
-        public readonly Key $key,
+        public string $scheme,
+        public Key $key,
         ?array $systems = null,
     ) {
         if (! \in_array($scheme, self::SCHEMES, true)) {

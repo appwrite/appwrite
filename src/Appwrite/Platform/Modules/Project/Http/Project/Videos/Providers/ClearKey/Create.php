@@ -16,13 +16,15 @@ use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\System\System;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Text;
 
 /**
  * W3C Clear Key: the key is handed to the browser in the open. Development
  * mode only, where it plays protected videos without any DRM account and lets
- * the e2e suite prove the whole loop. Kept out of every SDK and the docs.
+ * the e2e suite prove the whole loop. Kept out of the SDKs and the docs;
+ * preview SDK builds show it, as they show every hidden method.
  */
 class Create extends Base
 {
@@ -58,7 +60,8 @@ class Create extends Base
                         model: Response::MODEL_VIDEO_PROVIDER,
                     )
                 ],
-                hide: true,
+                // Development mode only. Preview SDK builds show it.
+                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
             ))
             ->param('providerId', '', new CustomId(), 'Video provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars.')
             ->param('name', '', new Text(128), 'Video provider name. Max length: 128 chars.')

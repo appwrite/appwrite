@@ -35,10 +35,10 @@ use Utopia\Video\Protection;
 final class FairPlay extends DRM
 {
     /** The header that carries a request's signature. */
-    public const SIGNATURE = 'X-Signature';
+    public const string SIGNATURE = 'X-Signature';
 
     /** Characters a shared secret has at least. */
-    private const SECRET = 32;
+    private const int SECRET = 32;
 
     /**
      * @param  string  $certificate  The application certificate, DER. Public: every
@@ -101,7 +101,7 @@ final class FairPlay extends DRM
             // Protection refuses a cbcs key without an IV. An 8-byte IV is the
             // first half of the 16 bytes a licence carries; the rest are zeros.
             'iv' => \str_pad((string) $key->iv, 32, '0'),
-            'duration' => $policy === null ? 0 : $policy->duration,
+            'duration' => $policy->duration ?? 0,
         ], JSON_UNESCAPED_SLASHES);
 
         $license = $this->transport()->post($this->endpoint, $body, [

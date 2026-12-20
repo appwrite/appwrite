@@ -99,6 +99,25 @@ pub(super) enum Field {
     PrivateKey,
     MicrosoftPrompt,
     KakaoPrompt,
+    VideoProviderId,
+    VideoProviderName,
+    VideoProviderEnabled,
+    VideoProviders,
+    Signer,
+    UpdatedSigner,
+    WidevineSecret,
+    UpdatedWidevineSecret,
+    WidevineIv,
+    UpdatedWidevineIv,
+    Endpoint,
+    OptionalEndpoint,
+    UpdatedEndpoint,
+    LicenceDuration,
+    UpdatedLicenceDuration,
+    Certificate,
+    UpdatedCertificate,
+    KeyServerSecret,
+    UpdatedKeyServerSecret,
 }
 
 impl Parameter for Field {
@@ -293,6 +312,39 @@ impl Parameter for Field {
             }
             Self::KakaoPrompt => {
                 json!({"validator":"WhiteList","default":null,"optional":true,"nullable":true,"arrayMax":4,"values":["none","login","create","select_account"],"strict":true,"enum":{"name":"ProjectOAuth2KakaoPrompt"}})
+            }
+            Self::VideoProviderId => json!({"validator":"CustomId","default":""}),
+            Self::VideoProviderName => json!({"validator":"Text","default":"","max":128}),
+            Self::VideoProviderEnabled => json!({"validator":"Boolean","default":true,"optional":true,"loose":false}),
+            Self::VideoProviders => json!({"validator":"VideoProviders","default":[],"optional":true}),
+            Self::Signer => json!({"validator":"Text","default":"","max":128}),
+            Self::UpdatedSigner => {
+                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":128,"min":0})
+            }
+            Self::WidevineSecret => json!({"validator":"Text","default":"","max":64,"min":64}),
+            Self::UpdatedWidevineSecret => {
+                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":64,"min":0})
+            }
+            Self::WidevineIv => json!({"validator":"Text","default":"","max":32,"min":32}),
+            Self::UpdatedWidevineIv => {
+                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":32,"min":0})
+            }
+            Self::Endpoint => json!({"validator":"Text","default":"","max":2048}),
+            Self::OptionalEndpoint => json!({"validator":"Text","default":"","optional":true,"max":2048,"min":0}),
+            Self::UpdatedEndpoint => {
+                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":2048,"min":0})
+            }
+            Self::LicenceDuration => json!({"validator":"Range","default":0,"optional":true,"min":0,"max":31536000}),
+            Self::UpdatedLicenceDuration => {
+                json!({"validator":"Range","default":null,"optional":true,"nullable":true,"min":0,"max":31536000})
+            }
+            Self::Certificate => json!({"validator":"Text","default":"","max":8192}),
+            Self::UpdatedCertificate => {
+                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":8192,"min":0})
+            }
+            Self::KeyServerSecret => json!({"validator":"Text","default":"","max":256,"min":32}),
+            Self::UpdatedKeyServerSecret => {
+                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":256,"min":0})
             }
         }
     }

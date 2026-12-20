@@ -73,13 +73,7 @@ final readonly class Package
             return false;
         }
 
-        foreach ($this->variants as $variant) {
-            if ($variant->kid === null || ($kid !== null && $variant->kid !== \strtolower($kid))) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($this->variants, fn ($variant): bool => $variant->kid !== null && ($kid === null || $variant->kid === \strtolower($kid)));
     }
 
     /**

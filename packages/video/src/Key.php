@@ -15,17 +15,18 @@ use Utopia\Video\Exception\Input;
  * IV into the init segment of every `cbcs` track, so anyone holding the media
  * has it. Only the value is secret, which is why it is kept behind a method
  * and left out of every dump of this object.
+ * @see \Utopia\Video\Tests\KeyTest
  */
-final class Key
+final readonly class Key
 {
     /** 16 bytes, as 32 hex characters: the size of an AES-128 key and of a key ID. */
-    private const SIZE = 32;
+    private const int SIZE = 32;
 
-    public readonly string $id;
+    public string $id;
 
-    public readonly ?string $iv;
+    public ?string $iv;
 
-    private readonly string $value;
+    private string $value;
 
     /**
      * @param  string  $id  32 hex characters.

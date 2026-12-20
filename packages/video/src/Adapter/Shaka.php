@@ -50,7 +50,7 @@ class Shaka extends Adapter implements Protector
      * Shaka's name for each system. Clear Key reads the W3C common PSSH box,
      * which is what Shaka calls CommonSystem.
      */
-    private const SYSTEMS = [
+    private const array SYSTEMS = [
         Protection::WIDEVINE => 'Widevine',
         Protection::PLAYREADY => 'PlayReady',
         Protection::FAIRPLAY => 'FairPlay',
@@ -59,11 +59,22 @@ class Shaka extends Adapter implements Protector
 
     public function pack(string $dir): Package
     {
+        try {
+            return $this->package($dir);
+        } finally {
+            // The job is over however it ends, refused or not, so the next
+            // open() starts a new one rather than adding to this one.
+            $this->done();
+        }
+    }
+
+    private function package(string $dir): Package
+    {
         if ($this->inputs === []) {
             throw new Input(self::NAME.': no source has been opened');
         }
 
-        if ($this->target === null) {
+        if (!$this->target instanceof \Utopia\Video\Output) {
             throw new Unsupported(self::NAME.': no output format has been set');
         }
 
@@ -87,14 +98,7 @@ class Shaka extends Adapter implements Protector
             );
         }
 
-        $dir = $this->directory($dir);
-
-        try {
-            return $this->packed($dir, $output);
-        } finally {
-            // The job is over, so the next open() starts a new one.
-            $this->done();
-        }
+        return $this->packed($this->directory($dir), $output);
     }
 
     private function packed(string $dir, Dash $output): Package
@@ -136,7 +140,7 @@ class Shaka extends Adapter implements Protector
         $protection = $output->protection();
         $secret = null;
 
-        if ($protection !== null) {
+        if ($protection instanceof \Utopia\Video\Protection) {
             $secret = $this->secret($dir, $protection);
 
             \array_push(
@@ -181,9 +185,9 @@ class Shaka extends Adapter implements Protector
         try {
             // Shaka reports no progress, so finished segments are looked for on
             // a timer instead of after each progress block.
-            $this->process($args, $log, $log, null, $watcher === null ? null : static function () use ($watcher): void {
+            $this->process($args, $log, $log, null, $watcher instanceof \Utopia\Video\Adapter\Watcher ? static function () use ($watcher): void {
                 $watcher->scan();
-            });
+            } : null);
         } finally {
             if ($secret !== null) {
                 @\unlink($secret);

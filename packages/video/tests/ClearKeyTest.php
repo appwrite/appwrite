@@ -4,20 +4,19 @@ declare(strict_types=1);
 
 namespace Utopia\Video\Tests;
 
-use Utopia\Video\DRM;
 use Utopia\Video\DRM\ClearKey;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Key;
 use Utopia\Video\Policy;
 use Utopia\Video\Protection;
 
-class ClearKeyTest extends Providers
+final class ClearKeyTest extends Providers
 {
-    private const KID = '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e';
+    private const string KID = '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e';
 
-    private const VALUE = '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c';
+    private const string VALUE = '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c';
 
-    protected function provider(): DRM
+    protected function provider(): \Utopia\Video\DRM\ClearKey
     {
         return new ClearKey();
     }

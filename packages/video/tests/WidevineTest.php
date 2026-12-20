@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Utopia\Video\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
-use Utopia\Video\DRM;
 use Utopia\Video\DRM\Widevine;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Exception\Runtime;
@@ -13,16 +12,16 @@ use Utopia\Video\Key;
 use Utopia\Video\Policy;
 use Utopia\Video\Protection;
 
-class WidevineTest extends Providers
+final class WidevineTest extends Providers
 {
     /** Google's published test account. */
-    private const SIGNER = 'widevine_test';
+    private const string SIGNER = 'widevine_test';
 
-    private const SECRET = '1ae8ccd0e7985cc0b6203a55855a1034afc252980e970ca90e5202689f947ab9';
+    private const string SECRET = '1ae8ccd0e7985cc0b6203a55855a1034afc252980e970ca90e5202689f947ab9';
 
-    private const IV = 'd58ce954203b7c9a9a9d467f59839249';
+    private const string IV = 'd58ce954203b7c9a9a9d467f59839249';
 
-    protected function provider(): DRM
+    protected function provider(): \Utopia\Video\DRM\Widevine
     {
         return new Widevine(self::SIGNER, self::SECRET, self::IV);
     }

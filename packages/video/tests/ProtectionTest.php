@@ -10,7 +10,7 @@ use Utopia\Video\Key;
 use Utopia\Video\Output;
 use Utopia\Video\Protection;
 
-class ProtectionTest extends TestCase
+final class ProtectionTest extends TestCase
 {
     public function testSignalsEverySystemThatCanPlayTheScheme(): void
     {

@@ -12,7 +12,9 @@ declare(strict_types=1);
  * tracks when it groups them by language. A stream read from a path containing
  * "broken" makes it fail the way Shaka does.
  */
-$args = \array_slice($argv, 1);
+/** @var list<string> $command How Shaka was called, its own path first. */
+$command = $_SERVER['argv'];
+$args = \array_slice($command, 1);
 $streams = [];
 $flags = [];
 

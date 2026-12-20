@@ -272,7 +272,7 @@ final class ProcessTest extends TestCase
         $started = \microtime(true);
 
         try {
-            Process::run(['sleep', '10'], tick: function (): void {
+            Process::run(['sleep', '10'], tick: function (): never {
                 throw new \RuntimeException('enough');
             });
             $this->fail('the tick should have stopped the run');

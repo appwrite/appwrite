@@ -219,14 +219,14 @@ class Mock extends Adapter implements Encoder, Protector, Probe
             metadata: ['duration' => $this->duration],
             duration: $this->duration,
             scheme: $protection?->scheme,
-            pssh: $protection === null ? [] : \array_map(
+            pssh: $protection instanceof \Utopia\Video\Protection ? \array_map(
                 static fn (string $system): Pssh => new Pssh(
                     system: $system,
                     box: \base64_encode('mock pssh for '.$system),
                     header: $system === Protection::PLAYREADY ? \base64_encode('mock header') : '',
                 ),
                 $protection->systems,
-            ),
+            ) : [],
         );
     }
 
