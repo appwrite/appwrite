@@ -163,6 +163,13 @@ final class InstallTest extends TestCase
         return $call($installer);
     }
 
+    private function ignoreForcedHttps(Install $installer, string $requested): string
+    {
+        $call = \Closure::bind(static fn (Install $installer): string => $installer->ignoreForcedHttps($requested), null, Install::class);
+
+        return $call($installer);
+    }
+
     /**
      * @param array<string, mixed> $input
      * @return array<string, string>
@@ -337,6 +344,26 @@ final class InstallTest extends TestCase
             ['httpsRedirect' => false, 'httpsPort' => '8443'],
             $this->httpsParameters($installer, [Scheme::VARIABLE => Scheme::ENABLED], '8443', false),
         );
+    }
+
+    /**
+     * @return iterable<string, array{?string, string, string}>
+     */
+    public static function ignoredForcedHttpsProvider(): iterable
+    {
+        yield 'enabled over disabled' => [Scheme::DISABLED, Scheme::ENABLED, Scheme::DISABLED];
+        yield 'disabled over enabled' => [Scheme::ENABLED, Scheme::DISABLED, Scheme::ENABLED];
+        yield 'enabled over a missing value' => [null, Scheme::ENABLED, Scheme::DISABLED];
+    }
+
+    #[DataProvider('ignoredForcedHttpsProvider')]
+    public function testIgnoredForcedHttpsKeepsTheExistingValue(?string $existing, string $requested, string $expected): void
+    {
+        $installer = $this->installer();
+        $this->write(self::COMPOSE_FILE, self::compose(false));
+        $this->write(self::ENV_FILE, self::env($existing));
+
+        $this->assertSame($expected, $this->ignoreForcedHttps($installer, $requested));
     }
 
     public function testApiHeadersForwardHttpsWhenForced(): void

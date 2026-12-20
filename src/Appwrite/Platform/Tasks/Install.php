@@ -596,6 +596,10 @@ class Install extends Action
                     && file_exists($this->path . '/' . $this->getEnvFileName());
         }
 
+        if ($useExistingConfig && $httpsExplicit) {
+            $input[Scheme::VARIABLE] = $this->ignoreForcedHttps((string) ($input[Scheme::VARIABLE] ?? ''));
+        }
+
         if ($isLocalInstall) {
             $image = 'appwrite';
             $organization = 'appwrite';
@@ -1934,6 +1938,22 @@ class Install extends Action
         }
 
         return false;
+    }
+
+    private function ignoreForcedHttps(string $requested): string
+    {
+        $existing = Scheme::carried($this->existingHttps($this->readExistingCompose()));
+        $compose = $this->getComposeFileName();
+        $env = $this->getEnvFileName();
+        $variable = Scheme::VARIABLE;
+
+        Console::warning(
+            "Ignoring --force-https={$requested}: this installation reuses its existing {$compose} and {$env}, which keep {$variable}={$existing}."
+            . " To change it, run the upgrade command with --force-https={$requested}, which also updates the HTTP to HTTPS redirect,"
+            . " or set {$variable}={$requested} in {$env} and run docker compose up -d."
+        );
+
+        return $existing;
     }
 
     private function existingHttps(string $compose): ?string
