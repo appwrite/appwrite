@@ -116,6 +116,18 @@ fn lock_word(adapter: &str, locked: Option<bool>) -> &'static str {
     }
 }
 
+fn is_update(route: &str) -> bool {
+    matches!(
+        route,
+        "updateDocument"
+            | "updateRow"
+            | "incrementDocumentAttribute"
+            | "decrementDocumentAttribute"
+            | "incrementRowColumn"
+            | "decrementRowColumn"
+    )
+}
+
 // Only log the comparison labels, never a document or a driver error.
 struct MismatchLog {
     route: &'static str,
@@ -132,7 +144,7 @@ impl Drop for MismatchLog {
         // from two writers that did not serialize tells itself apart from a bad write.
         let adapter = self.detail.engine();
         let row_lock = lock_word(adapter, self.detail.row_locked());
-        if matches!(route, "updateDocument" | "updateRow") {
+        if is_update(route) {
             tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, "database update readback");
         } else {
             tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, "database create readback");
@@ -155,7 +167,7 @@ impl Outcome {
 
     fn record(&self, word: &'static str, reason: &'static str) {
         self.count(word, reason);
-        if matches!(self.route, "updateDocument" | "updateRow") {
+        if is_update(self.route) {
             tracing::info!(parent: None, route = self.route, word, reason, "database update readback");
         } else {
             tracing::info!(parent: None, route = self.route, word, reason, "database create readback");

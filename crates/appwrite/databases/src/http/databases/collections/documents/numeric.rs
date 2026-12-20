@@ -137,7 +137,21 @@ pub(crate) async fn change(context: &mut Context, api: Api, change: Change) -> R
             }
         }
     };
-    let result = crate::receipt::record(context, &parents, &store, mutation, |doc| Some(doc)).await;
+    let commit = crate::readback::Commit::default();
+    let slot = crate::readback::sample(context);
+    let write = crate::receipt::record_with_commit(
+        context,
+        &parents,
+        &store,
+        mutation,
+        |doc| Some(doc),
+        commit.observer(context),
+    );
+    let (result, snapshot) = if slot.is_ok() {
+        utopia_database::database::readback::capture_update(write).await
+    } else {
+        (write.await, None)
+    };
     let pick = |document, row| if api == Api::Collections { document } else { row };
     let mut document = match result {
         Ok(document) => document,
@@ -179,7 +193,8 @@ pub(crate) async fn change(context: &mut Context, api: Api, change: Change) -> R
     document.put("$databaseId", Value::from(parents.database.id()));
     document.put(api.context_attribute(), Value::from(collection_id.as_str()));
     context.resource_metric(write::METRIC_WRITES, 1, "database", parents.database.id(), &parents.database_sequence());
-    let (response, payload) = model::written(context, api, document)?;
+    let (mut response, payload) = model::written(context, api, document)?;
+    commit.schedule(&mut response, slot, snapshot.filter(|row| row.is_target(&parents.table, &document_id)));
     context.events.payload = Some(payload);
     context.events.sensitive = write::sensitive(&parents.collection);
     write::event(context, &parents, &database_id, &document_id);

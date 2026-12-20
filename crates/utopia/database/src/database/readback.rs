@@ -36,6 +36,8 @@ pub struct Snapshot {
 struct Patch {
     old: Document,
     requested: Document,
+    // Arithmetic returns the previous timestamp even though the adapter writes a new one.
+    counter_time: Option<String>,
     /// The row stayed locked from the pre-image read through commit.
     locked: bool,
 }
@@ -82,7 +84,11 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
                 if patch.old.id() != response.id() {
                     return None;
                 }
-                Some(Snapshot { db, collection, tenant, document: response.clone(), patch: Some(patch), engine })
+                let mut document = response.clone();
+                if let Some(time) = &patch.counter_time {
+                    document.put(crate::document::UPDATED_AT, Value::from(time.as_str()));
+                }
+                Some(Snapshot { db, collection, tenant, document, patch: Some(patch), engine })
             });
             (result, snapshot)
         })
@@ -90,9 +96,28 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
 }
 
 pub(super) fn observe_update(db: &Database, collection: &Collection, old: &Document, requested: &Document) {
+    observe_patch(db, collection, old, Some(requested), None);
+}
+
+pub(super) fn observe_counter(db: &Database, collection: &Collection, old: &Document, time: &str) {
+    observe_patch(db, collection, old, None, Some(time));
+}
+
+fn observe_patch(
+    db: &Database,
+    collection: &Collection,
+    old: &Document,
+    requested: Option<&Document>,
+    time: Option<&str>,
+) {
     let _ = UPDATE.try_with(|slot| {
         let locked = db.adapter().locks_rows();
-        let patch = Patch { old: old.clone(), requested: requested.clone(), locked };
+        let patch = Patch {
+            old: old.clone(),
+            requested: requested.cloned().unwrap_or_default(),
+            counter_time: time.map(str::to_owned),
+            locked,
+        };
         slot.replace(Some((db.clone(), collection.clone(), db.tenant(), patch, db.adapter().engine_name())));
     });
 }
@@ -290,7 +315,8 @@ impl Snapshot {
             }
             actual = self.db.decode(&self.collection, actual, &[]).await?;
             // Only persisted columns participate. API decoration adds parent IDs
-            // and expands links, but live PATCH cannot change a relationship.
+            // and expands links. Compare a directly assigned ID against the
+            // request and untouched links against the locked row.
             // Linking from the other side keeps this row's version under preserved
             // dates, so a moved link alone means a later write.
             for attribute in self.collection.attributes()? {
@@ -299,9 +325,10 @@ impl Snapshot {
                 let old = patch.old.get_or(key, &Value::Null);
                 if let Some(link) = &attribute.relationship {
                     if link.has_column(attribute.side.unwrap_or(RelationshipSide::Parent)) {
-                        let same = match old {
+                        let intended = patch.requested.get(key).filter(|v| matches!(v, Value::Str(_))).unwrap_or(old);
+                        let same = match intended {
                             Value::Ext(Ext::Document(row)) => values_equal(stored, &Value::from(row.id())),
-                            _ => values_equal(stored, old),
+                            _ => values_equal(stored, intended),
                         };
                         if !same {
                             fields.push(("relationship", key.clone()));
@@ -336,13 +363,20 @@ impl Snapshot {
             // SQL returns NULL for omitted nullable columns. Check both directions.
             let left = expected.attributes();
             let right = actual.attributes();
-            let attributes: std::collections::HashMap<_, _> = self
-                .collection
-                .attributes()?
-                .iter()
-                .filter(|a| a.is_numeric() || a.is_spatial())
-                .map(|a| (a.key.as_str(), a))
-                .collect();
+            let schema = self.collection.attributes()?;
+            let attributes: std::collections::HashMap<_, _> =
+                schema.iter().filter(|a| a.is_numeric() || a.is_spatial()).map(|a| (a.key.as_str(), a)).collect();
+            // The other side can move a stored link without changing the
+            // owner's timestamp after an insert as well as after a PATCH.
+            let difference = |name: String, kind: &'static str| {
+                let link = schema.iter().any(|a| {
+                    a.key == name
+                        && a.relationship
+                            .as_ref()
+                            .is_some_and(|r| r.has_column(a.side.unwrap_or(RelationshipSide::Parent)))
+                });
+                (if link { "relationship" } else { kind }, name)
+            };
             for (key, value) in left.iter() {
                 let stored = right.get(&key.to_owned()).unwrap_or(&Value::Null);
                 let name = key_text(&key);
@@ -370,18 +404,18 @@ impl Snapshot {
                     _ => values_equal(stored, value),
                 };
                 if !same {
-                    fields.push(("attribute", name));
+                    fields.push(difference(name, "attribute"));
                 }
             }
             for (key, value) in right.iter() {
                 if !matches!(value, Value::Null) && !left.contains_key(&key.to_owned()) {
-                    fields.push(("unexpected_attribute", key_text(&key)));
+                    fields.push(difference(key_text(&key), "unexpected_attribute"));
                 }
             }
         }
         Ok(if fields.is_empty() {
             Verdict::Match
-        } else if self.patch.is_some() && fields.iter().all(|(kind, _)| *kind == "relationship") {
+        } else if fields.iter().all(|(kind, _)| *kind == "relationship") {
             Verdict::Changed
         } else {
             Verdict::Mismatch
