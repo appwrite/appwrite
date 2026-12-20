@@ -1,4 +1,4 @@
-//! Team, compute and VCS response contracts.
+//! Token, team, compute and VCS response contracts.
 use super::{DATETIME, Model, Models};
 use serde_json::{Value, json};
 
@@ -37,6 +37,25 @@ fn template_repository(model: &mut Model) {
     model.required("providerRepositoryId", "string", "VCS (Version Control System) Repository ID", "", "templates");
     model.required("providerOwner", "string", "VCS (Version Control System) Owner.", "", "appwrite");
     model.required("providerVersion", "string", "VCS (Version Control System) branch version (tag).", "", "main");
+}
+
+fn resource_token() -> Model {
+    let mut model = Model::named("ResourceToken");
+    model.required("$id", "string", "Token ID.", "", "bb8ea5c16897e");
+    model.required("$createdAt", "datetime", "Token creation date in ISO 8601 format.", "", DATETIME);
+    model.required("resourceId", "string", "Resource ID.", "", "5e5ea5c168bb8:5e5ea5c168bb8");
+    model.required("resourceType", "string", "Resource type.", "", "files");
+    model.required("expire", "datetime", "Token expiration date in ISO 8601 format.", "", DATETIME);
+    model.required("secret", "string", "JWT encoded string.", "", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c");
+    model.rules["secret"]["format"] = json!("password");
+    model.required(
+        "accessedAt",
+        "datetime",
+        "Most recent access date in ISO 8601 format. This attribute is only updated again after 24 hours.",
+        "",
+        DATETIME,
+    );
+    model
 }
 
 fn team() -> Model {
@@ -812,6 +831,7 @@ fn execution() -> Model {
 }
 
 pub fn register_compute_models(models: &mut Models) {
+    models.insert("resourceToken".into(), resource_token());
     models.insert("team".into(), team());
     models.insert("membership".into(), membership());
     models.insert("site".into(), site());

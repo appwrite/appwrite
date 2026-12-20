@@ -16,19 +16,9 @@ mod reviews;
 mod services;
 mod usage;
 
-pub use account::register_account_models;
-pub use compute::register_compute_models;
-pub use database::register_database_models;
-pub use lists::general_and_list_models;
-pub use oauth::register_oauth_models;
 pub use operation::{Operation, Selection};
-pub use policy::register_policy_models;
-pub use project::register_project_models;
 pub use request::validator_catalogs;
 pub use response::{Model, Models};
-pub use reviews::register_reviews_models;
-pub use services::register_services_models;
-pub use usage::register_usage_models;
 
 use std::collections::{HashMap, HashSet};
 
@@ -37,6 +27,34 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 const DATETIME: &str = "2020-10-15T06:38:00.000+00:00";
+
+/// Storage still declares its response contracts outside the Rust route registry.
+pub struct StorageModels {
+    pub file: Model,
+    pub bucket: Model,
+}
+
+/// Register response models once in the order used by the CE SDK. In particular,
+/// Storage entities precede resource tokens, independently of HTTP module order.
+pub fn ce_models(
+    config: &std::path::Path,
+    catalogs: &Map<String, Value>,
+    storage: StorageModels,
+) -> std::io::Result<Models> {
+    let mut models = lists::general_and_list_models();
+    database::register_database_models(&mut models);
+    account::register_account_models(&mut models);
+    models.insert("file".into(), storage.file);
+    models.insert("bucket".into(), storage.bucket);
+    compute::register_compute_models(&mut models);
+    project::register_project_models(&mut models, config, catalogs)?;
+    oauth::register_oauth_models(&mut models);
+    policy::register_policy_models(&mut models);
+    usage::register_usage_models(&mut models);
+    services::register_services_models(&mut models);
+    reviews::register_reviews_models(&mut models);
+    Ok(models)
+}
 
 #[derive(Deserialize)]
 pub struct Service {
