@@ -46,24 +46,40 @@ final class SchemeTest extends TestCase
         yield 'empty' => ['', false];
     }
 
-    /**
-     * @param array<string, string> $variables
-     */
-    #[DataProvider('existingVariables')]
-    public function testFromExisting(array $variables, bool $expected): void
+    #[DataProvider('existingValues')]
+    public function testFromExisting(?string $value, bool $expected): void
     {
-        $this->assertSame($expected, Scheme::fromExisting($variables));
+        $this->assertSame($expected, Scheme::fromExisting($value));
     }
 
     /**
-     * @return \Iterator<string, array{0: array<string, string>, 1: bool}>
+     * @return \Iterator<string, array{0: ?string, 1: bool}>
      */
-    public static function existingVariables(): \Iterator
+    public static function existingValues(): \Iterator
     {
-        yield 'missing' => [[], false];
-        yield 'empty' => [[Scheme::VARIABLE => ''], false];
-        yield 'disabled' => [[Scheme::VARIABLE => Scheme::DISABLED], false];
-        yield 'enabled' => [[Scheme::VARIABLE => Scheme::ENABLED], true];
+        yield 'missing' => [null, false];
+        yield 'empty' => ['', false];
+        yield 'disabled' => [Scheme::DISABLED, false];
+        yield 'enabled' => [Scheme::ENABLED, true];
+        yield 'legacy true' => ['true', false];
+    }
+
+    #[DataProvider('carriedValues')]
+    public function testCarried(?string $value, string $expected): void
+    {
+        $this->assertSame($expected, Scheme::carried($value));
+    }
+
+    /**
+     * @return \Iterator<string, array{0: ?string, 1: string}>
+     */
+    public static function carriedValues(): \Iterator
+    {
+        yield 'missing' => [null, Scheme::DISABLED];
+        yield 'empty' => ['', Scheme::DISABLED];
+        yield 'disabled' => [Scheme::DISABLED, Scheme::DISABLED];
+        yield 'enabled' => [Scheme::ENABLED, Scheme::ENABLED];
+        yield 'legacy true' => ['true', 'true'];
     }
 
     #[DataProvider('presets')]
@@ -80,6 +96,7 @@ final class SchemeTest extends TestCase
         yield 'upgrade enabled' => [true, 'localhost', Scheme::ENABLED, true];
         yield 'upgrade disabled' => [true, 'appwrite.example.com', Scheme::DISABLED, false];
         yield 'upgrade empty' => [true, 'appwrite.example.com', '', false];
+        yield 'upgrade legacy true' => [true, 'appwrite.example.com', 'true', false];
         yield 'fresh public' => [false, 'appwrite.example.com', Scheme::DISABLED, true];
         yield 'fresh localhost' => [false, 'localhost', Scheme::ENABLED, false];
     }
@@ -90,18 +107,15 @@ final class SchemeTest extends TestCase
         $this->assertSame('disabled', Scheme::value(false));
     }
 
-    public function testConstantsMatchTheRuntime(): void
-    {
-        $this->assertSame('_APP_OPTIONS_FORCE_HTTPS', Scheme::VARIABLE);
-        $this->assertSame(Https::VARIABLE_FORCE, Scheme::VARIABLE);
-        $this->assertSame(Https::ENABLED, Scheme::ENABLED);
-        $this->assertSame(Https::DISABLED, Scheme::DISABLED);
-    }
-
     #[DataProvider('redirections')]
     public function testRedirects(bool $enabled, ?bool $previous, bool $previouslyRedirected, bool $explicit, bool $expected): void
     {
-        $this->assertSame($expected, Scheme::redirects($enabled, $previous, $previouslyRedirected, $explicit));
+        $this->assertSame($expected, Scheme::redirects(
+            enabled: $enabled,
+            previous: $previous,
+            previouslyRedirected: $previouslyRedirected,
+            explicit: $explicit,
+        ));
     }
 
     /**

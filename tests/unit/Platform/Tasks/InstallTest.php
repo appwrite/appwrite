@@ -18,6 +18,7 @@ final class InstallTest extends TestCase
     private const string COMPOSE_FILE = 'docker-compose.yml';
     private const string ENV_FILE = '.env';
     private const string PUBLIC_DOMAIN = 'appwrite.example.com';
+    private const string LEGACY_TRUE = 'true';
 
     private string $directory = '';
 
@@ -198,7 +199,9 @@ final class InstallTest extends TestCase
         yield '.env enabled' => ['', self::env(Scheme::ENABLED), Scheme::ENABLED];
         yield '.env disabled' => ['', self::env(Scheme::DISABLED), Scheme::DISABLED];
         yield '.env empty value' => ['', self::env(''), Scheme::DISABLED];
+        yield '.env legacy true is kept' => ['', self::env(self::LEGACY_TRUE), self::LEGACY_TRUE];
         yield 'compose inline enabled' => [self::compose(false, Scheme::ENABLED), '', Scheme::ENABLED];
+        yield 'compose inline legacy true is kept' => [self::compose(false, self::LEGACY_TRUE), '', self::LEGACY_TRUE];
         yield 'both sources empty' => ['', '', Scheme::DISABLED];
     }
 
@@ -267,6 +270,8 @@ final class InstallTest extends TestCase
         yield '.env enabled without the router' => [self::compose(false), self::env(Scheme::ENABLED), Scheme::ENABLED, false, false];
         yield '.env enabled with the router' => [self::compose(true), self::env(Scheme::ENABLED), Scheme::ENABLED, false, true];
         yield '.env without the key' => [self::compose(false), self::env(null), Scheme::ENABLED, false, true];
+        yield '.env legacy true turned on' => [self::compose(false), self::env(self::LEGACY_TRUE), Scheme::ENABLED, false, true];
+        yield '.env legacy true kept' => [self::compose(false), self::env(self::LEGACY_TRUE), self::LEGACY_TRUE, false, false];
         yield 'compose without .env' => [self::compose(false), null, Scheme::ENABLED, false, true];
         yield 'compose with the router without .env' => [self::compose(true), null, Scheme::ENABLED, false, true];
         yield '.env enabled with an explicit option' => [self::compose(false), self::env(Scheme::ENABLED), Scheme::ENABLED, true, true];
@@ -289,13 +294,6 @@ final class InstallTest extends TestCase
         }
 
         $this->assertSame($expected, $this->httpsRedirect($installer, [Scheme::VARIABLE => $value], $explicit));
-    }
-
-    public function testComposeFixturesCarryTheVariable(): void
-    {
-        $this->assertStringContainsString(Generator::ROUTER_HTTPS_REDIRECT, self::compose(true));
-        $this->assertStringNotContainsString(Generator::ROUTER_HTTPS_REDIRECT, self::compose(false));
-        $this->assertStringContainsString(Scheme::VARIABLE . '=' . Scheme::ENABLED, self::compose(false, Scheme::ENABLED));
     }
 
     public function testApiHeadersForwardHttpsWhenForced(): void

@@ -1854,9 +1854,9 @@ class Install extends Action
      * @param array<string, array<string, mixed>> $vars
      * @return array<string, array<string, mixed>>
      */
-    protected function existingVariables(array $vars, string $compose, string $env): array
+    private function existingVariables(array $vars, string $compose, string $env): array
     {
-        $vars[Scheme::VARIABLE]['default'] = Scheme::DISABLED;
+        $vars[Scheme::VARIABLE]['default'] = null;
 
         $sources = [];
 
@@ -1883,7 +1883,7 @@ class Install extends Action
             }
         }
 
-        $vars[Scheme::VARIABLE]['default'] = Scheme::value(Scheme::fromExisting([Scheme::VARIABLE => (string) $vars[Scheme::VARIABLE]['default']]));
+        $vars[Scheme::VARIABLE]['default'] = Scheme::carried($vars[Scheme::VARIABLE]['default']);
 
         return $vars;
     }
@@ -1891,20 +1891,30 @@ class Install extends Action
     /**
      * @param array<string, mixed> $input
      */
-    protected function httpsRedirect(array $input, bool $explicit): bool
+    private function httpsRedirect(array $input, bool $explicit): bool
     {
         $compose = $this->readExistingCompose();
-        $env = @file_get_contents($this->path . '/' . $this->getEnvFileName());
+        $existing = $this->existingHttps($compose);
 
-        $previous = null;
-        if ($compose !== '' || $env !== false) {
-            $existing = $this->existingVariables([Scheme::VARIABLE => ['name' => Scheme::VARIABLE, 'default' => '']], $compose, $env === false ? '' : $env);
-            $previous = Scheme::fromExisting([Scheme::VARIABLE => (string) $existing[Scheme::VARIABLE]['default']]);
+        return Scheme::redirects(
+            enabled: Scheme::fromExisting($input[Scheme::VARIABLE] ?? null),
+            previous: $existing === null ? null : Scheme::fromExisting($existing),
+            previouslyRedirected: \str_contains($compose, Generator::ROUTER_HTTPS_REDIRECT),
+            explicit: $explicit,
+        );
+    }
+
+    private function existingHttps(string $compose): ?string
+    {
+        $env = @\file_get_contents($this->path . '/' . $this->getEnvFileName());
+
+        if ($compose === '' && $env === false) {
+            return null;
         }
 
-        $previouslyRedirected = \str_contains($compose, Generator::ROUTER_HTTPS_REDIRECT);
+        $existing = $this->existingVariables([Scheme::VARIABLE => ['name' => Scheme::VARIABLE, 'default' => null]], $compose, $env === false ? '' : $env);
 
-        return Scheme::redirects(($input[Scheme::VARIABLE] ?? '') === Scheme::ENABLED, $previous, $previouslyRedirected, $explicit);
+        return $existing[Scheme::VARIABLE]['default'];
     }
 
     protected function generatePasswordValue(string $varName, Password $password): string

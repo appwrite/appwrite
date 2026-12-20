@@ -5,7 +5,7 @@ namespace Appwrite\Installer;
 use Appwrite\Network\Https;
 use Utopia\Domains\Domain;
 
-final class Scheme
+final readonly class Scheme
 {
     public const string VARIABLE = Https::VARIABLE_FORCE;
     public const string ENABLED = Https::ENABLED;
@@ -38,17 +38,19 @@ final class Scheme
         }
     }
 
-    /**
-     * @param array<string, string> $variables
-     */
-    public static function fromExisting(array $variables): bool
+    public static function fromExisting(?string $value): bool
     {
-        return ($variables[self::VARIABLE] ?? '') === self::ENABLED;
+        return $value === self::ENABLED;
+    }
+
+    public static function carried(?string $value): string
+    {
+        return $value === null || $value === '' ? self::DISABLED : $value;
     }
 
     public static function preset(bool $upgrade, string $hostname, string $value): bool
     {
-        return $upgrade ? $value === self::ENABLED : self::defaultFor($hostname);
+        return $upgrade ? self::fromExisting($value) : self::defaultFor($hostname);
     }
 
     public static function value(bool $enabled): string
