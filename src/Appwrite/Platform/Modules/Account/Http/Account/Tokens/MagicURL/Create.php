@@ -10,6 +10,7 @@ use Appwrite\Event\Event;
 use Appwrite\Event\Message\Mail as MailMessage;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\Https;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -279,7 +280,7 @@ class Create extends Action
         }
 
         if (empty($url)) {
-            $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+            $protocol = Https::scheme();
             $port = $request->getPort();
             $callbackBase = $platform['consoleUrl'] ?? '';
             // Only the derived console URL follows the request port; an explicit one carries its own

@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Tokens\OAuth2;
 use Appwrite\Abuse\Limit;
 use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\Https;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\Account\Base;
@@ -111,7 +112,7 @@ class Get extends Base
             throw new Exception(Exception::PROJECT_PROVIDER_UNSUPPORTED);
         }
 
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+        $protocol = Https::scheme();
         $port = $request->getPort();
         $redirectBase = $platform['consoleUrl'] ?? '';
         // Only the derived console URL follows the request port; an explicit one carries its own

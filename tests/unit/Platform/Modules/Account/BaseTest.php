@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Modules\Account;
 
+use Appwrite\Network\Https;
 use Appwrite\Platform\Modules\Account\Base;
 use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Request;
@@ -97,18 +98,18 @@ final class BaseTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->forceHttps = \getenv('_APP_OPTIONS_FORCE_HTTPS');
+        $this->forceHttps = \getenv(Https::VARIABLE_FORCE);
         $this->providers = Config::getParam('oAuthProviders', null);
     }
 
     protected function tearDown(): void
     {
-        \putenv($this->forceHttps === false ? '_APP_OPTIONS_FORCE_HTTPS' : '_APP_OPTIONS_FORCE_HTTPS=' . $this->forceHttps);
+        \putenv($this->forceHttps === false ? Https::VARIABLE_FORCE : Https::VARIABLE_FORCE . '=' . $this->forceHttps);
         Config::setParam('oAuthProviders', $this->providers);
     }
 
     /**
-     * @return \Iterator<string, array{string, string, string, string}>
+     * @return \Iterator<string, array{?string, string, string, string}>
      */
     public static function callbacks(): \Iterator
     {
@@ -117,12 +118,15 @@ final class BaseTest extends TestCase
         yield 'https on another port' => ['enabled', 'localhost', '8443', 'https://localhost:8443'];
         yield 'http on its default port' => ['disabled', 'localhost', '80', 'http://localhost'];
         yield 'http on another port' => ['disabled', 'localhost', '9501', 'http://localhost:9501'];
+        yield 'http when the variable is empty' => ['', 'localhost', '80', 'http://localhost'];
+        yield 'http when the variable holds a legacy value' => ['true', 'cloud.example.com', '80', 'http://cloud.example.com'];
+        yield 'http when the variable is unset' => [null, 'cloud.example.com', '', 'http://cloud.example.com'];
     }
 
     #[DataProvider('callbacks')]
-    public function testOAuth2CallbackIsOnTheHostTheRequestCameTo(string $forceHttps, string $hostname, string $port, string $origin): void
+    public function testOAuth2CallbackIsOnTheHostTheRequestCameTo(?string $forceHttps, string $hostname, string $port, string $origin): void
     {
-        \putenv('_APP_OPTIONS_FORCE_HTTPS=' . $forceHttps);
+        \putenv($forceHttps === null ? Https::VARIABLE_FORCE : Https::VARIABLE_FORCE . '=' . $forceHttps);
         $project = new Document(['$id' => 'shop']);
         $request = new FakeRequest($hostname, $port);
 
@@ -132,7 +136,7 @@ final class BaseTest extends TestCase
 
     public function testOAuth2CallbackPathIsTheProjects(): void
     {
-        \putenv('_APP_OPTIONS_FORCE_HTTPS=enabled');
+        \putenv(Https::VARIABLE_FORCE . '=' . Https::ENABLED);
         $request = new FakeRequest('cloud.example.com', '443');
 
         $this->assertSame('https://cloud.example.com/v1/account/sessions/oauth2/callback/github/shop', (new StockFlow())->callbackFor('github', new Project(['$id' => 'shop']), $request));

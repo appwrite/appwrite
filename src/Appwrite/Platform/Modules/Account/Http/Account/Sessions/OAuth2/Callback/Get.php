@@ -2,12 +2,12 @@
 
 namespace Appwrite\Platform\Modules\Account\Http\Account\Sessions\OAuth2\Callback;
 
+use Appwrite\Network\Https;
 use Appwrite\Platform\Action;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\System\System;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
 
@@ -54,7 +54,7 @@ class Get extends Action
         Request $request,
         Response $response,
     ): void {
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+        $protocol = Https::scheme();
         $port = $request->getPort();
         $callbackBase = $protocol . '://' . $request->getHostname();
         // An empty port means the host named none, so the scheme's default applies

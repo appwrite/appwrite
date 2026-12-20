@@ -15,6 +15,7 @@ use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception;
 use Appwrite\Geo\Geo;
 use Appwrite\Messaging\Adapter\Mqtt;
+use Appwrite\Network\Https;
 use Appwrite\Platform\Action;
 use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
@@ -39,7 +40,6 @@ use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Emails\Email;
 use Utopia\Locale\Locale;
-use Utopia\System\System;
 
 abstract class Base extends Action
 {
@@ -51,7 +51,7 @@ abstract class Base extends Action
      */
     protected function getOAuth2Callback(string $provider, Document $project, Request $request): string
     {
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+        $protocol = Https::scheme();
         $port = $request->getPort();
         $callbackBase = $protocol . '://' . $request->getHostname();
         // An empty port means the host named none, so the scheme's default applies

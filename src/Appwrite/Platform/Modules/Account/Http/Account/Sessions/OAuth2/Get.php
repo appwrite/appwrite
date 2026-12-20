@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Sessions\OAuth2;
 use Appwrite\Abuse\Limit;
 use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
+use Appwrite\Network\Https;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\Account\Base;
@@ -89,7 +90,7 @@ class Get extends Base
         Client $clientForOAuth2,
         User $user,
     ): void {
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+        $protocol = Https::scheme();
         $port = $request->getPort();
         $callback = $this->getOAuth2Callback($provider, $project, $request);
         $providerEnabled = $project->getAttribute('oAuthProviders', [])[$provider . 'Enabled'] ?? false;
