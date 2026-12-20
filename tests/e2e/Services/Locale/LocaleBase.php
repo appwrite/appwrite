@@ -259,6 +259,7 @@ trait LocaleBase
         $this->assertEquals(120, $response['body']['total']);
         $this->assertEquals($response['body']['currencies'][0]['symbol'], '$');
         $this->assertEquals($response['body']['currencies'][0]['name'], 'US Dollar');
+        $this->assertArrayNotHasKey('locations', $response['body']['currencies'][0]);
 
         $currencies = \array_column($response['body']['currencies'], null, 'code');
 

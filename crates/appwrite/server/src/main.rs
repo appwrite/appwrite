@@ -252,6 +252,7 @@ mod tests {
     fn the_routes_command_lists_every_module_s_routes() {
         let routes = super::routes(super::runtime_modules().map(|(module, _)| module));
         for path in [
+            "/v1/locale",
             "/v1/locale/codes",
             "/v1/locale/currencies",
             "/v1/locale/languages",

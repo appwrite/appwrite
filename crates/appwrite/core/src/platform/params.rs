@@ -285,6 +285,10 @@ impl<'a> ActionContext<'a> {
         self.0.no_content()
     }
 
+    pub async fn user_locale(&self) -> Option<crate::locale::user::UserLocale> {
+        crate::locale::user::UserLocale::lookup(self.0).await
+    }
+
     pub fn phones(&self) -> Option<Phones> {
         let state = &self.0.state;
         Some(Phones::translated(state.phone_codes.as_deref()?, state.translations.for_code(&self.0.locale)))

@@ -10,6 +10,7 @@ pub mod currencies;
 pub mod languages;
 pub mod phones;
 pub mod places;
+pub mod user;
 
 use std::path::Path;
 

@@ -15,6 +15,9 @@ pub struct Currency {
     rounding: f64,
     code: String,
     name_plural: String,
+    // Used by Geo::build only. The currency list excludes locations.
+    #[serde(default, skip_serializing)]
+    locations: Vec<String>,
 }
 
 impl From<&Document> for Currency {
@@ -33,8 +36,17 @@ impl From<&Document> for Currency {
             },
             code: row.string_or_empty("code"),
             name_plural: row.string_or_empty("namePlural"),
+            locations: Vec::new(),
         }
     }
+}
+
+pub(super) fn for_country(currencies: &[Currency], country: &str) -> String {
+    currencies
+        .iter()
+        .find(|currency| currency.locations.iter().any(|location| location == country))
+        .map(|currency| currency.code.clone())
+        .unwrap_or_default()
 }
 
 impl Currency {
