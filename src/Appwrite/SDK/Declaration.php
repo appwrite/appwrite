@@ -40,6 +40,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Phones;
 use Appwrite\Utopia\Database\Validator\Queries\Platforms;
 use Appwrite\Utopia\Database\Validator\Queries\Policies;
+use Appwrite\Utopia\Database\Validator\Queries\Presences;
 use Appwrite\Utopia\Database\Validator\Queries\Projects;
 use Appwrite\Utopia\Database\Validator\Queries\Providers;
 use Appwrite\Utopia\Database\Validator\Queries\Reports;
@@ -219,6 +220,8 @@ final class Declaration
             'AuthMethods' => new WhiteList(array_keys(Config::getParam('auth')), $param['strict']),
             'OAuthProviders' => new WhiteList(array_keys(Config::getParam('oAuthProviders', [])), $param['strict']),
             'OAuth2ProvidersQueries' => new OAuth2Providers(),
+            'PresencesQueries' => new Presences(),
+            'PresenceExpiry' => static fn () => new Datetime(new \DateTime(), (new \DateTime())->modify('+30 days'), requireDateInFuture: true),
             'PoliciesQueries' => new Policies(),
             'ProjectScopes' => new WhiteList(array_keys(Config::getParam('projectScopes')), $param['strict']),
             'Projects' => new Projects(),

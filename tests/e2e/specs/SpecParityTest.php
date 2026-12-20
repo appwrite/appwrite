@@ -9,6 +9,7 @@ use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Migrations\Services\Http as MigrationsService;
 use Appwrite\Platform\Modules\Organization\Services\Http as OrganizationService;
+use Appwrite\Platform\Modules\Presences\Services\Http as PresencesService;
 use Appwrite\Platform\Modules\Project\Services\Http as ProjectService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\VCS\Services\Http as VCSService;
@@ -188,6 +189,7 @@ final class SpecParityTest extends TestCase
         yield 'Migrations' => ['Migrations', MigrationsService::class];
         yield 'Organization' => ['Organization', OrganizationService::class];
         yield 'Advisor' => ['Advisor', AdvisorService::class];
+        yield 'Presences' => ['Presences', PresencesService::class];
         yield 'Project' => ['Project', ProjectService::class];
         yield 'Messaging' => ['Messaging', MessagingService::class];
     }
@@ -216,7 +218,7 @@ final class SpecParityTest extends TestCase
     {
         $routes = $this->loadRustDeclarations();
         $prefix = "Appwrite\\Platform\\Modules\\$module\\Http\\";
-        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \str_starts_with($class, $prefix));
+        $loaded = \array_filter(\get_declared_classes(), static fn (string $class) => \stripos($class, $prefix) === 0);
         $this->assertSame([], $loaded);
 
         // Only resolve the reference actions after checking that the exporter did not load them.
@@ -285,6 +287,15 @@ final class SpecParityTest extends TestCase
                     }
                 }
                 $actual = $route->getParams()[$key]['validator'] ?? null;
+                if ($key === 'expiresAt' && \in_array($name, ['upsertPresence', 'updatePresence'], true)) {
+                    $this->assertIsCallable($actual);
+                    $reference = $expected();
+                    $validator = $actual();
+                    foreach (['-1 day', '+1 day', '+31 days'] as $offset) {
+                        $date = (new \DateTimeImmutable($offset))->format(DATE_ATOM);
+                        $this->assertSame($reference->isValid($date), $validator->isValid($date), "$name.$key.$offset");
+                    }
+                }
                 if ($key === 'default' && \in_array($name, ['createDatetimeAttribute', 'updateDatetimeAttribute', 'createDatetimeColumn', 'updateDatetimeColumn'], true)) {
                     // Resolve the same adapter limits that the specs task injects at render time.
                     $db = new Database(new MySQL(new \stdClass()), new Cache(new None()));
