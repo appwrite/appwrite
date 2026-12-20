@@ -80,7 +80,7 @@ impl Response {
                 }
                 let description =
                     members.iter().map(|(_, model)| model.name.as_str()).collect::<Vec<_>>().join(", or ");
-                Ok((description, union(&members)))
+                Ok((description, union(&members, false)))
             }
         }
     }
@@ -165,9 +165,11 @@ fn compound(members: &[(&str, &Model)]) -> Option<Value> {
     (members.len() > 1 && fields.len() > 1).then(|| json!({"anyOf":branches}))
 }
 
-fn union(members: &[(&str, &Model)]) -> Value {
+pub(super) fn union(members: &[(&str, &Model)], inclusive: bool) -> Value {
     let mut common = false;
-    let mut result = json!({"oneOf":members.iter().map(|(name,_)|json!({"$ref":reference(name)})).collect::<Vec<_>>()});
+    let composition = if inclusive { "anyOf" } else { "oneOf" };
+    let mut result =
+        json!({(composition):members.iter().map(|(name,_)|json!({"$ref":reference(name)})).collect::<Vec<_>>()});
     if let Some((_, first)) = members.first() {
         for rule in &first.conditions {
             if !members.iter().all(|(_, model)| model.conditions.iter().any(|c| c.field == rule.field)) {

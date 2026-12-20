@@ -32,7 +32,7 @@ fn placeholder(name: &str) -> String {
     result
 }
 
-fn valid_default(schema: &Value, default: &Value) -> bool {
+pub(super) fn valid_default(schema: &Value, default: &Value) -> bool {
     if schema["enum"].as_array().is_some_and(|choices| !choices.contains(default)) {
         return false;
     }
@@ -50,7 +50,7 @@ fn valid_default(schema: &Value, default: &Value) -> bool {
     true
 }
 
-fn example(value: &Value, kind: &str) -> io::Result<Value> {
+pub(super) fn example(value: &Value, kind: &str) -> io::Result<Value> {
     let Some(text) = value.as_str() else { return Ok(value.clone()) };
     Ok(match kind {
         "integer" => json!(text.parse::<i64>().map_err(io::Error::other)?),

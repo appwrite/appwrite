@@ -1,6 +1,7 @@
 //! OpenAPI 3 document assembly shared by the SDK variants.
 //! Map insertion order, empty PHP arrays and JSON escaping are part of the published format.
 
+mod component;
 mod operation;
 mod request;
 mod response;
@@ -79,7 +80,7 @@ impl<'a> Specification<'a> {
 pub struct Operations {
     routes: Vec<Operation>,
     registered: HashSet<(String, String)>,
-    pub schemas: Map<String, Value>,
+    schemas: Map<String, Value>,
 }
 
 impl Operations {
