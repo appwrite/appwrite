@@ -12,6 +12,7 @@ use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Database\Validator\Filename;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
 use Utopia\Database\Exception\NotFound as NotFoundException;
 use Utopia\Database\Permission;
 use Utopia\Database\PermissionType;
@@ -134,11 +135,11 @@ class Update extends Action
             }
         }
 
-        if (\is_null($permissions)) {
-            $permissions = $file->getPermissions();
+        // Only what the caller sent, so the update keeps the other values the row it locks holds
+        $updates = new Document();
+        if (!\is_null($permissions)) {
+            $updates->setAttribute('$permissions', $permissions);
         }
-
-        $file->setAttribute('$permissions', $permissions);
 
         if (!is_null($name)) {
             $allowedFileExtensions = $bucket->getAttribute('allowedFileExtensions', []);
@@ -146,14 +147,14 @@ class Update extends Action
                 throw new Exception(Exception::STORAGE_FILE_TYPE_UNSUPPORTED, 'File extension not allowed');
             }
 
-            $file->setAttribute('name', $name);
+            $updates->setAttribute('name', $name);
         }
 
         try {
             if ($fileSecurity && !$valid) {
-                $file = $dbForProject->updateDocument('bucket_' . $bucket->getSequence(), $fileId, $file);
+                $file = $dbForProject->updateDocument('bucket_' . $bucket->getSequence(), $fileId, $updates);
             } else {
-                $file = $authorization->skip(fn () => $dbForProject->updateDocument('bucket_' . $bucket->getSequence(), $fileId, $file));
+                $file = $authorization->skip(fn () => $dbForProject->updateDocument('bucket_' . $bucket->getSequence(), $fileId, $updates));
             }
         } catch (NotFoundException) {
             throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);

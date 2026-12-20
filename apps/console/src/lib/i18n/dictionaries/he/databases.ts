@@ -132,8 +132,8 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Add a new row. Nullable columns can be left empty or set to null.': 'הוסיפו שורה חדשה. עמודות שמאפשרות NULL אפשר להשאיר ריקות או להגדיר כ-null.',
   'Add at least 2 points to form a line': 'הוסיפו לפחות 2 נקודות כדי ליצור קו',
   'Add at least one non-relationship attribute to create indexes.': 'הוסיפו לפחות attribute אחד שאינו קשר (relationship) כדי ליצור אינדקסים.',
-  'Add at least one non-relationship column to create indexes.': 'הוסיפו לפחות עמודה אחת שאינה קשר (relationship) כדי ליצור אינדקסים.',
-  'Add at least one non-relationship column to suggest indexes.': 'הוסיפו לפחות עמודה אחת שאינה קשר (relationship) כדי לקבל הצעות אינדקסים.',
+  'Add an indexable column to create indexes.': 'הוסיפו עמודה שניתן לאנדקס כדי ליצור אינדקסים.',
+  'Add an indexable column to suggest indexes.': 'הוסיפו עמודה שניתן לאנדקס כדי לקבל הצעות אינדקסים.',
   'A partial index may reduce the amount of data scanned.': 'אינדקס חלקי עשוי להקטין את כמות הנתונים שנסרקים.',
   'Add column': 'הוספת עמודה',
   'Add custom policy': 'הוספת מדיניות מותאמת אישית',
@@ -1036,9 +1036,11 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Permissions are configured at the table or row level. You can select the permission model for each table in its settings. When Row Level Security (RLS) is enabled, you can also modify permissions per row when updating individual rows.': 'הרשאות מוגדרות ברמת הטבלה או השורה. אפשר לבחור את מודל ההרשאות לכל טבלה בהגדרותיה. כאשר אבטחה ברמת השורה (RLS) מופעלת, אפשר גם לשנות הרשאות לכל שורה בעת עדכון שורות בודדות.',
   'Permissions have been updated': 'ההרשאות עודכנו',
   'Pick an Appwrite database or a native SQL engine.': 'בחרו מסד נתונים של Appwrite או מנוע SQL נטיבי.', // pragma: allowlist secret
+  'Pick an Appwrite database or a native engine.': 'בחרו מסד נתונים של Appwrite או מנוע נטיבי.',
   Production: 'פרודקשן',
   'Production DocumentsDB': 'Production DocumentsDB',
   'Production MySQL': 'MySQL פרודקשן',
+  'Production MongoDB': 'MongoDB פרודקשן',
   'Production PostgreSQL': 'PostgreSQL פרודקשן',
   'Production TablesDB': 'Production TablesDB',
   'Production VectorsDB': 'Production VectorsDB',
@@ -1196,6 +1198,10 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Select a compute tier to continue.': 'בחרו רמת מחשוב כדי להמשיך.',
   'Select a deletion method': 'בחרו שיטת מחיקה',
   'Select a relation': 'בחרו קשר',
+  'Child side: this column was added by the relationship created on the related table.':
+    'צד הילד: העמודה הזו נוספה על ידי הקשר שנוצר בטבלה הקשורה.',
+  'Parent side: the relationship was created on this table.':
+    'צד ההורה: הקשר נוצר בטבלה הזו.',
   'Select a schema first': 'בחרו סכימה תחילה',
   'Select a schema in the sidebar to explore tables, views, and relationships.': 'בחרו סכימה בסרגל הצד כדי לחקור טבלאות, תצוגות וקשרים.',
   'Select a schema in the sidebar to manage enum types.': 'בחרו סכימה בסרגל הצד כדי לנהל סוגי enum.',
@@ -1492,6 +1498,8 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Native databases': 'מסדי נתונים native',
   'Dedicated PostgreSQL and MySQL engines for teams that need direct SQL compatibility.':
     'מנועי PostgreSQL ו-MySQL ייעודיים לצוותים שצריכים תאימות SQL ישירה.',
+  'Dedicated PostgreSQL, MySQL, and MongoDB engines with their own drivers and tools.':
+    'מנועי PostgreSQL, MySQL ו-MongoDB ייעודיים עם הדרייברים והכלים שלהם.',
   'Dedicated managed PostgreSQL and MySQL engines you connect to with standard SQL clients.':
     'מנועי PostgreSQL ו-MySQL מנוהלים ייעודיים שמתחברים אליהם עם לקוחות SQL סטנדרטיים.',
   'Managed PostgreSQL hosting with full SQL, pgvector, and portable schemas for Prisma, Drizzle, and existing tooling.':
@@ -1510,6 +1518,8 @@ export const heDatabasesDictionary: Record<string, string> = {
     'מסד MySQL ייעודי לעומסי relational נפוצים ולאפליקציות MySQL קיימות.',
   'A dedicated MongoDB database for document workloads, flexible schemas, and existing MongoDB applications.':
     'מסד MongoDB ייעודי לעומסי מסמכים, לסכימות גמישות ולאפליקציות MongoDB קיימות.',
+  'A dedicated MongoDB database for document workloads and existing MongoDB applications.':
+    'מסד MongoDB ייעודי לעומסי מסמכים ולאפליקציות MongoDB קיימות.',
   'Serverless and dedicated TablesDB databases for structured app data.':
     'מסדי TablesDB serverless וייעודיים לנתוני אפליקציה מובנים.',
   'Get powerful analytics and insights about your database performance and usage patterns.':
@@ -1833,7 +1843,9 @@ export const heDatabasesDictionary: Record<string, string> = {
   Proxy: 'פרוקסי',
   'Primary instance': 'מופע primary',
   'Read replica': 'Read replica',
-  Replica: 'Replica',
+  Replica: 'רפליקה',
+  Secondary: 'Secondary',
+  Secondaries: 'Secondaries',
   'A single primary handles reads and writes. Add replicas to scale read traffic and improve failover.':
     'מופע primary יחיד מטפל בקריאות וכתיבות. הוסיפו replicas כדי להגדיל את תעבורת הקריאה ולשפר failover.',
   'The primary accepts writes and replicates changes to read replicas for query scaling and faster recovery.':
@@ -2219,8 +2231,8 @@ export const heDatabasesDictionary: Record<string, string> = {
   "We couldn't fetch usage data from the server. Check your connection and try again.":
     'לא הצלחנו לטעון נתוני שימוש מהשרת. בדקו את החיבור ונסו שוב.',
   'Restore to a point in time': 'שחזור לנקודת זמן',
-  'Choose a moment inside the recovery window. The target database is unavailable while restoring, and everything after that moment is discarded.':
-    'בחרו רגע בתוך חלון השחזור. מסד הנתונים היעד אינו זמין בזמן השחזור, וכל מה שאחרי הרגע הזה נמחק.',
+  'Choose a moment inside the recovery window. This database is unavailable while restoring, and everything after that moment is discarded.':
+    'בחרו רגע בתוך חלון השחזור. מסד הנתונים אינו זמין בזמן השחזור, וכל מה שאחרי הרגע הזה נמחק.',
   'Recovery window': 'חלון שחזור',
   'Earliest': 'המוקדם ביותר',
   'Latest': 'המאוחר ביותר',
@@ -2366,4 +2378,21 @@ export const heDatabasesDictionary: Record<string, string> = {
     'חלק ממסדי הנתונים הייעודיים אינם מוגנים במלואם',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     'חסרות בהם רפליקות קריאה או שחזור לנקודת זמן. פתחו מסד נתונים כדי להוסיף אותם.',
+  'Permanently delete this database and all its data. This action cannot be undone.': 'מחיקה לצמיתות של מסד הנתונים הזה וכל הנתונים שלו. פעולה זו אינה ניתנת לביטול.',
+  'Create a backup policy to automate regular and secure data protection.': 'צרו מדיניות גיבוי כדי להגן על הנתונים באופן קבוע, מאובטח ואוטומטי.',
+  'Create a manual backup or set up a policy to get started.': 'כדי להתחיל, צרו גיבוי ידני או הגדירו מדיניות גיבוי.',
+  'Manual backups are retained forever unless manually deleted. Use for major data changes or rollback safeguards.': 'גיבויים ידניים נשמרים לתמיד, אלא אם מוחקים אותם ידנית. השתמשו בהם לפני שינויים גדולים בנתונים או כרשת ביטחון לחזרה לאחור.',
+  'I understand that all current database data will be permanently replaced by this backup.': 'ברור לי שכל הנתונים הנוכחיים במסד הנתונים יוחלפו לצמיתות בגיבוי הזה.',
+  'Close a tab to open another script.': 'סגרו כרטיסייה כדי לפתוח סקריפט נוסף.',
+  '{operation} on {collection}': '{operation} באוסף {collection}',
+  '{language} example': 'דוגמה ב-{language}',
+  'Recorded operations appear here.': 'פעולות שנרשמו יופיעו כאן.',
+  'The threshold and sample rate apply to every database on the server, and to its slow query log.': 'הסף וקצב הדגימה חלים על כל מסדי הנתונים בשרת, וגם על לוג השאילתות האיטיות שלו.',
+  'Profiler level': 'רמת Profiler',
+  'Open in tab': 'פתוח בכרטיסייה',
+  'Operations from client connections that have been running for more than {seconds} seconds.': 'פעולות מחיבורי לקוח שרצות כבר יותר מ-{seconds} שניות.',
+  'Operations per second': 'פעולות לשנייה',
+  'Operations per second handled by this database instance.': 'פעולות לשנייה שמטופלות על ידי מופע מסד נתונים זה.',
+  'No operation metrics for this date range': 'אין מדדי פעולות לטווח תאריכים זה',
+  'You can have up to {count} tabs open. Close one to open another.': 'אפשר לפתוח עד {count} כרטיסיות. סגרו אחת כדי לפתוח כרטיסייה נוספת.',
 }
