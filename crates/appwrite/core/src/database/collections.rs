@@ -322,19 +322,43 @@ impl Schema {
         let mut attributes: Vec<Attribute> =
             self.attributes.iter().map(|(key, kind, array)| attribute(key, *kind, *array)).collect();
         attributes.extend(INTERNAL.iter().map(|(key, kind)| attribute(key, *kind, false)));
-        let filter = Filter::with_options(
-            &attributes,
-            INTEGER.as_str(),
-            FilterOptions { max_values_count: QUERY_MAX_VALUES, ..FilterOptions::default() },
-        );
-        vec![
-            Arc::new(Limit::default()),
-            Arc::new(Offset::default()),
-            Arc::new(Cursor::default()),
-            Arc::new(filter),
-            Arc::new(Order::new(&attributes, true, true)),
-        ]
+        list_validators(&attributes, INTEGER)
     }
+}
+
+/// A static list exposes only its declared fields and a string document ID.
+/// Use the same attributes for validation and the in-memory collection.
+pub struct StaticSchema {
+    pub collection: &'static str,
+    pub attributes: fn() -> Vec<Attribute>,
+}
+
+pub const LOCALE_CODES: StaticSchema = StaticSchema {
+    collection: "localeCodes",
+    attributes: || vec![Attribute::string("code", 16), Attribute::string("name", 128)],
+};
+
+impl StaticSchema {
+    pub fn validator(&self) -> Queries {
+        let mut attributes = vec![Attribute::string("$id", 128)];
+        attributes.extend((self.attributes)());
+        Queries::new(list_validators(&attributes, STRING), 0)
+    }
+}
+
+fn list_validators(attributes: &[Attribute], id_type: ColumnType) -> Vec<Arc<dyn QueryValidator>> {
+    let filter = Filter::with_options(
+        attributes,
+        id_type.as_str(),
+        FilterOptions { max_values_count: QUERY_MAX_VALUES, ..FilterOptions::default() },
+    );
+    vec![
+        Arc::new(Limit::default()),
+        Arc::new(Offset::default()),
+        Arc::new(Cursor::default()),
+        Arc::new(filter),
+        Arc::new(Order::new(attributes, true, true)),
+    ]
 }
 
 /// The collections of `$collections['projects']` (`projects.php` merged

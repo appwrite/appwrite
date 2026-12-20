@@ -268,6 +268,28 @@ trait LocaleBase
         }
     }
 
+    public function testListCodesQueryAttributes(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $response = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers, [
+            'queries' => [Query::equal('$id', ['en'])->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(['en'], \array_column($response['body']['localeCodes'], 'code'));
+
+        foreach ([Query::orderAsc('$createdAt'), Query::select(['name'])] as $query) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers, [
+                'queries' => [$query->toString()],
+            ]);
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+        }
+    }
+
     public function testListTotal(): void
     {
         $lists = [

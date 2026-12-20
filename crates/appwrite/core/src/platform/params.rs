@@ -13,7 +13,7 @@ use super::{Context, Route};
 use crate::Result;
 use crate::database::{
     LIMIT_COUNT, Project,
-    collections::Schema,
+    collections::{Schema, StaticSchema},
     cursor,
     documents::{self, Device, Team, User},
 };
@@ -454,6 +454,23 @@ pub struct StaticQueries(pub &'static str);
 impl Parameter for StaticQueries {
     fn metadata(&self) -> Value {
         json!({"validator":self.0,"default":[],"optional":true})
+    }
+}
+
+/// Runtime counterpart of the PHP-only static query declaration.
+pub struct StaticQueryList(pub &'static StaticSchema, pub &'static str);
+
+impl Input for StaticQueryList {
+    type Output = Queries;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
+        context.named_queries(name, &self.0.validator()).map(Queries)
+    }
+}
+
+impl Parameter for StaticQueryList {
+    fn metadata(&self) -> Value {
+        StaticQueries(self.1).metadata()
     }
 }
 
