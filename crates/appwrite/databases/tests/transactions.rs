@@ -576,14 +576,27 @@ async fn lists_lay_bulk_staged_rows_over_the_stored_ones() {
         "pending",
         &[],
         &[
-            ("bulkCreate", None, json!([{"$id":"k1","title":"K1","pages":2},{"$id":"k2","title":"K2","pages":3}])),
+            // Both k1 and k2 become Edited. Only the ID exclusion protects k2.
+            (
+                "bulkCreate",
+                None,
+                json!([
+                    {"$id":"k1","title":"K1","pages":2},
+                    {"$id":"k2","title":"K2","pages":2},
+                    {"$id":"k3","title":"K3","pages":3}
+                ]),
+            ),
             ("bulkUpdate", None, json!({"queries":[minimum,maximum],"data":{"title":"Edited"}})),
             ("bulkDelete", None, json!({"queries":[edited,exclude]})),
         ],
     )
     .await;
     let listed = stack.get(&listing("scalar", &[]), &keyed).await;
-    assert_eq!(ids(&listed), (owned(&["b1", "b2", "b3", "k2"]), 4), "{}", listed.raw);
+    assert_eq!(ids(&listed), (owned(&["b1", "b2", "b3", "k2", "k3"]), 5), "{}", listed.raw);
+    let kept = stack.get(&format!("{BOOKS}/k2?transactionId=scalar"), &keyed).await;
+    assert_eq!(kept.body["title"], "Edited");
+    let outside = stack.get(&format!("{BOOKS}/k3?transactionId=scalar"), &keyed).await;
+    assert_eq!(outside.body["title"], "K3");
     let deleted = stack.get(&format!("{BOOKS}/k1?transactionId=scalar"), &keyed).await;
     assert_eq!(deleted.status, 404, "{}", deleted.raw);
     remove_databases("tx-bulk-lists");
