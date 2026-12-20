@@ -486,21 +486,24 @@ class Update extends Action
 
                 switch ($action) {
                     case 'create':
-                        $eventAction = 'create';
-                        $docId = $documentId ?? $data['$id'] ?? null;
-                        if ($docId) {
-                            $doc = $dbForDatabases->getDocument($collectionId, $docId);
-                            if (!$doc->isEmpty()) {
-                                $documentsToTrigger[] = $doc;
-                            }
-                        }
-                        break;
+                    case 'upsert':
                     case 'update':
                     case 'increment':
                     case 'decrement':
-                        $eventAction = 'update';
-                        if ($documentId) {
-                            $doc = $dbForDatabases->getDocument($collectionId, $documentId);
+                        $eventAction = $action === 'create' ? 'create' : 'update';
+                        $docId = $documentId;
+                        if ($action === 'create' || $action === 'upsert') {
+                            $docId ??= $data['$id'] ?? null;
+                        }
+                        if ($docId) {
+                            $doc = $dbForDatabases->getDocument($collectionId, $docId);
+                            if ($doc->isEmpty()) {
+                                // A writer need not be a reader. Load only the event document
+                                // without caller authorization, never its related documents.
+                                $doc = $authorization->skip(fn () => $dbForDatabases->skipRelationships(
+                                    fn () => $dbForDatabases->getDocument($collectionId, $docId)
+                                ));
+                            }
                             if (!$doc->isEmpty()) {
                                 $documentsToTrigger[] = $doc;
                             }
@@ -510,16 +513,6 @@ class Update extends Action
                         $eventAction = 'delete';
                         if ($documentId && !empty($data)) {
                             $documentsToTrigger[] = new Document(array_merge($data, ['$id' => $documentId]));
-                        }
-                        break;
-                    case 'upsert':
-                        $eventAction = 'update';
-                        $docId = $documentId ?? $data['$id'] ?? null;
-                        if ($docId) {
-                            $doc = $dbForDatabases->getDocument($collectionId, $docId);
-                            if (!$doc->isEmpty()) {
-                                $documentsToTrigger[] = $doc;
-                            }
                         }
                         break;
                     case 'bulkCreate':
