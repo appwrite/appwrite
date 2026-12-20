@@ -33,12 +33,14 @@ const LEAD_CHECK_INTERVAL_MS = 2 * 60 * 1000
  */
 const DEFAULT_PLATFORM_WINDOW_MS = 60 * 1000
 /**
- * Projects created from this time on start with no platform, so a web
- * platform added right after one of them is the developer's own. Once every
- * account in its first week registered after this, the default can't reach
- * the lead check and both constants can go.
+ * When the change that stopped the seeding was made, before any release could
+ * ship it. A web platform added right after a project created later is the
+ * developer's own. Projects created between this time and the release still
+ * get the default and may count it. Once every account in its first week
+ * registered after the release, the default can't reach the lead check and
+ * both constants can go.
  */
-const DEFAULT_PLATFORM_SEEDED_UNTIL = Date.parse('2026-12-21T00:00:00.000Z')
+const DEFAULT_PLATFORM_SEEDED_UNTIL = Date.parse('2026-12-20T06:00:00.000Z')
 
 type OpenAiAdsQueue = ((...args: unknown[]) => void) & {
   q: unknown[][]

@@ -119,11 +119,11 @@ describe('isOpenAiAdsLead', () => {
 
   it('counts a web platform added right after a project the Console no longer seeds', () => {
     const project = {
-      $createdAt: '2026-12-22T11:59:59.000+00:00',
+      $createdAt: '2026-12-20T11:59:59.000+00:00',
       onboarding: {
-        'tablesDB.create': completed('2026-12-22 12:00:00.000'),
-        'storage.createBucket': completed('2026-12-22 12:00:00.000'),
-        'project.createWebPlatform': completed('2026-12-22 12:00:00.000'),
+        'tablesDB.create': completed('2026-12-20 12:00:00.000'),
+        'storage.createBucket': completed('2026-12-20 12:00:00.000'),
+        'project.createWebPlatform': completed('2026-12-20 12:00:00.000'),
       },
     }
 
