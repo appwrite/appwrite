@@ -803,16 +803,14 @@ jobs:
             --volume "$PWD/crates:/usr/src/code/crates" "${IMAGE}" crates/extension/tests/run.sh
 
   build:
-    name: Build
+    name: Build / ${{ matrix.group }}
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    # gcrunner refuses jobs from forks, so fork pull requests build on a
-    # GitHub-hosted runner and hand the image on as an artifact instead.
-    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=build', github.run_id) || 'ubuntu-24.04' }}
-    # A build that misses the layer cache compiles every Rust stage from scratch, all on the one
-    # builder: about 30 minutes for a push to main with LTO, and as long for a pull request that
-    # changes Cargo.lock. A build cut off at 30 never writes its cache, so every rerun compiled
-    # them again.
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.changes.outputs.gcrunner == 'true' && '["Appwrite","Tasks","Workers"]' || '["Artifacts"]') }}
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-build-{1}/runner=build', github.run_id, strategy.job-index) || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
       # Each pull request keeps a layer cache of its own beside main's, so builds of other
@@ -854,11 +852,9 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
 
-      # The three images build at once on the one builder: each waits on its own cache import and
-      # export, and the workers' Rust compiles beside Appwrite's.
       - parallel:
           - name: Build and push Appwrite
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Appwrite'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -877,7 +873,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push task-schedule-alerts
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -893,7 +889,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push task-schedule-functions
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -909,7 +905,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push task-stats-resources
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -925,7 +921,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-executions
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -941,7 +937,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-functions
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -957,7 +953,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-mails
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -973,7 +969,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-screenshots
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -989,7 +985,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-webhooks
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
