@@ -543,7 +543,7 @@ fn count_outcomes(telemetry: &MemoryTelemetry, operation: &str, word: &str, reas
         .count()
 }
 
-// Hold 64 committed responses before transport. Flush 48 together through
+// Hold 64 committed responses before transport. Flush 46 together through
 // one reader, drop 14, exhaust the wait budget once and fail the final read.
 async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded, telemetry: &MemoryTelemetry) {
     use utopia_http::{Request, Response};
@@ -589,9 +589,23 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
     assert_eq!(service.call(request).await.unwrap().status().as_u16(), 200);
     assert_eq!(count_outcomes(telemetry, "updateRow", "skipped", "capacity"), 1);
+    // Hold committed POSTs before transport while another request deletes the same row.
+    // The writer sees Missing in both cases. Only the HTTP DELETE has a commit receipt.
+    let witnessed = held.remove(2);
+    let unobserved = held.remove(2);
+    let request = Request::new(
+        "DELETE",
+        "/v1/tablesdb/tables/tables/people/rows/held3",
+        [("host", "localhost"), ("x-appwrite-project", "p1"), ("x-appwrite-key", key.as_str())],
+        Default::default(),
+    );
+    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+    assert_eq!(service.call(request).await.unwrap().status().as_u16(), 204);
+    assert!(seeded.db.delete_document(&seeded.people, "held4").await.unwrap());
+
     let failure = held.remove(0);
     let delayed = held.remove(0);
-    let burst = Arc::new(std::sync::Mutex::new(held.drain(..48).collect::<Vec<_>>()));
+    let burst = Arc::new(std::sync::Mutex::new(held.drain(..46).collect::<Vec<_>>()));
     drop(held);
     assert_eq!(count("skipped", "send"), 14);
 
@@ -624,17 +638,28 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     };
     let before = count("match", "none");
     let busy = readers.acquire().await.unwrap();
-    futures_util::future::join_all((0..48).map(|_| flush())).await;
+    futures_util::future::join_all((0..46).map(|_| flush())).await;
     assert_eq!(count("match", "none"), before);
     drop(busy);
     utopia_async::timeout(Duration::from_secs(5), async {
-        while count("match", "none") < before + 48 {
+        while count("match", "none") < before + 46 {
             utopia_async::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
     assert_eq!(count("skipped", "capacity"), 1);
+    burst.lock().unwrap().extend([witnessed, unobserved]);
+    flush().await;
+    flush().await;
+    utopia_async::timeout(Duration::from_secs(5), async {
+        while count("missing", "none") < 2 {
+            utopia_async::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(count("missing", "none"), 2);
     let busy = readers.acquire().await.unwrap();
     burst.lock().unwrap().push(delayed);
     flush().await;
