@@ -27,8 +27,9 @@ const LEAD_MIN_AREAS = 3
 /** Navigation re-checks the lead signal at most this often. */
 const LEAD_CHECK_INTERVAL_MS = 2 * 60 * 1000
 /**
- * The Console adds a web platform to every project it creates, right after the
- * project. A web platform stage the Console stamped this soon is that default.
+ * The Console used to add a web platform to every project it created, right
+ * after the project, and those projects keep the stage. A web platform stage
+ * the Console stamped this soon is that default.
  */
 const DEFAULT_PLATFORM_WINDOW_MS = 60 * 1000
 
@@ -443,7 +444,7 @@ function parseOpenAiAdsStageTime(at: string | undefined): number {
  * True when the projects completed stages in three or more product areas since
  * the account registered. Stages from before registration (a project shared
  * with an invited member), backfilled stages (`hidden` actor) and the web
- * platform the Console adds to a new project don't count.
+ * platform the Console used to add to a new project don't count.
  */
 export function isOpenAiAdsLead(
   projects: ReadonlyArray<{ $createdAt?: string; onboarding?: object }>,

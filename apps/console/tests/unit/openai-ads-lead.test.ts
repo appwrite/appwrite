@@ -82,7 +82,7 @@ describe('isOpenAiAdsLead', () => {
     expect(isOpenAiAdsLead([project], registration)).toBe(false)
   })
 
-  it('ignores the web platform the Console adds to a new project', () => {
+  it('ignores the web platform the Console used to add to a new project', () => {
     const stages = {
       'tablesDB.create': completed(),
       'storage.createBucket': completed(),
