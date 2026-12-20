@@ -1,6 +1,13 @@
 //! OpenAPI 3 document assembly shared by the SDK variants.
 //! Map insertion order, empty PHP arrays and JSON escaping are part of the published format.
 
+mod operation;
+mod request;
+mod response;
+pub use operation::Operation;
+pub use operation::Selection;
+pub use response::{Condition, Model, Models};
+
 use std::collections::{HashMap, HashSet};
 
 use php_std::json::{DEFAULT_DEPTH, Error, Flags, encode};
@@ -67,13 +74,25 @@ impl<'a> Specification<'a> {
     }
 }
 
-/// The selected SDK methods supply namespaces in registration order. A namespace may
-/// occur more than once, and its casing can differ from the service key.
+/// Keep platform registration order inside each HTTP method group, as in Http::getRoutes.
 #[derive(Default)]
 pub struct Operations {
-    pub namespaces: Vec<String>,
-    pub paths: Map<String, Value>,
+    routes: Vec<Operation>,
+    registered: HashSet<(String, String)>,
     pub schemas: Map<String, Value>,
+}
+
+impl Operations {
+    pub fn insert(&mut self, operation: Operation) -> std::io::Result<()> {
+        if !self.registered.insert((operation.method.clone(), operation.path.clone())) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Duplicate SDK operation {} {}", operation.method, operation.path),
+            ));
+        }
+        self.routes.push(operation);
+        Ok(())
+    }
 }
 
 fn entries(map: Map<String, Value>) -> Value {
@@ -151,7 +170,17 @@ impl Specification<'_> {
 
     /// Render a combined document when target is absent, or one platform's document.
     pub fn render(&self, target: Option<&str>, operations: Operations) -> Result<String, Error> {
-        let Operations { namespaces, paths, schemas } = operations;
+        let Operations { mut routes, schemas, .. } = operations;
+        let methods = ["get", "post", "put", "patch", "delete"];
+        routes.sort_by_key(|route| methods.iter().position(|&m| m == route.method).unwrap_or(methods.len()));
+        let mut namespaces = Vec::new();
+        let mut paths = Map::new();
+        for route in routes {
+            namespaces.push(route.namespace);
+            paths.entry(route.path).or_insert_with(|| json!({}))[route.method] = route.metadata;
+        }
+        // Sort path keys after collecting tags in HTTP method order.
+        paths.sort_keys();
         let mut document = json!({
             "openapi": "3.0.0",
             "info": {
