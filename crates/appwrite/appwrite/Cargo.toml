@@ -14,6 +14,7 @@ core = ["dep:appwrite-core"]
 databases = ["dep:appwrite-databases"]
 functions = ["dep:appwrite-functions"]
 health = ["dep:appwrite-health"]
+locale = ["dep:appwrite-locale"]
 messaging = ["dep:appwrite-messaging"]
 sites = ["dep:appwrite-sites"]
 storage = ["dep:appwrite-storage"]
@@ -84,6 +85,7 @@ appwrite-core = { workspace = true, optional = true }
 appwrite-databases = { workspace = true, optional = true }
 appwrite-functions = { workspace = true, optional = true }
 appwrite-health = { workspace = true, optional = true }
+appwrite-locale = { workspace = true, optional = true }
 appwrite-messaging = { workspace = true, optional = true }
 appwrite-sites = { workspace = true, optional = true }
 appwrite-storage = { workspace = true, optional = true }

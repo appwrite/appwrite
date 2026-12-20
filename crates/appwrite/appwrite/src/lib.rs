@@ -13,6 +13,8 @@ pub use appwrite_databases as databases;
 pub use appwrite_functions as functions;
 #[cfg(feature = "health")]
 pub use appwrite_health as health;
+#[cfg(feature = "locale")]
+pub use appwrite_locale as locale;
 #[cfg(feature = "messaging")]
 pub use appwrite_messaging as messaging;
 #[cfg(feature = "sites")]
