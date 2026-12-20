@@ -30,6 +30,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Continents;
 use Appwrite\Utopia\Database\Validator\Queries\Countries;
 use Appwrite\Utopia\Database\Validator\Queries\Currencies;
 use Appwrite\Utopia\Database\Validator\Queries\Databases;
+use Appwrite\Utopia\Database\Validator\Queries\Deployments;
 use Appwrite\Utopia\Database\Validator\Queries\Escalations;
 use Appwrite\Utopia\Database\Validator\Queries\FileTokens;
 use Appwrite\Utopia\Database\Validator\Queries\FunctionFrameworks;
@@ -253,6 +254,7 @@ final class Declaration
             'Attributes' => new Attributes(),
             'Columns' => new Columns(),
             'Databases' => new Databases(),
+            'Deployments' => new Deployments(),
             'DocumentOperations' => new ArrayList(new Operation(type: 'documentsdb')),
             'Indexes' => new Indexes(),
             'Key' => new Key(),

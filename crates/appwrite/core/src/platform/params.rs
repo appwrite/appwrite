@@ -470,6 +470,24 @@ impl Parameter for QueryList {
     }
 }
 
+/// Accept select queries only for fields exposed by this route.
+pub struct SelectableQueries(pub QueryList, pub &'static [&'static str]);
+
+impl Input for SelectableQueries {
+    type Output = Queries;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
+        let Self(QueryList(schema, _), fields) = self;
+        context.named_queries(name, &schema.validator_selecting(fields)).map(Queries)
+    }
+}
+
+impl Parameter for SelectableQueries {
+    fn metadata(&self) -> Value {
+        self.0.metadata()
+    }
+}
+
 pub struct Queries(Vec<Query>);
 
 impl Queries {
