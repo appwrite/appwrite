@@ -3,11 +3,13 @@
 
 mod model;
 
+use super::database_fields::Field;
 use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::collections::Schema;
 use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::Context;
+use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::response::rules::{self, Content, Plain};
 use appwrite_core::unported::refuse;
 use appwrite_core::{Error, ErrorType, Result};
@@ -52,6 +54,54 @@ async fn collection(db: &Database, api: Api, database: &Document, id: &str) -> R
         return Err(api.parent_not_found(id));
     }
     Ok(doc)
+}
+
+pub(super) struct IndexKey;
+
+impl Parameter for IndexKey {
+    fn metadata(&self) -> serde_json::Value {
+        Field::IndexCreateKey.metadata()
+    }
+}
+
+impl Input for IndexKey {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.db()?;
+        read_key(context, &db, name)
+    }
+}
+
+fn read_key(context: &Context, db: &Database, name: &str) -> Result<String> {
+    let validator = Key::new(false, db.max_uid_length());
+    context
+        .param(name)
+        .ok_or_else(|| Error::missing_param(name))?
+        .as_str()
+        .filter(|s| validator.accepts(s.as_bytes()))
+        .map(str::to_owned)
+        .ok_or_else(|| Error::invalid_param(name, &validator.description()))
+}
+
+pub(super) async fn get_database(db: &Database, id: &str) -> Result<Response> {
+    let doc = database(db, id, false).await?;
+    rules::json(&model::database(&doc)?)
+}
+
+pub(super) async fn get_index(db: &Database, api: Api, id: &str, group: &str, key: &str) -> Result<Response> {
+    let parent = database(db, id, true).await?;
+    let doc = collection(db, api, &parent, group).await?;
+    let index = doc.documents("indexes")?.into_iter().find(|i| i.string_or_empty("key") == key).ok_or_else(|| {
+        Error::with_params(
+            match api {
+                Api::Collections => ErrorType::IndexNotFound,
+                Api::Tables => ErrorType::ColumnIndexNotFound,
+            },
+            &[key],
+        )
+    })?;
+    rules::json(&model::index(api, &index)?)
 }
 
 impl Resource {
@@ -99,38 +149,15 @@ impl Resource {
         let db = context.db()?;
         let uid = uid(&db);
         let id = context.required_str("databaseId", &uid)?;
-        if self == Self::Database {
-            return rules::json(&model::database(&database(&db, &id, false).await?)?);
-        }
         let group = context.required_str(api.group_param(), &uid)?;
         if self == Self::Collection {
             let parent = database(&db, &id, true).await?;
             let doc = collection(&db, api, &parent, &group).await?;
             return rules::json(&model::collection(context, &db, api, &doc)?);
         }
-        let validator = Key::new(false, db.max_uid_length());
-        let key = context
-            .param("key")
-            .ok_or_else(|| Error::missing_param("key"))?
-            .as_str()
-            .filter(|s| validator.accepts(s.as_bytes()))
-            .ok_or_else(|| Error::invalid_param("key", &validator.description()))?
-            .to_owned();
+        let key = read_key(context, &db, "key")?;
         let parent = database(&db, &id, true).await?;
         let doc = collection(&db, api, &parent, &group).await?;
-        if self == Self::Index {
-            let index =
-                doc.documents("indexes")?.into_iter().find(|i| i.string_or_empty("key") == key).ok_or_else(|| {
-                    Error::with_params(
-                        match api {
-                            Api::Collections => ErrorType::IndexNotFound,
-                            Api::Tables => ErrorType::ColumnIndexNotFound,
-                        },
-                        &[&key],
-                    )
-                })?;
-            return rules::json(&model::index(api, &index)?);
-        }
         let attribute_id = format!("{}_{}_{key}", sequence_text(&parent), sequence_text(&doc));
         let attribute = db.get_document("attributes", &attribute_id, vec![], false).await?;
         if attribute.is_empty() {
