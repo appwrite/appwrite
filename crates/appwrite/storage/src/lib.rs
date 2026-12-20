@@ -49,6 +49,7 @@ macro_rules! route {
         $(audit: ($audit_event:literal, $audit_resource:literal),)?
         $(abuse: $abuse:expr,)?
         usage: $usage:literal,
+        contract: $contract:expr,
         action: $action:path
     ) => {
         appwrite_core::route! {
@@ -61,6 +62,7 @@ macro_rules! route {
             $(audit: Some(appwrite_core::platform::Audit { event: $audit_event, resource: $audit_resource }),)?
             groups: $crate::GROUPS,
             labels: $crate::Labels {
+                contract: Some(&$contract),
                 usage_resource: $usage,
                 $(abuse: $abuse,)?
                 ..$crate::LABELS
@@ -70,6 +72,7 @@ macro_rules! route {
     };
 }
 
+mod contract;
 mod device;
 mod formats;
 mod http;

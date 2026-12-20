@@ -10,6 +10,7 @@ use utopia_storage::validator::FileExt;
 use utopia_validators::object::{Input, Nullable, Text, Type, Validator, Verdict};
 
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
@@ -33,6 +34,20 @@ const ALLOWED_PERMISSIONS: [PermissionType; 5] = [
 const AGGREGATED_PERMISSIONS: [PermissionType; 3] =
     [PermissionType::Read, PermissionType::Update, PermissionType::Delete];
 
+appwrite_core::params! { spec Params {
+    appwrite_core::param!("bucketId", params::Uid, "Bucket unique ID."),
+    appwrite_core::param!("fileId", params::Uid, "File ID."),
+    appwrite_core::param!("name", crate::contract::Field::Filename, "File name."),
+    appwrite_core::param!("permissions", crate::contract::Field::BucketPermissions, "An array of permission strings. By default, the current permissions are inherited. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+} }
+
+const SDK: params::Contract = crate::contract::files(
+    "Update file",
+    "Update a file by its unique ID. Only users with write permissions have access to update this resource.",
+    Params::FIELDS,
+    &[(200, "file")],
+);
+
 pub const ROUTE: Route = route!(
     PUT "/v1/storage/buckets/:bucketId/files/:fileId",
     name: "updateFile",
@@ -41,6 +56,7 @@ pub const ROUTE: Route = route!(
     audit: ("file.update", "file/{response.$id}"),
     abuse: WRITE_LIMITS,
     usage: "bucket/{request.bucketId}/file/{response.$id}",
+    contract: SDK,
     action: action
 );
 

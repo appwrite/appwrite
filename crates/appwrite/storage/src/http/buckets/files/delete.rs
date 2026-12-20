@@ -9,6 +9,7 @@ use utopia_http::Response;
 
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::event;
+use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
@@ -19,6 +20,21 @@ use crate::{FILES_WRITE, WRITE_LIMITS, device, model};
 /// `DELETE_TYPE_CACHE_BY_RESOURCE`.
 const DELETE_TYPE_CACHE_BY_RESOURCE: &str = "cacheByResource";
 
+appwrite_core::params! { spec Params {
+    appwrite_core::param!("bucketId", params::Uid, "Storage bucket unique ID. You can create a new storage bucket using the Storage service [server integration](https://appwrite.io/docs/server/storage#createBucket)."),
+    appwrite_core::param!("fileId", params::Uid, "File ID."),
+} }
+
+const SDK: params::Contract = params::Contract {
+    content_type: Some(""),
+    ..crate::contract::files(
+        "Delete file",
+        "Delete a file by its unique ID. Only users with write permissions have access to delete this resource.",
+        Params::FIELDS,
+        &[(204, "none")],
+    )
+};
+
 pub const ROUTE: Route = route!(
     DELETE "/v1/storage/buckets/:bucketId/files/:fileId",
     name: "deleteFile",
@@ -27,6 +43,7 @@ pub const ROUTE: Route = route!(
     audit: ("file.delete", "file/{request.fileId}"),
     abuse: WRITE_LIMITS,
     usage: "bucket/{request.bucketId}/file/{request.fileId}",
+    contract: SDK,
     action: action
 );
 

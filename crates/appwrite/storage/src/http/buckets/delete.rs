@@ -7,11 +7,26 @@ use utopia_http::Response;
 
 use appwrite_core::database::documents::sequence_text;
 use appwrite_core::event::delete_message;
+use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::{BUCKETS_WRITE, model};
+
+appwrite_core::params! { spec Params {
+    appwrite_core::param!("bucketId", params::Uid, "Bucket unique ID."),
+} }
+
+const SDK: params::Contract = params::Contract {
+    content_type: Some(""),
+    ..crate::contract::buckets(
+        "Delete bucket",
+        "Delete a storage bucket by its unique ID.",
+        Params::FIELDS,
+        &[(204, "none")],
+    )
+};
 
 pub const ROUTE: Route = route!(
     DELETE "/v1/storage/buckets/:bucketId",
@@ -20,6 +35,7 @@ pub const ROUTE: Route = route!(
     event: Some("buckets.[bucketId].delete"),
     audit: ("bucket.delete", "bucket/{request.bucketId}"),
     usage: "bucket/{request.bucketId}",
+    contract: SDK,
     action: action
 );
 
