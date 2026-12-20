@@ -223,8 +223,9 @@ impl AuthorList {
             .map(|(name, performance)| {
                 let mut author = performance.author;
                 author.author = name;
-                if performance.tier_count > 0 {
-                    author.tier = TIERS[(performance.tier_sum + performance.tier_count / 2) / performance.tier_count];
+                let rounded = performance.tier_sum + performance.tier_count / 2;
+                if let Some(rank) = rounded.checked_div(performance.tier_count) {
+                    author.tier = TIERS[rank];
                 }
                 author
             })
