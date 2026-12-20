@@ -8,6 +8,7 @@
 !.cargo/config.toml
 !crates
 !app/config/locale/codes.json
+!app/config/locale/phones.json
 !app/config/locale/currencies.json
 !app/config/locale/languages.json
 !app/config/locale/continents.json

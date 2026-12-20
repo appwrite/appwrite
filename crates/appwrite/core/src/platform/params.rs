@@ -20,6 +20,7 @@ use crate::database::{
     cursor,
     documents::{self, Device, Team, User},
 };
+use crate::locale::phones::Phones;
 use crate::locale::places::{Catalog, Places};
 use crate::response::{Extension, ModelAttribute, Render};
 use crate::share::Share;
@@ -282,6 +283,11 @@ impl<'a> ActionContext<'a> {
 
     pub fn no_content(&self) -> super::Reply {
         self.0.no_content()
+    }
+
+    pub fn phones(&self) -> Option<Phones> {
+        let state = &self.0.state;
+        Some(Phones::translated(state.phone_codes.as_deref()?, state.translations.for_code(&self.0.locale)))
     }
 
     pub fn places(&self, catalog: Catalog) -> Option<Places> {

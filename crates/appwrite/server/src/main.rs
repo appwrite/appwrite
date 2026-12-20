@@ -258,6 +258,7 @@ mod tests {
             "/v1/locale/continents",
             "/v1/locale/countries",
             "/v1/locale/countries/eu",
+            "/v1/locale/countries/phones",
             "/v1/users",
             "/v1/teams",
             "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",

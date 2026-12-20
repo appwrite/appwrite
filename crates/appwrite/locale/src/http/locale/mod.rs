@@ -1,35 +1,6 @@
 //! Locale routes in SDK registration order.
 
-use appwrite_core::platform::params::{Bool, StaticQueries};
-use appwrite_core::platform::{Group, Labels, Route};
-use appwrite_core::{ok, param, params, route};
-use utopia_http::Method;
-
-params! { spec Get {} }
-params! { spec ListPhones {
-    param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
-    param!("queries", StaticQueries("PhonesQueries"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: code, countryCode, countryName"),
-} }
-
-macro_rules! locale {
-    ($path:literal, $name:literal, $summary:literal, $doc:literal, $params:ident, $model:literal) => {
-        route!(
-            Method::GET, $path,
-            namespace: "locale",
-            name: $name,
-            sdk: $name,
-            scopes: &["locale.read"],
-            groups: &[Group::Api, Group::Locale],
-            labels: Labels::NONE,
-            summary: $summary,
-            description: concat!("/docs/references/locale/", $doc, ".md"),
-            auth: &["Admin", "Session", "Key", "JWT"],
-            params: $params,
-            responses: &[ok!($model)],
-            serve: Php,
-        )
-    };
-}
+use appwrite_core::platform::Route;
 
 #[derive(Clone, Copy)]
 struct MissingCatalog;

@@ -1,3 +1,16 @@
-use crate::http::locale::*;
+use appwrite_core::platform::{Group, Labels, Route};
+use appwrite_core::{ok, params, route};
+use utopia_http::Method;
 
-pub const ROUTE: Route = locale!("/v1/locale", "get", "Get user locale", "get-locale", Get, "locale");
+params! { spec Get {} }
+
+pub const ROUTE: Route = route!(
+    Method::GET, "/v1/locale",
+    namespace: "locale", name: "get", sdk: "get",
+    scopes: &["locale.read"], groups: &[Group::Api, Group::Locale], labels: Labels::NONE,
+    summary: "Get user locale",
+    description: "/docs/references/locale/get-locale.md",
+    auth: &["Admin", "Session", "Key", "JWT"],
+    params: Get, responses: &[ok!("locale")],
+    serve: Php,
+);

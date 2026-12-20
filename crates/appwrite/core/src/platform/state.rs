@@ -39,6 +39,7 @@ pub struct State {
     /// `none://` connection, which counts nothing (PHP's `TimeLimit\None`).
     pub abuse: Option<ConnectionManager>,
     pub translations: Translations,
+    pub(crate) phone_codes: Option<Vec<crate::locale::phones::CallingCode>>,
     pub(crate) country_codes: Option<Vec<String>>,
     pub(crate) eu_codes: Option<Vec<String>>,
     pub(crate) continent_codes: Option<Vec<String>>,
@@ -301,6 +302,7 @@ impl State {
             pubsub,
             lock,
             abuse,
+            phone_codes: crate::locale::phones::load(&config.asset("app/config/locale/phones.json")).await,
             country_codes: crate::locale::places::load(&config.asset("app/config/locale/countries.json")).await,
             eu_codes: crate::locale::places::load_eu(&config.asset("app/config/locale/eu.json")).await,
             continent_codes: crate::locale::places::load(&config.asset("app/config/locale/continents.json")).await,

@@ -160,6 +160,30 @@ trait LocaleBase
         return [];
     }
 
+    public function testListCountriesPhonesWithSharedPrefix(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-locale' => 'es',
+        ], $this->getHeaders());
+
+        foreach ([['CA', 'Canadá'], ['US', 'Estados Unidos']] as $offset => [$country, $name]) {
+            $response = $this->client->call(Client::METHOD_GET, '/locale/countries/phones', $headers, [
+                'queries' => [
+                    Query::equal('code', ['+1'])->toString(),
+                    Query::limit(1)->toString(),
+                    Query::offset($offset)->toString(),
+                ],
+            ]);
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(2, $response['body']['total']);
+            $this->assertSame([$country], \array_column($response['body']['phones'], 'countryCode'));
+            $this->assertSame($name, $response['body']['phones'][0]['countryName']);
+        }
+    }
+
     public function testListContinentsByTranslatedName(): void
     {
         $headers = array_merge([

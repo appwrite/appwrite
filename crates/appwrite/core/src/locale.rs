@@ -8,6 +8,7 @@ pub(crate) mod catalog;
 pub mod codes;
 pub mod currencies;
 pub mod languages;
+pub mod phones;
 pub mod places;
 
 use std::path::Path;

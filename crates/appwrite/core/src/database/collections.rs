@@ -340,6 +340,13 @@ pub const CONTINENTS: StaticSchema = StaticSchema {
 
 pub const COUNTRIES: StaticSchema = StaticSchema { collection: "countries", attributes: CONTINENTS.attributes };
 
+pub const PHONES: StaticSchema = StaticSchema {
+    collection: "phones",
+    attributes: || {
+        vec![Attribute::string("code", 16), Attribute::string("countryCode", 8), Attribute::string("countryName", 128)]
+    },
+};
+
 pub const CURRENCIES: StaticSchema = StaticSchema {
     collection: "currencies",
     attributes: || {
