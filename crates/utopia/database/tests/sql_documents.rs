@@ -2328,9 +2328,19 @@ mod mariadb_geometry_write {
                     ("boundary", list(vec![ints(&[(0, 0), (1, 0), (1, 1), (0, 0)])])),
                 ],
             );
-            let mut collect = |_: (Document, Option<Document>)| Ok(());
+            let mut sequence = None;
+            let mut collect = |(created, _): (Document, Option<Document>)| {
+                sequence = created.sequence().cloned();
+                Ok(())
+            };
+            fx.profiler.reset();
             let (result, snapshot) = capture(db.create_documents("places", vec![item], 1, Some(&mut collect))).await;
             result.unwrap();
+            let logs = fx.profiler.logs();
+            let insert = logs.iter().position(|log| log.operation == "documents_create").unwrap();
+            assert!(!logs[insert + 1..].iter().any(|log| log.operation == "document_read"));
+            let stored = db.get_document("places", id, Vec::new(), false).await.unwrap();
+            assert_eq!(sequence.as_ref().unwrap(), stored.sequence().unwrap());
             let move_point = async || {
                 let edit = "UPDATE bdocs_geometry_readback.ns_places SET pin = ST_GeomFromText('POINT(12 -6)') WHERE _uid = 'moved'";
                 assert_eq!(db.adapter().raw_query().unwrap().raw_mutation(edit, Default::default()).await.unwrap(), 1);

@@ -253,19 +253,20 @@ impl Sql {
     /// `createDocuments()`: one insert for the batch; under
     /// `ignoreDuplicates()` only the documents written are returned and
     /// handed to the write hooks.
-    pub(crate) async fn create_documents(
+    pub(crate) async fn insert_batch(
         &self,
         collection: &Collection,
         documents: Vec<Document>,
-    ) -> Result<Vec<Document>> {
+    ) -> Result<(Vec<Document>, Option<Value>)> {
         if documents.is_empty() {
-            return Ok(documents);
+            return Ok((documents, None));
         }
         self.sync_write_hooks();
         let spatial = self.spatial_attributes(collection)?;
         let name = self.filter(collection.id());
         let run = async {
             let has_sequence = batch_has_sequence(&documents)?;
+            let mut generated = None;
             let documents = if self.state().ignoring_duplicates().get() {
                 let documents = self.first_copies(documents);
                 if self.engine == Engine::MySql {
@@ -278,6 +279,17 @@ impl Sql {
                 let insert = builder.insert().map_err(crate::query::query_error)?;
                 let mut statement = self.execute_result(&insert, Some(Event::DocumentsCreate), "").await?;
                 self.execute(&mut statement).await?;
+                // Use this statement's OK packet. Permission hooks can issue
+                // another insert on the connection before we return.
+                if self.engine == Engine::MariaDb
+                    && documents.len() == 1
+                    && !has_sequence
+                    && statement.rows.affected == 1
+                    && statement.rows.last_insert_id != 0
+                    && self.state().lock().transforms.is_empty()
+                {
+                    generated = Some(Value::Str(Str::from(statement.rows.last_insert_id.to_string())));
+                }
                 documents
             };
             if !documents.is_empty() {
@@ -286,7 +298,7 @@ impl Sql {
                     hook.after_document_create(&name, &documents, &context).await?;
                 }
             }
-            Ok::<_, Error>(documents)
+            Ok::<_, Error>((documents, generated))
         };
         run.await.map_err(|e| self.process_exception(e))
     }

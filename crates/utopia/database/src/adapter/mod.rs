@@ -1117,6 +1117,17 @@ pub trait Adapter: Send + Sync + 'static {
     /// only those inserted are returned.
     async fn create_documents(&self, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>>;
 
+    /// Like `create_documents`, with the generated sequence when the insert
+    /// itself identifies the only row written. Keep it separate until the
+    /// caller would otherwise look up sequences after the transaction.
+    async fn create_documents_with_sequence(
+        &self,
+        collection: &Collection,
+        documents: Vec<Document>,
+    ) -> Result<(Vec<Document>, Option<Value>)> {
+        Ok((self.create_documents(collection, documents).await?, None))
+    }
+
     /// Reads a document (`getDocument()`); an empty document when missing.
     async fn get_document(
         &self,

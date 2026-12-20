@@ -229,6 +229,7 @@ impl Database {
             ready.push(document);
         }
 
+        let single = ready.len() == 1 && on_next.is_some() && !has_relationships && !self.is_ignoring_duplicates();
         let chunks: Vec<Vec<Document>> = ready.chunks(batch_size as usize).map(<[Document]>::to_vec).collect();
         let mut offset = 0;
         for chunk in chunks {
@@ -241,7 +242,11 @@ impl Database {
             let insert = self.with_mutation(Event::DocumentsCreate, &target, || {
                 let (collection, chunk) = (&collection, chunk.clone());
                 async move {
-                    let batch = self.inner.adapter.create_documents(collection, chunk.clone()).await?;
+                    let (batch, sequence) = if single {
+                        self.inner.adapter.create_documents_with_sequence(collection, chunk.clone()).await?
+                    } else {
+                        (self.inner.adapter.create_documents(collection, chunk.clone()).await?, None)
+                    };
                     if let [one] = batch.as_slice() {
                         self.observe_written(collection.id(), one);
                     }
@@ -259,17 +264,21 @@ impl Database {
                         )
                         .await?;
                     }
-                    Ok(batch)
+                    Ok((batch, sequence))
                 }
             });
-            let mut batch = if self.is_ignoring_duplicates() {
+            let (mut batch, sequence) = if self.is_ignoring_duplicates() {
                 adapter.state().ignoring_duplicates().with(true, insert).await?
             } else {
                 insert.await?
             };
 
             if on_next.is_some() || has_relationships {
-                batch = adapter.get_sequences(&collection, batch).await?;
+                if let ([document], Some(sequence)) = (batch.as_mut_slice(), sequence) {
+                    document.set(document::SEQUENCE, sequence)?;
+                } else {
+                    batch = adapter.get_sequences(&collection, batch).await?;
+                }
                 super::super::readback::observe(self, &collection, &batch);
             }
 

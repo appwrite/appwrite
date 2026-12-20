@@ -424,7 +424,15 @@ impl Adapter for Sql {
     }
 
     async fn create_documents(&self, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>> {
-        Sql::create_documents(self, collection, documents).await
+        Ok(self.insert_batch(collection, documents).await?.0)
+    }
+
+    async fn create_documents_with_sequence(
+        &self,
+        collection: &Collection,
+        documents: Vec<Document>,
+    ) -> Result<(Vec<Document>, Option<Value>)> {
+        self.insert_batch(collection, documents).await
     }
 
     async fn get_document(

@@ -1299,6 +1299,14 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         delegate!(self, "createDocuments", |a| a.create_documents(collection, documents).await)
     }
 
+    async fn create_documents_with_sequence(
+        &self,
+        collection: &Collection,
+        documents: Vec<Document>,
+    ) -> Result<(Vec<Document>, Option<Value>)> {
+        delegate!(self, "createDocuments", |a| a.create_documents_with_sequence(collection, documents).await)
+    }
+
     async fn get_document(
         &self,
         collection: &Collection,
