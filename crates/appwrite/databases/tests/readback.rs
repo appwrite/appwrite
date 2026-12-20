@@ -347,6 +347,47 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     support::remove_databases(test);
 }
 
+// A correct foreign key alone cannot prove the nested write was stored.
+#[utopia_async::test]
+async fn readback_checks_the_child_even_after_the_parent_changes() {
+    use utopia_database::database::{Hook, readback::capture_link};
+    use utopia_database::hook::relationships::Relationships;
+    use utopia_database::{Attribute, Relationship};
+
+    let test = "readback-linked";
+    let seeded = support::seed(&support::pools(test).await).await;
+    let db = &seeded.db;
+    let name = support::column(Attribute::string("name", 128), "string");
+    let teams = support::collection_of(db, &seeded.legacy, "legacy", "teams", &[], false, true, vec![name]).await;
+    let team = support::relationship_column("team", "teams", "manyToOne", "players", "parent", false);
+    let players = support::collection_of(db, &seeded.legacy, "legacy", "players", &[], false, true, vec![team]).await;
+    let link = Relationship::many_to_one(&teams).key("team").two_way(false).two_way_key("players");
+    db.create_relationship(&players, link).await.unwrap();
+    db.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
+    let sql = db.adapter().raw_query().unwrap();
+    for (id, verdict) in [("same", Verdict::Match), ("corrupt", Verdict::Mismatch), ("gone", Verdict::Missing)] {
+        let child = support::document(id, &[], &[("name", Value::from("New"))]);
+        let parent = support::document(id, &[], &[("team", Value::from(child))]);
+        let insert = db.with_transaction(|| db.create_documents(&players, vec![parent.clone()], 1, None));
+        let (result, snapshot) = capture_link(&players, "team", &teams, capture(insert)).await;
+        assert_eq!(result.unwrap(), 1);
+        let table = format!("{}_{teams}", db.namespace());
+        if verdict == Verdict::Mismatch {
+            let edit = format!("UPDATE {table} SET name = 'other' WHERE _uid = 'corrupt'");
+            assert_eq!(sql.raw_mutation(&edit, Default::default()).await.unwrap(), 1);
+            let move_link = format!("UPDATE {}_{players} SET team = 'same' WHERE _uid = 'corrupt'", db.namespace());
+            assert_eq!(sql.raw_mutation(&move_link, Default::default()).await.unwrap(), 1);
+        } else if verdict == Verdict::Missing {
+            let clear = format!("UPDATE {}_{players} SET team = NULL WHERE _uid = 'gone'", db.namespace());
+            sql.raw_mutation(&clear, Default::default()).await.unwrap();
+            let delete = format!("DELETE FROM {table} WHERE _uid = 'gone'");
+            assert_eq!(sql.raw_mutation(&delete, Default::default()).await.unwrap(), 1);
+        }
+        assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
+    }
+    support::remove_databases(test);
+}
+
 #[utopia_async::test]
 async fn permission_change_with_preserved_date_is_a_mismatch() {
     support::set_encryption_key();

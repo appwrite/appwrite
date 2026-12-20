@@ -391,7 +391,24 @@ async fn excluded_writes_reach_php_before_effects() {
             ("/v1/tablesdb/legacy/tables/players/rows", "/v1/tablesdb/legacy/tables/teams/rows")
         };
         cases.extend([
-            ("POST", players.to_owned(), json!({singular:"p4","data":{"team":{"name":"New"}}}), "relationshipWrite"),
+            (
+                "POST",
+                players.to_owned(),
+                json!({singular:"p4","data":{"team":{"$id":"t2","name":"Edited"}}}),
+                "relationshipWrite",
+            ),
+            (
+                "POST",
+                players.to_owned(),
+                json!({singular:"p4","data":{"team":{"name":"New","$permissions":[]}}}),
+                "relationshipWrite",
+            ),
+            (
+                "POST",
+                players.to_owned(),
+                json!({singular:"p4","data":{"team":{"name":{"nested":"New"}}}}),
+                "relationshipWrite",
+            ),
             ("POST", players.to_owned(), json!({singular:"p4","data":{"team":null}}), "relationshipWrite"),
             ("PATCH", format!("{players}/p1"), json!({"data":{"team":null}}), "relationshipWrite"),
             ("PATCH", format!("{players}/p1"), json!({"data":{"team":{"$id":"t2"}}}), "relationshipWrite"),
@@ -477,6 +494,28 @@ async fn excluded_writes_reach_php_before_effects() {
         assert_eq!(answer.body["team"]["$id"], "t2");
         let stored = db.adapter().get_document(&player_table, id, Vec::new(), false).await.unwrap();
         assert_eq!(stored.get("team"), Some(&Value::from("t2")));
+        assert!(sent.lock().unwrap().is_empty());
+    }
+    let team_table = db.get_collection(&teams).await.unwrap();
+    for (path, param, id) in [
+        ("/v1/databases/legacy/collections/players/documents", "documentId", "p4"),
+        ("/v1/tablesdb/legacy/tables/players/rows", "rowId", "p5"),
+    ] {
+        let body = json!({param:id,"data":{"team":{"name":"New"}}});
+        let answer = send_json(&platform, "POST", path, &headers, Some(&body)).await;
+        assert_eq!(answer.status, 201);
+        let child = answer.body["team"]["$id"].as_str().unwrap();
+        assert!(!child.is_empty());
+        let stored = db.adapter().get_document(&player_table, id, Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("team"), Some(&Value::from(child)));
+        let team = db.adapter().get_document(&team_table, child, Vec::new(), false).await.unwrap();
+        assert_eq!(team.get("name"), Some(&Value::from("New")));
+
+        // The child insert precedes the duplicate parent. Neither can survive a failed attempt.
+        let before = db.adapter().count(&team_table, vec![], None).await.unwrap();
+        let duplicate = send_json(&platform, "POST", path, &headers, Some(&body)).await;
+        assert_eq!(duplicate.status, 409);
+        assert_eq!(db.adapter().count(&team_table, vec![], None).await.unwrap(), before);
         assert!(sent.lock().unwrap().is_empty());
     }
     drop(db);

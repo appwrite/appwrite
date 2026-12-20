@@ -11111,6 +11111,18 @@ trait DatabasesBase
         $this->assertSame(200, $stored['headers']['status-code']);
         $this->assertSame('Album 2', $stored['body']['name']);
         $this->assertSame($artistId, $stored['body']['producer']['$id']);
+
+        $nested = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $albumsId), $headers, [
+            $this->getRecordIdParam() => 'album3',
+            'data' => ['name' => 'Album 3', 'producer' => ['name' => 'Producer 1']],
+        ]);
+        $this->assertSame(201, $nested['headers']['status-code']);
+        $producerId = $nested['body']['producer']['$id'];
+        $this->assertNotEmpty($producerId);
+        $producerUrl = $this->getRecordUrl($databaseId, $artistsId, $producerId);
+        $producer = $this->client->call(Client::METHOD_GET, $producerUrl, $headers);
+        $this->assertSame(200, $producer['headers']['status-code']);
+        $this->assertSame('Producer 1', $producer['body']['name']);
     }
 
     public function testManyToManyRelationship(): void

@@ -14,6 +14,7 @@ use crate::relationship::RelationshipSide;
 use crate::value::{Ext, Value, to_text};
 
 utopia_async::task_local! {
+    static LINK: Link;
     static CAPTURE: RefCell<Option<Created>>;
     static UPDATE: RefCell<Option<(Database, Collection, Value, Patch, &'static str)>>;
     pub(crate) static WRITER_READBACK: bool;
@@ -29,6 +30,7 @@ pub struct Snapshot {
     document: Document,
     tenant: Value,
     patch: Option<Patch>,
+    related: Option<Box<Snapshot>>,
     /// The engine the write ran on, read inside its transaction.
     engine: &'static str,
 }
@@ -40,6 +42,63 @@ struct Patch {
     counter_time: Option<String>,
     /// The row stayed locked from the pre-image read through commit.
     locked: bool,
+}
+
+// A sampled one-way write can mutate at most one other row. Its image
+// belongs to this task and this transaction attempt, never to the response.
+struct Link {
+    owner: String,
+    table: String,
+    image: RefCell<Option<Box<Snapshot>>>,
+}
+
+/// Capture the child alongside the outer insert or update. Do not report a
+/// parent-only match if the child was not observed or the link differs.
+pub async fn capture_link<T>(
+    owner: &str,
+    key: &str,
+    table: &str,
+    write: impl Future<Output = (Result<T>, Option<Snapshot>)>,
+) -> (Result<T>, Option<Snapshot>) {
+    let link = Link { owner: owner.to_owned(), table: table.to_owned(), image: RefCell::default() };
+    LINK.scope(link, async {
+        let (result, parent) = write.await;
+        if result.is_err() {
+            return (result, None);
+        }
+        let snapshot = parent.and_then(|mut parent| {
+            let child = LINK.with(|link| link.image.take())?;
+            let intended = parent.patch.as_ref().map_or(&parent.document, |p| &p.requested);
+            let id = match intended.get(key)? {
+                Value::Ext(Ext::Document(row)) => row.id(),
+                value => crate::value::as_str(value)?,
+            };
+            if parent.collection.id() != owner || !child.is_target(table, id) {
+                return None;
+            }
+            parent.related = Some(child);
+            Some(parent)
+        });
+        (result, snapshot)
+    })
+    .await
+}
+
+/// A retried parent may take a different path through the relationship hook.
+pub(super) fn begin_links(collection: &Collection) {
+    let _ = LINK.try_with(|link| {
+        if link.owner == collection.id() {
+            link.image.take();
+        }
+    });
+}
+
+pub(super) fn observe_link_insert(db: &Database, collection: &Collection, document: &Document) {
+    let _ = LINK.try_with(|link| {
+        if link.table == collection.id() {
+            link.image.replace(Some(Box::new(insert(db, collection, document))));
+        }
+    });
 }
 
 /// Capture the last single insert of a create operation. The outer insert
@@ -61,15 +120,20 @@ pub(super) fn capturing() -> bool {
 pub(super) fn observe(db: &Database, collection: &Collection, batch: &[Document]) {
     if let [document] = batch {
         let _ = CAPTURE.try_with(|slot| {
-            slot.replace(Some(Created {
-                db: db.clone(),
-                collection: collection.clone(),
-                document: document.clone(),
-                tenant: db.tenant(),
-                patch: None,
-                engine: db.adapter().engine_name(),
-            }));
+            slot.replace(Some(insert(db, collection, document)));
         });
+    }
+}
+
+fn insert(db: &Database, collection: &Collection, document: &Document) -> Snapshot {
+    Snapshot {
+        db: db.clone(),
+        collection: collection.clone(),
+        document: document.clone(),
+        tenant: db.tenant(),
+        patch: None,
+        related: None,
+        engine: db.adapter().engine_name(),
     }
 }
 
@@ -88,7 +152,7 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
                 if let Some(time) = &patch.counter_time {
                     document.put(crate::document::UPDATED_AT, Value::from(time.as_str()));
                 }
-                Some(Snapshot { db, collection, tenant, document, patch: Some(patch), engine })
+                Some(Snapshot { db, collection, tenant, document, patch: Some(patch), related: None, engine })
             });
             (result, snapshot)
         })
@@ -252,7 +316,19 @@ impl Snapshot {
     }
 
     /// Retain the first writer image only for a mismatch.
-    pub async fn diagnose(self) -> Result<(Verdict, Option<Mismatch>)> {
+    pub async fn diagnose(mut self) -> Result<(Verdict, Option<Mismatch>)> {
+        let related = self.related.take();
+        let parent = self.diagnose_one().await?;
+        let Some(child) = related else { return Ok(parent) };
+        if matches!(parent.0, Verdict::Mismatch | Verdict::Missing) {
+            return Ok(parent);
+        }
+        // A subsequent change to one row cannot excuse a mismatch on the other.
+        let result = child.diagnose_one().await?;
+        Ok(if result.0 == Verdict::Match { parent } else { result })
+    }
+
+    async fn diagnose_one(self) -> Result<(Verdict, Option<Mismatch>)> {
         let first = self.read().await?;
         if first.is_empty() {
             // A PATCH that held its row lock until commit found the row, so only a
