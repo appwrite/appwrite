@@ -265,6 +265,7 @@ Distribution:
   - 'src/Appwrite/Platform/Modules/VCS/Http/Gitea/Events/**'
   - 'src/Appwrite/Platform/Modules/VCS/Http/Gitlab/Events/**'
   - 'src/Appwrite/Platform/Modules/VCS/Http/Bitbucket/Events/**'
+  - 'src/Appwrite/Schedule/Source/DistributionSigningIdentities.php'
   - 'tests/e2e/Services/Distribution/**'
 
 VCSGitea:
