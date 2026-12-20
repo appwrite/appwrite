@@ -2918,6 +2918,229 @@
             }
         ]
     },
+    "distributionRunners": {
+        "$collection": "_metadata",
+        "$id": "distributionRunners",
+        "name": "Distribution Runners",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "labels",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "secret",
+                "type": "string",
+                "size": 512,
+                "required": true,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "offline"
+            },
+            {
+                "key": "version",
+                "type": "string",
+                "size": 32
+            },
+            {
+                "key": "capacity",
+                "type": "integer",
+                "default": 1,
+                "signed": false
+            },
+            {
+                "key": "region",
+                "type": "string",
+                "size": 10,
+                "required": true
+            },
+            {
+                "key": "seenAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_platform_status",
+                "type": "key",
+                "attributes": [
+                    "platform",
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_seenAt",
+                "type": "key",
+                "attributes": [
+                    "seenAt"
+                ]
+            }
+        ]
+    },
+    "distributionLeases": {
+        "$collection": "_metadata",
+        "$id": "distributionLeases",
+        "name": "Distribution Leases",
+        "attributes": [
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectInternalId",
+                "type": "id",
+                "required": true
+            },
+            {
+                "key": "buildId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "runnerPlatform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "labels",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "region",
+                "type": "string",
+                "size": 10,
+                "required": true
+            },
+            {
+                "key": "endpoint",
+                "type": "string",
+                "size": 2048,
+                "required": true
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "queued"
+            },
+            {
+                "key": "runnerId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "runnerInternalId",
+                "type": "id"
+            },
+            {
+                "key": "token",
+                "type": "string",
+                "size": 512,
+                "filters": [
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "attempt",
+                "type": "integer",
+                "default": 1,
+                "signed": false
+            },
+            {
+                "key": "expiresAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "queuedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_status_runnerPlatform_queuedAt",
+                "type": "key",
+                "attributes": [
+                    "status",
+                    "runnerPlatform",
+                    "queuedAt"
+                ]
+            },
+            {
+                "key": "_key_project",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId"
+                ]
+            },
+            {
+                "key": "_key_build",
+                "type": "key",
+                "attributes": [
+                    "projectInternalId",
+                    "buildId"
+                ]
+            },
+            {
+                "key": "_key_expiresAt",
+                "type": "key",
+                "attributes": [
+                    "expiresAt"
+                ]
+            },
+            {
+                "key": "_key_runner",
+                "type": "key",
+                "attributes": [
+                    "runnerInternalId"
+                ]
+            }
+        ]
+    },
     "teams": {
         "attributes": [
             {

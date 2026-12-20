@@ -3234,5 +3234,1433 @@
                 ]
             }
         ]
+    },
+    "distributionApps": {
+        "$collection": "_metadata",
+        "$id": "distributionApps",
+        "name": "Distribution Apps",
+        "attributes": [
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "enabled",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "framework",
+                "type": "string",
+                "size": 32,
+                "required": true
+            },
+            {
+                "key": "installationId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "installationInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "repositoryId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "repositoryInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerBranch",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRootDirectory",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerBranches",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "providerPaths",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "providerTags",
+                "type": "string",
+                "size": 128,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "providerSilentMode",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "providerComments",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "providerDeployments",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "providerStatuses",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "latestBuildId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "latestBuildInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "latestBuildStatus",
+                "type": "string",
+                "size": 16,
+                "default": ""
+            },
+            {
+                "key": "latestBuildCreatedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_name",
+                "type": "key",
+                "attributes": [
+                    "name"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_enabled",
+                "type": "key",
+                "attributes": [
+                    "enabled"
+                ],
+                "orders": [
+                    "ASC"
+                ]
+            },
+            {
+                "key": "_key_installationInternalId",
+                "type": "key",
+                "attributes": [
+                    "installationInternalId"
+                ]
+            },
+            {
+                "key": "_key_repositoryInternalId",
+                "type": "key",
+                "attributes": [
+                    "repositoryInternalId"
+                ]
+            },
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "distributionTargets": {
+        "$collection": "_metadata",
+        "$id": "distributionTargets",
+        "name": "Distribution Targets",
+        "attributes": [
+            {
+                "key": "appId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "appInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "identifier",
+                "type": "string",
+                "size": 256,
+                "required": true
+            },
+            {
+                "key": "connectionId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "connectionInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "signingIdentityId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "signingIdentityInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "storeAppId",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "track",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "automatic",
+                "type": "boolean",
+                "default": false
+            },
+            {
+                "key": "versionStrategy",
+                "type": "string",
+                "size": 16,
+                "default": "automatic"
+            },
+            {
+                "key": "versionCode",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "installCommand",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "buildCommand",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "outputPath",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "configuration",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "specification",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "timeout",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_app_platform",
+                "type": "unique",
+                "attributes": [
+                    "appInternalId",
+                    "platform"
+                ]
+            },
+            {
+                "key": "_key_identifier",
+                "type": "key",
+                "attributes": [
+                    "identifier",
+                    "platform"
+                ]
+            },
+            {
+                "key": "_key_connection",
+                "type": "key",
+                "attributes": [
+                    "connectionInternalId"
+                ]
+            },
+            {
+                "key": "_key_signingIdentity",
+                "type": "key",
+                "attributes": [
+                    "signingIdentityInternalId"
+                ]
+            }
+        ]
+    },
+    "distributionConnections": {
+        "$collection": "_metadata",
+        "$id": "distributionConnections",
+        "name": "Distribution Connections",
+        "attributes": [
+            {
+                "key": "provider",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "credentials",
+                "type": "string",
+                "size": 65536,
+                "default": [],
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "account",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "active"
+            },
+            {
+                "key": "error",
+                "type": "string",
+                "size": 4096
+            },
+            {
+                "key": "checkedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_provider",
+                "type": "key",
+                "attributes": [
+                    "provider"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ]
+            },
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "distributionSigningIdentities": {
+        "$collection": "_metadata",
+        "$id": "distributionSigningIdentities",
+        "name": "Distribution Signing Identities",
+        "attributes": [
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "mode",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "secret",
+                "type": "string",
+                "size": 1000000,
+                "filters": [
+                    "json",
+                    "encrypt"
+                ]
+            },
+            {
+                "key": "fingerprint",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "teamId",
+                "type": "string",
+                "size": 32
+            },
+            {
+                "key": "identifiers",
+                "type": "string",
+                "size": 256,
+                "default": [],
+                "array": true
+            },
+            {
+                "key": "connectionId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "connectionInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "externalId",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "expiresAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "active"
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_platform",
+                "type": "key",
+                "attributes": [
+                    "platform"
+                ]
+            },
+            {
+                "key": "_key_expiresAt",
+                "type": "key",
+                "attributes": [
+                    "expiresAt"
+                ]
+            },
+            {
+                "key": "_key_connection",
+                "type": "key",
+                "attributes": [
+                    "connectionInternalId"
+                ]
+            },
+            {
+                "key": "_key_fingerprint",
+                "type": "key",
+                "attributes": [
+                    "fingerprint"
+                ]
+            }
+        ]
+    },
+    "distributionBuilds": {
+        "$collection": "_metadata",
+        "$id": "distributionBuilds",
+        "name": "Distribution Builds",
+        "attributes": [
+            {
+                "key": "appId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "appInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "targetId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "targetInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "waiting"
+            },
+            {
+                "key": "stage",
+                "type": "string",
+                "size": 16
+            },
+            {
+                "key": "attempt",
+                "type": "integer",
+                "default": 1,
+                "signed": false
+            },
+            {
+                "key": "runner",
+                "type": "string",
+                "size": 16
+            },
+            {
+                "key": "jobId",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "providerCommitHash",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "providerBranch",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerTag",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommitMessage",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommitAuthor",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommitAuthorUrl",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerCommitUrl",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerBranchUrl",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryName",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryOwner",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRepositoryUrl",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "providerRootDirectory",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "versionName",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "versionCode",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "buildNumber",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "toolchain",
+                "type": "string",
+                "size": 16384,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "specification",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "cpus",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "memory",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "timeout",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "artifactId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "artifactInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "releaseId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "releaseInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "logsSize",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "startedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "dispatchedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "endedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "duration",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "meteredAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "redispatchAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "errorCode",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "errorMessage",
+                "type": "string",
+                "size": 4096
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_app",
+                "type": "key",
+                "attributes": [
+                    "appInternalId",
+                    "$sequence"
+                ]
+            },
+            {
+                "key": "_key_target",
+                "type": "key",
+                "attributes": [
+                    "targetInternalId"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_commit",
+                "type": "key",
+                "attributes": [
+                    "providerCommitHash",
+                    "targetInternalId"
+                ]
+            },
+            {
+                "key": "_key_release",
+                "type": "key",
+                "attributes": [
+                    "releaseInternalId"
+                ]
+            },
+            {
+                "key": "_key_job",
+                "type": "key",
+                "attributes": [
+                    "jobId"
+                ]
+            }
+        ]
+    },
+    "distributionLogs": {
+        "$collection": "_metadata",
+        "$id": "distributionLogs",
+        "name": "Distribution Logs",
+        "attributes": [
+            {
+                "key": "buildId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "buildInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "sequence",
+                "type": "integer",
+                "size": 8,
+                "required": true
+            },
+            {
+                "key": "chunk",
+                "type": "integer",
+                "required": true,
+                "signed": false
+            },
+            {
+                "key": "stage",
+                "type": "string",
+                "size": 16
+            },
+            {
+                "key": "content",
+                "type": "string",
+                "size": 65536,
+                "default": ""
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_build_sequence",
+                "type": "key",
+                "attributes": [
+                    "buildInternalId",
+                    "sequence",
+                    "chunk"
+                ]
+            }
+        ]
+    },
+    "distributionArtifacts": {
+        "$collection": "_metadata",
+        "$id": "distributionArtifacts",
+        "name": "Distribution Artifacts",
+        "attributes": [
+            {
+                "key": "appId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "appInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "targetId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "targetInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 16
+            },
+            {
+                "key": "type",
+                "type": "string",
+                "size": 8,
+                "required": true
+            },
+            {
+                "key": "source",
+                "type": "string",
+                "size": 8,
+                "required": true
+            },
+            {
+                "key": "buildId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "buildInternalId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "uploading"
+            },
+            {
+                "key": "path",
+                "type": "string",
+                "size": 16384
+            },
+            {
+                "key": "metadata",
+                "type": "string",
+                "size": 131072,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "name",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "size",
+                "type": "integer",
+                "size": 8,
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "chunksTotal",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "chunksUploaded",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "digest",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "identifier",
+                "type": "string",
+                "size": 256
+            },
+            {
+                "key": "versionName",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "versionCode",
+                "type": "integer",
+                "signed": false
+            },
+            {
+                "key": "buildNumber",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "signed",
+                "type": "boolean"
+            },
+            {
+                "key": "fingerprint",
+                "type": "string",
+                "size": 128
+            },
+            {
+                "key": "manifest",
+                "type": "string",
+                "size": 65536,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "errorCode",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "errorMessage",
+                "type": "string",
+                "size": 4096
+            },
+            {
+                "key": "expiresAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_app",
+                "type": "key",
+                "attributes": [
+                    "appInternalId"
+                ]
+            },
+            {
+                "key": "_key_target",
+                "type": "key",
+                "attributes": [
+                    "targetInternalId"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_digest",
+                "type": "key",
+                "attributes": [
+                    "digest"
+                ]
+            },
+            {
+                "key": "_key_build",
+                "type": "key",
+                "attributes": [
+                    "buildInternalId"
+                ]
+            },
+            {
+                "key": "_key_version",
+                "type": "key",
+                "attributes": [
+                    "targetInternalId",
+                    "versionCode"
+                ]
+            },
+            {
+                "key": "_key_expiresAt",
+                "type": "key",
+                "attributes": [
+                    "expiresAt"
+                ]
+            }
+        ]
+    },
+    "distributionReleases": {
+        "$collection": "_metadata",
+        "$id": "distributionReleases",
+        "name": "Distribution Releases",
+        "attributes": [
+            {
+                "key": "appId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "appInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "version",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "notes",
+                "type": "string",
+                "size": 65536,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "draft"
+            },
+            {
+                "key": "listing",
+                "type": "string",
+                "size": 1000000,
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "search",
+                "type": "string",
+                "size": 16384
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_app_version",
+                "type": "unique",
+                "attributes": [
+                    "appInternalId",
+                    "version"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ]
+            },
+            {
+                "key": "_fulltext_search",
+                "type": "fulltext",
+                "attributes": [
+                    "search"
+                ]
+            }
+        ]
+    },
+    "distributionSubmissions": {
+        "$collection": "_metadata",
+        "$id": "distributionSubmissions",
+        "name": "Distribution Submissions",
+        "attributes": [
+            {
+                "key": "appId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "appInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "releaseId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "releaseInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "targetId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "targetInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "artifactId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "artifactInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "provider",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "track",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "rollout",
+                "type": "double",
+                "default": 1,
+                "signed": false
+            },
+            {
+                "key": "automatic",
+                "type": "boolean",
+                "default": true
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "default": "waiting"
+            },
+            {
+                "key": "storeStatus",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "step",
+                "type": "string",
+                "size": 32
+            },
+            {
+                "key": "external",
+                "type": "string",
+                "size": 16384,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "key",
+                "type": "string",
+                "size": 128,
+                "required": true
+            },
+            {
+                "key": "attempt",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            },
+            {
+                "key": "retryAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "submittedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "reviewedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "publishedAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            },
+            {
+                "key": "errorCode",
+                "type": "string",
+                "size": 64
+            },
+            {
+                "key": "errorMessage",
+                "type": "string",
+                "size": 4096
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_app",
+                "type": "key",
+                "attributes": [
+                    "appInternalId",
+                    "$sequence"
+                ]
+            },
+            {
+                "key": "_key_release",
+                "type": "key",
+                "attributes": [
+                    "releaseInternalId"
+                ]
+            },
+            {
+                "key": "_key_target_track",
+                "type": "key",
+                "attributes": [
+                    "targetInternalId",
+                    "track"
+                ]
+            },
+            {
+                "key": "_key_key",
+                "type": "unique",
+                "attributes": [
+                    "appInternalId",
+                    "key"
+                ]
+            },
+            {
+                "key": "_key_status",
+                "type": "key",
+                "attributes": [
+                    "status"
+                ]
+            },
+            {
+                "key": "_key_artifact",
+                "type": "key",
+                "attributes": [
+                    "artifactInternalId"
+                ]
+            }
+        ]
+    },
+    "distributionListings": {
+        "$collection": "_metadata",
+        "$id": "distributionListings",
+        "name": "Distribution Listings",
+        "attributes": [
+            {
+                "key": "appId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "appInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "platform",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "locale",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "fields",
+                "type": "string",
+                "size": 65536,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "screenshots",
+                "type": "string",
+                "size": 65536,
+                "default": [],
+                "filters": [
+                    "json"
+                ]
+            },
+            {
+                "key": "revision",
+                "type": "integer",
+                "default": 0,
+                "signed": false
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_app_platform_locale",
+                "type": "unique",
+                "attributes": [
+                    "appInternalId",
+                    "platform",
+                    "locale"
+                ]
+            }
+        ]
     }
 }
