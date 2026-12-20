@@ -360,7 +360,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 .lines()
                 .filter(|line| line.contains("database create readback") && line.contains("word=\"missing\""))
                 .collect();
-            assert_eq!(missing.len(), 2);
+            assert_eq!(missing.len(), 3);
             assert!(
                 missing
                     .iter()
@@ -370,7 +370,12 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 .lines()
                 .filter(|line| line.contains("database write receipt") || line.contains("database create readback"))
             {
-                assert!(!line.contains("held3") && !line.contains("held4") && !line.contains("held5"));
+                assert!(
+                    !line.contains("held3")
+                        && !line.contains("held4")
+                        && !line.contains("held5")
+                        && !line.contains("held6")
+                );
                 assert!(!line.contains(support::OPENSSL_KEY));
             }
             assert_eq!(eligible().len(), expected + 66);
@@ -576,7 +581,7 @@ fn count_outcomes(telemetry: &MemoryTelemetry, operation: &str, word: &str, reas
         .count()
 }
 
-// Hold 64 committed responses before transport. Flush 45 together through
+// Hold 64 committed responses before transport. Flush 44 together through
 // one reader, drop 14, exhaust the wait budget once and fail the final read.
 async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded, telemetry: &MemoryTelemetry) {
     use utopia_http::{Request, Response};
@@ -584,6 +589,19 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     assert_eq!(readers.available_permits(), 1);
     let mut service = platform.into_service();
     let key = support::key(&["rows.write"]);
+    // Replace the row before get_sequences can fetch its ID. SQLite restores
+    // last_insert_rowid to the outer INSERT when the trigger returns.
+    let table = format!("{}_{}", seeded.db.namespace(), seeded.people);
+    let (tenant, value) = if seeded.db.shared_tables() { (", _tenant", ", NEW._tenant") } else { ("", "") };
+    let trigger = format!(
+        "CREATE TRIGGER reuse_before_capture AFTER INSERT ON {table} WHEN NEW._uid = 'held6' AND NEW.name = 'Held'
+         BEGIN
+           DELETE FROM {table} WHERE _id = NEW._id;
+           INSERT INTO {table} (_id, _uid, _createdAt, _updatedAt, _permissions, name{tenant})
+           VALUES (NEW._id + 10000, NEW._uid, NEW._createdAt, NEW._updatedAt, NEW._permissions, 'Replacement'{value});
+         END"
+    );
+    seeded.db.adapter().raw_query().unwrap().raw_mutation(&trigger, Default::default()).await.unwrap();
     let mut held = Vec::new();
     for i in (1..=65).chain([65]) {
         let request = Request::new(
@@ -623,16 +641,17 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     assert_eq!(service.call(request).await.unwrap().status().as_u16(), 200);
     assert_eq!(count_outcomes(telemetry, "updateRow", "skipped", "capacity"), 1);
     // Hold the committed POST responses while independent DELETE requests run.
-    // The writer sees Missing in all three cases. Only the first DELETE has a
+    // The writer sees Missing in all four cases. Only the first DELETE has a
     // confirmed receipt for the original sequence.
     let witnessed = held.remove(2);
     let unobserved = held.remove(2);
     let reused = held.remove(2);
+    let early_reuse = held.remove(2);
     assert!(seeded.db.delete_document(&seeded.people, "held4").await.unwrap());
     assert!(seeded.db.delete_document(&seeded.people, "held5").await.unwrap());
     let replacement = support::document("held5", &[], &[("name", Value::from("Replacement"))]);
     seeded.db.create_document(&seeded.people, replacement).await.unwrap();
-    for id in ["held3", "held5"] {
+    for id in ["held3", "held5", "held6"] {
         let request = Request::new(
             "DELETE",
             &format!("/v1/tablesdb/tables/tables/people/rows/{id}"),
@@ -645,7 +664,7 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
 
     let failure = held.remove(0);
     let delayed = held.remove(0);
-    let burst = Arc::new(std::sync::Mutex::new(held.drain(..45).collect::<Vec<_>>()));
+    let burst = Arc::new(std::sync::Mutex::new(held.drain(..44).collect::<Vec<_>>()));
     drop(held);
     assert_eq!(count("skipped", "send"), 14);
 
@@ -678,18 +697,20 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     };
     let before = count("match", "none");
     let busy = readers.acquire().await.unwrap();
-    futures_util::future::join_all((0..45).map(|_| flush())).await;
+    futures_util::future::join_all((0..44).map(|_| flush())).await;
     assert_eq!(count("match", "none"), before);
     drop(busy);
     utopia_async::timeout(Duration::from_secs(5), async {
-        while count("match", "none") < before + 45 {
+        while count("match", "none") < before + 44 {
             utopia_async::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
     assert_eq!(count("skipped", "capacity"), 1);
-    for (response, word, expected) in [(witnessed, "gone", 1), (unobserved, "missing", 1), (reused, "missing", 2)] {
+    for (response, word, expected) in
+        [(witnessed, "gone", 1), (unobserved, "missing", 1), (reused, "missing", 2), (early_reuse, "missing", 3)]
+    {
         burst.lock().unwrap().push(response);
         flush().await;
         utopia_async::timeout(Duration::from_secs(5), async {
@@ -700,7 +721,7 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
         .await
         .unwrap();
     }
-    assert_eq!(count("missing", "none"), 2);
+    assert_eq!(count("missing", "none"), 3);
     assert_eq!(count("gone", "none"), 1);
     let busy = readers.acquire().await.unwrap();
     burst.lock().unwrap().push(delayed);

@@ -15,9 +15,15 @@ use crate::value::{Ext, Value, to_text};
 
 utopia_async::task_local! {
     static LINK: Link;
-    static CAPTURE: RefCell<Option<Created>>;
+    static CAPTURE: RefCell<Capture>;
     static UPDATE: RefCell<Option<(Database, Collection, Value, Patch, &'static str)>>;
     pub(crate) static WRITER_READBACK: bool;
+}
+
+#[derive(Default)]
+struct Capture {
+    snapshot: Option<Created>,
+    inserted: Option<u64>,
 }
 
 /// The original name for an insert snapshot.
@@ -29,6 +35,7 @@ pub struct Snapshot {
     collection: Collection,
     document: Document,
     tenant: Value,
+    inserted: Option<u64>,
     patch: Option<Patch>,
     related: Option<Box<Snapshot>>,
     /// The engine the write ran on, read inside its transaction.
@@ -123,20 +130,29 @@ pub async fn capture<F: Future>(write: F) -> (F::Output, Option<Created>) {
     CAPTURE
         .scope(RefCell::default(), async {
             let result = write.await;
-            (result, CAPTURE.with(RefCell::take))
+            (result, CAPTURE.with(RefCell::take).snapshot)
         })
         .await
 }
 
 /// Whether a [`capture`] is waiting for this task's insert.
-pub(super) fn capturing() -> bool {
+pub(crate) fn capturing() -> bool {
     CAPTURE.try_with(|_| ()).is_ok()
+}
+
+// Written by the successful SQL INSERT itself. A subsequent get_sequences
+// lookup by ID can already refer to a replacement, even before response flush.
+pub(crate) fn inserted(sequence: Option<u64>) {
+    let _ = CAPTURE.try_with(|slot| slot.borrow_mut().inserted = sequence);
 }
 
 pub(super) fn observe(db: &Database, collection: &Collection, batch: &[Document]) {
     if let [document] = batch {
         let _ = CAPTURE.try_with(|slot| {
-            slot.replace(Some(insert(db, collection, document)));
+            let mut capture = slot.borrow_mut();
+            let mut snapshot = insert(db, collection, document);
+            snapshot.inserted = capture.inserted.take();
+            capture.snapshot = Some(snapshot);
         });
     }
 }
@@ -147,6 +163,7 @@ fn insert(db: &Database, collection: &Collection, document: &Document) -> Snapsh
         collection: collection.clone(),
         document: document.clone(),
         tenant: db.tenant(),
+        inserted: None,
         patch: None,
         related: None,
         engine: db.adapter().engine_name(),
@@ -168,7 +185,16 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
                 if let Some(time) = &patch.counter_time {
                     document.put(crate::document::UPDATED_AT, Value::from(time.as_str()));
                 }
-                Some(Snapshot { db, collection, tenant, document, patch: Some(patch), related: None, engine })
+                Some(Snapshot {
+                    db,
+                    collection,
+                    tenant,
+                    document,
+                    inserted: None,
+                    patch: Some(patch),
+                    related: None,
+                    engine,
+                })
             });
             (result, snapshot)
         })
@@ -348,7 +374,9 @@ impl Snapshot {
         if self.related.is_some() || self.patch.is_some() {
             return None;
         }
-        self.document.sequence().and_then(|value| to_text(value).parse().ok()).filter(|n| *n > 0)
+        let sequence = self.inserted?;
+        let captured = to_text(self.document.sequence()?).parse::<u64>().ok()?;
+        (sequence > 0 && sequence == captured).then_some(sequence)
     }
 
     /// Retain the exact missing target so a caller can recheck it once on the same writer.

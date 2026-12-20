@@ -143,7 +143,7 @@ impl Commit {
             let deleted = outcome.create.as_ref().and_then(|create| create.deleted.get().copied());
             let proven = deleted.is_some()
                 && deleted == outcome.row_sequence
-                && matches!(snapshot.engine(), "mysql" | "mariadb" | "postgres" | "sqlite");
+                && matches!(snapshot.engine(), "mysql" | "mariadb" | "sqlite");
             let word = match utopia_async::timeout(Duration::from_secs(2), snapshot.diagnose_retaining_missing()).await
             {
                 Ok(Ok((Verdict::Match, _, _))) => "match",
