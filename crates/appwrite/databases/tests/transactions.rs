@@ -1434,8 +1434,78 @@ async fn operation_upserts_keep_literal_ids_and_merge_partial_writes() {
     remove_databases("tx-stage-upsert-id");
 }
 
-/// What is not ported is refused before anything is staged: other actions, wherever they stand
-/// in the request, and collections with relationships.
+#[utopia_async::test]
+async fn bulk_operations_validate_access_and_stage_one_log_per_action() {
+    let stack = serving("tx-stage-bulk").await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    let id = created.body["$id"].as_str().unwrap();
+    let target = format!("{}/{id}/operations", TRANSACTIONS[0]);
+    let op = |action: &str, data: serde_json::Value| json!({"action":action,"databaseId":"legacy","collectionId":"books","data":data});
+    let create = op(
+        "bulkCreate",
+        json!([
+            {"$id":"unique()","title":"Generated","$permissions":["write(\"any\")"]},
+            {"$id":"b3","title":"First","pages":7}
+        ]),
+    );
+    let upsert = op("bulkUpsert", json!([{"$id":"b3","title":"Edited"}]));
+    let update = op("bulkUpdate", json!({"queries":[],"data":{"$permissions":["write(\"any\")"]}}));
+    let delete = op("bulkDelete", json!({"queries":[]}));
+    for action in [&create, &upsert, &update, &delete] {
+        let denied = write(&stack, "POST", &target, &[ADA], json!({"operations":[action]})).await;
+        assert_eq!((denied.status, denied.kind()), (401, "general_unauthorized_scope"));
+    }
+    for (invalid, message) in [
+        (op("bulkUpdate", json!({"queries":[]})), "Key 'data' is required in data for bulkUpdate"),
+        (op("bulkDelete", json!({"queries":[1]})), "Key 'data.queries' must contain only strings for bulkDelete"),
+        (
+            op("bulkUpsert", json!([{"$id":"b3","$permissions":"bad"}])),
+            "Permissions must be an array of permission strings.",
+        ),
+    ] {
+        let bad = write(&stack, "POST", &target, &keyed, json!({"operations":[create,invalid]})).await;
+        assert_eq!(bad.status, 400);
+        assert!(bad.body["message"].as_str().unwrap().ends_with(message));
+    }
+    let mut related = create.clone();
+    related["collectionId"] = json!("posts");
+    let bad = write(&stack, "POST", &target, &keyed, json!({"operations":[create,related]})).await;
+    assert_eq!(bad.body["message"], "Bulk operations are not supported for collectionId with relationship attributes");
+    assert_eq!(staged(&stack, id).await, (0, 0));
+    let answer = write(&stack, "POST", &target, &keyed, json!({"operations":[create,upsert]})).await;
+    assert_eq!(answer.status, 201);
+    let read = stack.get(&format!("{BOOKS}/b3?transactionId={id}"), &keyed).await;
+    assert_eq!(read.body["title"], "Edited");
+    assert_eq!(read.body["pages"], 7);
+    let listed = stack.get(&format!("{BOOKS}?transactionId={id}"), &keyed).await;
+    let generated =
+        listed.body["documents"].as_array().unwrap().iter().find(|row| row["title"] == "Generated").unwrap();
+    assert_ne!(generated["$id"], "unique()");
+    assert!(!generated["$id"].as_str().unwrap().is_empty());
+    assert_eq!(generated["$permissions"], json!(["update(\"any\")", "delete(\"any\")"]));
+    let single = json!({"action":"delete","databaseId":"legacy","collectionId":"books","documentId":"b1"});
+    let refused = write(&stack, "POST", &target, &keyed, json!({"operations":[update,single]})).await;
+    assert_eq!(refused.headers["x-appwrite-unported-reason"], "transaction");
+    assert_eq!(staged(&stack, id).await, (2, 2));
+    let added = write(&stack, "POST", &target, &keyed, json!({"operations":[update,delete]})).await;
+    assert_eq!(added.status, 201);
+    assert_eq!(staged(&stack, id).await, (4, 4));
+    let logs = stack
+        .seeded
+        .db
+        .find("transactionLogs", vec![Query::equal("action", ["bulkUpdate"])], utopia_database::PermissionType::Read)
+        .await
+        .unwrap();
+    let update = logs[0].plain_copy();
+    let json = php_std::Value::Array(update).to_json();
+    assert_eq!(json["data"]["data"]["$permissions"], json!(["update(\"any\")", "delete(\"any\")"]));
+    assert_eq!(stack.get(&format!("{BOOKS}/b3"), &keyed).await.status, 404);
+    remove_databases("tx-stage-bulk");
+}
+
+/// Unsupported collections and dedicated databases leave earlier operations unstaged.
 #[utopia_async::test]
 async fn unported_operations_go_to_php() {
     let stack = serving("tx-stage-unported").await;
@@ -1444,7 +1514,6 @@ async fn unported_operations_go_to_php() {
     let keyed = [("x-appwrite-key", key.as_str())];
     let first = json!({"action": "delete", "databaseId": "legacy", "collectionId": "books", "documentId": "b1"});
     for (second, reason) in [
-        (json!({"action": "bulkDelete"}), "bulk"),
         (
             json!({"action": "delete", "databaseId": "legacy", "collectionId": "posts", "documentId": "p1"}),
             "transaction",

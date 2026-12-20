@@ -1,6 +1,6 @@
 //! `POST /v1/databases/transactions/:transactionId/operations`:
 //! `Modules/Databases/Http/Databases/Transactions/Operations/Create.php`, which TablesDB's
-//! `createOperations` extends ([`create`]). Stages single-document operations, including upserts.
+//! `createOperations` extends ([`create`]). Stages single-document and bulk operations.
 //! Unsupported actions go to PHP before anything is staged.
 
 use std::collections::HashMap;
@@ -74,9 +74,6 @@ struct CheckedBatch(Result<Batch>);
 /// Validate the complete envelope and the caller's transaction before opening any database.
 async fn batch(context: &mut Context, api: Api, db: &Database) -> Result<Batch> {
     let transaction_id = context.required_str("transactionId", &api::uid(db))?;
-    if let Some(reason) = context.param("operations").and_then(unported) {
-        return Err(refuse(context, reason));
-    }
     let operations = context.optional("operations", Json::Array(Vec::new()), &ArrayList::new(Operation { api }, 0))?;
     let operations: Vec<Json> = match operations {
         Json::Array(operations) => operations,
@@ -97,10 +94,7 @@ async fn batch(context: &mut Context, api: Api, db: &Database) -> Result<Batch> 
 /// Resolve every distinct database before metering, without reading or staging documents.
 /// Validation and missing parents still fail in the action, in operation order.
 pub(crate) async fn check_databases(context: &mut Context, api: Api) -> Result<()> {
-    if context.state.config.edition != "cloud"
-        || context.state.is_shadow()
-        || context.param("operations").and_then(unported).is_some()
-    {
+    if context.state.config.edition != "cloud" || context.state.is_shadow() {
         return Ok(());
     }
 
@@ -108,6 +102,9 @@ pub(crate) async fn check_databases(context: &mut Context, api: Api) -> Result<(
     let mut checked = batch(context, api, &db).await;
     if let Ok(batch) = &mut checked {
         for operation in &batch.operations {
+            if operation["action"].as_str().is_some_and(bulk) && !api::trusted(context) {
+                break;
+            }
             let id = operation["databaseId"].as_str().unwrap_or_default();
             if batch.databases.contains_key(id) {
                 continue;
@@ -144,6 +141,9 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         let field = |name: &str| operation.get(name).and_then(Json::as_str).unwrap_or_default();
         let (database_id, collection_id) = (field("databaseId"), field(api.group_param()));
         let (document_id, action) = (field(api.resource_param()), field("action"));
+        if bulk(action) && !trusted {
+            return Err(Error::new(ErrorType::GeneralUnauthorizedScope));
+        }
         // The commit stores the ID a create names as it is staged, so `unique()` gets its generated ID here.
         let generated = (action == "create" && document_id == "unique()").then(appwrite_core::database::unique_id);
         let document_id = generated.as_deref().unwrap_or(document_id);
@@ -164,6 +164,18 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
                 slot.insert(api::collection(context, api, &db, database.clone(), collection_id).await?)
             }
         };
+        if bulk(action) {
+            if parents.has_relationships() {
+                return Err(Error::with_message(
+                    ErrorType::GeneralBadRequest,
+                    format!("Bulk operations are not supported for {} with relationship attributes", api.group_param()),
+                ));
+            }
+            let data = bulk_data(context, action, &operation["data"])?;
+            let id = operation.get(api.resource_param()).and_then(Json::as_str);
+            known.push(staging::log(parents, &transaction, id, action, data));
+            continue;
+        }
         if parents.has_relationships() {
             return Err(refuse(context, Unported::Transaction));
         }
@@ -195,11 +207,7 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         {
             data.set(key("$id"), Value::from(id.as_str()));
         }
-        if let Some(permissions) = data.get_str("$permissions").filter(|value| !matches!(value, Value::Null)) {
-            let permissions = permissions_of(permissions)?;
-            let permissions = write::permissions(context, Some(permissions))?.unwrap_or_default();
-            data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
-        }
+        normalize_permissions(context, &mut data)?;
 
         if !trusted {
             if action == "delete" {
@@ -270,22 +278,53 @@ fn key(name: &str) -> ArrayKey {
     ArrayKey::normalize(Str::from(name))
 }
 
-/// Why PHP serves a request with these `operations`, whatever else they hold: one names an action
-/// not ported yet.
-fn unported(operations: &Json) -> Option<Unported> {
-    let actions: Vec<&str> = match operations {
-        Json::Array(operations) => operations.iter().filter_map(|o| o.get("action")?.as_str()).collect(),
-        Json::Object(operations) => operations.values().filter_map(|o| o.get("action")?.as_str()).collect(),
-        _ => Vec::new(),
-    };
-    actions.into_iter().find_map(|action| match action {
-        "bulkCreate" | "bulkUpdate" | "bulkUpsert" | "bulkDelete" => Some(Unported::Bulk),
-        _ => None,
-    })
+fn bulk(action: &str) -> bool {
+    matches!(action, "bulkCreate" | "bulkUpdate" | "bulkUpsert" | "bulkDelete")
 }
 
-/// `new Operation(type: 'legacy' | 'tablesdb')`, for the actions served here: [`unported`] left
-/// the others to PHP before this validates.
+fn normalize_permissions(context: &Context, data: &mut Array) -> Result<()> {
+    if let Some(permissions) = data.get_str("$permissions").filter(|value| !matches!(value, Value::Null)) {
+        let permissions = permissions_of(permissions)?;
+        let permissions = write::permissions(context, Some(permissions))?.unwrap_or_default();
+        data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
+    }
+    Ok(())
+}
+
+/// PHP stages one log per bulk operation, with generated create IDs and expanded grants.
+fn bulk_data(context: &Context, action: &str, data: &Json) -> Result<Array> {
+    if matches!(action, "bulkCreate" | "bulkUpsert") {
+        let prepare = |input: &Json| -> Result<Value> {
+            let mut value = Value::from_json(input);
+            if let Value::Array(row) = &mut value {
+                if action == "bulkCreate"
+                    && matches!(row.get_str("$id"), Some(Value::Str(id)) if id.as_str() == Some("unique()"))
+                {
+                    row.set(key("$id"), Value::from(appwrite_core::database::unique_id().as_str()));
+                }
+                normalize_permissions(context, row)?;
+            }
+            Ok(value)
+        };
+        return match data {
+            Json::Array(rows) => rows.iter().map(prepare).collect(),
+            Json::Object(rows) => rows.iter().map(|(index, row)| Ok((key(index), prepare(row)?))).collect(),
+            _ => Err(Error::new(ErrorType::GeneralBadRequest)),
+        };
+    }
+
+    let Value::Array(mut data) = Value::from_json(data) else {
+        return Err(Error::new(ErrorType::GeneralBadRequest));
+    };
+    if action == "bulkUpdate"
+        && let Some(Value::Array(patch)) = data.get_mut(&key("data"))
+    {
+        normalize_permissions(context, patch)?;
+    }
+    Ok(data)
+}
+
+/// `new Operation(type: 'legacy' | 'tablesdb')`.
 struct Operation {
     api: Api,
 }
@@ -313,6 +352,7 @@ impl Operation {
         }
         let document = self.api.resource_param();
         match fields.get(document) {
+            None if bulk(action) => {}
             None => return Some(format!("Key '{document}' is required for action '{action}'")),
             Some(id) if blank(id) => return Some(format!("Key '{document}' must be a non-empty string")),
             // Upserts use the literal ID `unique()`. Only creates generate an ID.
@@ -331,6 +371,31 @@ impl Operation {
         match fields.get("data") {
             None if action != "delete" => Some("Missing required key: data".to_owned()),
             Some(data) if !array(data) => Some("Key 'data' must be an array".to_owned()),
+            Some(data) if matches!(action, "bulkUpdate" | "bulkDelete") => {
+                let Some(queries) = data.get("queries") else {
+                    return Some(format!("Key 'queries' is required in data for {action}"));
+                };
+                if !array(queries) {
+                    return Some(format!("Key 'queries' must be an array for {action}"));
+                }
+                let strings = match queries {
+                    Json::Array(values) => values.iter().all(Json::is_string),
+                    Json::Object(values) => values.values().all(Json::is_string),
+                    _ => false,
+                };
+                if !strings {
+                    return Some(format!("Key 'data.queries' must contain only strings for {action}"));
+                }
+                if action == "bulkUpdate" {
+                    let Some(patch) = data.get("data") else {
+                        return Some("Key 'data' is required in data for bulkUpdate".to_owned());
+                    };
+                    if !array(patch) {
+                        return Some("Key 'data.data' must be an array for bulkUpdate".to_owned());
+                    }
+                }
+                None
+            }
             Some(data) if matches!(action, "increment" | "decrement") => {
                 let field = if self.api == Api::Tables { "column" } else { "attribute" };
                 if data.get(field).is_none() {
