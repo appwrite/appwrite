@@ -387,13 +387,17 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
     .await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    let cases: [(&[&str], &[&str], i64); 12] = [
+    let selected = r#"{"method":"equal","attribute":"$id","values":["b1","n1","b2"]}"#;
+    let cases: [(&[&str], &[&str], i64); 14] = [
         // No order: `orders()` (`:442-459`) adds `$sequence` ascending; `sortKey()` (`:523-538`)
         // puts the pending `n1` ([2, 0, 0]) after every stored row ([1, sequence, 0]). Total
         // (`:259`): 3 counted - 2 stored staged rows (b1, b2) + 2 matching (n1, b1) = 3.
         (&[], &["b1", "b3", "n1"], 3),
         // A stored update and pending create survive the ID filter. The staged delete does not.
-        (&[r#"{"method":"equal","attribute":"$id","values":["b1","n1","b2"]}"#], &["b1", "n1"], 2),
+        (&[selected], &["b1", "n1"], 2),
+        // Apply the window after replay. Even an empty page retains the filtered total.
+        (&[selected, r#"{"method":"offset","values":[1]}"#, r#"{"method":"limit","values":[1]}"#], &["n1"], 2),
+        (&[selected, r#"{"method":"offset","values":[2]}"#], &[], 2),
         (&[r#"{"method":"equal","attribute":"$id","values":["b2"]}"#], &[], 0),
         (&[r#"{"method":"notEqual","attribute":"$id","values":["b1"]}"#], &["b3", "n1"], 2),
         (&[r#"{"method":"notEqual","attribute":"$id","values":["n1"]}"#], &["b1", "b3"], 2),

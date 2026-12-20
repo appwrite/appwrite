@@ -686,18 +686,20 @@ final class ReadsRustCustomServerTest extends Scope
             $this->assertSame(201, $created['headers']['status-code']);
 
             foreach (['rows' => $rows, 'documents' => $documents] as $resource => $path) {
+                $both = Query::equal('$id', ['staged', 'stored'])->toString();
                 foreach ([
-                    [Query::equal('$id', ['staged', 'stored']), ['stored', 'staged']],
-                    [Query::notEqual('$id', 'stored'), ['staged']],
-                    [Query::notEqual('$id', 'staged'), ['stored']],
-                ] as [$filter, $expected]) {
-                    $params = ['transactionId' => $id, 'queries' => [$filter->toString()]];
+                    [[$both], ['stored', 'staged'], 2],
+                    [[$both, Query::offset(1)->toString(), Query::limit(1)->toString()], ['staged'], 2],
+                    [[Query::notEqual('$id', 'stored')->toString()], ['staged'], 1],
+                    [[Query::notEqual('$id', 'staged')->toString()], ['stored'], 1],
+                ] as [$queries, $expected, $total]) {
+                    $params = ['transactionId' => $id, 'queries' => $queries];
                     $reference = $this->php->call(Client::METHOD_GET, $path, $headers, $params, followRedirects: false);
                     $actual = $this->rust->call(Client::METHOD_GET, $path, $headers + ['x-appwrite-fallback' => '1'], $params, followRedirects: false);
                     $this->assertSame(200, $reference['headers']['status-code']);
                     $this->assertSame(200, $actual['headers']['status-code']);
                     $this->assertSame($expected, \array_column($actual['body'][$resource], '$id'));
-                    $this->assertSame(\count($expected), $actual['body']['total']);
+                    $this->assertSame($total, $actual['body']['total']);
                     $this->assertEquals($reference['body'], $actual['body']);
                 }
 
