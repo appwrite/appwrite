@@ -384,6 +384,7 @@ async fn membership(db: &Database, id: &str, (user, user_sequence): (&str, &str)
     ];
     let mut permissions = readers(&["any"]);
     permissions.push(format!(r#"update("team:{}/owner")"#, team.0));
+    permissions.push(format!(r#"delete("team:{}/owner")"#, team.0));
     db.create_document("memberships", document(id, &permissions, &fields)).await.unwrap();
 }
 
@@ -477,6 +478,7 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
         [("name", Value::from("Crew")), ("total", Value::from(4)), ("prefs", Value::from(r#"{"theme":"dark"}"#))];
     let mut permissions = readers(&["team:team1"]);
     permissions.push(r#"update("team:team1/owner")"#.to_owned());
+    permissions.push(r#"delete("team:team1/owner")"#.to_owned());
     let crew = db.create_document("teams", document("team1", &permissions, &crew)).await.unwrap();
     let crew = crew.sequence().map(utopia_database::value::to_text).unwrap_or_default();
     let other = [("name", Value::from("Other")), ("total", Value::from(1))];

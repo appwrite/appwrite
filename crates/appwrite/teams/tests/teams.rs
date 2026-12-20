@@ -439,3 +439,19 @@ async fn team_updates_check_access_and_replace_only_the_requested_fields() {
     assert_eq!(after.body["prefs"], json!({}));
     remove_databases("updates");
 }
+
+#[utopia_async::test]
+async fn deleting_a_team_cleans_up_only_its_memberships() {
+    let pools = pools("team-delete").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let api = support::platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
+    let path = "/v1/teams/team1";
+    assert_eq!(support::send(&api, "DELETE", path, &[support::BOB]).await.status, 401);
+    assert_eq!(support::send(&api, "DELETE", path, &[ADA]).await.status, 204);
+    assert_eq!(get(&api, path, &[ADA]).await.status, 404);
+    for id in ["m0", "m1", "m2", "m3", "m5"] {
+        assert!(db.get_document("memberships", id, Vec::new(), false).await.unwrap().is_empty());
+    }
+    assert!(!db.get_document("memberships", "m4", Vec::new(), false).await.unwrap().is_empty());
+    remove_databases("team-delete");
+}

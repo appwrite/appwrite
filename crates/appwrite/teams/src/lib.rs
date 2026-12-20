@@ -6,7 +6,7 @@
 //! response models. The memberships apply the project's membership privacy
 //! policy as PHP does.
 //!
-//! PHP still owns creation, deletion and invitations.
+//! PHP still owns creation and invitations.
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Audit, Group, Labels, Module, Route};
@@ -66,6 +66,7 @@ macro_rules! route {
         $crate::Labels { $(abuse: $abuse,)? ..$crate::Labels::NONE }
     };
     (@labels Rust GET) => { $crate::LABELS };
+    (@labels Rust DELETE) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
     (@labels Rust PATCH) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
     (@labels Rust PUT) => { $crate::Labels { dry_run: true, ..$crate::Labels::NONE } };
 }
@@ -96,6 +97,7 @@ mod tests {
         assert!(routes.iter().all(|route| route.is_rust()
             == (route.method() == Method::GET
                 || route.method() == Method::PUT
+                || route.method() == Method::DELETE
                 || route.name() == "updateTeamMembership")));
         let routes: Vec<(&str, &str, &str, &str)> = routes
             .iter()
@@ -105,12 +107,14 @@ mod tests {
         let expected = [
             ("GET", "/v1/teams/:teamId", "getTeam", "get"),
             ("GET", "/v1/teams", "listTeams", "list"),
+            ("DELETE", "/v1/teams/:teamId", "deleteTeam", "delete"),
             ("PUT", "/v1/teams/:teamId", "updateTeamName", "updateName"),
             ("GET", "/v1/teams/:teamId/prefs", "getTeamPreferences", "getPrefs"),
             ("PUT", "/v1/teams/:teamId/prefs", "updateTeamPreferences", "updatePrefs"),
             ("GET", "/v1/teams/:teamId/memberships/:membershipId", "getTeamMembership", "getMembership"),
             ("GET", "/v1/teams/:teamId/memberships", "listTeamMemberships", "listMemberships"),
             ("PATCH", "/v1/teams/:teamId/memberships/:membershipId", "updateTeamMembership", "updateMembership"),
+            ("DELETE", "/v1/teams/:teamId/memberships/:membershipId", "deleteTeamMembership", "deleteMembership"),
         ];
         assert_eq!(routes, expected);
     }

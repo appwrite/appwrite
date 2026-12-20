@@ -386,3 +386,14 @@ async fn role_updates_require_an_owner_and_respect_the_member_privacy_policy() {
     assert_eq!(get(&platform, path, &[BOB]).await.body["roles"], json!(["editor"]));
     remove_databases("membership-update");
 }
+
+#[utopia_async::test]
+async fn deleting_a_confirmed_member_decrements_the_total_only_once() {
+    let platform = serving("membership-delete", "{}").await;
+    let target = "/v1/teams/team1/memberships/m2";
+    assert_eq!(support::send(&platform, "DELETE", target, &[ADA]).await.status, 204);
+    let retry = support::send(&platform, "DELETE", target, &[ADA]).await;
+    assert_eq!(retry.refusal(), (404, "team_invite_not_found"));
+    assert_eq!(get(&platform, "/v1/teams/team1", &[ADA]).await.body["total"], 3);
+    remove_databases("membership-delete");
+}

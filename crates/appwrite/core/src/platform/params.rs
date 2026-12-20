@@ -74,6 +74,10 @@ impl<'a> ActionContext<'a> {
         hooks.user_created(&*self.0, db, user).await
     }
 
+    pub async fn validate_membership_delete(&self, db: &Database, team: &Team, profile: &User) -> Result<()> {
+        self.0.state.hooks.validate_membership_delete(db, team, profile).await
+    }
+
     /// The request's scoped platform database. It stays read-only in shadow mode
     /// and never uses the project database's dry-run overlay.
     /// The database a document write of `database` goes to (`$getDatabasesDB($database)`), `None`
