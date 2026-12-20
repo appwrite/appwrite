@@ -245,6 +245,81 @@ fn every_route_is_its_php_action() {
                     assert_eq!(params[4]["loose"], false, "{at}");
                     assert_eq!(params[5]["name"], if create { "array" } else { "newKey" }, "{at}");
                     assert_eq!(spec["responses"][0]["code"], if create { 202 } else { 200 }, "{at}");
+                } else if matches!(
+                    sdk,
+                    "createFloatAttribute"
+                        | "updateFloatAttribute"
+                        | "createFloatColumn"
+                        | "updateFloatColumn"
+                        | "createIntegerAttribute"
+                        | "updateIntegerAttribute"
+                        | "createIntegerColumn"
+                        | "updateIntegerColumn"
+                        | "createBigIntAttribute"
+                        | "updateBigIntAttribute"
+                        | "createBigIntColumn"
+                        | "updateBigIntColumn"
+                ) {
+                    let create = route.method().as_str() == "POST";
+                    let validator = if sdk.contains("Float") { "Float" } else { "Int64" };
+                    let params = spec["params"].as_array().unwrap();
+                    for field in &params[4..7] {
+                        assert_eq!(field["validator"], validator, "{at}");
+                        assert_eq!(field["nullable"], true, "{at}");
+                        assert_eq!(field["optional"], create || field["name"] != "default", "{at}");
+                    }
+                    assert_eq!(spec["responses"][0]["code"], if create { 202 } else { 200 }, "{at}");
+                } else if matches!(
+                    spec["responses"][0]["model"].as_str(),
+                    Some(
+                        "attributeString"
+                            | "attributeVarchar"
+                            | "attributeText"
+                            | "attributeMediumtext"
+                            | "attributeLongtext"
+                            | "columnString"
+                            | "columnVarchar"
+                            | "columnText"
+                            | "columnMediumtext"
+                            | "columnLongtext"
+                    )
+                ) {
+                    let create = route.method().as_str() == "POST";
+                    let params = spec["params"].as_array().unwrap();
+                    let default = params.iter().find(|p| p["name"] == "default").unwrap();
+                    assert_eq!(default["nullable"], true, "{at}");
+                    assert_eq!(default["optional"], create, "{at}");
+                    assert_eq!(default["min"], 0, "{at}");
+                    assert_eq!(default["max"], 0, "{at}");
+                    let size = params.iter().find(|p| p["name"] == "size");
+                    assert_eq!(size.is_some(), sdk.contains("String") || sdk.contains("Varchar"), "{at}");
+                    if let Some(size) = size {
+                        assert_eq!(size["optional"], !create, "{at}");
+                        assert_eq!(size["nullable"], !create, "{at}");
+                        assert_eq!(size["max"], if sdk.contains("String") { 1_073_741_824 } else { 16_381 }, "{at}");
+                    }
+                } else if let Some(kind) = ["Line", "Point", "Polygon"].into_iter().find(|kind| sdk.contains(kind)) {
+                    let params = spec["params"].as_array().unwrap();
+                    let default = params.iter().find(|p| p["name"] == "default").unwrap();
+                    assert_eq!(default["validator"], kind, "{at}");
+                    assert_eq!(default["nullable"], true, "{at}");
+                    assert_eq!(default["optional"], true, "{at}");
+                    assert!(!params.iter().any(|p| p["name"] == "array"), "{at}");
+                } else if sdk.contains("Relationship") {
+                    let create = route.method().as_str() == "POST";
+                    let params = spec["params"].as_array().unwrap();
+                    let on_delete = params.iter().find(|p| p["name"] == "onDelete").unwrap();
+                    assert_eq!(on_delete["default"].as_str(), create.then_some("restrict"), "{at}");
+                    assert_eq!(on_delete["nullable"], sdk == "updateRelationshipColumn", "{at}");
+                    assert_eq!(on_delete["enum"]["name"], "RelationMutate", "{at}");
+                    if create {
+                        assert_eq!(params[3]["enum"]["name"], "RelationshipType", "{at}");
+                        assert_eq!(params[4]["loose"], false, "{at}");
+                    }
+                } else if sdk == "createQuery" {
+                    assert_eq!(spec["params"][2]["max"], 0, "{at}");
+                    assert_eq!(spec["params"][5]["max"], 86_400, "{at}");
+                    assert_eq!(spec["responses"][0]["model"], "documentList", "{at}");
                 } else if sdk == "createTextEmbeddings" {
                     assert_eq!(spec["params"][0]["injections"][0], "plan", "{at}");
                     assert_eq!(spec["params"][1]["default"], "nomic-embed-text", "{at}");
@@ -305,21 +380,25 @@ fn every_route_is_its_php_action() {
                     );
                     assert_eq!(spec["params"][4]["max"], 100, "{at}");
                     assert_eq!(spec["responses"][0]["code"], if sdk == "upsertDocument" { 201 } else { 200 }, "{at}");
-                } else if sdk == "updateDocuments" {
+                } else if matches!(sdk, "updateDocuments" | "updateRows") {
                     assert_eq!(spec["responses"][0]["code"], 200, "{at}");
                     assert_eq!(spec["params"][2]["validator"], "JSONObject", "{at}");
                     assert!(spec["params"][3].get("example").is_none(), "{at}");
                     assert!(spec["requestExamples"]["updateSelected"]["value"]["data"].is_object(), "{at}");
-                } else if sdk == "upsertDocuments" {
+                } else if matches!(sdk, "upsertDocuments" | "upsertRows") {
                     assert_eq!(spec["sdkAliases"], serde_json::json!([]), "{at}");
                     assert_eq!(spec["responses"][0]["code"], 201, "{at}");
                     assert_eq!(spec["params"][2]["validator"], "DocumentBatch", "{at}");
                     assert_eq!(spec["params"][2]["injections"][0], "plan", "{at}");
                     assert_ne!(spec["params"][2]["optional"], true, "{at}");
-                } else if sdk == "deleteDocuments" {
+                } else if matches!(sdk, "deleteDocuments" | "deleteRows") {
                     assert_eq!(spec["contentType"], "application/json", "{at}");
                     assert_eq!(spec["responses"][0]["code"], 200, "{at}");
-                    assert_eq!(spec["responses"][0]["model"], "documentList", "{at}");
+                    assert_eq!(
+                        spec["responses"][0]["model"],
+                        if sdk == "deleteRows" { "rowList" } else { "documentList" },
+                        "{at}"
+                    );
                     assert_eq!(spec["params"][2]["arrayMax"], 100, "{at}");
                     assert_eq!(spec["params"][2]["max"], 4096, "{at}");
                     assert_eq!(spec["params"][3]["optional"], true, "{at}");

@@ -1,3 +1,4 @@
+pub mod bulk;
 pub mod create;
 pub mod decrement;
 pub mod delete;

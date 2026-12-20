@@ -119,9 +119,19 @@ final class SpecParityTest extends TestCase
                 'Delete' => "delete{$database}Database",
             ];
             if ($api === 'Databases' || $api === 'TablesDB') {
+                $bulk = $api === 'Databases' ? 'Collections\\Documents\\Bulk' : 'Tables\\Rows\\Bulk';
+                $plural = $api === 'Databases' ? 'Documents' : 'Rows';
+                foreach (['Update', 'Upsert', 'Delete'] as $verb) {
+                    $contracts["$bulk\\$verb"] = \lcfirst($verb) . $plural;
+                }
                 $folder = $api === 'Databases' ? 'Collections\\Attributes' : 'Tables\\Columns';
                 $suffix = $api === 'Databases' ? 'Attribute' : 'Column';
-                foreach (['Email' => 'Email', 'IP' => 'Ip', 'URL' => 'Url', 'Datetime' => 'Datetime', 'Enum' => 'Enum'] as $class => $type) {
+                foreach (['Email', 'IP', 'URL', 'Datetime', 'Enum', 'Float', 'Integer', 'BigInt', 'String', 'Varchar', 'Text', 'Mediumtext', 'Longtext', 'Point', 'Line', 'Polygon', 'Relationship'] as $class) {
+                    $type = match ($class) {
+                        'IP' => 'Ip',
+                        'URL' => 'Url',
+                        default => $class,
+                    };
                     $contracts["$folder\\$class\\Create"] = "create$type$suffix";
                     $contracts["$folder\\$class\\Update"] = "update$type$suffix";
                 }
@@ -157,6 +167,9 @@ final class SpecParityTest extends TestCase
                 $contracts['Collections\\XList'] = "list{$database}Collections";
                 $contracts['Collections\\Indexes\\Get'] = "get{$database}Index";
                 $contracts['Collections\\Indexes\\XList'] = "list{$database}Indexes";
+                $contracts['Collections\\Documents\\Get'] = "get{$database}Document";
+                $contracts['Collections\\Documents\\XList'] = "list{$database}Documents";
+                $contracts['Collections\\Documents\\Queries\\Create'] = "create{$database}DocumentsQuery";
                 $contracts['Collections\\Documents\\Create'] = "create{$database}Document";
                 $contracts['Collections\\Documents\\Delete'] = "delete{$database}Document";
                 $contracts['Collections\\Documents\\Update'] = "update{$database}Document";
@@ -325,6 +338,18 @@ final class SpecParityTest extends TestCase
                     $this->assertSame($param['optional'], $route->getParams()[$key]['optional'], "$name.$key.optional");
                     $expected = $expected->getValidator();
                     $actual = $actual->getValidator();
+                }
+                if (\in_array($key, ['size', 'default'], true) && \preg_match('/^(create|update)(String|Varchar|Text|Mediumtext|Longtext)(Attribute|Column)$/', $name)) {
+                    $values = $key === 'size' ? [0, 1, 16381, 16382, APP_DATABASE_ATTRIBUTE_STRING_MAX_LENGTH, APP_DATABASE_ATTRIBUTE_STRING_MAX_LENGTH + 1] : ['', 'Hello World'];
+                    foreach ($values as $value) {
+                        $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key");
+                    }
+                }
+                if (\in_array($key, ['min', 'max', 'default'], true) && \preg_match('/^(create|update)(Float|Integer|BigInt)(Attribute|Column)$/', $name)) {
+                    $this->assertSame($expected::class, $actual::class, "$name.$key");
+                    foreach ([0, 1.5, '1.5', '42', 2147483648, PHP_INT_MAX] as $value) {
+                        $this->assertSame($expected->isValid($value), $actual->isValid($value), "$name.$key");
+                    }
                 }
                 if ($expected instanceof Permissions) {
                     $this->assertInstanceOf(Permissions::class, $actual);

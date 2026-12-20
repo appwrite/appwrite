@@ -60,10 +60,22 @@ pub(super) enum Field {
     AttributeValue,
     AttributeBound(&'static str),
     TransactionId,
+    ProjectTransactionId,
+    RowQueries,
+    ReadQueries(usize),
+    CacheTtl,
     ProjectKey,
     NewKey,
     RequiredFlag,
     BooleanDefault { optional: bool },
+    RelationshipType,
+    OnDelete { create: bool, nullable: bool },
+    SpatialDefault(&'static str),
+    TextDefault { optional: bool },
+    StringSize { optional: bool },
+    VarcharSize { optional: bool },
+    FloatValue { optional: bool, example: &'static str },
+    Int64Value { optional: bool, example: &'static str },
     DatetimeDefault { optional: bool },
     EnumElements { create: bool },
     EnumDefault { optional: bool },
@@ -157,6 +169,19 @@ impl Parameter for Field {
             Self::AttributeBound(example) => {
                 json!({"default": null, "validator": "Numeric", "optional": true, "example": example})
             }
+            Self::ProjectTransactionId => json!({
+                "default":null,"validator":"UID","optional":true,"nullable":true,"injections":["dbForProject"]
+            }),
+            Self::ReadQueries(max) => json!({
+                "default":[],"validator":"Text","max":max,"arrayMax":LIMIT_ARRAY_PARAMS_SIZE,"optional":true,
+            }),
+            Self::CacheTtl => json!({"default":0,"validator":"Range","min":0,"max":86_400,"optional":true}),
+            Self::RowQueries => {
+                let mut field = Self::DocumentQueries { example: false }.metadata();
+                field["example"] =
+                    json!(r#"["{\"method\":\"equal\",\"attribute\":\"$id\",\"values\":[\"<ROW_ID>\"]}"]"#);
+                field
+            }
             Self::TransactionId => json!({"default": null, "validator": "UID", "optional": true}),
             Self::KeyWithEmptyDefault => json!({"default": "", "validator": "Key"}),
             Self::FormattedDefault { format, optional } => {
@@ -179,6 +204,38 @@ impl Parameter for Field {
                 "validator": "Text", "max": 0, "default": null, "optional": optional, "nullable": true, "example": "active",
             }),
             Self::RequiredFlag => json!({"validator":"Boolean","default":null,"loose":false}),
+            Self::FloatValue { optional, example } => json!({
+                "validator":"Float","default":null,"nullable":true,"optional":optional,"example":example,
+            }),
+            Self::Int64Value { optional, example } => json!({
+                "validator":"Int64","default":null,"nullable":true,"optional":optional,"example":example,
+            }),
+            Self::RelationshipType => {
+                use utopia_database::relationship::RelationshipType::{ManyToMany, ManyToOne, OneToMany, OneToOne};
+                let values = [OneToOne, ManyToOne, ManyToMany, OneToMany].map(|kind| kind.as_str());
+                json!({"default":"","validator":"WhiteList","values":values,"enum":{"name":"RelationshipType"}})
+            }
+            Self::OnDelete { create, nullable } => {
+                use utopia_database::relationship::RelationshipDeleteAction::{Cascade, Restrict, SetNull};
+                let values = [Cascade, Restrict, SetNull].map(|action| action.as_str());
+                json!({
+                    "default":create.then_some(Restrict.as_str()),"validator":"WhiteList","values":values,
+                    "enum":{"name":"RelationMutate"},"optional":true,"nullable":nullable,
+                })
+            }
+            Self::SpatialDefault(kind) => json!({
+                "validator":kind,"default":null,"nullable":true,"optional":true,
+            }),
+            Self::TextDefault { optional } => json!({
+                "validator":"Text","min":0,"max":0,"default":null,"nullable":true,"optional":optional,"example":"Hello World",
+            }),
+            Self::StringSize { optional } | Self::VarcharSize { optional } => {
+                let max = match self {
+                    Self::StringSize { .. } => 1_073_741_824, // APP_DATABASE_ATTRIBUTE_STRING_MAX_LENGTH
+                    _ => 16_381,
+                };
+                json!({"validator":"Range","min":1,"max":max,"default":null,"nullable":optional,"optional":optional})
+            }
             Self::BooleanDefault { optional } => json!({
                 "validator":"Boolean","default":null,"loose":false,"nullable":true,"optional":optional,
             }),

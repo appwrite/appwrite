@@ -86,15 +86,18 @@ use Utopia\Database\Validator\Queries\Base;
 use Utopia\Database\Validator\Query\Limit as QueryLimit;
 use Utopia\Database\Validator\Query\Offset;
 use Utopia\Database\Validator\Roles;
+use Utopia\Database\Validator\Spatial;
 use Utopia\Database\Validator\UID;
 use Utopia\Domains\Validator\PublicDomain;
 use Utopia\Emails\Validator\Email;
+use Utopia\Query\Schema\ColumnType;
 use Utopia\System\System;
 use Utopia\Validator\AnyOf;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Domain;
+use Utopia\Validator\FloatValidator;
 use Utopia\Validator\HexColor;
 use Utopia\Validator\Hostname;
 use Utopia\Validator\Identifier;
@@ -198,6 +201,11 @@ final class Declaration
                 return new Datetime($limits->minDateTime, $limits->maxDateTime);
             },
             'Integer' => new Integer(),
+            'Point' => new Spatial(ColumnType::Point->value),
+            'Line' => new Spatial(ColumnType::Linestring->value),
+            'Polygon' => new Spatial(ColumnType::Polygon->value),
+            'Int64' => new Integer(false, 64),
+            'Float' => new FloatValidator(),
             'IP' => new IP(),
             'URL' => new URL(allowEmpty: $param['allowEmpty'] ?? false),
             'Numeric' => new Numeric(),
