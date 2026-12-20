@@ -537,7 +537,7 @@ final class ReadsRustCustomServerTest extends Scope
                 $operations = [
                     $base + ['action' => 'bulkCreate', 'data' => [['$id' => $first, 'balance' => 1], ['$id' => $second, 'balance' => 2]]],
                     $base + ['action' => 'bulkUpsert', 'data' => [['$id' => $second, 'balance' => 3], ['$id' => $third, 'balance' => 4]]],
-                    $base + ['action' => 'bulkUpdate', 'data' => ['queries' => [Query::equal('$id', [$first])->toString()], 'data' => ['balance' => 5]]],
+                    $base + ['action' => 'bulkUpdate', 'data' => ['queries' => [Query::equal('$id', [$first])->toString(), Query::equal('balance', [1])->toString()], 'data' => ['balance' => 5]]],
                     $base + ['action' => 'bulkDelete', 'data' => ['queries' => [Query::equal('$id', [$third])->toString()]]],
                 ];
                 $staged = $writer->call(Client::METHOD_POST, "$transaction/operations", $headers + ['x-appwrite-fallback' => '1'], ['operations' => $operations], followRedirects: false);
@@ -612,7 +612,7 @@ final class ReadsRustCustomServerTest extends Scope
             $batch = ['operations' => [
                 $target + ['action' => 'bulkCreate', 'data' => [['$id' => $record, 'balance' => 1]]],
                 $target + ['action' => 'bulkUpdate', 'data' => [
-                    'queries' => [Query::equal('balance', [1])->toString()],
+                    'queries' => [Query::between('balance', 0, 1)->toString()],
                     'data' => ['balance' => 2],
                 ]],
                 $target + ['action' => 'upsert', $item => $counter, 'data' => ['balance' => 13]],

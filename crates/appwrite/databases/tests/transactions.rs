@@ -209,12 +209,12 @@ async fn users_see_only_transactions_they_may_read() {
     remove_databases("tx-users");
 }
 
-fn title_filter() -> String {
-    Query::equal("title", ["Dune"]).to_json().unwrap()
+fn title_prefix() -> String {
+    Query::starts_with("title", "Du").to_json().unwrap()
 }
 
 /// What Rust does not replay as PHP does goes to PHP: queries, collections with relationships,
-/// bulk changes filtered by title, an update after a delete, and increments of values that are not
+/// bulk changes filtered by prefix, an update after a delete, and increments of values that are not
 /// plain numbers.
 #[utopia_async::test]
 async fn unported_transaction_reads_go_to_php() {
@@ -224,7 +224,7 @@ async fn unported_transaction_reads_go_to_php() {
         "bulk",
         "pending",
         &[],
-        &[("bulkUpdate", None, json!({"queries": [title_filter()], "data": {"title": "x"}}))],
+        &[("bulkUpdate", None, json!({"queries": [title_prefix()], "data": {"title": "x"}}))],
     )
     .await;
     stage(
@@ -261,7 +261,7 @@ async fn unported_transaction_reads_go_to_php() {
 /// `XList.php` over `TransactionState::listDocuments()` and `countDocuments()`: a transaction
 /// that stages nothing in the collection (none at all, only in another collection, or no longer
 /// pending) lists the stored rows exactly as a plain list does, total included, and is never
-/// served from the list cache. A missing transaction returns 404. Title-filtered bulk deletes,
+/// served from the list cache. A missing transaction returns 404. Prefix-filtered bulk deletes,
 /// aggregations and `groupBy` still go to PHP.
 #[utopia_async::test]
 async fn lists_where_nothing_is_staged_read_the_stored_rows() {
@@ -281,7 +281,7 @@ async fn lists_where_nothing_is_staged_read_the_stored_rows() {
     // `replay()` keys a create without an ID nowhere: the collection's state stays empty
     // (`TransactionState.php:744-753`), and `listDocuments()` reads the stored rows (`:139-141`).
     stage(&stack, "noop", "pending", &[], &[("create", None, json!({"title": "No ID"}))]).await;
-    stage(&stack, "here", "pending", &[], &[("bulkDelete", None, json!({"queries": [title_filter()]}))]).await;
+    stage(&stack, "here", "pending", &[], &[("bulkDelete", None, json!({"queries": [title_prefix()]}))]).await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
 
@@ -517,6 +517,25 @@ async fn lists_lay_bulk_staged_rows_over_the_stored_ones() {
     assert_eq!(edited.body["title"], "Edited", "{}", edited.raw);
     let deleted = stack.get(&format!("{BOOKS}/k2?transactionId=filtered"), &keyed).await;
     assert_eq!(deleted.status, 404, "{}", deleted.raw);
+    let minimum = Query::greater_than_equal("pages", 2).to_json().unwrap();
+    let maximum = Query::less_than("pages", 3).to_json().unwrap();
+    let edited = Query::equal("title", ["Edited"]).to_json().unwrap();
+    stage(
+        &stack,
+        "scalar",
+        "pending",
+        &[],
+        &[
+            ("bulkCreate", None, json!([{"$id":"k1","title":"K1","pages":2},{"$id":"k2","title":"K2","pages":3}])),
+            ("bulkUpdate", None, json!({"queries":[minimum,maximum],"data":{"title":"Edited"}})),
+            ("bulkDelete", None, json!({"queries":[edited]})),
+        ],
+    )
+    .await;
+    let listed = stack.get(&listing("scalar", &[]), &keyed).await;
+    assert_eq!(ids(&listed), (owned(&["b1", "b2", "b3", "k2"]), 4), "{}", listed.raw);
+    let deleted = stack.get(&format!("{BOOKS}/k1?transactionId=scalar"), &keyed).await;
+    assert_eq!(deleted.status, 404, "{}", deleted.raw);
     remove_databases("tx-bulk-lists");
 }
 
@@ -618,7 +637,7 @@ async fn unported_lists_over_staged_rows_go_to_php() {
         "bulk",
         "pending",
         &[],
-        &[("bulkUpdate", None, json!({"queries": [title_filter()], "data": {"title": "x"}}))],
+        &[("bulkUpdate", None, json!({"queries": [title_prefix()], "data": {"title": "x"}}))],
     )
     .await;
     stage(
@@ -1522,7 +1541,7 @@ async fn bulk_operations_validate_access_and_stage_one_log_per_action() {
     assert!(!generated["$id"].as_str().unwrap().is_empty());
     assert_eq!(generated["$permissions"], json!(["update(\"any\")", "delete(\"any\")"]));
     let single = json!({"action":"delete","databaseId":"legacy","collectionId":"books","documentId":"b1"});
-    let unsupported = op("bulkUpdate", json!({"queries":[title_filter()],"data":{"title":"Other"}}));
+    let unsupported = op("bulkUpdate", json!({"queries":[title_prefix()],"data":{"title":"Other"}}));
     let refused = write(&stack, "POST", &target, &keyed, json!({"operations":[unsupported,single]})).await;
     assert_eq!(refused.headers["x-appwrite-unported-reason"], "transaction");
     assert_eq!(staged(&stack, id).await, (2, 2));

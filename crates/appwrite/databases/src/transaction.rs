@@ -243,11 +243,18 @@ impl BulkChange {
         for raw in queries.values() {
             let Value::Str(raw) = raw else { return None };
             let query = Query::parse_bytes(raw.as_bytes(), false).ok()?;
-            if query.method() != Method::Equal
-                || query.attribute() != "$id"
-                || query.values().is_empty()
-                || !query.values().values().all(|v| matches!(v, QValue::Str(_)))
+            let attribute = query.attribute();
+            if attribute.is_empty() || attribute.contains('.') || !scalar_filter(&query) {
+                return None;
+            }
+            if attribute.starts_with('$')
+                && (attribute != "$id"
+                    || query.method() != Method::Equal
+                    || !query.values().values().all(|v| matches!(v, QValue::Str(_))))
             {
+                return None;
+            }
+            if !matches!(query.method(), Method::IsNull | Method::IsNotNull) && query.values().is_empty() {
                 return None;
             }
             filters.push(query);
@@ -561,6 +568,14 @@ pub(crate) fn listable(queries: &[Query], collection: &Document) -> bool {
         Method::OrderAsc | Method::OrderDesc => {
             ORDER_INTERNALS.contains(&query.attribute()) || scalar(query.attribute())
         }
+        _ => scalar_filter(query) && scalar(query.attribute()),
+    })
+}
+
+/// Filters shared by list reads and bulk replay. The staged field itself is checked
+/// by `matches()` because operations can precede schema validation.
+fn scalar_filter(query: &Query) -> bool {
+    match query.method() {
         Method::Equal
         | Method::NotEqual
         | Method::LessThan
@@ -568,14 +583,11 @@ pub(crate) fn listable(queries: &[Query], collection: &Document) -> bool {
         | Method::GreaterThan
         | Method::GreaterThanEqual
         | Method::IsNull
-        | Method::IsNotNull => {
-            scalar(query.attribute())
-                && query.values().values().all(|value| {
-                    matches!(value, QValue::Null | QValue::Bool(_) | QValue::Int(_) | QValue::Float(_) | QValue::Str(_))
-                })
-        }
+        | Method::IsNotNull => query.values().values().all(|value| {
+            matches!(value, QValue::Null | QValue::Bool(_) | QValue::Int(_) | QValue::Float(_) | QValue::Str(_))
+        }),
         _ => false,
-    })
+    }
 }
 
 /// A staged document as a plain read sees it (`resolveStaged()`): the document, whether it
