@@ -35,8 +35,9 @@
 //! var_dump($limit->check()->limited); // bool(false)
 //! ```
 //!
-//! PHP: ports `utopia-php/abuse`. Keys and counters are byte for byte the
-//! ones PHP writes, so both runtimes count against the same limits.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/abuse`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -53,13 +54,31 @@
 //! | the overridable `now()` | `check_at`, `peek_at`, `reset_at` |
 //! | `Utopia\Abuse\Challenge` and `Challenge\*` | [`challenge`] (see its table) |
 //! | `\InvalidArgumentException`, `\RuntimeException`, ... | [`Error`] |
+//!
+//! Keys and counters are byte for byte the ones PHP writes, so both runtimes
+//! count against the same limits.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "service")]
 pub mod challenge;
 mod error;
+#[cfg(feature = "identity")]
+#[path = "challenge/identity.rs"]
+mod identity;
+#[cfg(feature = "identity")]
+pub use identity::Identity;
 mod key;
+#[path = "challenge/proof_of_work/token.rs"]
+mod proof_token;
+#[path = "challenge/status.rs"]
+mod status;
+#[path = "challenge/token.rs"]
+mod token;
+pub use proof_token::Token as ProofToken;
+pub use status::Status;
+pub use token::Token;
 #[cfg(feature = "recaptcha")]
 pub mod recaptcha;
 #[cfg(feature = "redis")]
@@ -100,6 +119,31 @@ pub struct Verdict {
     /// When the window resets (or the bucket is full again), as a Unix
     /// timestamp.
     pub reset: i64,
+}
+
+impl Verdict {
+    /// A fixed or sliding window given the count before this request.
+    pub fn window(limit: i64, used: i64, window: i64, seconds: i64) -> Result<Self> {
+        Ok(Self {
+            limited: used >= limit,
+            limit,
+            remaining: remaining(limit, used)?,
+            reset: add(window, seconds, "reset")?,
+        })
+    }
+
+    /// A token bucket given the balance before this request and whether to spend a token.
+    pub fn bucket(tokens: i64, refill_rate: f64, available: f64, now: f64, consumed: bool) -> Result<Verdict> {
+        let limited = available < 1.0;
+        let balance = if consumed && !limited { available - 1.0 } else { available };
+        if refill_rate == 0.0 {
+            return Err(Error::DivisionByZero("Division by zero".into()));
+        }
+        // The float-to-integer cast saturates, including when i64::MAX rounded up to 2^63.
+        let floor = available.floor() as i64;
+        let full = now + (tokens as f64 - balance) / refill_rate;
+        Ok(Verdict { limited, limit: tokens, remaining: floor.saturating_sub(1).max(0), reset: full.ceil() as i64 })
+    }
 }
 
 /// A rate limit on one key.

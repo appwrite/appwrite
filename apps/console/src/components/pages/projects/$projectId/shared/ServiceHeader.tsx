@@ -441,8 +441,8 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
                   className={cn(
                     SERVICE_HEADER_TITLE_CONTAINER,
                     titleCenterContent
-                      ? 'grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-4'
-                      : 'flex min-w-0 flex-row items-center justify-between gap-x-4',
+                      ? 'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
+                      : 'flex min-w-0 flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3',
                   )}
                 >
                   <h1 className="min-w-0 flex-1 overflow-x-clip text-[17px] font-semibold leading-tight text-foreground">
@@ -458,11 +458,11 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
                     </div>
                   ) : null}
                   {titleRightContent ? (
-                    <div className="flex shrink-0 items-center justify-end gap-2 overflow-visible @[560px]:gap-3">
+                    <div className="flex min-w-0 max-w-full items-center justify-end gap-2 overflow-visible @[560px]:gap-3">
                       {titleRightContent}
                     </div>
                   ) : titleCenterContent ? (
-                    <div aria-hidden />
+                    <div aria-hidden className="hidden sm:block" />
                   ) : null}
                 </div>
               </div>

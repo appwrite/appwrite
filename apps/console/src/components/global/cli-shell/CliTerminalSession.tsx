@@ -18,7 +18,6 @@ import {
 } from '@/lib/cli-shell/cli-terminal-search-run'
 import type { CliTerminalApi } from '@/lib/cli-shell/cli-terminal-api'
 import { scheduleCliTerminalMount } from '@/lib/cli-shell/schedule-cli-terminal-mount'
-import { MISSING_HASHED_MODULE_EXPORT_PREFIX } from '@/lib/stale-chunk-error'
 import { cn } from '@/lib/utils'
 import { CLI_SHELL_COLLAPSE_MS } from '@/lib/cli-shell/constants'
 import { useCliShell } from './cli-shell-context'
@@ -262,19 +261,11 @@ export function CliTerminalSession({
     let terminalCleanup: (() => void) | undefined
 
     const mountTerminal = async () => {
-      const [xtermMod, fitMod, searchMod] = await Promise.all([
+      const [{ Terminal }, { FitAddon }, { SearchAddon }] = await Promise.all([
         import('@xterm/xterm'),
         import('@xterm/addon-fit'),
         import('@xterm/addon-search'),
       ])
-      const Terminal = xtermMod?.Terminal
-      const FitAddon = fitMod?.FitAddon
-      const SearchAddon = searchMod?.SearchAddon
-      if (!Terminal || !FitAddon || !SearchAddon) {
-        throw new Error(
-          `${MISSING_HASHED_MODULE_EXPORT_PREFIX} Terminal`,
-        )
-      }
       if (disposed || !terminalContainerRef.current) return
 
       const terminal = new Terminal({

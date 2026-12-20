@@ -13,6 +13,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Action;
+use Appwrite\Platform\Modules\Account\Http\Account\LockedUser;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
@@ -34,6 +35,7 @@ use Utopia\Validator\Validator;
 class Update extends Action
 {
     use HTTP;
+    use LockedUser;
 
     public static function getName(): string
     {
@@ -137,13 +139,14 @@ class Update extends Action
 
         $hooks->trigger('passwordValidator', [$dbForProject, $project, $password, &$user, true]);
 
-        $user
-            ->setAttribute('password', $newPassword)
-            ->setAttribute('passwordHistory', $history)
-            ->setAttribute('passwordPwned', $passwordPwned)
-            ->setAttribute('passwordUpdate', DateTime::now())
-            ->setAttribute('hash', $proofForPassword->getHash()->getName())
-            ->setAttribute('hashOptions', $proofForPassword->getHash()->getOptions());
+        $updates = new Document([
+            'password' => $newPassword,
+            'passwordHistory' => $history,
+            'passwordPwned' => $passwordPwned,
+            'passwordUpdate' => DateTime::now(),
+            'hash' => $proofForPassword->getHash()->getName(),
+            'hashOptions' => $proofForPassword->getHash()->getOptions(),
+        ]);
 
         $invalidate = $project->getAttribute('auths', default: [])['invalidateSessions'] ?? true;
         if ($invalidate && $current !== null) {
@@ -151,11 +154,11 @@ class Update extends Action
         }
 
         // Under the user lock that recovery requests take, so none lands between the delete and the new password
-        $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user) {
-            $authorization->skip(fn () => $dbForProject->getDocument('users', $user->getId(), forUpdate: true));
+        $user = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $updates, $oldPassword) {
+            $this->lockUser($dbForProject, $authorization, $user->getId(), $oldPassword, (string) $user->getAttribute('password', ''));
             $authorization->skip(fn () => User::deleteRecoveryTokens($dbForProject, $user));
 
-            return $dbForProject->updateDocument('users', $user->getId(), $user);
+            return $dbForProject->updateDocument('users', $user->getId(), $updates);
         });
         $dbForProject->purgeCachedDocument('users', $user->getId());
 

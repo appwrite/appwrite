@@ -39,12 +39,28 @@ pub fn parse_query_bytes(input: &[u8]) -> Params {
 /// has a `[` (which builds nested arrays); `None` for any other string.
 fn flat_query(input: &[u8]) -> Option<Params> {
     let mut params = Map::new();
-    let mut count = 0;
-    for var in c_str(input).split(|&b| b == b'&').filter(|t| !t.is_empty()) {
-        count += 1;
-        if count > php_std::encoding::MAX_INPUT_VARS {
-            break;
+    for (name, value) in pairs(input) {
+        register_flat(&mut params, &name, value, false)?;
+    }
+    Some(params)
+}
+
+/// Decode each pair once, before PHP normalizes or overwrites any keys.
+fn pairs(mut input: &[u8]) -> impl Iterator<Item = (std::borrow::Cow<'_, [u8]>, Vec<u8>)> {
+    // A literal NUL terminates the input. Find it alongside separators
+    // instead of scanning the entire body before parsing.
+    std::iter::from_fn(move || {
+        if input.is_empty() {
+            return None;
         }
+        let end = input.iter().position(|&b| matches!(b, b'&' | 0)).unwrap_or(input.len());
+        let (var, rest) = input.split_at(end);
+        input = rest.strip_prefix(b"&").unwrap_or_default();
+        Some(var)
+    })
+    .filter(|t| !t.is_empty())
+    .take(php_std::encoding::MAX_INPUT_VARS)
+    .map(|var| {
         let (name, value) = match var.iter().position(|&b| b == b'=') {
             Some(eq) => (&var[..eq], php_std::encoding::urldecode(&var[eq + 1..])),
             None => (var, Vec::new()),
@@ -54,9 +70,42 @@ fn flat_query(input: &[u8]) -> Option<Params> {
         } else {
             std::borrow::Cow::Borrowed(name)
         };
-        register_flat(&mut params, &name, value, false)?;
+        (name, value)
+    })
+}
+
+/// Keep flat fields directly in the result. At the first bracket, move them
+/// into PHP's array without decoding the prefix again.
+pub(crate) fn parse_form(input: &[u8]) -> Option<Params> {
+    let mut flat = Params::new();
+    let mut nested = None;
+    for (name, value) in pairs(input) {
+        let key = std::str::from_utf8(&name).ok()?;
+        let value = String::from_utf8(value).ok()?;
+        if nested.is_none() && !key.contains('[') {
+            if let Some(key) = flat_key(key) {
+                flat.insert(key, Value::String(value));
+            }
+            continue;
+        }
+        let array = nested.get_or_insert_with(|| {
+            std::mem::take(&mut flat)
+                .into_iter()
+                .map(|(key, value)| {
+                    let Value::String(value) = value else { unreachable!() };
+                    (ArrayKey::normalize(key.into()), php_std::Value::Str(value.into()))
+                })
+                .collect::<Array>()
+        });
+        php_std::encoding::register_variable(array, &name, php_std::Value::Str(value.into()), false);
     }
-    Some(params)
+    Some(nested.as_ref().map(array_to_params).unwrap_or(flat))
+}
+
+/// PHP ignores everything from the first NUL and skips empty names.
+fn flat_key(name: &str) -> Option<String> {
+    let name = name.split_once('\0').map_or(name, |(prefix, _)| prefix).trim_start_matches(' ');
+    (!name.is_empty()).then(|| name.replace([' ', '.'], "_"))
 }
 
 /// `php_register_variable_ex()` into params for a name without `[`: leading
@@ -66,23 +115,11 @@ fn flat_query(input: &[u8]) -> Option<Params> {
 /// `None` when the name needs PHP's array rules: it has a `[`, or it is not
 /// UTF-8 (two such names can share a params key that PHP keeps apart).
 pub(crate) fn register_flat(params: &mut Params, name: &[u8], value: Vec<u8>, keep_existing: bool) -> Option<()> {
-    let name = c_str(name);
-    let name = &name[name.iter().position(|&b| b != b' ').unwrap_or(name.len())..];
-    if name.contains(&b'[') {
+    let name = std::str::from_utf8(c_str(name)).ok()?;
+    if name.contains('[') {
         return None;
     }
-    if name.is_empty() {
-        return Some(());
-    }
-    let mut key = name.to_vec();
-    for b in &mut key {
-        if matches!(*b, b' ' | b'.') {
-            *b = b'_';
-        }
-    }
-    // A PHP key from these bytes prints back as the same text, so the params
-    // key is the name itself.
-    let key = String::from_utf8(key).ok()?;
+    let Some(key) = flat_key(name) else { return Some(()) };
     if keep_existing && params.contains_key(&key) {
         return Some(());
     }
@@ -214,6 +251,21 @@ pub fn params_value(params: &Params) -> Value {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn form_text_is_checked_before_normalization_or_overwrite() {
+        for body in [&b"a=%FF&a=ok"[..], b"a%FF=x", b"a[%FF]=ok", b"a[]=x&a[]=%FF", b"a=\xff"] {
+            assert!(parse_form(body).is_none());
+        }
+        let body = b"a.b=%EF%BF%BD&labels%5B%5D=vip&labels[]=two";
+        let fields = parse_form(body).unwrap();
+        assert_eq!(fields["a_b"], "\u{fffd}");
+        assert_eq!(fields, parse_query_bytes(body));
+        for body in [&b"++a.b=x&&0=zero&b[]=z&b[]=two"[..], b"a=x&a[b]=y", b"a=1\0&ignored=%FF", b"a%00b=value"] {
+            assert_eq!(parse_form(body), Some(array_to_params(&php_std::encoding::parse_str(body))));
+        }
+        assert_eq!(parse_query("a=%FF")["a"], "\u{fffd}");
+    }
 
     #[test]
     fn brackets() {
