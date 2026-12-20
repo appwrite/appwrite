@@ -1616,13 +1616,18 @@ jobs:
             fi
           done < "$RUNNER_TEMP/schema-paths"
 
-      - name: Run GraphQL Users and locale reads on Rust
+      - name: Run GraphQL Users reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
+
+      - name: Run locale reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Locale \
