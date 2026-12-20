@@ -2467,10 +2467,8 @@ final class FunctionsCustomServerTest extends Scope
 
         $this->assertNotEmpty($matchingDeployment, "Deployment with ID {$deploymentId} not found");
 
-        if (!empty($matchingDeployment)) {
-            $deployment = reset($matchingDeployment);
-            $this->assertEquals($deploymentSize, $deployment['sourceSize']);
-        }
+        $deployment = reset($matchingDeployment);
+        $this->assertEquals($deploymentSize, $deployment['sourceSize']);
     }
 
     public function testGetDeployment(): void
@@ -2958,6 +2956,64 @@ final class FunctionsCustomServerTest extends Scope
         $deployment = $this->getDeployment($functionId, $deploymentId);
 
         $this->assertEquals(404, $deployment['headers']['status-code']);
+    }
+
+    public function testDeleteDeploymentWithMissingSource(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => ID::unique(),
+            'name' => 'Test Delete Deployment With Missing Source',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ]);
+
+        $folderPath = realpath(__DIR__ . '/../../../resources/functions') . '/large';
+        $code = \sys_get_temp_dir() . '/appwrite-function-large-' . \uniqid('', true) . '.tar.gz';
+        $tar = (new Command('tar'))
+            ->option('--exclude', 'code.tar.gz')
+            ->option('--exclude', 'node_modules')
+            ->flag('-czf')
+            ->argument($code)
+            ->option('-C', $folderPath)
+            ->argument('.');
+        Console::execute($tar, '', $this->stdout, $this->stderr);
+
+        $totalSize = \filesize($code);
+        $chunkSize = 5 * 1024 * 1024;
+        $this->assertGreaterThan($chunkSize, $totalSize, 'Test file must span at least 2 chunks');
+
+        $handle = fopen($code, 'rb');
+        $this->assertNotFalse($handle);
+        $firstChunk = fread($handle, $chunkSize);
+        fclose($handle);
+        unlink($code);
+
+        // Only the first chunk is uploaded, so the source file is never assembled.
+        $mimeType = 'application/x-gzip';
+        $deployment = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/deployments', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'content-range' => 'bytes 0-' . ($chunkSize - 1) . '/' . $totalSize,
+        ], $this->getHeaders()), [
+            'entrypoint' => 'index.js',
+            'code' => new \CURLFile('data://' . $mimeType . ';base64,' . base64_encode($firstChunk), $mimeType, 'large-fx.tar.gz'),
+            'activate' => 'false',
+        ]);
+
+        $this->assertEquals(202, $deployment['headers']['status-code']);
+        $deploymentId = $deployment['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $deployment = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/deployments/' . $deploymentId, array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(204, $deployment['headers']['status-code']);
+
+        $this->cleanupFunction($functionId);
     }
 
     public function testDeleteDeploymentDuringBuild(): void
@@ -3511,6 +3567,31 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertNotEmpty($runtimes['body']['runtimes']);
     }
 
+    public function testListRuntimesWithQueries(): void
+    {
+        $list = fn (array $queries): array => $this->client->call(Client::METHOD_GET, '/functions/runtimes', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], ['queries' => \array_map(fn (Query $query): string => $query->toString(), $queries)]);
+
+        // Test for SUCCESS: filtered by key
+        $runtimes = $list([Query::equal('key', ['node'])]);
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertNotEmpty($runtimes['body']['runtimes']);
+        $this->assertSame(['node'], \array_unique(\array_column($runtimes['body']['runtimes'], 'key')));
+        $this->assertSame(\count($runtimes['body']['runtimes']), $runtimes['body']['total']);
+
+        // Test for SUCCESS: a runtime missing from the allowlist stays hidden
+        $runtimes = $list([Query::equal('$id', ['java-25'])]);
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertSame(0, $runtimes['body']['total']);
+
+        // Test for FAILURE: attributes outside the model are not queryable
+        $runtimes = $list([Query::equal('startCommand', ['bash helpers/server.sh'])]);
+        $this->assertSame(400, $runtimes['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $runtimes['body']['type']);
+    }
+
     public function testListRuntimesAndSpecificationsTotal(): void
     {
         $headers = [
@@ -3806,6 +3887,7 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertStringContainsStringIgnoringCase("200 OK", $deployment['body']['buildLogs']);
         $this->assertStringContainsStringIgnoringCase('"total":', $deployment['body']['buildLogs']);
         $this->assertStringContainsStringIgnoringCase('"users":', $deployment['body']['buildLogs']);
+        $this->assertKeyNamesFunction($functionId, (string) $deployment['body']['buildLogs']);
 
         $execution = $this->createExecution($functionId, [
             'async' => 'false',
@@ -3817,6 +3899,7 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertGreaterThan(0, $execution['body']['duration']);
         $this->assertNotEmpty($execution['body']['responseBody']);
         $this->assertStringContainsString("total", (string) $execution['body']['responseBody']);
+        $this->assertKeyNamesFunction($functionId, (string) $execution['body']['logs']);
 
         $queuedAt = \microtime(true);
         $execution = $this->createExecution($functionId, [
@@ -3838,9 +3921,22 @@ final class FunctionsCustomServerTest extends Scope
             $this->assertEquals('completed', $execution['body']['status']);
             $this->assertGreaterThan(0, $execution['body']['duration']);
             $this->assertLessThanOrEqual(\microtime(true) - $queuedAt, $execution['body']['duration']);
+            $this->assertKeyNamesFunction($functionId, (string) $execution['body']['logs']);
         }, 60000, 500);
 
         $this->cleanupFunction($functionId);
+    }
+
+    /**
+     * The key given to a build or an execution names the function it was minted for.
+     */
+    private function assertKeyNamesFunction(string $functionId, string $logs): void
+    {
+        $this->assertSame(1, \preg_match('/KEY_CLAIMS_FOR_TESTS=([\w-]+)/', $logs, $matches), 'The logs must have the key claims');
+
+        $claims = \json_decode(\base64_decode(\strtr($matches[1], '-_', '+/')), true);
+        $this->assertSame($functionId, $claims['functionId'] ?? null);
+        $this->assertArrayNotHasKey('siteId', $claims);
     }
 
     public function testListFunctionFrameworks(): void

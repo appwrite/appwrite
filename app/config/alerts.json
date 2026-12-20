@@ -1,0 +1,483 @@
+{
+    "roles": [
+        "owner",
+        "developer"
+    ],
+    "types": {
+        "usage": {
+            "label": "Usage",
+            "optOut": true
+        }
+    },
+    "resources": {
+        "project": {
+            "label": "Project",
+            "collection": null
+        },
+        "database": {
+            "label": "Database",
+            "collection": "databases",
+            "engine": "type"
+        },
+        "bucket": {
+            "label": "Bucket",
+            "collection": "buckets"
+        },
+        "function": {
+            "label": "Function",
+            "collection": "functions"
+        },
+        "site": {
+            "label": "Site",
+            "collection": "sites"
+        }
+    },
+    "engines": [
+        "documentsdb",
+        "vectorsdb"
+    ],
+    "metrics": {
+        "network.requests": {
+            "label": "Requests",
+            "kind": "counter",
+            "unit": "requests",
+            "resources": {
+                "project": []
+            }
+        },
+        "network.inbound": {
+            "label": "Inbound bandwidth",
+            "kind": "counter",
+            "unit": "bytes",
+            "resources": {
+                "project": []
+            }
+        },
+        "network.outbound": {
+            "label": "Outbound bandwidth",
+            "kind": "counter",
+            "unit": "bytes",
+            "resources": {
+                "project": []
+            }
+        },
+        "network.bandwidth": {
+            "label": "Bandwidth",
+            "kind": "counter",
+            "unit": "bytes",
+            "resources": {
+                "project": {
+                    "sum": [
+                        {
+                            "metric": "network.inbound"
+                        },
+                        {
+                            "metric": "network.outbound"
+                        }
+                    ]
+                }
+            }
+        },
+        "executions": {
+            "label": "Executions",
+            "kind": "counter",
+            "unit": "executions",
+            "resources": {
+                "project": [],
+                "function": {
+                    "resourceType": "function",
+                    "id": "resourceId"
+                },
+                "site": {
+                    "resourceType": "site",
+                    "id": "resourceId"
+                }
+            }
+        },
+        "executions.mbSeconds": {
+            "label": "Execution GB-hours",
+            "kind": "counter",
+            "unit": "mbSeconds",
+            "resources": {
+                "project": [],
+                "function": {
+                    "resourceType": "function",
+                    "id": "resourceId"
+                },
+                "site": {
+                    "resourceType": "site",
+                    "id": "resourceId"
+                }
+            }
+        },
+        "functions.executions": {
+            "label": "Function executions",
+            "kind": "counter",
+            "unit": "executions",
+            "resources": {
+                "project": []
+            }
+        },
+        "sites.executions": {
+            "label": "Site executions",
+            "kind": "counter",
+            "unit": "executions",
+            "resources": {
+                "project": []
+            }
+        },
+        "compute.mbSeconds": {
+            "label": "GB-hours",
+            "kind": "counter",
+            "unit": "mbSeconds",
+            "resources": {
+                "project": {
+                    "sum": [
+                        {
+                            "metric": "executions.mbSeconds"
+                        },
+                        {
+                            "metric": "builds.mbSeconds"
+                        }
+                    ]
+                }
+            }
+        },
+        "functions.mbSeconds": {
+            "label": "Function GB-hours",
+            "kind": "counter",
+            "unit": "mbSeconds",
+            "resources": {
+                "project": {
+                    "sum": [
+                        {
+                            "metric": "functions.executions.mbSeconds",
+                            "resourceType": "function"
+                        },
+                        {
+                            "metric": "functions.builds.mbSeconds",
+                            "resourceType": "function"
+                        }
+                    ]
+                }
+            }
+        },
+        "sites.mbSeconds": {
+            "label": "Site GB-hours",
+            "kind": "counter",
+            "unit": "mbSeconds",
+            "resources": {
+                "project": {
+                    "sum": [
+                        {
+                            "metric": "sites.executions.mbSeconds",
+                            "resourceType": "site"
+                        },
+                        {
+                            "metric": "sites.builds.mbSeconds",
+                            "resourceType": "site"
+                        }
+                    ]
+                }
+            }
+        },
+        "realtime.connections": {
+            "label": "Concurrent connections",
+            "kind": "gauge",
+            "unit": "connections",
+            "resources": {
+                "project": []
+            }
+        },
+        "realtime.messages.sent": {
+            "label": "Realtime messages sent",
+            "kind": "counter",
+            "unit": "messages",
+            "resources": {
+                "project": []
+            }
+        },
+        "realtime.bandwidth": {
+            "label": "Realtime bandwidth",
+            "kind": "counter",
+            "unit": "bytes",
+            "resources": {
+                "project": {
+                    "sum": [
+                        {
+                            "metric": "realtime.inbound"
+                        },
+                        {
+                            "metric": "realtime.outbound"
+                        }
+                    ]
+                }
+            }
+        },
+        "webhooks.events.sent": {
+            "label": "Webhook events sent",
+            "kind": "counter",
+            "unit": "events",
+            "resources": {
+                "project": []
+            }
+        },
+        "webhooks.events.failed": {
+            "label": "Webhook events failed",
+            "kind": "counter",
+            "unit": "events",
+            "resources": {
+                "project": []
+            }
+        },
+        "webhooks": {
+            "label": "Webhooks",
+            "kind": "gauge",
+            "unit": "webhooks",
+            "resources": {
+                "project": []
+            }
+        },
+        "users.mau": {
+            "label": "Monthly active users",
+            "kind": "gauge",
+            "unit": "users",
+            "resources": {
+                "project": []
+            }
+        },
+        "auth.method.phone": {
+            "label": "OTP attempts",
+            "kind": "counter",
+            "unit": "attempts",
+            "resources": {
+                "project": []
+            }
+        },
+        "users": {
+            "label": "Sign-ups",
+            "kind": "growth",
+            "unit": "users",
+            "resources": {
+                "project": []
+            }
+        },
+        "databases.operations.reads": {
+            "label": "Database reads",
+            "kind": "counter",
+            "unit": "operations",
+            "resources": {
+                "project": {
+                    "engines": true
+                },
+                "database": {
+                    "engines": true,
+                    "resourceType": "database",
+                    "id": "resourceId"
+                }
+            }
+        },
+        "databases.operations.writes": {
+            "label": "Database writes",
+            "kind": "counter",
+            "unit": "operations",
+            "resources": {
+                "project": {
+                    "engines": true
+                },
+                "database": {
+                    "engines": true,
+                    "resourceType": "database",
+                    "id": "resourceId"
+                }
+            }
+        },
+        "collections": {
+            "label": "Collections",
+            "kind": "gauge",
+            "unit": "collections",
+            "resources": {
+                "project": {
+                    "engines": true,
+                    "resourceType": "project"
+                },
+                "database": {
+                    "engines": true,
+                    "resourceType": "database",
+                    "id": "resourceId"
+                }
+            }
+        },
+        "documents": {
+            "label": "Documents",
+            "kind": "gauge",
+            "unit": "documents",
+            "resources": {
+                "project": {
+                    "engines": true,
+                    "resourceType": "project"
+                },
+                "database": {
+                    "engines": true,
+                    "resourceType": "database",
+                    "id": "resourceId"
+                }
+            }
+        },
+        "databases.storage": {
+            "label": "Database storage",
+            "kind": "gauge",
+            "unit": "bytes",
+            "resources": {
+                "project": {
+                    "engines": true,
+                    "resourceType": "project"
+                },
+                "database": {
+                    "engines": true,
+                    "resourceType": "database",
+                    "id": "resourceId"
+                }
+            }
+        },
+        "storage": {
+            "label": "Storage used",
+            "kind": "gauge",
+            "unit": "bytes",
+            "resources": {
+                "project": {
+                    "sum": [
+                        {
+                            "metric": "files.storage",
+                            "resourceType": "project"
+                        },
+                        {
+                            "metric": "databases.storage",
+                            "engines": true,
+                            "resourceType": "project"
+                        },
+                        {
+                            "metric": "deployments.storage",
+                            "resourceType": "deployment"
+                        },
+                        {
+                            "metric": "builds.storage",
+                            "resourceType": "build"
+                        }
+                    ]
+                },
+                "bucket": {
+                    "resourceType": "bucket",
+                    "id": "resourceId"
+                },
+                "database": {
+                    "resourceType": "database",
+                    "id": "resourceId"
+                },
+                "function": {
+                    "resourceType": "function",
+                    "id": "resourceId"
+                },
+                "site": {
+                    "resourceType": "site",
+                    "id": "resourceId"
+                }
+            }
+        },
+        "files.storage": {
+            "label": "File storage",
+            "kind": "gauge",
+            "unit": "bytes",
+            "resources": {
+                "project": {
+                    "resourceType": "project"
+                }
+            }
+        },
+        "messages.sent": {
+            "label": "Messages sent",
+            "kind": "counter",
+            "unit": "messages",
+            "resources": {
+                "project": []
+            }
+        },
+        "messages.sms.sent": {
+            "label": "SMS messages sent",
+            "kind": "counter",
+            "unit": "messages",
+            "resources": {
+                "project": []
+            }
+        },
+        "messages.failed": {
+            "label": "Messages failed",
+            "kind": "counter",
+            "unit": "messages",
+            "resources": {
+                "project": []
+            }
+        },
+        "topics": {
+            "label": "Topics",
+            "kind": "gauge",
+            "unit": "topics",
+            "resources": {
+                "project": []
+            }
+        },
+        "avatars.screenshotsGenerated": {
+            "label": "Screenshots generated",
+            "kind": "counter",
+            "unit": "screenshots",
+            "resources": {
+                "project": []
+            }
+        },
+        "renditions.success": {
+            "label": "Renditions encoded",
+            "kind": "counter",
+            "unit": "renditions",
+            "resources": {
+                "project": []
+            }
+        },
+        "renditions.failed": {
+            "label": "Failed renditions",
+            "kind": "counter",
+            "unit": "renditions",
+            "resources": {
+                "project": []
+            }
+        },
+        "videos.mbSeconds": {
+            "label": "Video encoding GB-hours",
+            "kind": "counter",
+            "unit": "mbSeconds",
+            "resources": {
+                "project": {
+                    "metric": "executions.mbSeconds",
+                    "resourceType": "video"
+                }
+            }
+        },
+        "videos": {
+            "label": "Videos",
+            "kind": "gauge",
+            "unit": "videos",
+            "resources": {
+                "project": []
+            }
+        },
+        "videos.storage": {
+            "label": "Video storage",
+            "kind": "gauge",
+            "unit": "bytes",
+            "resources": {
+                "project": {
+                    "resourceType": "project"
+                }
+            }
+        }
+    }
+}

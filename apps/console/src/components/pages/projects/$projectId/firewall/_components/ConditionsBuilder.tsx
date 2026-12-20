@@ -105,6 +105,11 @@ interface ConditionsBuilderProps {
   /** Extra fields under the Then action (rate limit / redirect). */
   actionExtras?: ReactNode
   className?: string
+  /**
+   * Whether premium geo attributes (ISP, AS number, city) can be picked.
+   * Left out, the project in the URL decides by its Premium Geo DB addon.
+   */
+  premiumGeoEnabled?: boolean
 }
 
 function RailLabel({ children }: { children: ReactNode }) {
@@ -469,6 +474,7 @@ export function ConditionsBuilder({
   actionReadOnly = false,
   actionExtras,
   className,
+  premiumGeoEnabled: premiumGeoOverride,
 }: ConditionsBuilderProps) {
   const t = useT()
   const showThen = action != null && (onActionChange != null || actionReadOnly)
@@ -484,9 +490,10 @@ export function ConditionsBuilder({
     features.billing ? (projectId ?? null) : null,
   )
   const premiumGeoEnabled =
-    !features.billing ||
-    findActiveOrPendingAddon(addons, ADDON_KEY_PREMIUM_GEO_DB)?.status ===
-      'active'
+    premiumGeoOverride ??
+    (!features.billing ||
+      findActiveOrPendingAddon(addons, ADDON_KEY_PREMIUM_GEO_DB)?.status ===
+        'active')
 
   const updateAt = (index: number, patch: Partial<FirewallConditionDraft>) => {
     // Functional update so rapid typing never applies against a stale conditions array.
@@ -567,9 +574,10 @@ export function ConditionsBuilder({
                 <div className="rounded-xl border border-border bg-background p-2.5">
                   <div className="flex items-start gap-2">
                     <div className="flex min-w-0 flex-1 flex-col gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <ConditionAttributeSelect
                           value={condition.attribute}
+                          triggerClassName="min-w-[8rem]"
                           resourceType={resourceType}
                           disabled={disabled}
                           premiumGeoEnabled={premiumGeoEnabled}
@@ -587,7 +595,7 @@ export function ConditionsBuilder({
                             })
                           }
                         >
-                          <SelectTrigger className="h-9 w-[9.5rem] shrink-0">
+                          <SelectTrigger className="h-9 w-full shrink-0 sm:w-[9.5rem]">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>

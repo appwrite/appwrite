@@ -670,7 +670,7 @@ final class Scheduler
         $this->running = true;
 
         try {
-            while ($this->running) {
+            while ($this->isRunning()) {
                 if (!$this->elect() instanceof Claim) {
                     $this->clock->sleep((float) $this->tickSeconds);
                     continue;
@@ -681,7 +681,7 @@ final class Scheduler
                 $this->deliver($this->tick(), $handler);
                 $this->commit();
 
-                if (!$this->running) {
+                if (!$this->isRunning()) {
                     break;
                 }
 
@@ -706,6 +706,15 @@ final class Scheduler
     public function stop(): void
     {
         $this->running = false;
+    }
+
+    /**
+     * Whether {@see Scheduler::run()} is looping with no stop asked for. The
+     * handler run() calls may call stop(), so this is read on every check.
+     */
+    public function isRunning(): bool
+    {
+        return $this->running;
     }
 
     /**

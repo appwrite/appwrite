@@ -253,6 +253,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
     supportsProjectSpecificRoles: false,
     supportsCredits: false,
     supportsDedicatedDatabases: true,
+    supportsAI: false,
     databaseComputeCredit: 0,
     supportsDisposableEmailValidation: false,
     supportsCanonicalEmailValidation: false,
@@ -267,6 +268,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
       sso: false,
       ssoOrg: false,
       ldap: false,
+      backup_recovery: false,
     },
     backupPolicies: 0,
     // Alerting caps: 0 is uncapped, as these fields read when they were absent.

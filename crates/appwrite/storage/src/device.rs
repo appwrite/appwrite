@@ -171,7 +171,9 @@ fn shared() -> &'static (Settings, Arc<dyn Client>) {
 /// `deviceForFiles` of project `project_id`.
 pub fn files(project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
     let (settings, client) = shared();
-    settings.device(&format!("{UPLOADS}/app-{project_id}"), client.clone())
+    let base = env("_APP_RUST_STORAGE_UPLOADS").filter(|root| !root.is_empty());
+    let base = base.as_deref().unwrap_or(UPLOADS);
+    settings.device(&format!("{base}/app-{project_id}"), client.clone())
 }
 
 /// `APP_STORAGE_CACHE`: the response cache's root, on its device as on the filesystem.

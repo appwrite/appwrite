@@ -29,6 +29,12 @@ import { EmptyState } from '@/components/global/shared/EmptyState'
 import { DomainsEmptyState } from './_components/DomainsEmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import {
+  SERVICE_HEADER_CONTAINER,
+  serviceHeaderIconOnlyButton,
+  serviceHeaderShowLabel,
+} from '@/components/pages/projects/$projectId/shared/service-header-container'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -543,9 +549,14 @@ export function View() {
     <div className="flex h-full flex-col">
       {/* Toolbar: Search + Filters + View Toggle (start) | Buy + Add (end) */}
       {!showsFirstRunEmptyState && (
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="flex min-w-0 basis-full items-center gap-2 sm:basis-auto">
-          <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+      <div
+        className={cn(
+          SERVICE_HEADER_CONTAINER,
+          'mb-4 flex min-w-0 flex-nowrap items-center gap-2 @[640px]:gap-3',
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2 @[640px]:gap-3">
+          <div className="relative min-w-0 flex-1 @[520px]:w-64 @[520px]:flex-none">
             <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder={t('Search domains...')}
@@ -591,7 +602,7 @@ export function View() {
             teamId={orgId}
           />
         </div>
-        <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+        <div className="ms-auto flex shrink-0 items-center gap-1.5 @[640px]:gap-2">
           <TooltipProvider delayDuration={0}>
             {showBuyAndTransfer ? (
               <>
@@ -608,10 +619,13 @@ export function View() {
                             params: { orgId: orgId! },
                           })
                         }
-                        className="h-9 gap-1.5 text-[13px] font-medium"
+                        className={cn(
+                          serviceHeaderIconOnlyButton,
+                          'text-[13px] font-medium',
+                        )}
                       >
                         <ArrowLeftRight className="h-4 w-4" />
-                        <span className="hidden sm:inline">
+                        <span className={serviceHeaderShowLabel}>
                           {t('Transfer in')}
                         </span>
                       </Button>
@@ -632,11 +646,17 @@ export function View() {
                     variant="outline"
                     onClick={() => setCreateDialogOpen(true)}
                     disabled={isDomainLimitReached}
-                    className="h-9 gap-1.5 text-[13px] font-medium"
+                    aria-label={t('Add domain')}
+                    className={cn(
+                      serviceHeaderIconOnlyButton,
+                      'text-[13px] font-medium',
+                    )}
                     {...analyticsAttrs('add-org-domain')}
                   >
                     <Plus className="h-4 w-4" />
-                    {t('Add domain')}
+                    <span className={serviceHeaderShowLabel}>
+                      {t('Add domain')}
+                    </span>
                   </Button>
                 </span>
               </TooltipTrigger>
@@ -659,11 +679,17 @@ export function View() {
                             params: { orgId: orgId! },
                           })
                         }
-                        className="h-9 gap-1.5 text-[13px] font-medium"
+                        aria-label={t('Buy domain')}
+                        className={cn(
+                          serviceHeaderIconOnlyButton,
+                          'text-[13px] font-medium',
+                        )}
                         {...analyticsAttrs('buy-domain')}
                       >
                         <ShoppingCart className="h-4 w-4" />
-                        {t('Buy domain')}
+                        <span className={serviceHeaderShowLabel}>
+                          {t('Buy domain')}
+                        </span>
                       </Button>
                     </span>
                   </TooltipTrigger>

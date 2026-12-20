@@ -16,6 +16,7 @@ import {
 import { useCallback } from 'react'
 import { Query, UsageInterval, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
+import { adminPreview } from '@/lib/appwrite/admin-preview'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
   RESOURCE_KINDS,
@@ -47,6 +48,14 @@ export type AdminPaging = { page: number; limit: number }
 
 export const FIRST_PAGE: AdminPaging = { page: 1, limit: ADMIN_PAGE_SIZE }
 
+/**
+ * How long a page the operator left stays cached. The Console default drops
+ * a query as soon as nothing reads it, so going back to a list or record
+ * would start blank and load again; kept, it paints at once and refreshes
+ * in place.
+ */
+const ADMIN_CACHE_TIME = 5 * 60 * 1000
+
 function pageQueries({ page, limit }: AdminPaging, extra: string[]) {
   return [...extra, Query.limit(limit), Query.offset((page - 1) * limit)]
 }
@@ -76,6 +85,7 @@ function adminList<T extends { $id: string }>(
     queryFn: () => fetchPage(pageQueries(paging, extra)),
     placeholderData: keepPreviousData,
     staleTime: 15 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -149,6 +159,7 @@ export function adminSearchQueryOptions(term: string) {
     },
     enabled: search.length > 0,
     staleTime: 30 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -161,6 +172,7 @@ export function adminOrganizationQueryOptions(organizationId: string) {
     queryFn: () => sdk.forAdmin().getOrganization({ organizationId }),
     enabled: !!organizationId,
     staleTime: 15 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -264,6 +276,7 @@ export function adminOrganizationActorsQueryOptions(organizationId: string) {
     },
     enabled: !!organizationId,
     staleTime: 5 * 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -289,6 +302,7 @@ export function adminOrganizationProjectQueryOptions(
     },
     enabled: !!organizationId && !!projectId,
     staleTime: 30 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -320,6 +334,7 @@ export function adminOrganizationBlockedProjectsQueryOptions(organizationId: str
     },
     enabled: !!organizationId,
     staleTime: 15 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -340,6 +355,7 @@ export function adminProjectOrganizationQueryOptions(projectId: string) {
     },
     enabled: !!projectId,
     staleTime: 5 * 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -372,6 +388,7 @@ export function adminProjectResourcesQueryOptions(args: {
     placeholderData: keepPreviousData,
     enabled: !!projectId && !!actorId,
     staleTime: 15 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -443,6 +460,7 @@ export function adminProjectUsageQueryOptions(args: {
     enabled: !!projectId && !!actorId,
     placeholderData: keepPreviousData,
     staleTime: 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -481,6 +499,7 @@ export function adminOrganizationUsageQueryOptions(
     },
     enabled: !!organizationId && !!actorId,
     staleTime: 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -506,6 +525,7 @@ export function adminStaffQueryOptions(search: string, paging: AdminPaging = FIR
     },
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -532,6 +552,7 @@ export function adminUserLookupQueryOptions(term: string) {
     enabled: search.length > 1,
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -557,6 +578,7 @@ export function adminOrganizationLookupQueryOptions(term: string) {
     enabled: search.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -583,6 +605,7 @@ export function adminOrganizationNamesQueryOptions(
     },
     enabled: unique.length > 0,
     staleTime: 5 * 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -601,6 +624,7 @@ export function adminUserNamesQueryOptions(ids: (string | undefined | null)[]) {
     },
     enabled: unique.length > 0,
     staleTime: 5 * 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -642,6 +666,7 @@ export function adminProjectNamesQueryOptions(
     },
     enabled: groups.length > 0,
     staleTime: 5 * 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -709,6 +734,7 @@ export function adminProjectsByIdQueryOptions(
     },
     enabled: projects.length > 0,
     staleTime: 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -758,6 +784,7 @@ export function adminThreatQueryOptions(threatId: string) {
     queryFn: () => sdk.forAdmin().getThreat({ threatId }),
     enabled: !!threatId,
     staleTime: 15 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -780,6 +807,35 @@ export function adminBlocksQueryOptions(filters: AdminBlockFilters, paging: Admi
         .listBlocks({ queries })
         .then((r) => ({ items: r.blocks, total: r.total })),
     [...equalFilters(filters), Query.orderDesc('$createdAt')],
+  )
+}
+
+export type AdminWafRuleFilters = {
+  action?: string
+  /** `enabled` or `disabled`. */
+  status?: string
+  search?: string
+}
+
+/**
+ * The Console's own WAF rules, lowest priority number first: the order the
+ * firewall checks them in.
+ */
+export function adminWafRulesQueryOptions(filters: AdminWafRuleFilters, paging: AdminPaging = FIRST_PAGE) {
+  const search = filters.search?.trim()
+  return adminList(
+    ['waf-rules', filters],
+    paging,
+    (queries) =>
+      adminPreview
+        .waf()
+        .listRules({ queries, search: search || undefined, total: true })
+        .then((r) => ({ items: r.rules, total: r.total })),
+    [
+      ...equalFilters({ action: filters.action }),
+      ...(filters.status ? [Query.equal('enabled', [filters.status === 'enabled'])] : []),
+      Query.orderAsc('priority'),
+    ],
   )
 }
 
@@ -819,6 +875,7 @@ export function adminInvoiceQueryOptions(invoiceId: string) {
     queryFn: () => sdk.forAdmin().getInvoice({ invoiceId }),
     enabled: !!invoiceId,
     staleTime: 15 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -896,6 +953,7 @@ export function adminCountQueryOptions(
     queryKey: ['admin', 'count', source, queries],
     queryFn: () => countOf(source, queries),
     staleTime: 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -931,6 +989,7 @@ export function adminDailyCountsQueryOptions(
         })),
       ),
     staleTime: 5 * 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -957,6 +1016,7 @@ export function adminRecentUsersQueryOptions() {
         })
       ).users,
     staleTime: 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -973,6 +1033,7 @@ export function adminRecentOrganizationsQueryOptions() {
         })
       ).teams,
     staleTime: 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -993,6 +1054,7 @@ export function adminRecentFailedPaymentsQueryOptions() {
         })
       ).payments,
     staleTime: 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -1013,6 +1075,7 @@ export function adminRecentOpenThreatsQueryOptions() {
         })
       ).threats,
     staleTime: 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -1025,6 +1088,7 @@ export function adminUserQueryOptions(userId: string) {
     queryFn: () => sdk.forConsole.users.get({ userId }),
     enabled: !!userId,
     staleTime: 15 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }
@@ -1099,6 +1163,7 @@ export function adminUserSessionsQueryOptions(userId: string) {
     queryFn: () => sdk.forConsoleAs(userId).account.listSessions(),
     enabled: !!userId,
     staleTime: 15 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
     retry: false,
   })
 }

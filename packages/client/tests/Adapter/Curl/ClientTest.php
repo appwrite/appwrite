@@ -12,6 +12,7 @@ use Utopia\Client\Destinations\IPRange;
 use Utopia\Client\Destinations\PublicInternet;
 use Utopia\Client\Exception\DestinationException;
 use Utopia\Client\Exception\NetworkException;
+use Utopia\Client\Exception\TimeoutException;
 use Utopia\Client\Tests\Adapter\AdapterContract;
 use Utopia\Client\Tests\Server\Http;
 use Utopia\Psr7\ContentType;
@@ -267,6 +268,99 @@ final class ClientTest extends AdapterContract
         }
     }
 
+    public function testARefusedHostIsNeverConnectedTo(): void
+    {
+        // A listening port and a closed one must fail the same way, without a connection
+        $open = \stream_socket_server('tcp://127.0.0.2:0');
+        $this->assertNotFalse($open);
+        $closed = \stream_socket_server('tcp://127.0.0.2:0');
+        $this->assertNotFalse($closed);
+        $closedAddress = (string) \stream_socket_get_name($closed, false);
+        \fclose($closed);
+
+        $client = $this->createAdapter(destinations: new PublicInternet());
+        $factory = new Request\Factory();
+
+        $errors = [];
+        foreach ([(string) \stream_socket_get_name($open, false), $closedAddress] as $address) {
+            try {
+                $client->sendRequest($factory->createRequest(Method::GET, 'http://' . $address . '/'));
+                $this->fail('The request reached ' . $address);
+            } catch (DestinationException $destinationException) {
+                $errors[] = [$destinationException->getCode(), $destinationException->getMessage()];
+            }
+        }
+
+        $this->assertSame([
+            [\CURLE_ABORTED_BY_CALLBACK, 'Connection to 127.0.0.2 refused: not an allowed destination.'],
+            [\CURLE_ABORTED_BY_CALLBACK, 'Connection to 127.0.0.2 refused: not an allowed destination.'],
+        ], $errors);
+        $this->assertFalse(@\stream_socket_accept($open, 0.2), 'The refused host was connected to.');
+    }
+
+    public function testAHostnameIsResolvedAndCheckedBeforeConnecting(): void
+    {
+        $server = \stream_socket_server('tcp://127.0.0.1:0');
+        $this->assertNotFalse($server);
+        $port = (int) \substr((string) \stream_socket_get_name($server, false), \strlen('127.0.0.1:'));
+        $request = new Request\Factory()->createRequest(Method::GET, 'http://localhost:' . $port . '/');
+
+        try {
+            $this->createAdapter(destinations: new PublicInternet())->sendRequest($request);
+            $this->fail('The request reached localhost.');
+        } catch (DestinationException $destinationException) {
+            $this->assertSame(\CURLE_ABORTED_BY_CALLBACK, $destinationException->getCode());
+            $this->assertContains($destinationException->getMessage(), [
+                'Connection to 127.0.0.1 refused: not an allowed destination.',
+                'Connection to ::1 refused: not an allowed destination.',
+            ]);
+        }
+
+        $this->assertFalse(@\stream_socket_accept($server, 0.2), 'The refused hostname was connected to.');
+        \fclose($server);
+    }
+
+    public function testAHostnameIsPinnedToItsAllowedAddresses(): void
+    {
+        Http::serve(function (int $port): void {
+            // localhost may also resolve to ::1, which this destination refuses
+            $client = $this->createAdapter(destinations: new PublicInternet(new IPRange('127.0.0.1')));
+            $request = new Request\Factory()->createRequest(Method::GET, 'http://localhost:' . $port . '/hops/0');
+
+            $response = $client->sendRequest($request);
+
+            $this->assertSame(200, $response->getStatusCode());
+            $this->assertSame('hopped', (string) $response->getBody());
+        });
+    }
+
+    public function testARefusedRedirectTargetIsNeverConnectedTo(): void
+    {
+        $target = \stream_socket_server('tcp://127.0.0.2:0');
+        $this->assertNotFalse($target);
+        $targetUrl = 'http://' . \stream_socket_get_name($target, false) . '/final';
+
+        Http::serve(function (int $port) use ($target, $targetUrl): void {
+            $client = $this->createAdapter(destinations: new PublicInternet(new IPRange('127.0.0.1')))->withFollowRedirects();
+            $factory = new Request\Factory();
+
+            // Allowed hops are still followed, and only the final body reaches the caller
+            $response = $client->sendRequest($factory->createRequest(Method::GET, 'http://127.0.0.1:' . $port . '/hops/3'));
+            $this->assertSame(200, $response->getStatusCode());
+            $this->assertSame('hopped', (string) $response->getBody());
+
+            try {
+                $client->sendRequest($factory->createRequest(Method::GET, 'http://127.0.0.1:' . $port . '/redirect-to?to=' . \urlencode($targetUrl)));
+                $this->fail('A redirect reached an address the destination does not allow.');
+            } catch (DestinationException $destinationException) {
+                $this->assertSame(\CURLE_ABORTED_BY_CALLBACK, $destinationException->getCode());
+                $this->assertSame('Connection to 127.0.0.2 refused: not an allowed destination.', $destinationException->getMessage());
+            }
+
+            $this->assertFalse(@\stream_socket_accept($target, 0.2), 'The refused redirect target was connected to.');
+        });
+    }
+
     /**
      * @param array<int, mixed> $transportOptions
      */
@@ -283,6 +377,24 @@ final class ClientTest extends AdapterContract
     protected function requireAdapterAvailable(): void
     {
         $this->assertTrue(\extension_loaded('curl'), 'The curl extension is required.');
+    }
+
+    public function testTheTotalTimeoutCoversEveryRedirectHop(): void
+    {
+        Http::serve(function (int $port): void {
+            // Five responses of 0.4 seconds each: every hop fits in the timeout, the chain does not.
+            $client = $this->createAdapter(destinations: new PublicInternet(new IPRange('127.0.0.1')))->withFollowRedirects()->withTimeout(1.0);
+            $started = \microtime(true);
+
+            try {
+                $client->sendRequest(new Request\Factory()->createRequest(Method::GET, 'http://127.0.0.1:' . $port . '/slow-hops/4'));
+                $this->fail('The redirect chain outlasted the total timeout.');
+            } catch (TimeoutException $timeoutException) {
+                $this->assertSame(\CURLE_OPERATION_TIMEDOUT, $timeoutException->getCode());
+            }
+
+            $this->assertLessThan(1.6, \microtime(true) - $started);
+        });
     }
 
     /**

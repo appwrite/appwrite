@@ -128,3 +128,24 @@ impl Error {
         }
     }
 }
+
+/// Failure of a buffered request with delivery information for non-idempotent operations.
+/// The underlying error kind alone cannot tell whether a request was written.
+#[derive(Debug, thiserror::Error)]
+pub enum SendError {
+    /// Local preparation or the initial connector failed before any HTTP request bytes were sent.
+    #[error(transparent)]
+    NotSent(Error),
+    /// The server may have received the request. Do not retry automatically.
+    #[error(transparent)]
+    Unconfirmed(#[from] Error),
+}
+
+impl SendError {
+    /// Discard delivery information and retain the original client error.
+    pub fn into_error(self) -> Error {
+        match self {
+            Self::NotSent(error) | Self::Unconfirmed(error) => error,
+        }
+    }
+}
