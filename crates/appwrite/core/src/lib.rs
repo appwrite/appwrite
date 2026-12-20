@@ -31,6 +31,7 @@
 
 pub mod auth;
 pub mod config;
+pub mod console;
 pub mod crypto;
 pub mod database;
 pub mod detector;

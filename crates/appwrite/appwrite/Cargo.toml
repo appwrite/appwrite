@@ -10,6 +10,7 @@ publish = false
 [features]
 default = ["core"]
 account = ["dep:appwrite-account"]
+console = ["dep:appwrite-console"]
 core = ["dep:appwrite-core"]
 databases = ["dep:appwrite-databases"]
 functions = ["dep:appwrite-functions"]
@@ -83,6 +84,7 @@ utopia-storage-telemetry = ["utopia-storage", "utopia-storage/telemetry"]
 
 [dependencies]
 appwrite-account = { workspace = true, optional = true }
+appwrite-console = { workspace = true, optional = true }
 appwrite-core = { workspace = true, optional = true }
 appwrite-databases = { workspace = true, optional = true }
 appwrite-functions = { workspace = true, optional = true }

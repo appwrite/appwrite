@@ -412,6 +412,17 @@ pub const LOCALE_CODES: StaticSchema = StaticSchema {
     attributes: || vec![Attribute::string("code", 16), Attribute::string("name", 128)],
 };
 
+pub const CONSOLE_SCOPES: StaticSchema = StaticSchema {
+    collection: "scopes",
+    attributes: || {
+        vec![
+            Attribute::string("description", 2048),
+            Attribute::string("category", 128),
+            Attribute::boolean("deprecated"),
+        ]
+    },
+};
+
 impl StaticSchema {
     pub fn validator(&self) -> Queries {
         let mut attributes = vec![Attribute::string("$id", 128)];
