@@ -145,7 +145,7 @@ final class TeamsClientTest extends Scope
         $this->assertSame($invitation['body']['data']['teamsCreateMembership']['userId'], $account['body']['$id']);
 
         $retry = $this->client->call(Client::METHOD_POST, '/graphql', $headers, $accept);
-        $this->assertNotEmpty($retry['body']['errors'] ?? null);
+        $this->assertArrayHasKey(0, $retry['body']['errors'] ?? []);
         $cookieNames = \array_keys($retry['cookies']);
         $this->assertNotContains($key, $cookieNames);
         $this->assertNotContains($key . '_legacy', $cookieNames);
