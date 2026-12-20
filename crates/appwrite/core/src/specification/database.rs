@@ -540,3 +540,25 @@ pub fn register_database_models(models: &mut Models) {
     models.insert("row".into(), record(Layout::Tables));
     models.insert("document".into(), record(Layout::Collections));
 }
+
+#[test]
+fn containers_and_field_lists_use_the_same_ordered_variants() {
+    let mut models = Models::new();
+    register_database_models(&mut models);
+    for (container, list, key, prefix) in
+        [("collection", "attributeList", "attributes", "attribute"), ("table", "columnList", "columns", "column")]
+    {
+        let variants = &models[container].rules[key]["type"];
+        assert_eq!(variants, &models[list].rules[key]["type"]);
+        let variants = variants.as_array().unwrap();
+        assert_eq!(variants.last().unwrap(), &format!("{prefix}String"));
+        for variant in variants {
+            let name = variant.as_str().unwrap();
+            assert!(name.starts_with(prefix) && models.contains_key(name), "{name}");
+        }
+    }
+    assert_eq!(
+        models["vectorsdbCollection"].rules["attributes"]["type"],
+        json!(["attributeObject", "attributeVector"])
+    );
+}
