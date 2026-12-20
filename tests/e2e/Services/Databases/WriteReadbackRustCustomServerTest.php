@@ -121,9 +121,10 @@ final class WriteReadbackRustCustomServerTest extends Scope
         return [$php, $rust];
     }
 
-    public static function bulkActions(): array
+    public static function bulkActions(): \Iterator
     {
-        return [['bulkDelete'], ['bulkUpdate']];
+        yield 'delete' => ['bulkDelete'];
+        yield 'update' => ['bulkUpdate'];
     }
 
     #[DataProvider('bulkActions')]
