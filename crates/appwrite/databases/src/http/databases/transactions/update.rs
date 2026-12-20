@@ -3,7 +3,7 @@
 //! extends ([`update`]).
 //!
 //! A rollback, a commit of a transaction that staged nothing, and a commit of plain staged single
-//! writes, bulk creates and bulk upserts ([`crate::commit`]) are served here. Any other commit is left to PHP.
+//! writes, bulk creates, upserts and ID-filtered deletes ([`crate::commit`]) are served here. Any other commit is left to PHP.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
