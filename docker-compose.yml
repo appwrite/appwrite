@@ -83,6 +83,7 @@ services:
       - appwrite-builds:/storage/builds:rw
       - appwrite-videos:/storage/videos:rw
       - appwrite-videos-tmp:/storage/videos-tmp:rw
+      - appwrite-distribution:/storage/distribution:rw
     depends_on:
       - redis
       - ${_APP_DB_HOST:-postgresql}
@@ -727,6 +728,7 @@ services:
       - appwrite-certificates:/storage/certificates:rw
       - appwrite-videos:/storage/videos:rw
       - appwrite-videos-tmp:/storage/videos-tmp:rw
+      - appwrite-distribution:/storage/distribution:rw
       - appwrite-config:/storage/config:rw
       - appwrite-imports:/storage/imports:rw
     extra_hosts:
@@ -1195,6 +1197,7 @@ services:
       - appwrite-certificates:/storage/certificates:rw
       - appwrite-videos:/storage/videos:rw
       - appwrite-videos-tmp:/storage/videos-tmp:rw
+      - appwrite-distribution:/storage/distribution:rw
       - appwrite-imports:/storage/imports:rw
     environment:
       - _APP_ENV
@@ -2693,4 +2696,6 @@ volumes:
   appwrite-videos: null
   # Scratch for source download + ffmpeg; swap this volume for block storage later.
   appwrite-videos-tmp: null
+  appwrite-distribution:
+    name: appwrite-distribution
   openruntimes-node-modules-cache: null
