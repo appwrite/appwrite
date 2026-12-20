@@ -13,7 +13,7 @@ fn public_imports_resolve() {
     #[cfg(feature = "health")]
     use appwrite::health as _;
     #[cfg(feature = "locale")]
-    use appwrite::locale::Locale as _;
+    use appwrite::locale as _;
     #[cfg(feature = "messaging")]
     use appwrite::messaging as _;
     #[cfg(feature = "php-std")]
