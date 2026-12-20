@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bytes::Bytes;
 use php_std::datetime::{DateTime, TzInfo};
@@ -210,19 +210,22 @@ pub(crate) struct Replayed {
 pub(crate) struct Failure<'a> {
     error: Box<utopia_database::Error>,
     operation: Option<&'a Operation>,
+    missing_field: bool,
 }
 
 /// The operations of the plan, in one transaction as the caller.
 pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Result<Replayed, Failure<'a>> {
     let current = AtomicUsize::new(usize::MAX);
+    let missing_field = AtomicBool::new(false);
     let keep_documents = plan.needs_upserts();
     let deleted: Mutex<Vec<Option<Document>>> = Mutex::new(Vec::new());
     let outcome = db
         .with_transaction(|| {
-            let (current, deleted) = (&current, &deleted);
+            let (current, deleted, missing_field) = (&current, &deleted, &missing_field);
             async move {
                 // Rebuild state on every retry. Only upserts need the previous document.
                 current.store(usize::MAX, Ordering::Relaxed);
+                missing_field.store(false, Ordering::Relaxed);
                 let mut state: HashMap<(usize, &str), Document> = HashMap::new();
                 let mut before = Vec::with_capacity(plan.operations.len());
                 for (index, operation) in plan.operations.iter().enumerate() {
@@ -261,7 +264,15 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                                         .await
                                 }
                             };
-                            db.with_request_timestamp(stamp, change).await?
+                            let result = db.with_request_timestamp(stamp, change).await;
+                            // Both the field and the document can be missing. Check visibility as
+                            // the caller while earlier operations are still in the transaction.
+                            if result.as_ref().is_err_and(|e| e.is_a(Kind::NotFound))
+                                && !db.get_document(table, id, Vec::new(), false).await?.is_empty()
+                            {
+                                missing_field.store(true, Ordering::Relaxed);
+                            }
+                            result?
                         }
                         Action::Delete => {
                             // Lock the event snapshot until deletion. Only this read is internal.
@@ -285,16 +296,28 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
         .await;
     match outcome {
         Ok(()) => Ok(Replayed { deleted: deleted.into_inner().unwrap_or_else(|e| e.into_inner()) }),
-        Err(error) => Err(Failure { error: Box::new(error), operation: plan.operations.get(current.into_inner()) }),
+        Err(error) => Err(Failure {
+            error: Box::new(error),
+            operation: plan.operations.get(current.into_inner()),
+            missing_field: missing_field.into_inner(),
+        }),
     }
 }
 
-/// What `Update.php`'s catch blocks answer a failed replay with.
+/// Map a failed replay to the committing API's document and numeric errors.
 pub(crate) fn refusal(api: Api, failure: Failure<'_>) -> Error {
-    let Failure { error, operation } = failure;
+    let Failure { error, operation, missing_field } = failure;
+    let change = operation.and_then(|op| match &op.action {
+        Action::Change { attribute, value, .. } => Some((attribute.as_str(), value)),
+        _ => None,
+    });
     let error = *error;
     let message = error.message().to_owned();
     if error.is_a(Kind::NotFound) {
+        if missing_field && let Some((attribute, _)) = change {
+            let kind = if api == Api::Tables { ErrorType::ColumnNotFound } else { ErrorType::AttributeNotFound };
+            return Error::with_params(kind, &[attribute]);
+        }
         return api.not_found(operation.map_or("unknown", |op| op.document_id.as_str()));
     }
     if error.is_a(Kind::Duplicate) || error.is_a(Kind::Conflict) {
@@ -305,9 +328,13 @@ pub(crate) fn refusal(api: Api, failure: Failure<'_>) -> Error {
     } else if error.is_a(Kind::Structure) {
         ErrorType::DocumentInvalidStructure
     } else if error.is_a(Kind::Limit) {
-        ErrorType::AttributeLimitExceeded
+        if change.is_some() && api == Api::Tables {
+            ErrorType::ColumnLimitExceeded
+        } else {
+            ErrorType::AttributeLimitExceeded
+        }
     } else if error.is_a(Kind::Type) {
-        if let Some(Action::Change { attribute, value, .. }) = operation.map(|op| &op.action) {
+        if let Some((attribute, value)) = change {
             if value.to_double() <= 0.0 {
                 return Error::with_message(ErrorType::GeneralArgumentInvalid, message);
             }

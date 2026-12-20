@@ -1714,11 +1714,13 @@ async fn numeric_commit_errors_roll_back_upserts_without_events() {
     let stack = serving("tx-commit-bounds").await;
     let key = key(&["documents.read", "documents.write"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    for (id, action, data, kind) in [
-        ("max", "increment", json!({"attribute":"pages","max":412}), "attribute_limit_exceeded"),
-        ("min", "decrement", json!({"column":"pages","min":412}), "attribute_limit_exceeded"),
-        ("type", "increment", json!({"column":"title"}), "attribute_type_invalid"),
-        ("zero", "increment", json!({"column":"pages","value":0}), "general_argument_invalid"),
+    for (api, id, action, data, kind) in [
+        (0, "max", "increment", json!({"attribute":"pages","max":412}), "attribute_limit_exceeded"),
+        (1, "min", "decrement", json!({"column":"pages","min":412}), "column_limit_exceeded"),
+        (1, "type", "increment", json!({"column":"title"}), "attribute_type_invalid"),
+        (1, "zero", "increment", json!({"column":"pages","value":0}), "general_argument_invalid"),
+        (0, "field", "increment", json!({"column":"absent"}), "attribute_not_found"),
+        (1, "column", "decrement", json!({"attribute":"absent"}), "column_not_found"),
     ] {
         stage(
             &stack,
@@ -1728,7 +1730,7 @@ async fn numeric_commit_errors_roll_back_upserts_without_events() {
             &[("upsert", Some("b1"), json!({"title":"Never"})), (action, Some("b1"), data)],
         )
         .await;
-        let path = format!("{}/{id}", TRANSACTIONS[1]);
+        let path = format!("{}/{id}", TRANSACTIONS[api]);
         let failed = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
         assert_eq!(failed.kind(), kind);
         if id == "type" {
@@ -1739,7 +1741,29 @@ async fn numeric_commit_errors_roll_back_upserts_without_events() {
         assert_eq!(book.body["pages"], 412);
         assert_eq!(stack.get(&path, &keyed).await.body["status"], "failed");
     }
+    stage(&stack, "missing", "pending", &[], &[("increment", Some("gone"), json!({"column":"absent"}))]).await;
+    let path = format!("{}/missing", TRANSACTIONS[1]);
+    let missing = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+    assert_eq!(missing.kind(), "row_not_found");
     support::settle().await;
     assert!(messages(&stack.sent, "PUBLISH", "realtime").is_empty());
     remove_databases("tx-commit-bounds");
+}
+
+#[utopia_async::test]
+async fn a_missing_counter_does_not_reveal_an_unreadable_document() {
+    let stack = serving("tx-private-counter").await;
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[BOB], json!({})).await;
+    assert_eq!(created.status, 201);
+    let id = created.body["$id"].as_str().unwrap();
+    let target = "/v1/databases/legacy/collections/notes/documents/n1";
+    assert_eq!(stack.get(target, &[BOB]).await.status, 404);
+    let staged =
+        write(&stack, "PATCH", &format!("{target}/absent/increment"), &[BOB], json!({"transactionId":id})).await;
+    assert_eq!(staged.status, 200);
+    let path = format!("{}/{id}", TRANSACTIONS[0]);
+    let failed = write(&stack, "PATCH", &path, &[BOB], json!({"commit":true})).await;
+    assert_eq!((failed.status, failed.kind()), (404, "document_not_found"));
+    assert_eq!(stack.get(target, &[ADA]).await.body["text"], "Ada's");
+    remove_databases("tx-private-counter");
 }
