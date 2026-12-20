@@ -8,6 +8,8 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Utopia\Database\Document;
+use Utopia\Database\Query;
 
 final class ConsoleConsoleClientTest extends Scope
 {
@@ -171,6 +173,53 @@ final class ConsoleConsoleClientTest extends Scope
 
         // Sandbox providers (e.g. paypalSandbox) are included
         $this->assertContains('paypalSandbox', $providerIds);
+    }
+
+    public function testListOAuth2ProvidersWithQueries(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        /**
+         * Test for SUCCESS
+         */
+        $all = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers);
+        $this->assertSame(200, $all['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers, [
+            'queries' => [Query::equal('$id', ['github', 'google'])->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(2, $response['body']['total']);
+        $this->assertSame(['github', 'google'], \array_column($response['body']['oAuth2Providers'], '$id'));
+        $this->assertNotEmpty($response['body']['oAuth2Providers'][0]['parameters']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers, [
+            'queries' => [Query::limit(2)->toString(), Query::offset(1)->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($all['body']['total'], $response['body']['total']);
+        $this->assertSame(
+            \array_slice(\array_column($all['body']['oAuth2Providers'], '$id'), 1, 2),
+            \array_column($response['body']['oAuth2Providers'], '$id'),
+        );
+
+        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers, [
+            'queries' => [Query::cursorAfter(new Document(['$id' => 'amazon']))->toString(), Query::limit(1)->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($all['body']['oAuth2Providers'][1]['$id'], $response['body']['oAuth2Providers'][0]['$id']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers, [
+            'queries' => [Query::equal('parameters', ['clientId'])->toString()],
+        ]);
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
     }
 
     public function testListKeyScopes(): void

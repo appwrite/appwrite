@@ -671,6 +671,46 @@ export function draftsFromParsedConditions(
   })
 }
 
+/** A stored condition as the API returns it, or null for an `and`/`or` group. */
+function canonicalLeaf(item: unknown): string | null {
+  let value = item
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value) as unknown
+    } catch {
+      return null
+    }
+  }
+  if (!value || typeof value !== 'object') return null
+  const { method, attribute, valuesRaw } = readConditionRecord(value)
+  if (COMPOUND_CONDITION_METHODS.has(method)) return null
+  const values = Array.isArray(valuesRaw)
+    ? valuesRaw.map(coerceConditionValue)
+    : valuesRaw == null
+      ? []
+      : [coerceConditionValue(valuesRaw)]
+  return JSON.stringify([method, attribute, values])
+}
+
+/**
+ * True when the builder holds `conditions` without changing them: drafting
+ * and saving them again sends the same conditions. Not so for `and`/`or`
+ * groups, several values in one condition, or an attribute or operator the
+ * builder has no field for. Those are kept as stored, never rewritten.
+ */
+export function fitsConditionsBuilder(conditions: unknown): boolean {
+  const stored = Array.isArray(conditions) ? conditions : []
+  const parsed = parseFirewallConditions(stored)
+  const saved = parsed.length
+    ? serializeFirewallConditions(draftsFromParsedConditions(parsed))
+    : []
+  if (saved.length !== stored.length) return false
+  return stored.every((item, index) => {
+    const leaf = canonicalLeaf(item)
+    return leaf !== null && leaf === canonicalLeaf(saved[index])
+  })
+}
+
 /** Split an API attribute like `headers.x-custom` into attribute + key. */
 function splitDynamicAttribute(
   attribute: string,

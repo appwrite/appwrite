@@ -21,9 +21,9 @@ use utopia_database::value::{Array, ArrayKey, Ext, KeyRef, to_text};
 use utopia_database::{Database, Document, PermissionType, Query, Value};
 use utopia_query::{Method, OrderDirection, Value as QValue};
 
-/// `isTransactionTypeMismatch()` of either document API: legacy and TablesDB, a missing type
-/// being legacy.
-const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
+use crate::api::ALLOWED_TYPES;
+
+pub(crate) mod model;
 
 /// The state the staged operations leave one document in (`replay()`, one entry of its state).
 #[derive(Debug, Clone)]
@@ -48,8 +48,7 @@ pub(crate) enum Staged {
 /// to the caller, so the read sees the stored document alone.
 pub(crate) async fn transaction(context: &Context, db: &Database, transaction_id: &str) -> Result<Option<Document>> {
     let trusted = crate::api::trusted(context);
-    let read = db.get_document("transactions", transaction_id, Vec::new(), false);
-    let transaction = if trusted { db.authorization().skip(read).await? } else { read.await? };
+    let transaction = crate::staging::transaction(context, db, transaction_id).await?;
     if (trusted && transaction.is_empty()) || (!transaction.is_empty() && mismatch(&transaction)) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[transaction_id]));
     }
@@ -58,7 +57,7 @@ pub(crate) async fn transaction(context: &Context, db: &Database, transaction_id
 }
 
 /// `isTransactionTypeMismatch()`: `getAttribute('type') ?: 'legacy'` outside the allowed types.
-fn mismatch(transaction: &Document) -> bool {
+pub(crate) fn mismatch(transaction: &Document) -> bool {
     match transaction.get("type") {
         Some(kind) if kind.truthy() => match kind {
             Value::Str(kind) => !ALLOWED_TYPES.iter().any(|t| kind.as_bytes() == t.as_bytes()),
@@ -76,6 +75,16 @@ pub(crate) async fn logs(db: &Database, transaction: &Document) -> Result<Vec<Do
         Query::limit(i64::MAX),
     ];
     Ok(db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?)
+}
+
+/// Whether any operation is staged in `transaction`: `findOne('transactionLogs', ...)` of the commit.
+pub(crate) async fn staged_any(
+    db: &Database,
+    transaction: &Document,
+) -> std::result::Result<bool, utopia_database::Error> {
+    let queries = vec![Query::equal("transactionInternalId", [sequence_text(transaction)]), Query::limit(1)];
+    let found = db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?;
+    Ok(!found.is_empty())
 }
 
 /// Whether `operations` stage anything in collection `table`: when none do,
@@ -180,15 +189,14 @@ fn step(state: Staged, operation: &Document, document_id: &str) -> Option<Staged
             if staged_id(named, &fields).as_deref() != Some(document_id) {
                 return Some(state);
             }
-            let mut document = Document::from_array_unchecked(fields);
-            if action == "create" {
-                if !document.has("$id") {
-                    document.put("$id", Value::from(document_id));
-                }
-                Staged::Created(document)
-            } else {
-                Staged::Changed { upsert: true, document, increments: Vec::new() }
+            if action == "upsert" {
+                return upsert(state, fields, document_id);
             }
+            let mut document = Document::from_array_unchecked(fields);
+            if !document.has("$id") {
+                document.put("$id", Value::from(document_id));
+            }
+            Staged::Created(document)
         }
         "update" if named.as_deref() == Some(document_id) => update(state, fields(&data)?),
         "delete" if named.as_deref() == Some(document_id) => Staged::Deleted,
@@ -224,13 +232,27 @@ fn staged_id(named: Option<String>, fields: &Array) -> Option<String> {
 
 /// One document of a `bulkCreate` or `bulkUpsert` applied to its state.
 fn bulk_item(action: &str, state: Staged, fields: Array) -> Option<Staged> {
-    Some(match (action, state) {
-        ("bulkCreate", _) => Staged::Created(Document::from_array_unchecked(fields)),
-        (_, staged @ (Staged::Created(_) | Staged::Changed { .. })) => assign(staged, fields, true),
-        // PHP's `isset()` finds a deleted entry and fails setting its missing document: PHP alone
-        // handles it.
-        (_, Staged::Deleted | Staged::Unported) => return None,
-        _ => Staged::Changed { upsert: true, document: Document::from_array_unchecked(fields), increments: Vec::new() },
+    if action == "bulkCreate" {
+        return Some(Staged::Created(Document::from_array_unchecked(fields)));
+    }
+    let id = id_of(&fields)?;
+    upsert(state, fields, &id)
+}
+
+/// An `upsert` or one document of a `bulkUpsert` (`upsert()`): laid over the staged document, or
+/// a new document, created when the transaction deleted the stored one so its values are not
+/// merged back in.
+fn upsert(state: Staged, fields: Array, document_id: &str) -> Option<Staged> {
+    let fresh = |fields: Array| {
+        let mut document = Document::from_array_unchecked(fields);
+        document.put("$id", Value::from(document_id));
+        document
+    };
+    Some(match state {
+        staged @ (Staged::Created(_) | Staged::Changed { .. }) => assign(staged, fields, false),
+        Staged::Deleted => Staged::Created(fresh(fields)),
+        Staged::None => Staged::Changed { upsert: true, document: fresh(fields), increments: Vec::new() },
+        Staged::Unported => return None,
     })
 }
 

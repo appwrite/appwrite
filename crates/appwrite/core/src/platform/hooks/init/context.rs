@@ -76,13 +76,13 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
     // Download, view and preview read the token after this hook. A cache
     // miss returns before the action, so keep it on the context either way.
     context.resource_token = token.clone();
-    if !context.route.labels.cache || context.state.is_shadow() {
+    if !context.route.labels().cache || context.state.is_shadow() {
         return Ok(());
     }
     let roles = context.roles.clone();
     let key_user = roles::is_key(&roles);
     let privileged = context.is_privileged();
-    let preview = context.route.path == PREVIEW;
+    let preview = context.route.path() == PREVIEW;
     // `$plan['imageTransformations'] === -1`.
     let disabled = context.state.hooks.plan(context).is_some_and(|plan| {
         plan.get("imageTransformations").and_then(Value::as_i64) == Some(-1)
@@ -94,7 +94,7 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
     let key = cache_write::identifier(
         context.request.uri(),
         &cache_write::keyed(context.request.params(), &negotiated),
-        context.route.labels.cache_params,
+        context.route.labels().cache_params,
         context.request.header_or_empty("x-appwrite-project"),
     );
     let db = context.db()?;
@@ -176,9 +176,10 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
                 authorization.skip(db.update_document(&collection, file.id(), updates)).await?;
             }
         }
-        // `cacheControlForStorage` (CE: the same private max-age).
+        // `cacheControlForStorage`.
         if preview {
-            cache_control = format!("private, max-age={CACHE_TTL}");
+            cache_control =
+                context.state.hooks.storage_cache_control(context, &bucket, &file, CACHE_TTL, !negotiated.is_empty());
         }
     }
 

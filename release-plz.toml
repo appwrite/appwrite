@@ -106,8 +106,16 @@ name = "utopia-lock"
 git_tag_name = "rs/lock/{{ version }}"
 
 [[package]]
+name = "utopia-messaging"
+git_tag_name = "rs/messaging/{{ version }}"
+
+[[package]]
 name = "utopia-mongo"
 git_tag_name = "rs/mongo/{{ version }}"
+
+[[package]]
+name = "utopia-mqtt"
+git_tag_name = "rs/mqtt/{{ version }}"
 
 [[package]]
 name = "utopia-php-std"

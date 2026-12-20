@@ -71,6 +71,8 @@ pub struct EventState {
     pub sensitive: Vec<String>,
     /// The `database` and `collection` contexts of an event about a database's documents.
     pub database: Option<Box<crate::event::DatabaseContext>>,
+    /// The `bucket` context of an event about a bucket's files (`setContext('bucket', $bucket)`).
+    pub bucket: Option<Box<crate::event::BucketContext>>,
     /// The event's user, when the action sets one (`$queueForEvents->setUser()`,
     /// or `$user->setAttributes($profile)`): its message payload. `None` keeps
     /// the request's.
@@ -140,6 +142,8 @@ pub struct Context {
     /// The action answered and then failed (PHP sends a redirect, then
     /// throws): the error hook runs instead of the shutdown hooks.
     pub failed: bool,
+    /// Whether the action started something that cannot be undone ([`Context::commit`]).
+    committed: bool,
     /// The session store the request carries (`$store`): its key
     /// (the session cookie's name) and the decoded `id` and `secret`.
     pub store: Store,
@@ -170,12 +174,12 @@ impl Context {
     /// params set to `auto`, resolved from the `Accept` header (empty when
     /// the client accepts none of their types).
     pub fn negotiated_params(&self) -> Vec<(String, String)> {
-        if self.route.labels.cache_negotiate.is_empty() {
+        if self.route.labels().cache_negotiate.is_empty() {
             return Vec::new();
         }
         crate::platform::hooks::shutdown::cache_write::negotiated(
             self.request.params(),
-            self.route.labels.cache_negotiate,
+            self.route.labels().cache_negotiate,
             &self.request.header_line_or("accept", ""),
         )
     }
@@ -209,6 +213,7 @@ impl Context {
             abuse_params: Vec::new(),
             account_keys: Vec::new(),
             failed: false,
+            committed: false,
             store: Store::default(),
             sent: None,
             resource_token: None,
@@ -236,6 +241,20 @@ impl Context {
             platform_db: OnceLock::new(),
             auth_device: None,
         }
+    }
+
+    /// Keeps the request from PHP from here on ([`crate::fallback`]): what it declines after this
+    /// is an error. An action calls it just before work PHP would do a second time if it served the
+    /// request too, such as publishing a job that runs a function. The publish itself may fail
+    /// without saying whether the job was taken, so it counts as started.
+    pub fn commit(&mut self) {
+        self.committed = true;
+        self.response_headers.retain(|(name, _)| *name != crate::unported::HEADER);
+    }
+
+    /// Whether [`Context::commit`] was called.
+    pub(crate) fn committed(&self) -> bool {
+        self.committed
     }
 
     /// The value a trusted proxy forwarded in `header` (`x-forwarded-host`,
@@ -395,7 +414,15 @@ impl Context {
         &self,
         validator: &utopia_database::validator::queries::base::Queries,
     ) -> Result<Vec<Query>> {
-        let Some(value) = self.param("queries") else {
+        self.named_queries("queries", validator)
+    }
+
+    pub(super) fn named_queries(
+        &self,
+        name: &str,
+        validator: &utopia_database::validator::queries::base::Queries,
+    ) -> Result<Vec<Query>> {
+        let Some(value) = self.param(name) else {
             return Ok(Vec::new());
         };
         if value.is_null() {
@@ -403,7 +430,7 @@ impl Context {
         }
         let value = utopia_database::Value::from_json(value);
         if !validator.is_valid(&value) {
-            return Err(Error::invalid_param("queries", &validator.description()));
+            return Err(Error::invalid_param(name, &validator.description()));
         }
         let utopia_database::Value::Array(items) = value else {
             return Ok(Vec::new());
@@ -570,10 +597,7 @@ impl Context {
 
     /// JSON response with PHP encoding.
     pub fn json<T: Serialize>(&self, status: StatusCode, model: &T) -> Response {
-        Response::json_bytes(
-            status,
-            php_std::json::to_vec(model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
-        )
+        Response::json_bytes(status, crate::response::encode(model).unwrap_or_else(|_| b"{}".to_vec()))
     }
 
     pub fn ok<T: Serialize>(&self, model: &T) -> Response {

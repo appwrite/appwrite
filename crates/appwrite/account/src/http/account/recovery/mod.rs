@@ -10,7 +10,7 @@ use utopia_http::Response;
 use appwrite_core::Result;
 use appwrite_core::database::documents::{self, Attributes, Token, User};
 use appwrite_core::database::unique_id;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::response::TokenModel;
 
 use crate::base::{hides_token_secret, owner_permissions, token_document};
@@ -30,12 +30,18 @@ pub(crate) struct Issued {
 /// while the account still has the address and is not blocked. Otherwise a token of a
 /// throwaway account is stored and deleted, so the answer looks and costs the same and
 /// nothing may be sent.
-pub(crate) async fn issue(context: &mut Context, email: &str, kind: i64, hash: &str, expire: Value) -> Result<Issued> {
+pub(crate) async fn issue(
+    context: &mut ActionContext<'_>,
+    email: &str,
+    kind: i64,
+    hash: &str,
+    expire: Value,
+) -> Result<Issued> {
     let db = context.db()?;
     let found = db.find_one("users", vec![Query::equal("email", [email])]).await?;
     let deliverable = !found.is_empty() && found.boolean("status") != Some(false);
     let (user_id, internal) = match deliverable {
-        true => (found.id().to_owned(), documents::internal_id(found.sequence_i64())),
+        true => (found.id().to_owned(), documents::internal_id(&found.sequence_text())),
         false => (unique_id(), Value::from(unique_id().as_str())),
     };
     let token = token_document(context, &user_id, internal, kind, hash, expire);
@@ -91,16 +97,16 @@ pub(crate) async fn issue(context: &mut Context, email: &str, kind: i64, hash: &
 /// The created recovery token (`201`, `token` model), its secret in the event payload. The
 /// secret is shown to API keys that can mint tokens (`users.write`), and only an API key learns
 /// the account: anyone else gets the token's ID as `userId`, which the update resolves back.
-pub(crate) fn respond(context: &mut Context, issued: &Issued, secret: &str, phrase: &str) -> Response {
+pub(crate) fn respond(context: &mut ActionContext<'_>, issued: &Issued, secret: &str, phrase: &str) -> Response {
     let mut token = Token::from(&issued.token);
     context.event_param("userId", issued.user_id.clone());
     context.event_param("tokenId", token.id.clone());
-    context.events.actor = Some(issued.profile.clone().unwrap_or_default().message_payload());
+    context.events().actor = Some(issued.profile.clone().unwrap_or_default().message_payload());
     let payload = TokenModel { token: &token, secret: Some(secret), phrase, reveal: true, render: context.render() };
     context.event_payload_sensitive(&payload, &["secret"]);
     let secret = if hides_token_secret(context) { "" } else { secret };
-    context.events.audit_resource = Some(format!("user/{}", issued.user_id));
-    if context.key.is_none() {
+    context.events().audit_resource = Some(format!("user/{}", issued.user_id));
+    if !context.has_api_key() {
         token.user_id = token.id.clone();
     }
     context.created(&TokenModel {
@@ -118,7 +124,7 @@ pub(crate) fn respond(context: &mut Context, issued: &Issued, secret: &str, phra
 /// registered it keeps no other way in, and the address is verified. Returns the token as it
 /// was stored; the account becomes the request's user.
 pub(crate) async fn reset(
-    context: &mut Context,
+    context: &mut ActionContext<'_>,
     profile: Document,
     verified: Document,
     password: &str,
@@ -130,7 +136,7 @@ pub(crate) async fn reset(
     use utopia_database::datetime::Timestamp;
 
     let user = User::from(&profile);
-    if context.project.auth_bool("personalDataCheck", false)
+    if context.project().auth_bool("personalDataCheck", false)
         && !personal_data_ok(
             Some(password),
             &user.id,
@@ -138,44 +144,38 @@ pub(crate) async fn reset(
             user.name.as_deref(),
             user.phone.as_deref(),
             false,
-            &context.project.auth_strings("personalDataDenyList"),
+            &context.project().auth_strings("personalDataDenyList"),
         )
     {
         return Err(Error::new(ErrorType::UserPasswordPersonalData));
     }
-    context.authorization.add_role(&crate::base::user_role(&user.id));
+    context.authorization().add_role(&crate::base::user_role(&user.id));
     let new_password = proofs::hash_password(password.to_owned()).await?;
-    let limit = context.project.auth_int("passwordHistory", 0);
-    let mut history = user.password_history.clone();
+    let limit = context.project().auth_int("passwordHistory", 0);
     if limit > 0 {
         let proof = proofs::proof();
         let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
         let options = user.hash_options.clone().unwrap_or_else(|| serde_json::json!({}));
-        if proofs::in_history(kind, options, password.to_owned(), history.clone()).await? {
+        if proofs::in_history(kind, options, password.to_owned(), user.history_strings()).await? {
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
-        }
-        history.push(new_password.clone());
-        let keep = limit as usize;
-        if history.len() > keep {
-            history.drain(..history.len() - keep);
         }
     }
     let pwned = crate::changes::pwned(context, password).await?;
     // The request's user, as PHP's hook gets it (`Recovery/Update.php` passes `&$user`).
-    let requester = context.user.clone();
-    context.state.hooks.password_validator(context, password, requester.as_ref()).await?;
+    let requester = context.user().cloned();
+    context.validate_password(password, requester.as_ref()).await?;
 
     let proof = proofs::proof();
     let mut updates = Document::default();
     updates.put("password", Value::from(new_password.as_str()));
-    updates.put("passwordHistory", documents::strings(&history));
+    user.update_history(&mut updates, &new_password, limit);
     updates.put("passwordPwned", pwned.map(Value::Bool).unwrap_or(Value::Null));
     updates.put("passwordUpdate", Timestamp::now().into());
     updates.put("hash", Value::from(proof.name()));
     updates.put("hashOptions", proofs::hash_options(proof.as_ref()));
 
     let db = context.db()?;
-    let console = context.project.is_console();
+    let console = context.project().is_console();
     let spent = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let user = user.clone();
@@ -199,7 +199,7 @@ pub(crate) async fn reset(
                     .map_err(|e| utopia_database::Error::new(Kind::Exception, e.message.into_owned()))?;
                 claimed = true;
             }
-            crate::changes::delete_recovery_tokens(&db, user.sequence).await?;
+            crate::changes::delete_recovery_tokens(&db, &user.sequence).await?;
             if !guarded {
                 updates.put("emailVerification", Value::Bool(true));
             }
@@ -215,7 +215,7 @@ pub(crate) async fn reset(
     let stored = db.get_document("users", &user.id, Vec::new(), false).await?;
     let mut fresh = User::from(&stored);
     fresh.sessions = user.sessions.clone();
-    if context.project.auth_bool("invalidateSessions", true) {
+    if context.project().auth_bool("invalidateSessions", true) {
         crate::changes::invalidate_authentication(&db, &fresh, None).await?;
     }
     db.purge_cached_document("users", &fresh.id).await?;
@@ -224,13 +224,13 @@ pub(crate) async fn reset(
         // Before the request's own event, which would reach the registrant with the claimant's data.
         context.realtime_sessions_deleted(&fresh.id).await;
     }
-    context.events.actor = Some(fresh.message_payload());
-    context.user = Some(fresh);
+    context.events().actor = Some(fresh.message_payload());
+    context.set_user(fresh);
     Ok(document)
 }
 
 /// The spent recovery token (`200`, `token` model as stored), in the event payload too.
-pub(crate) fn reset_response(context: &mut Context, user_id: &str, token: &Document) -> Response {
+pub(crate) fn reset_response(context: &mut ActionContext<'_>, user_id: &str, token: &Document) -> Response {
     let token = Token::from(token);
     context.event_param("userId", user_id.to_owned());
     context.event_param("tokenId", token.id.clone());

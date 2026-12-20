@@ -42,7 +42,9 @@ use crate::classes::engine::{
     call_method_cached, has_exception, too_few,
 };
 use crate::classes::leaf::{self, CLASS, Method, stored};
-use crate::ffi::{object_init_ex, zend_declare_typed_property, zend_std_get_static_property};
+use crate::ffi::{
+    object_init_ex, php_log_err_with_severity, zend_declare_typed_property, zend_std_get_static_property,
+};
 use crate::libraries::Library;
 use crate::panic::guard_engine;
 
@@ -166,6 +168,8 @@ impl State {
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::new());
+    /// Shutdown could not clear the table. The next access must start with an empty one.
+    static RESET_PENDING: Cell<bool> = const { Cell::new(false) };
     /// `RouteMatch`'s class entry once found this request.
     static ROUTE_MATCH_CLASS: Cell<*const ClassEntry> = const { Cell::new(std::ptr::null()) };
     /// Where PHP keeps each static property this request, once found.
@@ -173,7 +177,13 @@ thread_local! {
 }
 
 fn state<R>(work: impl FnOnce(&mut State) -> R) -> R {
-    STATE.with(|state| work(&mut state.borrow_mut()))
+    STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        if RESET_PENDING.replace(false) {
+            *state = State::new();
+        }
+        work(&mut state)
+    })
 }
 
 /// `BP_VAR_W`.
@@ -260,15 +270,24 @@ pub fn request_shutdown() {
     if ROUTER.load(Ordering::Acquire).is_null() {
         return;
     }
-    STATE.with(|state| {
-        if let Ok(mut state) = state.try_borrow_mut() {
+    let deferred = STATE.with(|state| match state.try_borrow_mut() {
+        Ok(mut state) => {
             *state = State::new();
+            false
         }
+        Err(_) => true,
     });
+    RESET_PENDING.set(deferred);
     ROUTE_MATCH_CLASS.with(|class| class.set(std::ptr::null()));
     SLOTS.with(|slots| slots.iter().for_each(|slot| slot.set(std::ptr::null_mut())));
     for cache in [&RESOLVE_PARAMS_CACHE, &GET_PATH_CACHE, &GET_METHODS_CACHE, &SET_PATH_PARAM_CACHE] {
         cache.reset();
+    }
+    if deferred {
+        // PHP's php_log_err macro writes directly to the log. A warning can invoke a throwing handler.
+        let message = c"Cannot reset the router while it is in use, deferring reset until the next access";
+        // SAFETY: PHP is still active at request shutdown and the message is a static C string.
+        unsafe { php_log_err_with_severity(message.as_ptr(), libc::LOG_NOTICE) };
     }
 }
 

@@ -51,7 +51,7 @@ use crate::validator::authorization::Authorization;
 use crate::value::{Array, Value};
 
 pub(crate) mod documents;
-mod operators;
+pub(crate) mod operators;
 pub(crate) mod query;
 mod schema;
 pub(crate) mod store;
@@ -244,6 +244,10 @@ pub(crate) fn filter(value: &str) -> String {
 impl Adapter for Memory {
     fn state(&self) -> &State {
         &self.state
+    }
+
+    fn engine_name(&self) -> &'static str {
+        "memory"
     }
 
     fn as_any(&self) -> &dyn Any {
