@@ -2,6 +2,9 @@
 
 mod account;
 mod executions;
+mod static_list;
+
+pub use static_list::StaticList;
 
 use std::sync::Arc;
 
@@ -459,14 +462,6 @@ impl Parameter for StaticQueries {
 
 /// Runtime counterpart of the PHP-only static query declaration.
 pub struct StaticQueryList(pub &'static StaticSchema, pub &'static str);
-
-impl Input for StaticQueryList {
-    type Output = Queries;
-
-    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
-        context.named_queries(name, &self.0.validator()).map(Queries)
-    }
-}
 
 impl Parameter for StaticQueryList {
     fn metadata(&self) -> Value {

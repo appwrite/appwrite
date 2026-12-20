@@ -268,6 +268,32 @@ trait LocaleBase
         }
     }
 
+    public function testListCodesWithoutLimit(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $all = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers);
+        $this->assertSame(200, $all['headers']['status-code']);
+        $codes = \array_column($all['body']['localeCodes'], 'code');
+        $this->assertGreaterThan(25, \count($codes));
+        \sort($codes);
+
+        $ordered = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers, [
+            'queries' => [Query::orderAsc('code')->toString()],
+        ]);
+        $this->assertSame(200, $ordered['headers']['status-code']);
+        $this->assertSame($codes, \array_column($ordered['body']['localeCodes'], 'code'));
+
+        $missing = $this->client->call(Client::METHOD_GET, '/locale/codes', $headers, [
+            'queries' => [Query::cursorAfter(new Document(['$id' => 'missing']))->toString()],
+        ]);
+        $this->assertSame(400, $missing['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $missing['body']['type']);
+    }
+
     public function testListCodesQueryAttributes(): void
     {
         $headers = array_merge([
