@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\E2E\Specs;
 
 use Appwrite\Platform\Modules\Advisor\Services\Http as AdvisorService;
+use Appwrite\Platform\Modules\Alerts\Services\Http as AlertsService;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
 use Appwrite\Platform\Modules\Migrations\Services\Http as MigrationsService;
@@ -189,6 +190,7 @@ final class SpecParityTest extends TestCase
         yield 'Migrations' => ['Migrations', MigrationsService::class];
         yield 'Organization' => ['Organization', OrganizationService::class];
         yield 'Advisor' => ['Advisor', AdvisorService::class];
+        yield 'Alerts' => ['Alerts', AlertsService::class];
         yield 'Presences' => ['Presences', PresencesService::class];
         yield 'Project' => ['Project', ProjectService::class];
         yield 'Messaging' => ['Messaging', MessagingService::class];
@@ -224,7 +226,7 @@ final class SpecParityTest extends TestCase
         // Only resolve the reference actions after checking that the exporter did not load them.
         $actions = (new $service())->getActions();
         $names = \array_column($routes[\strtolower($module)], 'name');
-        if (\in_array($module, ['VCS', 'Webhooks', 'Organization', 'Project'], true)) {
+        if (\in_array($module, ['Alerts', 'VCS', 'Webhooks', 'Organization', 'Project'], true)) {
             // Callback and other internal actions have no SDK method.
             $actions = \array_filter($actions, static fn ($action) => !empty($action->getLabels()['sdk']));
         }

@@ -159,6 +159,8 @@ pub enum Group {
     Messaging,
     Account,
     Advisor,
+    Alerts,
+    Escalations,
     Health,
     Locale,
     Migrations,

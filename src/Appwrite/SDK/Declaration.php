@@ -2,6 +2,7 @@
 
 namespace Appwrite\SDK;
 
+use Appwrite\Alert\Severity;
 use Appwrite\Auth\Validator\Hash\Argon2;
 use Appwrite\Auth\Validator\Hash\Bcrypt;
 use Appwrite\Auth\Validator\Hash\PHPass;
@@ -16,6 +17,7 @@ use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Operation;
 use Appwrite\Utopia\Database\Validator\ProjectId;
+use Appwrite\Utopia\Database\Validator\Queries\Alerts;
 use Appwrite\Utopia\Database\Validator\Queries\Branches;
 use Appwrite\Utopia\Database\Validator\Queries\Collections;
 use Appwrite\Utopia\Database\Validator\Queries\ConsoleOAuth2Providers;
@@ -23,6 +25,7 @@ use Appwrite\Utopia\Database\Validator\Queries\Continents;
 use Appwrite\Utopia\Database\Validator\Queries\Countries;
 use Appwrite\Utopia\Database\Validator\Queries\Currencies;
 use Appwrite\Utopia\Database\Validator\Queries\Databases;
+use Appwrite\Utopia\Database\Validator\Queries\Escalations;
 use Appwrite\Utopia\Database\Validator\Queries\FileTokens;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Indexes;
@@ -34,6 +37,7 @@ use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
 use Appwrite\Utopia\Database\Validator\Queries\Migrations;
+use Appwrite\Utopia\Database\Validator\Queries\Monitors;
 use Appwrite\Utopia\Database\Validator\Queries\Notifications;
 use Appwrite\Utopia\Database\Validator\Queries\OAuth2Providers;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
@@ -81,6 +85,7 @@ use Utopia\Validator\Hostname;
 use Utopia\Validator\Identifier;
 use Utopia\Validator\Integer;
 use Utopia\Validator\IP;
+use Utopia\Validator\JSON;
 use Utopia\Validator\JSON\FCM;
 use Utopia\Validator\JSON\ObjectValidator;
 use Utopia\Validator\Label;
@@ -220,6 +225,13 @@ final class Declaration
             'AuthMethods' => new WhiteList(array_keys(Config::getParam('auth')), $param['strict']),
             'OAuthProviders' => new WhiteList(array_keys(Config::getParam('oAuthProviders', [])), $param['strict']),
             'OAuth2ProvidersQueries' => new OAuth2Providers(),
+            'AlertsQueries' => new Alerts(),
+            'MonitorsQueries' => new Monitors(),
+            'EscalationsQueries' => new Escalations(),
+            'MonitorSeverity' => new WhiteList(Severity::values(), true),
+            'AlertRoles' => new WhiteList(Config::getParam('alerts', [])['roles'] ?? [], true),
+            'EscalationReference' => static fn (Database $dbForPlatform) => new AnyOf([new WhiteList([''], true), new UID($dbForPlatform->getMaxUidLength())], AnyOf::TYPE_STRING),
+            'JSON' => new JSON(),
             'PresencesQueries' => new Presences(),
             'PresenceExpiry' => static fn () => new Datetime(new \DateTime(), (new \DateTime())->modify('+30 days'), requireDateInFuture: true),
             'PoliciesQueries' => new Policies(),

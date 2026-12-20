@@ -64,7 +64,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&PhpService("advisor", http::advisor::ROUTES), Routing::Php),
     (&PhpService("reviews", &[]), Routing::Php),
     (&PhpService("videos", &[]), Routing::Php),
-    (&PhpService("alerts", &[]), Routing::Php),
+    (&PhpService("alerts", http::alerts::ROUTES), Routing::Php),
 ];
 
 /// Modules whose PHP actions are deleted: only Rust serves them, and nothing is left for its
