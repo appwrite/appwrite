@@ -12,9 +12,14 @@ impl Parameter for StaticQueries {
     }
 }
 
+pub mod advisor;
 pub mod console;
 pub mod locale;
+pub mod migrations;
 pub mod notifications;
+pub mod organization;
 pub mod proxy;
 pub mod tokens;
 pub mod usage;
+pub mod vcs;
+pub mod webhooks;

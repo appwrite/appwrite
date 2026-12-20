@@ -158,8 +158,10 @@ pub enum Group {
     /// `messaging`, a project service the console has none of.
     Messaging,
     Account,
+    Advisor,
     Health,
     Locale,
+    Migrations,
     Notifications,
     /// `mock`: the routes the e2e suites stand in for third parties with, served in development
     /// only.
@@ -172,6 +174,8 @@ pub enum Group {
     Token,
     Tokens,
     Usage,
+    Vcs,
+    Webhooks,
     /// `transactions`: the databases' transactions.
     Transactions,
     Users,
@@ -515,6 +519,7 @@ macro_rules! route {
           description: $description:expr,
           $(group: $group:expr,)?
           auth: $auth:expr,
+          $(preview_only: $preview_only:expr,)?
           $(preview_only_platforms: $preview_only_platforms:expr,)?
           $(method_type: $method_type:expr,)?
           $(content_type: $content_type:expr,)?
@@ -543,6 +548,7 @@ macro_rules! route {
             $crate::platform::Labels {
                 $(contract: Some(&$crate::platform::params::Contract {
                     summary: $summary, description: $description, group: $crate::route!(@or [None] $(Some($group))?), auth: $auth,
+                    preview_only: $crate::route!(@or [false] $($preview_only)?),
                     preview_only_platforms: $crate::route!(@or [&[]] $($preview_only_platforms)?),
                     method_type: $crate::route!(@or [None] $(Some($method_type))?),
                     content_type: $crate::route!(@or [None] $(Some($content_type))?),

@@ -7,11 +7,14 @@ use Appwrite\Auth\Validator\Hash\Bcrypt;
 use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
+use Appwrite\Event\Validator\Event;
 use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Operation;
+use Appwrite\Utopia\Database\Validator\ProjectId;
+use Appwrite\Utopia\Database\Validator\Queries\Branches;
 use Appwrite\Utopia\Database\Validator\Queries\Collections;
 use Appwrite\Utopia\Database\Validator\Queries\ConsoleOAuth2Providers;
 use Appwrite\Utopia\Database\Validator\Queries\Continents;
@@ -21,14 +24,20 @@ use Appwrite\Utopia\Database\Validator\Queries\Databases;
 use Appwrite\Utopia\Database\Validator\Queries\FileTokens;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Indexes;
+use Appwrite\Utopia\Database\Validator\Queries\Insights;
+use Appwrite\Utopia\Database\Validator\Queries\Installations;
+use Appwrite\Utopia\Database\Validator\Queries\Keys;
 use Appwrite\Utopia\Database\Validator\Queries\Languages;
 use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Messages;
+use Appwrite\Utopia\Database\Validator\Queries\Migrations;
 use Appwrite\Utopia\Database\Validator\Queries\Notifications;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Phones;
+use Appwrite\Utopia\Database\Validator\Queries\Projects;
 use Appwrite\Utopia\Database\Validator\Queries\Providers;
+use Appwrite\Utopia\Database\Validator\Queries\Reports;
 use Appwrite\Utopia\Database\Validator\Queries\Rules;
 use Appwrite\Utopia\Database\Validator\Queries\Scopes;
 use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
@@ -36,24 +45,37 @@ use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Topics;
 use Appwrite\Utopia\Database\Validator\Queries\Transactions;
+use Appwrite\Utopia\Database\Validator\Queries\Transfers;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
+use Appwrite\Utopia\Database\Validator\Queries\VcsRepositories;
+use Appwrite\Utopia\Database\Validator\Queries\Webhooks;
+use Appwrite\Vcs\Validator\Directory;
+use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\PermissionType;
 use Utopia\Database\Validator\Datetime;
 use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\Permissions;
+use Utopia\Database\Validator\Queries\Base;
+use Utopia\Database\Validator\Query\Limit as QueryLimit;
+use Utopia\Database\Validator\Query\Offset;
 use Utopia\Database\Validator\Roles;
 use Utopia\Database\Validator\UID;
+use Utopia\Domains\Validator\PublicDomain;
 use Utopia\Emails\Validator\Email;
 use Utopia\System\System;
+use Utopia\Validator\AnyOf;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Domain;
+use Utopia\Validator\Identifier;
 use Utopia\Validator\Integer;
 use Utopia\Validator\IP;
 use Utopia\Validator\JSON\FCM;
 use Utopia\Validator\JSON\ObjectValidator;
+use Utopia\Validator\Label;
+use Utopia\Validator\Multiple;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Numeric;
 use Utopia\Validator\Range;
@@ -98,7 +120,7 @@ final class Declaration
     public static function validator(array $param): Validator|\Closure
     {
         $validator = match ($param['validator']) {
-            'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, 0)),
+            'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, $param['min'] ?? 0)),
             'Range' => new Range($param['min'], $param['max']),
             'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
             'KeywordId' => new KeywordId($param['keyword']),
@@ -164,6 +186,25 @@ final class Declaration
             'Targets' => new Targets(),
             'Identities' => new Identities(),
             'Memberships' => new Memberships(),
+            'Directory' => new Directory($param['max']),
+            'ProjectId' => new ProjectId(),
+            'Region' => new WhiteList(array_keys(array_filter(Config::getParam('regions'), static fn ($region) => !$region['disabled']))),
+            'ProjectScopes' => new WhiteList(array_keys(Config::getParam('projectScopes')), $param['strict']),
+            'Projects' => new Projects(),
+            'Keys' => new Keys(),
+            'Transfers' => new Transfers(),
+            'IdentifierOrLabel' => new AnyOf([new Identifier($param['max']), new Label()], AnyOf::TYPE_STRING),
+            'Label' => new Label(),
+            'PublicURL' => static fn () => new Multiple([new URL($param['schemes']), new PublicDomain()], Multiple::TYPE_STRING),
+            'Event' => new Event(),
+            'Migrations' => new Migrations(),
+            'Branches' => new Branches(),
+            'Insights' => new Insights(),
+            'Installations' => new Installations(),
+            'LimitOffset' => new Base([new QueryLimit(), new Offset()]),
+            'VcsRepositories' => new VcsRepositories(),
+            'Webhooks' => new Webhooks(),
+            'Reports' => new Reports(),
             default => throw new \LogicException('Unknown SDK parameter validator'),
         };
         if (isset($param['arrayMax'])) {
@@ -180,6 +221,8 @@ final class Declaration
     /** @param array<string, mixed> $definition */
     private static function method(array $definition): Method
     {
+        $hide = ($definition['previewOnly'] ?? false) ? true : ($definition['previewOnlyPlatforms'] ?? false);
+
         return new Method(
             namespace: $definition['namespace'],
             group: $definition['group'],
@@ -193,7 +236,7 @@ final class Declaration
             requestExamples: $definition['requestExamples'] ?? [],
             contentType: isset($definition['contentType']) ? ContentType::from($definition['contentType']) : ContentType::JSON,
             type: isset($definition['type']) ? MethodType::from($definition['type']) : null,
-            hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : ($definition['previewOnlyPlatforms'] ?? false),
+            hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : $hide,
             public: $definition['public'] ?? true,
         );
     }

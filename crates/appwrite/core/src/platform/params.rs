@@ -594,8 +594,20 @@ pub enum SdkParameter {
     Optional(&'static str),
 }
 
+/// Consecutive models with the same status are alternatives for one response.
 fn sdk_responses(responses: &[(u16, &str)]) -> Value {
-    responses.iter().map(|(code, model)| json!({"code": code, "model": model})).collect()
+    responses
+        .chunk_by(|a, b| a.0 == b.0)
+        .map(|variants| {
+            let (code, first) = variants[0];
+            let model = if variants.len() == 1 {
+                Value::from(first)
+            } else {
+                variants.iter().map(|(_, model)| Value::from(*model)).collect()
+            };
+            json!({"code": code, "model": model})
+        })
+        .collect()
 }
 
 fn sdk_parameters(parameters: &[SdkParameter]) -> Value {
@@ -655,12 +667,15 @@ pub struct Contract {
     pub summary: &'static str,
     pub description: &'static str,
     pub group: Option<&'static str>,
+    /// Hide the entire operation outside preview, including the canonical document.
+    pub preview_only: bool,
     /// SDK platforms that expose the operation only in preview builds.
     pub preview_only_platforms: &'static [&'static str],
     pub method_type: Option<&'static str>,
     pub content_type: Option<&'static str>,
     pub auth: &'static [&'static str],
     pub params: &'static [Field],
+    /// Consecutive models with the same status are alternatives for one response.
     pub responses: &'static [(u16, &'static str)],
 }
 
@@ -756,7 +771,9 @@ impl Route {
             spec["contentType"] = content_type.into();
         }
         spec["auth"] = json!(contract.auth);
-        if !contract.preview_only_platforms.is_empty() {
+        if contract.preview_only {
+            spec["previewOnly"] = true.into();
+        } else if !contract.preview_only_platforms.is_empty() {
             spec["previewOnlyPlatforms"] = json!(contract.preview_only_platforms);
         }
         spec["params"] = contract.params.iter().map(|field| field()).collect();

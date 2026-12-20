@@ -4,7 +4,7 @@ use std::path::Path;
 
 use appwrite_server::MODULES;
 
-const VERBS: &[&str] = &["create", "get", "list", "update", "delete", "upsert", "increment", "decrement"];
+const VERBS: &[&str] = &["create", "get", "list", "update", "delete", "upsert", "increment", "decrement", "retry"];
 
 // Exact action and path pairs. Remove each entry when its declaration moves to a verb file.
 const EXCEPTIONS: &[(&str, &str)] = &[

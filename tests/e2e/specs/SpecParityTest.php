@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Specs;
 
+use Appwrite\Platform\Modules\Advisor\Services\Http as AdvisorService;
 use Appwrite\Platform\Modules\Databases\Services\Http as DatabasesService;
 use Appwrite\Platform\Modules\Messaging\Services\Http as MessagingService;
+use Appwrite\Platform\Modules\Migrations\Services\Http as MigrationsService;
+use Appwrite\Platform\Modules\Organization\Services\Http as OrganizationService;
 use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
+use Appwrite\Platform\Modules\VCS\Services\Http as VCSService;
+use Appwrite\Platform\Modules\Webhooks\Services\Http as WebhooksService;
 use Appwrite\Platform\Tasks\Specs;
 use Appwrite\Runtimes\Runtimes;
 use Appwrite\SDK\Method;
@@ -177,6 +182,11 @@ final class SpecParityTest extends TestCase
     public static function completeServices(): \Generator
     {
         yield 'Teams' => ['Teams', TeamsService::class];
+        yield 'VCS' => ['VCS', VCSService::class];
+        yield 'Webhooks' => ['Webhooks', WebhooksService::class];
+        yield 'Migrations' => ['Migrations', MigrationsService::class];
+        yield 'Organization' => ['Organization', OrganizationService::class];
+        yield 'Advisor' => ['Advisor', AdvisorService::class];
         yield 'Messaging' => ['Messaging', MessagingService::class];
     }
 
@@ -210,7 +220,11 @@ final class SpecParityTest extends TestCase
         // Only resolve the reference actions after checking that the exporter did not load them.
         $actions = (new $service())->getActions();
         $names = \array_column($routes[\strtolower($module)], 'name');
-        if ($module === 'Messaging') {
+        if (\in_array($module, ['VCS', 'Webhooks', 'Organization'], true)) {
+            // Callback and other internal actions have no SDK method.
+            $actions = \array_filter($actions, static fn ($action) => !empty($action->getLabels()['sdk']));
+        }
+        if ($module !== 'Teams') {
             $this->assertSame(\array_keys($actions), $names);
         } else {
             // Teams retains its HTTP dispatch order.

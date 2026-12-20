@@ -12,6 +12,7 @@ use Utopia\Platform;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Service;
+use Utopia\System\System;
 
 /** Register documentation in service order without constructing the corresponding HTTP actions. */
 final class SpecPlatform extends Appwrite
@@ -73,7 +74,7 @@ final class SpecPlatform extends Appwrite
 
             if (empty($this->routes[$module])) {
                 // A dropped export must never fall back to PHP for a migrated module.
-                if (\in_array($module, ['account', 'databases', 'messaging', 'teams'], true)) {
+                if (\in_array($module, ['account', 'advisor', 'databases', 'messaging', 'migrations', 'organization', 'teams', 'vcs', 'webhooks'], true)) {
                     throw new \LogicException("Missing Rust $module declarations");
                 }
                 parent::initHttp([$service]);
@@ -123,7 +124,7 @@ final class SpecPlatform extends Appwrite
             $validator = Declaration::validator($param);
             $route->param(
                 $param['name'],
-                $param['default'],
+                $param['validator'] === 'Region' ? System::getEnv('_APP_REGION', $param['default']) : $param['default'],
                 $validator,
                 $param['description'],
                 $param['optional'] ?? false,
