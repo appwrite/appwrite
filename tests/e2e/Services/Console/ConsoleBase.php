@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Console;
 
 use Tests\E2E\Client;
+use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\System\System;
@@ -29,6 +30,9 @@ trait ConsoleBase
             $all = $this->client->call(Client::METHOD_GET, $path, $headers);
             $this->assertSame(200, $all['headers']['status-code']);
             $this->assertCount($all['body']['total'], $all['body']['scopes']);
+            $expected = \array_keys(Config::getParam($kind . 'Scopes'));
+            $actual = \array_column($all['body']['scopes'], '$id');
+            $this->assertTrue($expected === $actual, "Unexpected $kind scope order");
 
             $queries = [Query::orderAsc('$id')->toString(), Query::limit(2)->toString()];
             $first = $this->client->call(Client::METHOD_GET, $path, $headers, ['queries' => $queries]);
