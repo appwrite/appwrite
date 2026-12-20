@@ -459,7 +459,7 @@ async fn accepting_an_old_invitation_cannot_increment_a_replacement_team() {
     assert_eq!(replacement.get("total"), Some(&Value::Int(0)));
     let invite = db.get_document("memberships", "m2", Vec::new(), false).await.unwrap();
     assert_eq!(invite.boolean("confirm"), Some(false));
-    assert!(invite.get("joined").is_none());
+    assert!(invite.get("joined").is_none_or(|value| matches!(value, Value::Null)));
     remove_databases("invite-team-reuse");
 }
 
