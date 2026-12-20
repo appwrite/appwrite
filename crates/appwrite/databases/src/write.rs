@@ -944,7 +944,10 @@ pub(crate) async fn list_cache(db: &Database, database: &Document, collection_id
 /// The `requestTimestamp` resource: `X-Appwrite-Timestamp` as `new \DateTime($header)`, `None`
 /// without it.
 pub(crate) fn request_timestamp(context: &Context) -> Result<Option<php_std::datetime::DateTime>> {
-    let header = context.request.header_or_empty("x-appwrite-timestamp");
+    parse_timestamp(context.request.header_or_empty("x-appwrite-timestamp"))
+}
+
+pub(crate) fn parse_timestamp(header: &str) -> Result<Option<php_std::datetime::DateTime>> {
     if header.is_empty() {
         return Ok(None);
     }

@@ -143,6 +143,7 @@ final class SpecParityTest extends TestCase
             }
             if ($api === 'Databases') {
                 $contracts['Collections\\Documents\\Get'] = 'getDocument';
+                $contracts['Collections\\Documents\\Delete'] = 'deleteDocument';
                 $contracts['Collections\\Documents\\XList'] = 'listDocuments';
                 $contracts['Collections\\Documents\\Queries\\Create'] = 'createDocumentsQuery';
                 $contracts['Collections\\Documents\\Attribute\\Decrement'] = 'decrementDocumentAttribute';
@@ -156,6 +157,7 @@ final class SpecParityTest extends TestCase
             }
             if ($api === 'TablesDB') {
                 $contracts['Tables\\Rows\\Get'] = 'getRow';
+                $contracts['Tables\\Rows\\Delete'] = 'deleteRow';
                 $contracts['Tables\\Rows\\XList'] = 'listRows';
                 $contracts['Tables\\Rows\\Queries\\Create'] = 'createRowsQuery';
                 $contracts['Tables\\Rows\\Column\\Decrement'] = 'decrementRowColumn';
