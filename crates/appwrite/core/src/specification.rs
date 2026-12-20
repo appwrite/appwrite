@@ -12,6 +12,7 @@ mod policy;
 mod project;
 mod request;
 mod response;
+mod services;
 mod usage;
 
 pub use account::register_account_models;
@@ -24,6 +25,7 @@ pub use policy::register_policy_models;
 pub use project::register_project_models;
 pub use request::validator_catalogs;
 pub use response::{Model, Models};
+pub use services::register_services_models;
 pub use usage::register_usage_models;
 
 use std::collections::{HashMap, HashSet};
