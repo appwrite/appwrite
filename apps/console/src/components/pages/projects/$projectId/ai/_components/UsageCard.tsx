@@ -61,12 +61,13 @@ export function UsageCard({ projectId }: { projectId: string }) {
   const inputTokens = sumUsageChartPoints(inputTokensPoints)
   const outputTokens = sumUsageChartPoints(outputTokensPoints)
   // A failed or loading cache query leaves the share out, never reads as 0%.
-  const cachedShare = cachedInputTokensQuery.data
-    ? getAICachedInputShare(
-        sumUsageChartPoints(cachedInputTokensQuery.data.chartPoints),
-        inputTokens,
-      )
-    : null
+  const cachedShare =
+    cachedInputTokensQuery.data && !cachedInputTokensQuery.isError
+      ? getAICachedInputShare(
+          sumUsageChartPoints(cachedInputTokensQuery.data.chartPoints),
+          inputTokens,
+        )
+      : null
 
   return (
     <DualUsageCard
