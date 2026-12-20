@@ -1,6 +1,9 @@
-//! SDK parameters shared by the PHP-served Functions and Sites variable writes.
+//! Environment variables shared by Functions and Sites.
+use appwrite_core::database::documents::{is_text, sequence_text};
 use appwrite_core::platform::params::Parameter;
+use appwrite_core::{Error, ErrorType, Result};
 use serde_json::{Value, json};
+use utopia_database::{Database, Document};
 
 pub enum VariableField {
     Id,
@@ -36,4 +39,16 @@ impl Parameter for VariableField {
             }
         }
     }
+}
+
+/// Match the parent's internal sequence and type before rendering the variable.
+pub async fn get(db: &Database, owner: &Document, resource_type: &str, id: &str) -> Result<Document> {
+    let variable = db.get_document("variables", id, Vec::new(), false).await?;
+    if variable.is_empty()
+        || !is_text(&variable, "resourceInternalId", &sequence_text(owner))
+        || !is_text(&variable, "resourceType", resource_type)
+    {
+        return Err(Error::new(ErrorType::VariableNotFound));
+    }
+    Ok(variable)
 }

@@ -5,7 +5,7 @@ pub mod executions;
 pub mod functions;
 pub mod variables;
 
-use utopia_database::Document;
+use utopia_database::{Database, Document};
 
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
@@ -37,7 +37,11 @@ pub const ROUTES: &[Route] = &[
 pub(crate) async fn function(context: &mut Context) -> Result<Document> {
     let db = context.db()?;
     let id = context.required_str("functionId", &appwrite_core::validators::uid_for(&db))?;
-    let function = db.get_document("functions", &id, Vec::new(), false).await?;
+    find_function(&db, &id).await
+}
+
+pub(crate) async fn find_function(db: &Database, id: &str) -> Result<Document> {
+    let function = db.get_document("functions", id, Vec::new(), false).await?;
     if function.is_empty() {
         return Err(Error::new(ErrorType::FunctionNotFound));
     }

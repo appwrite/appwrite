@@ -73,6 +73,17 @@ fn every_route_is_its_php_action() {
             let audit = route.audit().expect("writes are audited");
             assert_eq!(label(&source, "audits.event"), [audit.event], "{file}");
             assert_eq!(label(&source, "audits.resource"), [audit.resource], "{file}");
+        }
+        if matches!(route.name(), "getVariable" | "getDeployment") {
+            assert!(route.is_rust(), "{file}");
+            let spec = route.spec().expect("typed SDK read");
+            assert_eq!(spec["responses"][0]["code"], 200);
+            assert_eq!(
+                spec["responses"][0]["model"],
+                if route.name() == "getVariable" { "variable" } else { "deployment" }
+            );
+        }
+        if !route.is_rust() || matches!(route.name(), "getVariable" | "getDeployment") {
             let spec = route.spec().unwrap();
             let fields = spec["params"].as_array().unwrap();
             assert_eq!(fields.len(), params.len(), "{file}");

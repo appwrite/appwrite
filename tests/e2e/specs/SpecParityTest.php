@@ -213,12 +213,17 @@ final class SpecParityTest extends TestCase
     }
 
     #[RunInSeparateProcess]
-    public function testComputeWritesDoNotLoadPhpActions(): void
+    public function testComputeContractsDoNotLoadPhpActions(): void
     {
         $routes = $this->loadRustDeclarations();
         foreach (['Functions' => ['Function', 'Execution'], 'Sites' => ['Site', 'Log']] as $module => $resources) {
             $names = \array_column($routes[\strtolower($module)], 'name');
-            $expected = ['createVariable' => 'Variables\\Create', 'updateVariable' => 'Variables\\Update'];
+            $expected = [
+                'getDeployment' => 'Deployments\\Get',
+                'createVariable' => 'Variables\\Create',
+                'getVariable' => 'Variables\\Get',
+                'updateVariable' => 'Variables\\Update',
+            ];
             foreach ([...$resources, 'Deployment', 'Variable'] as $resource) {
                 $expected["delete{$resource}"] = "{$resource}s\\Delete";
             }
