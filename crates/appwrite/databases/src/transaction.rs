@@ -299,18 +299,25 @@ fn bulk_item(action: &str, state: Staged, fields: Array) -> Option<Staged> {
 /// An `upsert` or one document of a `bulkUpsert` (`upsert()`): laid over the staged document, or
 /// a new document, created when the transaction deleted the stored one so its values are not
 /// merged back in.
-fn upsert(state: Staged, fields: Array, document_id: &str) -> Option<Staged> {
-    let fresh = |fields: Array| {
-        let mut document = Document::from_array_unchecked(fields);
-        document.put("$id", Value::from(document_id));
-        document
-    };
-    Some(match state {
-        staged @ (Staged::Created(_) | Staged::Changed { .. }) => assign(staged, &fields),
-        Staged::Deleted => Staged::Created(fresh(fields)),
-        Staged::None => Staged::Changed { upsert: true, document: fresh(fields), increments: Vec::new() },
-        Staged::Unported => return None,
-    })
+fn upsert(mut state: Staged, fields: Array, document_id: &str) -> Option<Staged> {
+    // An earlier update may have staged only a patch. PHP sets the operation's ID
+    // on every upsert so later bulk filters can match it before the stored row is read.
+    match &mut state {
+        Staged::Created(document) | Staged::Changed { document, .. } => {
+            document.put("$id", Value::from(document_id));
+            Some(assign(state, &fields))
+        }
+        Staged::Deleted | Staged::None => {
+            let mut document = Document::from_array_unchecked(fields);
+            document.put("$id", Value::from(document_id));
+            Some(if matches!(state, Staged::Deleted) {
+                Staged::Created(document)
+            } else {
+                Staged::Changed { upsert: true, document, increments: Vec::new() }
+            })
+        }
+        Staged::Unported => None,
+    }
 }
 
 /// An `update` of the document: its values laid over the staged ones, cancelling increments of

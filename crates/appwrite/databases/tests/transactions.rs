@@ -176,6 +176,28 @@ async fn upserts_and_bulk_creates_read_as_staged() {
         "{}",
         recreated.raw
     );
+    // A patch has no ID field until the upsert puts the operation's ID on it.
+    let ids = Query::equal("$id", ["b1", "b2"]).to_json().unwrap();
+    stage(
+        &stack,
+        "patched",
+        "pending",
+        &[],
+        &[
+            ("update", Some("b1"), json!({"title":"First"})),
+            ("update", Some("b2"), json!({"title":"Second"})),
+            ("upsert", Some("b1"), json!({"$id":"ignored","pages":10})),
+            ("bulkUpsert", None, json!([{"$id":"b2","pages":20}])),
+            ("bulkUpdate", None, json!({"queries":[ids],"data":{"title":"Matched"}})),
+        ],
+    )
+    .await;
+    for (id, pages) in [("b1", 10), ("b2", 20)] {
+        let row = stack.get(&format!("{BOOKS}/{id}?transactionId=patched"), &keyed).await;
+        assert_eq!(row.body["$id"], id);
+        assert_eq!(row.body["title"], "Matched");
+        assert_eq!(row.body["pages"], pages);
+    }
     remove_databases("tx-upsert");
 }
 
