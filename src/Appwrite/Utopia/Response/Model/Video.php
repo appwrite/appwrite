@@ -206,6 +206,14 @@ class Video extends Model
                 'example' => [],
                 'array' => true,
             ])
+            ->addRule('protection', [
+                'type' => self::TYPE_ENUM,
+                'description' => 'How the video is protected: `none`, or `drm` when its renditions are encrypted and play only with a licence from one of the project\'s video providers.',
+                'default' => 'none',
+                'example' => 'none',
+                'enum' => ['none', 'drm'],
+                'enumSDKName' => 'VideoProtection',
+            ])
         ;
     }
 

@@ -155,6 +155,12 @@ class VideoRendition extends Model
                 'default' => 0,
                 'example' => 18350080,
             ])
+            ->addRule('encryption', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Encryption scheme the rendition is packaged with: `cenc` for DASH or `cbcs` for CMAF. Empty when the rendition is in the clear.',
+                'default' => '',
+                'example' => 'cbcs',
+            ])
         ;
     }
 

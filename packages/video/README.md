@@ -17,7 +17,9 @@ dependency is [`utopia-php/console`](https://github.com/utopia-php/console), whi
 line at the end of a job — and even that can be replaced with a `Reporter` of your own.
 
 It takes local files in, writes local files out, and describes what it produced. It does not talk to
-cloud storage, a database, or an HTTP layer — that is the calling application's job.
+cloud storage, a database, or an HTTP layer — that is the calling application's job. The one
+exception is DRM: a provider reaches its licence server, through a transport the application can
+replace with its own.
 
 See [docs/design.md](docs/design.md) for the full design.
 
@@ -190,11 +192,18 @@ codec first; a stream that is not a subtitle is refused with an `Input` exceptio
 One class per backend, each declaring what it can do by implementing capability interfaces from
 `Utopia\Video\Adapter`:
 
-| Backend            | Binary    | Implements            |
-| ------------------ | --------- | --------------------- |
-| `Adapter\FFmpeg`   | `ffmpeg`  | `Encoder`, `Packager` |
-| `Adapter\FFprobe`  | `ffprobe` | `Probe`               |
-| `Adapter\Mock`     | none      | all three             |
+| Backend            | Binary     | Implements                         |
+| ------------------ | ---------- | ---------------------------------- |
+| `Adapter\FFmpeg`   | `ffmpeg`   | `Encoder`, `Packager`              |
+| `Adapter\Shaka`    | `packager` | `Packager`, `Protector`            |
+| `Adapter\FFprobe`  | `ffprobe`  | `Probe`                            |
+| `Adapter\Mock`     | none       | all of them                        |
+
+`Adapter\Shaka` drives [Shaka Packager](https://github.com/shaka-project/shaka-packager). It cannot
+encode, so `new Packager(new Shaka())` encodes each rung with ffmpeg first and hands Shaka the
+finished files. It writes DASH and CMAF, and it is the backend that can encrypt (see
+[Encryption](#encryption)). Its packages look like ffmpeg's: the same segment names, the same stream
+order, a static manifest.
 
 `new Encoder()` and `new Packager()` need nothing: each wires an `FFmpeg` to work with and an
 `FFprobe` to read with. Pass your own to replace either:
@@ -215,6 +224,85 @@ adapter you built yourself cannot quietly keep one of its own:
 ```php
 $encoder = new Encoder(probe: new MyProbe());
 ```
+
+### Encryption
+
+A DASH or CMAF output can be encrypted with Common Encryption, so it plays only on devices that got
+a licence for its key:
+
+```php
+use Utopia\Video\Adapter\Shaka;
+use Utopia\Video\Key;
+use Utopia\Video\Protection;
+
+$key = Key::random(iv: true);   // keep it: licences are made from it
+
+$package = (new Packager(new Shaka()))
+    ->open('/path/to/input.mp4')
+    ->add(new Representation(width: 1280, height: 720, video: 2538, audio: 128))
+    ->output((new Cmaf())->protect(new Protection(Protection::CBCS, $key)))
+    ->pack('/path/to/out');
+
+$package->encrypted($key->id);              // true
+$package->system(Protection::PLAYREADY);    // its PSSH box and header, for a manifest
+```
+
+- **Schemes.** `cenc` is what DASH players everywhere but Apple's read; `cbcs` is the one scheme every
+  system, FairPlay included, plays. `Protection::scheme($output)` picks `cbcs` for CMAF and `cenc` for
+  DASH. HLS segments are MPEG-TS and cannot be protected; package CMAF for encrypted HLS.
+- **Systems.** Widevine, PlayReady, Clear Key and, for `cbcs`, FairPlay are all signalled unless you
+  name fewer. Signalling is public and small; adding a system later means packaging again.
+- **Fail closed.** A protected output on a packager that does not implement `Adapter\Protector` is
+  refused before anything is encoded, and the package a packager returns is checked: every track has
+  to be encrypted with the key it was given, or `pack()` throws.
+- **Keys stay off the command line.** Shaka reads the key from a file only its process can read,
+  removed when the run ends, and failures never report key material.
+
+### DRM providers
+
+A `DRM` turns one device's licence request into a licence. The application makes and keeps the key,
+decides who may watch, and only then asks the provider:
+
+```php
+use Utopia\Video\DRM;
+
+$drm = new DRM\Multi(
+    new DRM\Widevine('widevine_test', $signingKey, $signingIv, 'https://license.uat.widevine.com'),
+    new DRM\PlayReady('https://licence.example.com/rightsmanager.asmx?kid={kid}&key={key:base64}'),
+);
+
+$licence = $drm->license(Protection::WIDEVINE, $challengeFromThePlayer, $protection);
+```
+
+| Provider        | Licenses   | Notes                                                                        |
+| --------------- | ---------- | ---------------------------------------------------------------------------- |
+| `DRM\Widevine`  | Widevine   | Google's licence service, with the request signed by the account             |
+| `DRM\PlayReady` | PlayReady  | Forwards the device's SOAP request; the endpoint is a URL template           |
+| `DRM\FairPlay`  | FairPlay   | Serves the certificate; asks the account holder's own key server, signed     |
+| `DRM\ClearKey`  | Clear Key  | No server at all: for development and tests                                  |
+| `DRM\Multi`     | its parts' | One provider per system                                                      |
+
+Every provider licenses the key it is handed, so one encrypted copy plays through all of them, a
+provider added after packaging included. Make the key with `Key::random()`. `PlayReady` hands it to
+its licence server through the endpoint's `{key:base64}` or `{key:hex}` placeholder.
+
+Apple runs no FairPlay licence service: the account holder runs the key server (Apple's KSM) with
+the credentials Apple issued them, and those never reach this library. `DRM\FairPlay` takes the
+public certificate, the key server's URL and a secret shared with it, and for each licence posts:
+
+```http
+POST {endpoint}
+Content-Type: application/json
+X-Signature: {hex HMAC-SHA256 of the body, keyed with the shared secret}
+
+{"spc": "<the device's request, base64>", "keyId": "<hex>", "key": "<hex>", "iv": "<hex>", "duration": 0}
+```
+
+The key server checks the signature, builds the licence (CKC) for that key and IV, and answers 200
+with it as it is. `duration` is the licence's lifetime in seconds, 0 for no limit.
+
+Providers reach their servers through a `Transport`. `Transport\Curl` (https only, no redirects, a
+bounded answer) is used unless you hand in your own with `setTransport()`.
 
 ### Untrusted sources
 
@@ -417,8 +505,12 @@ We use the [Utopia Framework](https://github.com/utopia-php/framework) contribut
 ## System Requirements
 
 Utopia Video requires PHP 8.5 or later, `ffmpeg` with `ffprobe` on the `PATH`, and
-[`utopia-php/console`](https://github.com/utopia-php/console) for status lines. The unit suite runs
-without either binary.
+[`utopia-php/console`](https://github.com/utopia-php/console) for status lines. Encryption needs
+Shaka Packager's `packager` on the `PATH` as well: the release it is written against is recorded in
+[docs/design.md](docs/design.md), and the worker image and the package CI job install that release
+from its official static builds, checked against their checksums. DRM providers need `ext-curl` for
+the default transport, and Widevine needs `ext-openssl` to sign. The unit suite runs without any of
+the binaries.
 
 ## Tests
 
@@ -490,7 +582,8 @@ extension.
 [MediaTest](tests/E2E/MediaTest.php) covers the same awkward properties as focused cases.
 
 `bin/monorepo check video` runs Pint, PHPStan and Rector. Tests that need an encoder skip themselves
-when one is not installed, as does the coroutine test without `ext-swoole`.
+when one is not installed, as do the Shaka tests without `packager` and the coroutine test without
+`ext-swoole`.
 
 ## Copyright and license
 

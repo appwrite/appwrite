@@ -120,7 +120,7 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 
 | ID | Severity | What it flags |
 | --- | --- | --- |
-| `php.appwrite.skip-ungated-load` | ERROR | Ungated skip + named-collection load outside the allowlist (video children / profiles exempt). |
+| `php.appwrite.skip-ungated-load` | ERROR | Ungated skip + named-collection load outside the allowlist (video children / profiles / DRM providers and keys exempt). |
 | `php.appwrite.global-authorization-disable` | ERROR | Request-wide authorization disable in handlers. |
 | `php.appwrite.route-without-scope` | ERROR | `/v1` route with no scope label. |
 | `php.appwrite.route-without-api-group` | ERROR | Non-public `/v1` route outside the `api` hook group. |

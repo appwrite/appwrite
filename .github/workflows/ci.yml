@@ -590,6 +590,23 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           ffmpeg -version | head -n 1
 
+      # video's Shaka tests encrypt with Shaka Packager, and skip without it. The worker image's
+      # pin (Dockerfile, SHAKA_VERSION and the sums of its two builds), so both run one binary.
+      - name: Install Shaka Packager
+        if: env.PACKAGE == 'video'
+        run: |
+          pin() { grep -F "ARG $1=" Dockerfile | cut -d= -f2; }
+          case "$(uname -m)" in
+            x86_64) asset=packager-linux-x64; sum=$(pin SHAKA_SHA256_AMD64) ;;
+            aarch64) asset=packager-linux-arm64; sum=$(pin SHAKA_SHA256_ARM64) ;;
+            *) echo "No Shaka Packager build for $(uname -m)" >&2; exit 1 ;;
+          esac
+          curl -fsSL -o "$RUNNER_TEMP/packager" \
+            "https://github.com/shaka-project/shaka-packager/releases/download/$(pin SHAKA_VERSION)/${asset}"
+          echo "${sum}  $RUNNER_TEMP/packager" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/packager" /usr/local/bin/packager
+          packager --version
+
       - name: Download the utopia extension
         if: matrix.extension
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

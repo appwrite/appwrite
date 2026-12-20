@@ -568,4 +568,112 @@ final class ParserMpdTest extends TestCase
 
         Mpd::read($manifest, $this->dir);
     }
+
+    /**
+     * The shape Shaka Packager writes: the generic Common Encryption element
+     * with the scheme and key ID, then one element per system.
+     */
+    private function protected(string $representation = ''): string
+    {
+        $this->write('init_0.mp4', 'init');
+        $this->write('chunk_0_00001.m4s', 'a');
+        $this->write('init_1.mp4', 'init');
+        $this->write('chunk_1_00001.m4s', 'b');
+
+        return $this->write('manifest.mpd', <<<XML
+            <?xml version="1.0" encoding="UTF-8"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" xmlns:mspr="urn:microsoft:playready" type="static" mediaPresentationDuration="PT4S">
+              <Period id="0">
+                <AdaptationSet id="0" contentType="video">
+                  <ContentProtection value="cbcs" schemeIdUri="urn:mpeg:dash:mp4protection:2011" cenc:default_KID="9f3c1a0e-5b7d-4c2a-8e6f-0d1b2a3c4d5e"/>
+                  <ContentProtection value="MSPR 2.0" schemeIdUri="urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95">
+                    <cenc:pssh>UFJCT1g=</cenc:pssh>
+                    <mspr:pro>UFJP</mspr:pro>
+                  </ContentProtection>
+                  <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed">
+                    <cenc:pssh> V1ZCT1g= </cenc:pssh>
+                  </ContentProtection>
+                  <ContentProtection schemeIdUri="urn:uuid:5e629af5-38da-4063-8977-97ffbd9902d4"/>
+                  <Representation id="0" mimeType="video/mp4" bandwidth="800000">
+                    {$representation}
+                    <SegmentTemplate timescale="1000" initialization="init_0.mp4" media="chunk_0_\$Number%05d\$.m4s" startNumber="1">
+                      <SegmentTimeline><S t="0" d="4000"/></SegmentTimeline>
+                    </SegmentTemplate>
+                  </Representation>
+                </AdaptationSet>
+                <AdaptationSet id="1" contentType="audio">
+                  <ContentProtection value="cbcs" schemeIdUri="urn:mpeg:dash:mp4protection:2011" cenc:default_KID="9f3c1a0e-5b7d-4c2a-8e6f-0d1b2a3c4d5e"/>
+                  <Representation id="1" mimeType="audio/mp4" bandwidth="128000">
+                    <SegmentTemplate timescale="1000" initialization="init_1.mp4" media="chunk_1_\$Number%05d\$.m4s" startNumber="1">
+                      <SegmentTimeline><S t="0" d="4000"/></SegmentTimeline>
+                    </SegmentTemplate>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            XML);
+    }
+
+    public function testReadsTheSchemeAndTheKeyIdOfEveryTrack(): void
+    {
+        $read = Mpd::read($this->protected(), $this->dir);
+
+        $this->assertSame('cbcs', $read['protection']['scheme']);
+        $this->assertCount(2, $read['variants']);
+
+        foreach ($read['variants'] as $variant) {
+            $this->assertSame('9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e', $variant->kid);
+        }
+    }
+
+    public function testReadsEachSystemsSignallingAndSkipsSystemsItDoesNotModel(): void
+    {
+        $pssh = Mpd::read($this->protected(), $this->dir)['protection']['pssh'];
+
+        $this->assertCount(2, $pssh);
+        $this->assertSame('playready', $pssh[0]->system);
+        $this->assertSame('UFJCT1g=', $pssh[0]->box);
+        $this->assertSame('UFJP', $pssh[0]->header);
+        $this->assertSame('9a04f079-9840-4286-ab92-e65be0885f95', $pssh[0]->id());
+        $this->assertSame('widevine', $pssh[1]->system);
+        $this->assertSame('V1ZCT1g=', $pssh[1]->box);
+        $this->assertSame('', $pssh[1]->header);
+    }
+
+    public function testARepresentationSpeaksForItselfWhenItCarriesProtection(): void
+    {
+        $read = Mpd::read($this->protected(
+            '<ContentProtection value="cenc" schemeIdUri="urn:mpeg:dash:mp4protection:2011" xmlns:cenc="urn:mpeg:cenc:2013" cenc:default_KID="00000000-0000-0000-0000-000000000001"/>'
+        ), $this->dir);
+
+        $this->assertSame('00000000000000000000000000000001', $read['variants'][0]->kid);
+        $this->assertSame('9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e', $read['variants'][1]->kid);
+    }
+
+    public function testAManifestInTheClearReportsNoProtection(): void
+    {
+        $this->write('init-stream0.m4s', 'init');
+        $this->write('chunk-stream0-00001.m4s', 'a');
+
+        $manifest = $this->write('manifest.mpd', <<<'XML'
+            <?xml version="1.0" encoding="utf-8"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT4.0S">
+              <Period>
+                <AdaptationSet id="0" contentType="video">
+                  <Representation id="0" mimeType="video/mp4" bandwidth="800000">
+                    <SegmentTemplate timescale="1000" startNumber="1" initialization="init-stream$RepresentationID$.m4s" media="chunk-stream$RepresentationID$-$Number%05d$.m4s">
+                      <SegmentTimeline><S t="0" d="4000"/></SegmentTimeline>
+                    </SegmentTemplate>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            XML);
+
+        $read = Mpd::read($manifest, $this->dir);
+
+        $this->assertNull($read['protection']['scheme']);
+        $this->assertSame([], $read['protection']['pssh']);
+        $this->assertNull($read['variants'][0]->kid);
+    }
 }

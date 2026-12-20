@@ -7,7 +7,12 @@ namespace Utopia\Video\Tests;
 use Utopia\Video\Adapter\Mock;
 use Utopia\Video\Encoder;
 use Utopia\Video\Exception\Input;
+use Utopia\Video\Key;
+use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Packager;
+use Utopia\Video\Protection;
+use Utopia\Video\Pssh;
+use Utopia\Video\Representation;
 
 /**
  * The whole adapter contract, exercised without a single external tool.
@@ -147,5 +152,28 @@ final class MockTest extends Adapters
         $this->expectExceptionMessage('no measurable duration');
 
         new Encoder($adapter, $adapter)->tile($this->source(), $this->dir.'/tiles');
+    }
+
+    /**
+     * Code that handles protected packages can be proved without a packager
+     * that really encrypts.
+     */
+    public function testDescribesAProtectedPackageAsEncryptedWithItsKey(): void
+    {
+        $key = Key::random(iv: true);
+
+        $package = $this->packager()
+            ->open($this->source())
+            ->add(new Representation(320, 240, 400, 64))
+            ->output(new Cmaf()->segment(2)->protect(new Protection(Protection::CBCS, $key)))
+            ->pack($this->dir);
+
+        $this->assertTrue($package->encrypted($key->id));
+        $this->assertSame(Protection::CBCS, $package->scheme());
+        $this->assertSame(
+            [Protection::WIDEVINE, Protection::PLAYREADY, Protection::FAIRPLAY, Protection::CLEARKEY],
+            \array_map(static fn (Pssh $pssh): string => $pssh->system, $package->pssh()),
+        );
+        $this->assertNotSame('', $package->system(Protection::PLAYREADY)?->header);
     }
 }

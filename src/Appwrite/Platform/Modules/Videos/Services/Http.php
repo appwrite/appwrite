@@ -18,6 +18,11 @@ use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\CMAF\HLS\Manifest\Get a
 use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\CMAF\Renditions\Streams\Manifest\Get as GetCmafStreamManifest;
 use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\DASH\Manifest\Get as GetDashManifest;
 use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\HLS\Manifest\Get as GetHlsManifest;
+use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\Licenses\ClearKey\Create as CreateClearKeyLicense;
+use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\Licenses\FairPlay\Certificate\Get as GetFairPlayCertificate;
+use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\Licenses\FairPlay\Create as CreateFairPlayLicense;
+use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\Licenses\PlayReady\Create as CreatePlayReadyLicense;
+use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\Licenses\Widevine\Create as CreateWidevineLicense;
 use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\Renditions\Segments\Get as GetSegment;
 use Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\Renditions\Streams\Manifest\Get as GetStreamManifest;
 use Appwrite\Platform\Modules\Videos\Http\Videos\Renditions\Create as CreateRendition;
@@ -73,6 +78,13 @@ class Http extends Service
         $this->addAction('getSegment', GetSegment::class);
         $this->addAction('getCaptionManifest', GetCaptionManifest::class);
         $this->addAction('getCaptionSegment', GetCaptionSegment::class);
+
+        // Licences for protected videos
+        $this->addAction('createWidevineLicense', CreateWidevineLicense::class);
+        $this->addAction('createPlayReadyLicense', CreatePlayReadyLicense::class);
+        $this->addAction('createFairPlayLicense', CreateFairPlayLicense::class);
+        $this->addAction('getFairPlayCertificate', GetFairPlayCertificate::class);
+        $this->addAction('createClearKeyLicense', CreateClearKeyLicense::class);
 
         // Codecs
         $this->addAction('listCodecs', ListCodecs::class);
