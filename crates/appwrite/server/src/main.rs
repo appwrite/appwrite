@@ -282,6 +282,8 @@ mod tests {
             "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
             "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
             "/v1/storage/buckets/:bucketId/files/:fileId",
+            "/v1/health",
+            "/v1/health/version",
             "/v1/functions/:functionId/executions",
             "/v1/reviews",
             "/v1/reviews/:reviewId",
