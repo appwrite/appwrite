@@ -67,12 +67,13 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         .await?;
 
     let (rows, total) = authorization.skip(queries.find_page::<RuleRow>(&db, "rules", total)).await?;
+    let render = ctx.render();
     let mut rules = Vec::with_capacity(rows.len());
     for row in rows {
         if !belongs_to_project(&row.0, project) {
             return Err(Error::new(ErrorType::RuleNotFound));
         }
-        rules.push(Rule::with_certificate(&db, &row.0).await?);
+        rules.push(Rule::with_certificate(&db, &row.0).await?.render(render));
     }
 
     Ok(ctx.ok(&RuleList { rules, total }))

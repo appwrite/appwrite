@@ -2,6 +2,7 @@
 //! deployment and certificate identifiers stay on the platform documents.
 use appwrite_core::Result;
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::response::Render;
 use serde::Serialize;
 use utopia_database::{Database, Document, Value};
 
@@ -16,7 +17,7 @@ impl From<&Document> for RuleRow {
 
 #[derive(Serialize)]
 pub(crate) struct RuleList {
-    pub rules: Vec<Rule>,
+    pub rules: Vec<RenderedRule>,
     pub total: i64,
 }
 
@@ -45,6 +46,35 @@ pub(crate) struct Rule {
     expire_at: String,
     certificate_status: String,
     records: Option<Vec<Record>>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(crate) enum RenderedRule {
+    Current(Rule),
+    Legacy(LegacyRule),
+}
+
+/// V19::parseProxyRule keeps the remaining fields in order and appends the two resource fields.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LegacyRule {
+    #[serde(rename = "$id")]
+    id: String,
+    #[serde(rename = "$createdAt")]
+    created_at: String,
+    #[serde(rename = "$updatedAt")]
+    updated_at: String,
+    domain: String,
+    redirect_url: String,
+    status: String,
+    logs: String,
+    renew_at: String,
+    expire_at: String,
+    certificate_status: String,
+    records: Option<Vec<Record>>,
+    resource_type: String,
+    resource_id: String,
 }
 
 #[derive(Serialize)]
@@ -116,6 +146,27 @@ pub(crate) fn belongs_to_project(row: &Document, project: &str) -> bool {
 }
 
 impl Rule {
+    pub(crate) fn render(self, render: Render) -> RenderedRule {
+        if !render.before(1, 7, 0) {
+            return RenderedRule::Current(self);
+        }
+        RenderedRule::Legacy(LegacyRule {
+            id: self.id,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+            domain: self.domain,
+            redirect_url: self.redirect_url,
+            status: self.status,
+            logs: self.logs,
+            renew_at: self.renew_at,
+            expire_at: self.expire_at,
+            certificate_status: self.certificate_status,
+            records: self.records,
+            resource_type: self.deployment_resource_type.unwrap_or_default(),
+            resource_id: self.deployment_resource_id,
+        })
+    }
+
     /// Called only after checking the project that owns the rule.
     pub(crate) async fn with_certificate(db: &Database, row: &Document) -> Result<Self> {
         let certificate_id = row.string_or_empty("certificateId");

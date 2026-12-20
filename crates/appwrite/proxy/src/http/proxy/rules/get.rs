@@ -33,5 +33,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 
     let model = Rule::with_certificate(&db, &rule).await?;
 
-    Ok(ctx.ok(&model))
+    Ok(ctx.ok(&model.render(ctx.render())))
 }

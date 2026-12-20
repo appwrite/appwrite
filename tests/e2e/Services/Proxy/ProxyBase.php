@@ -854,6 +854,46 @@ trait ProxyBase
         $this->cleanupRule($ruleId);
     }
 
+    public function testGetRuleResponseFormats(): void
+    {
+        $ruleId = $this->setupAPIRule(\uniqid() . '-format.custom.localhost');
+        try {
+            foreach (['1.6.0', '1.7.0'] as $format) {
+                $headers = array_merge([
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $this->getProject()['$id'],
+                    'x-appwrite-response-format' => $format,
+                ], $this->getHeaders());
+                $detail = $this->client->call(Client::METHOD_GET, '/proxy/rules/' . $ruleId, $headers);
+                $list = $this->client->call(Client::METHOD_GET, '/proxy/rules', $headers, [
+                    'queries' => [Query::equal('$id', [$ruleId])->toString()],
+                ]);
+                $this->assertSame(200, $detail['headers']['status-code']);
+                $this->assertSame(200, $list['headers']['status-code']);
+                $this->assertCount(1, $list['body']['rules']);
+                foreach ([$detail['body'], $list['body']['rules'][0]] as $rule) {
+                    $this->assertSame($ruleId, $rule['$id']);
+                    $this->assertArrayHasKey('redirectUrl', $rule);
+                    if ($format === '1.6.0') {
+                        $this->assertSame('', $rule['resourceType']);
+                        $this->assertSame('', $rule['resourceId']);
+                        foreach (['deploymentResourceType', 'deploymentResourceId', 'type', 'trigger', 'triggerData', 'redirectStatusCode', 'deploymentId', 'deploymentVcsProviderBranch'] as $field) {
+                            $this->assertArrayNotHasKey($field, $rule);
+                        }
+                    } else {
+                        $this->assertSame('api', $rule['type']);
+                        $this->assertNull($rule['deploymentResourceType']);
+                        $this->assertArrayHasKey('deploymentResourceId', $rule);
+                        $this->assertArrayNotHasKey('resourceType', $rule);
+                        $this->assertArrayNotHasKey('resourceId', $rule);
+                    }
+                }
+            }
+        } finally {
+            $this->cleanupRule($ruleId);
+        }
+    }
+
     public function testGetRuleFromOtherProject(): void
     {
         $other = $this->getProject(true);
