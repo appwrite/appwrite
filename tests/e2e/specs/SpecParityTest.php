@@ -213,20 +213,21 @@ final class SpecParityTest extends TestCase
     }
 
     #[RunInSeparateProcess]
-    public function testComputeDeletesDoNotLoadPhpActions(): void
+    public function testComputeWritesDoNotLoadPhpActions(): void
     {
         $routes = $this->loadRustDeclarations();
         foreach (['Functions' => ['Function', 'Execution'], 'Sites' => ['Site', 'Log']] as $module => $resources) {
             $names = \array_column($routes[\strtolower($module)], 'name');
-            $expected = [];
+            $expected = ['createVariable' => 'Variables\\Create', 'updateVariable' => 'Variables\\Update'];
             foreach ([...$resources, 'Deployment', 'Variable'] as $resource) {
-                $name = "delete{$resource}";
-                $expected[] = $name;
+                $expected["delete{$resource}"] = "{$resource}s\\Delete";
+            }
+            foreach ($expected as $name => $class) {
                 $this->assertContains($name, $names);
-                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\{$module}\\Http\\{$resource}s\\Delete", false), $name);
+                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\{$module}\\Http\\{$class}", false), $name);
             }
             $service = $module === 'Functions' ? new FunctionsService() : new SitesService();
-            $actions = \array_intersect_key($service->getActions(), \array_flip($expected));
+            $actions = \array_intersect_key($service->getActions(), $expected);
             $this->assertCount(\count($expected), $actions);
             $this->assertSdkMetadata($actions);
         }

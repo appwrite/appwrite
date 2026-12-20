@@ -86,8 +86,10 @@ mod tests {
             ("GET", "/v1/functions/:functionId/executions/:executionId", "getExecution", "getExecution"),
             ("GET", "/v1/functions/:functionId/executions", "listExecutions", "listExecutions"),
             ("DELETE", "/v1/functions/:functionId/executions/:executionId", "deleteExecution", "deleteExecution"),
+            ("POST", "/v1/functions/:functionId/variables", "createVariable", "createVariable"),
             ("GET", "/v1/functions/:functionId/variables/:variableId", "getVariable", "getVariable"),
             ("GET", "/v1/functions/:functionId/variables", "listVariables", "listVariables"),
+            ("PUT", "/v1/functions/:functionId/variables/:variableId", "updateVariable", "updateVariable"),
             ("DELETE", "/v1/functions/:functionId/variables/:variableId", "deleteVariable", "deleteVariable"),
         ];
         assert_eq!(routes, expected);
@@ -101,7 +103,7 @@ mod tests {
             assert_eq!(route.groups(), [Group::Api, Group::Functions], "{}", route.path());
             assert_eq!(route.namespace(), "functions", "{}", route.path());
             assert_eq!(route.labels().resource_type, Some("functions"), "{}", route.path());
-            if route.method() == Method::POST {
+            if route.name() == "createExecution" {
                 assert_eq!(route.event(), Some("functions.[functionId].executions.[executionId].create"));
                 assert!(route.labels().dry_run && route.labels().before_auth.is_some());
                 assert_eq!(route.scopes(), EXECUTIONS_WRITE);
@@ -112,6 +114,23 @@ mod tests {
                 assert_eq!(params[2]["default"], false);
                 assert_eq!(spec["responses"][0]["model"], "execution");
                 assert_eq!(spec["responses"][0]["code"], 201);
+                continue;
+            }
+            if matches!(route.name(), "createVariable" | "updateVariable") {
+                assert!(!route.is_rust());
+                let spec = route.spec().expect("variable SDK contract");
+                let create = route.method() == Method::POST;
+                assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
+                assert_eq!(spec["responses"][0]["model"], "variable");
+                assert_eq!(spec["params"][1]["validator"], if create { "CustomId" } else { "UID" });
+                if create {
+                    assert_eq!(spec["params"][4]["default"], true);
+                } else {
+                    for field in &spec["params"].as_array().unwrap()[2..] {
+                        assert!(field["default"].is_null());
+                        assert_eq!(field["nullable"], true);
+                    }
+                }
                 continue;
             }
             if route.method() == Method::DELETE {

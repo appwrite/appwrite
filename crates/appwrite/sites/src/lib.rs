@@ -82,8 +82,10 @@ mod tests {
             ("GET", "/v1/sites/:siteId/logs/:logId", "getLog", "getLog"),
             ("GET", "/v1/sites/:siteId/logs", "listLogs", "listLogs"),
             ("DELETE", "/v1/sites/:siteId/logs/:logId", "deleteLog", "deleteLog"),
+            ("POST", "/v1/sites/:siteId/variables", "createVariable", "createVariable"),
             ("GET", "/v1/sites/:siteId/variables/:variableId", "getVariable", "getVariable"),
             ("GET", "/v1/sites/:siteId/variables", "listVariables", "listVariables"),
+            ("PUT", "/v1/sites/:siteId/variables/:variableId", "updateVariable", "updateVariable"),
             ("DELETE", "/v1/sites/:siteId/variables/:variableId", "deleteVariable", "deleteVariable"),
         ];
         assert_eq!(routes, expected);
@@ -97,6 +99,23 @@ mod tests {
             assert_eq!(route.groups(), [Group::Api, Group::Sites], "{}", route.path());
             assert_eq!(route.namespace(), "sites", "{}", route.path());
             assert_eq!(route.labels().resource_type, Some("sites"), "{}", route.path());
+            if matches!(route.name(), "createVariable" | "updateVariable") {
+                assert!(!route.is_rust());
+                let spec = route.spec().expect("variable SDK contract");
+                let create = route.method() == Method::POST;
+                assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
+                assert_eq!(spec["responses"][0]["model"], "variable");
+                assert_eq!(spec["params"][1]["validator"], if create { "CustomId" } else { "UID" });
+                if create {
+                    assert_eq!(spec["params"][4]["default"], true);
+                } else {
+                    for field in &spec["params"].as_array().unwrap()[2..] {
+                        assert!(field["default"].is_null());
+                        assert_eq!(field["nullable"], true);
+                    }
+                }
+                continue;
+            }
             if route.method() == Method::DELETE {
                 assert!(!route.is_rust(), "{}", route.path());
                 let spec = route.spec().expect("PHP deletes have SDK contracts");

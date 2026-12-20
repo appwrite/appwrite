@@ -24,8 +24,10 @@ pub const ROUTES: &[Route] = &[
     logs::list::ROUTE,
     logs::delete::ROUTE,
     // Variables
+    variables::create::ROUTE,
     variables::get::ROUTE,
     variables::list::ROUTE,
+    variables::update::ROUTE,
     variables::delete::ROUTE,
 ];
 

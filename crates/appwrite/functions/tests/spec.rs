@@ -42,8 +42,10 @@ fn every_route_is_its_php_action() {
         ("Executions/Get.php", vec!["functionId", "executionId"]),
         ("Executions/XList.php", vec!["functionId", "queries", "total"]),
         ("Executions/Delete.php", vec!["functionId", "executionId"]),
+        ("Variables/Create.php", vec!["functionId", "variableId", "key", "value", "secret", "description"]),
         ("Variables/Get.php", vec!["functionId", "variableId"]),
         ("Variables/XList.php", vec!["functionId", "queries", "total"]),
+        ("Variables/Update.php", vec!["functionId", "variableId", "key", "value", "secret", "description"]),
         ("Variables/Delete.php", vec!["functionId", "variableId"]),
     ];
     let routes = Functions.routes();
@@ -68,7 +70,7 @@ fn every_route_is_its_php_action() {
         assert_eq!(quoted(&source, "->param('"), params, "{file}");
         if !route.is_rust() {
             assert_eq!(route.event(), label(&source, "event").first().map(String::as_str), "{file}");
-            let audit = route.audit().expect("deletes are audited");
+            let audit = route.audit().expect("writes are audited");
             assert_eq!(label(&source, "audits.event"), [audit.event], "{file}");
             assert_eq!(label(&source, "audits.resource"), [audit.resource], "{file}");
             let spec = route.spec().unwrap();
@@ -76,7 +78,9 @@ fn every_route_is_its_php_action() {
             assert_eq!(fields.len(), params.len(), "{file}");
             for (field, name) in fields.iter().zip(params) {
                 assert_eq!(field["name"], name, "{file}");
-                assert_eq!(field["injections"][0], "dbForProject", "{file}");
+                if name.ends_with("Id") {
+                    assert_eq!(field["injections"][0], "dbForProject", "{file}");
+                }
             }
         }
     }
