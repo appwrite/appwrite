@@ -375,3 +375,71 @@ impl Selection<'_> {
         }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::specification::Operations;
+
+    fn spec() -> Specification<'static> {
+        Specification::from_config("Test", "1", "", "", b"{}", br#"{"keys":{},"platforms":{"server":[],"client":[]}}"#)
+            .unwrap()
+    }
+
+    fn definition() -> Value {
+        json!({
+            "method":"PATCH","path":"/v1/items/:itemId","namespace":"items","sdk":"update",
+            "summary":"Update item","description":"Update one item.","scopes":["items.write"],
+            "auth":["Key"],"limits":[],"params":[
+                {"name":"itemId","validator":"UID","description":"Item ID"},
+                {"name":"title","validator":"Text","description":"New title","optional":true,"nullable":true}
+            ],"responses":[{"code":204,"model":"none"}]
+        })
+    }
+
+    #[test]
+    fn only_selected_methods_contribute_parameters_and_responses() {
+        let spec = spec();
+        for target in [Some("client"), Some("server"), None] {
+            let mut operations = Operations::default();
+            let selection = spec.select(Path::new("."), target, false);
+            selection.append_module(&mut operations, &[definition()], &Models::new(), &Map::new()).unwrap();
+            let rendered: Value = serde_json::from_str(&spec.render(target, operations).unwrap()).unwrap();
+            if target == Some("client") {
+                assert_eq!(rendered["paths"], json!([]));
+                continue;
+            }
+            let item = &rendered["paths"]["/items/{itemId}"]["patch"];
+            assert_eq!(item["operationId"], "itemsUpdate");
+            assert_eq!(item["parameters"][0]["in"], "path");
+            assert_eq!(item["parameters"][0]["required"], true);
+            let schema = &item["requestBody"]["content"]["application/json"]["schema"];
+            assert_eq!(schema["properties"]["title"]["nullable"], true);
+            assert!(schema.get("required").is_none());
+            assert_eq!(item["responses"]["204"], json!({"description":"No content"}));
+        }
+    }
+
+    #[test]
+    fn duplicate_paths_and_unknown_contracts_stop_generation() {
+        let spec = spec();
+        let selection = spec.select(Path::new("."), None, false);
+        for definitions in [
+            vec![definition(), definition()],
+            {
+                let mut route = definition();
+                route["params"][1]["validator"] = "Unregistered".into();
+                vec![route]
+            },
+            {
+                let mut route = definition();
+                route["responses"] = json!([{"code":200,"model":"missing"}]);
+                vec![route]
+            },
+        ] {
+            assert!(
+                selection.append_module(&mut Operations::default(), &definitions, &Models::new(), &Map::new()).is_err()
+            );
+        }
+    }
+}
