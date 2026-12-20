@@ -20,7 +20,7 @@ use utopia_validators::object::{Input, Type, Validator, Verdict};
 
 use appwrite_core::database::list_cache::ListCache;
 use appwrite_core::event::DatabaseContext;
-use appwrite_core::platform::{Context, Limit, Part};
+use appwrite_core::platform::{ActionContext, Context, Limit, Part};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::Api;
@@ -155,13 +155,14 @@ struct CheckedParents(Result<Parents>);
 struct CheckedWriteDatabase(Database);
 
 pub(crate) async fn write_database(context: &mut Context, database: &Document) -> Result<Database> {
-    if let Some(CheckedWriteDatabase(db)) = context.extensions.remove() {
+    open_write_database(&mut ActionContext::new(context), database).await
+}
+
+pub(crate) async fn open_write_database(context: &mut ActionContext<'_>, database: &Document) -> Result<Database> {
+    if let Some(CheckedWriteDatabase(db)) = context.take_extension() {
         return Ok(db);
     }
-    context
-        .databases_db(database)
-        .await?
-        .ok_or_else(|| appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+    context.databases_db(database).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))
 }
 
 // A single owning link, either by ID or by one flat related object.
@@ -735,7 +736,7 @@ pub(crate) fn parse_operators(data: &mut Array, relationship_keys: &[String]) ->
 
 /// `Permission::aggregate($permissions, [Read, Update, Delete])`, then the check that a caller
 /// who is neither a key nor privileged grants only roles it holds: `None` stays `None`.
-pub(crate) fn permissions(context: &Context, permissions: Option<Vec<String>>) -> Result<Option<Vec<String>>> {
+pub(crate) fn permissions(context: &impl api::Caller, permissions: Option<Vec<String>>) -> Result<Option<Vec<String>>> {
     let Some(permissions) = permissions else { return Ok(None) };
     let permissions = Permission::aggregate(&permissions, &AGGREGATED)?;
     check_grants(context, &permissions)?;
@@ -743,7 +744,7 @@ pub(crate) fn permissions(context: &Context, permissions: Option<Vec<String>>) -
 }
 
 /// Users can only grant their own roles; keys and privileged users any.
-pub(crate) fn check_grants(context: &Context, permissions: &[String]) -> Result<()> {
+pub(crate) fn check_grants(context: &impl api::Caller, permissions: &[String]) -> Result<()> {
     if crate::api::trusted(context) {
         return Ok(());
     }
@@ -755,8 +756,8 @@ pub(crate) fn check_grants(context: &Context, permissions: &[String]) -> Result<
             }
             let role = permission.role();
             let role = Role::new(role.name().clone(), role.identifier(), role.dimension()).to_string();
-            if !context.authorization.has_role(&role) {
-                let roles: Vec<String> = context.authorization.roles().iter().map(to_text).collect();
+            if !context.authorization().has_role(&role) {
+                let roles: Vec<String> = context.authorization().roles().iter().map(to_text).collect();
                 return Err(Error::with_message(
                     ErrorType::UserUnauthorized,
                     format!("Permissions must be one of: ({})", roles.join(", ")),

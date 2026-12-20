@@ -256,6 +256,7 @@ final class Declaration
             'Databases' => new Databases(),
             'Deployments' => new Deployments(),
             'DocumentOperations' => new ArrayList(new Operation(type: 'documentsdb')),
+            'TransactionOperations' => new ArrayList(new Operation(type: $param['type'])),
             'Indexes' => new Indexes(),
             'Key' => new Key(),
             'IndexAttribute' => new Key(true),

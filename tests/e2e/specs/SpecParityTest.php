@@ -197,6 +197,11 @@ final class SpecParityTest extends TestCase
                 $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\$class", false), $name);
             }
 
+            if ($api === 'Databases' || $api === 'TablesDB') {
+                $name = $api === 'Databases' ? 'createDatabasesTransactionOperations' : 'createOperations';
+                $this->assertContains($name, $names);
+                $this->assertFalse(\class_exists("Appwrite\\Platform\\Modules\\Databases\\Http\\$api\\Transactions\\Operations\\Create", false), $name);
+            }
             $prefix = $api === 'TablesDB' ? '' : $api;
             foreach ([
                 'Create' => "create{$prefix}Transaction",
@@ -357,6 +362,16 @@ final class SpecParityTest extends TestCase
                             $this->assertSame($reference->isValid($texts), $validator->isValid($texts), "$name.$key.$limit");
                         }
                     }
+                }
+                // Both APIs publish arrays, but their operation identifiers differ.
+                if ($key === 'operations' && \in_array($name, ['createDatabasesTransactionOperations', 'createOperations'], true)) {
+                    $actual = $route->getParams()[$key]['validator'];
+                    $delete = ['action' => 'delete', 'databaseId' => 'db'];
+                    $document = [$delete + ['collectionId' => 'books', 'documentId' => 'book']];
+                    $row = [$delete + ['tableId' => 'books', 'rowId' => 'book']];
+                    $this->assertSame($name === 'createOperations', $actual->isValid($row), $name);
+                    $this->assertSame($name === 'createDatabasesTransactionOperations', $actual->isValid($document), $name);
+                    $this->assertSame($expected->isValid([$delete]), $actual->isValid([$delete]), $name);
                 }
                 // Rendered schemas cannot prove that the plan controls the batch size.
                 if ($key === 'documents' && \in_array($name, ['upsertDocumentsDBDocuments', 'upsertVectorsDBDocuments', 'createDocumentsDBDocument', 'createVectorsDBDocument'], true)) {

@@ -700,6 +700,11 @@ impl Context {
         crate::network::validate_redirect(url, &hosts, &schemes, self.state.config.force_https)
     }
 
+    /// The plan limit for a single transaction, if one is configured.
+    pub fn transaction_size_limit(&self) -> Option<i64> {
+        self.state.hooks.plan(self)?.get("databasesTransactionSize")?.as_i64()
+    }
+
     /// Plan flags (`$plan`); empty in CE.
     pub fn plan_allows(&self, flag: &str) -> bool {
         if self.project.is_console() {

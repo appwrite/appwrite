@@ -102,6 +102,16 @@ impl<'a> ActionContext<'a> {
         self.0.state.is_shadow()
     }
 
+    /// The plan limit for a single transaction, if one is configured.
+    pub fn transaction_size_limit(&self) -> Option<i64> {
+        self.0.transaction_size_limit()
+    }
+
+    /// Consume a value prepared by a request hook exactly once.
+    pub fn take_extension<T: Send + Sync + 'static>(&mut self) -> Option<T> {
+        self.0.extensions.remove::<T>()
+    }
+
     /// Borrow a typed value supplied by an edition's request hooks.
     pub fn extension<T: Send + Sync + 'static>(&self) -> Option<&T> {
         self.0.extensions.get::<T>()
