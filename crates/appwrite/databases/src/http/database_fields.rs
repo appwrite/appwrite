@@ -64,6 +64,7 @@ pub(super) enum Field {
     NewKey,
     RequiredFlag,
     BooleanDefault { optional: bool },
+    SpatialDefault(&'static str),
     TextDefault { optional: bool },
     StringSize { optional: bool },
     VarcharSize { optional: bool },
@@ -189,6 +190,9 @@ impl Parameter for Field {
             }),
             Self::Int64Value { optional, example } => json!({
                 "validator":"Int64","default":null,"nullable":true,"optional":optional,"example":example,
+            }),
+            Self::SpatialDefault(kind) => json!({
+                "validator":kind,"default":null,"nullable":true,"optional":true,
             }),
             Self::TextDefault { optional } => json!({
                 "validator":"Text","min":0,"max":0,"default":null,"nullable":true,"optional":optional,"example":"Hello World",

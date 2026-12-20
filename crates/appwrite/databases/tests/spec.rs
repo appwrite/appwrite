@@ -298,6 +298,13 @@ fn every_route_is_its_php_action() {
                         assert_eq!(size["nullable"], !create, "{at}");
                         assert_eq!(size["max"], if sdk.contains("String") { 1_073_741_824 } else { 16_381 }, "{at}");
                     }
+                } else if let Some(kind) = ["Line", "Point", "Polygon"].into_iter().find(|kind| sdk.contains(kind)) {
+                    let params = spec["params"].as_array().unwrap();
+                    let default = params.iter().find(|p| p["name"] == "default").unwrap();
+                    assert_eq!(default["validator"], kind, "{at}");
+                    assert_eq!(default["nullable"], true, "{at}");
+                    assert_eq!(default["optional"], true, "{at}");
+                    assert!(!params.iter().any(|p| p["name"] == "array"), "{at}");
                 } else if sdk == "createTextEmbeddings" {
                     assert_eq!(spec["params"][0]["injections"][0], "plan", "{at}");
                     assert_eq!(spec["params"][1]["default"], "nomic-embed-text", "{at}");
