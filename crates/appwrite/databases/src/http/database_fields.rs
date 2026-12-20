@@ -1,6 +1,9 @@
-//! Shared SDK parameters for the four PHP-served database APIs.
+//! Shared SDK parameters for the four database APIs.
 
-use appwrite_core::platform::params::Parameter;
+use crate::write::PermissionsParam;
+use appwrite_core::Result;
+use appwrite_core::platform::Context;
+use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
 use serde_json::{Value, json};
 use utopia_database::PermissionType;
@@ -308,3 +311,39 @@ macro_rules! list_database_params {
 }
 
 pub(super) use list_database_params;
+
+pub struct DocumentData(pub &'static str);
+
+impl Parameter for DocumentData {
+    fn metadata(&self) -> Value {
+        Field::CreateDocumentData(self.0).metadata()
+    }
+}
+
+impl Input for DocumentData {
+    type Output = Value;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Value> {
+        context.optional(name, Value::Array(Vec::new()), &utopia_validators::object::json::Object::default())
+    }
+}
+
+pub struct DocumentPermissions;
+
+impl Parameter for DocumentPermissions {
+    fn metadata(&self) -> Value {
+        let mut field = Field::DocumentPermissions.metadata();
+        field["nullable"] = Value::Bool(true);
+        field
+    }
+}
+
+impl Input for DocumentPermissions {
+    type Output = Option<Vec<String>>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let permissions =
+            context.optional(name, Value::Null, &utopia_validators::object::Nullable(PermissionsParam::new()))?;
+        Ok(permissions.as_array().map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect()))
+    }
+}

@@ -57,7 +57,15 @@ pub(crate) async fn with_nested<T>(
     owner: &str,
     capture: impl std::future::Future<Output = (utopia_database::Result<T>, Option<Snapshot>)>,
 ) -> (utopia_database::Result<T>, Option<Snapshot>) {
-    match context.extensions.get::<Nested>() {
+    capture_nested(context.extensions.get::<Nested>(), owner, capture).await
+}
+
+pub(crate) async fn capture_nested<T>(
+    link: Option<&Nested>,
+    owner: &str,
+    capture: impl std::future::Future<Output = (utopia_database::Result<T>, Option<Snapshot>)>,
+) -> (utopia_database::Result<T>, Option<Snapshot>) {
+    match link {
         Some(link) => {
             Box::pin(utopia_database::database::readback::capture_link(owner, &link.key, &link.table, capture)).await
         }

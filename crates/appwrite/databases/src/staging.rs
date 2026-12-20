@@ -13,7 +13,7 @@ use utopia_database::value::{ArrayKey, KeyRef, Str};
 use utopia_database::{Array, Database, Document, Kind, Value};
 
 use appwrite_core::database::documents::sequence_text;
-use appwrite_core::platform::{ActionContext, Context};
+use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::Api;
@@ -88,16 +88,6 @@ pub(crate) fn check(
 
 /// `TransactionState::getDocument()` without queries: the document `id` as `known`, the
 /// operations staged so far, leave it, read with the caller's permissions; empty when missing.
-pub(crate) async fn document(
-    context: &mut Context,
-    databases_db: &Database,
-    known: &[Document],
-    table: &str,
-    id: &str,
-) -> Result<Document> {
-    staged_document(&mut ActionContext::new(context), databases_db, known, table, id).await
-}
-
 pub(crate) async fn staged_document(
     context: &mut ActionContext<'_>,
     databases_db: &Database,
