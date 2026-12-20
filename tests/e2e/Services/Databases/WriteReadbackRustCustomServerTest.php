@@ -121,7 +121,13 @@ final class WriteReadbackRustCustomServerTest extends Scope
         return [$php, $rust];
     }
 
-    public function testBulkDeleteCommitRechecksTheLockedRow(): void
+    public static function bulkActions(): array
+    {
+        return [['bulkDelete'], ['bulkUpdate']];
+    }
+
+    #[DataProvider('bulkActions')]
+    public function testBulkCommitRechecksTheLockedRow(string $action): void
     {
         [$php, $rust] = $this->clients();
         [$path, $table] = $this->fixture($php, 'tablesdb', 'tables', 'rows', 'row', true);
@@ -132,16 +138,19 @@ final class WriteReadbackRustCustomServerTest extends Scope
         $this->assertSame(201, $started['headers']['status-code']);
         $transaction = '/tablesdb/transactions/' . $started['body']['$id'];
         $base = ['databaseId' => $database, 'tableId' => 'records'];
+        $data = ['queries' => [Query::equal('$id', ['target'])->toString()]];
+        if ($action === 'bulkUpdate') {
+            $data['data'] = ['label' => 'edited'];
+        }
         $staged = $php->call('POST', "$transaction/operations", $this->headers, [
             'operations' => [
                 $base + ['action' => 'bulkCreate', 'data' => [['$id' => 'earlier', 'label' => 'staged']]],
-                $base + ['action' => 'bulkDelete', 'data' => ['queries' => [Query::equal('$id', ['target'])->toString()]]],
+                $base + ['action' => $action, 'data' => $data],
             ],
         ]);
         $this->assertSame(201, $staged['headers']['status-code']);
 
-        // Let the candidate query see the original row. Commit the competing write
-        // only once Rust is waiting to lock that row, before it decides to delete.
+        // Commit the competing write only once Rust is waiting for the same row.
         $db = $this->writer();
         $waiting = $db->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST
             WHERE ID <> CONNECTION_ID() AND LOCATE(?, INFO) > 0 AND INFO LIKE '%FOR UPDATE%'");
@@ -159,7 +168,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
                     $this->assertSame(1, $db->exec("UPDATE $table SET label = 'newer', _updatedAt = UTC_TIMESTAMP(3) WHERE _uid = 'target'"));
                     $db->commit();
                 } elseif (microtime(true) >= $deadline) {
-                    $this->fail('The commit did not lock the delete target');
+                    $this->fail('The commit did not lock the bulk write target');
                 }
             });
             $this->assertFalse($db->inTransaction());

@@ -597,8 +597,10 @@ impl Database {
             }
             new.extend(queries.iter().cloned());
 
-            let batch =
-                self.silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Update, false))).await?;
+            // In an enclosing transaction the callback checks the original timestamp.
+            // Keep the entire batch stable from this read through the write.
+            let read = self.fetch_read(&collection, new, PermissionType::Update, false, self.adapter().locks_rows());
+            let batch = self.silent(self.skip_query_hooks(read)).await?.documents;
 
             if batch.is_empty() {
                 break;
