@@ -375,30 +375,12 @@ fn quote_identifier(identifier: &str) -> String {
 /// Parses ClickHouse `YYYY-MM-DD HH:MM:SS[.fff]` or RFC 3339 `YYYY-MM-DDTHH:MM:SS[.fff]Z` as UTC Unix seconds.
 pub fn parse_clickhouse_datetime(raw: &str) -> Result<i64, String> {
     let trimmed = raw.trim();
-    if trimmed.len() < 19 {
+    if trimmed.is_empty() {
         return Err(format!("invalid ClickHouse datetime: '{trimmed}'"));
     }
-    let bytes = trimmed.as_bytes();
-    if bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || (bytes[10] != b' ' && bytes[10] != b'T')
-        || bytes[13] != b':'
-        || bytes[16] != b':'
-    {
-        return Err(format!("invalid ClickHouse datetime: '{trimmed}'"));
-    }
-    let year: i32 = trimmed[0..4].parse().map_err(|_| format!("invalid year in '{trimmed}'"))?;
-    let month: u8 = trimmed[5..7].parse().map_err(|_| format!("invalid month in '{trimmed}'"))?;
-    let day: u8 = trimmed[8..10].parse().map_err(|_| format!("invalid day in '{trimmed}'"))?;
-    let hour: u8 = trimmed[11..13].parse().map_err(|_| format!("invalid hour in '{trimmed}'"))?;
-    let minute: u8 = trimmed[14..16].parse().map_err(|_| format!("invalid minute in '{trimmed}'"))?;
-    let second: u8 = trimmed[17..19].parse().map_err(|_| format!("invalid second in '{trimmed}'"))?;
-    let month = time::Month::try_from(month).map_err(|_| format!("invalid month {month} in '{trimmed}'"))?;
-    let date = time::Date::from_calendar_date(year, month, day)
-        .map_err(|error| format!("invalid date in '{trimmed}': {error}"))?;
-    let clock =
-        time::Time::from_hms(hour, minute, second).map_err(|error| format!("invalid time in '{trimmed}': {error}"))?;
-    Ok(OffsetDateTime::new_utc(date, clock).unix_timestamp())
+    php_std::datetime::DateTime::new(trimmed.as_bytes(), None, &php_std::datetime::TzInfo::utc())
+        .map(|dt| dt.timestamp())
+        .map_err(|error| format!("invalid ClickHouse datetime '{trimmed}': {error}"))
 }
 
 fn parse_json_i64(value: &Value) -> Result<i64, String> {
@@ -416,12 +398,7 @@ fn parse_json_i64(value: &Value) -> Result<i64, String> {
 fn generate_id() -> String {
     let mut bytes = [0_u8; 10];
     let _ = getrandom::fill(&mut bytes);
-    let mut out = String::with_capacity(20);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    out
+    php_std::encoding::bin2hex(&bytes)
 }
 
 #[cfg(test)]

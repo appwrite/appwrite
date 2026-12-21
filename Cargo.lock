@@ -444,13 +444,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "appwrite-runtimes"
-version = "0.1.0"
-dependencies = [
- "utopia-system",
-]
-
-[[package]]
 name = "appwrite-reviews"
 version = "0.1.0"
 dependencies = [
@@ -461,6 +454,13 @@ dependencies = [
  "utopia-database",
  "utopia-http",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-runtimes"
+version = "0.1.0"
+dependencies = [
+ "utopia-system",
 ]
 
 [[package]]
@@ -5342,6 +5342,7 @@ dependencies = [
  "utopia-clickhouse",
  "utopia-config",
  "utopia-dsn",
+ "utopia-php-std",
  "utopia-queue",
  "utopia-schedule",
  "utopia-span",

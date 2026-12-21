@@ -989,13 +989,9 @@ fn parse_timestamp_unix(raw: &str) -> Option<i64> {
     if trimmed.is_empty() {
         return None;
     }
-    if let Ok(dt) = OffsetDateTime::parse(trimmed, &Rfc3339) {
-        return Some(dt.unix_timestamp());
-    }
-    let normalized = trimmed.replace(' ', "T");
-    let with_tz =
-        if normalized.ends_with('Z') || normalized.contains('+') { normalized } else { format!("{normalized}Z") };
-    OffsetDateTime::parse(&with_tz, &Rfc3339).ok().map(|dt| dt.unix_timestamp())
+    php_std::datetime::DateTime::new(trimmed.as_bytes(), None, &php_std::datetime::TzInfo::utc())
+        .ok()
+        .map(|dt| dt.timestamp())
 }
 
 fn format_unix_sql(unix: i64) -> String {

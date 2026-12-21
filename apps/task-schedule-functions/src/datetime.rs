@@ -1,7 +1,7 @@
 //! UTC datetime parsing and formatting matching `Utopia\Database\DateTime`.
 
-use time::format_description::well_known::Rfc3339;
-use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
+use php_std::datetime::{DateTime as PhpDateTime, TzInfo};
+use time::{OffsetDateTime, UtcOffset};
 
 /// Formats `moment` in UTC as `YYYY-MM-DD HH:MM:SS.mmm` (`Utopia\Database\DateTime::format()`).
 pub fn format_db(moment: OffsetDateTime) -> String {
@@ -47,88 +47,17 @@ pub fn format_rfc3339_seconds(moment: OffsetDateTime) -> String {
     )
 }
 
-/// Parses an ISO-8601/RFC-3339 or `YYYY-MM-DD HH:MM:SS[.fff...]` datetime string into UTC.
-///
-/// Matches PHP's `new \DateTimeImmutable($stamp)` under UTC default timezone.
+/// Parses a datetime string into UTC matching PHP's `new \DateTimeImmutable($stamp)` under UTC.
 pub fn parse_datetime(raw: &str) -> Option<OffsetDateTime> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
     }
 
-    if let Ok(dt) = OffsetDateTime::parse(trimmed, &Rfc3339) {
-        return Some(dt.to_offset(UtcOffset::UTC));
-    }
-
-    let bytes = trimmed.as_bytes();
-    if bytes.len() < 19
-        || !bytes[..19].is_ascii()
-        || bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || (bytes[10] != b' ' && bytes[10] != b'T' && bytes[10] != b't')
-        || bytes[13] != b':'
-        || bytes[16] != b':'
-    {
-        return None;
-    }
-
-    let year: i32 = trimmed[0..4].parse().ok()?;
-    let month: u8 = trimmed[5..7].parse().ok()?;
-    let day: u8 = trimmed[8..10].parse().ok()?;
-    let hour: u8 = trimmed[11..13].parse().ok()?;
-    let minute: u8 = trimmed[14..16].parse().ok()?;
-    let second: u8 = trimmed[17..19].parse().ok()?;
-
-    let mut rest = &trimmed[19..];
-    let mut nanos: u32 = 0;
-    if let Some(after_dot) = rest.strip_prefix('.') {
-        let frac_len = after_dot.bytes().take_while(|b| b.is_ascii_digit()).count();
-        if frac_len == 0 {
-            return None;
-        }
-        let frac_str = &after_dot[..frac_len];
-        let mut scaled: u32 = 0;
-        for (idx, byte) in frac_str.bytes().take(9).enumerate() {
-            let digit = u32::from(byte - b'0');
-            scaled += digit * 10u32.pow(8 - idx as u32);
-        }
-        nanos = scaled;
-        rest = &after_dot[frac_len..];
-    }
-
-    let offset = parse_offset(rest.trim())?;
-    let month = Month::try_from(month).ok()?;
-    let date = Date::from_calendar_date(year, month, day).ok()?;
-    let time = Time::from_hms_nano(hour, minute, second, nanos).ok()?;
-    Some(PrimitiveDateTime::new(date, time).assume_offset(offset).to_offset(UtcOffset::UTC))
-}
-
-fn parse_offset(rest: &str) -> Option<UtcOffset> {
-    if rest.is_empty() || rest == "Z" || rest == "z" || rest == "UTC" {
-        return Some(UtcOffset::UTC);
-    }
-    let sign: i8 = match rest.as_bytes().first()? {
-        b'+' => 1,
-        b'-' => -1,
-        _ => return None,
-    };
-    let digits = &rest[1..];
-    if !digits.is_ascii() {
-        return None;
-    }
-    let (hours, minutes): (i8, i8) = if let Some((h, m)) = digits.split_once(':') {
-        if h.len() != 2 || m.len() != 2 {
-            return None;
-        }
-        (h.parse().ok()?, m.parse().ok()?)
-    } else if digits.len() == 4 {
-        (digits[0..2].parse().ok()?, digits[2..4].parse().ok()?)
-    } else if digits.len() == 2 {
-        (digits.parse().ok()?, 0)
-    } else {
-        return None;
-    };
-    UtcOffset::from_hms(sign * hours, sign * minutes, 0).ok()
+    let parsed = PhpDateTime::new(trimmed.as_bytes(), None, &TzInfo::utc()).ok()?;
+    let instant = OffsetDateTime::from_unix_timestamp(parsed.timestamp()).ok()?;
+    let microseconds = u32::try_from(parsed.microsecond()).ok()?;
+    instant.replace_microsecond(microseconds).ok()
 }
 
 #[cfg(test)]

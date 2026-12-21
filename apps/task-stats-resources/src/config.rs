@@ -230,25 +230,13 @@ impl Config {
 }
 
 fn format_userinfo(user: &str, pass: &str) -> String {
+    let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
     match (user, pass) {
         ("", "") => String::new(),
-        ("", pass) => format!(":{}@", percent_encode_userinfo(pass)),
-        (user, "") => format!("{}@", percent_encode_userinfo(user)),
-        (user, pass) => format!("{}:{}@", percent_encode_userinfo(user), percent_encode_userinfo(pass)),
+        ("", pass) => format!(":{}@", encode(pass)),
+        (user, "") => format!("{}@", encode(user)),
+        (user, pass) => format!("{}:{}@", encode(user), encode(pass)),
     }
-}
-
-fn percent_encode_userinfo(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for byte in raw.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(byte as char);
-        } else {
-            use std::fmt::Write as _;
-            let _ = write!(&mut out, "%{byte:02X}");
-        }
-    }
-    out
 }
 
 /// Parses comma-separated `name=dsn` pairs (keeping the first entry for duplicate names).
