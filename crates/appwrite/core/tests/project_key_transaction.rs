@@ -113,10 +113,12 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     assert_eq!(read, Ok(Some(Value::from(text(vector, "plaintext").as_str()))));
 
     // Handles of one pool are the platform by the pool's name, as `Owner::isPlatform()` tells:
-    // telling it by hostname would ask the connection the transaction holds.
-    let (opener, keys_cache) = (connections.clone(), cache.clone());
+    // telling it by hostname would ask the connection the transaction holds. A cache of their own:
+    // their keys carry the connection's hostname, which the other SQLite databases here share.
+    let unnamed_cache = Arc::new(Cache::from_dyn(Arc::new(Memory::new())));
+    let (opener, keys_cache) = (connections.clone(), unnamed_cache.clone());
     project_keys::read_from(PLATFORM, Arc::new(move || Ok(platform(&opener, &keys_cache, ""))));
-    let unnamed = platform(&connections, &cache, "");
+    let unnamed = platform(&connections, &unnamed_cache, "");
     let read = unnamed
         .with_transaction(|| async {
             unnamed.authorization().skip(unnamed.get_document("webhooks", &text(vector, "id"), vec![], false)).await
