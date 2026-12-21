@@ -43,19 +43,19 @@ pub(crate) const ROUTE: Route = route!(
 );
 
 async fn action(ctx: &mut ActionContext<'_>, _: Params) -> Result<Reply> {
-    if utopia_system::env("_APP_STORAGE_ANTIVIRUS").as_deref() == Some("disabled") {
+    let Some((host, port)) = &ctx.config().antivirus_endpoint else {
         return Ok(ctx.ok(&HealthAntivirus { version: String::new(), status: "disabled" }));
-    }
+    };
     if ctx.is_shadow() || shadow::dry_run().is_some() {
         return Err(ctx.refuse(ShadowAntivirusProbe));
     }
 
-    let host = utopia_system::env_or("_APP_STORAGE_ANTIVIRUS_HOST", "clamav");
-    let port = utopia_system::env_or("_APP_STORAGE_ANTIVIRUS_PORT", "3310").parse().map_err(|_| unavailable())?;
-    let result = timeout(Duration::from_secs(5), probe(&host, port))
+    let port = port.parse().map_err(|_| unavailable())?;
+    let result = timeout(Duration::from_secs(5), probe(host, port))
         .await
         .map_err(|_| unavailable())?
         .map_err(|_| unavailable())?;
+
     Ok(ctx.ok(&result))
 }
 
