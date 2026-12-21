@@ -136,14 +136,7 @@ impl<'a> ActionContext<'a> {
 
     /// Health checks expose pool aliases only, in configuration order.
     pub fn database_health_pools(&self) -> Vec<String> {
-        let mut seen = std::collections::HashSet::new();
-        let mut names = vec![String::from("console")];
-        for database in &self.0.state.config.databases {
-            if seen.insert(database.name.as_str()) {
-                names.push(format!("database_{}", database.name));
-            }
-        }
-        names
+        crate::config::database_health_pools(&self.0.state.config.databases)
     }
 
     pub async fn ping_database_pool(&self, name: &str) -> bool {
