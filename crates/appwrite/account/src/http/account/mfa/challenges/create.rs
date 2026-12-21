@@ -67,7 +67,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut challenge = Document::default();
     challenge.put("$id", Value::from(unique_id().as_str()));
     challenge.put("userId", Value::from(user.id.as_str()));
-    challenge.put("userInternalId", documents::internal_id(user.sequence));
+    challenge.put("userInternalId", documents::internal_id(&user.sequence));
     challenge.put("type", Value::from(factor.as_str()));
     challenge.put("token", Value::from(proofs::session_secret().as_str()));
     challenge.put("code", Value::from(code.as_str()));

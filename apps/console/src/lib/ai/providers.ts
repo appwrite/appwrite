@@ -188,37 +188,3 @@ export function formatAIListTotal(total: number): string {
     : total.toLocaleString()
 }
 
-/**
- * What each type of generation can be made through, besides `appwrite`: the
- * provider types whose APIs make it. Any type makes text.
- */
-export const GENERATION_PROVIDER_TYPES: Record<
-  'text' | 'image' | 'speech' | 'video',
-  AIProviderType[]
-> = {
-  text: [
-    AIProviderType.Appwrite,
-    AIProviderType.Openai,
-    AIProviderType.Anthropic,
-    AIProviderType.Gemini,
-    AIProviderType.Openrouter,
-    AIProviderType.Custom,
-  ],
-  image: [
-    AIProviderType.Appwrite,
-    AIProviderType.Openai,
-    AIProviderType.Openrouter,
-    AIProviderType.Custom,
-  ],
-  speech: [
-    AIProviderType.Appwrite,
-    AIProviderType.Openai,
-    AIProviderType.Openrouter,
-    AIProviderType.Custom,
-  ],
-  video: [
-    AIProviderType.Appwrite,
-    AIProviderType.Openrouter,
-    AIProviderType.Custom,
-  ],
-}

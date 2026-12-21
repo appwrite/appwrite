@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 aes-gcm.workspace = true
 appwrite-logging.workspace = true
+appwrite-runtimes = { path = "../runtimes" }
 async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
@@ -24,6 +25,7 @@ http-body-util.workspace = true
 hyper.workspace = true
 hyper-util = { workspace = true, features = ["client-legacy", "http1"] }
 hyper-rustls.workspace = true
+indexmap.workspace = true
 lru.workspace = true
 md-5.workspace = true
 mimalloc.workspace = true
@@ -41,6 +43,7 @@ utopia-auth = { workspace = true, features = ["service"] }
 utopia-cache.workspace = true
 utopia-clickhouse = { workspace = true, default-features = false }
 utopia-client = { workspace = true, default-features = false }
+utopia-config.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["mariadb-tls", "mongo", "mysql", "overlay", "pool", "postgres", "postgres-tls"] }
 utopia-domains = { workspace = true, features = ["validators"] }
 utopia-dsn.workspace = true

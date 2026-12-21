@@ -219,6 +219,15 @@ impl Adapter for Sql {
         self.in_transaction()
     }
 
+    fn engine_name(&self) -> &'static str {
+        match self.engine {
+            Engine::Postgres => "postgres",
+            Engine::MariaDb => "mariadb",
+            Engine::MySql => "mysql",
+            Engine::Sqlite => "sqlite",
+        }
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

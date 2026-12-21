@@ -1,10 +1,13 @@
 //! The writes `tests/e2e/dry-run/compare.py` checks (`tests/e2e/dry-run/routes.json`) against
 //! the routes of every module that a shadow process dry-runs: a route that
 //! gains `dry_run` without an entry would reach the comparison as `unmatched`, so it would
-//! never be compared.
+//! never be compared. A retired module ([`appwrite_server::RETIRED`]) has no PHP write to compare
+//! its dry runs with, so its routes are not listed.
 
 use std::collections::BTreeSet;
 use std::path::Path;
+
+use appwrite_server::{MODULES, RETIRED};
 
 /// `METHOD path`, and `METHOD alias -> path` for each alias.
 fn listed() -> BTreeSet<String> {
@@ -25,7 +28,8 @@ fn listed() -> BTreeSet<String> {
 #[test]
 fn compare_lists_every_route_a_shadow_dry_runs() {
     let mut served = BTreeSet::new();
-    let routes = appwrite_server::MODULES.iter().flat_map(|(module, _)| module.rust_routes());
+    let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
+    let routes = modules.flat_map(|(module, _)| module.rust_routes());
     for route in routes.filter(|route| route.labels().dry_run) {
         let method = route.method().as_str();
         served.insert(format!("{method} {}", route.path()));

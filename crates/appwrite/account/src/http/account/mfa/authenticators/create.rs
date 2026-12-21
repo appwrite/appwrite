@@ -67,7 +67,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut authenticator = Document::default();
     authenticator.put("$id", Value::from(unique_id().as_str()));
     authenticator.put("userId", Value::from(user.id.as_str()));
-    authenticator.put("userInternalId", appwrite_core::database::documents::internal_id(user.sequence));
+    authenticator.put("userInternalId", appwrite_core::database::documents::internal_id(&user.sequence));
     authenticator.put("type", Value::from(TOTP));
     authenticator.put("verified", Value::Bool(false));
     authenticator.put("data", Value::from_json(&json!({ "secret": secret })));
