@@ -1,14 +1,14 @@
 use crate::http::avatars::{AUTH, GROUPS, LOCATION_AUTH};
 use crate::render;
-use appwrite_core::avatars::{Code, Dimension, Quality, Set};
+use appwrite_core::avatars::{AvatarRange, Code, Quality, Set};
 use appwrite_core::platform::{ActionContext, Labels, Reply, Route};
 use appwrite_core::{Result, params, route};
 use utopia_http::Method;
 
 params! { Params {
     code: param!("code", Code(Set::Flag), "Country Code. ISO Alpha-2 country code format."),
-    width: param!("width", Dimension(100), "Image width. Pass an integer between 0 to 2000. Defaults to 100."),
-    height: param!("height", Dimension(100), "Image height. Pass an integer between 0 to 2000. Defaults to 100."),
+    width: param!("width", AvatarRange(100, 0, 2000), "Image width. Pass an integer between 0 to 2000. Defaults to 100."),
+    height: param!("height", AvatarRange(100, 0, 2000), "Image height. Pass an integer between 0 to 2000. Defaults to 100."),
     quality: param!("quality", Quality, "Image quality. Pass an integer between 0 to 100. Defaults to keep existing image quality."),
 } }
 

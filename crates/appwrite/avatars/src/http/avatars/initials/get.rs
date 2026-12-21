@@ -1,6 +1,6 @@
 use crate::http::avatars::{AUTH, GROUPS, LOCATION_AUTH};
 use crate::render;
-use appwrite_core::avatars::{Background, Dimension, Unavailable, initials};
+use appwrite_core::avatars::{AvatarRange, Background, Unavailable, initials};
 use appwrite_core::platform::params::Text;
 use appwrite_core::platform::{ActionContext, Labels, Reply, Route};
 use appwrite_core::{Result, params, route};
@@ -8,8 +8,8 @@ use utopia_http::Method;
 
 params! { Params {
     name: param!("name", Text(128, ""), "Full Name. When empty, current user name or email will be used. Max length: 128 chars."),
-    width: param!("width", Dimension(500), "Image width. Pass an integer between 0 to 2000. Defaults to 100."),
-    height: param!("height", Dimension(500), "Image height. Pass an integer between 0 to 2000. Defaults to 100."),
+    width: param!("width", AvatarRange(500, 0, 2000), "Image width. Pass an integer between 0 to 2000. Defaults to 100."),
+    height: param!("height", AvatarRange(500, 0, 2000), "Image height. Pass an integer between 0 to 2000. Defaults to 100."),
     background: param!("background", Background, "Changes background color. By default a random color will be picked and stay will persistent to the given name."),
 } }
 
@@ -49,7 +49,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let image = render::initials(letters, font, width, height, background).await;
 
     match image {
-        Ok(bytes) => Ok(ctx.initials_png(bytes)),
+        Ok(bytes) => Ok(ctx.generated_avatar_png(bytes)),
         Err(reason) => Err(ctx.refuse(reason)),
     }
 }
