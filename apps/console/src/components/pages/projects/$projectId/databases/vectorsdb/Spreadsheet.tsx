@@ -1,7 +1,10 @@
 import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
-import { resolveRowSaveTarget } from '@/lib/database-row-save'
+import {
+  payloadForRowSave,
+  resolveRowSaveTarget,
+} from '@/lib/database-row-save'
 import {
   horizontalResizeDeltaPx,
   horizontalSplitHandleStyle,
@@ -1354,7 +1357,10 @@ function RowEditDrawer({
       })
       onSave(
         idToSaveInline,
-        payload as Record<string, FormFieldValue>,
+        payloadForRowSave(isCreateMode, payload, row?.data) as Record<
+          string,
+          FormFieldValue
+        >,
         customIdFromJson,
         permissionsInline,
       )
@@ -1516,21 +1522,28 @@ function RowEditDrawer({
       }
     }
 
-    if (
-      payload['$createdAt'] === null ||
-      payload['$createdAt'] === undefined ||
-      payload['$createdAt'] === ''
-    ) {
-      payload['$createdAt'] = now
+    if (isCreateMode) {
+      if (
+        payload['$createdAt'] === null ||
+        payload['$createdAt'] === undefined ||
+        payload['$createdAt'] === ''
+      ) {
+        payload['$createdAt'] = now
+      }
+      if (
+        payload['$updatedAt'] === null ||
+        payload['$updatedAt'] === undefined ||
+        payload['$updatedAt'] === ''
+      ) {
+        payload['$updatedAt'] = now
+      }
     }
-    if (
-      payload['$updatedAt'] === null ||
-      payload['$updatedAt'] === undefined ||
-      payload['$updatedAt'] === ''
-    ) {
-      payload['$updatedAt'] = now
-    }
-    onSave(idToSave, payload, customIdToSave, permissionsToSave)
+    onSave(
+      idToSave,
+      payloadForRowSave(isCreateMode, payload, row?.data) as typeof payload,
+      customIdToSave,
+      permissionsToSave,
+    )
     // Don't close drawer here - wait for mutation to complete
   }
 
