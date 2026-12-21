@@ -2310,6 +2310,17 @@ jobs:
           _APP_MAINTENANCE_INACTIVE_INTERVAL: ${{ matrix.service.name == 'Projects' && '30' || '' }}
         run: docker compose up -d --quiet-pull --wait
 
+      - name: Test the server starts without creating a console key
+        if: matrix.service.name == 'Projects'
+        timeout-minutes: 3
+        run: |
+          while [ "$(docker compose exec -T appwrite curl -s -o /dev/null -w '%{http_code}' -H 'X-Appwrite-Project: console' http://appwrite/v1/account)" != "401" ]; do
+            sleep 1
+          done
+          docker compose exec -T -e _APP_E2E_FRESH_INSTANCE=enabled \
+            -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+            appwrite test tests/e2e/Services/Projects/ProjectKeysTest.php --filter=testBootCreatesNoConsoleKey --fail-on-skipped
+
       - name: Give the console its key
         # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
         timeout-minutes: 5
