@@ -455,7 +455,8 @@ function Checkout({
     if (!accountId || !checkoutPlanId || !isPaidPlan) return
     measureOpenAiAdsCheckoutStarted(accountId, {
       id: checkoutPlanId,
-      price: planPrice,
+      // Ad conversions are reported in USD only.
+      price: planCurrency === 'USD' ? planPrice : undefined,
     })
   }
 

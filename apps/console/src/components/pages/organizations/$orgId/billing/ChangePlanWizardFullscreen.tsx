@@ -1180,9 +1180,14 @@ export function ChangePlanWizardFullscreen() {
   // OpenAI Ads conversion: a card added or a paid plan submitted.
   const measureCheckoutStarted = () => {
     if (!accountModel?.$id || !selectedPlan || selectedPlanIsFree) return
+    const plan = resolveBillingPlanRecord(selectedPlan, selectablePlans) as {
+      price?: number
+      currency?: string
+    } | null
     measureOpenAiAdsCheckoutStarted(accountModel.$id, {
       id: selectedPlan,
-      price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+      // Ad conversions are reported in USD only.
+      price: (plan?.currency || 'USD') === 'USD' ? plan?.price : undefined,
     })
   }
 
