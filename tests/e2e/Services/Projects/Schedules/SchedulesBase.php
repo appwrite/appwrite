@@ -161,6 +161,14 @@ trait SchedulesBase
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotContains($scheduleId, array_column($response['body']['schedules'], '$id'));
 
+        // A caller-supplied project filter must also respect the project in the path.
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [Query::equal('projectId', [$data['projectId']])->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame([], $response['body']['schedules']);
+        $this->assertSame(0, $response['body']['total']);
+
         $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
             'queries' => [Query::cursorAfter($scheduleId)->toString()],
         ]);
