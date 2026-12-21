@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { useAnalytics } from '@/hooks/use-analytics'
 import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
 import { buildAIConnectPrompt, getAISDKFiles } from '@/lib/ai/connect-snippets'
+import { getModelGenerationType, getModelTypes } from '@/lib/ai/generations'
 import { modelFilter } from '@/lib/ai/generation-links'
 import { modelUsageFilter } from '@/lib/ai/usage-links'
 import { getAIDataPolicyViolation, joinModel } from '@/lib/ai/providers'
@@ -26,7 +27,7 @@ import { useProjectConnectDialog } from '../../../../shared/project-connect-dial
 import { CreateGenerationButton } from '../../../_components/CreateGenerationButton'
 import { DataTermsBadges } from '../../_components/DataTermsBadges'
 import { isAppwriteProvider } from '../../../_components/use-ai-access'
-import { ModelAvailabilityBadge } from './ModelsTable'
+import { ModelAvailabilityBadge, ModelTypeBadges } from './ModelsTable'
 
 function DetailSection({
   title,
@@ -112,6 +113,9 @@ export function ModelDrawer({
   if (model && model !== shown) setShown(model)
 
   const fullName = shown ? joinModel(provider.$id, shown.$id) : ''
+  // Limits, parameters and the samples are text's: a model that makes only
+  // images, speech or videos has none of them.
+  const makesText = !!shown && getModelTypes(shown).includes('text')
   const blocked =
     !!shown &&
     !isPolicyLoading &&
@@ -194,6 +198,9 @@ export function ModelDrawer({
                         dir="ltr"
                       />
                     </DetailField>
+                    <DetailField label={t('Type')} className="sm:col-span-2">
+                      <ModelTypeBadges model={shown} />
+                    </DetailField>
                     <DetailField label={t('Provider')}>
                       <span className="flex min-w-0 items-center gap-2">
                         <AIProviderIcon type={provider.provider} size="sm" />
@@ -231,83 +238,90 @@ export function ModelDrawer({
                   </div>
                 </DetailSection>
 
-                <DetailSection title={t('Supported parameters')}>
-                  <div className="flex flex-wrap gap-1.5">
-                    {shown.supportedParameters.map((parameter) => (
-                      <Badge
-                        key={parameter}
-                        variant="outline"
-                        className="shrink-0 font-mono text-[11px]"
-                      >
-                        {parameter}
-                      </Badge>
-                    ))}
-                  </div>
-                  {isAppwriteProvider(provider.$id) ? null : (
-                    <p className="mt-3 text-[12px] text-muted-foreground">
-                      {t(
-                        'For your own providers Appwrite only knows the two parameters every model takes. Others are passed on, and the provider decides.',
-                      )}
-                    </p>
-                  )}
-                </DetailSection>
+                {makesText ? (
+                  <DetailSection title={t('Supported parameters')}>
+                    <div className="flex flex-wrap gap-1.5">
+                      {shown.supportedParameters.map((parameter) => (
+                        <Badge
+                          key={parameter}
+                          variant="outline"
+                          className="shrink-0 font-mono text-[11px]"
+                        >
+                          {parameter}
+                        </Badge>
+                      ))}
+                    </div>
+                    {isAppwriteProvider(provider.$id) ? null : (
+                      <p className="mt-3 text-[12px] text-muted-foreground">
+                        {t(
+                          'For your own providers Appwrite only knows the two parameters every model takes. Others are passed on, and the provider decides.',
+                        )}
+                      </p>
+                    )}
+                  </DetailSection>
+                ) : null}
 
-                <DetailSection title={t('Example')} bodyClassName="p-0">
-                  <ConnectCodeExample
-                    code={file.code}
-                    language={file.language}
-                    tabs={files.map((item, index) => ({
-                      id: String(index),
-                      label: t(item.label),
-                    }))}
-                    activeTabId={String(fileIndex)}
-                    onTabChange={(id) => setFileIndex(Number(id))}
-                    selectorAriaLabel={t('Select file')}
-                    headless
-                  />
-                  <div className="space-y-3 border-t border-border px-4 py-3">
-                    <p className="text-[12px] text-muted-foreground">
-                      {t(
-                        'Node.js. Other languages and the setup are in Connect.',
-                      )}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {openConnect ? (
+                {makesText ? (
+                  <DetailSection title={t('Example')} bodyClassName="p-0">
+                    <ConnectCodeExample
+                      code={file.code}
+                      language={file.language}
+                      tabs={files.map((item, index) => ({
+                        id: String(index),
+                        label: t(item.label),
+                      }))}
+                      activeTabId={String(fileIndex)}
+                      onTabChange={(id) => setFileIndex(Number(id))}
+                      selectorAriaLabel={t('Select file')}
+                      headless
+                    />
+                    <div className="space-y-3 border-t border-border px-4 py-3">
+                      <p className="text-[12px] text-muted-foreground">
+                        {t(
+                          'Node.js. Other languages and the setup are in Connect.',
+                        )}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {openConnect ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-8 gap-1.5 text-[12px]"
+                            onClick={openConnect}
+                          >
+                            <Plug2 className="h-3.5 w-3.5" />
+                            {t('Connect')}
+                          </Button>
+                        ) : null}
                         <Button
                           type="button"
+                          variant="outline"
                           size="sm"
                           className="h-8 gap-1.5 text-[12px]"
-                          onClick={openConnect}
+                          data-analytics-track="manual"
+                          onClick={() => void handleCopyPrompt()}
                         >
-                          <Plug2 className="h-3.5 w-3.5" />
-                          {t('Connect')}
+                          {copiedPrompt ? (
+                            <Check className="h-3.5 w-3.5" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          {t('Copy prompt')}
                         </Button>
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 gap-1.5 text-[12px]"
-                        data-analytics-track="manual"
-                        onClick={() => void handleCopyPrompt()}
-                      >
-                        {copiedPrompt ? (
-                          <Check className="h-3.5 w-3.5" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        {t('Copy prompt')}
-                      </Button>
+                      </div>
                     </div>
-                  </div>
-                </DetailSection>
+                  </DetailSection>
+                ) : null}
               </div>
             </div>
 
             <div className="flex flex-shrink-0 items-center justify-start gap-2 border-t border-border bg-muted/30 px-6 py-4">
               <CreateGenerationButton
                 projectId={projectId}
-                prefill={{ model: fullName }}
+                prefill={{
+                  model: fullName,
+                  type: getModelGenerationType(shown),
+                }}
                 variant="default"
                 showIcon={false}
                 className="h-9"

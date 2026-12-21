@@ -55,7 +55,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let email = email.to_lowercase();
     let db = context.db()?;
     // A generic bad request, so existing accounts are not exposed.
-    if identity_email_taken(&db, &email, Some(user.sequence)).await? {
+    if identity_email_taken(&db, &email, Some(&user.sequence)).await? {
         return Err(Error::new(ErrorType::GeneralBadRequest));
     }
     let Some(meta) = Metadata::parse(&email) else {
@@ -70,7 +70,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if first {
         first_password(context, &mut updates, &password, pwned).await?;
     }
-    if db.authorization().skip(target_by_identifier(&db, &email, Some(user.sequence))).await?.is_some() {
+    if db.authorization().skip(target_by_identifier(&db, &email, Some(&user.sequence))).await?.is_some() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
 

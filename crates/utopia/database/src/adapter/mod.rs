@@ -385,6 +385,8 @@ pub struct Find {
     pub cursor_direction: CursorDirection,
     /// The permission the rows are read under (`$forPermission`).
     pub for_permission: PermissionType,
+    /// Lock the matching rows for a mutation inside the current transaction.
+    pub for_update: bool,
 }
 
 impl Default for Find {
@@ -396,6 +398,7 @@ impl Default for Find {
             order_types: Vec::new(),
             cursor: Array::new(),
             cursor_direction: CursorDirection::After,
+            for_update: false,
             for_permission: PermissionType::Read,
         }
     }
@@ -930,6 +933,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// No PHP counterpart.
     fn locks_rows(&self) -> bool {
         false
+    }
+
+    /// The engine behind this adapter, for diagnostics only: `postgres`, `mariadb`, `mysql`,
+    /// `sqlite`, `mongodb` or `memory`, and `unknown` for one that does not say. No PHP counterpart.
+    fn engine_name(&self) -> &'static str {
+        "unknown"
     }
 
     /// The connections a read could be lent right now without waiting, of how many the pool

@@ -13,6 +13,8 @@ type PlanUsageLimitProjectCurtainProps = {
   /** Organization id for upgrade / billing CTAs */
   teamId?: string | null
   billingLimits?: Record<string, number | string | null | undefined> | null
+  /** Organization `billingPlan`; feature-only limits suspend Free only. */
+  billingPlan?: string | null
 }
 
 /**
@@ -25,11 +27,15 @@ type PlanUsageLimitProjectCurtainProps = {
 export function PlanUsageLimitProjectCurtain({
   teamId,
   billingLimits,
+  billingPlan,
 }: PlanUsageLimitProjectCurtainProps) {
   const t = useT()
   const navigate = useNavigate()
   const hasTeamId = !!teamId
-  const resourceLabel = getSingleRecognizedPlanUsageLimitLabel(billingLimits)
+  const resourceLabel = getSingleRecognizedPlanUsageLimitLabel(
+    billingLimits,
+    billingPlan,
+  )
 
   return (
     <FullScreenCurtain
@@ -40,7 +46,7 @@ export function PlanUsageLimitProjectCurtain({
           <>
             {t('This organization has reached its plan limit for')}{' '}
             {t(resourceLabel)}
-            {t(getPlanUsageLimitRecoveryCopy(billingLimits))}
+            {t(getPlanUsageLimitRecoveryCopy(billingLimits, billingPlan))}
           </>
         ) : (
           t(

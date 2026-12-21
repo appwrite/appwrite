@@ -635,7 +635,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         base::token_document(
             context,
             &user.id,
-            documents::internal_id(user.sequence),
+            documents::internal_id(&user.sequence),
             proofs::TOKEN_TYPE_OAUTH2,
             &hash,
             expire.into(),
@@ -857,7 +857,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     }
 
     if session_upgrade && let Some(session) = &session_created {
-        let sequence = documents::internal_id(session.sequence_i64());
+        let sequence = documents::internal_id(&session.sequence_text());
         for target in user.targets.iter().filter(|target| target.provider_type == "push") {
             let mut updates = Document::default();
             updates.put("sessionId", Value::from(session.id()));

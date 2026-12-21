@@ -146,7 +146,7 @@ function GuardrailsFound({
 /**
  * The provider, by name, and the model, each linked to the provider's page.
  * Only what is there to open is linked: a provider can be deleted or disabled
- * since, and its page lists text models alone.
+ * since, and a model can be gone from its list.
  */
 function ProviderAndModel({
   projectId,
@@ -161,7 +161,7 @@ function ProviderAndModel({
   const { providerId, modelId } = splitModel(generation.model)
   const provider = providers.find((item) => item.$id === providerId)
   const { data: model } = useAIModel(
-    generation.type === 'text' && provider?.enabled ? projectId : null,
+    provider?.enabled ? projectId : null,
     providerId,
     modelId,
   )

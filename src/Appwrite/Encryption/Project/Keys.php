@@ -5,6 +5,7 @@ namespace Appwrite\Encryption\Project;
 use Appwrite\Encryption\Wrapper\Adapter as Wrapper;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate;
 
 /**
  * Each project's data keys: random, versioned, and stored only wrapped, one
@@ -150,13 +151,20 @@ final class Keys
         $row = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $this->id($project, 1)));
         if ($row->isEmpty()) {
             if ($commit) {
-                $this->create($project, 1);
+                try {
+                    $this->create($project, 1);
+
+                    return;
+                } catch (Duplicate) {
+                    // Another server created it since the read: check it as an existing key. Only the console, outside
+                    // a transaction, can race here; a project's backfill holds its row lock.
+                }
             } else {
                 // Wrap a throwaway key, so a master key the commit cannot use fails here too
                 $this->wrapper->wrap(\random_bytes(self::KEY_LENGTH), $this->context($project, 1));
-            }
 
-            return;
+                return;
+            }
         }
 
         try {

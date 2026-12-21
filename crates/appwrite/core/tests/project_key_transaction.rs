@@ -91,7 +91,7 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     writer.set_database("appwrite");
     writer.set_namespace(PLATFORM);
     let mut row = Document::default();
-    row.put("$id", Value::from("hook"));
+    row.put("$id", Value::from(text(vector, "id").as_str()));
     row.put("projectInternalId", Value::from(text(vector, "projectInternalId").as_str()));
     row.put("httpPass", Value::from(text(vector, "value").as_str()));
     writer.authorization().skip(writer.create_document("webhooks", row)).await.unwrap();
@@ -102,7 +102,7 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     let caller = platform(&connections, &cache, "platform");
     let read = caller
         .with_transaction(|| async {
-            caller.authorization().skip(caller.get_document("webhooks", "hook", vec![], false)).await
+            caller.authorization().skip(caller.get_document("webhooks", &text(vector, "id"), vec![], false)).await
         })
         .await
         .map(|document| document.get("httpPass").cloned())
@@ -130,7 +130,7 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     writer.set_tenant(shared.tenant());
     let mut row = Document::default();
     row.put("$id", Value::from("variable"));
-    row.put("secret", Value::from(seal(&fixture, "variables", "secret", b"shared").as_str()));
+    row.put("secret", Value::from(seal(&fixture, "variables", "secret", "variable", b"shared").as_str()));
     writer.authorization().skip(writer.create_document("variables", row)).await.unwrap();
     let read = shared
         .authorization()
@@ -166,9 +166,9 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     assert!(error.contains("but is stored in project console."), "{error}");
 }
 
-/// `Project\Cipher::encrypt()` of `plain` with version 1 of project 42's key, in `collection`
-/// and `attribute`.
-fn seal(fixture: &Json, collection: &str, attribute: &str, plain: &[u8]) -> String {
+/// `Project\Cipher::encrypt()` of `plain` with version 1 of project 42's key, in `collection`,
+/// `attribute` and the row `id`.
+fn seal(fixture: &Json, collection: &str, attribute: &str, id: &str, plain: &[u8]) -> String {
     use aes_gcm::aead::{AeadInPlace, KeyInit};
     use base64::Engine;
     let row = fixture["projectKeys"]
@@ -178,7 +178,7 @@ fn seal(fixture: &Json, collection: &str, attribute: &str, plain: &[u8]) -> Stri
         .find(|row| row["projectInternalId"] == "42" && row["version"] == 1)
         .unwrap();
     let key = hex::decode(text(row, "key")).unwrap();
-    let aad = format!("appwrite/1|42|{collection}|{attribute}");
+    let aad = format!("appwrite/1|42|{collection}|{attribute}|{id}");
     let mut data = plain.to_vec();
     let iv = [9u8; 12];
     let tag = aes_gcm::Aes256Gcm::new_from_slice(&key)

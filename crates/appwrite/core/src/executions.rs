@@ -256,8 +256,9 @@ impl Store {
         }
         let mut filters = vec!["projectId = {projectId:String}".to_owned()];
         filters.extend(compiled.filters);
+        // Stop once enough latest, visible rows match. Capping count() itself scans every match.
         let sql = format!(
-            "SELECT least(count(), {{max:UInt64}}) AS total FROM {} FINAL WHERE {} FORMAT JSON",
+            "SELECT count() AS total FROM (SELECT 1 FROM {} FINAL WHERE {} LIMIT {{max:UInt64}}) FORMAT JSON",
             self.connection()?.1,
             filters.join(" AND ")
         );

@@ -415,15 +415,14 @@ fn decrypt(context: &Context, file: &Document, cipher: &str, data: &[u8]) -> Res
 }
 
 /// `EncryptionKey::get($version)`: `_APP_OPENSSL_KEY_V<version>`, empty when unset.
-fn master(context: &Context, version: &str) -> String {
+pub(crate) fn master(context: &Context, version: &str) -> String {
     if version == "1" {
         return context.state.config.openssl_key_v1.clone();
     }
     appwrite_core::crypto::env_key(version).unwrap_or_default()
 }
 
-/// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`), which
-/// only PHP unwraps yet: PHP serves it.
+/// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`): not served yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ProjectKey;
 

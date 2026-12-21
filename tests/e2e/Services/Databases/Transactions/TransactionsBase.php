@@ -5009,6 +5009,19 @@ trait TransactionsBase
         $url = $this->getRecordUrl($databaseId, $collectionId, 'meter');
 
         if ($this->getSupportForAttributes()) {
+            $missing = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+            $this->assertSame(201, $missing['headers']['status-code']);
+            $missingId = $missing['body']['$id'];
+            $staged = $this->client->call(Client::METHOD_PATCH, $url . '/absent/decrement', $headers, [
+                'transactionId' => $missingId,
+                'value' => 1,
+            ]);
+            $this->assertSame(200, $staged['headers']['status-code']);
+            $failed = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($missingId), $headers, ['commit' => true]);
+            $this->assertSame(404, $failed['headers']['status-code']);
+            $this->assertSame($this->getSchemaParam() . '_not_found', $failed['body']['type']);
+            $this->assertSame(8, $this->client->call(Client::METHOD_GET, $url, $headers)['body']['counter']);
+
             $fractionalTransaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
             $this->assertSame(201, $fractionalTransaction['headers']['status-code']);
             $fractionalTransactionId = $fractionalTransaction['body']['$id'];
@@ -5106,6 +5119,7 @@ trait TransactionsBase
             'commit' => true,
         ]);
         $this->assertSame(400, $refused['headers']['status-code'], 'a staged increment past the whole part of the max is refused at commit');
+        $this->assertSame($this->getSchemaParam() . '_limit_exceeded', $refused['body']['type']);
 
         $unchanged = $this->client->call(Client::METHOD_GET, $url, $headers);
         $this->assertSame(10, $unchanged['body']['counter']);
