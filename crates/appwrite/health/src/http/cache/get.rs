@@ -1,6 +1,6 @@
 use crate::{HealthStatus, HealthStatusList};
 use appwrite_core::platform::{ActionContext, Group, Labels, Reply, Route};
-use appwrite_core::{Error, ErrorType, Result, ok, params, route};
+use appwrite_core::{Result, ok, params, route};
 use std::time::Instant;
 use utopia_http::Method;
 
@@ -19,9 +19,7 @@ pub(crate) const ROUTE: Route = route!(
 
 async fn action(ctx: &mut ActionContext<'_>, _: Params) -> Result<Reply> {
     let start = Instant::now();
-    if !ctx.cache_healthy().await {
-        return Err(Error::with_message(ErrorType::GeneralServerError, "Cache failure on: cache"));
-    }
+    ctx.cache_health().await?;
     let ping = (start.elapsed().as_secs_f64() * 1000.0).round() as u64;
 
     let statuses = vec![HealthStatus { name: "Cache".into(), ping, status: "pass" }];
