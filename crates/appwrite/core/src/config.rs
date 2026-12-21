@@ -240,10 +240,35 @@ pub fn signing_keys(raw: &dyn Fn(&str) -> Option<String>) -> Result<(String, Vec
     Ok((current, accepted))
 }
 
+/// Decode and transform limits from PHP's image resource policy.
+#[derive(Debug, Clone)]
+pub struct AvatarLimits {
+    pub width: u64,
+    pub height: u64,
+    pub memory: u64,
+}
+
+impl AvatarLimits {
+    fn from_env() -> Self {
+        let limit = |name: &str, default: u64| {
+            env(name)
+                .map(|value| php_std::format::str_to_float(value.trim().as_bytes()) as i64)
+                .filter(|value| *value > 0)
+                .map_or(default, |value| value as u64)
+        };
+        Self {
+            width: limit("_APP_IMAGES_LIMIT_WIDTH", 50_000),
+            height: limit("_APP_IMAGES_LIMIT_HEIGHT", 50_000),
+            memory: limit("_APP_IMAGES_LIMIT_MEMORY", 576 * 1024 * 1024),
+        }
+    }
+}
+
 /// All configuration used by the Rust API.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub development: bool,
+    pub avatar_limits: AvatarLimits,
     /// The build's version: `_APP_VERSION`, which a Cloud image sets to its release tag, or
     /// [`crate::VERSION`] when it is not set.
     pub version: String,
@@ -515,6 +540,7 @@ impl Config {
         let (signing_key, signing_keys) = signing_keys(&env_raw).unwrap_or_default();
 
         Self {
+            avatar_limits: AvatarLimits::from_env(),
             development: env_or("_APP_ENV", "production") == "development",
             version: env("_APP_VERSION").filter(|v| !v.is_empty()).unwrap_or_else(|| crate::VERSION.to_owned()),
             edition: env_or("_APP_EDITION", "self-hosted").into_owned(),

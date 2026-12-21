@@ -30,6 +30,7 @@
 //! modules and implementing [`platform::Hooks`], without forking CE.
 
 pub mod auth;
+pub mod avatars;
 pub mod config;
 pub mod console;
 pub mod crypto;
