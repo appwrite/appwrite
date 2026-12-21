@@ -485,3 +485,118 @@ fn sparse_update_with_filtering_off_preserves_unregistered_filtered_attribute() 
         );
     });
 }
+
+#[test]
+fn cursor_pagination_with_filtering_off_and_exclusions_skips_disabled_filters() {
+    block_on(async {
+        let adapter = Arc::new(Memory::new());
+        let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+        let namespace = format!("toggles_{}", crate::id::unique().unwrap());
+        let any = Role::any();
+        let permissions = vec![Permission::create(&any), Permission::read(&any)];
+
+        let cipher = Arc::new(Callback::new(
+            "cipher",
+            |v: Value| Ok(s(&format!("enc:{}", crate::value::to_text(&v)))),
+            |v: Value| {
+                let text = crate::value::to_text(&v);
+                Ok(s(text.strip_prefix("enc:").unwrap_or(&text)))
+            },
+        ));
+        let writer = Database::with_filters(adapter.clone(), cache.clone(), vec![cipher]).unwrap();
+        writer.set_authorization(Arc::new(Authorization::new(true)));
+        writer.set_database("toggles").set_namespace(&namespace);
+        writer.create(None).await.unwrap();
+        let attributes =
+            vec![Attribute::string("title", 64), Attribute::string("secret", 256).filters(["json", "cipher"])];
+        collection(&writer, NOTES, attributes, permissions, true).await;
+        for (id, title) in [("n1", "first"), ("n2", "second"), ("n3", "third")] {
+            writer
+                .create_document(
+                    NOTES,
+                    doc(vec![
+                        ("$id", s(id)),
+                        ("title", s(title)),
+                        ("secret", Value::Array([("k".into(), s(title))].into_iter().collect())),
+                    ]),
+                )
+                .await
+                .unwrap();
+        }
+
+        // Handle without "cipher" registered and filtering off: multi-page cursor_after pagination
+        // must not try to encode the cursor's undecoded filtered attributes.
+        let reader = Database::new(adapter, cache);
+        reader.set_authorization(Arc::new(Authorization::new(false)));
+        reader.set_database("toggles").set_namespace(&namespace);
+        reader.set_filtering(false);
+
+        let page1 = reader
+            .find(NOTES, vec![Query::order_asc("$sequence", None), Query::limit(2)], PermissionType::Read)
+            .await
+            .unwrap();
+        assert_eq!(page1.iter().map(Document::id).collect::<Vec<_>>(), vec!["n1", "n2"]);
+        let page2 = reader
+            .find(
+                NOTES,
+                vec![Query::order_asc("$sequence", None), Query::limit(2), Query::cursor_after(page1.last().unwrap())],
+                PermissionType::Read,
+            )
+            .await
+            .unwrap();
+        assert_eq!(page2.iter().map(Document::id).collect::<Vec<_>>(), vec!["n3"]);
+
+        // Handle without "cipher" registered, filtering on, but "cipher" excluded via skip_filters:
+        // cursor pagination must skip the excluded filter as well.
+        reader.set_filtering(true);
+        let skip_cipher = Some(&["cipher"][..]);
+        let page1_ex = Box::pin(reader.skip_filters(
+            skip_cipher,
+            reader.find(NOTES, vec![Query::order_asc("$sequence", None), Query::limit(2)], PermissionType::Read),
+        ))
+        .await
+        .unwrap();
+        let page2_ex = Box::pin(reader.skip_filters(
+            skip_cipher,
+            reader.find(
+                NOTES,
+                vec![
+                    Query::order_asc("$sequence", None),
+                    Query::limit(2),
+                    Query::cursor_after(page1_ex.last().unwrap()),
+                ],
+                PermissionType::Read,
+            ),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(page2_ex.iter().map(Document::id).collect::<Vec<_>>(), vec!["n3"]);
+
+        // Partial filter exclusion on the writer handle ("json" skipped, "cipher" active) when
+        // ordering by the filtered attribute itself: `encode_cursor` re-runs only the active
+        // "cipher" filter so the cursor matches the stored value.
+        let only_json = Some(&["json"][..]);
+        let page1_part = Box::pin(writer.skip_filters(
+            only_json,
+            writer.find(NOTES, vec![Query::order_asc("secret", None), Query::limit(2)], PermissionType::Read),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(page1_part.iter().map(Document::id).collect::<Vec<_>>(), vec!["n1", "n2"]);
+        let page2_part = Box::pin(writer.skip_filters(
+            only_json,
+            writer.find(
+                NOTES,
+                vec![
+                    Query::order_asc("secret", None),
+                    Query::limit(2),
+                    Query::cursor_after(page1_part.last().unwrap()),
+                ],
+                PermissionType::Read,
+            ),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(page2_part.iter().map(Document::id).collect::<Vec<_>>(), vec!["n3"]);
+    });
+}
