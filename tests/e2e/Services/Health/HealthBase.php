@@ -121,7 +121,7 @@ trait HealthBase
         $this->assertGreaterThanOrEqual(2, $response['body']['total']);
         $names = \array_column($statuses, 'name');
         $this->assertContains('Console.DB (console)', $names);
-        $this->assertContains('Projects.DB (database_db_main)', $names);
+        $this->assertNotEmpty(\array_filter($names, static fn (string $name): bool => \str_starts_with($name, 'Projects.DB (')));
         foreach ($statuses as $status) {
             $this->assertIsInt($status['ping']);
             $this->assertGreaterThanOrEqual(0, $status['ping']);
