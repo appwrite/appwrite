@@ -65,16 +65,26 @@ final class Retired
 
     private static function servesTeams(string $method, string $uri): bool
     {
-        $path = match ($method) {
-            'GET', 'HEAD' => '(?:/[^/]+(?:/prefs|/memberships(?:/[^/]+)?)?)?',
-            'POST' => '(?:/[^/]+/memberships)?',
-            'PUT' => '/[^/]+(?:/prefs)?',
-            'DELETE' => '/[^/]+(?:/memberships/[^/]+)?',
-            'PATCH' => '/[^/]+/memberships/[^/]+(?:/status)?',
-            default => null,
-        };
+        if (\str_contains($uri, '//')) {
+            return false;
+        }
 
-        return $path !== null && \preg_match("~^/v1/teams{$path}/?$~D", $uri) === 1;
+        // Only the segments after /v1/teams distinguish these routes.
+        $segments = \array_slice(\explode('/', \rtrim($uri, '/')), 3);
+        $read = $method === 'GET' || $method === 'HEAD';
+
+        return match (\count($segments)) {
+            0 => $read || $method === 'POST',
+            1 => $read || $method === 'PUT' || $method === 'DELETE',
+            2 => match ($segments[1]) {
+                'prefs' => $read || $method === 'PUT',
+                'memberships' => $read || $method === 'POST',
+                default => false,
+            },
+            3 => $segments[1] === 'memberships' && ($read || $method === 'PATCH' || $method === 'DELETE'),
+            4 => $segments[1] === 'memberships' && $segments[3] === 'status' && $method === 'PATCH',
+            default => false,
+        };
     }
 
     /** Returns the Rust API endpoint for `$request`, supporting split Storage deployments. */
