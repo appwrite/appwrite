@@ -78,7 +78,8 @@ class Connection
             throw new \RuntimeException('Invalid _APP_CONNECTIONS_DB_USAGE DSN: ' . $e->getMessage(), previous: $e);
         }
 
-        $secure = strtolower(trim((string) $dsn->getParam('secure', ''))) === 'true';
+        $secure = strtolower($dsn->getScheme()) === 'https'
+            || strtolower(trim((string) $dsn->getParam('secure', ''))) === 'true';
         $adapter = new ClickHouse(
             host: $dsn->getHost(),
             port: $dsn->getPort(),
