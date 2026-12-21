@@ -48,12 +48,14 @@ final class HTTPTest extends HealthBase
 
     public function testGetGeo(): void
     {
-        $guest = $this->client->call(Client::METHOD_GET, '/health/geo', $this->healthHeaders());
+        $headers = $this->healthHeaders();
+        $guest = $this->client->call(Client::METHOD_GET, '/health/geo', $headers);
         $this->assertSame(401, $guest['headers']['status-code']);
         $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
 
         $response = $this->callGet('/health/geo');
         $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(['name', 'ping', 'status'], array_keys($response['body']));
         $this->assertSame('geo', $response['body']['name']);
         $this->assertSame('pass', $response['body']['status']);
         $this->assertIsInt($response['body']['ping']);
