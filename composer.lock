@@ -4470,12 +4470,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "3f5fe4937d1613d433f1f3af6fb8985378b3c06a"
+                "reference": "e74395acc8789fd0f5e8cefda52c17a9bc1cb8c8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/3f5fe4937d1613d433f1f3af6fb8985378b3c06a",
-                "reference": "3f5fe4937d1613d433f1f3af6fb8985378b3c06a",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/e74395acc8789fd0f5e8cefda52c17a9bc1cb8c8",
+                "reference": "e74395acc8789fd0f5e8cefda52c17a9bc1cb8c8",
                 "shasum": ""
             },
             "require": {
@@ -4535,7 +4535,7 @@
                 "issues": "https://github.com/utopia-php/database/issues",
                 "source": "https://github.com/utopia-php/database/tree/feat-encryption-aad"
             },
-            "time": "2026-12-18T16:43:58+00:00"
+            "time": "2026-12-21T08:00:27+00:00"
         },
         {
             "name": "utopia-php/fetch",
