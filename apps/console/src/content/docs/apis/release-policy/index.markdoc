@@ -54,7 +54,7 @@ Supported versions will continue to receive bug fixes and security updates. Exte
 ---
 * Self-hosted
 * `2.x`
-* Latest major version
+* Latest major version `>= 1.x.x`
 * 10 years
 ---
 * Runtimes
