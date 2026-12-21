@@ -382,6 +382,7 @@ dependencies = [
  "appwrite-core",
  "serde",
  "serde_json",
+ "tokio",
  "utopia-http",
 ]
 

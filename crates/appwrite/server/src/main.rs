@@ -299,6 +299,7 @@ mod tests {
             "/v1/health",
             "/v1/health/version",
             "/v1/health/geo",
+            "/v1/health/time",
             "/v1/functions/:functionId/executions",
             "/v1/reviews",
             "/v1/reviews/:reviewId",
