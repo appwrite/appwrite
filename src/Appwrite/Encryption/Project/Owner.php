@@ -72,6 +72,8 @@ final class Owner
         return match ($collection) {
             // The console's own users, and what signs them in
             'users', 'tokens', 'authenticators', 'challenges', 'sessions', 'devices', 'identities', 'memberships', 'providers' => self::CONSOLE_PROJECT,
+            // Cloud's console collections, which CE's schema does not have
+            'ssoProviders', 'appKeys', 'paymentMethods', 'billingInvoices_v2' => self::CONSOLE_PROJECT,
             'projects' => $document->getSequence() ?? '',
             'webhooks', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
             'schedules' => match ($document->getAttribute('resourceType')) {
