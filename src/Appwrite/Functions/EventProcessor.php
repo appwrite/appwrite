@@ -5,6 +5,7 @@ namespace Appwrite\Functions;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\Span\Span;
 
 class EventProcessor
 {
@@ -52,23 +53,31 @@ class EventProcessor
             return \is_array($decoded) ? $this->getEventMap(\array_keys($decoded)) : [];
         }
 
-        // A deletion on a previous page must not move an unchanged subscriber past the next page.
-        $events = $dbForProject->getAuthorization()->skip(function () use ($dbForProject): array {
-            $events = [];
-            $functions = $dbForProject->cursor('functions', [
-                Query::select(['$id', 'events']),
-                Query::orderAsc('$sequence'),
-            ], 100);
+        // The request already took effect, so a failed lookup must not stop realtime, webhooks or usage.
+        // Nothing is cached, so the next event scans again.
+        try {
+            // A deletion on a previous page must not move an unchanged subscriber past the next page.
+            $events = $dbForProject->getAuthorization()->skip(function () use ($dbForProject): array {
+                $events = [];
+                $functions = $dbForProject->cursor('functions', [
+                    Query::select(['$id', 'events']),
+                    Query::orderAsc('$sequence'),
+                ], 100);
 
-            foreach ($functions as $function) {
-                $functionEvents = $function->getAttribute('events', []);
-                if (!empty($functionEvents)) {
-                    \array_push($events, ...$functionEvents);
+                foreach ($functions as $function) {
+                    $functionEvents = $function->getAttribute('events', []);
+                    if (!empty($functionEvents)) {
+                        \array_push($events, ...$functionEvents);
+                    }
                 }
-            }
 
-            return $events;
-        });
+                return $events;
+            });
+        } catch (\Throwable $th) {
+            Span::add('functions.events.lookup.error', $th::class);
+
+            return [];
+        }
 
         $uniqueEvents = $this->getEventMap($events);
         $dbForProject->getCache()->save($cacheKey, \json_encode($uniqueEvents));

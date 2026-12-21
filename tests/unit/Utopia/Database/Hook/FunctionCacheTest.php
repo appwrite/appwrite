@@ -127,6 +127,38 @@ final class FunctionCacheTest extends TestCase
         $this->assertTrue($database->getAuthorization()->skip(fn () => $database->getDocument('functions', $deleted)->isEmpty()));
     }
 
+    public function testAFailedLookupReturnsNoEventsAndIsNotCached(): void
+    {
+        $database = new class ((new ConnectedMemory())->setHostname('db1'), new Cache(new MemoryCache())) extends Database {
+            public bool $failing = false;
+
+            public function find(string $collection, array $queries = [], PermissionType $forPermission = PermissionType::Read): array
+            {
+                if ($this->failing && $collection === 'functions') {
+                    throw new \RuntimeException('Connection lost');
+                }
+
+                return parent::find($collection, $queries, $forPermission);
+            }
+        };
+        $database->setDatabase('appwrite')->setNamespace('_1')->setAuthorization(new Authorization());
+        $database->getAuthorization()->skip(function () use ($database): void {
+            $database->create();
+            $database->createCollection(Collection::create(
+                id: 'functions',
+                attributes: [Attribute::string('events', size: 256, array: true)],
+            ));
+            $database->createDocument('functions', new Document(['$id' => 'function1', 'events' => ['users.*.create']]));
+        });
+
+        $processor = new EventProcessor();
+        $database->failing = true;
+        $this->assertSame([], $processor->getFunctionsEvents($this->project, $database));
+
+        $database->failing = false;
+        $this->assertSame(['users.*.create' => true], $processor->getFunctionsEvents($this->project, $database));
+    }
+
     public static function handledEvents(): \Iterator
     {
         yield 'create' => [Event::DocumentCreate, true];
