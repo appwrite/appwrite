@@ -131,25 +131,25 @@ fn all(path: &str) -> Vec<(&'static str, Arc<dyn Filter>)> {
         sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 280, 283),
         sub("subQueryVariables", SubQuery::Variables, 294, 297),
         ("encrypt", Arc::new(Encrypt(signature(path, 317, 334)))),
-        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 357, 360),
-        search("userSearch", Search::User, 371, 387),
-        sub("subQueryTargets", SubQuery::ByUser("targets", false), 394, 397),
-        sub("subQueryTopicTargets", SubQuery::TopicTargets, 408, 411),
-        search("providerSearch", Search::Provider, 436, 448),
-        search("topicSearch", Search::Topic, 455, 466),
-        search("messageSearch", Search::Message, 473, 502),
-        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 510, 513),
-        sub("subQueryAccountKeys", SubQuery::Keys("users"), 525, 528),
-        sub("subQueryRenditions", SubQuery::Renditions, 540, 543),
-        sub("subQueryCaptions", SubQuery::Captions, 565, 568),
+        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 362, 365),
+        search("userSearch", Search::User, 376, 392),
+        sub("subQueryTargets", SubQuery::ByUser("targets", false), 399, 402),
+        sub("subQueryTopicTargets", SubQuery::TopicTargets, 413, 416),
+        search("providerSearch", Search::Provider, 441, 453),
+        search("topicSearch", Search::Topic, 460, 471),
+        search("messageSearch", Search::Message, 478, 507),
+        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 515, 518),
+        sub("subQueryAccountKeys", SubQuery::Keys("users"), 530, 533),
+        sub("subQueryRenditions", SubQuery::Renditions, 545, 548),
+        sub("subQueryCaptions", SubQuery::Captions, 570, 573),
         sub(
             "subQueryRenditionSegments",
             SubQuery::Segments("videosRenditionsSegments", "renditionInternalId"),
-            583,
-            586,
+            588,
+            591,
         ),
-        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 597, 600),
-        sub("subQueryReportInsights", SubQuery::ReportInsights, 611, 614),
+        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 602, 605),
+        sub("subQueryReportInsights", SubQuery::ReportInsights, 616, 619),
     ]
 }
 
@@ -742,8 +742,8 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_match_php() {
         serial(async {
-            let ce = "default-cache-:appwrite:_1::collection:users:u1:63f0b086f07ee2860fad8359b0939591";
-            let vendor = "default-cache-:appwrite:_1::collection:users:u1:74a6aa91fbe7674eb8daaccabbb6a0da";
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:1708ab6a57a57f4e06baca769a62c206";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:dcac772f1773dffc4d06e8179f71a696";
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
             assert_eq!(cache_key(VENDOR).await, vendor);
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
