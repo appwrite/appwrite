@@ -1142,9 +1142,10 @@ mod tests {
             let port = tagging_redis_with_ping(0, failed.clone(), reply);
             let client = redis_client(&local("_APP_CONNECTIONS_PUBSUB", port).url()).unwrap();
             let connection = ConnectionManager::new(client).await.unwrap();
-            let error = utopia_async::timeout(Duration::from_secs(5), check_pubsub_health(Some(connection)))
+            // Half a second of slack over the three-second limit, so a longer limit fails here.
+            let error = utopia_async::timeout(Duration::from_millis(3500), check_pubsub_health(Some(connection)))
                 .await
-                .expect("PubSub health must finish even when Redis does not reply")
+                .expect("PubSub health must finish within three seconds even when Redis does not reply")
                 .unwrap_err();
             assert_eq!(error.status(), 500);
             assert_eq!(error.message, "Pubsub failure on: pubsub");
