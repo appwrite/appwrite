@@ -431,6 +431,7 @@
         "PATCH /v1/messaging/topics/:topicId",
         "PATCH /v1/migrations/:migrationId",
         "PATCH /v1/monitors/usage/:monitorId",
+        "PATCH /v1/notifications",
         "PATCH /v1/notifications/:notificationId",
         "PATCH /v1/organization/escalations/:escalationId",
         "PATCH /v1/organization/projects/:projectId",

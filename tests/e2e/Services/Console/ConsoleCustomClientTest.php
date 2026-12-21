@@ -11,6 +11,7 @@ use Tests\E2E\Scopes\SideClient;
 
 final class ConsoleCustomClientTest extends Scope
 {
+    use ConsoleBase;
     use ProjectCustom;
     use SideClient;
 
@@ -19,11 +20,14 @@ final class ConsoleCustomClientTest extends Scope
         /**
          * Test for FAILURE
          */
-        $response = $this->client->call(Client::METHOD_GET, '/console/variables', array_merge([
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), []);
+        ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
+        $response = $this->client->call(Client::METHOD_GET, '/console/variables', $headers);
 
-        $this->assertEquals(401, $response['headers']['status-code']);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('general_access_forbidden', $response['body']['type']);
     }
 }

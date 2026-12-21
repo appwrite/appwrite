@@ -247,7 +247,8 @@ class Create extends Base
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
             'projectSequence' => $project->getSequence(),
-            'scopes' => Deployments::scopes($function)
+            'scopes' => Deployments::scopes($function),
+            ...Deployments::claims($function),
         ]);
 
         $executionId = Id::unique();

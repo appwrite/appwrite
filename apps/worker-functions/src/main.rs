@@ -645,6 +645,7 @@ fn prepare_execution(
             "projectId": project.id,
             "projectSequence": project.sequence,
             "scopes": function_scopes(&function.scopes),
+            "functionId": function.id,
             "exp": unix_now().saturating_add(jwt_expiry as i64),
         }),
     )
@@ -988,13 +989,8 @@ fn parse_timestamp_unix(raw: &str) -> Option<i64> {
     if trimmed.is_empty() {
         return None;
     }
-    if let Ok(dt) = OffsetDateTime::parse(trimmed, &Rfc3339) {
-        return Some(dt.unix_timestamp());
-    }
-    let normalized = trimmed.replace(' ', "T");
-    let with_tz =
-        if normalized.ends_with('Z') || normalized.contains('+') { normalized } else { format!("{normalized}Z") };
-    OffsetDateTime::parse(&with_tz, &Rfc3339).ok().map(|dt| dt.unix_timestamp())
+    let parsed = php_std::datetime::DateTime::new(trimmed.as_bytes(), None, &php_std::datetime::TzInfo::utc()).ok()?;
+    (1..=9999).contains(&parsed.fields().0).then(|| parsed.timestamp())
 }
 
 fn format_unix_sql(unix: i64) -> String {

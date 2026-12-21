@@ -18,15 +18,15 @@ engine = ["dep:async-trait", "dep:bytes", "dep:futures-util", "dep:md-5", "dep:s
 # The PostgreSQL adapter (tokio-postgres).
 postgres = ["engine", "dep:tokio-postgres"]
 # TLS for PostgreSQL connections ([`Config::tls`](crate::adapter::sql::driver::Config::tls)):
-# rustls on ring, verifying the server against the WebPKI roots.
+# rustls on aws-lc-rs, verifying the server against the WebPKI roots.
 postgres-tls = ["postgres", "dep:rustls", "dep:tokio", "dep:tokio-rustls", "dep:webpki-roots"]
 # The MariaDB adapter (mysql_async).
 mariadb = ["engine", "dep:mysql_async"]
 # The MySQL adapter (MariaDB's, with MySQL's differences).
 mysql = ["mariadb"]
 # TLS for MariaDB and MySQL connections ([`Config::tls`](crate::adapter::sql::driver::Config::tls)):
-# rustls on ring, verifying the server against the WebPKI roots.
-mariadb-tls = ["mariadb", "mysql_async/rustls-tls", "mysql_async/ring", "mysql_async/tls12"]
+# rustls on aws-lc-rs, verifying the server against the WebPKI roots.
+mariadb-tls = ["mariadb", "mysql_async/rustls-tls", "mysql_async/aws-lc-rs", "mysql_async/tls12"]
 # The Pool adapter: each call on a connection of a utopia-pools pool of adapters.
 pool = ["engine", "dep:utopia-pools"]
 # The Redis adapter: documents stored in Redis (redis-rs, as utopia-cache uses).

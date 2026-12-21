@@ -2491,7 +2491,10 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $id = $response['body']['$id'];
 
-        $providers = require(__DIR__ . '/../../../../app/config/oAuthProviders.php');
+        $providers = \array_filter(
+            require(__DIR__ . '/../../../../app/config/oAuthProviders.php'),
+            fn (array $provider) => empty($provider['console']),
+        );
 
         /**
          * Test for SUCCESS

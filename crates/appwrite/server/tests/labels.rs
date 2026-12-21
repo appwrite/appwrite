@@ -13,17 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use appwrite_core::platform::{Limit, Route};
-use appwrite_server::MODULES;
+use appwrite_server::{MODULES, RETIRED};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
-const DIFFERENCES: &[(&str, &str, &str)] = &[
-    // The preview loads and writes its own response cache, which reads the storage device tier
-    // (`_APP_CONNECTIONS_STORAGE_CACHE`) that core's filesystem-only cache hooks lack; the
-    // `cache` labels stay off so those hooks do not run on it too.
-    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache"),
-    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache.resource"),
-    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache.resourceType"),
-];
+const DIFFERENCES: &[(&str, &str, &str)] = &[];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -298,10 +291,10 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
     let text = |name: &str| php(name).map(|value| texts(&value).join(","));
     let mut pairs: Vec<(&str, String, String)> = Vec::new();
     let name = returned(&action.source, "getName").unwrap_or_default();
-    pairs.push(("getName", name, route.name.to_owned()));
+    pairs.push(("getName", name, route.name().to_owned()));
     let mut aliases = action.aliases.clone();
     aliases.sort();
-    let mut rust_aliases: Vec<String> = route.aliases.iter().map(|alias| alias.to_string()).collect();
+    let mut rust_aliases: Vec<String> = route.aliases().iter().map(|alias| alias.to_string()).collect();
     rust_aliases.sort();
     pairs.push(("httpAlias", aliases.join(","), rust_aliases.join(",")));
     let methods: Vec<(String, String)> = php("sdk")
@@ -324,15 +317,15 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
         })
         .collect();
     let declared =
-        methods.iter().find(|(_, name)| name == route.sdk_method).or(methods.first()).cloned().unwrap_or_default();
-    pairs.push(("sdk.namespace", declared.0, route.namespace.to_owned()));
-    pairs.push(("sdk.name", declared.1, route.sdk_method.to_owned()));
+        methods.iter().find(|(_, name)| name == route.sdk_method()).or(methods.first()).cloned().unwrap_or_default();
+    pairs.push(("sdk.namespace", declared.0, route.namespace().to_owned()));
+    pairs.push(("sdk.name", declared.1, route.sdk_method().to_owned()));
     let groups = text("groups").unwrap_or_default();
-    let rust_groups: Vec<String> = route.groups.iter().map(|group| php_case(&format!("{group:?}"), "")).collect();
+    let rust_groups: Vec<String> = route.groups().iter().map(|group| php_case(&format!("{group:?}"), "")).collect();
     pairs.push(("groups", groups, rust_groups.join(",")));
-    pairs.push(("scope", text("scope").unwrap_or_default(), route.scopes.join(",")));
-    pairs.push(("event", text("event").unwrap_or_default(), route.event.unwrap_or_default().to_owned()));
-    let audit = route.audit.as_ref();
+    pairs.push(("scope", text("scope").unwrap_or_default(), route.scopes().join(",")));
+    pairs.push(("event", text("event").unwrap_or_default(), route.event().unwrap_or_default().to_owned()));
+    let audit = route.audit();
     pairs.push((
         "audits.event",
         text("audits.event").unwrap_or_default(),
@@ -343,7 +336,7 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
         text("audits.resource").unwrap_or_default(),
         audit.map(|audit| audit.resource).unwrap_or_default().to_owned(),
     ));
-    let labels = &route.labels;
+    let labels = route.labels();
     pairs.push((
         "resourceType",
         text("resourceType").unwrap_or_default(),
@@ -393,18 +386,20 @@ fn every_rust_route_keeps_its_php_labels() {
     actions(&root().join("src/Appwrite/Platform/Modules"), &mut php);
     let mut found = BTreeSet::new();
     let mut report = Vec::new();
-    for route in MODULES.iter().flat_map(|(module, _)| module.routes()) {
-        let method = route.method.as_str();
+    // A retired module's Rust routes are the only source of its labels.
+    let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
+    for route in modules.flat_map(|(module, _)| module.rust_routes()) {
+        let method = route.method().as_str();
         let matches: Vec<&Action> =
-            php.iter().filter(|action| action.method == method && action.path == route.path).collect();
+            php.iter().filter(|action| action.method == method && action.path == route.path()).collect();
         let [action] = matches[..] else {
-            report.push(format!("{method} {}: {} PHP actions", route.path, matches.len()));
+            report.push(format!("{method} {}: {} PHP actions", route.path(), matches.len()));
             continue;
         };
         for (label, php, rust) in compare(&route, action, &constants) {
-            found.insert((method.to_owned(), route.path.to_owned(), label.clone()));
+            found.insert((method.to_owned(), route.path().to_owned(), label.clone()));
             let file = action.file.strip_prefix(root()).unwrap_or(&action.file).display().to_string();
-            report.push(format!("{method} {} {label}: PHP ({file}) {php:?}, Rust {rust:?}", route.path));
+            report.push(format!("{method} {} {label}: PHP ({file}) {php:?}, Rust {rust:?}", route.path()));
         }
     }
     let allowed: BTreeSet<(String, String, String)> = DIFFERENCES
@@ -419,4 +414,15 @@ fn every_rust_route_keeps_its_php_labels() {
         .collect();
     let stale: Vec<_> = allowed.difference(&found).collect();
     assert!(unexpected.is_empty() && stale.is_empty(), "differences:\n{unexpected:#?}\nstale allowances:\n{stale:#?}");
+}
+
+/// The PHP API sends on what it receives for a retired module (`Appwrite\Platform\Retired`): its
+/// list is this crate's.
+#[test]
+fn php_forwards_the_retired_modules() {
+    let source = std::fs::read_to_string(root().join("src/Appwrite/Platform/Retired.php")).unwrap();
+    let declared = source.lines().find_map(|line| line.trim().strip_prefix("public const array MODULES = ")).unwrap();
+    let modules: Vec<&str> =
+        declared.trim_matches(['[', ']', ';']).split(',').map(|module| module.trim().trim_matches('\'')).collect();
+    assert_eq!(modules, RETIRED);
 }

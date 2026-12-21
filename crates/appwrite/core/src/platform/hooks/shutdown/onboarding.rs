@@ -9,90 +9,9 @@ use utopia_database::datetime::Timestamp;
 
 use super::Job;
 use crate::auth::KeyType;
+use crate::database::project::ONBOARDING;
 use crate::database::{Databases, filters};
 use crate::platform::context::Mode;
-
-/// The onboarding stages (`app/config/onboarding.php`).
-const ONBOARDING: &[&str] = &[
-    "project.createWebPlatform",
-    "project.createAndroidPlatform",
-    "project.createApplePlatform",
-    "project.createWindowsPlatform",
-    "project.createLinuxPlatform",
-    "project.createKey",
-    "organization.createProjectKey",
-    "cli.install",
-    "mcp.install",
-    "app.request",
-    "users.create",
-    "account.create",
-    "account.createAnonymousSession",
-    "teams.create",
-    "tablesDB.create",
-    "tablesDB.createTable",
-    "tablesDB.createRow",
-    "documentsDB.create",
-    "documentsDB.createCollection",
-    "documentsDB.createDocument",
-    "vectorsDB.create",
-    "vectorsDB.createCollection",
-    "vectorsDB.createDocument",
-    "databases.create",
-    "databases.createCollection",
-    "databases.createDocument",
-    "mysql.create",
-    "postgresql.create",
-    "mongo.create",
-    "storage.createBucket",
-    "storage.createFile",
-    "functions.create",
-    "functions.createDeployment",
-    "functions.createTemplateDeployment",
-    "functions.createVcsDeployment",
-    "functions.updateFunctionDeployment",
-    "messaging.createTopic",
-    "messaging.createMailgunProvider",
-    "messaging.createSendgridProvider",
-    "messaging.createSesProvider",
-    "messaging.createResendProvider",
-    "messaging.createSmtpProvider",
-    "messaging.createSMTPProvider",
-    "messaging.createBirdEmailProvider",
-    "messaging.createMsg91Provider",
-    "messaging.createTelesignProvider",
-    "messaging.createTextmagicProvider",
-    "messaging.createTelnyxProvider",
-    "messaging.createTwilioProvider",
-    "messaging.createVonageProvider",
-    "messaging.createBirdSMSProvider",
-    "messaging.createFcmProvider",
-    "messaging.createFCMProvider",
-    "messaging.createApnsProvider",
-    "messaging.createAPNSProvider",
-    "sites.create",
-    "sites.createDeployment",
-    "sites.createTemplateDeployment",
-    "sites.createVcsDeployment",
-    "sites.updateSiteDeployment",
-    "videos.create",
-    "project.createVideoProfile",
-    "videos.createRendition",
-    "videos.createCaption",
-    "videos.getTimeline",
-    "videos.getHlsManifest",
-    "videos.getDashManifest",
-    "videos.getCmafHlsManifest",
-    "videos.getCmafDashManifest",
-    "analytics.createProperty",
-    "analytics.createEvent",
-    "monitors.createHttpMonitor",
-    "monitors.createDnsMonitor",
-    "monitors.createTcpMonitor",
-    "monitors.createSmtpMonitor",
-    "monitors.createUsageMonitor",
-    "reviews.createRepository",
-    "reviews.updateInstallation",
-];
 
 impl Job {
     pub(super) async fn onboarding(&self) {
@@ -108,10 +27,10 @@ impl Job {
         // towards the project's requests (`network.requests` in the usage hook), so not the
         // Console team.
         let app_request = !self.privileged;
-        if !app_request && self.route.namespace.is_empty() && sdk != "mcp" && !cli {
+        if !app_request && self.route.namespace().is_empty() && sdk != "mcp" && !cli {
             return;
         }
-        let method = format!("{}.{}", self.route.namespace, self.route.sdk_method);
+        let method = format!("{}.{}", self.route.namespace(), self.route.sdk_method());
         if ONBOARDING.contains(&method.as_str()) {
             methods.push(method);
         }
@@ -202,17 +121,13 @@ mod onboarding_tests {
         assert!(Project::from(&row).onboarding.is_none());
     }
 
-    /// The stages match `app/config/onboarding.php`.
+    /// The stages match `app/config/onboarding.json`.
     #[test]
     fn stages_follow_the_php_config() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/onboarding.php");
-        let php = std::fs::read_to_string(path).expect("onboarding.php");
-        let keys: Vec<&str> = php
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.starts_with('\'') && l.contains("=> true,"))
-            .filter_map(|l| l[1..].split('\'').next())
-            .collect();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/onboarding.json");
+        let source = std::fs::read_to_string(path).expect("onboarding.json");
+        let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&source).unwrap();
+        let keys: Vec<&str> = map.iter().filter(|(_, v)| v.as_bool() == Some(true)).map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, super::ONBOARDING);
     }
 }

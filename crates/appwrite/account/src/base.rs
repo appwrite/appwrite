@@ -9,10 +9,10 @@ use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Kind, Permission, Query, Role, Value};
 use utopia_http::Response;
 
-use appwrite_core::auth::{self, device, jwt, proofs};
-use appwrite_core::database::documents::{self, Attributes, Device, Session, Target, User, text};
+use appwrite_core::auth::{self, jwt, proofs};
+use appwrite_core::database::documents::{self, Attributes, Device, Session, Target, User};
 use appwrite_core::mail::{self, Mail};
-use appwrite_core::platform::Context;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -32,8 +32,8 @@ pub(crate) const PROVIDER_PASSKEY: &str = "passkey";
 pub(crate) const PROVIDER_QR: &str = "qr";
 
 /// `$project->getAttribute('auths', [])['duration'] ?? TOKEN_EXPIRATION_LOGIN_LONG`.
-pub(crate) fn max_duration(context: &Context) -> i64 {
-    context.project.auth_int("duration", proofs::TOKEN_EXPIRATION_LOGIN_LONG)
+pub(crate) fn max_duration(context: &ActionContext<'_>) -> i64 {
+    context.project().auth_int("duration", proofs::TOKEN_EXPIRATION_LOGIN_LONG)
 }
 
 /// `Role::user($id)` as a role string.
@@ -46,65 +46,7 @@ pub(crate) fn owner_permissions(id: &str) -> Value {
     appwrite_core::database::users::owner_permissions(id)
 }
 
-/// A new session of `user`, as the sign-in actions build it: where the request comes from
-/// (`$geo->get($request->getClientIP())`), the client the `User-Agent` names, the device the
-/// browser holds, and `secret`'s hash. Not stored yet.
-pub(crate) async fn new_session(
-    context: &Context,
-    user: &User,
-    device: Option<&Device>,
-    provider: &str,
-    factors: &[&str],
-    secret: &str,
-    expire: Timestamp,
-) -> Result<Document> {
-    let user_agent = context.user_agent("UNKNOWN");
-    let ip = context.client_ip();
-    let record = context.geo().record(&ip).await.unwrap_or_default();
-    let detected = appwrite_core::detector::detect(&user_agent);
-    let string = |value: &Option<String>| text(value.as_deref());
-    let mut session = Document::default();
-    session.put("$id", Value::from(appwrite_core::database::unique_id().as_str()));
-    session.put("userId", Value::from(user.id.as_str()));
-    session.put("userInternalId", documents::internal_id(user.sequence));
-    session.put("deviceId", Value::from(device.map(|d| d.id.as_str()).unwrap_or("")));
-    let device_sequence = device.map(|d| d.document.sequence_i64().to_string()).unwrap_or_default();
-    session.put("deviceInternalId", Value::from(device_sequence.as_str()));
-    session.put("provider", Value::from(provider));
-    session.put("secret", Value::from(proofs::token_hash(secret)?.as_str()));
-    session.put("userAgent", Value::from(user_agent.as_str()));
-    session.put("ip", Value::from(ip.as_str()));
-    session.put("factors", documents::strings(&factors.iter().map(|f| (*f).to_owned()).collect::<Vec<_>>()));
-    // `strtolower($geoRecord->getCountryCode())`: `--` when unknown.
-    let country = record.country_code.clone().map(|c| c.to_lowercase()).unwrap_or_else(|| "--".to_owned());
-    session.put("countryCode", Value::from(country.as_str()));
-    session.put("continentCode", text(record.continent_code.as_deref().map(str::to_uppercase).as_deref()));
-    session.put("latitude", record.latitude.map(Value::Float).unwrap_or(Value::Null));
-    session.put("longitude", record.longitude.map(Value::Float).unwrap_or(Value::Null));
-    session.put("timeZone", string(&record.time_zone));
-    session.put("weatherCode", string(&record.weather_code));
-    session.put("postalCode", string(&record.postal_code));
-    session.put("autonomousSystemNumber", string(&record.autonomous_system_number));
-    session.put("autonomousSystemOrganization", string(&record.autonomous_system_organization));
-    session.put("connectionType", string(&record.connection_type));
-    session.put("connectionUsageType", string(&record.connection_usage_type));
-    session.put("connectionOrganization", string(&record.connection_organization));
-    session.put("isp", string(&record.isp));
-    session.put("expire", expire.into());
-    session.put("osCode", Value::from(detected.os_code.as_str()));
-    session.put("osName", Value::from(detected.os_name.as_str()));
-    session.put("osVersion", Value::from(detected.os_version.as_str()));
-    session.put("clientType", Value::from(detected.client_type.as_str()));
-    session.put("clientCode", Value::from(detected.client_code.as_str()));
-    session.put("clientName", Value::from(detected.client_name.as_str()));
-    session.put("clientVersion", Value::from(detected.client_version.as_str()));
-    session.put("clientEngine", Value::from(detected.client_engine.as_str()));
-    session.put("clientEngineVersion", Value::from(detected.client_engine_version.as_str()));
-    session.put("deviceName", text(detected.device_name.as_deref()));
-    session.put("deviceBrand", text(detected.device_brand.as_deref()));
-    session.put("deviceModel", text(detected.device_model.as_deref()));
-    Ok(session)
-}
+pub(crate) use appwrite_core::auth::session::new_session;
 
 /// A session just stored, and what the response hands the client.
 pub(crate) struct Issued {
@@ -122,7 +64,11 @@ pub(crate) struct Issued {
 /// session joins the browser's account switching device, whose cookie is issued
 /// again. The request's event names the session, and its user is the account
 /// signed into (PHP's actions set the `user` resource's attributes).
-pub(crate) async fn respond(context: &mut Context, issued: Issued, device: Option<Device>) -> Result<Response> {
+pub(crate) async fn respond(
+    context: &mut ActionContext<'_>,
+    issued: Issued,
+    device: Option<Device>,
+) -> Result<Response> {
     let Issued { user, session, secret, expire } = issued;
     let encoded = proofs::session_store(&user.id, &secret)?;
     let typed = Session::from(&session);
@@ -135,7 +81,7 @@ pub(crate) async fn respond(context: &mut Context, issued: Issued, device: Optio
         current: true,
         secret: Some(&encoded),
         render: context.render(),
-        attributes: context.state.hooks.session_attributes(context),
+        attributes: context.session_attributes(),
     };
     let mut response = context.created(&model);
     context.event_param("userId", user.id.clone());
@@ -143,15 +89,15 @@ pub(crate) async fn respond(context: &mut Context, issued: Issued, device: Optio
     context.event_payload_sensitive(&model, SESSION_SENSITIVE);
 
     context.fallback_session(&mut response, &encoded);
-    let key = context.store.key.clone();
+    let key = context.store().key.clone();
     context.set_cookies(&mut response, &key, &encoded, expire.unix());
     if let Some(device) = device {
-        let attached = device::attach(context, &device, &session).await?;
-        device::refresh_cookie(context, &mut response, &attached);
+        let attached = context.attach_device(&device, &session).await?;
+        context.refresh_device_cookie(&mut response, &attached);
     }
 
-    context.events.actor = Some(user.message_payload());
-    context.user = Some(user);
+    context.events().actor = Some(user.message_payload());
+    context.set_user(user);
     Ok(response)
 }
 
@@ -179,7 +125,7 @@ pub(crate) fn token_verify_of(owner: &Document, kind: Option<i64>, secret: &str)
 /// `token_id`, and that token when `secret` proves it. An account is read even for an unknown
 /// ID, so a dead ID answers in the time a live one takes.
 pub(crate) async fn verify_filed_token(
-    context: &mut Context,
+    context: &mut ActionContext<'_>,
     token_id: &str,
     secret: &str,
     kind: Option<i64>,
@@ -205,7 +151,7 @@ fn token_type(token: &Document) -> Option<i64> {
 /// names, for clients that predate tokenId and send the account's ID that magic URL and OAuth2
 /// redirects and server-created tokens gave them.
 pub(crate) async fn verify_token(
-    context: &mut Context,
+    context: &mut ActionContext<'_>,
     token_id: &str,
     secret: &str,
     kind: Option<i64>,
@@ -226,7 +172,7 @@ pub(crate) async fn verify_token(
 /// a session. Proving an unverified address claims the account: whoever registered it keeps no
 /// other way in. A session secret is `secret_length` characters (the route's token proof's).
 pub(crate) async fn create_session(
-    context: &mut Context,
+    context: &mut ActionContext<'_>,
     token_id: &str,
     secret: &str,
     secret_length: Option<i64>,
@@ -236,7 +182,7 @@ pub(crate) async fn create_session(
     // that signed in, around the token's secret (`Base.php:116-131`).
     let mut oauth: Option<(String, Option<String>)> = None;
     let mut secret = secret.to_owned();
-    if let Ok(payload) = jwt::decode_accepted(&context.state.config.signing_keys, &secret, 60, 0) {
+    if let Ok(payload) = jwt::decode_accepted(&context.config().signing_keys, &secret, 60, 0) {
         let provider = payload.get("provider").filter(|p| !php_std::value::empty(p));
         let Some(provider) = provider.and_then(php_std::value::to_string) else {
             return Err(Error::new(ErrorType::UserInvalidToken));
@@ -323,7 +269,7 @@ pub(crate) async fn create_session(
         }
     }
     session.put("$permissions", owner_permissions(&user.id));
-    context.authorization.add_role(&user_role(&user.id));
+    context.authorization().add_role(&user_role(&user.id));
 
     // Magic URL and email OTP prove the email, a phone OTP proves the phone.
     let verification = match kind {
@@ -332,7 +278,7 @@ pub(crate) async fn create_session(
         _ => None,
     };
     let db = context.db()?;
-    let console = context.project.is_console();
+    let console = context.project().is_console();
     let claim = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let session = session.clone();
@@ -403,14 +349,14 @@ pub(crate) async fn create_session(
 /// told of a sign-in, when the project sends session alerts and this is not the account's
 /// first session, nor one an emailed code or link opened. A failure is logged: the sign-in
 /// stands.
-pub(crate) async fn session_alert(context: &mut Context, user: &User, session: &Session) {
+pub(crate) async fn session_alert(context: &mut ActionContext<'_>, user: &User, session: &Session) {
     if let Err(error) = send_session_alert(context, user, session).await {
         tracing::warn!(error = %error.message, "session alert failed");
     }
 }
 
-async fn send_session_alert(context: &mut Context, user: &User, session: &Session) -> Result<()> {
-    if !context.project.auth("sessionAlerts").is_some_and(php_std::value::truthy) {
+async fn send_session_alert(context: &mut ActionContext<'_>, user: &User, session: &Session) -> Result<()> {
+    if !context.project().auth("sessionAlerts").is_some_and(php_std::value::truthy) {
         return Ok(());
     }
     let Some(email) = user.email.clone().filter(|e| !e.is_empty() && e != "0") else { return Ok(()) };
@@ -422,12 +368,12 @@ async fn send_session_alert(context: &mut Context, user: &User, session: &Sessio
     if db.count("sessions", vec![Query::equal("userId", [user.id.as_str()])], None).await? == 1 {
         return Ok(());
     }
-    let Some(base) = mail::base_template(&context.project) else {
+    let Some(base) = mail::base_template(context.project()) else {
         return Err(Error::internal("Invalid template path"));
     };
-    let smtp_enabled = mail::smtp(&context.project).is_some();
+    let smtp_enabled = mail::smtp(context.project()).is_some();
     // Custom templates require custom SMTP.
-    let custom = if smtp_enabled { mail::custom_template(context, "email.sessionAlert") } else { Map::new() };
+    let custom = if smtp_enabled { context.custom_template("email.sessionAlert") } else { Map::new() };
     let branded = base == mail::BRANDED;
     let subject = match custom.get("subject").filter(|s| !s.is_null()) {
         Some(subject) => php_std::value::to_string(subject).unwrap_or_default(),
@@ -437,7 +383,7 @@ async fn send_session_alert(context: &mut Context, user: &User, session: &Sessio
     let body = match custom.get("message").filter(|m| !php_std::value::empty(m)) {
         Some(message) => php_std::value::to_string(message).unwrap_or_default(),
         None => {
-            let mut template = mail::template_file(context, "email-session-alert.tpl")?;
+            let mut template = context.template_file("email-session-alert.tpl")?;
             for key in ["hello", "body", "listDevice", "listIpAddress", "listCountry", "footer", "thanks", "signature"]
             {
                 template = template.param(
@@ -462,11 +408,11 @@ async fn send_session_alert(context: &mut Context, user: &User, session: &Sessio
     variables.insert("year".into(), Json::String(now[..4].repeat(4)));
     variables.insert("time".into(), Json::String(now[11..19].to_owned()));
     variables.insert("user".into(), Json::String(user.name.clone().unwrap_or_default()));
-    variables.insert("project".into(), mail::project_name(context));
+    variables.insert("project".into(), context.project_name());
     variables.insert("device".into(), Json::String(client));
     variables.insert("ipAddress".into(), session.ip.clone().map(Json::String).unwrap_or(Json::Null));
     variables.insert("country".into(), Json::String(country));
-    let platform = context.state.config.platform.clone();
+    let platform = context.config().platform.clone();
     if branded {
         mail::branded_variables(&platform, &mut variables);
     }
@@ -477,16 +423,16 @@ async fn send_session_alert(context: &mut Context, user: &User, session: &Sessio
         template: mail::TEMPLATE_SESSION_ALERT,
         body_template: format!(
             "{}/src/Appwrite/Bus/Listeners/../../../../app/config/locale/templates/{base}.tpl",
-            context.state.config.php_root()
+            context.config().php_root()
         ),
         body,
         preview,
-        smtp: mail::alert_smtp(context, &custom),
+        smtp: context.alert_smtp(&custom),
         variables,
         custom_mail_options: if branded { mail::platform_sender(&platform) } else { Map::new() },
         headers: Map::new(),
     };
-    mail.enqueue(context).await;
+    context.enqueue_mail(&mail).await;
     Ok(())
 }
 
@@ -512,7 +458,7 @@ fn month_day(date: &str) -> String {
 }
 
 /// `findOne('users', [Query::equal($attribute, [$value])])`.
-pub(crate) async fn user_by(context: &mut Context, attribute: &str, value: &str) -> Result<Option<Document>> {
+pub(crate) async fn user_by(context: &mut ActionContext<'_>, attribute: &str, value: &str) -> Result<Option<Document>> {
     let db = context.db()?;
     let found = db.find_one("users", vec![Query::equal(attribute, [value])]).await?;
     Ok(if found.is_empty() { None } else { Some(found) })
@@ -536,7 +482,7 @@ pub(crate) fn new_user(id: &str) -> Document {
 
 /// `$authorization->skip(fn () => $dbForProject->createDocument('users', $user))`, a
 /// duplicate ID being `user_already_exists`.
-pub(crate) async fn store_user(context: &mut Context, user: Document) -> Result<Document> {
+pub(crate) async fn store_user(context: &mut ActionContext<'_>, user: Document) -> Result<Document> {
     let db = context.db()?;
     let skipped = appwrite_core::database::filters::names(appwrite_core::database::filters::USERS_SUBQUERIES);
     let unchecked = db.authorization();
@@ -550,7 +496,7 @@ pub(crate) async fn store_user(context: &mut Context, user: Document) -> Result<
 /// The messaging target a new account gets for the address it registered with, under
 /// authorization skip; a duplicate identifier is kept as it is.
 pub(crate) async fn store_target(
-    context: &mut Context,
+    context: &mut ActionContext<'_>,
     user: &Document,
     provider_type: &str,
     identifier: &str,
@@ -570,7 +516,7 @@ pub(crate) async fn store_target(
 /// throwaway account is stored and deleted, so the answer looks and costs the same, and nothing
 /// may be sent. Returns the token as stored, and whether it may be delivered.
 pub(crate) async fn store_email_token(
-    context: &mut Context,
+    context: &mut ActionContext<'_>,
     recipient: &str,
     email: &str,
     token: Document,
@@ -607,15 +553,21 @@ pub(crate) async fn store_email_token(
 }
 
 /// A token document of `kind` for the account `recipient`, its secret's hash `hash`.
-pub(crate) fn new_token(context: &Context, recipient: &Document, kind: i64, hash: &str, expire: Value) -> Document {
-    let internal = documents::internal_id(recipient.sequence_i64());
+pub(crate) fn new_token(
+    context: &ActionContext<'_>,
+    recipient: &Document,
+    kind: i64,
+    hash: &str,
+    expire: Value,
+) -> Document {
+    let internal = documents::internal_id(&recipient.sequence_text());
     token_document(context, recipient.id(), internal, kind, hash, expire)
 }
 
 /// A token of `kind` for the account `user_id` (internal ID `internal`), its secret's `hash`
 /// stored, owned by the account.
 pub(crate) fn token_document(
-    context: &Context,
+    context: &ActionContext<'_>,
     user_id: &str,
     internal: Value,
     kind: i64,
@@ -637,8 +589,8 @@ pub(crate) fn token_document(
 
 /// Whether the request's API key, if any, lacks `users.write`: the token's secret proves
 /// control of the inbox or phone, so only keys that can already mint tokens read it back.
-pub(crate) fn hides_token_secret(context: &Context) -> bool {
-    context.key.as_ref().is_some_and(|key| !key.scopes.iter().any(|s| s == "users.write"))
+pub(crate) fn hides_token_secret(context: &ActionContext<'_>) -> bool {
+    context.has_api_key() && !context.key_has_scope("users.write")
 }
 
 #[cfg(test)]

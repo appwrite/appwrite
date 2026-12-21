@@ -12,11 +12,15 @@ use Appwrite\Utopia\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 use Swoole\Coroutine;
 use Swoole\Http\Request as SwooleRequest;
 use Swoole\Http\Response as SwooleResponse;
 use Tests\Unit\Execution\CapturingClient;
 use Tests\Unit\Execution\FailingClient;
+use Utopia\Client\Psr18\ResponseStreamingClientInterface;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
 use Utopia\Http\Http;
@@ -131,6 +135,313 @@ final class ResolversTest extends TestCase
         $this->expectExceptionMessage($message);
 
         (new RustResolver('http://rust.test', $client))->resolve(new Request(new SwooleRequest()), 'GET', '/v1/users', []);
+    }
+
+    public function testRustFieldEncodesMultipartFileUploads(): void
+    {
+        $tmpFile = \tempnam(\sys_get_temp_dir(), 'gql-rust-upload-');
+        $this->assertIsString($tmpFile);
+        \file_put_contents($tmpFile, 'hello-png-bytes');
+
+        try {
+            $incoming = new SwooleRequest();
+            $incoming->get = ['project' => 'example'];
+            $incoming->header = [
+                'host' => 'api.example.com',
+                'content-type' => 'multipart/form-data; boundary=outer',
+                'x-appwrite-project' => 'example',
+            ];
+            $client = new CapturingClient([new HttpResponse(201, body: new Stream('{"$id":"file-1","name":"logo.png"}'))]);
+            $resolver = new RustResolver('http://rust.test', $client);
+
+            $result = $resolver->resolve(
+                new Request($incoming),
+                'POST',
+                '/v1/storage/buckets/:bucketId/files',
+                [
+                    'bucketId' => 'bucket-1',
+                    'fileId' => 'file-1',
+                    'file' => [
+                        'name' => 'logo.png',
+                        'type' => 'image/png',
+                        'tmp_name' => $tmpFile,
+                        'error' => 0,
+                        'size' => 15,
+                    ],
+                    'permissions' => ['read("any")'],
+                    'folder' => null,
+                ],
+                multipart: true,
+            );
+
+            $sent = $client->requests[0];
+            $this->assertSame('POST', $sent->getMethod());
+            $this->assertSame('/v1/storage/buckets/bucket-1/files', $sent->getUri()->getPath());
+            $this->assertSame('project=example', $sent->getUri()->getQuery());
+            $this->assertStringStartsWith('multipart/form-data; boundary=----AppwriteGraphQLRust', $sent->getHeaderLine('content-type'));
+            $body = (string)$sent->getBody();
+            $this->assertStringContainsString('name="fileId"' . "\r\n\r\n" . 'file-1', $body);
+            $this->assertStringContainsString('name="permissions[0]"' . "\r\n\r\n" . 'read("any")', $body);
+            $this->assertStringContainsString('name="file"; filename="logo.png"', $body);
+            $this->assertStringContainsString("Content-Type: image/png\r\n\r\nhello-png-bytes", $body);
+            $this->assertStringNotContainsString('name="folder"', $body);
+            $this->assertSame('file-1', $result->{'$id'});
+        } finally {
+            @\unlink($tmpFile);
+        }
+    }
+
+    public function testRustRawFieldRelaysBinaryHeadersAndChunksLargeBodies(): void
+    {
+        $payload = \str_repeat('A', 2_200_000);
+        $incoming = new SwooleRequest();
+        $incoming->header = ['x-appwrite-project' => 'example', 'accept' => 'image/avif,image/png'];
+        $upstream = (new HttpResponse(200))
+            ->withHeader('Content-Type', 'image/png')
+            ->withHeader('Cache-Control', 'private, max-age=3888000')
+            ->withHeader('Transfer-Encoding', 'chunked')
+            ->withBody(new Stream($payload));
+        $client = new CapturingClient([$upstream]);
+
+        $swoole = new class () extends SwooleResponse {
+            public int $statusCode = 0;
+
+            /** @var array<string, string> */
+            public array $headers = [];
+
+            /** @var list<string> */
+            public array $writes = [];
+
+            public ?string $ended = null;
+
+            public function status(int $http_code, string $reason = ''): bool
+            {
+                $this->statusCode = $http_code;
+                return true;
+            }
+
+            public function header(string $key, array|string|\Stringable $value, bool $format = true): bool
+            {
+                $this->headers[\strtolower($key)] = \is_array($value) ? \implode(', ', $value) : (string)$value;
+                return true;
+            }
+
+            public function write(string $content): bool
+            {
+                $this->writes[] = $content;
+                return true;
+            }
+
+            public function end(?string $content = null): bool
+            {
+                $this->ended = $content ?? '';
+                return true;
+            }
+        };
+
+        $response = new Response($swoole);
+        (new RustResolver('http://rust.test', $client))->resolveRaw(
+            new Request($incoming),
+            $response,
+            'GET',
+            '/v1/storage/buckets/:bucketId/files/:fileId/preview',
+            ['bucketId' => 'b1', 'fileId' => 'f1', 'width' => 100],
+        );
+
+        $this->assertTrue($response->isSent());
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(200, $swoole->statusCode);
+        $this->assertSame('image/png', $swoole->headers['content-type']);
+        $this->assertSame('private, max-age=3888000', $swoole->headers['cache-control']);
+        $this->assertArrayNotHasKey('transfer-encoding', $swoole->headers);
+        $this->assertCount(3, $swoole->writes);
+        $this->assertSame($payload, \implode('', $swoole->writes) . $swoole->ended);
+        $this->assertSame('image/avif,image/png', $client->requests[0]->getHeaderLine('accept'));
+    }
+
+    public function testRustRawFieldStreamsIncrementallyWhenClientSupportsResponseStreaming(): void
+    {
+        $events = [];
+        $swoole = new class ($events) extends SwooleResponse {
+            /** @param list<string> $events */
+            public function __construct(public array &$events)
+            {
+            }
+
+            public function status(int $http_code, string $reason = ''): bool
+            {
+                $this->events[] = "status:{$http_code}";
+                return true;
+            }
+
+            public function header(string $key, array|string|\Stringable $value, bool $format = true): bool
+            {
+                $val = \is_array($value) ? \implode(', ', $value) : (string)$value;
+                $this->events[] = 'header:' . \strtolower($key) . '=' . $val;
+                return true;
+            }
+
+            public function write(string $content): bool
+            {
+                $this->events[] = 'write:' . \strlen($content);
+                return true;
+            }
+
+            public function end(?string $content = null): bool
+            {
+                $this->events[] = 'end:' . \strlen($content ?? '');
+                return true;
+            }
+
+            public function close(): bool
+            {
+                $this->events[] = 'close';
+                return true;
+            }
+        };
+
+        $streamingClient = new class () implements ClientInterface, ResponseStreamingClientInterface {
+            public function supportsResponseStreaming(): bool
+            {
+                return true;
+            }
+
+            public function sendRequest(RequestInterface $request): ResponseInterface
+            {
+                throw new \LogicException('Expected streaming transfer.');
+            }
+
+            public function stream(RequestInterface $request, callable $sink, ?callable $onResponse = null): ResponseInterface
+            {
+                $meta = (new HttpResponse(200))->withHeader('Content-Type', 'application/octet-stream');
+                if ($onResponse !== null) {
+                    $onResponse($meta);
+                }
+                $sink(\str_repeat('A', 700_000));
+                $sink(\str_repeat('B', 700_000));
+                $sink(\str_repeat('C', 200_000));
+
+                return $meta;
+            }
+        };
+
+        $response = new Response($swoole);
+        (new RustResolver('http://rust.test', $streamingClient))->resolveRaw(
+            new Request(new SwooleRequest()),
+            $response,
+            'GET',
+            '/v1/storage/buckets/:bucketId/files/:fileId/download',
+            ['bucketId' => 'b1', 'fileId' => 'f1'],
+        );
+
+        $this->assertTrue($response->isSent());
+        $this->assertSame([
+            'status:200',
+            'header:content-type=application/octet-stream',
+            'write:700000',
+            'write:700000',
+            'write:200000',
+            'end:0',
+        ], $events);
+    }
+
+    public function testRustRawFieldAbortsInterruptedStreamWithClose(): void
+    {
+        $events = [];
+        $swoole = new class ($events) extends SwooleResponse {
+            /** @param list<string> $events */
+            public function __construct(public array &$events)
+            {
+            }
+
+            public function status(int $http_code, string $reason = ''): bool
+            {
+                $this->events[] = "status:{$http_code}";
+                return true;
+            }
+
+            public function header(string $key, array|string|\Stringable $value, bool $format = true): bool
+            {
+                return true;
+            }
+
+            public function write(string $content): bool
+            {
+                $this->events[] = 'write:' . \strlen($content);
+                return true;
+            }
+
+            public function end(?string $content = null): bool
+            {
+                $this->events[] = 'end';
+                return true;
+            }
+
+            public function close(): bool
+            {
+                $this->events[] = 'close';
+                return true;
+            }
+        };
+
+        $failingStream = new class () implements ClientInterface, ResponseStreamingClientInterface {
+            public function supportsResponseStreaming(): bool
+            {
+                return true;
+            }
+
+            public function sendRequest(RequestInterface $request): ResponseInterface
+            {
+                throw new \LogicException('Expected streaming transfer.');
+            }
+
+            public function stream(RequestInterface $request, callable $sink, ?callable $onResponse = null): ResponseInterface
+            {
+                $meta = (new HttpResponse(200))->withHeader('Content-Type', 'application/octet-stream');
+                if ($onResponse !== null) {
+                    $onResponse($meta);
+                }
+                $sink(\str_repeat('A', 700_000));
+                $sink(\str_repeat('B', 700_000));
+                throw new \RuntimeException('Upstream dropped mid-stream');
+            }
+        };
+
+        $response = new Response($swoole);
+        (new RustResolver('http://rust.test', $failingStream))->resolveRaw(
+            new Request(new SwooleRequest()),
+            $response,
+            'GET',
+            '/v1/storage/buckets/:bucketId/files/:fileId/download',
+            ['bucketId' => 'b1', 'fileId' => 'f1'],
+        );
+
+        $this->assertTrue($response->isSent());
+        $this->assertSame(['status:200', 'write:700000', 'write:700000', 'close'], $events);
+    }
+
+    public function testRustRawFieldThrowsGraphQLExceptionOnApiError(): void
+    {
+        $client = new CapturingClient([
+            new HttpResponse(404, body: new Stream(\json_encode(['code' => 404, 'message' => 'File not found']))),
+        ]);
+        $response = new Response(new SwooleResponse());
+
+        $this->expectException(GQLException::class);
+        $this->expectExceptionCode(404);
+        $this->expectExceptionMessage('File not found');
+
+        try {
+            (new RustResolver('http://rust.test', $client))->resolveRaw(
+                new Request(new SwooleRequest()),
+                $response,
+                'GET',
+                '/v1/storage/buckets/:bucketId/files/:fileId/download',
+                ['bucketId' => 'b1', 'fileId' => 'missing'],
+            );
+        } finally {
+            $this->assertFalse($response->isSent());
+        }
     }
 
     /**

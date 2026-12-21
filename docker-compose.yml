@@ -123,6 +123,8 @@ services:
       - _APP_CONSOLE_BITBUCKET_SECRET
       - _APP_CONSOLE_GOOGLE_APP_ID
       - _APP_CONSOLE_GOOGLE_SECRET
+      - _APP_CONSOLE_CHATGPT_APP_ID
+      - _APP_CONSOLE_CHATGPT_SECRET
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
       - _APP_SYSTEM_TEAM_EMAIL
@@ -255,6 +257,7 @@ services:
       - _APP_GRAPHQL_MAX_COMPLEXITY
       - _APP_GRAPHQL_MAX_DEPTH
       - _APP_RUST_GRAPHQL_ENDPOINT
+      - _APP_RUST_STORAGE_ENDPOINT
       - _APP_VCS_GITHUB_APP_NAME
       - _APP_VCS_GITHUB_PRIVATE_KEY
       - _APP_VCS_GITHUB_APP_ID
@@ -295,6 +298,205 @@ services:
       - _APP_DOCUMENTSDB
       - _APP_VECTORSDB
       - _APP_EMBEDDING
+  # The Rust API. Traefik sends the module prefixes below to it; everything else, and any request
+  # Rust declines before it commits a change, goes to the PHP API (crates/appwrite/core/src/fallback.rs).
+  appwrite-rust:
+    container_name: appwrite-rust
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-api
+    # The PHP API writes uploads and the cache as root. The distroless image
+    # defaults to uid 65532, which cannot write those volumes.
+    user: "0:0"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
+    networks:
+      - appwrite
+    volumes:
+      # The response cache's files, shared with the PHP API.
+      - appwrite-cache:/storage/cache:rw
+      # Uploaded files, the same volume the PHP API writes.
+      - appwrite-uploads:/storage/uploads:rw
+    depends_on:
+      - appwrite
+      - redis
+      - ${_APP_DB_HOST:-postgresql}
+    healthcheck:
+      test:
+        - CMD
+        - /usr/local/bin/appwrite-rust
+        - health
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    labels:
+      - traefik.enable=true
+      - traefik.constraint-label-stack=appwrite
+      - traefik.docker.network=appwrite
+      - traefik.http.services.appwrite_rust.loadbalancer.server.port=80
+      # Marks requests routed through Rust, including those Rust forwards to PHP.
+      - traefik.http.middlewares.appwrite_rust_backend.headers.customresponseheaders.X-Appwrite-Backend=rust
+      - traefik.http.routers.appwrite_rust_http.entrypoints=appwrite_web
+      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/storage`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_http.priority=1000
+      - traefik.http.routers.appwrite_rust_http.service=appwrite_rust
+      - traefik.http.routers.appwrite_rust_http.middlewares=appwrite_rust_backend
+      - traefik.http.routers.appwrite_rust_https.entrypoints=appwrite_websecure
+      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/storage`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_https.priority=1000
+      - traefik.http.routers.appwrite_rust_https.service=appwrite_rust
+      - traefik.http.routers.appwrite_rust_https.middlewares=appwrite_rust_backend
+      - traefik.http.routers.appwrite_rust_https.tls=true
+    environment:
+      - _APP_ENV
+      - _APP_MEMORY_LIMIT
+      - _APP_ALLOWED_INTERNAL_ADDRESSES
+      - _APP_CONSOLE_WHITELIST_ROOT
+      - _APP_CONSOLE_WHITELIST_EMAILS
+      - _APP_CONSOLE_WHITELIST_IPS
+      - _APP_CONSOLE_INVITES
+      - _APP_CONSOLE_SESSION_ALERTS
+      - _APP_CONSOLE_PASSKEY_ORIGINS
+      - _APP_CONSOLE_COUNTRIES_DENYLIST
+      - _APP_CONSOLE_GITHUB_APP_ID
+      - _APP_CONSOLE_GITHUB_SECRET
+      - _APP_CONSOLE_GITLAB_APP_ID
+      - _APP_CONSOLE_GITLAB_SECRET
+      - _APP_CONSOLE_GITLAB_ENDPOINT
+      - _APP_CONSOLE_GOOGLE_APP_ID
+      - _APP_CONSOLE_GOOGLE_SECRET
+      - _APP_CONSOLE_CHATGPT_APP_ID
+      - _APP_CONSOLE_CHATGPT_SECRET
+      - _APP_CONSOLE_BITBUCKET_APP_ID
+      - _APP_CONSOLE_BITBUCKET_SECRET
+      - _APP_OPTIONS_ABUSE_INCREASED_LIMIT_PROJECTS
+      # No _APP_RULES_FORMAT: the PHP API is not given it either, so both
+      # find custom domain rules by domain (.env's `md5` would make Rust
+      # look them up by ID instead).
+      - _APP_SMS_FROM
+      - _APP_SMTP_PORT
+      - _APP_SMTP_SECURE
+      - _APP_SMTP_USERNAME
+      - _APP_SMTP_PASSWORD
+      # Port 80, so the mock OAuth2 providers reach this process's own mock routes at
+      # http://localhost, as PHP's reach its own.
+      - _APP_RUST_PORT=80
+      - _APP_EXECUTOR_HOST
+      - _APP_EXECUTOR_SECRET
+      - _APP_FUNCTIONS_RUNTIMES
+      # PHP serves unmatched paths and requests declined before commit. Without this endpoint
+      # the client receives the original Rust refusal (crates/appwrite/core/src/fallback.rs).
+      - _APP_RUST_FALLBACK_ENDPOINT=http://appwrite
+      # Modules and routes Rust declines, comma-separated: `databases,GET /v1/functions/:functionId`.
+      - _APP_RUST_MODULES
+      - _APP_RUST_ROUTES_DISABLED
+      # Modules and routes past their fallback's expiry, same form: what they decline gets Rust's
+      # own refusal, never PHP (fallback.requests outcome="retired"). Empty retires nothing.
+      - _APP_RUST_FALLBACK_RETIRED
+      - _APP_EDITION
+      - _APP_LOCALE
+      - _APP_REGION
+      - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_V2
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
+      - _APP_STORAGE_LIMIT
+      - _APP_STORAGE_PREVIEW_LIMIT
+      - _APP_STORAGE_ANTIVIRUS
+      - _APP_STORAGE_ANTIVIRUS_HOST
+      - _APP_STORAGE_ANTIVIRUS_PORT
+      - _APP_STORAGE_DEVICE
+      - _APP_STORAGE_S3_ACCESS_KEY
+      - _APP_STORAGE_S3_SECRET
+      - _APP_STORAGE_S3_REGION
+      - _APP_STORAGE_S3_BUCKET
+      - _APP_STORAGE_S3_ENDPOINT
+      - _APP_STORAGE_S3_PATH_STYLE
+      - _APP_STORAGE_DO_SPACES_ACCESS_KEY
+      - _APP_STORAGE_DO_SPACES_SECRET
+      - _APP_STORAGE_DO_SPACES_REGION
+      - _APP_STORAGE_DO_SPACES_BUCKET
+      - _APP_STORAGE_BACKBLAZE_ACCESS_KEY
+      - _APP_STORAGE_BACKBLAZE_SECRET
+      - _APP_STORAGE_BACKBLAZE_REGION
+      - _APP_STORAGE_BACKBLAZE_BUCKET
+      - _APP_STORAGE_LINODE_ACCESS_KEY
+      - _APP_STORAGE_LINODE_SECRET
+      - _APP_STORAGE_LINODE_REGION
+      - _APP_STORAGE_LINODE_BUCKET
+      - _APP_STORAGE_WASABI_ACCESS_KEY
+      - _APP_STORAGE_WASABI_SECRET
+      - _APP_STORAGE_WASABI_REGION
+      - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE
+      - _APP_CONNECTIONS_STORAGE_CACHE
+      - _APP_STORAGE_CACHE_PERCENT
+      - _APP_IMAGES_RESOURCE_LIMIT_MEMORY
+      - _APP_AUTOGRAVITY_HOST
+      - _APP_DOMAIN
+      - _APP_CONSOLE_DOMAIN
+      - _APP_DOMAIN_SITES
+      - _APP_DOMAIN_FUNCTIONS
+      - _APP_CONSOLE_URL
+      - _APP_CONSOLE_SCHEMA
+      - _APP_CONSOLE_TRUSTED_PROJECTS
+      - _APP_MIGRATION_HOST
+      - _APP_OPTIONS_FORCE_HTTPS
+      - _APP_OPTIONS_ABUSE
+      - _APP_TRUSTED_HEADERS
+      - _APP_TRUSTED_PROXIES
+      - _APP_COMPRESSION_ENABLED
+      - _APP_COMPRESSION_MIN_SIZE_BYTES
+      - _APP_SYSTEM_RESPONSE_FORMAT
+      - _APP_DB_ADAPTER
+      - _APP_DB_HOST
+      - _APP_DB_PORT
+      - _APP_DB_SCHEMA
+      - _APP_DB_USER
+      - _APP_DB_PASS
+      - _APP_CONNECTIONS_DATABASE
+      - _APP_DATABASE_SHARED_TABLES
+      - _APP_DATABASE_SHARED_NAMESPACE
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
+      - _APP_LOCKING_ENABLED
+      - _APP_USAGE_STATS
+      - _APP_PWNED_PASSWORDS_DSN
+      - _APP_FUNCTIONS_QUEUE_NAME
+      - _APP_WEBHOOK_QUEUE_NAME
+      - _APP_DELETE_QUEUE_NAME
+      - _APP_STATS_USAGE_QUEUE_NAME
+      - _APP_AUDITS_QUEUE_NAME
+      - _APP_MAILS_QUEUE_NAME
+      - _APP_MESSAGING_QUEUE_NAME
+      - _APP_SMTP_HOST
+      - _APP_SMS_PROVIDER
+      - _APP_SYSTEM_EMAIL_ADDRESS
+      - _APP_SYSTEM_EMAIL_NAME
+      - _APP_CONSOLE_ROOT_SESSION
+      - _APP_RUST_LOG
+      - _APP_LOGGING_CONFIG
+      - _APP_VERSION
+      # CPU profiles to Pyroscope, off without a URL (crates/appwrite/core/src/profiling.rs).
+      - _APP_RUST_PROFILING_URL
+      - _APP_RUST_PROFILING_APP
+      - _APP_RUST_PROFILING_RATE
+      - _APP_RUST_PROFILING_INTERVAL
+      - _APP_RUST_PROFILING_LABELS
+      - _APP_CPU_NUM
+      - _APP_CONNECTIONS_MAX
+      - _APP_POOL_CLIENTS
+      - _APP_RUST_DB_PROJECT_SHARE_PERCENT
+      - _APP_WORKER_MAX_COROUTINES
   appwrite-console:
     logging:
       driver: json-file
@@ -2220,7 +2422,7 @@ services:
         max-file: "5"
         max-size: 10m
     stop_signal: SIGINT
-    image: openruntimes/executor:1.3.10
+    image: openruntimes/executor:1.3.12
     restart: unless-stopped
     networks:
       - appwrite

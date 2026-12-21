@@ -35,7 +35,8 @@ on:
 
 concurrency:
   group: extension-${{ github.ref }}
-  cancel-in-progress: false
+  # Serialize tag publication without replacing a pending build on each push.
+  queue: max
 
 permissions:
   contents: read
@@ -49,7 +50,7 @@ env:
 jobs:
   build:
     name: Build (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || format('gcrunner={0}-extension-build-{1}/runner=image', github.run_id, strategy.job-index) }}
     timeout-minutes: 60
     outputs:
       build: ${{ steps.version.outputs.build }}
@@ -57,9 +58,7 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-24.04
           - arch: arm64
-            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,7 +151,7 @@ jobs:
     name: Manifest
     needs: build
     if: github.event_name == 'release' || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-manifest/runner=image
     timeout-minutes: 10
     steps:
       - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0

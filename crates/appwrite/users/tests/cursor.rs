@@ -176,6 +176,7 @@ async fn pools_of(test: &str, size: usize) -> HashMap<String, Connections> {
         project.create(None).await.unwrap();
         let attributes = vec![
             Attribute::string("name", 128),
+            Attribute::string("email", 320),
             Attribute::string("search", 16384),
             sub_query("sessions", "subQuerySessions"),
             sub_query("targets", "subQueryTargets"),
@@ -184,15 +185,29 @@ async fn pools_of(test: &str, size: usize) -> HashMap<String, Connections> {
         let users = Collection::create("users", "users", attributes, search, None, false, Default::default()).unwrap();
         project.create_collection(users).await.unwrap();
         for owned in ["sessions", "targets"] {
-            project.create_collection(collection(owned, vec![Attribute::string("userInternalId", 64)])).await.unwrap();
+            let mut attributes = vec![Attribute::string("userInternalId", 64)];
+            if owned == "targets" {
+                attributes.push(Attribute::string("userId", 64));
+            }
+            project.create_collection(collection(owned, attributes)).await.unwrap();
         }
-        for user in ["u1", "u2", "u3"] {
-            let user =
-                document(&[("$id", Value::from(user)), ("name", Value::from(user)), ("search", Value::from(user))]);
+        for user_id in ["u1", "u2", "u3"] {
+            let email = format!("{user_id}@example.com");
+            let name = if user_id == "u3" { "missing@example.com" } else { user_id };
+            let user = document(&[
+                ("$id", Value::from(user_id)),
+                ("name", Value::from(name)),
+                ("email", Value::from(email.as_str())),
+                ("search", Value::from(format!("{user_id} {email} {name}").as_str())),
+            ]);
             let user = project.create_document("users", user).await.unwrap();
             let sequence = user.sequence().map(utopia_database::value::to_text).unwrap_or_default();
             for owned in ["sessions", "targets"] {
-                let of_user = document(&[("userInternalId", Value::from(sequence.as_str()))]);
+                let mut of_user = document(&[("userInternalId", Value::from(sequence.as_str()))]);
+                if owned == "targets" {
+                    of_user.put("$id", Value::from(format!("target-{user_id}").as_str()));
+                    of_user.put("userId", Value::from(user_id));
+                }
                 project.create_document(owned, of_user).await.unwrap();
             }
         }
@@ -285,14 +300,49 @@ async fn list(platform: &Platform, query: &str) -> (u16, serde_json::Value) {
 
 /// [`list`] in `project`.
 async fn list_of(platform: &Platform, project: &str, query: &str) -> (u16, serde_json::Value) {
+    get(platform, project, &format!("/v1/users?{query}")).await
+}
+
+async fn get(platform: &Platform, project: &str, path: &str) -> (u16, serde_json::Value) {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let headers = [("host", "localhost"), ("x-appwrite-project", project), ("x-appwrite-key", KEY)];
-    let request = utopia_http::Request::new("GET", &format!("/v1/users?{query}"), headers, Bytes::new());
+    let request = utopia_http::Request::new("GET", path, headers, Bytes::new());
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
     (status, serde_json::from_slice(&body).unwrap_or_default())
+}
+
+#[utopia_async::test]
+async fn target_reads_stay_scoped_to_the_requested_user() {
+    let pools = pools("target-reads").await;
+    let platform = platform(&pools, Arc::new(Finds::default())).await;
+    let path = "/v1/users/u1/targets";
+    let (status, page) = get(&platform, "p1", path).await;
+    assert_eq!(status, 200);
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["targets"].as_array().unwrap().len(), 1);
+    assert_eq!(page["targets"][0]["$id"], "target-u1");
+
+    let (status, target) = get(&platform, "p1", &format!("{path}/target-u1")).await;
+    assert_eq!(status, 200);
+    assert_eq!(target, page["targets"][0]);
+    let (status, error) = get(&platform, "p1", &format!("{path}/target-u2")).await;
+    assert_eq!(status, 404);
+    assert_eq!(error["type"], "user_target_not_found");
+
+    let (status, page) = get(&platform, "p1", &format!("{path}?total=false")).await;
+    assert_eq!(status, 200);
+    assert_eq!(page["total"], 0);
+    assert_eq!(page["targets"][0]["$id"], "target-u1");
+
+    let cursor = "queries[]=%7B%22method%22%3A%22cursorAfter%22%2C%22values%22%3A%5B%22target-u1%22%5D%7D";
+    let (status, page) = get(&platform, "p1", &format!("{path}?{cursor}")).await;
+    assert_eq!(status, 200);
+    assert_eq!(page["total"], 1);
+    assert!(page["targets"].as_array().unwrap().is_empty());
+    remove_databases("target-reads");
 }
 
 #[utopia_async::test]
@@ -309,6 +359,8 @@ async fn the_cursor_of_a_users_list_is_read_without_the_user_sub_queries() {
     let users = body["users"].as_array().unwrap();
     assert_eq!(users.iter().map(|u| u["$id"].as_str().unwrap()).collect::<Vec<_>>(), ["u2", "u3"], "{body}");
     assert!(users.iter().all(|u| u["targets"].as_array().unwrap().len() == 1), "{body}");
+    assert_eq!(users[0]["targets"][0]["$id"], "target-u2");
+    assert_eq!(users[1]["targets"][0]["$id"], "target-u3");
     // The list's users, and their targets read for all of them at once.
     assert_eq!(*finds.0.lock().unwrap(), ["users", "targets"]);
 
@@ -319,6 +371,25 @@ async fn the_cursor_of_a_users_list_is_read_without_the_user_sub_queries() {
     assert_eq!(body["message"], "User 'nobody' for the 'cursor' value not found.", "{body}");
 
     remove_databases("cursor");
+}
+
+#[utopia_async::test]
+async fn a_complete_email_matches_only_the_users_email() {
+    let pools = pools("email").await;
+    let platform = platform(&pools, Arc::new(Finds::default())).await;
+
+    let (status, body) = list(&platform, "search=U2%40Example.com").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["total"], 1);
+    assert_eq!(body["users"][0]["$id"], "u2");
+
+    // This address appears in another user's name. A miss must not retry full-text search.
+    let (status, body) = list(&platform, "search=missing%40example.com").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["total"], 0);
+    assert_eq!(body["users"], serde_json::json!([]));
+
+    remove_databases("email");
 }
 
 #[utopia_async::test]
@@ -342,6 +413,11 @@ async fn a_users_list_counts_its_total_while_it_reads_the_page() {
     assert_eq!(body["total"], 1, "{body}");
     assert_eq!(body["users"][0]["$id"], "u2", "{body}");
     assert!(!overlap.overlapped.load(Ordering::SeqCst), "a search read its page and its total at once");
+
+    let (status, body) = list(&platform, "total=false").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["total"], 0);
+    assert_eq!(body["users"].as_array().unwrap().len(), 3);
 
     remove_databases("total");
 }

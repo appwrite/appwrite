@@ -13,41 +13,75 @@ use utopia_database::adapter::{ExtraConnection, Spare};
 use utopia_database::database::Hook;
 use utopia_database::query::ParsedQuery;
 use utopia_database::{Document, Kind as Failure, PermissionType, Query};
-use utopia_http::Response;
+use utopia_http::{Method as HttpMethod, Response};
 use utopia_query::{CursorDirection, Method};
-use utopia_validators::object::{Nullable, Range};
+use utopia_validators::object::Range;
 
 use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
-use appwrite_core::platform::{Context, ListedQuery, Route};
+use appwrite_core::platform::params::{Bool, Input, Parameter, ProjectUid, SdkOptions};
+use appwrite_core::platform::{ActionContext, Context, Labels, ListedQuery, Route};
 use appwrite_core::telemetry::ListTimeoutStage as Stage;
-use appwrite_core::unported::{Reason as _, refuse};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::unported::Reason as _;
+use appwrite_core::{Error, ErrorType, Result, ok, params};
 
-use super::get::queries;
+use super::get::{QUERY_LENGTH, ReadQueries, TransactionId};
 use crate::api::{self, METRIC_READS, Parents};
+use crate::http::database_fields::Field;
 use crate::list_cache::{self, ListCache};
 use crate::metadata::{Graph, Metadata};
 use crate::model::{self, Kind};
 use crate::transaction::{self, Staged};
 use crate::unported::{TimingOut, Unported};
-use crate::{Api, DOCUMENTS_READ};
+use crate::{Api, DOCUMENTS_READ, GROUPS, LABELS};
 
-pub const ROUTE: Route = route!(
-    GET "/v1/databases/:databaseId/collections/:collectionId/documents",
+params! { Params {
+    database_id: param!("databaseId", ListDatabaseId(Api::Collections), "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
+    queries: param!("queries", ReadQueries(QUERY_LENGTH), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long."),
+    transaction_id: param!("transactionId", TransactionId, "Transaction ID to read uncommitted changes within the transaction."),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+    ttl: param!("ttl", CacheTtl, "TTL (seconds) for caching list responses. Responses are stored in an in-memory key-value cache, keyed per project, collection, schema version (attributes and indexes), caller authorization roles, and the exact query — so users with different permissions never share cached entries. Schema changes invalidate cached entries automatically; document writes do not, so choose a TTL you are comfortable serving as stale data. Set to 0 to disable caching. Lists with join queries are not cached. Must be between 0 and 86400 (24 hours)."),
+} }
+
+pub const ROUTE: Route = appwrite_core::route!(
+    HttpMethod::GET, "/v1/databases/:databaseId/collections/:collectionId/documents",
     namespace: "databases",
     name: "listDocuments",
     sdk: "listDocuments",
     scopes: DOCUMENTS_READ,
-    usage: "database/{request.databaseId}/collection/{request.collectionId}/documents",
-    action: action
+    groups: GROUPS,
+    labels: Labels { usage_resource: "database/{request.databaseId}/collection/{request.collectionId}/documents", ..LABELS },
+    summary: "List documents",
+    description: "/docs/references/databases/list-documents.md",
+    group: "documents",
+    auth: &["Admin", "Session", "Key", "JWT"],
+    params: Params,
+    responses: &[ok!("documentList")],
+    sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.listRows" },
+    serve: Rust(action),
 );
 
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        database_id,
+        collection_id,
+        queries,
+        transaction_id,
+        total,
+        // A zero TTL bypasses the list cache.
+        ttl,
+    } = params;
+
+    let page = Page { queries, transaction_id, total, ttl };
+
+    list(context, Api::Collections, database_id, collection_id, page).await
+}
+
 // Tag only the error selected for the response. The outer layer owns the counter.
-fn tagged(context: &mut Context, api: Api, stage: Stage, error: Error) -> Error {
-    if error.kind == ErrorType::DatabaseTimeout && api == Api::Collections && context.state.http.list_timeouts_enabled()
-    {
-        context.extensions.insert(stage);
+fn tagged(context: &mut ActionContext<'_>, api: Api, stage: Stage, error: Error) -> Error {
+    if error.kind == ErrorType::DatabaseTimeout && api == Api::Collections {
+        context.tag_list_timeout(stage);
     }
     error
 }
@@ -55,26 +89,63 @@ fn tagged(context: &mut Context, api: Api, stage: Stage, error: Error) -> Error 
 /// The longest `ttl` (`Range(0, 86400)`).
 const TTL_MAX: i64 = 86400;
 
-/// `GET /v1/databases/:databaseId/collections/:collectionId/documents`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    list(context, Api::Collections).await
+/// POST must reject a transaction ID supplied only in the URL before parsing
+/// other inputs. A failure opening the parent database keeps its timeout stage.
+pub struct ListDatabaseId(pub Api);
+
+impl Parameter for ListDatabaseId {
+    fn metadata(&self) -> Json {
+        ProjectUid.metadata()
+    }
 }
 
-/// `Documents\XList::action()`: the documents (rows) of the collection the queries select, and
-/// how many there are up to `APP_LIMIT_COUNT` unless `total` is false.
-pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
-    if context.request.method() == "POST" {
-        crate::write::transaction_param(context)?;
+impl Input for ListDatabaseId {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        if context.request.method() == "POST" {
+            crate::write::transaction_param(context)?;
+        }
+        ProjectUid
+            .read(context, name)
+            .map_err(|error| tagged(&mut ActionContext::new(context), self.0, Stage::Parent, error))
     }
+}
+
+pub struct CacheTtl;
+
+impl Parameter for CacheTtl {
+    fn metadata(&self) -> Json {
+        Field::CacheTtl.metadata()
+    }
+}
+
+impl Input for CacheTtl {
+    type Output = i64;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
+        let ttl = context.optional(name, Json::from(0), &Range::new(0, TTL_MAX))?;
+        Ok(Range::value(&ttl).unwrap_or(0))
+    }
+}
+
+pub(crate) struct Page {
+    pub queries: Vec<String>,
+    pub transaction_id: Option<String>,
+    pub total: bool,
+    pub ttl: i64,
+}
+
+/// Read a collection or table with the same filters for GET and POST.
+pub(crate) async fn list(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    database_id: String,
+    collection_id: String,
+    page: Page,
+) -> Result<Response> {
+    let Page { queries, transaction_id, total: include_total, ttl } = page;
     let db = context.db().map_err(|e| tagged(context, api, Stage::Parent, e))?;
-    let uid = api::uid(&db);
-    let database_id = context.required_str("databaseId", &uid)?;
-    let collection_id = context.required_str(api.group_param(), &uid)?;
-    let queries = queries(context)?;
-    let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
-    let include_total = context.optional_bool("total", true)?;
-    let ttl = context.optional("ttl", Json::from(0), &Range::new(0, TTL_MAX))?;
-    let ttl = Range::value(&ttl).unwrap_or(0);
 
     let database =
         api::database(context, &db, &database_id).await.map_err(|e| tagged(context, api, Stage::Parent, e))?;
@@ -86,7 +157,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let Some(databases_db) =
         context.databases_db(&parents.database).await.map_err(|e| tagged(context, api, Stage::Tenant, e))?
     else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
+        return Err(context.refuse(Unported::DedicatedDatabase));
     };
     // A list within a transaction that stages nothing in the collection reads the stored rows
     // as a plain list does (`TransactionState::listDocuments()`). One that stages rows there
@@ -95,9 +166,9 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     // replays. Its `find()` keeps relationships a plain list skips, and it refuses
     // aggregations: both stay with PHP, as does any other list over staged rows.
     let mut staged = None;
-    if let Json::String(transaction_id) = &transaction_id {
+    if let Some(transaction_id) = &transaction_id {
         if parents.has_relationships() {
-            return Err(refuse(context, Unported::Transaction));
+            return Err(context.refuse(Unported::Transaction));
         }
         if let Some(transaction) = transaction::transaction(context, &db, transaction_id).await? {
             let logs = transaction::logs(&db, &transaction).await?;
@@ -105,26 +176,22 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
                 match transaction::replay_table(&logs, &parents.table) {
                     Some(entries) if entries.is_empty() => {}
                     Some(entries) if transaction::listable(&queries, &parents.collection) => staged = Some(entries),
-                    _ => return Err(refuse(context, Unported::Transaction)),
+                    _ => return Err(context.refuse(Unported::Transaction)),
                 }
             }
         }
     }
     if queries.iter().any(|q| q.method().is_join()) {
-        return Err(refuse(context, Unported::Join));
+        return Err(context.refuse(Unported::Join));
     }
     let spare = databases_db.adapter().spare_connections();
-    let in_flight = match spare.filter(|_| appwrite_core::fallback::serves(&context.state, &context.request)) {
-        Some(spare) => match LISTS.admit(&context.project.id, &parents.table, spare) {
+    let in_flight = match spare.filter(|_| context.fallback_serves()) {
+        Some(spare) => match LISTS.admit(&context.project().id, &parents.table, spare) {
             Ok(in_flight) => Some(in_flight),
             Err(Refusal::ProjectLists { calm }) => {
-                return Err(appwrite_core::unported::refuse_with_pool_state(
-                    context,
-                    Unported::ProjectLists,
-                    Some(calm),
-                ));
+                return Err(context.refuse_with_pool_state(Unported::ProjectLists, calm));
             }
-            Err(Refusal::Php(reason)) => return Err(refuse(context, reason)),
+            Err(Refusal::Php(reason)) => return Err(context.refuse(reason)),
             Err(Refusal::TimingOut(reason)) => {
                 let error = timing_out(context, reason.name());
                 return Err(tagged(context, api, Stage::Refusal, error));
@@ -192,8 +259,8 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
 
     let started = Instant::now();
     let parsed = Query::group_by_type(&queries).map_err(&fail)?;
-    if !transaction_id.is_null() && parsed.is_aggregation() {
-        return Err(refuse(context, Unported::Transaction));
+    if transaction_id.is_some() && parsed.is_aggregation() {
+        return Err(context.refuse(Unported::Transaction));
     }
     let kind = if parsed.is_aggregation() || parsed.distinct { Kind::Aggregate } else { Kind::Document };
     // `Operations::counts()`: a row of an aggregation or of a `distinct` read is one operation.
@@ -211,7 +278,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         }
         let listed = staged_list(&databases_db, &parents, &queries, &parsed, &staged, include_total);
         let Some((mut documents, total)) = listed.await.map_err(&fail)? else {
-            return Err(refuse(context, Unported::Transaction));
+            return Err(context.refuse(Unported::Transaction));
         };
         // `stampTransactionRead()`.
         for document in &mut documents {
@@ -220,12 +287,12 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         }
         let reads = counts(&documents).iter().sum();
         (documents, total, reads)
-    } else if ttl > 0 && transaction_id.is_null() {
+    } else if ttl > 0 && transaction_id.is_none() {
         let cache = ListCache::new(db.cache(), list_cache::key(&db, &parents.database, &collection_id).await);
         let roles = db.authorization().roles();
         let field = |kind: &str| list_cache::field(&parents.collection, &roles, &queries, kind);
         // A shadow reads what PHP cached, and never writes to the cache PHP serves from.
-        let saves = !context.state.is_shadow();
+        let saves = !context.is_shadow();
 
         // The version is taken before every query below, so this response is read from and
         // saved under the version it was queried at (`XList.php`).
@@ -275,10 +342,10 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         } else {
             0
         };
-        context.response_headers.push((list_cache::HEADER, if hit { "hit" } else { "miss" }.to_owned()));
+        context.list_cache_status(list_cache::HEADER, hit);
         (documents, total, reads)
     } else {
-        let extra = (include_total && !context.state.is_shadow()).then(|| extra(&databases_db)).flatten();
+        let extra = (include_total && !context.is_shadow()).then(|| extra(&databases_db)).flatten();
         let total = include_total.then(count);
         if let Some(in_flight) = &in_flight {
             in_flight.reading();
@@ -297,10 +364,10 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let database_sequence = parents.database_sequence();
     context.resource_metric(METRIC_READS, reads.max(1), "database", parents.database.id(), &database_sequence);
 
-    let response = model::list(context, api, total, documents, kind)?;
+    let response = model::list(context.render(), api, total, documents, kind)?;
     let listed =
         ListedQuery { duration_ms, database: &parents.database, collection: &parents.collection, queries: &queries };
-    context.state.hooks.after_query(context, &listed);
+    context.after_query(&listed);
     Ok(response)
 }
 
@@ -627,14 +694,9 @@ impl Drop for InFlight<'_> {
 /// The answer to a list refused for `reason` while its collection's lists time out:
 /// `database_timeout`, as PHP would answer it, logged and counted (`unported.requests`, reason
 /// `timingOut`) beside the lists left to PHP.
-fn timing_out(context: &Context, reason: &'static str) -> Error {
-    tracing::info!(
-        reason,
-        project = context.project.id.as_str(),
-        route = context.route.path,
-        "list answered as timed out: its collection's lists time out"
-    );
-    appwrite_core::unported::count(&context.state, TimingOut, context.route.path);
+fn timing_out(context: &ActionContext<'_>, reason: &'static str) -> Error {
+    tracing::info!(reason, route = context.route_path(), "list answered as timed out: its collection's lists time out");
+    context.count_unported(TimingOut);
     Error::new(ErrorType::DatabaseTimeout)
 }
 

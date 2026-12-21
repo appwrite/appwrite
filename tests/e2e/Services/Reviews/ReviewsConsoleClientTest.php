@@ -10,12 +10,14 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
+use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\System\System;
 
 final class ReviewsConsoleClientTest extends Scope
 {
     use ProjectCustom;
+    use ReviewsBase;
     use SideConsole;
 
     public string $providerInstallationId = '42954928'; // appwrite-test
@@ -130,9 +132,10 @@ final class ReviewsConsoleClientTest extends Scope
         $events = $this->callService(Client::METHOD_POST, '/reviews/' . $reviewId . '/events', [
             'projectId' => $projectId,
             'events' => [
-                ['type' => 'tool_call', 'at' => '2026-10-27T15:00:00.000Z', 'data' => ['tool' => 'read_file']],
+                // Submit out of order so the read must sort by event time.
                 // A step with no data arrives as an empty JSON object
                 ['type' => 'tool.list_files', 'at' => '2026-10-27T15:00:01.000Z', 'data' => new \stdClass()],
+                ['type' => 'tool_call', 'at' => '2026-10-27T15:00:00.000Z', 'data' => ['tool' => 'read_file']],
             ],
         ]);
         $this->assertSame(204, $events['headers']['status-code']);
@@ -145,6 +148,37 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(['tool' => 'read_file'], $trace['body']['events'][0]['data']);
         $this->assertSame('tool.list_files', $trace['body']['events'][1]['type']);
         $this->assertSame([], $trace['body']['events'][1]['data']);
+
+        $path = '/reviews/' . $reviewId . '/events';
+        $newest = $this->client->call(Client::METHOD_GET, $path, $this->projectHeaders(), [
+            'queries' => [Query::orderDesc('time')->toString(), Query::limit(1)->toString()],
+        ]);
+        $this->assertSame(200, $newest['headers']['status-code']);
+        $this->assertSame(2, $newest['body']['total']);
+        $this->assertSame(['tool.list_files'], \array_column($newest['body']['events'], 'type'));
+
+        $filtered = $this->client->call(Client::METHOD_GET, $path, $this->projectHeaders(), [
+            'queries' => [Query::equal('type', ['tool_call'])->toString()],
+        ]);
+        $this->assertSame(200, $filtered['headers']['status-code']);
+        $this->assertSame(1, $filtered['body']['total']);
+        $this->assertSame(['tool_call'], \array_column($filtered['body']['events'], 'type'));
+        $this->assertArrayNotHasKey('reviewInternalId', $filtered['body']['events'][0]);
+
+        $cursor = Query::cursorAfter(new Document(['$id' => $trace['body']['events'][0]['$id']]))->toString();
+        $page = $this->client->call(Client::METHOD_GET, $path, $this->projectHeaders(), [
+            'queries' => [$cursor],
+            'total' => false,
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertSame(0, $page['body']['total']);
+        $this->assertSame(['tool.list_files'], \array_column($page['body']['events'], 'type'));
+
+        $foreign = $this->client->call(Client::METHOD_GET, '/reviews/' . $firstReviewId . '/events', $this->projectHeaders(), [
+            'queries' => [$cursor],
+        ]);
+        $this->assertSame(400, $foreign['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $foreign['body']['type']);
 
         $missing = $this->client->call(Client::METHOD_GET, '/reviews/missing/events', $this->projectHeaders());
         $this->assertSame(404, $missing['headers']['status-code']);
@@ -199,7 +233,7 @@ final class ReviewsConsoleClientTest extends Scope
                     'path' => 'src/index.ts',
                     'startLine' => 20,
                     'endLine' => 20,
-                    'severity' => 'minor',
+                    'severity' => 'critical',
                     'category' => 'style',
                     'title' => 'Unused import',
                     'body' => '`fs` is not used.',
@@ -224,6 +258,11 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertNotEmpty($review['body']['completedAt']);
         $this->assertSame('One major finding is open.', $review['body']['tierReason']);
         $this->assertSame([['path' => 'src/index.ts', 'change' => 'Reads the user.']], $review['body']['walkthrough']);
+        $this->assertSame(1, $review['body']['findingsTotal']);
+        $this->assertSame('major', $review['body']['severity']);
+        $this->assertSame('dropped', $review['body']['findings'][1]['status']);
+        $this->assertSame('critical', $review['body']['findings'][1]['severity']);
+        $this->assertArrayNotHasKey('reviewInternalId', $review['body']['findings'][0]);
         $this->assertCount(2, $review['body']['findings']);
         $this->assertSame('src/index.ts', $review['body']['findings'][0]['path']);
         $this->assertSame(12, $review['body']['findings'][0]['startLine']);
@@ -401,6 +440,15 @@ final class ReviewsConsoleClientTest extends Scope
         $repositories = $this->client->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders($otherProjectId));
         $this->assertSame(1, $repositories['body']['total']);
         $this->assertSame($otherRepository['body']['$id'], $repositories['body']['repositories'][0]['$id']);
+
+        $this->assertArrayNotHasKey('projectInternalId', $repositories['body']['repositories'][0]);
+        $this->assertArrayNotHasKey('resourceType', $repositories['body']['repositories'][0]);
+
+        $foreign = $this->client->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders(), [
+            'queries' => [Query::cursorAfter(new Document(['$id' => $otherRepository['body']['$id']]))->toString()],
+        ]);
+        $this->assertSame(400, $foreign['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $foreign['body']['type']);
 
         // One pull request queues a review in each project
         $this->sendPullRequestEvent('opened', $pullRequest, $head);
@@ -886,6 +934,23 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame('appwrite-test', $first['author']);
         $this->assertSame('https://github.com/appwrite-test/svelte-starter/pull/1#issuecomment-1', $first['sourceUrl']);
         $this->assertNotEmpty($first['$createdAt']);
+
+        $this->assertArrayNotHasKey('repositoryInternalId', $first);
+        foreach ([true, false] as $includeTotal) {
+            $page = $this->client->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
+                'queries' => [
+                    Query::equal('repositoryId', [$repositoryId])->toString(),
+                    Query::equal('author', ['appwrite-test'])->toString(),
+                    Query::orderAsc('$createdAt')->toString(),
+                    Query::cursorAfter(new Document(['$id' => $first['$id']]))->toString(),
+                    Query::limit(1)->toString(),
+                ],
+                'total' => $includeTotal,
+            ]);
+            $this->assertSame(200, $page['headers']['status-code']);
+            $this->assertSame($includeTotal ? 2 : 0, $page['body']['total']);
+            $this->assertSame(['Prefer early returns.'], \array_column($page['body']['learnings'], 'body'));
+        }
 
         // A deleted learning is no longer given to the review service
         $deleted = $this->client->call(Client::METHOD_DELETE, '/reviews/learnings/' . $first['$id'], $this->projectHeaders());

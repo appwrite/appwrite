@@ -3,11 +3,12 @@
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Value};
 use utopia_http::Response;
-use utopia_validators::object::Text;
 
 use appwrite_core::auth::totp;
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::platform::{Context, Impersonation, Labels, Limit, Part, Route};
+use appwrite_core::params;
+use appwrite_core::platform::params::RequiredText;
+use appwrite_core::platform::{ActionContext, Impersonation, Labels, Limit, Part, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -24,6 +25,11 @@ fn lost() -> utopia_database::Error {
     utopia_database::Error::new(utopia_database::Kind::Exception, LOST)
 }
 
+params! { Params {
+    challenge_id: param!("challengeId", RequiredText(256), "ID of the challenge."),
+    otp: param!("otp", RequiredText(256), "Valid verification token."),
+} }
+
 pub const ROUTE: Route = route!(
     PUT "/v1/account/mfa/challenges",
     aliases: &["/v1/account/mfa/challenge"],
@@ -35,14 +41,22 @@ pub const ROUTE: Route = route!(
     groups: GROUPS_MFA,
     labels: Labels { abuse: LIMITS, impersonation: Some(Impersonation::Allow), ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Update MFA challenge (confirmation)",
+    description: "/docs/references/account/update-mfa-challenge.md",
+    group: "mfa",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(200, "session")],
+    sdk_current: "updateMFAChallenge",
+    sdk_aliases: &[("updateMfaChallenge", "1.8.0")],
+    serve: Rust(action)
 );
 
 /// `PUT /v1/account/mfa/challenges`: `otp` completes the challenge. The challenge, a TOTP
 /// code's time step and a recovery code are each spent, and the session gains the factor.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let challenge_id = context.required_str("challengeId", &Text::new(256))?;
-    let otp = context.required_str("otp", &Text::new(256))?;
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let challenge_id = params.challenge_id;
+    let otp = params.otp;
     let db = context.db()?;
     let challenge = db.get_document("challenges", &challenge_id, Vec::new(), false).await?;
     if challenge.is_empty() {
@@ -54,12 +68,12 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let kind = challenge.string_or_empty("type");
     // The current policy, so disabling a factor also voids the challenges still open.
     check_enabled(context, &kind)?;
-    let Some(user) = context.user.clone() else {
+    let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserInvalidToken));
     };
     // PHP's action takes a `Document $session`: without one it fails, here before anything is
     // spent.
-    let Some(mut session) = context.session.clone() else {
+    let Some(mut session) = context.session().cloned() else {
         return Err(Error::internal("The request has no session"));
     };
     let step = match kind.as_str() {
@@ -136,7 +150,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         current: false,
         secret: None,
         render: context.render(),
-        attributes: context.state.hooks.session_attributes(context),
+        attributes: context.session_attributes(),
     };
     context.event_payload_sensitive(&model, SESSION_SENSITIVE);
     Ok(context.ok(&model))

@@ -108,4 +108,13 @@ export const heSandboxesDictionary: Record<string, string> = {
   'No sandboxes match this filter': 'אין Sandboxes שתואמים לסינון הזה',
   'Pick another status to see the rest.': 'בחרו סטטוס אחר כדי לראות את השאר.',
   Sandbox: 'Sandbox',
+
+  // Fork
+  Fork: 'פורק',
+  'Fork sandbox': 'יצירת פורק של Sandbox',
+  'Sandbox forked': 'נוצר פורק של ה-Sandbox',
+  'A new sandbox starts with every file this one has now, and the same size, timeouts and variables. From then on the two are independent. Running processes are not copied.':
+    'Sandbox חדש יתחיל עם כל הקבצים שיש ב-Sandbox הזה עכשיו, ועם אותם גודל, Timeouts ומשתנים. מאותו רגע השניים עצמאיים. תהליכים שרצים לא מועתקים.',
+  'Its files are saved first, which pauses new requests to it for a moment.':
+    'הקבצים שלו נשמרים קודם, ולכן בקשות חדשות אליו מושהות לרגע.',
 }

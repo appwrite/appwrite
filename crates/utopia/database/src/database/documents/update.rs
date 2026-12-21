@@ -113,6 +113,7 @@ impl Database {
                     let (collection, document, preparation, new_updated_at) =
                         (&collection, document.clone(), &preparation, &new_updated_at);
                     async move {
+                        super::super::readback::begin_links(collection);
                         let authorization = self.authorization();
                         let old = authorization
                             .skip(self.silent(self.skip_query_hooks(self.read_document(
@@ -251,6 +252,7 @@ impl Database {
                             .await?;
 
                         let mut document = self.cast_after_document(collection, document)?;
+                        super::super::readback::observe_update(self, collection, &old, &requested);
                         self.observe_written(collection.id(), &old);
                         self.join(Event::DocumentUpdate, || Domain::DocumentUpdated {
                             collection: collection.id().to_owned(),
@@ -596,8 +598,10 @@ impl Database {
             }
             new.extend(queries.iter().cloned());
 
-            let batch =
-                self.silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Update, false))).await?;
+            // In an enclosing transaction the callback checks the original timestamp.
+            // Keep the entire batch stable from this read through the write.
+            let read = self.fetch_read(&collection, new, PermissionType::Update, false, self.adapter().locks_rows());
+            let batch = self.silent(self.skip_query_hooks(read)).await?.documents;
 
             if batch.is_empty() {
                 break;

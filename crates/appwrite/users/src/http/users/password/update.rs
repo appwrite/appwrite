@@ -6,49 +6,49 @@ use utopia_auth::proofs::Password;
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Query, Value as DbValue};
 use utopia_http::Response;
-use utopia_validators::object::{AllOf, Validator};
 
 use appwrite_core::database::documents::User;
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::platform::params::Uid;
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::UserModel;
-use appwrite_core::validators::{PasswordDictionary, PasswordStrength, uid};
 use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::{ok, params};
 
 use crate::base;
 use crate::http::users::respond;
 use crate::{WRITE, audit};
+
+use crate::http::users::inputs::UpdatedPassword;
+
+params! { Params {
+    user_id: param!("userId", Uid, "User ID."),
+    password: param!("password", UpdatedPassword, "New user password. Must be at least 8 chars."),
+} }
 
 pub const ROUTE: Route = route!(
     PATCH "/v1/users/:userId/password",
     name: "updateUserPassword",
     sdk: "updatePassword",
     scopes: WRITE,
+    summary: "Update password",
+    description: "Update the user password by its unique ID.",
+    group: "users",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("user")],
     event: "users.[userId].update.password",
     audit: audit("user.update", "user/{response.$id}"),
     dry_run: true,
-    action: action
+    serve: Rust(action)
 );
 
 /// `PATCH /v1/users/:userId/password`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let user_id = context.required_str("userId", &uid())?;
-    let state = context.state.clone();
-    let validator = AllOf::new(vec![
-        Box::new(PasswordStrength::from_policy(context.project.auth("passwordStrength"), true))
-            as Box<dyn Validator + '_>,
-        Box::new(PasswordDictionary {
-            dictionary: &state.dictionary,
-            enabled: context.project.auth_bool("passwordDictionary", false),
-            allow_empty: true,
-            deny_list: context.project.auth_strings("passwordDictionaryDenyList"),
-        }),
-    ]);
-    let password = context.required_str("password", &validator)?;
-    drop(validator);
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let db = context.db()?;
+    let password = params.password;
+    let user = base::load_for_change(&db, &params.user_id, &[]).await?;
 
-    let user = base::user_for_change(context, &user_id, &[]).await?;
-
-    if context.project.auth_bool("personalDataCheck", false)
+    if context.project().auth_bool("personalDataCheck", false)
         && !appwrite_core::validators::personal_data_ok(
             Some(&password),
             &user.id,
@@ -56,16 +56,15 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             user.name.as_deref(),
             user.phone.as_deref(),
             false,
-            &context.project.auth_strings("personalDataDenyList"),
+            &context.project().auth_strings("personalDataDenyList"),
         )
     {
         return Err(Error::new(ErrorType::UserPasswordPersonalData));
     }
 
-    let policy = context.project.auth("passwordPwned").cloned().unwrap_or(Value::Null);
+    let policy = context.project().auth("passwordPwned").cloned().unwrap_or(Value::Null);
     let enabled = policy.get("enabled").map(php::truthy).unwrap_or(true);
-    let pwned =
-        if password.is_empty() || !enabled { None } else { Some(context.state.pwned.is_pwned(&password).await?) };
+    let pwned = if password.is_empty() || !enabled { None } else { Some(context.is_pwned(&password).await?) };
     if pwned == Some(true) && policy.get("users").map(php::truthy).unwrap_or(false) {
         return Err(Error::new(ErrorType::UserPasswordPwned));
     }
@@ -77,7 +76,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         updates.put("passwordPwned", DbValue::Null);
         updates.put("passwordUpdate", Timestamp::now().into());
         let user = base::update_password(context, &user, updates, &[base::TARGETS, base::SESSIONS]).await?;
-        if context.project.auth_bool("invalidateSessions", true) {
+        if context.project().auth_bool("invalidateSessions", true) {
             invalidate_sessions(context, &user).await?;
         }
         context.db()?.purge_cached_document("users", &user.id).await?;
@@ -86,12 +85,17 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
 
     let updated = finish_password(context, &user, password, pwned).await?;
-    respond(context, &updated).await
+    respond(context, &updated)
 }
 
-async fn finish_password(context: &mut Context, user: &User, password: String, pwned: Option<bool>) -> Result<User> {
+async fn finish_password(
+    context: &mut ActionContext<'_>,
+    user: &User,
+    password: String,
+    pwned: Option<bool>,
+) -> Result<User> {
     if !password.is_empty() {
-        context.state.hooks.password_validator(context, &password, Some(user)).await?;
+        context.validate_password(&password, Some(user)).await?;
     }
     let new_hash = base::hash_password(password.clone()).await?;
     let proof = base::proof();
@@ -104,7 +108,7 @@ async fn finish_password(context: &mut Context, user: &User, password: String, p
     };
     let current = Password::create_hash(&kind, &options).map_err(|e| Error::internal(e.to_string()))?;
 
-    let limit = context.project.auth_int("passwordHistory", 0);
+    let limit = context.project().auth_int("passwordHistory", 0);
     if limit > 0 {
         let candidate = password.clone();
         let entries = user.history_strings();
@@ -133,7 +137,7 @@ async fn finish_password(context: &mut Context, user: &User, password: String, p
     updates.put("hashOptions", base::hash_options(proof.as_ref()));
     let updated = base::update_password(context, user, updates, &[base::TARGETS, base::SESSIONS]).await?;
 
-    if context.project.auth_bool("invalidateSessions", true) {
+    if context.project().auth_bool("invalidateSessions", true) {
         invalidate_sessions(context, &updated).await?;
     }
     let db = context.db()?;
@@ -143,7 +147,7 @@ async fn finish_password(context: &mut Context, user: &User, password: String, p
 }
 
 /// `User::invalidateAuthentication`: deletes sessions and challenges.
-async fn invalidate_sessions(context: &mut Context, user: &User) -> Result<()> {
+async fn invalidate_sessions(context: &mut ActionContext<'_>, user: &User) -> Result<()> {
     let db = context.db()?;
     for session in &user.sessions {
         db.delete_document("sessions", &session.id).await?;

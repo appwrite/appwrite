@@ -174,6 +174,26 @@ function ConnectionsLimit({
   )
 }
 
+/**
+ * Shown in place of the list where the API refuses `$currentOp`, which lists
+ * connections, and `killOp`, which ends them.
+ */
+export function MongoConnectionsUnavailable() {
+  const t = useT()
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-10 sm:px-6">
+      <EmptyState
+        icon={Cable}
+        title={t('Connections are not available in the Console')}
+        description={t(
+          'Listing and ending connections needs $currentOp and killOp, which the Console cannot run on this database. Connect with mongosh and run db.currentOp() to see them. The Monitor tab charts how many connections are open.',
+        )}
+        isEmpty
+      />
+    </div>
+  )
+}
+
 export function MongoConnectionDetails({
   projectId,
   databaseId,
