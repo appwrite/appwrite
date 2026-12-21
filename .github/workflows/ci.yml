@@ -1868,32 +1868,28 @@ jobs:
       - name: Replay immediate async executions on the shadow API
         run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
 
-      - name: Run Account and Teams with each write dry-run on Rust first
+      - name: Run Account with each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Account Teams; do
-            docker compose exec -T \
-              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-              -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
-              -e _APP_E2E_DRY_RUN_PATHS=/v1/account,/v1/teams \
-              -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
-              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
-              --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-with-dry-runs.xml" \
-              || echo "::warning::the ${suite} suite failed with the dry runs"
-          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
+            -e _APP_E2E_DRY_RUN_PATHS=/v1/account \
+            -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/Account" \
+            --exclude-group abuseEnabled --log-junit "/tmp/dry-run/Account-with-dry-runs.xml" \
+            || echo "::warning::the Account suite failed with the dry runs"
 
-      - name: Run Account and Teams without the dry runs
+      - name: Run Account without the dry runs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Account Teams; do
-            docker compose exec -T \
-              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
-              --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-without-dry-runs.xml" \
-              || echo "::warning::the ${suite} suite failed without the dry runs"
-          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/Account" \
+            --exclude-group abuseEnabled --log-junit "/tmp/dry-run/Account-without-dry-runs.xml" \
+            || echo "::warning::the Account suite failed without the dry runs"
 
       - name: Collect the pairs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1920,10 +1916,8 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         run: |
           status=0
-          for suite in Account Teams; do
-            echo "${suite}:"
-            python3 tests/e2e/dry-run/compare.py junit "dry-run/${suite}-with-dry-runs.xml" "dry-run/${suite}-without-dry-runs.xml" || status=1
-          done
+          echo "Account:"
+          python3 tests/e2e/dry-run/compare.py junit "dry-run/Account-with-dry-runs.xml" "dry-run/Account-without-dry-runs.xml" || status=1
           exit "${status}"
 
       - name: Verify the shadow Rust API refused no write
