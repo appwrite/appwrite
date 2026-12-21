@@ -8,6 +8,7 @@ use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Utopia\Database\Query;
+use Utopia\System\System;
 
 final class ProjectKeysTest extends Scope
 {
@@ -35,6 +36,19 @@ final class ProjectKeysTest extends Scope
         $this->assertSame(1, $keys[0]->getAttribute('version'));
         $this->assertSame($project['$id'], $keys[0]->getAttribute('projectId'));
         $this->assertSame('active', $keys[0]->getAttribute('status'));
+    }
+
+    public function testBootCreatesNoConsoleKey(): void
+    {
+        // CI runs this on the started stack before it migrates: the server's start wrote no console key
+        if (System::getEnv('_APP_E2E_FRESH_INSTANCE', 'disabled') !== 'enabled') {
+            $this->markTestSkipped('Requires a started instance that no migration has run on.');
+        }
+        $this->getProject(true);
+
+        $key = $this->withFactory(fn ($factory) => $factory->platform()->getDocument('projectKeys', 'console-1'));
+
+        $this->assertTrue($key->isEmpty(), 'The server created the console key at boot');
     }
 
     public function testMigrationGivesTheConsoleItsFirstKey(): void
