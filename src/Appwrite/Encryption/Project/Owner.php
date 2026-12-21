@@ -2,6 +2,7 @@
 
 namespace Appwrite\Encryption\Project;
 
+use Utopia\Database\Adapter\Pool;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 
@@ -25,12 +26,36 @@ final class Owner
     }
 
     /**
+     * Whether `$database` is the platform database: no shared tables, the platform's namespace, and the
+     * same pool. Decided without a pooled connection, so a caller's open transaction never waits on it.
+     */
+    public static function isPlatform(Database $dbForPlatform, Database $database): bool
+    {
+        if ($database->hasSharedTables() || $database->getNamespace() !== $dbForPlatform->getNamespace()) {
+            return false;
+        }
+
+        if ($database === $dbForPlatform) {
+            return true;
+        }
+
+        $adapter = $database->getAdapter();
+        $platform = $dbForPlatform->getAdapter();
+        if ($adapter instanceof Pool && $platform instanceof Pool) {
+            return $adapter->getPool()->name === $platform->getPool()->name;
+        }
+
+        // An adapter of its own has its connection already, so its host costs no borrow
+        return $database->getHostname() === $dbForPlatform->getHostname();
+    }
+
+    /**
      * Internal id of the project that owns the encrypted values of a document read or written through `$database`.
      *
      * Shared tables belong to the tenant, a platform row to the console or to the
      * project the row names, and own tables to the project of their `_<internal id>`
      * namespace. A handle is the platform's when it has no shared tables and the
-     * platform's namespace and pool hostname. When the owner cannot be told this
+     * platform's namespace and pool. When the owner cannot be told this
      * throws, so a value is never encrypted for the wrong project or for none.
      *
      * @throws \RuntimeException when the collection or the owning project is unknown
@@ -44,11 +69,9 @@ final class Owner
         if ($database->hasSharedTables()) {
             $tenant = $database->isTenantPerDocument() ? $document->getTenant() : $database->getTenant();
             $project = (string) ($tenant ?? '');
-        } elseif (
-            $database->getNamespace() === $dbForPlatform->getNamespace()
-            && $database->getHostname() === $dbForPlatform->getHostname()
-        ) {
-            $project = self::getPlatformProject($dbForPlatform, $collection, $document);
+        } elseif (self::isPlatform($dbForPlatform, $database)) {
+            // The caller's handle reads what the row names, on the connection its transaction may hold
+            $project = self::getPlatformProject($database, $collection, $document);
         } elseif (\str_starts_with($database->getNamespace(), '_')) {
             // A project with tables of its own is in namespace `_<project internal id>`
             $project = \substr($database->getNamespace(), 1);
