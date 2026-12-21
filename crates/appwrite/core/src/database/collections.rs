@@ -412,6 +412,9 @@ pub const LOCALE_CODES: StaticSchema = StaticSchema {
     attributes: || vec![Attribute::string("code", 16), Attribute::string("name", 128)],
 };
 
+// The shared static query validator supplies the ID. Provider parameters are not filterable.
+pub const CONSOLE_OAUTH2_PROVIDERS: StaticSchema = StaticSchema { collection: "providers", attributes: Vec::new };
+
 pub const CONSOLE_SCOPES: StaticSchema = StaticSchema {
     collection: "scopes",
     attributes: || {

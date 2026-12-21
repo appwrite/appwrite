@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Console;
 
+use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Base as OAuth2Base;
 use Tests\E2E\Client;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
@@ -62,5 +63,46 @@ trait ConsoleBase
             $this->assertSame(400, $missing['headers']['status-code']);
             $this->assertSame('general_cursor_not_found', $missing['body']['type']);
         }
+    }
+
+    public function testListOAuth2ProviderPages(): void
+    {
+        $headers = $this->consoleReadHeaders([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ]);
+        $path = '/console/oauth2-providers';
+        $all = $this->client->call(Client::METHOD_GET, $path, $headers);
+        $this->assertSame(200, $all['headers']['status-code']);
+
+        $actions = OAuth2Base::getProviderActions();
+        $expected = [];
+        foreach (Config::getParam('oAuthProviders') as $id => $config) {
+            if (isset($actions[$id]) && ($config['enabled'] ?? false) && !($config['mock'] ?? false)) {
+                $expected[] = $id;
+            }
+        }
+        $this->assertSame($expected, \array_column($all['body']['oAuth2Providers'], '$id'));
+        $this->assertSame(\count($expected), $all['body']['total']);
+
+        $queries = [Query::orderAsc('$id')->toString(), Query::limit(2)->toString()];
+        $first = $this->client->call(Client::METHOD_GET, $path, $headers, ['queries' => $queries]);
+        $this->assertSame(200, $first['headers']['status-code']);
+        $this->assertCount(2, $first['body']['oAuth2Providers']);
+        [$start, $next] = $first['body']['oAuth2Providers'];
+
+        $page = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'total' => false,
+            'queries' => [...$queries, Query::cursorAfter(new Document(['$id' => $start['$id']]))->toString()],
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertSame(0, $page['body']['total']);
+        $this->assertSame($next, $page['body']['oAuth2Providers'][0]);
+
+        $missing = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [Query::cursorAfter(new Document(['$id' => \uniqid('missing')]))->toString()],
+        ]);
+        $this->assertSame(400, $missing['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $missing['body']['type']);
     }
 }
