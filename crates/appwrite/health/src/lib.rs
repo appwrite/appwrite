@@ -8,6 +8,9 @@ mod http {
     pub mod geo {
         pub mod get;
     }
+    pub mod time {
+        pub mod get;
+    }
     pub mod version {
         pub mod get;
     }
@@ -34,6 +37,6 @@ impl Module for Health {
     }
 
     fn routes(&self) -> Vec<Route> {
-        vec![http::get::ROUTE, http::geo::get::ROUTE, http::version::get::ROUTE]
+        vec![http::get::ROUTE, http::geo::get::ROUTE, http::time::get::ROUTE, http::version::get::ROUTE]
     }
 }
