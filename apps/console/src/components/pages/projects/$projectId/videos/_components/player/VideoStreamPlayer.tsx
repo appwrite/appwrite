@@ -41,11 +41,13 @@ import {
 import { isVideoProtected } from '@/lib/videos/drm'
 import {
   DRM_BLOCKED_COPY,
+  playsOnlyFairPlay,
   protectedOutputDecryptable,
   resolveProtectedPlayback,
   servedCodec,
   type DrmBlockReason,
 } from '@/lib/videos/drm-playback'
+import { getVideoFairPlayPlayback } from '@/lib/videos/urls'
 import { useDrmSupport } from './useDrmSupport'
 import { Button } from '@/components/ui/button'
 import { AppwriteMarkIcon } from '@/components/global/shared/AppwriteMarkIcon'
@@ -222,8 +224,9 @@ export function VideoStreamPlayer({
   const memberPreview = embed && embedAccess === 'console'
   const overlayControls = embed
 
-  // A protected video plays only its encrypted renditions, through the DASH
-  // manifests, once the browser says it can decrypt them.
+  // A protected video plays only its encrypted renditions, once the browser
+  // says it can decrypt them: through the DASH manifests, or with FairPlay
+  // through CMAF's own HLS playlist.
   const isProtected = isVideoProtected(video)
   const readyIds = useMemo(
     () => groupReadyRenditionIds(renditions, isProtected),
@@ -282,6 +285,12 @@ export function VideoStreamPlayer({
     setChosenOutput(next)
     if (!embed) playerPrefs.update({ output: next })
   }
+  // FairPlay plays only CMAF, through CMAF's own HLS playlist: never the `hls`
+  // output, which is never protected, and never DASH.
+  const fairPlay =
+    output === 'cmaf' &&
+    protectedPlayback?.kind === 'play' &&
+    protectedPlayback.manifest === 'hls'
 
   const videos = useMemo(() => sdk.forProject(projectId).videos, [projectId])
   const manifests: StreamManifest[] = useMemo(
@@ -334,8 +343,9 @@ export function VideoStreamPlayer({
       case 'hls':
         return videos.getHlsManifest({ videoId: video.$id })
       case 'cmaf':
-        // Only the DASH manifest names the systems this player can license.
-        return isProtected
+        // The DASH manifest names every system but FairPlay with its license
+        // URL; FairPlay plays CMAF's own HLS playlist.
+        return isProtected && !fairPlay
           ? videos.getCmafDashManifest({ videoId: video.$id })
           : videos.getCmafHlsManifest({ videoId: video.$id })
       case 'dash':
@@ -343,7 +353,7 @@ export function VideoStreamPlayer({
       default:
         return null
     }
-  }, [output, videos, video.$id, isProtected])
+  }, [output, videos, video.$id, isProtected, fairPlay])
 
   const outputReadyKey =
     output === 'hls'
@@ -392,6 +402,15 @@ export function VideoStreamPlayer({
       (output === 'hls' && readyIds.hls.length > 0) ||
       (output === 'dash' && readyIds.dash.length > 0) ||
       (output === 'cmaf' && readyIds.cmaf.length > 0)
+    if (adaptiveReady && fairPlay) {
+      const playback = getVideoFairPlayPlayback(projectId, video.$id)
+      return {
+        url: playback.manifestUrl,
+        type: 'fairplay',
+        licenseUrl: playback.licenseUrl,
+        certificateUrl: playback.certificateUrl,
+      }
+    }
     if (adaptiveReady && activeManifestUrl) {
       return {
         url: activeManifestUrl,
@@ -409,6 +428,9 @@ export function VideoStreamPlayer({
     drmProbing,
     drmBlock,
     isProtected,
+    fairPlay,
+    projectId,
+    video.$id,
     output,
     readyIds,
     sourceFileUrl,
@@ -1124,7 +1146,9 @@ export function VideoStreamPlayer({
         readyIds.dash.length === 0
           ? t('No ready DASH renditions')
           : isProtected && !protectedOutputDecryptable(drmSupport, 'dash')
-            ? t('This browser cannot decrypt this format')
+            ? playsOnlyFairPlay(drmSupport)
+              ? t('FairPlay decrypts CMAF only')
+              : t('This browser cannot decrypt this format')
             : undefined,
     },
     {

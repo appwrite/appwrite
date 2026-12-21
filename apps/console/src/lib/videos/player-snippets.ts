@@ -58,8 +58,9 @@ export interface PlayerDefinition {
 
 /**
  * The formats a protected video can be played in by these players: its DASH
- * manifests, which name every DRM system the project licenses. The CMAF HLS
- * playlists name only FairPlay.
+ * manifests, which name every DRM system but FairPlay with its license URL.
+ * The CMAF HLS playlist, which FairPlay plays, names no license URL, and these
+ * examples do not cover FairPlay yet.
  */
 export const PROTECTED_FORMATS: VideoMasterManifestKind[] = ['cmaf-dash', 'dash']
 

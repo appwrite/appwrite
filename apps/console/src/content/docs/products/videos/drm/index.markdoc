@@ -112,7 +112,7 @@ Then create CMAF or DASH [renditions](/docs/products/videos/renditions) as usual
 
 # Play a protected video {% #play %}
 
-The hosted [player](/docs/products/videos/player) and the Console play protected videos in Chrome, Edge and Firefox. Browsers decrypt protected video only on secure pages (HTTPS or `localhost`), and an embedding page's iframe needs `allow="encrypted-media"`.
+The hosted [player](/docs/products/videos/player) and the Console play protected videos in Chrome, Edge, Firefox and Safari. Safari plays them with FairPlay, from CMAF renditions only. Browsers decrypt protected video only on secure pages (HTTPS or `localhost`), and an embedding page's iframe needs `allow="encrypted-media"`.
 
 In your own app, load the video's DASH manifest with a player that supports DRM, such as Shaka Player. The manifest names each license URL, so the player needs no DRM setup:
 
@@ -130,7 +130,7 @@ await player.load(
 
 License requests need the same access as the video's segments: read access for **Any** on a public video, or the viewer's session or JWT on a private one. The **Install** tab of a protected video shows ready-to-use code, and its **Streaming** tab lists every license URL.
 
-The player in the Console does not play FairPlay yet: in Safari it says so, and you can watch the source file instead.
+FairPlay plays only the CMAF output, through its HLS playlist (`outputs/cmaf/master.m3u8`). DASH renditions use `cenc`, which FairPlay cannot decrypt, and HLS renditions are never protected. The playlist names no license URL: give your player the FairPlay license and certificate URLs from the **Streaming** tab.
 
 # Errors {% #errors %}
 

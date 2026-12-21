@@ -86,6 +86,23 @@ export function getVideoFairPlayCertificateUrl(
   )
 }
 
+/**
+ * What a player needs to play a protected video with FairPlay: CMAF's own HLS
+ * playlist, its license URL and its certificate. FairPlay plays `cmaf` only:
+ * `dash` is `cenc`, which it cannot decrypt, and the `hls` output is never
+ * protected.
+ */
+export function getVideoFairPlayPlayback(
+  projectId: string,
+  videoId: string,
+): { manifestUrl: string; licenseUrl: string; certificateUrl: string } {
+  return {
+    manifestUrl: getVideoMasterManifestUrl(projectId, videoId, 'cmaf-hls'),
+    licenseUrl: getVideoLicenseUrl(projectId, videoId, 'cmaf', 'fairplay'),
+    certificateUrl: getVideoFairPlayCertificateUrl(projectId, videoId),
+  }
+}
+
 function replaceMasterFile(manifest: string, file: string): string {
   const url = new URL(manifest)
   const path = url.pathname

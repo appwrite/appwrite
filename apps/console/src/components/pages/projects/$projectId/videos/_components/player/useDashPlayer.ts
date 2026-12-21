@@ -3,6 +3,7 @@ import shaka from 'shaka-player'
 import {
   describeDashFailure,
   describeShakaErrorDetail,
+  fairPlayPlayerConfig,
   type DrmFailure,
 } from '@/lib/videos/drm-playback'
 import { playbackFatalMessage } from '@/lib/videos/embed-player-errors'
@@ -275,10 +276,22 @@ function buildAudioTracks(
   }))
 }
 
-export type DashPlayerSource = { url: string; type: 'dash' }
+/**
+ * What Shaka plays: a DASH manifest, or a protected video's CMAF HLS playlist
+ * with FairPlay, which needs its license and certificate URLs.
+ */
+export type DashPlayerSource =
+  | { url: string; type: 'dash' }
+  | {
+      url: string
+      type: 'fairplay'
+      licenseUrl: string
+      certificateUrl: string
+    }
 
 /**
- * Attach a DASH manifest with Shaka Player and collect stream debug telemetry.
+ * Attach a DASH manifest, or CMAF's HLS playlist with FairPlay, with Shaka
+ * Player and collect stream debug telemetry.
  */
 export function useDashPlayer(
   videoRef: RefObject<HTMLVideoElement | null>,
@@ -289,6 +302,9 @@ export function useDashPlayer(
 ) {
   const src = source?.url ?? null
   const sourceType = source?.type ?? null
+  const licenseUrl = source?.type === 'fairplay' ? source.licenseUrl : null
+  const certificateUrl =
+    source?.type === 'fairplay' ? source.certificateUrl : null
   const playerRef = useRef<shaka.Player | null>(null)
   const levelsRef = useRef<StreamVariantInfo[]>([])
   const segmentCounterRef = useRef(0)
@@ -345,7 +361,11 @@ export function useDashPlayer(
     const wallClock = (at: number) => loadStartedAt + (at - startedAt)
     setState({ ...INITIAL_STATE, loadStartedAt })
 
-    if (sourceType !== 'dash') return
+    if (sourceType !== 'dash' && sourceType !== 'fairplay') return
+    const fairPlay =
+      sourceType === 'fairplay' && licenseUrl && certificateUrl
+        ? { licenseUrl, certificateUrl }
+        : null
 
     const stopWatchingFrame = watchFirstFrame(video, (at) => {
       setState((prev) => ({ ...prev, firstFrameAt: wallClock(at) }))
@@ -371,7 +391,9 @@ export function useDashPlayer(
       error: shaka.util.Error,
       { load = false }: { load?: boolean } = {},
     ) => {
-      const drm = describeDashFailure(error, audience)
+      const drm = describeDashFailure(error, audience, {
+        fairPlay: Boolean(fairPlay),
+      })
       if (drm && !drm.refusal) {
         setState((prev) =>
           prev.fatalDrm
@@ -561,6 +583,10 @@ export function useDashPlayer(
         syncTracks(created)
       })
 
+      // FairPlay plays CMAF's HLS playlist, which names no license server: the
+      // request filter above adds the viewer's access to both URLs.
+      if (fairPlay) created.configure(fairPlayPlayerConfig(fairPlay))
+
       const manifestUrl = applyVideoStreamAccess(src, access)
       pushEvent({ kind: 'info', name: 'LOAD_SOURCE', detail: manifestUrl })
 
@@ -569,7 +595,7 @@ export function useDashPlayer(
         requestedAt: wallClock(performance.now()),
       }))
       void created
-        .load(manifestUrl)
+        .load(manifestUrl, null, fairPlay ? 'application/x-mpegurl' : undefined)
         .then(() => {
           if (cancelled) return
           syncTracks(created)
@@ -612,6 +638,8 @@ export function useDashPlayer(
     videoRef,
     src,
     sourceType,
+    licenseUrl,
+    certificateUrl,
     reloadToken,
     pushEvent,
     syncTracks,

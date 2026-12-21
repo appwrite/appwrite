@@ -1302,6 +1302,7 @@ export const heVideosDictionary: Record<string, string> = {
   'Failed to load DRM providers': 'טעינת ספקי ה-DRM נכשלה',
   'Failed to save the provider': 'שמירת הספק נכשלה',
   'FairPlay certificate': 'תעודת FairPlay',
+  'FairPlay decrypts CMAF only': 'FairPlay מפענח רק CMAF',
   'Fill in every required field before you enable this provider, or save it turned off.':
     'מלאו את כל שדות החובה לפני שתפעילו את הספק, או שמרו אותו כשהוא מושבת.',
   'How a protected rendition is encrypted: cbcs for CMAF (Widevine, PlayReady, FairPlay) or cenc for DASH (Widevine, PlayReady).':
@@ -1351,7 +1352,6 @@ export const heVideosDictionary: Record<string, string> = {
     'הדביקו את התעודה כ-base64, או העלו את קובץ ה-.cer.',
   'Play source file': 'ניגון קובץ המקור',
   'Playback failed. Try again.': 'הניגון נכשל. נסו שוב.',
-  'Protected playback in Safari is coming': 'ניגון מוגן ב-Safari יגיע בקרוב',
   'Protected playback needs a secure connection':
     'ניגון מוגן דורש חיבור מאובטח',
   'Protected videos are encrypted when renditions are made, and play only with a license from one of your DRM providers.':
@@ -1373,8 +1373,8 @@ export const heVideosDictionary: Record<string, string> = {
   'Provider updated': 'הספק עודכן',
   "Renditions are encrypted. A viewer's device gets a license from your DRM provider once Appwrite checks they may watch.":
     'גרסאות הקידוד מוצפנות. המכשיר של הצופה מקבל רישיון מספק ה-DRM שלכם אחרי ש-Appwrite בודק שהצופה רשאי לצפות.',
-  'Safari and Apple devices play protected videos with FairPlay, which this player does not support yet. Watch in Chrome, Edge or Firefox.':
-    'Safari ומכשירי Apple מנגנים סרטונים מוגנים עם FairPlay, שהנגן הזה עדיין לא תומך בו. צפו ב-Chrome, ב-Edge או ב-Firefox.',
+  'Safari and Apple devices play protected videos with FairPlay, which needs a CMAF rendition, and this video has none ready. Watch in Chrome, Edge or Firefox.':
+    'Safari ומכשירי Apple מנגנים סרטונים מוגנים עם FairPlay, שדורש גרסת קידוד CMAF, ולסרטון הזה עדיין אין גרסה כזו מוכנה. צפו ב-Chrome, ב-Edge או ב-Firefox.',
   'Seconds a license stays usable on a device. Empty means no limit.':
     'מספר השניות שבהן רישיון נשאר זמין במכשיר. ריק פירושו ללא הגבלה.',
   "Seconds a license stays usable on a device. Empty uses your account's policy.":
@@ -1389,8 +1389,12 @@ export const heVideosDictionary: Record<string, string> = {
     'ספק ה-DRM דחה את בקשת הרישיון. בדקו את פרטי הגישה ואת הכתובת שלו.',
   'The browser could not start its DRM module. Check that protected content is allowed in its settings, then try again.':
     'הדפדפן לא הצליח להפעיל את מודול ה-DRM שלו. ודאו שתוכן מוגן מותר בהגדרות הדפדפן, ונסו שוב.',
+  "The browser could not use the key server's answer. Check that the FairPlay provider's certificate matches its key server.":
+    'הדפדפן לא הצליח להשתמש בתשובה של שרת המפתחות. ודאו שהתעודה של ספק ה-FairPlay תואמת לשרת המפתחות שלו.',
   'The browser could not use the license for this video. The provider may use another key or test environment.':
     'הדפדפן לא הצליח להשתמש ברישיון לסרטון הזה. ייתכן שהספק משתמש במפתח אחר או בסביבת בדיקה אחרת.',
+  'The browser refused the FairPlay certificate. Check the certificate in the FairPlay provider.':
+    'הדפדפן דחה את תעודת ה-FairPlay. בדקו את התעודה בספק ה-FairPlay.',
   'The certificate is too large: at most 8192 characters of base64.':
     'התעודה גדולה מדי: עד 8192 תווי base64.',
   'The license does not allow playback on this display. Disconnect external displays, then try again.':
@@ -1419,6 +1423,8 @@ export const heVideosDictionary: Record<string, string> = {
     'לפרויקט הזה כבר יש ספק מהסוג הזה. פתחו אותו כדי לעדכן את ההגדרות שלו.',
   'This provider is of another type. Refresh the page and open it again.':
     'הספק הזה מסוג אחר. רעננו את הדף ופתחו אותו שוב.',
+  'This video has no format this browser can decrypt':
+    'לסרטון הזה אין פורמט שהדפדפן הזה יכול לפענח',
   'This video is protected with DRM. Its DASH manifests name the license URL of every DRM system the project licenses, so Shaka Player on the web and ExoPlayer on Android play it with the code below. Apple devices need FairPlay, which these examples do not cover yet.':
     'הסרטון הזה מוגן ב-DRM. המניפסטים של DASH שלו כוללים את כתובת הרישיון של כל מערכת DRM שהפרויקט מנפיק לה רישיונות, כך ש-Shaka Player בווב ו-ExoPlayer ב-Android מנגנים אותו עם הקוד שלמטה. מכשירי Apple צריכים FairPlay, שהדוגמאות האלה עדיין לא מכסות.',
   'This video is protected, and no enabled DRM provider licenses this output yet.':
@@ -1428,8 +1434,8 @@ export const heVideosDictionary: Record<string, string> = {
   'Turning protection off deletes the encryption keys of this video.':
     'כיבוי ההגנה מוחק את מפתחות ההצפנה של הסרטון הזה.',
   "Use Google's test service": 'שימוש בשירות הבדיקה של Google',
-  'Use a recent Chrome, Edge or Firefox, and check that protected content is allowed in its settings.':
-    'השתמשו בגרסה עדכנית של Chrome, Edge או Firefox, וודאו שתוכן מוגן מותר בהגדרות הדפדפן.',
+  'Use a recent Chrome, Edge, Firefox or Safari, and check that protected content is allowed in its settings.':
+    'השתמשו בגרסה עדכנית של Chrome, Edge, Firefox או Safari, וודאו שתוכן מוגן מותר בהגדרות הדפדפן.',
   'Use at most 128 characters.': 'השתמשו בעד 128 תווים.',
   'Use between 32 and 256 characters.': 'השתמשו ב-32 עד 256 תווים.',
   'Use only the placeholders {kid}, {kid:base64}, {key:base64}, {key:hex} and {type}.':

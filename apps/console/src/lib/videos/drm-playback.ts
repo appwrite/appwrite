@@ -8,11 +8,15 @@ import type { VideoDrmSystem } from './drm'
  * Playing a protected video: what the browser can decrypt, which output to
  * play, and what to say when it cannot.
  *
- * A protected video plays through its DASH manifests with Shaka: `cmaf`
- * (`cbcs`) or `dash` (`cenc`). Their `ContentProtection` elements name every
- * system the project can license with its license URL, so the player needs no
- * DRM configuration of its own. The CMAF HLS playlists only signal FairPlay,
- * which this player does not support yet.
+ * Widevine, PlayReady and Clear Key play through the DASH manifests with
+ * Shaka: `cmaf` (`cbcs`) or `dash` (`cenc`). Their `ContentProtection`
+ * elements name every system the project can license with its license URL, so
+ * that path needs no DRM configuration of its own.
+ *
+ * FairPlay has no DASH signalling and decrypts `cbcs` only, so it plays `cmaf`
+ * alone, through CMAF's own HLS playlist, still with Shaka. That playlist names
+ * no license URL: the player supplies the license and certificate URLs. The
+ * `hls` output is never protected.
  */
 
 export type ProtectedOutput = 'cmaf' | 'dash'
@@ -29,6 +33,8 @@ export type DrmSupport = {
   eme: boolean
   /** The page may use EME: a cross-origin iframe needs `allow="encrypted-media"`. */
   allowed: boolean
+  /** Media Source Extensions, which FairPlay playback needs: Shaka fetches every request itself. */
+  mse: boolean
   systems: Partial<Record<VideoDrmSystem, DrmSchemeSupport>>
 }
 
@@ -129,6 +135,7 @@ export async function probeDrmSupport(
     nav?: Navigatorish
     secure?: boolean
     allowed?: boolean
+    mse?: boolean
   } = {},
 ): Promise<DrmSupport> {
   const nav: Navigatorish =
@@ -147,7 +154,11 @@ export async function probeDrmSupport(
   const allowed =
     env.allowed ?? policy?.allowsFeature('encrypted-media') ?? true
   const eme = typeof nav.requestMediaKeySystemAccess === 'function'
-  const support: DrmSupport = { secure, eme, allowed, systems: {} }
+  const mse =
+    env.mse ??
+    (typeof window !== 'undefined' &&
+      ('ManagedMediaSource' in window || 'MediaSource' in window))
+  const support: DrmSupport = { secure, eme, allowed, mse, systems: {} }
   if (!secure || !eme || !allowed) return support
 
   const mime = drmCodecMime(codec)
@@ -187,11 +198,11 @@ export function keySystemName(id: string | null | undefined): string | null {
   return null
 }
 
-/** The systems this player can use for a scheme: every one but FairPlay. */
-const PLAYER_SYSTEMS: VideoDrmSystem[] = ['widevine', 'playready', 'clearkey']
+/** The systems the DASH manifests name: every one but FairPlay, which has no DASH signalling. */
+const DASH_SYSTEMS: VideoDrmSystem[] = ['widevine', 'playready', 'clearkey']
 
 function schemeAnswer(support: DrmSupport, scheme: DrmScheme): boolean | null {
-  const answers = PLAYER_SYSTEMS.map(
+  const answers = DASH_SYSTEMS.map(
     (system) => support.systems[system]?.[scheme],
   )
   if (answers.some((answer) => answer === true)) return true
@@ -199,19 +210,40 @@ function schemeAnswer(support: DrmSupport, scheme: DrmScheme): boolean | null {
   return false
 }
 
+/** FairPlay plays here: the browser has it for `cbcs`, and Shaka can fetch the stream itself. */
+function fairPlayPlays(support: DrmSupport): boolean {
+  const fairplay = support.systems.fairplay
+  return support.mse && fairplay !== undefined && fairplay.cbcs !== false
+}
+
+/** True when FairPlay is the only system here: protected videos then play as CMAF alone. */
+export function playsOnlyFairPlay(support: DrmSupport | null): boolean {
+  if (!support || !fairPlayPlays(support)) return false
+  return (
+    schemeAnswer(support, 'cenc') === false &&
+    schemeAnswer(support, 'cbcs') === false
+  )
+}
+
 export type DrmBlockReason =
   | 'insecure'
   | 'unsupported'
-  | 'fairplay-only'
+  | 'fairplay-needs-cmaf'
   | 'embed-policy'
 
+/**
+ * How a protected video plays: through a DASH manifest, or with FairPlay
+ * through CMAF's own HLS playlist. FairPlay never plays another output.
+ */
 export type ProtectedPlayback =
-  | { kind: 'play'; output: ProtectedOutput }
+  | { kind: 'play'; output: ProtectedOutput; manifest: 'dash' }
+  | { kind: 'play'; output: 'cmaf'; manifest: 'hls' }
   | { kind: 'blocked'; reason: DrmBlockReason }
 
 /**
  * The output to play a protected video in, or why it cannot play here. A saved
- * choice is kept when the browser decrypts it; otherwise CMAF, then DASH.
+ * choice is kept when the browser decrypts it; otherwise CMAF, then DASH. A
+ * browser with none of the DASH systems plays CMAF with FairPlay.
  */
 export function resolveProtectedPlayback(
   ready: Record<ProtectedOutput, unknown[]>,
@@ -232,16 +264,17 @@ export function resolveProtectedPlayback(
   const decrypts = available.find(
     (output) => schemeAnswer(support, SCHEME_OF[output]) === true,
   )
-  if (decrypts) return { kind: 'play', output: decrypts }
+  if (decrypts) return { kind: 'play', output: decrypts, manifest: 'dash' }
   // The browser did not say: let Shaka try.
   const unknown = available.find(
     (output) => schemeAnswer(support, SCHEME_OF[output]) === null,
   )
-  if (unknown) return { kind: 'play', output: unknown }
+  if (unknown) return { kind: 'play', output: unknown, manifest: 'dash' }
 
-  const fairplay = support.systems.fairplay
-  if (fairplay && fairplay.cbcs !== false) {
-    return { kind: 'blocked', reason: 'fairplay-only' }
+  if (fairPlayPlays(support)) {
+    return ready.cmaf.length > 0
+      ? { kind: 'play', output: 'cmaf', manifest: 'hls' }
+      : { kind: 'blocked', reason: 'fairplay-needs-cmaf' }
   }
   return { kind: 'blocked', reason: 'unsupported' }
 }
@@ -252,7 +285,35 @@ export function protectedOutputDecryptable(
   output: ProtectedOutput,
 ): boolean {
   if (!support) return true
-  return schemeAnswer(support, SCHEME_OF[output]) !== false
+  if (schemeAnswer(support, SCHEME_OF[output]) !== false) return true
+  return output === 'cmaf' && fairPlayPlays(support)
+}
+
+/** The key system Shaka asks the browser for when it plays FairPlay. */
+export const FAIRPLAY_KEY_SYSTEM = 'com.apple.fps'
+
+/**
+ * Shaka's configuration for FairPlay on CMAF's HLS playlist. Only FairPlay gets
+ * a license server, so the playlist's Widevine and PlayReady keys are ignored.
+ * Shaka plays the stream over Media Source Extensions instead of handing the
+ * playlist to Safari: then every request goes through Shaka's request filter,
+ * which adds the viewer's access. Safari's own requests for the nested
+ * playlists and segments could carry neither `mode=admin` nor a JWT.
+ */
+export function fairPlayPlayerConfig(source: {
+  licenseUrl: string
+  certificateUrl: string
+}) {
+  return {
+    drm: {
+      servers: { [FAIRPLAY_KEY_SYSTEM]: source.licenseUrl },
+      advanced: {
+        [FAIRPLAY_KEY_SYSTEM]: { serverCertificateUri: source.certificateUrl },
+      },
+      preferredKeySystems: [FAIRPLAY_KEY_SYSTEM],
+    },
+    streaming: { useNativeHlsForFairPlay: false },
+  }
 }
 
 export const DRM_BLOCKED_COPY: Record<
@@ -266,12 +327,12 @@ export const DRM_BLOCKED_COPY: Record<
   unsupported: {
     title: 'This browser cannot play protected videos',
     message:
-      'Use a recent Chrome, Edge or Firefox, and check that protected content is allowed in its settings.',
+      'Use a recent Chrome, Edge, Firefox or Safari, and check that protected content is allowed in its settings.',
   },
-  'fairplay-only': {
-    title: 'Protected playback in Safari is coming',
+  'fairplay-needs-cmaf': {
+    title: 'This video has no format this browser can decrypt',
     message:
-      'Safari and Apple devices play protected videos with FairPlay, which this player does not support yet. Watch in Chrome, Edge or Firefox.',
+      'Safari and Apple devices play protected videos with FairPlay, which needs a CMAF rendition, and this video has none ready. Watch in Chrome, Edge or Firefox.',
   },
   'embed-policy': {
     title: 'The page embedding this player blocks protected playback',
@@ -304,6 +365,7 @@ const CODE = {
   REQUESTED_KEY_SYSTEM_CONFIG_UNAVAILABLE: 6001,
   FAILED_TO_CREATE_CDM: 6002,
   FAILED_TO_ATTACH_TO_VIDEO: 6003,
+  INVALID_SERVER_CERTIFICATE: 6004,
   FAILED_TO_CREATE_SESSION: 6005,
   FAILED_TO_GENERATE_LICENSE_REQUEST: 6006,
   LICENSE_REQUEST_FAILED: 6007,
@@ -311,11 +373,14 @@ const CODE = {
   ENCRYPTED_CONTENT_WITHOUT_DRM_INFO: 6010,
   NO_LICENSE_SERVER_GIVEN: 6012,
   EXPIRED: 6014,
+  SERVER_CERTIFICATE_REQUIRED: 6015,
+  SERVER_CERTIFICATE_REQUEST_FAILED: 6017,
   MISSING_EME_SUPPORT: 6020,
 } as const
 
 const MANIFEST_REQUEST = 0
 const LICENSE_REQUEST = 2
+const CERTIFICATE_REQUEST = 5
 
 export const DRM_FAILURE_COPY = {
   unreachable:
@@ -325,6 +390,10 @@ export const DRM_FAILURE_COPY = {
   cdm: 'The browser could not start its DRM module. Check that protected content is allowed in its settings, then try again.',
   rejected:
     'The browser could not use the license for this video. The provider may use another key or test environment.',
+  certificate:
+    'The browser refused the FairPlay certificate. Check the certificate in the FairPlay provider.',
+  keyServer:
+    "The browser could not use the key server's answer. Check that the FairPlay provider's certificate matches its key server.",
   expired: 'The license for this video expired. Try again to get a new one.',
   restricted:
     'The license does not allow playback on this display. Disconnect external displays, then try again.',
@@ -349,11 +418,13 @@ function isShakaError(value: unknown): value is ShakaErrorLike {
 /**
  * The player's own words for a Shaka failure that DRM explains, or null when
  * the existing handling applies. `audience` hides provider details from a
- * viewer who is not a project member.
+ * viewer who is not a project member. `context.fairPlay` says the failure came
+ * from FairPlay, whose certificate the browser checks.
  */
 export function describeDashFailure(
   error: ShakaErrorLike,
   audience: 'console' | 'end-user',
+  context: { fairPlay?: boolean } = {},
 ): DrmFailure | null {
   const plain = (
     message: string,
@@ -365,9 +436,14 @@ export function describeDashFailure(
     action,
     refusal: false,
   })
+  const toProviders: VideoDrmErrorAction =
+    audience === 'console' ? 'providers' : null
 
-  // A failed request: a license request wraps the network error in 6007.
-  const license = error.code === CODE.LICENSE_REQUEST_FAILED
+  // A failed request: a license request wraps the network error in 6007, and
+  // FairPlay's certificate request in 6017. Both are license routes.
+  const license =
+    error.code === CODE.LICENSE_REQUEST_FAILED ||
+    error.code === CODE.SERVER_CERTIFICATE_REQUEST_FAILED
   const network =
     license && isShakaError(error.data?.[0]) ? error.data?.[0] : error
   if (
@@ -378,7 +454,10 @@ export function describeDashFailure(
   ) {
     const data = network.data ?? []
     const requestType = data[4]
-    const isLicense = license || requestType === LICENSE_REQUEST
+    const isLicense =
+      license ||
+      requestType === LICENSE_REQUEST ||
+      requestType === CERTIFICATE_REQUEST
     if (network.code !== CODE.BAD_HTTP_STATUS) {
       return isLicense ? plain(DRM_FAILURE_COPY.unreachable) : null
     }
@@ -413,21 +492,27 @@ export function describeDashFailure(
     case CODE.REQUESTED_KEY_SYSTEM_CONFIG_UNAVAILABLE:
     case CODE.NO_LICENSE_SERVER_GIVEN:
     case CODE.ENCRYPTED_CONTENT_WITHOUT_DRM_INFO:
-      return plain(
-        DRM_FAILURE_COPY.noSystem,
-        audience === 'console' ? 'providers' : null,
-      )
+      return plain(DRM_FAILURE_COPY.noSystem, toProviders)
     case CODE.MISSING_EME_SUPPORT:
       return plain(DRM_FAILURE_COPY.insecure)
+    case CODE.INVALID_SERVER_CERTIFICATE:
+    case CODE.SERVER_CERTIFICATE_REQUIRED:
+      return plain(DRM_FAILURE_COPY.certificate, toProviders)
+    case CODE.FAILED_TO_GENERATE_LICENSE_REQUEST:
+      // FairPlay writes its request with the certificate: a wrong one fails here.
+      return context.fairPlay
+        ? plain(DRM_FAILURE_COPY.certificate, toProviders)
+        : plain(DRM_FAILURE_COPY.cdm)
     case CODE.FAILED_TO_CREATE_CDM:
     case CODE.FAILED_TO_ATTACH_TO_VIDEO:
     case CODE.FAILED_TO_CREATE_SESSION:
-    case CODE.FAILED_TO_GENERATE_LICENSE_REQUEST:
       return plain(DRM_FAILURE_COPY.cdm)
     case CODE.LICENSE_RESPONSE_REJECTED:
       return plain(
-        DRM_FAILURE_COPY.rejected,
-        audience === 'console' ? 'providers' : null,
+        context.fairPlay
+          ? DRM_FAILURE_COPY.keyServer
+          : DRM_FAILURE_COPY.rejected,
+        toProviders,
       )
     case CODE.EXPIRED:
       return plain(DRM_FAILURE_COPY.expired)
@@ -446,7 +531,10 @@ export function describeShakaErrorDetail(
   if (error.category != null) parts.push(error.category)
   if (error.code != null) parts.push(error.code)
   const nested =
-    error.code === CODE.LICENSE_REQUEST_FAILED ? error.data?.[0] : error
+    error.code === CODE.LICENSE_REQUEST_FAILED ||
+    error.code === CODE.SERVER_CERTIFICATE_REQUEST_FAILED
+      ? error.data?.[0]
+      : error
   if (isShakaError(nested) && nested.code === CODE.BAD_HTTP_STATUS) {
     const data = nested.data ?? []
     parts.push(`HTTP ${String(data[1])}`)

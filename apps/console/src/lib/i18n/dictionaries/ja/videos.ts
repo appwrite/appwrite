@@ -1335,6 +1335,7 @@ export const jaVideosDictionary: Record<string, string> = {
   'Failed to load DRM providers': 'DRM プロバイダーを読み込めませんでした',
   'Failed to save the provider': 'プロバイダーを保存できませんでした',
   'FairPlay certificate': 'FairPlay 証明書',
+  'FairPlay decrypts CMAF only': 'FairPlay が復号できるのは CMAF だけです',
   'Fill in every required field before you enable this provider, or save it turned off.':
     'このプロバイダーを有効にする前にすべての必須項目を入力するか、無効のまま保存してください。',
   'How a protected rendition is encrypted: cbcs for CMAF (Widevine, PlayReady, FairPlay) or cenc for DASH (Widevine, PlayReady).':
@@ -1384,8 +1385,6 @@ export const jaVideosDictionary: Record<string, string> = {
     '証明書を base64 で貼り付けるか、.cer ファイルをアップロードしてください。',
   'Play source file': 'ソースファイルを再生',
   'Playback failed. Try again.': '再生に失敗しました。もう一度お試しください。',
-  'Protected playback in Safari is coming':
-    'Safari での保護された再生は近日対応予定です',
   'Protected playback needs a secure connection':
     '保護された再生には安全な接続が必要です',
   'Protected videos are encrypted when renditions are made, and play only with a license from one of your DRM providers.':
@@ -1408,8 +1407,8 @@ export const jaVideosDictionary: Record<string, string> = {
   'Provider updated': 'プロバイダーを更新しました',
   "Renditions are encrypted. A viewer's device gets a license from your DRM provider once Appwrite checks they may watch.":
     'レンディションは暗号化されます。視聴者に視聴権限があることを Appwrite が確認すると、視聴者のデバイスは DRM プロバイダーからライセンスを取得します。',
-  'Safari and Apple devices play protected videos with FairPlay, which this player does not support yet. Watch in Chrome, Edge or Firefox.':
-    'Safari と Apple デバイスは保護された動画を FairPlay で再生しますが、このプレーヤーはまだ FairPlay に対応していません。Chrome、Edge、Firefox で視聴してください。',
+  'Safari and Apple devices play protected videos with FairPlay, which needs a CMAF rendition, and this video has none ready. Watch in Chrome, Edge or Firefox.':
+    'Safari と Apple デバイスは保護された動画を FairPlay で再生します。FairPlay には CMAF のレンディションが必要ですが、この動画にはまだ準備できたものがありません。Chrome、Edge、Firefox で視聴してください。',
   'Seconds a license stays usable on a device. Empty means no limit.':
     'ライセンスがデバイスで有効な秒数です。空欄の場合は無期限です。',
   "Seconds a license stays usable on a device. Empty uses your account's policy.":
@@ -1425,8 +1424,12 @@ export const jaVideosDictionary: Record<string, string> = {
     'DRM プロバイダーがライセンスリクエストを拒否しました。アクセス資格情報と URL を確認してください。',
   'The browser could not start its DRM module. Check that protected content is allowed in its settings, then try again.':
     'ブラウザが DRM モジュールを起動できませんでした。ブラウザの設定で保護されたコンテンツが許可されていることを確認してから、もう一度お試しください。',
+  "The browser could not use the key server's answer. Check that the FairPlay provider's certificate matches its key server.":
+    'ブラウザはキーサーバーの応答を使用できませんでした。FairPlay プロバイダーの証明書がキーサーバーと一致していることを確認してください。',
   'The browser could not use the license for this video. The provider may use another key or test environment.':
     'ブラウザはこの動画のライセンスを使用できませんでした。プロバイダーが別のキーまたはテスト環境を使っている可能性があります。',
+  'The browser refused the FairPlay certificate. Check the certificate in the FairPlay provider.':
+    'ブラウザが FairPlay 証明書を拒否しました。FairPlay プロバイダーの証明書を確認してください。',
   'The certificate is too large: at most 8192 characters of base64.':
     '証明書が大きすぎます。base64 で 8192 文字までです。',
   'The license does not allow playback on this display. Disconnect external displays, then try again.':
@@ -1455,6 +1458,8 @@ export const jaVideosDictionary: Record<string, string> = {
     'このプロジェクトには、この種類のプロバイダーがすでにあります。設定を更新するには、そのプロバイダーを開いてください。',
   'This provider is of another type. Refresh the page and open it again.':
     'このプロバイダーは別の種類です。ページを再読み込みして、もう一度開いてください。',
+  'This video has no format this browser can decrypt':
+    'この動画には、このブラウザが復号できる形式がありません',
   'This video is protected with DRM. Its DASH manifests name the license URL of every DRM system the project licenses, so Shaka Player on the web and ExoPlayer on Android play it with the code below. Apple devices need FairPlay, which these examples do not cover yet.':
     'この動画は DRM で保護されています。DASH マニフェストには、このプロジェクトがライセンスを発行するすべての DRM システムのライセンス URL が含まれているため、Web の Shaka Player と Android の ExoPlayer は以下のコードで再生できます。Apple デバイスには FairPlay が必要ですが、これらの例はまだ対応していません。',
   'This video is protected, and no enabled DRM provider licenses this output yet.':
@@ -1464,8 +1469,8 @@ export const jaVideosDictionary: Record<string, string> = {
   'Turning protection off deletes the encryption keys of this video.':
     '保護をオフにすると、この動画の暗号鍵が削除されます。',
   "Use Google's test service": 'Google のテストサービスを使用',
-  'Use a recent Chrome, Edge or Firefox, and check that protected content is allowed in its settings.':
-    '最新の Chrome、Edge、Firefox を使い、ブラウザの設定で保護されたコンテンツが許可されていることを確認してください。',
+  'Use a recent Chrome, Edge, Firefox or Safari, and check that protected content is allowed in its settings.':
+    '最新の Chrome、Edge、Firefox、Safari を使い、ブラウザの設定で保護されたコンテンツが許可されていることを確認してください。',
   'Use at most 128 characters.': '128 文字以内で入力してください。',
   'Use between 32 and 256 characters.': '32〜256 文字で入力してください。',
   'Use only the placeholders {kid}, {kid:base64}, {key:base64}, {key:hex} and {type}.':
