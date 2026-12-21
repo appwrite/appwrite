@@ -399,7 +399,8 @@ mod tests {
     fn seals_bytes_as_they_are() {
         let key = [7u8; 32];
         let iv = [9u8; 12];
-        let stored: Value = serde_json::from_str(&seal(&key, &iv, b"caf\xe9", "42", "users", "secret", "row", 1)).unwrap();
+        let stored: Value =
+            serde_json::from_str(&seal(&key, &iv, b"caf\xe9", "42", "users", "secret", "row", 1)).unwrap();
         let fields: Map<String, Value> = stored.as_object().unwrap().clone();
         let tag: [u8; 16] = hex::decode(fields["tag"].as_str().unwrap()).unwrap().try_into().unwrap();
         let plain = crypto::open_with_project_key(
