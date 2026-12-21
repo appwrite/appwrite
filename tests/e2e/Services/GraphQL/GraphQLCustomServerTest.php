@@ -4394,7 +4394,7 @@ final class GraphQLCustomServerTest extends Scope
                 'providerType' => 'email',
                 'userId' => $userId,
                 'providerId' => $providerId,
-                'identifier' => 'random-email@mail.org',
+                'identifier' => 'messaging-target@mail.org',
             ],
         ];
         $response = $this->client->call(Client::METHOD_POST, '/graphql', \array_merge([
@@ -4405,7 +4405,7 @@ final class GraphQLCustomServerTest extends Scope
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals($userId, $response['body']['data']['usersCreateTarget']['userId']);
-        $this->assertEquals('random-email@mail.org', $response['body']['data']['usersCreateTarget']['identifier']);
+        $this->assertEquals('messaging-target@mail.org', $response['body']['data']['usersCreateTarget']['identifier']);
 
         $targetId = $response['body']['data']['usersCreateTarget']['_id'];
 
