@@ -1,0 +1,163 @@
+//! `PATCH /v1/users/:userId/password`: `Modules/Users/Http/Users/Password/Update.php`.
+
+use php_std::value as php;
+use serde_json::Value;
+use utopia_auth::proofs::Password;
+use utopia_database::datetime::Timestamp;
+use utopia_database::{Document, Query, Value as DbValue};
+use utopia_http::Response;
+
+use appwrite_core::database::documents::User;
+use appwrite_core::platform::params::Uid;
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::response::UserModel;
+use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::{ok, params};
+
+use crate::base;
+use crate::http::users::respond;
+use crate::{WRITE, audit};
+
+use crate::http::users::inputs::UpdatedPassword;
+
+params! { Params {
+    user_id: param!("userId", Uid, "User ID."),
+    password: param!("password", UpdatedPassword, "New user password. Must be at least 8 chars."),
+} }
+
+pub const ROUTE: Route = route!(
+    PATCH "/v1/users/:userId/password",
+    name: "updateUserPassword",
+    sdk: "updatePassword",
+    scopes: WRITE,
+    summary: "Update password",
+    description: "Update the user password by its unique ID.",
+    group: "users",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("user")],
+    event: "users.[userId].update.password",
+    audit: audit("user.update", "user/{response.$id}"),
+    dry_run: true,
+    serve: Rust(action)
+);
+
+/// `PATCH /v1/users/:userId/password`.
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let db = context.db()?;
+    let password = params.password;
+    let user = base::load_for_change(&db, &params.user_id, &[]).await?;
+
+    if context.project().auth_bool("personalDataCheck", false)
+        && !appwrite_core::validators::personal_data_ok(
+            Some(&password),
+            &user.id,
+            user.email.as_deref(),
+            user.name.as_deref(),
+            user.phone.as_deref(),
+            false,
+            &context.project().auth_strings("personalDataDenyList"),
+        )
+    {
+        return Err(Error::new(ErrorType::UserPasswordPersonalData));
+    }
+
+    let policy = context.project().auth("passwordPwned").cloned().unwrap_or(Value::Null);
+    let enabled = policy.get("enabled").map(php::truthy).unwrap_or(true);
+    let pwned = if password.is_empty() || !enabled { None } else { Some(context.is_pwned(&password).await?) };
+    if pwned == Some(true) && policy.get("users").map(php::truthy).unwrap_or(false) {
+        return Err(Error::new(ErrorType::UserPasswordPwned));
+    }
+
+    // An empty password clears it, ends the user's sessions and answers.
+    if password.is_empty() {
+        let mut updates = Document::default();
+        updates.put("password", DbValue::from(""));
+        updates.put("passwordPwned", DbValue::Null);
+        updates.put("passwordUpdate", Timestamp::now().into());
+        let user = base::update_password(context, &user, updates, &[base::TARGETS, base::SESSIONS]).await?;
+        if context.project().auth_bool("invalidateSessions", true) {
+            invalidate_sessions(context, &user).await?;
+        }
+        context.db()?.purge_cached_document("users", &user.id).await?;
+        context.event_param("userId", user.id.clone());
+        return Ok(context.ok(&UserModel { user: &user, render: context.render() }));
+    }
+
+    let updated = finish_password(context, &user, password, pwned).await?;
+    respond(context, &updated)
+}
+
+async fn finish_password(
+    context: &mut ActionContext<'_>,
+    user: &User,
+    password: String,
+    pwned: Option<bool>,
+) -> Result<User> {
+    if !password.is_empty() {
+        context.validate_password(&password, Some(user)).await?;
+    }
+    let new_hash = base::hash_password(password.clone()).await?;
+    let proof = base::proof();
+
+    let kind = user.hash.clone().unwrap_or_else(|| "argon2".to_owned());
+    let options = user.hash_options.clone().unwrap_or(Value::Null);
+    let options = match php_std::Value::from_json(&options) {
+        php_std::Value::Array(a) => a,
+        _ => php_std::Array::new(),
+    };
+    let current = Password::create_hash(&kind, &options).map_err(|e| Error::internal(e.to_string()))?;
+
+    let limit = context.project().auth_int("passwordHistory", 0);
+    if limit > 0 {
+        let candidate = password.clone();
+        let entries = user.history_strings();
+        let reused = utopia_async::spawn_blocking(move || {
+            if !(8..=256).contains(&candidate.len()) {
+                return true;
+            }
+            entries
+                .iter()
+                .filter(|h| !h.is_empty())
+                .any(|h| current.verify(candidate.as_bytes(), h.as_bytes()).unwrap_or(false))
+        })
+        .await
+        .map_err(|e| Error::internal(e.to_string()))?;
+        if reused {
+            return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
+        }
+    }
+
+    let mut updates = Document::default();
+    updates.put("password", DbValue::from(new_hash.as_str()));
+    user.update_history(&mut updates, &new_hash, limit);
+    updates.put("passwordPwned", pwned.map(DbValue::Bool).unwrap_or(DbValue::Null));
+    updates.put("passwordUpdate", Timestamp::now().into());
+    updates.put("hash", DbValue::from(proof.name()));
+    updates.put("hashOptions", base::hash_options(proof.as_ref()));
+    let updated = base::update_password(context, user, updates, &[base::TARGETS, base::SESSIONS]).await?;
+
+    if context.project().auth_bool("invalidateSessions", true) {
+        invalidate_sessions(context, &updated).await?;
+    }
+    let db = context.db()?;
+    db.purge_cached_document("users", &updated.id).await?;
+    context.mqtt_revoke(&updated.id).await;
+    Ok(updated)
+}
+
+/// `User::invalidateAuthentication`: deletes sessions and challenges.
+async fn invalidate_sessions(context: &mut ActionContext<'_>, user: &User) -> Result<()> {
+    let db = context.db()?;
+    for session in &user.sessions {
+        db.delete_document("sessions", &session.id).await?;
+    }
+    db.delete_documents(
+        "challenges",
+        vec![Query::equal("userInternalId", [user.sequence.to_string()])],
+        utopia_database::database::BATCH_SIZE,
+        None,
+    )
+    .await?;
+    Ok(())
+}

@@ -380,7 +380,19 @@ impl Database {
                     self.purge_cached_document_internal(collection.id(), Some(id)).await?;
                     self.queue_document_purge(collection.id(), id).await?;
 
+                    super::super::readback::observe_counter(self, collection, &document, &updated_at);
                     document.put(attribute, result);
+                    self.observe_written(collection.id(), &document);
+                    self.join(event, || {
+                        let (collection, document, attribute) =
+                            (collection.id().to_owned(), document.clone(), attribute.to_owned());
+                        if increase {
+                            Domain::DocumentIncreased { collection, document, attribute }
+                        } else {
+                            Domain::DocumentDecreased { collection, document, attribute }
+                        }
+                    })
+                    .await?;
                     Ok(document)
                 }
             })

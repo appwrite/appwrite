@@ -36,16 +36,12 @@
 
 import type { CodeBlockLanguage } from '@/components/global/shared/CodeBlock'
 
-export const ANALYTICS_PLATFORMS = [
-  'web',
-  'flutter',
-  'react-native',
-  'apple',
-  'android',
-  'rest',
-] as const
+import {
+  ANALYTICS_PLATFORMS,
+  type AnalyticsPlatform,
+} from './platforms'
 
-export type AnalyticsPlatform = (typeof ANALYTICS_PLATFORMS)[number]
+export { ANALYTICS_PLATFORMS, type AnalyticsPlatform }
 
 export type AnalyticsPlatformMeta = {
   id: AnalyticsPlatform
@@ -370,7 +366,7 @@ function appleBlocks(input: SnippetInput): SnippetBlock[] {
       label: 'Add the package',
       language: 'swift',
       code: `// Package.swift, or in Xcode: File > Add Package Dependencies...
-.package(url: "https://github.com/appwrite/sdk-for-apple", from: "21.5.0")`,
+.package(url: "https://github.com/appwrite/sdk-for-apple", from: "22.0.0")`,
     },
     {
       label: 'Initialize tracking',
@@ -414,7 +410,7 @@ function androidBlocks(input: SnippetInput): SnippetBlock[] {
       label: 'Add the package',
       language: 'kotlin',
       code: `// app/build.gradle.kts
-implementation("io.appwrite:sdk-for-android:31.5.0")`,
+implementation("io.appwrite:sdk-for-android:32.0.0")`,
     },
     {
       label: 'Initialize tracking',
@@ -756,7 +752,8 @@ export async function POST(request: Request) {
       language: 'javascript',
       code: `${proxyHeader(`Worker on the route your-domain.com${proxyPath}`, 'Cloudflare Workers', proxyPath)}
 // Set it with: wrangler secret put ${ANALYTICS_PROXY_KEY_ENV}
-// Plain fetch instead of the SDK: nothing to bundle in the Worker.
+// Plain fetch, not node-appwrite: its HTTP client (undici) throws in Workers.
+// This is the request analytics.createEvent() sends.
 const ENDPOINT = '${endpoint}'
 const PROJECT_ID = '${projectId}'
 const PROPERTY_ID = '${trackingId}'

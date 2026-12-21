@@ -45,7 +45,7 @@ fn test_with_empty_documents() {
 // ConnectionTest
 
 fn driver_error(state: &str, code: i64) -> Error {
-    Error::new(Kind::Pdo, format!("SQLSTATE[{state}]: driver code {code}"))
+    Error::new(Kind::Driver, format!("SQLSTATE[{state}]: driver code {code}"))
         .with_string_code(state.as_bytes())
         .with_driver_code(code)
 }
@@ -80,14 +80,14 @@ fn test_driver_error_codes_of_a_live_connection_are_not_detected() {
 
 #[test]
 fn test_connect_failure_carrying_the_driver_code_is_detected() {
-    let error = Error::new(Kind::Pdo, "SQLSTATE[HY000] [2002] refused").with_code(2002).with_driver_code(2002);
+    let error = Error::new(Kind::Driver, "SQLSTATE[HY000] [2002] refused").with_code(2002).with_driver_code(2002);
     assert!(is_lost(&error));
 }
 
 #[test]
 fn test_driver_code_alone_is_not_the_error_info() {
     // `hasLostConnectionCode()` reads `errorInfo`, never `getCode()`.
-    let error = Error::new(Kind::Pdo, "refused").with_code(2006);
+    let error = Error::new(Kind::Driver, "refused").with_code(2006);
     assert!(!is_lost(&error));
     assert!(has_error("MySQL server has gone away"));
     assert!(is_lost(&Error::database("Lost connection to MySQL server during query")));

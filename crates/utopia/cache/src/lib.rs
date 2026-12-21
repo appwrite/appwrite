@@ -18,17 +18,15 @@
 //!
 //! A load returns `None` on a miss; a save returns whether it stored.
 //!
-//! PHP: values are PHP values, encoded byte for byte as the PHP library
-//! writes them, so both runtimes read each other's entries.
+//! **Which codec.** Entries other programs read go through [`Cache::load`]
+//! and [`Cache::save`], in the codec they share. Entries only Rust code reads
+//! can go through [`Cache::load_native`] and [`Cache::save_native`] instead:
+//! typed Rust values in the [`Native`] format, with the same TTL, versioned
+//! saves and purge tombstones, and no `Value`s built on the way.
 //!
-//! **Which codec.** A cache shared with a PHP runtime keeps PHP's codec; a
-//! cache only Rust reads uses the native codec. Entries PHP may read go
-//! through [`Cache::load`] and [`Cache::save`] with the codec the PHP side
-//! configures (Appwrite: [`Igbinary`]). Entries only Rust reads (its own
-//! fields, such as the project store's) go through [`Cache::load_native`]
-//! and [`Cache::save_native`]: typed Rust values in the [`Native`] format,
-//! with the same TTL, versioned saves and purge tombstones, and no PHP
-//! values built on the way.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/cache`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -49,10 +47,21 @@
 //! | `Adapter\Sharding` | [`Sharding`] |
 //! | `Adapter\Pool` (over `Utopia\Pools\Pool`) | [`Pool`] over a [`utopia_pools::Pool`] |
 //! | `Adapter\CircuitBreaker` (over `Utopia\CircuitBreaker\CircuitBreaker`) | [`CircuitBreaker`] over a [`utopia_circuit_breaker::CircuitBreaker`] |
-//! | `Codec`, `Codec\Json`, `Codec\Igbinary` | [`Codec`], [`Json`], [`Igbinary`] |
+//! | `Codec`, `Codec\Json`, `Codec\Igbinary`, `Codec\MessagePack`, `Codec\Compat` | [`Codec`], [`Json`], [`Igbinary`], [`MessagePack`], [`Compat`] |
 //! | `Envelope` | [`Envelope`] |
 //! | (Rust only) | [`Native`], [`Cache::load_native`], [`Cache::save_native`], [`Cache::save_native_with_lease`], [`Adapter::load_bytes`], [`Adapter::save_bytes`], [`Adapter::compare_and_swap_bytes`] |
 //! | `Utopia\Telemetry\Adapter` | [`telemetry::Telemetry`] (the `utopia-telemetry` crate) |
+//!
+//! Values are PHP values, encoded byte for byte as the PHP library writes
+//! them, so both runtimes read each other's entries.
+//!
+//! A cache shared with a PHP runtime keeps PHP's codec; a cache only Rust
+//! reads uses the native codec. Entries PHP may read go through
+//! [`Cache::load`] and [`Cache::save`] with the codec the PHP side
+//! configures (Appwrite: [`Igbinary`]). Entries only Rust reads (its own
+//! fields, such as the project store's) go through [`Cache::load_native`]
+//! and [`Cache::save_native`], in fields PHP never reads (a purge of the key
+//! still drops them).
 //!
 //! PHP's `load` returns `false` on a miss; Rust returns `None`. `save`
 //! returns the data or `false`; Rust returns whether it stored.
@@ -68,6 +77,7 @@ mod adapter;
 mod breaker;
 mod cache;
 mod codec;
+mod decoded;
 mod envelope;
 mod error;
 #[cfg(feature = "memcached")]
@@ -82,11 +92,14 @@ mod multiplexing;
 mod native;
 mod none;
 mod pool;
+mod read_ahead;
 #[cfg(feature = "redis")]
 mod redis_adapter;
 #[cfg(feature = "redis-cluster")]
 mod redis_cluster;
 pub mod resp;
+#[cfg(feature = "redis")]
+mod round_robin;
 mod sharding;
 pub mod versioned;
 /// The telemetry library the cache records its metrics with.
@@ -95,7 +108,8 @@ pub use utopia_telemetry as telemetry;
 pub use adapter::{Adapter, BoxFuture, DynAdapter, Fields, Retry, Snapshot};
 pub use breaker::CircuitBreaker;
 pub use cache::{Cache, Purges};
-pub use codec::{AnyCodec, Codec, Igbinary, Json};
+pub use codec::{AnyCodec, Codec, Compat, Igbinary, Json, MessagePack};
+pub use decoded::set_enabled as set_decoded_cache_enabled;
 pub use envelope::Envelope;
 pub use error::{Error, Result};
 #[cfg(feature = "filesystem")]
@@ -108,10 +122,13 @@ pub use multiplexing::{Multiplexing, MultiplexingOptions};
 pub use native::Native;
 pub use none::None;
 pub use pool::Pool;
+pub use read_ahead::ReadAhead;
 #[cfg(feature = "redis")]
 pub use redis_adapter::Redis;
 #[cfg(feature = "redis-cluster")]
 pub use redis_cluster::RedisCluster;
+#[cfg(feature = "redis")]
+pub use round_robin::RoundRobin;
 pub use sharding::Sharding;
 
 /// The redis-rs crate the Redis adapters are built on.

@@ -26,6 +26,7 @@ import {
   useOrgAppUpdate,
 } from './_components/useOrgAppUpdate'
 import { DeleteAppCard } from './_components/DeleteAppCard'
+import { InstallsChart } from './_components/InstallsChart'
 import { useT } from '@/lib/i18n/translate'
 
 export function View() {
@@ -103,6 +104,7 @@ function GeneralSettings({ orgId, app }: { orgId: string; app: Models.App }) {
 
   return (
     <div className="space-y-6">
+      <InstallsChart appId={app.$id} />
       <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
         <div className="px-6 py-4">
           <h3 className="text-[15px] font-semibold text-foreground">

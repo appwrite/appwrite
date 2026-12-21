@@ -446,6 +446,7 @@ export function EducationPlanCurtainView({
               variant="brandCta"
               disabled={!selectedPlan}
               onClick={continueWithPlan}
+              {...analyticsAttrs('education-graduation-upgrade')}
             >
               {t('Continue')}
             </Button>

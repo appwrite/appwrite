@@ -4,17 +4,27 @@
  * reads every resource in the project.
  */
 
-import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  type QueryClient,
+} from '@tanstack/react-query'
 import { Query, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   fillRuntimeLogVolume,
+  RUNTIME_LOG_DEPLOYMENT_METRICS,
   RUNTIME_LOG_METRICS,
+  type RuntimeLogMetrics,
   runtimeLogUsageInterval,
   type RuntimeLogUsageBucket,
 } from '@/lib/runtime-log-usage'
 import { resolveUsageListOrder } from '@/lib/usage/breakdown-limits'
-import type { UsageChartInterval } from '@/lib/usage/chart-interval'
+import {
+  toUsageInterval,
+  type UsageChartInterval,
+} from '@/lib/usage/chart-interval'
+import { assertProjectUsageReadable } from '@/lib/usage/paused-projects'
 import { isServerlessDatabaseSpecId } from '@/lib/database-specs'
 import {
   hasDedicatedDatabaseCompute,
@@ -50,6 +60,12 @@ export const RUNTIME_LOG_RANGES = {
 export type RuntimeLogRange = keyof typeof RUNTIME_LOG_RANGES
 
 export const RUNTIME_LOGS_PAGE_LIMIT = 100
+
+/** Newest deployments a function's or site's Logs tab offers in its picker. */
+export const RUNTIME_LOGS_DEPLOYMENTS_LIMIT = 100
+
+/** Kept after a view unmounts, so a route loader's prefetch reaches the view. */
+const RUNTIME_LOGS_GC_TIME = 5 * 60 * 1000
 
 export interface RuntimeLogsFilter {
   /** Required for functions and sites; ignored for databases and the project. */
@@ -202,6 +218,7 @@ export function runtimeLogsInfiniteQueryOptions(
     getNextPageParam: (lastPage) =>
       nextCursorAfter(lastPage.logs, RUNTIME_LOGS_PAGE_LIMIT),
     enabled: canListRuntimeLogs(projectId, resourceType, resourceId, filter),
+    gcTime: RUNTIME_LOGS_GC_TIME,
     retry: false,
     refetchOnWindowFocus: false,
   })
@@ -253,7 +270,7 @@ export function runtimeLogsUsageQueryOptions(
       const scope = requestScope(resourceType, resourceId, filter)
       const buckets = await listRuntimeLogVolume(
         projectId!,
-        volumeQueries(scope.resourceType, scope.resourceId, filter),
+        volumeRequest(scope.resourceType, scope.resourceId, filter),
         filter.stream,
         interval,
         from,
@@ -266,6 +283,7 @@ export function runtimeLogsUsageQueryOptions(
       }
     },
     enabled: canListRuntimeLogs(projectId, resourceType, resourceId, filter),
+    gcTime: RUNTIME_LOGS_GC_TIME,
     retry: false,
     refetchOnWindowFocus: false,
   })
@@ -410,60 +428,170 @@ export function runtimeLogSourcesQueryOptions(
       !!projectId &&
       (functionIds.length > 0 || siteIds.length > 0 || withDatabases),
     staleTime: 5 * 60 * 1000,
+    gcTime: RUNTIME_LOGS_GC_TIME,
     retry: false,
     refetchOnWindowFocus: false,
   })
 }
 
+/** The functions and sites lines on a project-wide list came from, sorted. */
+export function runtimeLogSourceIds(logs: readonly Models.RuntimeLog[]): {
+  functions: string[]
+  sites: string[]
+  databases: boolean
+} {
+  const functions = new Set<string>()
+  const sites = new Set<string>()
+  let databases = false
+  for (const log of logs) {
+    if (log.resourceType === 'functions') functions.add(log.resourceId)
+    else if (log.resourceType === 'sites') sites.add(log.resourceId)
+    else if (log.resourceType === 'databases') databases = true
+  }
+  return {
+    functions: [...functions].sort(),
+    sites: [...sites].sort(),
+    databases,
+  }
+}
+
 /**
- * The usage endpoint has no path resource, so the resource the list names in
- * its path becomes a filter. A database is still named by its own ID; the API
- * resolves the compute it files its lines under. Usage has no deployment or
- * stream dimension, so the chart counts the whole resource and splits streams
- * from the stderr metric.
+ * The whole day, which every plan keeps. A view whose default range is quiet
+ * reads it to tell a resource that hasn't logged yet from a quiet hour.
  */
-function volumeQueries(
+export function runtimeLogsDayFilter(
+  filter: RuntimeLogsFilter,
+): RuntimeLogsFilter {
+  return { ...filter, range: '24h', window: undefined }
+}
+
+/**
+ * What a runtime logs view paints first, for its route loader: the newest
+ * page, the volume chart, the names of the resources on a project-wide list
+ * and, when `opening` (no filters) finds the range quiet, the whole day. A
+ * request that fails is left for the view to show.
+ */
+export async function prefetchRuntimeLogs(
+  queryClient: QueryClient,
+  projectId: string,
   resourceType: RuntimeLogScope,
   resourceId: string | null | undefined,
   filter: RuntimeLogsFilter,
-): string[] {
+  opening: boolean,
+): Promise<void> {
+  if (!canListRuntimeLogs(projectId, resourceType, resourceId, filter)) return
+  const list = runtimeLogsInfiniteQueryOptions(
+    projectId,
+    resourceType,
+    resourceId,
+    filter,
+  )
+  const [, usage] = await Promise.all([
+    queryClient.prefetchInfiniteQuery(list),
+    queryClient
+      .fetchQuery(
+        runtimeLogsUsageQueryOptions(
+          projectId,
+          resourceType,
+          resourceId,
+          filter,
+        ),
+      )
+      .catch(() => undefined),
+  ])
+
+  const next: Promise<void>[] = []
   if (resourceType === null) {
-    // A function or site deployment's lines are also recorded as their own
-    // resource; leave them out so the project total counts each line once.
-    if (!filter.resourceType) {
-      return [Query.notEqual('resourceType', 'deployments')]
+    const logs =
+      queryClient
+        .getQueryData(list.queryKey)
+        ?.pages.flatMap((page) => page.logs) ?? []
+    const ids = runtimeLogSourceIds(logs)
+    if (ids.functions.length > 0 || ids.sites.length > 0 || ids.databases) {
+      next.push(
+        queryClient.prefetchQuery(
+          runtimeLogSourcesQueryOptions(
+            projectId,
+            ids.functions,
+            ids.sites,
+            ids.databases,
+          ),
+        ),
+      )
     }
-    return [
-      Query.equal('resourceType', [filter.resourceType]),
-      ...(filter.resourceId
-        ? [Query.equal('resourceId', [filter.resourceId])]
-        : []),
-    ]
+  }
+  if (opening && usage?.total === 0 && filter.range !== '24h') {
+    next.push(
+      queryClient.prefetchQuery(
+        runtimeLogsUsageQueryOptions(
+          projectId,
+          resourceType,
+          resourceId,
+          runtimeLogsDayFilter(filter),
+        ),
+      ),
+    )
+  }
+  await Promise.all(next)
+}
+
+/**
+ * The usage endpoint has no path resource, so the resource the list names in
+ * its path becomes a filter. A database is still named by its own ID; the API
+ * resolves the compute it files its lines under. A selected deployment is its
+ * own resource under the deployments metrics, and streams split from the
+ * stderr metric.
+ */
+function volumeRequest(
+  resourceType: RuntimeLogScope,
+  resourceId: string | null | undefined,
+  filter: RuntimeLogsFilter,
+): { metrics: RuntimeLogMetrics; queries: string[] } {
+  if (resourceType === null) {
+    return {
+      metrics: RUNTIME_LOG_METRICS,
+      queries: filter.resourceType
+        ? [
+            Query.equal('resourceType', [filter.resourceType]),
+            ...(filter.resourceId
+              ? [Query.equal('resourceId', [filter.resourceId])]
+              : []),
+          ]
+        : [],
+    }
   }
   if (resourceType !== 'databases' && filter.deploymentId) {
-    return [
-      Query.equal('resourceType', ['deployments']),
-      Query.equal('resourceId', [filter.deploymentId]),
-    ]
+    return {
+      metrics: RUNTIME_LOG_DEPLOYMENT_METRICS,
+      queries: [
+        Query.equal('resourceType', ['deployments']),
+        Query.equal('resourceId', [filter.deploymentId]),
+      ],
+    }
   }
-  return [
-    Query.equal('resourceType', [resourceType]),
-    Query.equal('resourceId', [resourceId!]),
-  ]
+  return {
+    metrics: RUNTIME_LOG_METRICS,
+    queries: [
+      Query.equal('resourceType', [resourceType]),
+      Query.equal('resourceId', [resourceId!]),
+    ],
+  }
 }
 
 /** Log lines, and the stderr share of them, per bucket from the usage endpoint. */
 async function listRuntimeLogVolume(
   projectId: string,
-  queries: string[],
+  { metrics, queries }: { metrics: RuntimeLogMetrics; queries: string[] },
   stream: RuntimeLogsFilter['stream'],
   interval: UsageChartInterval,
   from: Date | null,
   to: Date | null,
 ): Promise<RuntimeLogUsageBucket[]> {
+  assertProjectUsageReadable(projectId)
+
   const response = await sdk.forProject(projectId).usage.listEvents({
-    metrics: [RUNTIME_LOG_METRICS.lines, RUNTIME_LOG_METRICS.stderr],
-    interval,
+    metrics: [metrics.lines, metrics.stderr],
+    interval: toUsageInterval(interval),
     queries,
     startAt: from?.toISOString(),
     endAt: to?.toISOString(),
@@ -473,12 +601,9 @@ async function listRuntimeLogVolume(
   const series = (metric: string) =>
     response.metrics?.find((entry) => entry.metric === metric)?.points ?? []
   const stderr = new Map(
-    series(RUNTIME_LOG_METRICS.stderr).map((point) => [
-      point.time ?? '',
-      point.value,
-    ]),
+    series(metrics.stderr).map((point) => [point.time ?? '', point.value]),
   )
-  return series(RUNTIME_LOG_METRICS.lines).map((point) => {
+  return series(metrics.lines).map((point) => {
     const errors = stderr.get(point.time ?? '') ?? 0
     if (stream === 'stderr') {
       return { date: point.time ?? '', total: errors, stderr: errors }

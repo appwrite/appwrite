@@ -1,8 +1,8 @@
-//! Builds the hash tables of the embedded domain lists at compile time: for each
-//! of `data/*.txt`, an open-addressing table of its lines' byte offsets
-//! (`src/table.rs`), written as a `u32` array. The arrays hold no pointers, so
-//! they stay in the library's read-only pages, shared by every process that
-//! loads it, and a lookup needs no work or allocation at run time.
+//! Builds the hash tables of the embedded domain lists at compile time when the `lists` feature
+//! is enabled: for each of `data/*.txt`, an open-addressing table of its lines' byte offsets
+//! (`src/table.rs`), written as a `u32` array. The arrays hold no pointers, so they stay in the
+//! library's read-only pages, shared by every process that loads it, and a lookup needs no work
+//! or allocation at run time.
 
 use std::fmt::Write as _;
 use std::{env, fs, path::Path};
@@ -13,6 +13,10 @@ mod table {
 }
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_LISTS");
+    if env::var_os("CARGO_FEATURE_LISTS").is_none() {
+        return;
+    }
     println!("cargo:rerun-if-changed=src/table.rs");
     let mut out = String::new();
     for (name, file) in [("FREE", "data/free-domains.txt"), ("DISPOSABLE", "data/disposable-domains.txt")] {

@@ -34,11 +34,25 @@ abstract class Adapter
     abstract public function send(array $connections, string $message): void;
 
     /**
-     * Closes a connection.
+     * Closes a connection, sending the client a close frame with the code when it is
+     * one a close frame may carry. Any other code closes the connection without one,
+     * which the client reports as 1006 (abnormal closure).
      * @param int $connection Connection ID.
      * @param int $code Close Code.
      */
     abstract public function close(int $connection, int $code): void;
+
+    /**
+     * Whether a close frame may carry the code (RFC 6455 section 7.4). 1004, 1005,
+     * 1006 and 1015 are reserved and never sent; 1000-2999 are otherwise IANA's,
+     * 3000-3999 registered and 4000-4999 private.
+     */
+    protected function isCloseCode(int $code): bool
+    {
+        return ($code >= 1000 && $code <= 1003)
+            || ($code >= 1007 && $code <= 1014)
+            || ($code >= 3000 && $code <= 4999);
+    }
 
     /**
      * Is called when the Server starts.

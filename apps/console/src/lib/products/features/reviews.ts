@@ -30,13 +30,13 @@ export const reviewsProductFeatures: ProductFeatureContent[] = [
     id: 'verified',
     title: 'Grounded in your code, checked before it posts',
     description:
-      'The reviewer reads the whole repository at the pull request’s head, your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.',
+      'The reviewer searches the whole repository at the pull request’s head for the code a change touches, and reads your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.',
   },
   {
     id: 'conversation',
     title: 'Talk to the reviewer',
     description:
-      'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. Answers use no credits.',
+      'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. An answer costs 1 credit, and settling a finding is free.',
   },
   {
     id: 'learnings',

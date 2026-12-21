@@ -1,5 +1,6 @@
 import { OrgOverview } from '@/components/pages/organizations/$orgId/overview/View'
 import { EducationPlanCurtain } from '@/components/global/layout/EducationPlanCurtain'
+import { BillingAddressCurtain } from '@/components/global/layout/BillingAddressCurtain'
 import { createFileRoute, Outlet, useMatches } from '@tanstack/react-router'
 import { RequireAuth } from '@/components/global/auth/RequireAuth'
 import { prefetchOrganizationShellData } from '@/lib/organization-overview-prefetch'
@@ -95,6 +96,13 @@ function OrganizationLayout() {
   return (
     <RequireAuth>
       <EducationPlanCurtain orgId={orgId} />
+      <BillingAddressCurtain
+        orgId={orgId}
+        checkCard={matches.some(
+          (match) =>
+            match.routeId === '/_public/organizations/$orgId/settings/billing',
+        )}
+      />
       {renderOutletOnly ? (
         // Domain detail, apps, marketplace detail, support, domain wizards,
         // and agent: outlet only (own ConsoleLayout / fullscreen chrome)

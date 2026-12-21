@@ -49,7 +49,7 @@ function ZeroOutput({ entry }: { entry: ZeroEntry['id'] }) {
     <code className="block">
       <span className="block text-muted-foreground">
         {entry === 'cli'
-          ? '$ npx appwrite zero'
+          ? '$ npx appwrite-cli@latest zero'
           : '→ appwrite_create_zero_project'}
       </span>
       {output.split('\n').map((line, index) => (

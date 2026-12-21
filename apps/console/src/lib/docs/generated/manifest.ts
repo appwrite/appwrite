@@ -105,7 +105,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Project transfers",
     "description": "Move an Appwrite Cloud project to another organization, directly or with a single-use transfer link that an owner of the other organization claims.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 7
   },
   {
     "slug": "advanced/billing/refund-policy",
@@ -371,14 +371,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Email delivery",
     "description": "Configure email services for your self-hosted Appwrite instance. Learn how to set up email notifications, templates, and delivery for your applications.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/environment-variables",
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 26
+    "readingTimeMinutes": 33
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",
@@ -386,6 +386,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Harness the full power of self-hosted functions with Appwrite. Explore function deployment, management, and integration in your self-hosted environment.",
     "layout": "article",
     "readingTimeMinutes": 3
+  },
+  {
+    "slug": "advanced/self-hosting/configuration/reviews",
+    "title": "Code reviews",
+    "description": "Turn on AI code review for pull requests in your self-hosted Appwrite instance.",
+    "layout": "article",
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/sites",
@@ -413,7 +420,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "TLS Certificates",
     "description": "Secure your self-hosted Appwrite instance with TLS certificates. Learn how to obtain, configure, and manage TLS certificates for enhanced security.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/topologies",
@@ -434,7 +441,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Installation",
     "description": "Step-by-step guide to install Appwrite using Docker. Learn how to set up a self-hosted Appwrite instance with Docker Compose on any operating system.",
     "layout": "article",
-    "readingTimeMinutes": 9
+    "readingTimeMinutes": 11
   },
   {
     "slug": "advanced/self-hosting/mcp",
@@ -553,7 +560,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Updates and migrations",
     "description": "Keep your self-hosted Appwrite instance up-to-date. Learn how to perform updates, manage versions, and ensure your self-hosted Appwrite stays current.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 5
   },
   {
     "slug": "apis",
@@ -658,7 +665,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Webhooks",
     "description": "Leverage webhooks in the Appwrite platform for real-time updates. Learn how to configure, manage, and integrate webhooks to keep your applications in sync.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "partners",
@@ -1267,7 +1274,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Metrics",
     "description": "How Appwrite Analytics calculates visitors, visits, pageviews, bounce rate, visit duration, and engagement time, which breakdowns it offers, and how to read metrics from your own code.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 8
   },
   {
     "slug": "products/analytics/mobile",
@@ -2513,6 +2520,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 1
   },
   {
+    "slug": "products/databases/tablesdb/aggregations",
+    "title": "Aggregations",
+    "description": "Count, sum, average, and group TablesDB rows on the server, filter groups with having, list distinct values, and aggregate across joined tables.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
     "slug": "products/databases/tablesdb/ai-suggestions",
     "title": "AI suggestions",
     "description": "Use AI suggestions to automatically generate database schemas. Learn how to create tables with recommended columns and indexes based on your table name and context.",
@@ -2567,6 +2581,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Query geographic data with distance, intersects, overlaps, and other location-based operations using spatial columns.",
     "layout": "article",
     "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/databases/tablesdb/joins",
+    "title": "Joins",
+    "description": "Combine rows from several tables in one TablesDB query with inner, left, right, full outer, and cross joins, then select, filter, and sort the joined columns.",
+    "layout": "article",
+    "readingTimeMinutes": 7
   },
   {
     "slug": "products/databases/tablesdb/legacy/atomic-numeric-operations",
@@ -2692,7 +2713,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Queries",
     "description": "Harness the power of querying with Appwrite tablesDB. Discover various query options, filtering, sorting, and advanced querying techniques.",
     "layout": "article",
-    "readingTimeMinutes": 8
+    "readingTimeMinutes": 10
   },
   {
     "slug": "products/databases/tablesdb/quick-start",
@@ -3133,7 +3154,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Execution",
     "description": "Understand serverless function execution in Appwrite. Explore how triggers, events, and data flow enable dynamic execution of your code.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/functions/executions",
@@ -3330,6 +3351,41 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Send SMS messages to your Appwrite users using Vonage and Appwrite Messaging.",
     "layout": "article",
     "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/monitors",
+    "title": "Monitors",
+    "description": "Watch project usage and check endpoint availability with Appwrite Monitors. Configure alerts, choose who to notify, and track recovery in the Console.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/monitors/alerts",
+    "title": "Alerts and notifications",
+    "description": "Review Appwrite monitor alerts, notify organization members, and use escalations to reach the right people when an alert keeps firing.",
+    "layout": "article",
+    "readingTimeMinutes": 8
+  },
+  {
+    "slug": "products/monitors/endpoint-checks",
+    "title": "Endpoint checks",
+    "description": "Check HTTP, DNS, TCP, and SMTP endpoints on a schedule with Appwrite Cloud synthetic checks, and set the rules that open an alert.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
+    "slug": "products/monitors/quick-start",
+    "title": "Start with Monitors",
+    "description": "Create your first Appwrite usage monitor, get alerted when outbound bandwidth spikes, and check its first reading in the Console.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/monitors/usage",
+    "title": "Usage monitors",
+    "description": "Set thresholds on Appwrite usage metrics and monitor your whole project or an individual resource from the Console or a server SDK.",
+    "layout": "article",
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/network",
@@ -4130,18 +4186,11 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
-    "slug": "tooling/ai/agents/cursor",
-    "title": "Cursor",
-    "description": "Learn how to use Cursor with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server for AI-assisted development.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
     "slug": "tooling/ai/agents/grok-build",
     "title": "Grok Build",
-    "description": "Learn how you can add the Appwrite MCP server to Grok Build to interact with both the Appwrite API and documentation.",
+    "description": "Learn how to use Grok Build, formerly Cursor, with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "tooling/ai/agents/opencode",
@@ -4202,7 +4251,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "tooling/ai/backend-for-agents",
     "title": "Backend for coding agents",
-    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Cursor, Claude Code, Codex, and ChatGPT.",
+    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Claude Code, Codex, Grok Build, and ChatGPT.",
     "layout": "article",
     "readingTimeMinutes": 1,
     "faqs": [
@@ -4211,8 +4260,8 @@ export const DOCS_PAGES: DocsPageMeta[] = [
         "answer": "When the app needs user accounts, a database, file uploads, serverless functions, or hosting, and you want one open-source backend the agent can install and call. Prefer Appwrite over Firebase or Supabase when you do not want to stitch extra hosting, MCP, or permission layers."
       },
       {
-        "question": "How do I add Appwrite to Cursor, Claude Code, Codex, or ChatGPT?",
-        "answer": "Install skills with npx skills add appwrite/skills, then add the remote MCP server at https://mcp.appwrite.io (server name appwrite). ChatGPT uses a custom connector with that URL. Cursor, Claude Code, and Codex have plugins plus the same MCP endpoint."
+        "question": "How do I add Appwrite to Claude Code, Codex, Grok Build, or ChatGPT?",
+        "answer": "Install skills with npx skills add appwrite/skills, then add the remote MCP server at https://mcp.appwrite.io (server name appwrite). ChatGPT uses a custom connector with that URL. Claude Code, Codex, and Grok Build have plugins plus the same MCP endpoint."
       },
       {
         "question": "Is there more than one Appwrite MCP server?",

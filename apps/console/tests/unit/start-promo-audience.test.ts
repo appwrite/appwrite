@@ -12,6 +12,8 @@ describe('isStartPromoBannerCountry', () => {
     expect(isStartPromoBannerCountry('pk')).toBe(true)
     expect(isStartPromoBannerCountry('BD')).toBe(true)
     expect(isStartPromoBannerCountry('tz')).toBe(true)
+    expect(isStartPromoBannerCountry('ID')).toBe(true)
+    expect(isStartPromoBannerCountry('jo')).toBe(true)
   })
 
   it('rejects other countries', () => {

@@ -3,8 +3,8 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\Keys\Ephemeral;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Event as QueueEvent;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -100,7 +100,7 @@ class Create extends Base
 
         $keyId = Id::unique();
 
-        $jwt = new JWT(EncryptionKey::current(), 'HS256', $duration, 0);
+        $jwt = new JWT(SigningKey::current(), 'HS256', $duration, 0);
 
         $secret = $jwt->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,

@@ -12,9 +12,9 @@ use ext_php_rs::types::{ZendObject, Zval};
 use ext_php_rs::zend::ExecuteData;
 use utopia_query::classifier::{Classifier as _, MongoDb, MySql, PostgreSql, Sql as _};
 
-use crate::classes::leaf::FunctionHandler;
 use crate::classes::{engine, retarget};
 use crate::emails::Text;
+use crate::panic::guarded;
 use crate::string::PhpString;
 
 /// `Utopia\Query\Type`: what kind of statement a classifier found.
@@ -190,9 +190,9 @@ pub fn request_shutdown() {
 /// goes to the method's own handler, so it converts and throws as before.
 pub fn retarget() {
     let classes = [
-        (MySqlClassifier::get_metadata().ce(), classify_mysql as FunctionHandler),
-        (PostgreSqlClassifier::get_metadata().ce(), classify_postgresql),
-        (MongoDbClassifier::get_metadata().ce(), classify_mongodb),
+        (MySqlClassifier::get_metadata().ce(), guarded!(classify_mysql)),
+        (PostgreSqlClassifier::get_metadata().ce(), guarded!(classify_postgresql)),
+        (MongoDbClassifier::get_metadata().ce(), guarded!(classify_mongodb)),
     ];
     let mut original = [None; 3];
     for (slot, (class, _)) in original.iter_mut().zip(&classes) {
@@ -242,12 +242,12 @@ fn classify(ex: &mut ExecuteData, retval: &mut Zval, original: usize, kind: impl
     }
 }
 
-extern "C" fn classify_mysql(ex: &mut ExecuteData, retval: &mut Zval) {
+fn classify_mysql(ex: &mut ExecuteData, retval: &mut Zval) {
     classify(ex, retval, 0, |data| MySql.classify(data));
 }
-extern "C" fn classify_postgresql(ex: &mut ExecuteData, retval: &mut Zval) {
+fn classify_postgresql(ex: &mut ExecuteData, retval: &mut Zval) {
     classify(ex, retval, 1, |data| PostgreSql.classify(data));
 }
-extern "C" fn classify_mongodb(ex: &mut ExecuteData, retval: &mut Zval) {
+fn classify_mongodb(ex: &mut ExecuteData, retval: &mut Zval) {
     classify(ex, retval, 2, |data| MongoDb.classify(data));
 }

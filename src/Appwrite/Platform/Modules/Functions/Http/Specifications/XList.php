@@ -46,6 +46,7 @@ class XList extends Base
                     )
                 ]
             ))
+            // No filter queries: there are only a handful of specifications, so filtering adds nothing
             ->param('type', 'runtimes', new WhiteList(['runtimes', 'builds']), 'Specification type to list. Can be one of: runtimes, builds. Defaults to runtimes.', true)
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
             ->inject('response')

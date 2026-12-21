@@ -114,7 +114,7 @@ export const ALTERNATIVE_REGISTRY: Record<AlternativeId, AlternativeMeta> = {
     category: 'Media platform',
     metaTitle: 'Appwrite vs Cloudinary: a Cloudinary alternative for app media',
     metaDescription:
-      'Compare Appwrite Storage and Cloudinary. Image transformations billed per origin image, 5GB uploads, file permissions, and a full open-source backend, with Appwrite Videos coming soon.',
+      'Compare Appwrite Storage and Cloudinary. Image transformations billed per origin image, 5GB uploads, file permissions, video streaming with Appwrite Videos, and a full open-source backend.',
     summary: 'Pay per origin image, not per variant.',
     tone: 'mint',
     secondaryTone: 'pink',

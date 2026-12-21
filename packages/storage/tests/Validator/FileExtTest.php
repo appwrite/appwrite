@@ -38,4 +38,29 @@ final class FileExtTest extends TestCase
         $this->assertEquals(true, $this->object->isValid('file.zip'));
         $this->assertEquals(false, $this->object->isValid('file.7zip'));
     }
+
+    public function testAllowedListNormalization(): void
+    {
+        // Allowed extensions saved with uppercase letters or a leading dot
+        // (possible via the API/SDKs) must match uploads the same way the
+        // normalized lowercase form does.
+        $validator = new FileExt(['PNG', '.jpg', ' .Gif ']);
+
+        $this->assertTrue($validator->isValid('photo.png'));
+        $this->assertTrue($validator->isValid('PHOTO.PNG'));
+        $this->assertTrue($validator->isValid('photo.jpg'));
+        $this->assertTrue($validator->isValid('photo.JPG'));
+        $this->assertTrue($validator->isValid('photo.gif'));
+        $this->assertFalse($validator->isValid('photo.zip'));
+        $this->assertFalse($validator->isValid('photo.png.exe'));
+    }
+
+    public function testTar(): void
+    {
+        $validator = new FileExt([FileExt::TYPE_GZIP, FileExt::TYPE_TAR]);
+
+        $this->assertTrue($validator->isValid('code.tar'));
+        $this->assertTrue($validator->isValid('code.tar.gz'));
+        $this->assertFalse($validator->isValid('code.zip'));
+    }
 }

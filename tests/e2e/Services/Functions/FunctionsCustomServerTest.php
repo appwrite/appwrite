@@ -7,11 +7,13 @@ namespace Tests\E2E\Services\Functions;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
+use Appwrite\Locking\Locks;
 use Appwrite\Platform\Modules\Compute\Specification;
 use Appwrite\Tests\Async\Exceptions\Critical;
 use Appwrite\Tests\Retry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
@@ -22,7 +24,9 @@ use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
+use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
+use Utopia\System\System;
 
 final class FunctionsCustomServerTest extends Scope
 {
@@ -1469,6 +1473,54 @@ final class FunctionsCustomServerTest extends Scope
         }
     }
 
+    /**
+     * Build callbacks that wait longer than the jobs worker's lock timeout are put
+     * back on the queue, so the build still finishes once the lock is free.
+     */
+    public function testCreateDeploymentUnderLockContention(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Lock contention',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ]);
+
+        try {
+            $deployment = $this->createDeployment($functionId, [
+                'code' => $this->packageFunction('basic'),
+                'activate' => true,
+            ]);
+            $this->assertSame(202, $deployment['headers']['status-code']);
+            $deploymentId = $deployment['body']['$id'];
+
+            // Hold the deployment's lock for longer than the worker waits for it,
+            // while the build runs and sends its callbacks.
+            \Swoole\Coroutine\run(function () use ($deploymentId): void {
+                global $register;
+                $authorization = new Authorization();
+                $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization);
+                $project = $authorization->skip(fn () => $factory->platform()->getDocument('projects', $this->getProject()['$id']));
+
+                $locks = Locks::using($register->get('pools'));
+                $locks(Deployments::lock($project->getSequence(), $deploymentId), 60, function (): void {
+                    Coroutine::sleep(30);
+                }, 5.0);
+            });
+
+            /**
+             * Test for SUCCESS
+             */
+            $this->assertEventually(function () use ($functionId, $deploymentId) {
+                $deployment = $this->getDeployment($functionId, $deploymentId);
+                $this->assertSame('ready', $deployment['body']['status'], $deployment['body']['buildLogs'] ?? '');
+                $this->assertNotEmpty($deployment['body']['buildLogs']);
+            }, 100000, 500);
+        } finally {
+            $this->cleanupFunction($functionId);
+        }
+    }
+
     #[Retry(count: 3)]
     public function testCancelDeploymentBuild(): void
     {
@@ -2415,10 +2467,8 @@ final class FunctionsCustomServerTest extends Scope
 
         $this->assertNotEmpty($matchingDeployment, "Deployment with ID {$deploymentId} not found");
 
-        if (!empty($matchingDeployment)) {
-            $deployment = reset($matchingDeployment);
-            $this->assertEquals($deploymentSize, $deployment['sourceSize']);
-        }
+        $deployment = reset($matchingDeployment);
+        $this->assertEquals($deploymentSize, $deployment['sourceSize']);
     }
 
     public function testGetDeployment(): void
@@ -2488,6 +2538,8 @@ final class FunctionsCustomServerTest extends Scope
                 'activate' => true,
             ]);
             $data = ['functionId' => $functionId, 'deploymentId' => $deploymentId];
+
+            $this->assertSyncExecutionStatus($functionId);
 
             /**
              * Test for SUCCESS
@@ -2906,6 +2958,64 @@ final class FunctionsCustomServerTest extends Scope
         $deployment = $this->getDeployment($functionId, $deploymentId);
 
         $this->assertEquals(404, $deployment['headers']['status-code']);
+    }
+
+    public function testDeleteDeploymentWithMissingSource(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => ID::unique(),
+            'name' => 'Test Delete Deployment With Missing Source',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ]);
+
+        $folderPath = realpath(__DIR__ . '/../../../resources/functions') . '/large';
+        $code = \sys_get_temp_dir() . '/appwrite-function-large-' . \uniqid('', true) . '.tar.gz';
+        $tar = (new Command('tar'))
+            ->option('--exclude', 'code.tar.gz')
+            ->option('--exclude', 'node_modules')
+            ->flag('-czf')
+            ->argument($code)
+            ->option('-C', $folderPath)
+            ->argument('.');
+        Console::execute($tar, '', $this->stdout, $this->stderr);
+
+        $totalSize = \filesize($code);
+        $chunkSize = 5 * 1024 * 1024;
+        $this->assertGreaterThan($chunkSize, $totalSize, 'Test file must span at least 2 chunks');
+
+        $handle = fopen($code, 'rb');
+        $this->assertNotFalse($handle);
+        $firstChunk = fread($handle, $chunkSize);
+        fclose($handle);
+        unlink($code);
+
+        // Only the first chunk is uploaded, so the source file is never assembled.
+        $mimeType = 'application/x-gzip';
+        $deployment = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/deployments', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'content-range' => 'bytes 0-' . ($chunkSize - 1) . '/' . $totalSize,
+        ], $this->getHeaders()), [
+            'entrypoint' => 'index.js',
+            'code' => new \CURLFile('data://' . $mimeType . ';base64,' . base64_encode($firstChunk), $mimeType, 'large-fx.tar.gz'),
+            'activate' => 'false',
+        ]);
+
+        $this->assertEquals(202, $deployment['headers']['status-code']);
+        $deploymentId = $deployment['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $deployment = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/deployments/' . $deploymentId, array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(204, $deployment['headers']['status-code']);
+
+        $this->cleanupFunction($functionId);
     }
 
     public function testDeleteDeploymentDuringBuild(): void
@@ -3459,6 +3569,31 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertNotEmpty($runtimes['body']['runtimes']);
     }
 
+    public function testListRuntimesWithQueries(): void
+    {
+        $list = fn (array $queries): array => $this->client->call(Client::METHOD_GET, '/functions/runtimes', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], ['queries' => \array_map(fn (Query $query): string => $query->toString(), $queries)]);
+
+        // Test for SUCCESS: filtered by key
+        $runtimes = $list([Query::equal('key', ['node'])]);
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertNotEmpty($runtimes['body']['runtimes']);
+        $this->assertSame(['node'], \array_unique(\array_column($runtimes['body']['runtimes'], 'key')));
+        $this->assertSame(\count($runtimes['body']['runtimes']), $runtimes['body']['total']);
+
+        // Test for SUCCESS: a runtime missing from the allowlist stays hidden
+        $runtimes = $list([Query::equal('$id', ['java-25'])]);
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertSame(0, $runtimes['body']['total']);
+
+        // Test for FAILURE: attributes outside the model are not queryable
+        $runtimes = $list([Query::equal('startCommand', ['bash helpers/server.sh'])]);
+        $this->assertSame(400, $runtimes['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $runtimes['body']['type']);
+    }
+
     public function testListRuntimesAndSpecificationsTotal(): void
     {
         $headers = [
@@ -3586,6 +3721,49 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertEquals(204, $user['headers']['status-code']);
     }
 
+    public function testEventTriggerIsScopedToProject(): void
+    {
+        $headers = ['content-type' => 'application/json', 'x-appwrite-project' => $this->getProject()['$id'], ...$this->getHeaders()];
+        $other = $this->getProject(fresh: true);
+        $otherHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $other['$id'],
+            'x-appwrite-key' => $other['apiKey'],
+        ];
+        $userId = Id::unique();
+        $subscription = [
+            'functionId' => Id::unique(),
+            'name' => 'Subscriber',
+            'runtime' => 'node-22',
+            'events' => ['users.' . $userId . '.create'],
+        ];
+        $otherFunction = $this->client->call(Client::METHOD_POST, '/functions', $otherHeaders, $subscription);
+        $this->assertSame(201, $otherFunction['headers']['status-code']);
+
+        // If the lookup includes the other tenant, its subscriber ID resolves to this unsubscribed function.
+        $unsubscribed = $this->setupFunction([...$subscription, 'events' => []]);
+        $subscribed = $this->setupFunction([...$subscription, 'functionId' => Id::unique()]);
+
+        try {
+            $user = $this->client->call(Client::METHOD_POST, '/users', $headers, ['userId' => $userId]);
+            $this->assertSame(201, $user['headers']['status-code']);
+            $this->assertEventually(function () use ($subscribed) {
+                $executions = $this->listExecutions($subscribed);
+                $this->assertSame(['event'], \array_column($executions['body']['executions'], 'trigger'));
+            });
+
+            $this->assertSame([], $this->listExecutions($unsubscribed)['body']['executions']);
+            $otherExecutions = $this->client->call(Client::METHOD_GET, '/functions/' . $unsubscribed . '/executions', $otherHeaders);
+            $this->assertSame(200, $otherExecutions['headers']['status-code']);
+            $this->assertSame([], $otherExecutions['body']['executions']);
+        } finally {
+            $this->cleanupFunction($subscribed);
+            $this->cleanupFunction($unsubscribed);
+            $this->client->call(Client::METHOD_DELETE, '/functions/' . $unsubscribed, $otherHeaders);
+            $this->client->call(Client::METHOD_DELETE, '/users/' . $userId, $headers);
+        }
+    }
+
     public function testEventTriggerPreservesEmptyPreferences(): void
     {
         $userId = ID::unique();
@@ -3711,6 +3889,7 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertStringContainsStringIgnoringCase("200 OK", $deployment['body']['buildLogs']);
         $this->assertStringContainsStringIgnoringCase('"total":', $deployment['body']['buildLogs']);
         $this->assertStringContainsStringIgnoringCase('"users":', $deployment['body']['buildLogs']);
+        $this->assertKeyNamesFunction($functionId, (string) $deployment['body']['buildLogs']);
 
         $execution = $this->createExecution($functionId, [
             'async' => 'false',
@@ -3722,6 +3901,7 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertGreaterThan(0, $execution['body']['duration']);
         $this->assertNotEmpty($execution['body']['responseBody']);
         $this->assertStringContainsString("total", (string) $execution['body']['responseBody']);
+        $this->assertKeyNamesFunction($functionId, (string) $execution['body']['logs']);
 
         $queuedAt = \microtime(true);
         $execution = $this->createExecution($functionId, [
@@ -3743,7 +3923,232 @@ final class FunctionsCustomServerTest extends Scope
             $this->assertEquals('completed', $execution['body']['status']);
             $this->assertGreaterThan(0, $execution['body']['duration']);
             $this->assertLessThanOrEqual(\microtime(true) - $queuedAt, $execution['body']['duration']);
+            $this->assertKeyNamesFunction($functionId, (string) $execution['body']['logs']);
         }, 60000, 500);
+
+        $this->cleanupFunction($functionId);
+    }
+
+    /**
+     * The key given to a build or an execution names the function it was minted for.
+     */
+    private function assertKeyNamesFunction(string $functionId, string $logs): void
+    {
+        $this->assertSame(1, \preg_match('/KEY_CLAIMS_FOR_TESTS=([\w-]+)/', $logs, $matches), 'The logs must have the key claims');
+
+        $claims = \json_decode(\base64_decode(\strtr($matches[1], '-_', '+/')), true);
+        $this->assertSame($functionId, $claims['functionId'] ?? null);
+        $this->assertArrayNotHasKey('siteId', $claims);
+    }
+
+    public function testListFunctionFrameworks(): void
+    {
+        // Test for SUCCESS: Express, with only the runtimes this server enables
+        $frameworks = $this->client->call(Client::METHOD_GET, '/functions/frameworks', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertSame(200, $frameworks['headers']['status-code']);
+        $this->assertGreaterThanOrEqual(1, $frameworks['body']['total']);
+
+        $express = \array_values(\array_filter($frameworks['body']['frameworks'], fn (array $framework): bool => $framework['key'] === 'express'))[0] ?? null;
+        $this->assertNotNull($express);
+        $this->assertSame('Express', $express['name']);
+        $this->assertSame('server.js', $express['entrypoint']);
+        $this->assertSame('npm install', $express['installCommand']);
+        $enabled = \array_filter(\explode(',', (string) System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')));
+        foreach ($express['runtimes'] as $runtime) {
+            $this->assertStringStartsWith('node-', $runtime);
+            if ($enabled !== []) {
+                $this->assertContains($runtime, $enabled);
+            }
+        }
+
+        // Test for SUCCESS: NestJS, built to dist/ before it starts
+        $nestjs = \array_values(\array_filter($frameworks['body']['frameworks'], fn (array $framework): bool => $framework['key'] === 'nestjs'))[0] ?? null;
+        $this->assertNotNull($nestjs);
+        $this->assertSame('NestJS', $nestjs['name']);
+        $this->assertSame('dist/main.js', $nestjs['entrypoint']);
+        $this->assertSame('npm install && npm run build', $nestjs['installCommand']);
+
+        // Test for SUCCESS: a framework none of whose runtimes the server enables is not listed
+        $keys = \array_column($frameworks['body']['frameworks'], 'key');
+        if ($enabled !== [] && \array_filter($enabled, fn (string $runtime): bool => \str_starts_with($runtime, 'python-')) === []) {
+            $this->assertNotContains('flask', $keys);
+            $this->assertNotContains('django', $keys);
+        }
+
+        // Test for SUCCESS: the total can be skipped
+        $frameworks = $this->client->call(Client::METHOD_GET, '/functions/frameworks', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), ['total' => false]);
+        $this->assertSame(0, $frameworks['body']['total']);
+        $this->assertNotEmpty($frameworks['body']['frameworks']);
+    }
+
+    public function testListFunctionFrameworksWithQueries(): void
+    {
+        $list = fn (array $queries): array => $this->client->call(Client::METHOD_GET, '/functions/frameworks', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), ['queries' => \array_map(fn (Query $query): string => $query->toString(), $queries)]);
+        $keys = fn (array $response): array => \array_column($response['body']['frameworks'], 'key');
+
+        // Test for SUCCESS: by key
+        $frameworks = $list([Query::equal('key', ['express'])]);
+        $this->assertSame(200, $frameworks['headers']['status-code']);
+        $this->assertSame(['express'], $keys($frameworks));
+        $this->assertSame(1, $frameworks['body']['total']);
+
+        // Test for SUCCESS: by a runtime, which every listed framework then supports
+        $frameworks = $list([Query::containsAny('runtimes', ['node-22'])]);
+        $this->assertSame(200, $frameworks['headers']['status-code']);
+        $this->assertContains('express', $keys($frameworks));
+        $this->assertContains('nestjs', $keys($frameworks));
+        foreach ($frameworks['body']['frameworks'] as $framework) {
+            $this->assertContains('node-22', $framework['runtimes']);
+        }
+
+        // Test for SUCCESS: none match
+        $frameworks = $list([Query::equal('name', ['Not a framework'])]);
+        $this->assertSame([], $frameworks['body']['frameworks']);
+        $this->assertSame(0, $frameworks['body']['total']);
+
+        // Test for SUCCESS: ordered, paged, and after a cursor
+        $all = $keys($list([Query::orderAsc('name')]));
+        $this->assertGreaterThanOrEqual(2, \count($all));
+        $sorted = $all;
+        \sort($sorted);
+        $this->assertSame($sorted, $all);
+
+        $frameworks = $list([Query::orderAsc('name'), Query::limit(1), Query::offset(1)]);
+        $this->assertSame([$all[1]], $keys($frameworks));
+        $this->assertSame(\count($all), $frameworks['body']['total']);
+
+        $frameworks = $list([Query::orderAsc('name'), Query::cursorAfter(new Document(['$id' => $all[0]]))]);
+        $this->assertSame(\array_slice($all, 1), $keys($frameworks));
+
+        // Test for FAILURE: an attribute that can't be queried
+        $frameworks = $list([Query::equal('installCommand', ['npm install'])]);
+        $this->assertSame(400, $frameworks['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $frameworks['body']['type']);
+
+        // Test for FAILURE: a cursor that is not a framework
+        $frameworks = $list([Query::cursorAfter(new Document(['$id' => 'not-a-framework']))]);
+        $this->assertSame(400, $frameworks['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $frameworks['body']['type']);
+    }
+
+    public function testExpressFunction(): void
+    {
+        // Test for SUCCESS: an Express app needs only the framework; the entrypoint and
+        // install command default to the framework's.
+        $function = $this->createFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Express app',
+            'runtime' => 'node-22',
+            'framework' => 'express',
+            'events' => ['users.*.create'],
+            'timeout' => 15,
+            'logging' => true,
+        ]);
+        $this->assertSame(201, $function['headers']['status-code'], \json_encode($function['body']));
+        $this->assertSame('express', $function['body']['framework']);
+        $this->assertSame('server.js', $function['body']['entrypoint']);
+        $this->assertSame('npm install', $function['body']['commands']);
+        $functionId = $function['body']['$id'];
+
+        $this->assertSame('express', $this->getFunction($functionId)['body']['framework']);
+
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('express'),
+            'activate' => true,
+        ]);
+
+        // Routing, method and JSON response, served by Express itself
+        $execution = $this->createExecution($functionId, ['async' => 'false', 'path' => '/', 'method' => 'GET']);
+        $this->assertSame(201, $execution['headers']['status-code']);
+        $this->assertSame(['framework' => 'express', 'method' => 'GET', 'path' => '/'], $this->executionOutput($execution));
+
+        // JSON body, request header, status code and response header
+        $execution = $this->createExecution($functionId, [
+            'async' => 'false',
+            'path' => '/echo',
+            'method' => 'POST',
+            'body' => \json_encode(['hello' => 'world']),
+            'headers' => ['content-type' => 'application/json', 'x-test' => 'from-test'],
+        ]);
+        $this->assertSame(201, $execution['body']['responseStatusCode']);
+        $this->assertSame(['body' => ['hello' => 'world'], 'header' => 'from-test'], $this->executionOutput($execution));
+        $this->assertContains(['name' => 'x-echo', 'value' => 'yes'], $execution['body']['responseHeaders']);
+
+        // The function's variables and the port the app listens on; its logs reach the execution
+        $execution = $this->createExecution($functionId, ['async' => 'false', 'path' => '/env', 'method' => 'GET']);
+        $this->assertSame(['functionId' => $functionId, 'port' => '3000'], $this->executionOutput($execution));
+        $this->assertStringContainsString('express log line', (string) $execution['body']['logs']);
+
+        // Static files, served by express.static from the deployment
+        $execution = $this->createExecution($functionId, ['async' => 'false', 'path' => '/hello.txt', 'method' => 'GET']);
+        $this->assertSame(200, $execution['body']['responseStatusCode']);
+        $this->assertSame("served by express.static\n", $execution['body']['responseBody']);
+
+        // Events reach the app as POST /, told apart by x-appwrite-trigger and x-appwrite-event
+        $user = $this->client->call(Client::METHOD_POST, '/users', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'userId' => Id::unique(),
+            'name' => 'Express event user',
+        ]);
+        $this->assertSame(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $this->assertEventually(function () use ($functionId, $userId) {
+            $executions = $this->listExecutions($functionId);
+            $events = \array_values(\array_filter($executions['body']['executions'], fn (array $execution): bool => $execution['trigger'] === 'event'));
+            $this->assertNotEmpty($events);
+            $this->assertSame('completed', $events[0]['status']);
+            $this->assertSame(200, $events[0]['responseStatusCode']);
+            $this->assertStringContainsString('trigger=event event=users.' . $userId . '.create', (string) $events[0]['logs']);
+        }, 20000, 500);
+
+        $this->client->call(Client::METHOD_DELETE, '/users/' . $userId, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+
+        // Test for SUCCESS: back to a classic function
+        $classic = $this->updateFunction($functionId, ['name' => 'Express app', 'framework' => '']);
+        $this->assertSame(200, $classic['headers']['status-code'], \json_encode($classic['body']));
+        $this->assertSame('', $classic['body']['framework']);
+
+        // Test for SUCCESS: a function without an entrypoint or build command,
+        // switched to Express, gets the framework's
+        $plain = $this->createFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Plain function',
+            'runtime' => 'node-22',
+        ]);
+        $this->assertSame(201, $plain['headers']['status-code'], \json_encode($plain['body']));
+        $this->assertSame('', $plain['body']['entrypoint']);
+        $switched = $this->updateFunction($plain['body']['$id'], ['name' => 'Plain function', 'framework' => 'express']);
+        $this->assertSame(200, $switched['headers']['status-code'], \json_encode($switched['body']));
+        $this->assertSame('express', $switched['body']['framework']);
+        $this->assertSame('server.js', $switched['body']['entrypoint']);
+        $this->assertSame('npm install', $switched['body']['commands']);
+        $this->cleanupFunction($plain['body']['$id']);
+
+        // Test for FAILURE: an unknown framework
+        $unknown = $this->createFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Unknown framework',
+            'runtime' => 'node-22',
+            'framework' => 'not-a-framework',
+        ]);
+        $this->assertSame(400, $unknown['headers']['status-code']);
+        $this->assertSame(400, $this->updateFunction($functionId, ['name' => 'Express app', 'framework' => 'not-a-framework'])['headers']['status-code']);
 
         $this->cleanupFunction($functionId);
     }
@@ -4406,6 +4811,15 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertEquals(200, $function['headers']['status-code']);
         $this->assertEquals($deploymentId1, $function['body']['latestDeploymentId']);
         $this->assertEquals('ready', $function['body']['latestDeploymentStatus']);
+
+        $deployment = $this->deleteDeployment($functionId, $deploymentId1);
+        $this->assertEquals(204, $deployment['headers']['status-code']);
+
+        $function = $this->getFunction($functionId);
+        $this->assertEquals(200, $function['headers']['status-code']);
+        $this->assertEmpty($function['body']['latestDeploymentId']);
+        $this->assertEmpty($function['body']['latestDeploymentCreatedAt']);
+        $this->assertEmpty($function['body']['latestDeploymentStatus']);
 
         $this->cleanupFunction($functionId);
     }

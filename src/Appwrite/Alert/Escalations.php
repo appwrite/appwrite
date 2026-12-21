@@ -19,6 +19,15 @@ readonly class Escalations
     /** Seconds until a step the scheduler failed to enqueue is tried again. */
     private const int RETRY = 10;
 
+    /**
+     * The stored `$id` of the escalation with the chosen ID `$escalationId` in the organization `$teamInternalId`.
+     * Chosen IDs are unique per organization, so one organization's IDs neither collide with nor reveal another's.
+     */
+    public static function id(string $teamInternalId, string $escalationId): string
+    {
+        return \md5($teamInternalId . ':' . $escalationId);
+    }
+
     public function __construct(private Database $dbForPlatform)
     {
     }
@@ -33,7 +42,7 @@ readonly class Escalations
             return new Document();
         }
 
-        $escalation = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('escalations', $escalationId));
+        $escalation = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('escalations', self::id($teamInternalId, $escalationId)));
 
         return $escalation->getAttribute('teamInternalId') === $teamInternalId ? $escalation : new Document();
     }
@@ -57,7 +66,7 @@ readonly class Escalations
         }
 
         return $this->write($alert, [
-            'escalationId' => $escalation->getId(),
+            'escalationId' => (string) $escalation->getAttribute('escalationId'),
             'escalationSteps' => $parsed->toArray(),
             'escalationRepeat' => $parsed->repeat,
             'escalationStep' => 0,

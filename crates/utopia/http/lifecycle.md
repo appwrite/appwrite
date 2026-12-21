@@ -27,7 +27,7 @@ http.get("/health")?.inject("response").action(async |scope| {
 
 let http = Arc::new(http);
 http.start(Arc::new("http")).await?;
-serve("0.0.0.0:80".parse()?, Arc::new(App(http)), ServerOptions::default(), std::future::pending()).await?;
+serve("0.0.0.0:80".parse()?, App(http), ServerOptions::default(), std::future::pending()).await?;
 # Ok(())
 # }
 ```

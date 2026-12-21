@@ -253,19 +253,6 @@ function FunctionLayoutContent() {
           functionId: functionId as string,
         },
       },
-      ...(showReviewsTab
-        ? [
-            {
-              id: 'reviews' as const,
-              label: t('Reviews'),
-              to: '/projects/$projectId/functions/$functionId/reviews',
-              params: {
-                projectId: projectId as string,
-                functionId: functionId as string,
-              },
-            },
-          ]
-        : []),
       {
         id: 'domains',
         label: t('Domains'),
@@ -303,6 +290,19 @@ function FunctionLayoutContent() {
               id: 'usage' as const,
               label: t('Usage'),
               to: '/projects/$projectId/functions/$functionId/usage',
+              params: {
+                projectId: projectId as string,
+                functionId: functionId as string,
+              },
+            },
+          ]
+        : []),
+      ...(showReviewsTab
+        ? [
+            {
+              id: 'reviews' as const,
+              label: t('Reviews'),
+              to: '/projects/$projectId/functions/$functionId/reviews',
               params: {
                 projectId: projectId as string,
                 functionId: functionId as string,

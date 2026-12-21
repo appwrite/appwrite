@@ -23,7 +23,7 @@ export function FunctionVariablesCard({
   const [page, setPage] = useState(0)
   const [limit, setLimit] = useState(SMALL_PAGE_SIZE)
 
-  const { variables, total, isLoading } = useFunctionVariables(
+  const { variables, allVariables, total, isLoading } = useFunctionVariables(
     projectId,
     functionId,
     page,
@@ -31,7 +31,7 @@ export function FunctionVariablesCard({
   )
 
   const { variables: projectVariablesList } = useProjectVariables(projectId)
-  const projectVariableKeysForWarning = useMemo(
+  const projectVariableKeys = useMemo(
     () => new Set(projectVariablesList.map((v) => v.key)),
     [projectVariablesList],
   )
@@ -47,6 +47,7 @@ export function FunctionVariablesCard({
         'Configure environment variables for your function. Function-specific variables override global project variables. Set the environment variables or secret keys that will be passed to this function.',
       )}
       variables={variables}
+      allVariables={allVariables}
       total={total}
       isLoading={isLoading}
       createMutation={createMutation}
@@ -61,7 +62,7 @@ export function FunctionVariablesCard({
         setPage(0)
       }}
       itemLabel="variables"
-      projectVariableKeysForWarning={projectVariableKeysForWarning}
+      projectVariableKeys={projectVariableKeys}
       projectVariablesProjectId={projectId}
     />
   )

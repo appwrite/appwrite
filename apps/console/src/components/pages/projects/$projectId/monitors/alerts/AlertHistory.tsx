@@ -73,16 +73,17 @@ export function alertRatio(alert: Alert): string | null {
 
 interface AlertHistoryProps {
   projectId: string
-  /** Opens this alert's drawer, as alert emails link to it. */
+  /** The alert whose drawer is open, as the page link names it. */
   openAlertId?: string
-  onOpenAlertConsumed?: () => void
+  /** Opens an alert's drawer, or closes it with `undefined`. */
+  onOpenAlertChange: (alertId: string | undefined) => void
 }
 
 /** Every alert the project's monitors raised, newest first, as a feed grouped by day. */
 export function AlertHistory({
   projectId,
   openAlertId,
-  onOpenAlertConsumed,
+  onOpenAlertChange,
 }: AlertHistoryProps) {
   const t = useT()
   const [filter, setFilter] = useState<Filter>('all')
@@ -122,26 +123,39 @@ export function AlertHistory({
               ? { year: 'numeric' }
               : {}),
           })
+  // The link names the open alert, so it can be shared; the drawer shows it once
+  // its document is here, and keeps it on screen while it closes.
   const [selected, setSelected] = useState<Alert | null>(null)
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  const drawerOpen = !!openAlertId && selected?.$id === openAlertId
 
   useEffect(() => {
-    if (!openAlertId) return
-    onOpenAlertConsumed?.()
+    if (!openAlertId || selected?.$id === openAlertId) return
+    const listed = alerts.find((alert) => alert.$id === openAlertId)
+    if (listed) {
+      setSelected(listed)
+      return
+    }
     // Fetched on its own: a linked alert can be beyond the first page or the filter.
+    let current = true
     fetchAlert(projectId, openAlertId).then(
       (alert) => {
-        setSelected(alert)
-        setDrawerOpen(true)
+        if (current) setSelected(alert)
       },
-      (err: Error) => toast.error(getErrorMessage(err, t('Alert not found'))),
+      (err: Error) => {
+        if (!current) return
+        toast.error(getErrorMessage(err, t('Alert not found')))
+        onOpenAlertChange(undefined)
+      },
     )
-  }, [openAlertId, onOpenAlertConsumed, projectId, t])
+    return () => {
+      current = false
+    }
+  }, [openAlertId, selected, alerts, onOpenAlertChange, projectId, t])
 
   const handleOpen = (alert: Alert) =>
     openDialogAfterOverlayCloses(() => {
       setSelected(alert)
-      setDrawerOpen(true)
+      onOpenAlertChange(alert.$id)
     })
 
   return (
@@ -253,7 +267,9 @@ export function AlertHistory({
       <AlertDrawer
         projectId={projectId}
         open={drawerOpen}
-        onOpenChange={setDrawerOpen}
+        onOpenChange={(open) => {
+          if (!open) onOpenAlertChange(undefined)
+        }}
         alert={selected}
         onAlertChange={setSelected}
       />

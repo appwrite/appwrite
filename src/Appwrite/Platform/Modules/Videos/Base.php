@@ -296,7 +296,10 @@ abstract class Base extends Action
         }
     }
 
-    /** Videos one project may create within ENCODE_PERIOD. */
+    /**
+     * Videos one caller may create within ENCODE_PERIOD: the project's API keys and console admins share one
+     * budget, and each signed-in user has a budget of their own.
+     */
     public const VIDEO_LIMIT = 10;
 
     /**
@@ -717,14 +720,26 @@ abstract class Base extends Action
      * `Modules/Storage/Http/Buckets/Files/View/Get.php` — the legacy version
      * gated bucket access on `$mode !== APP_MODE_ADMIN` rather than on roles,
      * which let any admin-mode request through.
+     *
+     * The video routes only require videos scopes, and keys run with document
+     * authorization disabled, so the caller must also hold files.read: the
+     * file's bytes are served back through the video. Email attachments
+     * require the same scope.
+     *
+     * @param array<string> $scopes Scopes of the calling request
      */
     public static function assertFileAccess(
         Database $dbForProject,
         Authorization $authorization,
         User $user,
+        array $scopes,
         string $bucketId,
         string $fileId
     ): Document {
+        if (!\in_array('files.read', $scopes, true)) {
+            throw new Exception(Exception::GENERAL_UNAUTHORIZED_SCOPE, 'Video and caption source files require the files.read scope.');
+        }
+
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
 
         $isAPIKey = $user->isKey($authorization->getRoles());

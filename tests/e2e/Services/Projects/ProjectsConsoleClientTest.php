@@ -11,6 +11,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
@@ -23,6 +24,7 @@ final class ProjectsConsoleClientTest extends Scope
 {
     use ProjectsBase;
     use ProjectConsole;
+    use ProjectDatabase;
     use SideClient;
     use Async;
 
@@ -205,6 +207,26 @@ final class ProjectsConsoleClientTest extends Scope
         ]);
         $this->assertEquals(201, $vectorCollection['headers']['status-code']);
 
+        // Keep the database locations before the project and its catalog disappear.
+        $collections = [
+            $databaseId => $collection['body']['$id'],
+            $documentsDbId => $documentsCollection['body']['$id'],
+            $vectorDbId => $vectorCollection['body']['$id'],
+        ];
+        [$deleted, $tables] = $this->withFactory(function ($factory) use ($projectId, $collections): array {
+            $project = $factory->platform()->getDocument('projects', $projectId);
+            $dbForProject = $factory->project($project);
+            $tables = [];
+            foreach ($collections as $id => $collectionId) {
+                $database = $dbForProject->getDocument('databases', $id);
+                $catalog = 'database_' . $database->getSequence();
+                $table = $catalog . '_collection_' . $dbForProject->getDocument($catalog, $collectionId)->getSequence();
+                $this->assertTrue($factory->tenant($database, $project)->collectionExists($table));
+                $tables[$table] = $database;
+            }
+            return [$project, $tables];
+        });
+
         // Delete project
         $delete = $this->client->call(Client::METHOD_DELETE, '/projects/' . $projectId, array_merge([
             'content-type' => 'application/json',
@@ -221,6 +243,16 @@ final class ProjectsConsoleClientTest extends Scope
         ], $this->getHeaders()));
 
         $this->assertEquals(404, $getProject['headers']['status-code']);
+
+        $this->assertEventually(function () use ($deleted, $tables): void {
+            $this->withFactory(function ($factory) use ($deleted, $tables): void {
+                foreach ($tables as $table => $database) {
+                    $connection = $factory->tenant($database, $deleted);
+                    $this->assertFalse($connection->collectionExists($table), $table);
+                    $this->assertSame($connection->hasSharedTables(), $connection->collectionExists(Database::METADATA), $table);
+                }
+            });
+        }, 30_000, 500);
     }
 
     public function testCreateDuplicateProject(): void
@@ -2459,7 +2491,10 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $id = $response['body']['$id'];
 
-        $providers = require(__DIR__ . '/../../../../app/config/oAuthProviders.php');
+        $providers = \array_filter(
+            require(__DIR__ . '/../../../../app/config/oAuthProviders.php'),
+            fn (array $provider) => empty($provider['console']),
+        );
 
         /**
          * Test for SUCCESS
@@ -2595,7 +2630,7 @@ final class ProjectsConsoleClientTest extends Scope
         $id = $response['body']['$id'];
 
         $auth = require(__DIR__ . '/../../../../app/config/auth.php');
-        unset($auth['passkey']); // Not exposed in these older response formats
+        unset($auth['passkey'], $auth['qr']); // Not exposed in these older response formats
         $originalEmail = uniqid() . 'user@localhost.test';
         $originalPassword = 'password';
         $originalName = 'User Name';
@@ -4313,7 +4348,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals('https://appwrite.io/new', $response['body']['url']);
         $this->assertIsBool($response['body']['tls']);
         $this->assertEquals(false, $response['body']['tls']);
-        $this->assertEquals('', $response['body']['authUsername']);
+        $this->assertEquals('username', $response['body']['authUsername']);
         $this->assertEquals('', $response['body']['authPassword']);
 
         $response = $this->client->call(Client::METHOD_GET, '/webhooks/' . $webhookId, array_merge([
@@ -4333,7 +4368,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals('https://appwrite.io/new', $response['body']['url']);
         $this->assertIsBool($response['body']['tls']);
         $this->assertEquals(false, $response['body']['tls']);
-        $this->assertEquals('', $response['body']['authUsername']);
+        $this->assertEquals('username', $response['body']['authUsername']);
         $this->assertEquals('', $response['body']['authPassword']);
 
         /**
@@ -7248,7 +7283,8 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['userId']);
 
-        $userId = $response['body']['userId'];
+        // The emailed link carries the account's ID; the response does not reveal it
+        $userId = $this->getUser()['$id'];
 
         $userEmail = $this->getUser()['email'];
 
@@ -7282,7 +7318,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['userId']);
 
-        $userId = $response['body']['userId'];
+        $userId = $this->getUser()['$id'];
 
         $lastEmail = $this->getLastEmailByAddress($userEmail, function ($email) use ($url) {
             $this->assertStringContainsString(\htmlspecialchars($url, ENT_QUOTES, 'UTF-8'), (string) ($email['html'] ?? ''));
@@ -7314,7 +7350,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['userId']);
 
-        $userId = $response['body']['userId'];
+        $userId = $this->getUser()['$id'];
 
         $lastEmail = $this->getLastEmailByAddress($userEmail, function ($email) use ($url, $userId) {
             $this->assertStringContainsString($url . '?userId=' . $userId, (string) ($email['html'] ?? ''));
@@ -7346,7 +7382,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['userId']);
 
-        $userId = $response['body']['userId'];
+        $userId = $this->getUser()['$id'];
 
         $lastEmail = $this->getLastEmailByAddress($userEmail, function ($email) use ($url, $userId) {
             $this->assertStringContainsString($url . '?userId=' . $userId, (string) ($email['html'] ?? ''));
@@ -7378,7 +7414,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['userId']);
 
-        $userId = $response['body']['userId'];
+        $userId = $this->getUser()['$id'];
 
         $lastEmail = $this->getLastEmailByAddress($userEmail, function ($email) {
             $this->assertStringContainsString('INJECTED&lt;/h1&gt;', (string) ($email['html'] ?? ''));

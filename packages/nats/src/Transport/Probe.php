@@ -45,6 +45,16 @@ final class Probe
         }
 
         $coroutine = $meta['stream_type'] === self::COROUTINE_STREAM;
+        if ($coroutine && \version_compare((string) \phpversion('swoole'), '6.3.0', '>=')) {
+            // Swoole 6.3 made STREAM_PEEK on coroutine streams block for the
+            // read timeout; stream_select() polls the coroutine socket without
+            // blocking and has no FD_SETSIZE ceiling under Swoole's hook.
+            $read = [$this->stream];
+            $write = null;
+            $except = null;
+
+            return @stream_select($read, $write, $except, 0, 0) === 1;
+        }
 
         // A peek rather than stream_select(): select() fails outright on a
         // descriptor numbered at or above FD_SETSIZE.

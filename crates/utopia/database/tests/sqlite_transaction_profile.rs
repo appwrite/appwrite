@@ -14,7 +14,7 @@ use utopia_database::profiler::Profiler;
 
 #[utopia_async::test]
 async fn transaction_statements_are_not_profiled() {
-    let adapter = Sql::connect(Engine::Sqlite, "sqlite::memory:", None, None).await.unwrap();
+    let adapter = Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory()).await.unwrap();
     let profiler = Arc::new(Profiler::new());
     profiler.enable();
     adapter.set_profiler(Some(profiler.clone()));

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Videos;
 
+use Appwrite\Platform\Modules\Videos\Base;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
@@ -15,6 +17,7 @@ use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
+use Utopia\System\System;
 use WebSocket\ConnectionException;
 use WebSocket\TimeoutException;
 
@@ -1910,5 +1913,107 @@ final class VideosCustomClientTest extends Scope
 
         $gone = $this->client->call(Client::METHOD_GET, $current, $this->anonymousHeaders());
         $this->assertEquals(404, $gone['headers']['status-code']);
+    }
+
+    /**
+     * Any signed-in user holds videos.write, so each one gets VIDEO_LIMIT creates per ENCODE_PERIOD of their own.
+     * One user using up theirs leaves another user's, and the project's API keys', untouched. Uses a fresh
+     * project so the spent counts do not break later creates in this suite.
+     */
+    #[Group('abuseEnabled')]
+    public function testCreateVideoLimitIsPerUser(): void
+    {
+        if (System::getEnv('_APP_OPTIONS_ABUSE') === 'disabled') {
+            $this->markTestSkipped('Abuse is not enabled.');
+        }
+
+        $project = $this->getProject(true);
+        $projectId = $project['$id'];
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', $serverHeaders, [
+            'bucketId' => 'unique()',
+            'name' => 'Per-user video limit bucket',
+            'fileSecurity' => false,
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+        $this->assertEquals(201, $bucket['headers']['status-code']);
+        $bucketId = $bucket['body']['$id'];
+
+        $source = \realpath(__DIR__ . '/../../../resources/disk-a/short-silence.mov');
+        $this->assertNotFalse($source);
+        $file = $this->client->call(Client::METHOD_POST, '/storage/buckets/' . $bucketId . '/files', [
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ], [
+            'fileId' => 'unique()',
+            'file' => new \CURLFile($source, 'video/quicktime', 'short-silence.mov'),
+        ]);
+        $this->assertEquals(201, $file['headers']['status-code']);
+        $fileId = $file['body']['$id'];
+
+        $create = fn (array $headers): array => $this->client->call(Client::METHOD_POST, '/videos', $headers, [
+            'videoId' => Id::unique(),
+            'bucketId' => $bucketId,
+            'fileId' => $fileId,
+        ]);
+
+        $first = $this->sessionHeadersIn($projectId);
+        for ($i = 0; $i < Base::VIDEO_LIMIT; $i++) {
+            $response = $create($first);
+            $this->assertEquals(201, $response['headers']['status-code'], 'Video create ' . ($i + 1) . ' should be accepted');
+            $this->assertSame(Base::VIDEO_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
+        }
+
+        $limited = $create($first);
+        $this->assertEquals(429, $limited['headers']['status-code']);
+        $this->assertEquals('general_rate_limit_exceeded', $limited['body']['type']);
+
+        $second = $create($this->sessionHeadersIn($projectId));
+        $this->assertEquals(201, $second['headers']['status-code'], 'Another user keeps their own budget');
+        $this->assertSame(Base::VIDEO_LIMIT - 1, (int) $second['headers']['x-ratelimit-remaining']);
+
+        $server = $create($serverHeaders);
+        $this->assertEquals(201, $server['headers']['status-code'], 'The project\'s API keys keep their own budget');
+        $this->assertSame(Base::VIDEO_LIMIT - 1, (int) $server['headers']['x-ratelimit-remaining']);
+    }
+
+    /**
+     * Headers for a new user's session in the given project, without replacing the suite's cached user.
+     *
+     * @return array<string, string>
+     */
+    private function sessionHeadersIn(string $projectId): array
+    {
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $email = \uniqid('', true) . \bin2hex(\random_bytes(4)) . '@localhost.test';
+
+        $account = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $account['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers, [
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+
+        return \array_merge($headers, [
+            'cookie' => 'a_session_' . $projectId . '=' . $session['cookies']['a_session_' . $projectId],
+        ]);
     }
 }

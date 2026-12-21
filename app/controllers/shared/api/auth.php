@@ -117,6 +117,12 @@ Http::init()
                 }
                 break;
 
+            case 'qr':
+                if (($auths[Config::getParam('auth')['qr']['key']] ?? true) === false) {
+                    throw new Exception(Exception::USER_AUTH_METHOD_UNSUPPORTED, 'QR code authentication is disabled for this project');
+                }
+                break;
+
             default:
                 // A method added to the auth config by an edition built on this server
                 // follows its own default until the project switches it.

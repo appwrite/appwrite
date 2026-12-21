@@ -374,9 +374,8 @@ final class RealtimeCustomClientTest extends Scope
         $this->assertEquals('error', $payload['type']);
         $this->assertEquals(1008, $payload['data']['code']);
         $this->assertEquals('Invalid Origin. Register your new client (appwrite.unknown) as a new Web platform on your project console dashboard', $payload['data']['message']);
-        \usleep(250000); // 250ms
-        $this->expectException(ConnectionException::class); // Check if server disconnnected client
-        $client->close();
+        // The server closes the socket after the error frame, with a close frame since 1008 can carry one.
+        $this->receiveUntilClosed($client);
     }
 
     public function testChannelAccount()
@@ -904,7 +903,7 @@ final class RealtimeCustomClientTest extends Scope
         // The client connects on its first receive, so read the error before waiting for the close.
         $response = \json_decode($client->receive(), true);
         $this->assertSame('error', $response['type'] ?? null);
-        $this->assertSame(1008, $response['data']['code'] ?? null);
+        $this->assertSame(1013, $response['data']['code'] ?? null);
         $this->assertSame('Too many open connections. Close an existing connection and try again.', $response['data']['message'] ?? null);
         $this->receiveUntilClosed($client);
 
@@ -952,7 +951,7 @@ final class RealtimeCustomClientTest extends Scope
 
         $this->assertNotNull($refused, 'Guest connections from one address were not limited.');
         $this->assertSame('error', $refused['type'] ?? null);
-        $this->assertSame(1008, $refused['data']['code'] ?? null);
+        $this->assertSame(1013, $refused['data']['code'] ?? null);
         $this->assertSame('Too many open connections. Close an existing connection and try again.', $refused['data']['message'] ?? null);
 
         /**
@@ -4843,6 +4842,7 @@ final class RealtimeCustomClientTest extends Scope
         $session = $user['session'] ?? '';
         $projectId = $this->getProject()['$id'];
 
+        $reader = $this->createRealtimeUser('Transaction Reader');
         $client = $this->getWebsocket(['documents'], [
             'origin' => 'http://localhost',
             'cookie' => 'a_session_' . $projectId . '=' . $session
@@ -4876,6 +4876,7 @@ final class RealtimeCustomClientTest extends Scope
             'name' => 'Test Collection',
             'permissions' => [
                 Permission::create(Role::user($this->getUser()['$id'])),
+                Permission::read(Role::user($reader['$id'])),
             ],
             'documentSecurity' => true,
         ]);
@@ -5044,6 +5045,44 @@ final class RealtimeCustomClientTest extends Scope
         $this->assertArrayHasKey('type', $response);
         $this->assertEquals('event', $response['type']);
         $this->assertContains("databases.{$databaseId}.tables.{$collectionId}.rows.{$documentId}.delete", $response['data']['events']);
+
+        $client->close();
+
+        // The original user can create but has no collection read permission.
+        // Subscribe as the separate reader before committing a document with no grants.
+        $client = $this->getWebsocket(['documents'], [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $projectId . '=' . $reader['cookie'],
+        ], null, null, 10);
+        $connected = json_decode($client->receive(), true);
+        $this->assertSame('connected', $connected['type']);
+        $writerHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ] + $this->getHeaders();
+        $transaction = $this->client->call(Client::METHOD_POST, '/tablesdb/transactions', $writerHeaders);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+        $documentId = Id::unique();
+        $documents = "/databases/{$databaseId}/collections/{$collectionId}/documents";
+        $staged = $this->client->call(Client::METHOD_POST, $documents, $writerHeaders, [
+            'transactionId' => $transactionId,
+            'documentId' => $documentId,
+            'data' => ['name' => 'Write only'],
+            'permissions' => [],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code']);
+        $committed = $this->client->call(Client::METHOD_PATCH, "/tablesdb/transactions/{$transactionId}", $writerHeaders, ['commit' => true]);
+        $this->assertSame(200, $committed['headers']['status-code']);
+        $this->assertSame('committed', $committed['body']['status']);
+        $denied = $this->client->call(Client::METHOD_GET, "{$documents}/{$documentId}", $writerHeaders);
+        $this->assertSame(404, $denied['headers']['status-code']);
+
+        $event = json_decode($client->receive(), true);
+        $this->assertSame('event', $event['type']);
+        $this->assertContains("databases.{$databaseId}.tables.{$collectionId}.rows.{$documentId}.create", $event['data']['events']);
+        $this->assertSame($documentId, $event['data']['payload']['$id']);
+        $this->assertSame('Write only', $event['data']['payload']['name']);
 
         $client->close();
     }

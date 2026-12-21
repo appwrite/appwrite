@@ -4,7 +4,16 @@ import {
   INIT_SCHEDULE_LIVE_DURATION_MS,
   parseInitScheduleTime,
 } from './schedule-time'
-import { resolveInitCurrentDay, resolveInitRecapMode } from './event-visibility'
+import {
+  isInitDayHidden,
+  resolveInitCurrentDay,
+  resolveInitRecapMode,
+} from './event-visibility'
+import {
+  formatLaunchEventDayName,
+  isLaunchEventDayLocked,
+  type LaunchEventDayView,
+} from './types'
 import type { LaunchEvent, LaunchEventScheduleItem } from './types'
 
 const INIT_PAGE_PATH = '/init'
@@ -25,7 +34,7 @@ function initPageAnchor(dayNumber: number): string {
 
 /** Schedule-only days (e.g. the community recap) have no day card to link to. */
 function initScheduleItemAnchor(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   item: LaunchEventScheduleItem,
 ): string {
   const hasDayCard = event.days.some((entry) => entry.day === item.day)
@@ -37,14 +46,14 @@ export type InitCalendarVisibilityOptions = {
 }
 
 function getInitCalendarCurrentDay(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   options?: InitCalendarVisibilityOptions,
 ): number {
   return resolveInitCurrentDay(event, options?.currentDay)
 }
 
 function isInitCalendarDayLocked(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   dayNumber: number,
   options?: InitCalendarVisibilityOptions,
 ): boolean {
@@ -56,30 +65,49 @@ function isInitCalendarDayLocked(
   return currentDay <= 0 || dayNumber > currentDay
 }
 
+/** The day as the page shows it: a surprise day is left out until its eve. */
+function findInitCalendarDay(
+  event: LaunchEvent<LaunchEventDayView>,
+  dayNumber: number,
+  options?: InitCalendarVisibilityOptions,
+) {
+  const day = event.days.find((entry) => entry.day === dayNumber)
+  if (!day || resolveInitRecapMode(event, options?.currentDay)) return day
+  return isInitDayHidden(day, getInitCalendarCurrentDay(event, options))
+    ? undefined
+    : day
+}
+
 function getInitCalendarDaySummary(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   dayNumber: number,
   options?: InitCalendarVisibilityOptions,
 ): string {
-  const day = event.days.find((entry) => entry.day === dayNumber)
+  const day = findInitCalendarDay(event, dayNumber, options)
   if (!day) return ''
 
-  if (isInitCalendarDayLocked(event, dayNumber, options)) {
-    return `Init · Day ${dayNumber} (${day.dateLabel})`
+  if (
+    isLaunchEventDayLocked(day) ||
+    isInitCalendarDayLocked(event, dayNumber, options)
+  ) {
+    return `Init · ${formatLaunchEventDayName(day)} (${day.dateLabel})`
   }
 
-  return `Init Day ${dayNumber}: ${day.title}`
+  return `Init ${formatLaunchEventDayName(day)}: ${day.title}`
 }
 
 function getInitCalendarDayDescription(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   dayNumber: number,
   options?: InitCalendarVisibilityOptions,
 ): string {
-  const day = event.days.find((entry) => entry.day === dayNumber)
+  const day = findInitCalendarDay(event, dayNumber, options)
   if (!day) return ''
 
-  if (isInitCalendarDayLocked(event, dayNumber, options)) {
+  if (
+    isLaunchEventDayLocked(day) ||
+    isInitCalendarDayLocked(event, dayNumber, options)
+  ) {
     return [
       'Coming soon.',
       '',
@@ -97,18 +125,21 @@ function getInitCalendarDayDescription(
 }
 
 export function getInitCalendarDayMenuLabel(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   dayNumber: number,
   options?: InitCalendarVisibilityOptions,
 ): string {
-  const day = event.days.find((entry) => entry.day === dayNumber)
+  const day = findInitCalendarDay(event, dayNumber, options)
   if (!day) return ''
 
-  if (isInitCalendarDayLocked(event, dayNumber, options)) {
-    return `Day ${day.day} · ${day.dateLabel}`
+  if (
+    isLaunchEventDayLocked(day) ||
+    isInitCalendarDayLocked(event, dayNumber, options)
+  ) {
+    return `${formatLaunchEventDayName(day)} · ${day.dateLabel}`
   }
 
-  return `Day ${day.day} · ${day.title}`
+  return `${formatLaunchEventDayName(day)} · ${day.title}`
 }
 
 function formatIcsDateOnly(date: Date): string {
@@ -143,11 +174,11 @@ function foldIcsLine(line: string): string {
 }
 
 function buildInitDayCalendarEvent(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   dayNumber: number,
   options?: InitCalendarVisibilityOptions,
 ): string {
-  const day = event.days.find((entry) => entry.day === dayNumber)
+  const day = findInitCalendarDay(event, dayNumber, options)
   if (!day) return ''
 
   const unlockDate = resolveInitDayUnlockDate(event.startDate, dayNumber)
@@ -174,10 +205,13 @@ function buildInitDayCalendarEvent(
 
 /** Build an ICS file containing all launch days for the event. */
 export function buildInitEventCalendarIcs(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   options?: InitCalendarVisibilityOptions,
 ): string {
-  const dayNumbers = event.days.map((day) => day.day).sort((a, b) => a - b)
+  const dayNumbers = event.days
+    .filter((day) => findInitCalendarDay(event, day.day, options))
+    .map((day) => day.day)
+    .sort((a, b) => a - b)
   const events = dayNumbers
     .map((dayNumber) => buildInitDayCalendarEvent(event, dayNumber, options))
     .filter(Boolean)
@@ -232,7 +266,7 @@ function formatCalendarUtcDateTime(date: Date): string {
 }
 
 function getInitScheduleItemDateRange(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   item: LaunchEventScheduleItem,
 ): { start: Date; end: Date; allDay: boolean } {
   const start = parseInitScheduleTime(item.startsAt)
@@ -269,7 +303,7 @@ function getInitScheduleItemSummary(item: LaunchEventScheduleItem): string {
 }
 
 function getInitScheduleItemDescription(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   item: LaunchEventScheduleItem,
 ): string {
   const details = [
@@ -284,14 +318,14 @@ function getInitScheduleItemDescription(
 
   const day = event.days.find((entry) => entry.day === item.day)
   if (day && 'title' in day) {
-    details.unshift(`Day ${day.day}: ${day.title}`, '')
+    details.unshift(`${formatLaunchEventDayName(day)}: ${day.title}`, '')
   }
 
   return details.join('\n')
 }
 
 function buildInitScheduleItemCalendarEvent(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   item: LaunchEventScheduleItem,
 ): string {
   const { start, end, allDay } = getInitScheduleItemDateRange(event, item)
@@ -320,7 +354,7 @@ function buildInitScheduleItemCalendarEvent(
 }
 
 export function buildInitScheduleItemCalendarIcs(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   item: LaunchEventScheduleItem,
 ): string {
   return [
@@ -336,7 +370,7 @@ export function buildInitScheduleItemCalendarIcs(
 }
 
 export function buildGoogleCalendarScheduleItemEventUrl(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   item: LaunchEventScheduleItem,
 ): string {
   const { start, end, allDay } = getInitScheduleItemDateRange(event, item)
@@ -356,17 +390,22 @@ export function buildGoogleCalendarScheduleItemEventUrl(
 }
 
 function buildInitCalendarWeekDetails(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   options?: InitCalendarVisibilityOptions,
 ): string {
-  const dayLines = [...event.days]
+  const dayLines = event.days
+    .filter((day) => findInitCalendarDay(event, day.day, options))
     .sort((a, b) => a.day - b.day)
     .map((day) => {
-      if (isInitCalendarDayLocked(event, day.day, options)) {
-        return `Day ${day.day} (${day.dateLabel}): Coming soon`
+      const name = formatLaunchEventDayName(day)
+      if (
+        isLaunchEventDayLocked(day) ||
+        isInitCalendarDayLocked(event, day.day, options)
+      ) {
+        return `${name} (${day.dateLabel}): Coming soon`
       }
 
-      return `Day ${day.day} (${day.dateLabel}): ${day.title}`
+      return `${name} (${day.dateLabel}): ${day.title}`
     })
 
   return [
@@ -381,7 +420,7 @@ function buildInitCalendarWeekDetails(
 
 /** Full Init week as one all-day event (reliable Google Calendar deep link). */
 export function buildGoogleCalendarWeekEventUrl(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   options?: InitCalendarVisibilityOptions,
 ): string {
   const start = parseDateOnly(event.startDate)
@@ -401,11 +440,11 @@ export function buildGoogleCalendarWeekEventUrl(
 
 /** Single launch day as an all-day Google Calendar event. */
 export function buildGoogleCalendarDayEventUrl(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   dayNumber: number,
   options?: InitCalendarVisibilityOptions,
 ): string {
-  const day = event.days.find((entry) => entry.day === dayNumber)
+  const day = findInitCalendarDay(event, dayNumber, options)
   if (!day) return ''
 
   const unlockDate = resolveInitDayUnlockDate(event.startDate, dayNumber)
@@ -428,7 +467,7 @@ export function openGoogleCalendarEventUrl(url: string): void {
 }
 
 export function downloadInitEventCalendar(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   options?: InitCalendarVisibilityOptions,
 ): void {
   const ics = buildInitEventCalendarIcs(event, options)
@@ -442,7 +481,7 @@ export function downloadInitEventCalendar(
 }
 
 export function downloadInitScheduleItemCalendar(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
   item: LaunchEventScheduleItem,
 ): void {
   const ics = buildInitScheduleItemCalendarIcs(event, item)

@@ -19,13 +19,14 @@ use super::{
     PACKAGER_DETECTION_NAME, PACKAGER_OPTIONS, Param, RENDERING, RENDERING_DETECTION_NAME, RENDERING_FRAMEWORK,
     RENDERING_OPTIONS, RUNTIME, RUNTIME_DETECTION, RUNTIME_DETECTION_NAME, RUNTIME_DETECTION_PACKAGER, RUNTIME_OPTIONS,
     RUNTIME_PACKAGER, RUNTIME_STRATEGY, SET_PACKAGER, SSR, STRATEGY, STRATEGY_NAME, STRATEGY_VALUE, Ty, XSTATIC,
-    abstract_method, add_ref, append, arity, class, guard, guard_engine, list, method, protected_method, read,
-    return_this, str_value, strings, strings_, throw, with_str, write,
+    abstract_method, add_ref, append, arity, class, list, method, protected_method, read, return_this, str_value,
+    strings, strings_, throw, with_str, write,
 };
 use crate::classes::engine::{
     self, Declared, Key, MAY_BE_ARRAY, MAY_BE_STRING, PropertyType, call_method, call_own_method, dimension,
 };
 use crate::classes::leaf::this;
+use crate::panic::{guard, guard_engine, guarded};
 
 /// A protected property declared in the class body.
 const BODY: Declared = Declared { private: false, readonly: false, promoted: false };
@@ -45,7 +46,7 @@ pub fn detector() -> Class {
         parent: None,
         is_abstract: true,
         methods: vec![
-            method("__construct", construct, &[], Ty::None),
+            method("__construct", guarded!(construct), &[], Ty::None),
             method("addInput", add_input, INPUT, Ty::This),
             abstract_method("detect", &[], Ty::NullableClass(DETECTION_NAME)),
             method("addOption", add_option, &[("option", Ty::Class(DETECTION_NAME), None)], Ty::This),
@@ -66,7 +67,7 @@ pub fn classes() -> Vec<Class> {
             is_abstract: false,
             methods: vec![
                 method("__construct", strategy_construct, &[("value", Ty::Str, None)], Ty::None),
-                method("getValue", strategy_value, &[], Ty::Str),
+                method("getValue", guarded!(strategy_value), &[], Ty::Str),
             ],
             declare: |class| {
                 for strategy in [Strategy::FileMatch, Strategy::Extension, Strategy::Languages] {
@@ -113,7 +114,7 @@ pub fn classes() -> Vec<Class> {
             parent: Some(DETECTOR),
             is_abstract: false,
             methods: vec![
-                method("__construct", construct, &[], Ty::None),
+                method("__construct", guarded!(construct), &[], Ty::None),
                 method("detect", packager_detect, &[], Ty::NullableClass(PACKAGER_DETECTION_NAME)),
             ],
             declare: |class| {
@@ -169,10 +170,8 @@ fn declare_string(class: &mut ClassEntry, property: &'static engine::Property, d
     engine::declare_property(class, property, PropertyType::Mask(MAY_BE_STRING), BODY, default.map(engine::interned));
 }
 
-// Construction and inputs ---------------------------------------------------------------
-
 /// `public function __construct() {}` (the detectors' `parent::__construct()` does nothing).
-extern "C" fn construct(_: &mut ExecuteData, _: &mut Zval) {}
+fn construct(_: &mut ExecuteData, _: &mut Zval) {}
 
 /// `addInput(string $content, string $type = '')`: `$this->inputs[] = ['type' => $type,
 /// 'content' => $content]`, then `return $this`. A `Framework` (`check`) first refuses a type
@@ -280,7 +279,7 @@ extern "C" fn strategy_construct(ex: &mut ExecuteData, _: &mut Zval) {
 }
 
 /// `Strategy::getValue(): string`.
-extern "C" fn strategy_value(ex: &mut ExecuteData, retval: &mut Zval) {
+fn strategy_value(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     if let Some(value) = read(this, STRATEGY, &STRATEGY_VALUE) {
         *retval = value;
@@ -345,8 +344,6 @@ extern "C" fn runtime_construct(ex: &mut ExecuteData, _: &mut Zval) {
         write(this, RUNTIME, &RUNTIME_PACKAGER, packager);
     });
 }
-
-// What detect() shares ------------------------------------------------------------------
 
 /// The values of an array property held for `detect()` (a reference to it is kept, so a method
 /// `detect()` calls that changes the property leaves these as they were), references resolved.
@@ -451,8 +448,6 @@ fn set_packager(
 fn among<T: AsRef<[u8]>>(inputs: &[T], bytes: &[u8]) -> bool {
     inputs.iter().any(|input| input.as_ref() == bytes)
 }
-
-// Framework -----------------------------------------------------------------------------
 
 /// Whether `this`'s class overrides `dependencies()`, which `detect()` calls through `$this`.
 fn overrides_dependencies(this: &ZendObject) -> bool {
@@ -588,8 +583,6 @@ fn detect_framework(this: &mut ZendObject) -> Option<Zval> {
     None
 }
 
-// Packager ------------------------------------------------------------------------------
-
 extern "C" fn packager_detect(ex: &mut ExecuteData, retval: &mut Zval) {
     guard_engine(|| {
         let Some(this) = this(ex) else { return };
@@ -615,8 +608,6 @@ fn detect_packager(this: &mut ZendObject) -> Option<Zval> {
     }
     None
 }
-
-// Runtime -------------------------------------------------------------------------------
 
 extern "C" fn runtime_detect(ex: &mut ExecuteData, retval: &mut Zval) {
     guard_engine(|| {
@@ -667,8 +658,6 @@ fn detect_runtime(this: &mut ZendObject) -> Option<Zval> {
     }
     None
 }
-
-// Rendering -----------------------------------------------------------------------------
 
 extern "C" fn rendering_detect(ex: &mut ExecuteData, retval: &mut Zval) {
     guard_engine(|| {

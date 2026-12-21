@@ -53,8 +53,13 @@ import {
   ConnectRepositorySection,
   type ConnectRepositoryValue,
 } from '@/components/global/shared/ConnectRepositorySection'
-import { VCSDetectionType, ID } from '@appwrite.io/console'
+import {
+  ID,
+  TemplateReferenceType,
+  VCSDetectionType,
+} from '@appwrite.io/console'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { AnalyticsToggle } from './AnalyticsToggle'
@@ -205,12 +210,13 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
   // Initialize form from template
   useEffect(() => {
     if (template) {
-      if (!siteName) setSiteName(template.name)
-      if (!framework && template.frameworks?.length) {
-        setFramework(getFrameworkString(template.frameworks[0]))
+      setSiteName((current) => current || template.name)
+      if (template.frameworks?.length) {
+        const defaultFramework = getFrameworkString(template.frameworks[0])
+        setFramework((current) => current || defaultFramework)
       }
       // Pre-fill template variables and auto-replace placeholders
-      if (template.variables?.length && variables.length === 0) {
+      if (template.variables?.length) {
         const apiEndpoint = getApiEndpoint(project?.region)
         const context = {
           apiEndpoint,
@@ -222,18 +228,16 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
           value: resolveTemplatePlaceholder(v.value || '', context),
           secret: isTemplateVariableSecret(v),
         }))
-        setVariables(templateVars)
+        setVariables((current) => (current.length ? current : templateVars))
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template])
+  }, [template, projectId, project?.name, project?.region])
 
   // Generate domain when site name changes
   useEffect(() => {
     if (siteName && !domainEditedRef.current) {
       setDomain(generateDomain(siteName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteName, generateDomain])
 
   const screenshotUrl = useMemo(() => {
@@ -374,7 +378,7 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
         repository: template.providerRepositoryId,
         owner: template.providerOwner,
         rootDirectory: templateFramework?.providerRootDirectory ?? './',
-        type: 'tag',
+        type: TemplateReferenceType.Tag,
         reference: template.providerVersion || 'main',
         activate: true,
       })
@@ -397,7 +401,7 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
         },
       })
     } catch (error: unknown) {
-      toast.error(error.message || t('Failed to create site'))
+      toast.error(getErrorMessage(error, t('Failed to create site')))
       // The site exists by now. Leaving the owner on this form would make
       // the next attempt create a second one, so open the site instead.
       if (createdSiteId) {
@@ -424,7 +428,7 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
     const match = template.frameworks.find(
       (f) => getFrameworkString(f) === framework,
     )
-    return (match ?? template.frameworks[0]) as Models.TemplateFramework
+    return match ?? template.frameworks[0] ?? null
   }, [template, framework])
 
   // GitHub URL to the template's code (repo root or root directory when set)
@@ -432,17 +436,13 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
     if (!template?.providerOwner || !template?.providerRepositoryId) return null
     const base = `https://github.com/${template.providerOwner}/${template.providerRepositoryId}`
     const ref = 'main'
-    const rootDir =
-      templateFramework?.providerRootDirectory?.trim() ??
-      template.providerRootDirectory?.trim() ??
-      ''
+    const rootDir = templateFramework?.providerRootDirectory?.trim() ?? ''
     const path = rootDir.replace(/^\.\/?/, '').replace(/\/+$/, '')
     if (!path) return `${base}/tree/${ref}`
     return `${base}/tree/${ref}/${path}`
   }, [
     template?.providerOwner,
     template?.providerRepositoryId,
-    template?.providerRootDirectory,
     templateFramework?.providerRootDirectory,
   ])
 
@@ -510,15 +510,15 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
             </code>
           </div>
         )}
-        {template.providerRootDirectory &&
-          template.providerRootDirectory !== './' && (
+        {templateFramework?.providerRootDirectory &&
+          templateFramework.providerRootDirectory !== './' && (
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
                 <FolderOpen className="h-3.5 w-3.5" />
                 {t('Root directory')}
               </span>
               <code className="text-[12px] font-mono text-foreground bg-muted/50 px-2 py-0.5 rounded max-w-[120px] truncate">
-                {template.providerRootDirectory}
+                {templateFramework.providerRootDirectory}
               </code>
             </div>
           )}

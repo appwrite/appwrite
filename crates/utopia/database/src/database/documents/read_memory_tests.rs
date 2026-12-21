@@ -442,6 +442,7 @@ fn a_purge_makes_the_next_read_fresh() {
 
 #[test]
 fn a_locking_read_bypasses_the_stale_cache_without_filling_it() {
+    let _filters = crate::database::fixtures::stable_filters();
     block_on(async {
         let (adapter, db) = projects().await;
         assert_eq!(name(&db, false).await, Some(string("stale")));

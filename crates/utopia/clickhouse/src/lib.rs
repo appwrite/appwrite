@@ -7,12 +7,13 @@
 //! limits, ClickHouse HTTP settings, and deduplicated retries.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
-use utopia_client::{Client as HttpClient, Error as HttpError};
+use utopia_client::{Client as HttpClient, Error as HttpError, HyperAdapter};
 use utopia_dsn::Dsn;
 use utopia_query::Value;
 use utopia_query::builder::{ClickHouse as Builder, Format, FormattedInsertStatement};
@@ -144,7 +145,20 @@ impl Client {
         let password = text(parsed.password());
 
         let base_url = format!("{}://{authority_host}:{port}/", if secure { "https" } else { "http" });
-        let http = HttpClient::new()
+        // ClickHouse prepends URL SQL to the body, so even a SELECT body
+        // can complete an INSERT. Allow only bound parameters in the URL.
+        let adapter = HyperAdapter::retry_reused_reset(|request| {
+            let bindings_only =
+                request.uri().query().is_none_or(|query| query.split('&').all(|field| field.starts_with("param_")));
+            bindings_only
+                && request
+                    .body()
+                    .trim_ascii_start()
+                    .split(|b| b.is_ascii_whitespace())
+                    .next()
+                    .is_some_and(|word| word.eq_ignore_ascii_case(b"SELECT"))
+        });
+        let http = HttpClient::with_adapter(adapter)
             .with_base_uri(&base_url)
             .map_err(|error| Error::Dsn(error.to_string()))?
             .with_timeout(DEFAULT_TIMEOUT)
@@ -258,6 +272,40 @@ impl Client {
         self.send_with_retries(&statement.query, "application/x-ndjson", body.into()).await
     }
 
+    /// Runs a read query and returns ClickHouse's response body. `sql` is sent as the request
+    /// body; each `(name, value)` of `params` fills the query parameter `{name:Type}`
+    /// (`param_<name>=<value>`). A SELECT with only bindings in the URL retries once
+    /// on a reused connection reset before headers.
+    pub async fn select(&self, sql: &str, params: &[(String, String)]) -> Result<Bytes> {
+        let mut query: Vec<(String, &str)> = Vec::with_capacity(params.len() + self.settings.len());
+        for (name, value) in params {
+            query.push((format!("param_{name}"), value.as_str()));
+        }
+        for (key, value) in &self.settings {
+            query.push((key.clone(), value.as_str()));
+        }
+        let outcome = self
+            .http
+            .post("")
+            .query(&query)
+            .header("content-type", "text/plain; charset=utf-8")
+            .header("X-ClickHouse-Database", self.database())
+            .body(Bytes::from(sql.to_owned()))
+            .send()
+            .await;
+        let response = match outcome {
+            Ok(response) => response,
+            Err(HttpError::Timeout(_)) => return Err(Error::Timeout(self.timeout)),
+            Err(error) => return Err(Error::Http(error.to_string())),
+        };
+        let status = response.status().as_u16();
+        let body = response.into_body();
+        if !(200..300).contains(&status) {
+            return Err(Error::Server { status, body: String::from_utf8_lossy(&body).into_owned() });
+        }
+        Ok(body)
+    }
+
     async fn send_with_retries(&self, sql: &str, content_type: &str, body: Bytes) -> Result<()> {
         for wait in &self.retries {
             match self.send_once(sql, content_type, body.clone()).await {
@@ -316,6 +364,37 @@ impl Client {
             Err(error) => Err(Error::Http(error.to_string())),
         }
     }
+}
+
+/// Formats a Unix timestamp in milliseconds as a UTC ClickHouse `DateTime64(3)` string
+/// (`YYYY-MM-DD HH:MM:SS.mmm`).
+///
+/// ```
+/// assert_eq!(utopia_clickhouse::datetime64(0), "1970-01-01 00:00:00.000");
+/// assert_eq!(utopia_clickhouse::datetime64(1_764_442_800_007), "2025-11-29 19:00:00.007");
+/// assert_eq!(utopia_clickhouse::datetime64(-1), "1969-12-31 23:59:59.999");
+/// ```
+pub fn datetime64(millis: i64) -> String {
+    let seconds = millis.div_euclid(1_000);
+    let ms = millis.rem_euclid(1_000);
+    let days = seconds.div_euclid(86_400);
+    let sod = seconds.rem_euclid(86_400);
+    let hour = sod / 3_600;
+    let minute = (sod % 3_600) / 60;
+    let second = sod % 60;
+
+    // Howard Hinnant's civil-from-days algorithm: proleptic Gregorian calendar from days since 1970-01-01.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe as i64 + era * 400 + i64::from(month <= 2);
+
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}.{ms:03}")
 }
 
 /// `/^[A-Za-z_][A-Za-z0-9_]*$/`: safe unquoted ClickHouse database identifier.
@@ -382,6 +461,21 @@ mod tests {
     }
 
     #[test]
+    fn datetime64_formats_utc_milliseconds() {
+        assert_eq!(datetime64(0), "1970-01-01 00:00:00.000");
+        assert_eq!(datetime64(-1), "1969-12-31 23:59:59.999");
+        assert_eq!(datetime64(-86_400_000), "1969-12-31 00:00:00.000");
+        assert_eq!(datetime64(1_764_442_800_007), "2025-11-29 19:00:00.007");
+        // Leap day in a 4-year leap year (2024-02-29 23:59:59.500 UTC).
+        assert_eq!(datetime64(1_709_251_199_500), "2024-02-29 23:59:59.500");
+        // Leap day in a 400-year leap century (2000-02-29 00:00:00.000 UTC).
+        assert_eq!(datetime64(951_782_400_000), "2000-02-29 00:00:00.000");
+        // Non-leap century: 1900-02-28 rolls straight to 1900-03-01.
+        assert_eq!(datetime64(-2_203_891_200_001), "1900-02-28 23:59:59.999");
+        assert_eq!(datetime64(-2_203_891_200_000), "1900-03-01 00:00:00.000");
+    }
+
+    #[test]
     fn from_dsn_parses_defaults_and_rejects_invalid_database() {
         let client = Client::from_dsn("clickhouse://localhost").unwrap();
         assert_eq!(client.base_url, "http://localhost:8123/");
@@ -409,6 +503,79 @@ mod tests {
         let invalid = Client::from_dsn("clickhouse://localhost:8123/123bad").unwrap_err();
         assert!(matches!(invalid, Error::Dsn(_)));
         assert!(matches!(client.with_database("123bad"), Err(Error::Dsn(_))));
+    }
+
+    #[tokio::test]
+    async fn only_a_read_reset_on_a_reused_socket_is_replayed() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::from_dsn(&format!("clickhouse://{}", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut first, _) = listener.accept().await.unwrap();
+            read_request(&mut first).await;
+            first.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+            let read = read_request(&mut first).await;
+            assert!(read.ends_with("SELECT {p0:String}"));
+            first.set_zero_linger().unwrap();
+            drop(first);
+
+            let (mut fresh, _) = listener.accept().await.unwrap();
+            assert_eq!(read_request(&mut fresh).await, read);
+            fresh.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await.unwrap();
+            assert!(read_request(&mut fresh).await.contains("INSERT"));
+            fresh.set_zero_linger().unwrap();
+            drop(fresh);
+
+            let (mut last, _) = listener.accept().await.unwrap();
+            assert!(read_request(&mut last).await.ends_with("SELECT 3"));
+            last.set_zero_linger().unwrap();
+            drop(last);
+            assert!(tokio::time::timeout(Duration::from_millis(200), listener.accept()).await.is_err());
+        });
+        client.select("SELECT 1", &[]).await.unwrap();
+        let body = client.select("SELECT {p0:String}", &[("p0".into(), "a b".into())]).await.unwrap();
+        assert_eq!(body, "ok");
+        assert!(client.insert_json_each_row("events", "{}").await.is_err());
+        assert!(client.select("SELECT 3", &[]).await.is_err());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_select_body_with_sql_in_the_url_is_sent_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = Client::from_dsn(&format!("clickhouse://{}", listener.local_addr().unwrap())).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read_request(&mut socket).await;
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+            let request = read_request(&mut socket).await;
+            assert!(request.starts_with("POST /?query=INSERT%20INTO%20events "));
+            assert!(request.ends_with("SELECT 2"));
+            socket.set_zero_linger().unwrap();
+            drop(socket);
+            assert!(tokio::time::timeout(Duration::from_millis(200), listener.accept()).await.is_err());
+        });
+        client.select("SELECT 1", &[]).await.unwrap();
+        let split = client.with_setting("query", "INSERT INTO events");
+        assert!(split.select("SELECT 2", &[]).await.is_err());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn select_sends_the_sql_as_body_and_binds_parameters() {
+        let (port, requests) = server(&[200, 500]).await;
+        let client = Client::from_dsn(&format!("clickhouse://appwrite:secret@127.0.0.1:{port}/appwrite")).unwrap();
+        let params = [("p0".to_owned(), "a b".to_owned())];
+        client.select("SELECT {p0:String} FORMAT JSON", &params).await.unwrap();
+        {
+            let requests = requests.lock().unwrap();
+            let request = &requests[0];
+            let request_line = request.lines().next().unwrap();
+            assert!(request_line.starts_with("POST /?param_p0=a%20b "), "{request_line}");
+            assert!(request.contains("x-clickhouse-database: appwrite\r\n"), "{request}");
+            assert!(request.ends_with("\r\n\r\nSELECT {p0:String} FORMAT JSON"), "{request}");
+        }
+        let error = client.select("SELECT 1", &[]).await.unwrap_err();
+        assert!(matches!(error, Error::Server { status: 500, .. }), "{error:?}");
     }
 
     #[tokio::test]

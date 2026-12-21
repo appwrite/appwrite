@@ -112,6 +112,7 @@ const USAGE_RESOURCE_TYPE_ICON_MAP: Record<string, LucideIcon> = {
   dedicateddatabase: Database,
   dedicateddatabases: Database,
   video: VIDEOS_PRODUCT_ICON,
+  message: MessageSquare,
 }
 
 /** Leading icon for usage breakdown rows grouped by resource type. */

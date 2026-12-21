@@ -5,6 +5,7 @@
 # runtimes see the server Appwrite runs on.
 #
 #   tests/compat/database/services.sh up     # start it
+#   tests/compat/database/services.sh up-replay  # fresh servers for recorded cases only
 #   bin/compat check database
 #   tests/compat/database/services.sh down   # stop it
 #
@@ -35,6 +36,20 @@ network="${COMPAT_NETWORK:-appwrite}"
 image="${COMPAT_POSTGRES_IMAGE:-appwrite/postgres:0.1.0}"
 mariadb_image="${COMPAT_MARIADB_IMAGE:-mariadb:10.11}"
 mysql_image="${COMPAT_MYSQL_IMAGE:-mysql:8.0.43}"
+mongo_image="${COMPAT_MONGO_IMAGE:-mongo:8.3.17}"
+redis_image="${COMPAT_REDIS_IMAGE:-redis:7.4.7-alpine}"
+
+# Pulls an image that is not here yet, three times at most: a registry that
+# resets the connection fails a pull now and then.
+pull() {
+    docker image inspect "$1" >/dev/null 2>&1 && return 0
+    for attempt in 1 2 3; do
+        docker pull --quiet "$1" >/dev/null && return 0
+        echo "pulling $1 failed (attempt $attempt of 3)" >&2
+        [ "$attempt" -lt 3 ] && sleep 10
+    done
+    return 1
+}
 
 # Starts a MariaDB/MySQL server (container, image, host port, server and
 # client binaries, then any server options of its own) and waits until it
@@ -64,8 +79,69 @@ mysql_up() {
     return 1
 }
 
+# Starts the MongoDB the MongoDB adapter's cases run on (`database-mongo`,
+# compat-database-mongo:27017, localhost:16717): the image of
+# docker-compose.yml's `mongodb` service, as a single-node replica set with
+# authentication, as Appwrite runs it, so transactions work. The Rust driver
+# and the runner dial it directly, since the set advertises its member by its
+# network name. Each case works in its own database (`${ns}`).
+mongo_up() {
+    # Recorded TTL polls replay without PHP's sleeps. Keep the expired row
+    # until both drivers have checked it. Normal up retains physical expiry
+    # for the recorder and the database integration suite.
+    local ttl_monitor=true
+    if [ "$1" = up-replay ]; then
+        ttl_monitor=false
+    fi
+    if ! docker ps --format '{{.Names}}' | grep -qx compat-database-mongo; then
+        # A replica set with authentication needs a keyfile its members share. WiredTiger keeps
+        # a file open per collection and index, and the cases make thousands, so the open-file
+        # limit is docker-compose.yml's.
+        docker run -d --rm --network "$network" --name compat-database-mongo -p 16717:27017 \
+            --tmpfs /data/db:rw --ulimit nofile=262144:262144 \
+            -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=password \
+            --entrypoint bash "$mongo_image" -c '
+                openssl rand -base64 756 > /etc/mongo-keyfile
+                chmod 400 /etc/mongo-keyfile
+                chown mongodb:mongodb /etc/mongo-keyfile
+                exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.5
+            ' >/dev/null
+    fi
+    for _ in $(seq 1 120); do
+        state=$(docker exec compat-database-mongo mongosh -u root -p password --authenticationDatabase admin --quiet --eval "
+            try {
+                const hello = db.adminCommand({hello: 1});
+                if (hello.isWritablePrimary && hello.setName === 'rs0') {
+                    if (!db.adminCommand({setParameter: 1, ttlMonitorEnabled: $ttl_monitor}).ok) quit(1);
+                    // Writes acknowledged by the one member, so a write's
+                    // latency is its round trip, not the journal's interval.
+                    db.adminCommand({setDefaultRWConcern: 1, defaultWriteConcern: {w: 1}});
+                    print('ready');
+                    quit(0);
+                }
+            } catch (e) {}
+            try { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'compat-database-mongo:27017'}]}); } catch (e) {}
+            print('waiting');
+        " 2>/dev/null || true)
+        if [ "$state" = "ready" ]; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "compat-database-mongo did not become ready" >&2
+    return 1
+}
+
 case "${1:-up}" in
-up)
+up|up-replay)
+    pids=()
+    for each in "$image" "$redis_image" "$mariadb_image" "$mysql_image" "$mongo_image"; do
+        pull "$each" &
+        pids+=("$!")
+    done
+    for pid in "${pids[@]}"; do
+        wait "$pid"
+    done
     if ! docker ps --format '{{.Names}}' | grep -qx compat-database-postgres; then
         docker run -d --rm --network "$network" --name compat-database-postgres \
             -e POSTGRES_USER=root -e POSTGRES_PASSWORD=password -e POSTGRES_DB=root \
@@ -73,7 +149,7 @@ up)
     fi
     if ! docker ps --format '{{.Names}}' | grep -qx compat-database-redis; then
         docker run -d --rm --network "$network" --name compat-database-redis \
-            -p 16479:6379 "${COMPAT_REDIS_IMAGE:-redis:7.4.7-alpine}" >/dev/null
+            -p 16479:6379 "$redis_image" >/dev/null
     fi
     for _ in $(seq 1 90); do
         if docker exec compat-database-redis redis-cli ping >/dev/null 2>&1 \
@@ -98,6 +174,7 @@ up)
                 >/dev/null
             mysql_up compat-database-mariadb "$mariadb_image" 16306 mariadbd mariadb
             mysql_up compat-database-mysql "$mysql_image" 16307 mysqld mysql --skip-log-bin
+            mongo_up "${1:-up}"
             exit 0
         fi
         sleep 1
@@ -109,9 +186,10 @@ down)
     docker stop compat-database-postgres compat-database-redis >/dev/null 2>&1 || true
     docker stop compat-database-mariadb >/dev/null 2>&1 || true
     docker stop compat-database-mysql >/dev/null 2>&1 || true
+    docker stop compat-database-mongo >/dev/null 2>&1 || true
     ;;
 *)
-    echo "usage: $0 up|down" >&2
+    echo "usage: $0 up|up-replay|down" >&2
     exit 2
     ;;
 esac

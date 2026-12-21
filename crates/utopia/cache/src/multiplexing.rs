@@ -665,12 +665,20 @@ impl<K: Codec> Adapter for Multiplexing<K> {
         true
     }
 
+    fn refill_blocked(&self, key: &str) -> impl Future<Output = Result<bool>> + Send {
+        versioned::refill_blocked(self, self.grace_ms, key)
+    }
+
     fn version(&self, key: &str) -> impl Future<Output = Result<String>> + Send {
         versioned::version(self, key)
     }
 
     fn load_versioned(&self, key: &str) -> impl Future<Output = Result<Snapshot>> + Send {
         versioned::load_versioned(self, &self.envelope, key)
+    }
+
+    fn peek_versioned(&self, key: &str) -> impl Future<Output = Result<Option<Snapshot>>> + Send {
+        versioned::peek_versioned(self, &self.envelope, key)
     }
 
     async fn compare_and_swap(&self, key: &str, data: &Value, hash: &str, version: &str) -> Result<Option<String>> {

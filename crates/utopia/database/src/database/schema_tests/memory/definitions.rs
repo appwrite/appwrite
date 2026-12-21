@@ -11,7 +11,7 @@ use super::{collection, memory};
 use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::database::testing::block_on;
-use crate::database::{Hook, MAX_ARRAY_INDEX_LENGTH, METADATA, collection_definition};
+use crate::database::{Database, Hook, MAX_ARRAY_INDEX_LENGTH, METADATA, collection_definition};
 use crate::document::Document;
 use crate::error::Result;
 use crate::event::Event;
@@ -113,6 +113,22 @@ fn metadata_collection_reads_are_the_definition() {
 
         let read = db.get_document(METADATA, METADATA, Vec::new(), false).await.unwrap();
         assert_eq!(read.as_array(), collection_definition().document().as_array());
+    });
+}
+
+/// A read skipping only filters that populate may fill a definition, which
+/// holds when no attribute of a definition has such a filter.
+#[test]
+fn no_filter_of_the_metadata_collection_populates() {
+    block_on(async {
+        let (_, _db) = memory().await;
+        let definition = collection_definition();
+        let filters: Vec<&String> = definition.attributes().unwrap().iter().flat_map(|a| &a.filters).collect();
+        assert!(!filters.is_empty());
+        for name in filters {
+            let filter = Database::global_filter(name).unwrap_or_else(|| panic!("'{name}' is not registered"));
+            assert!(!filter.populates(), "'{name}' populates");
+        }
     });
 }
 

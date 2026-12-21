@@ -3,6 +3,7 @@ import { Info } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 /** What the plan includes of an alerting resource, and an upgrade link once the cap is reached. */
 export function PlanAllowance({
@@ -27,7 +28,11 @@ export function PlanAllowance({
             variant="outline"
             className="h-7 text-[12px]"
           >
-            <Link to="/upgrade" search={{ orgId: organizationId }}>
+            <Link
+              to="/upgrade"
+              search={{ orgId: organizationId }}
+              {...analyticsAttrs('monitor-allowance-upgrade')}
+            >
               {t('Upgrade')}
             </Link>
           </Button>

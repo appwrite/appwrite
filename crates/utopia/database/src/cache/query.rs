@@ -180,7 +180,7 @@ impl Query {
             let typed: Array = item
                 .iter()
                 .filter(|(k, _)| matches!(k, php_std::types::KeyRef::Str(_)))
-                .map(|(k, v)| (k.to_owned(), crate::value::from_plain(v.clone())))
+                .map(|(k, v)| (k.to_owned(), crate::value::from_plain_ref(v)))
                 .collect();
             documents.push(Document::from_storage(typed)?);
         }

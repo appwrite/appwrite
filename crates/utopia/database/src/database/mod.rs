@@ -51,8 +51,10 @@ mod filters;
 mod hooks;
 mod indexes;
 mod keys;
+mod memo;
 mod queries;
 mod raw;
+pub mod readback;
 mod relationships;
 mod retry;
 mod scopes;
@@ -89,6 +91,7 @@ pub(crate) mod testing_intercepted;
 pub(crate) mod testing_memory;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 
 use async_trait::async_trait;
@@ -101,7 +104,22 @@ pub use futures_util::stream::BoxStream;
 pub use consts::*;
 pub use filters::Filter;
 pub use hooks::Hook;
-pub use transactions::Context;
+pub use transactions::{CommitOutcome, Context};
+
+/// Enables or disables the process-wide in-memory caches of parsed collection
+/// definitions, collections, and built documents.
+///
+/// Enabled by default for high-QPS servers. Low-frequency background tasks and
+/// schedulers can pass `false` at startup to avoid retaining built model copies
+/// in RAM between ticks while still using the external cache backend. Passing
+/// `false` also drops any models already kept.
+pub fn set_model_cache_enabled(enabled: bool) {
+    memo::set_enabled(enabled);
+    if !enabled {
+        collections::clear_memos();
+        documents::cached::clear_memos();
+    }
+}
 
 use crate::adapter::{Adapter, Profile};
 use crate::cache::{Invalidator, Query as QueryCache};
@@ -116,6 +134,10 @@ use crate::state::Scoped;
 use crate::validator::authorization::Authorization;
 use crate::validator::queries::documents::Documents as DocumentsValidator;
 use crate::value::Value;
+
+/// The branches every fan-out on a database runs beside its callers' unless
+/// [`Database::set_fan_out`] says otherwise: a cold user's eight sub-queries in one round.
+pub const FAN_OUT: usize = 7;
 
 /// Per-relationship nested selections: relationship key => the select
 /// queries to apply on the related collection, in PHP's key order.
@@ -170,6 +192,24 @@ impl std::fmt::Debug for Database {
     }
 }
 
+/// A handle on a [`Database`] that does not keep it open: what a hook registered on a database
+/// holds of it, since the database holds the hook.
+#[derive(Clone)]
+pub struct WeakDatabase(std::sync::Weak<Inner>);
+
+impl WeakDatabase {
+    /// The database, while any [`Database`] clone of it is still held.
+    pub fn upgrade(&self) -> Option<Database> {
+        self.0.upgrade().map(|inner| Database { inner })
+    }
+}
+
+impl std::fmt::Debug for WeakDatabase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WeakDatabase").finish_non_exhaustive()
+    }
+}
+
 /// What every clone of a [`Database`] shares.
 pub(crate) struct Inner {
     /// `$adapter`.
@@ -183,10 +223,14 @@ pub(crate) struct Inner {
     /// id; a scope is open from the outermost `withInvalidationScope()` to
     /// its end).
     pub(crate) context: Scoped<Option<Arc<Context>>>,
+    /// An opt-in observer scoped to a single document mutation.
+    write_observer: Scoped<Option<Arc<transactions::WriteObserver>>>,
     /// The source, destination, write filters and error callbacks of a
     /// database that is a [`crate::mirror::Mirror`], set once by
     /// [`crate::mirror::Mirror::new`].
     pub(crate) mirror: OnceLock<Arc<crate::mirror::Parts>>,
+    /// Whether a read that fails with a lost connection runs again once ([`Database::replaying`]).
+    pub(crate) replays_reads: AtomicBool,
 }
 
 /// The scoped toggles of a database (PHP's `State\Value` properties).
@@ -202,7 +246,7 @@ pub(crate) struct Toggles {
     pub(crate) filtering: Scoped<bool>,
     /// `$filterExclusions`: the names of the filters turned off (with
     /// whether each is), `None` for PHP's `null`.
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity, reason = "spells out PHP's nullable, shared filter list where it is declared")]
     pub(crate) filter_exclusions: Scoped<Option<Arc<Vec<(String, bool)>>>>,
     /// `$validation`.
     pub(crate) validation: Scoped<bool>,
@@ -216,6 +260,9 @@ pub(crate) struct Toggles {
     pub(crate) grant_checking: Scoped<bool>,
     /// `$rewriting`: whether query hooks rewrite the queries of reads.
     pub(crate) rewriting: Scoped<bool>,
+    /// Whether a read may select a relationship attribute's stored column (internal: the
+    /// relationship hook's own reads, which skip population).
+    pub(crate) relationship_columns: Scoped<bool>,
 }
 
 impl Default for Toggles {
@@ -232,6 +279,7 @@ impl Default for Toggles {
             ignoring_duplicates: Scoped::new(false),
             grant_checking: Scoped::new(false),
             rewriting: Scoped::new(true),
+            relationship_columns: Scoped::new(false),
         }
     }
 }
@@ -299,9 +347,16 @@ pub(crate) struct Settings {
     pub(crate) sum_validators: HashMap<String, Arc<crate::validator::query::aggregate::Aggregate>>,
     /// `$definitionFillsFail` (`Trait\Transactions`).
     pub(crate) definition_fills_fail: bool,
+    /// The branches every fan-out on this database may run beside its caller's ([`Database::fan_out`]).
+    pub(crate) fan_out: Arc<utopia_async::sync::Semaphore>,
 }
 
 impl Database {
+    /// A handle on this database that does not keep it open ([`WeakDatabase`]).
+    pub fn downgrade(&self) -> WeakDatabase {
+        WeakDatabase(Arc::downgrade(&self.inner))
+    }
+
     /// A database over `adapter`, caching in `cache`.
     ///
     /// Gives the database and the adapter a fresh [`Authorization`], maps the
@@ -339,9 +394,12 @@ impl Database {
                     documents_validators: HashMap::new(),
                     sum_validators: HashMap::new(),
                     definition_fills_fail: false,
+                    fan_out: Arc::new(utopia_async::sync::Semaphore::new(FAN_OUT)),
                 }),
                 toggles: Toggles::default(),
+                replays_reads: AtomicBool::new(false),
                 context: Scoped::new(None),
+                write_observer: Scoped::new(None),
                 mirror: OnceLock::new(),
             }),
         }
@@ -370,6 +428,25 @@ impl Database {
         Ok(database)
     }
 
+    /// Up to `wanted` branches a fan-out may run beside its caller's own, held until the permit
+    /// drops; `None` when none is free. Each branch holds at most one connection at a time, so
+    /// nested fan-outs (a page of users, each user's sub-queries) together hold at most
+    /// [`Database::set_fan_out`] connections more than their caller. Never waits, so a nested
+    /// fan-out that finds none runs its branches one by one instead.
+    pub fn fan_out(&self, wanted: usize) -> Option<utopia_async::sync::OwnedSemaphorePermit> {
+        let branches = self.settings().fan_out.clone();
+        let count = u32::try_from(wanted.min(branches.available_permits())).ok().filter(|count| *count > 0)?;
+        branches.try_acquire_many_owned(count).ok()
+    }
+
+    /// How many branches every fan-out on this database may run at once beside their callers'
+    /// ([`Database::fan_out`]): [`FAN_OUT`] unless set. A database on a pool sets it from the
+    /// pool's size, so one request cannot take the whole pool.
+    pub fn set_fan_out(&self, branches: usize) -> &Self {
+        self.settings().fan_out = Arc::new(utopia_async::sync::Semaphore::new(branches));
+        self
+    }
+
     /// Locks the settings for one read or write. Never hold the guard
     /// across an `.await`.
     pub(crate) fn settings(&self) -> MutexGuard<'_, Settings> {
@@ -377,7 +454,8 @@ impl Database {
     }
 
     /// Whether `other` is a handle of this same database.
-    pub fn same(&self, other: &Database) -> bool {
+    #[cfg(test)]
+    pub(crate) fn same(&self, other: &Database) -> bool {
         Arc::ptr_eq(&self.inner, &other.inner)
     }
 
@@ -573,6 +651,44 @@ impl Database {
         self
     }
 
+    /// Makes a read that fails with a lost connection run again once, on another connection the
+    /// pool hands out after taking the lost one back: a document read, a find, a count or a sum,
+    /// outside a transaction. A write is never run again, since whether it applied is unknown.
+    ///
+    /// PHP: `Appwrite\Cloud\Database\DedicatedPool::attempt()` for a read, which a dedicated
+    /// database's pool is built with; off by default, as for every other pool.
+    pub fn set_replay_reads(&self, replay: bool) -> &Self {
+        self.inner.replays_reads.store(replay, Ordering::Relaxed);
+        for db in self.mirrored() {
+            db.set_replay_reads(replay);
+        }
+        self
+    }
+
+    /// Whether a read that fails with a lost connection runs again once ([`Self::set_replay_reads`]).
+    pub fn replays_reads(&self) -> bool {
+        self.inner.replays_reads.load(Ordering::Relaxed)
+    }
+
+    /// Runs `read`, and once more when it failed with a lost connection
+    /// ([`crate::connection::is_lost`]) and this database replays reads outside a transaction,
+    /// whose statements belong to the connection that held it. It stacks on the driver's own
+    /// reconnect-and-rerun of a statement, as `DedicatedPool::attempt()` stacks on PHP's `PDO::__call()`.
+    pub(crate) async fn replaying<T, F, Fut>(&self, read: F) -> Result<T>
+    where
+        F: Fn() -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        match read().await {
+            Err(e)
+                if self.replays_reads() && !self.inner.adapter.in_transaction() && crate::connection::is_lost(&e) =>
+            {
+                read().await
+            }
+            result => result,
+        }
+    }
+
     /// `getCacheName()`.
     pub fn cache_name(&self) -> String {
         self.settings().cache_name.clone()
@@ -588,7 +704,8 @@ impl Database {
         self
     }
 
-    /// `$cacheWriterTimeout`.
+    /// `$cacheWriterTimeout`: what [`Database::set_cache_writer_timeout`] set, or
+    /// [`crate::cache::Scope::WRITER_TIMEOUT`].
     pub fn cache_writer_timeout(&self) -> i64 {
         self.settings().cache_writer_timeout
     }
@@ -829,6 +946,19 @@ impl Database {
             db.clear_document_types();
         }
         self.settings().document_types = vec![(METADATA.to_owned(), crate::collection::CLASS.to_owned())];
+    }
+
+    /// With `Some`, makes the adapter refuse every statement that does not
+    /// read and report each refusal ([`Adapter::set_read_only`]), on this
+    /// database and its mirrors; `None` makes them writable again.
+    ///
+    /// Rust only.
+    pub fn set_read_only(&self, refused: Option<crate::adapter::Refused>) -> &Self {
+        self.inner.adapter.set_read_only(refused.clone());
+        for db in self.mirrored() {
+            db.set_read_only(refused.clone());
+        }
+        self
     }
 
     /// Whether `ALTER TABLE` statements take `LOCK=SHARED`, on adapters that

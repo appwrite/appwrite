@@ -12,7 +12,7 @@ You can add the MCP server to various AI tools and code editors:
 {% cards_item href="/docs/tooling/ai/agents/codex" title="Codex" icon="codex" %}
 {% /cards_item %}
 
-{% cards_item href="/docs/tooling/ai/agents/cursor" title="Cursor" icon="cursor-ai" %}
+{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/vibe-coding/claude-desktop" title="Claude Desktop" icon="claude" %}
@@ -31,9 +31,6 @@ You can add the MCP server to various AI tools and code editors:
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/antigravity" title="Google Antigravity" icon="google-antigravity" %}
-{% /cards_item %}
-
-{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/pi" title="Pi" icon="pi" %}
@@ -54,7 +51,7 @@ You can add the MCP server to various AI tools and code editors:
 {% cards_item href="/docs/tooling/ai/agents/codex" title="Codex" icon="codex" %}
 {% /cards_item %}
 
-{% cards_item href="/docs/tooling/ai/agents/cursor" title="Cursor" icon="cursor-ai" %}
+{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/vibe-coding/claude-desktop" title="Claude Desktop" icon="claude" %}
@@ -73,9 +70,6 @@ You can add the MCP server to various AI tools and code editors:
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/antigravity" title="Google Antigravity" icon="google-antigravity" %}
-{% /cards_item %}
-
-{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/pi" title="Pi" icon="pi" %}

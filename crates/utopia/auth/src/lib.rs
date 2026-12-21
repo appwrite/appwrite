@@ -1,25 +1,55 @@
-//! The password hash algorithms of `utopia-php/auth` (`Utopia\Auth\Hashes`) that PHP
-//! itself does not provide: the scrypt KDF of the PECL `scrypt` extension, Firebase's
-//! modified scrypt, and phpass's portable hashes. The rest (`password_hash()`,
-//! `password_verify()`, `crypt()`, `hash()`) are PHP's own functions, ported in `php-std`.
+//! Password hash algorithms for checking passwords imported from other systems, and, behind
+//! features, the rest of what signing users in takes.
+//!
+//! With no features, the crate has three algorithms: the scrypt KDF of RFC 7914
+//! ([`scrypt`]), Firebase's modified scrypt ([`firebase`]), and the portable `$P$` and `$H$`
+//! hashes of phpass ([`phpass`]). With them, users imported from Firebase Authentication, or
+//! from apps that hash with phpass (WordPress, phpBB), keep their passwords. [`hash_equals`]
+//! compares secrets in constant time, and [`random_bytes`] and [`password_salt`] draw secure
+//! random bytes and salts.
+//!
+//! Feature `jwt` adds HS256 JSON Web Tokens. Feature `service` adds the rest as Rust values: a
+//! `Hash` trait over Argon2, bcrypt, scrypt, SHA, MD5 and the other algorithms (`hashes`),
+//! proofs (passwords, one-time codes, tokens, passphrases), a session `Store`, RS256 JWTs,
+//! OAuth2 request values and WebAuthn passkeys.
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/auth`.
+//!
+//! | PHP | Rust |
+//! |---|---|
+//! | `scrypt()` of the PECL `scrypt` extension, called by `Utopia\Auth\Hashes\Scrypt` and `ScryptModified` | [`scrypt::scrypt`] |
+//! | the modified scrypt `Hashes\ScryptModified` computes | [`firebase`] |
+//! | the phpass pieces `Hashes\PHPass` implements | [`phpass`] |
+//! | `random_bytes()`, `hash_equals()`, the salt `password_hash()` draws | [`random_bytes`], [`hash_equals`], [`password_salt`] |
+//! | `Utopia\Auth\Hashes\*` | `hashes` (feature `service`) |
+//! | `Utopia\Auth\Proof`, `Proofs\*` | `proofs` (feature `service`) |
+//! | `Utopia\Auth\Issuer`, `Issuers\*`, `Verifier`, `Verifiers\*` | `jwt` (feature `jwt` or `service`) |
+//! | `Utopia\Auth\OAuth2\*`, `Passkeys\*`, `Store` | `oauth2`, `passkeys`, `Store` (feature `service`) |
+//!
+//! With no features, the crate has the algorithms of `Utopia\Auth\Hashes` that PHP itself does
+//! not provide. The rest (`password_hash()`, `password_verify()`, `crypt()`, `hash()`) are
+//! PHP's own functions, ported in `php-std`.
 //!
 //! Every function here returns what PHP returns for the same input, byte for byte, including
 //! where PHP fails: [`scrypt::scrypt`] fails as `scrypt()` does, with its `Error`s, its
 //! warnings and its `false`.
+#![forbid(unsafe_code)]
 
 pub mod firebase;
 pub mod phpass;
 pub mod scrypt;
 
-// Hashing, proofs, session stores, JWTs, OAuth2 values and passkeys as Rust values, for
-// Appwrite's Rust services (`service`). The PHP extension uses the checks above alone.
-#[cfg(feature = "service")]
+// Pure-Rust HS256 JWTs (`jwt`) and full Rust services types (`service`).
+// The PHP extension leaves both features off and builds the checks above alone.
+#[cfg(any(feature = "jwt", feature = "service"))]
 mod error;
 #[cfg(feature = "service")]
 mod hash;
 #[cfg(feature = "service")]
 pub mod hashes;
-#[cfg(feature = "service")]
+#[cfg(any(feature = "jwt", feature = "service"))]
 pub mod jwt;
 #[cfg(feature = "service")]
 pub mod oauth2;
@@ -34,7 +64,7 @@ pub mod random;
 #[cfg(feature = "service")]
 mod store;
 
-#[cfg(feature = "service")]
+#[cfg(any(feature = "jwt", feature = "service"))]
 pub use error::Error;
 #[cfg(feature = "service")]
 pub use hash::Hash;

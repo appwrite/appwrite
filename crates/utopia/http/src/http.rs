@@ -30,7 +30,7 @@ use crate::resources::{Resource, Resources};
 use crate::response::Response;
 use crate::route::Route;
 use crate::router::{Match, PathParams, Router};
-use crate::telemetry::{Attribute, Instruments, NoTelemetry, Telemetry};
+use crate::telemetry::{Attribute, Instruments, Telemetry};
 
 use at::At;
 pub use route_builder::RouteBuilder;
@@ -57,7 +57,7 @@ pub struct Http {
     compression: Option<Compression>,
     resources: Arc<Resources>,
     timezone: String,
-    instruments: Instruments,
+    instruments: Option<Instruments>,
 }
 
 impl Default for Http {
@@ -87,7 +87,7 @@ impl Http {
             compression: None,
             resources: Arc::new(Resources::new()),
             timezone: timezone.to_owned(),
-            instruments: Instruments::new(&NoTelemetry),
+            instruments: None,
         }
     }
 
@@ -107,7 +107,7 @@ impl Http {
     ///
     /// PHP: `setTelemetry($telemetry)`.
     pub fn set_telemetry(&mut self, telemetry: &dyn Telemetry) {
-        self.instruments = Instruments::new(telemetry);
+        self.instruments = Some(Instruments::new(telemetry));
     }
 
     /// The compression settings, when set.
@@ -511,14 +511,15 @@ impl Http {
     ///
     /// PHP: `run($request, $response)`.
     pub async fn run(&self, request: &Request, response: &mut Response, context: &Arc<Resources>) -> Result<()> {
+        let Some(instruments) = &self.instruments else {
+            return self.run_internal(request, response, context).await;
+        };
         let method = Attribute::Str(request.method().to_owned());
         let scheme = Attribute::Str(request.protocol());
-        self.instruments
-            .active_requests
-            .add(1, &[("http.request.method", method.clone()), ("url.scheme", scheme.clone())]);
+        instruments.active_requests.add(1, &[("http.request.method", method.clone()), ("url.scheme", scheme.clone())]);
         let start = std::time::Instant::now();
         if let Err(e) = self.run_internal(request, response, context).await {
-            self.instruments.active_requests.add(-1, &[("http.request.method", method), ("url.scheme", scheme)]);
+            instruments.active_requests.add(-1, &[("http.request.method", method), ("url.scheme", scheme)]);
             return Err(e);
         }
         let duration = start.elapsed().as_secs_f64();
@@ -532,10 +533,10 @@ impl Http {
             ("http.route", route),
             ("http.response.status_code", Attribute::Int(i64::from(response.status_code()))),
         ];
-        self.instruments.request_duration.record(duration, &attributes);
-        self.instruments.request_body_size.record(request.size() as f64, &attributes);
-        self.instruments.response_body_size.record(response.size() as f64, &attributes);
-        self.instruments.active_requests.add(-1, &[("http.request.method", method), ("url.scheme", scheme)]);
+        instruments.request_duration.record(duration, &attributes);
+        instruments.request_body_size.record(request.size() as f64, &attributes);
+        instruments.response_body_size.record(response.size() as f64, &attributes);
+        instruments.active_requests.add(-1, &[("http.request.method", method), ("url.scheme", scheme)]);
         Ok(())
     }
 
@@ -544,8 +545,7 @@ impl Http {
             let accept = request.header_line_or("accept-encoding", "");
             response.set_compression(&accept, compression);
         }
-        context.set("request", Arc::new(()));
-        context.set("response", Arc::new(()));
+        context.bind_request();
 
         let empty = PathParams::new();
         let none = Params::new();

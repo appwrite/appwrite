@@ -243,6 +243,20 @@ mod shape_having {
                 Query::having([Query::greater_than_equal("rows", 2), Query::less_than("total", 500)]),
             ],
             vec![
+                Query::sum("price", "total"),
+                Query::group_by(["name"]),
+                Query::having([Query::or([Query::greater_than("total", 10), Query::less_than("total", 1)])]),
+            ],
+            vec![
+                Query::count("*", "rows"),
+                Query::sum("price", "total"),
+                Query::group_by(["name"]),
+                Query::having([Query::or([
+                    Query::greater_than("rows", 2),
+                    Query::and([Query::equal("name", ["a"]), Query::less_than("total", 500)]),
+                ])]),
+            ],
+            vec![
                 Query::left_join("orders", "ord", on("$id", "customer")).unwrap(),
                 Query::count("*", "rows"),
                 Query::group_by(["ord.status"]),
@@ -308,9 +322,21 @@ mod shape_having {
                 vec![
                     total(),
                     by_name(),
-                    Query::having([Query::or([Query::greater_than("total", 10), Query::less_than("total", 1)])]),
+                    Query::having([Query::or([Query::greater_than("total", 10), Query::less_than("total", "abc")])]),
                 ],
-                "Aggregate alias \"total\" can only be compared at the top level of having",
+                "Query value is invalid for aggregate alias \"total\"",
+            ),
+            (
+                vec![
+                    total(),
+                    by_name(),
+                    Query::having([Query::or([Query::greater_than("total", 10), Query::starts_with("total", "1")])]),
+                ],
+                "Aggregate alias \"total\" cannot be compared with startsWith",
+            ),
+            (
+                vec![total(), by_name(), Query::having([Query::or([Query::greater_than("total", 10)])])],
+                "Or queries require at least two queries",
             ),
             (
                 vec![total(), by_name(), Query::having([q(Method::GreaterThan, "total", json!([1, 2]))])],

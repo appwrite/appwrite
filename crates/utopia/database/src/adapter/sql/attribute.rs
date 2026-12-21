@@ -8,20 +8,23 @@
 //! `addAttributeColumn()`, `getAttributeSqlType()`, `storesColumn()`,
 //! `addTableColumn()`, `assertVarcharSize()`, `addSpatialColumn()`,
 //! `getSpatialColumnSrid()`, `addVectorColumn()`, Postgres
-//! `refuseSharedColumnsOfAnotherType()` and `assertVectorDimensions()`.
+//! `refuseSharedColumnsOfAnotherType()` and `assertVectorDimensions()`;
+//! SQLite `holdsIndexOn()`.
 
 use php_std::pcre;
 use utopia_query::builder::Statement;
-use utopia_query::schema::{self as qs, ColumnType, Schema as _, Table};
+use utopia_query::schema::{self as qs, ColumnType, IndexType, Schema as _, Table};
 
-use super::pdo::ParamType;
+use super::exec::ParamType;
 use super::{Engine, Sql};
 use crate::adapter::{Adapter, SqlSchema};
 use crate::attribute::Attribute;
 use crate::capability::Capability;
+use crate::collection::Collection;
 use crate::database;
 use crate::error::{Error, Kind, Result};
 use crate::event::Event;
+use crate::index::Index;
 use crate::query::query_error;
 use crate::relationship::{RelationshipSide, RelationshipType};
 use crate::storage;
@@ -301,8 +304,7 @@ impl Sql {
         prepared.bind_value(1, string(self.table(&self.filter(collection))), ParamType::Str)?;
         let columns = async {
             self.execute(&mut prepared).await?;
-            let columns = prepared.statement.fetch_all_key_pair()?;
-            prepared.statement.close_cursor();
+            let columns = prepared.pairs()?;
             Ok::<_, Error>(columns)
         }
         .await
@@ -432,10 +434,9 @@ impl Sql {
             }
             let exceeds = async {
                 self.execute(&mut prepared).await?;
-                Ok::<_, Error>(prepared.statement.fetch_column(0)?.is_some())
+                Ok::<_, Error>(prepared.scalar(0)?.is_some())
             }
             .await;
-            prepared.statement.close_cursor();
             if exceeds? {
                 return Err(Error::truncate(format!(
                     "Attribute '{}' has values exceeding new size {size}",
@@ -470,7 +471,7 @@ impl Sql {
         match self.execute_statement(&sql, Event::AttributeDelete).await {
             Ok(done) => Ok(done),
             Err(e) if self.engine == Engine::Postgres => {
-                if e.kind() == Kind::Pdo && e.state() == Some("42703") && e.driver_code() == Some(7) {
+                if e.kind() == Kind::Driver && e.state() == Some("42703") {
                     return Ok(true);
                 }
                 Err(e)
@@ -488,16 +489,17 @@ impl Sql {
         if stored.is_empty() {
             return Err(Error::not_found("Collection not found"));
         }
-        let definition = crate::collection::Collection::from_document(&stored)?;
+        let definition = Collection::from_document(&stored)?;
         for index in definition.indexes()? {
+            if !self.holds_index_on(&name, index, &id).await? {
+                continue;
+            }
             if index.attributes == [id.clone()] {
                 self.delete_index_with_event(&name, &index.key, Event::AttributeDelete).await?;
-            } else if index.attributes.contains(&id) {
+            } else {
                 self.delete_index_with_event(&name, &index.key, Event::AttributeDelete).await?;
-                let remaining = crate::index::Index {
-                    attributes: index.attributes.iter().filter(|a| **a != id).cloned().collect(),
-                    ..index.clone()
-                };
+                let remaining = index
+                    .with_attributes(index.attributes.iter().filter(|attribute| **attribute != id).cloned().collect());
                 self.create_index_with_event(&name, &remaining, &[], &[], Event::AttributeDelete).await?;
             }
         }
@@ -507,6 +509,23 @@ impl Sql {
             Err(e) if e.message().contains("no such column") => Ok(true),
             Err(e) => Err(e),
         }
+    }
+
+    /// SQLite `holdsIndexOn()`: whether the engine still indexes `column`
+    /// under `index`, which the stored definition may list after the caller
+    /// already rebuilt it without the column.
+    async fn holds_index_on(&self, collection: &str, index: &Index, column: &str) -> Result<bool> {
+        if !index.attributes.iter().any(|attribute| attribute == column) {
+            return Ok(false);
+        }
+        if index.kind == IndexType::Fulltext {
+            let internal: Vec<String> =
+                index.attributes.iter().map(|attribute| storage::column(attribute).to_owned()).collect();
+            let table = self.fulltext_table_name(collection, &internal);
+            return Ok(self.find_fulltext_tables(collection).await?.contains(&table));
+        }
+        let name = format!("{}_{}_{collection}_{}", self.namespace(), self.tenant_segment(), self.filter(&index.key));
+        Ok(self.sqlite_index_columns(&name).await?.iter().any(|indexed| indexed == column))
     }
 
     /// `renameAttribute()`
@@ -767,7 +786,10 @@ impl Sql {
     }
 
     /// `addTableColumn()`: a database type as a schema column.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn add_table_column(
         &self,
         table: &mut SqlTable,

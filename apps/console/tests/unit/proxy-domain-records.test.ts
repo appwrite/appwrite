@@ -3,10 +3,13 @@ import { AppwriteException } from '@appwrite.io/console'
 import {
   getClaimRecord,
   getOrganizationDomainClaimRecord,
+  getOwnershipCheck,
+  getOwnershipHostname,
   getRecordName,
   getVerificationMethods,
   isDomainClaimError,
   isOrganizationDomainClaimError,
+  isOwnershipPending,
 } from '@/lib/utils/proxy-domains'
 
 describe('getRecordName', () => {
@@ -96,6 +99,42 @@ describe('getClaimRecord', () => {
     expect(getClaimRecord('in.mail.example.co.uk', 'project1').name).toBe(
       '_appwrite.in.mail',
     )
+  })
+})
+
+describe('ownership record of a contested rule', () => {
+  const cname = { type: 'CNAME', status: 'verified', required: false }
+
+  test('names the TXT record at _appwrite in front of the full domain', () => {
+    expect(getOwnershipHostname('app.example.com')).toBe(
+      '_appwrite.app.example.com',
+    )
+  })
+
+  test('finds no ownership check on an uncontested rule', () => {
+    const rule = { records: [cname] }
+    expect(getOwnershipCheck(rule)).toBeUndefined()
+    expect(isOwnershipPending(rule)).toBe(false)
+    expect(isOwnershipPending({ records: null })).toBe(false)
+  })
+
+  test('waits on a required TXT record until it is verified', () => {
+    const txt = { type: 'TXT', status: 'missing', required: true }
+    expect(getOwnershipCheck({ records: [cname, txt] })).toBe(txt)
+    expect(isOwnershipPending({ records: [cname, txt] })).toBe(true)
+    expect(
+      isOwnershipPending({
+        records: [cname, { ...txt, status: 'mismatch' }],
+      }),
+    ).toBe(true)
+  })
+
+  test('stops waiting once the holder proved it owns the domain', () => {
+    expect(
+      isOwnershipPending({
+        records: [cname, { type: 'TXT', status: 'verified', required: false }],
+      }),
+    ).toBe(false)
   })
 })
 

@@ -15,6 +15,8 @@ export const REVIEWS_GIT_PROVIDERS = [
   { id: 'github', name: 'GitHub', icon: '/icons/github.svg' },
   { id: 'gitlab', name: 'GitLab', icon: '/icons/gitlab.svg' },
   { id: 'bitbucket', name: 'Bitbucket', icon: '/icons/bitbucket.svg' },
+  { id: 'gitea', name: 'Gitea', icon: '/icons/gitea.svg' },
+  { id: 'origin', name: 'Origin', icon: '/icons/origin.svg' },
 ] as const
 
 export function ReviewsProviderMark({

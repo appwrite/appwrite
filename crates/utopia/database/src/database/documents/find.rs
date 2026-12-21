@@ -12,6 +12,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::time::Instant;
 
 use utopia_query::schema::IndexType;
 use utopia_query::{CursorDirection, Method, OrderDirection, Value as QValue};
@@ -25,10 +26,12 @@ use crate::adapter::Find;
 use crate::aggregation::Aggregation;
 use crate::capability::Capability;
 use crate::collection::{Collection, DOCUMENT_SECURITY};
+use crate::cooperative::Pace;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
 use crate::event::{Domain, Event};
 use crate::permission::PermissionType;
+use crate::phase;
 use crate::query::{ParsedQuery, Query};
 use crate::validator::query::aggregate::Aggregate;
 use crate::validator::query::joined::collection::Collection as JoinedCollection;
@@ -86,9 +89,26 @@ impl Database {
     ) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(async move {
             let definition = self.silent(self.get_collection(collection)).await?;
-            let queries = self.rewrite_queries(Event::DocumentFind, &definition, queries).await?;
-            self.fetch(&definition, queries, for_permission, false).await
+            self.find_in(&definition, queries, for_permission).await
         })
+    }
+
+    /// [`Database::find`] of a collection whose definition the caller has
+    /// already read, which it does not read again.
+    pub(crate) async fn find_in(
+        &self,
+        definition: &Collection,
+        queries: Vec<Query>,
+        for_permission: PermissionType,
+    ) -> Result<Vec<Document>> {
+        self.read_with_hooks(
+            Event::DocumentFind,
+            definition,
+            queries,
+            |hook, q| hook.split_find(definition, q),
+            |q| self.fetch(definition, q, for_permission, false),
+        )
+        .await
     }
 
     /// What [`Database::find`] and [`Database::aggregate`] share
@@ -102,9 +122,9 @@ impl Database {
         for_permission: PermissionType,
         aggregate: bool,
     ) -> BoxFuture<'a, Result<Vec<Document>>> {
-        Box::pin(
-            async move { Ok(self.fetch_documents(collection, queries, for_permission, aggregate).await?.documents) },
-        )
+        Box::pin(async move {
+            Ok(self.fetch_documents(collection, queries, for_permission, aggregate, false).await?.documents)
+        })
     }
 
     /// [`Database::fetch`] with what the read handed the adapter
@@ -115,8 +135,9 @@ impl Database {
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> BoxFuture<'a, Result<Fetched>> {
-        Box::pin(self.fetch_documents(collection, queries, for_permission, aggregate))
+        Box::pin(self.fetch_documents(collection, queries, for_permission, aggregate, for_update))
     }
 
     /// [`Database::fetch`]'s body.
@@ -126,6 +147,7 @@ impl Database {
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> Result<Fetched> {
         let query_cache_queries = queries.clone();
         let queries = Database::resolve_one_to_many_joins(collection, queries)?;
@@ -298,7 +320,14 @@ impl Database {
         // Relationship filters become subqueries; `None` means no document
         // can match.
         let converted = match &hook {
-            Some(h) if !is_aggregation => h.convert_queries(&relationships, queries, Some(collection)).await?,
+            Some(h) if !is_aggregation => {
+                let started = Instant::now();
+                let converted = h.convert_queries(&relationships, queries, Some(collection)).await;
+                if !relationships.is_empty() {
+                    phase::record(phase::RELATIONSHIP_FILTERS, started.elapsed());
+                }
+                converted?
+            }
             _ => Some(queries),
         };
 
@@ -311,6 +340,7 @@ impl Database {
                 let mut entry = None;
                 let mut version = String::new();
                 if let Some(query_cache) = &query_cache
+                    && !for_update
                     && collection.id() != METADATA
                     && adapter.supports(Capability::Caching)
                     && !adapter.in_transaction()
@@ -389,9 +419,18 @@ impl Database {
                             cursor: cursor.clone(),
                             cursor_direction,
                             for_permission,
+                            for_update,
                         };
-                        let find = adapter.find(&adapter_collection, queries, options);
-                        let results = if skip_auth { authorization.skip(find).await? } else { find.await? };
+                        let results = if !for_update && self.replays_reads() {
+                            let find = || {
+                                let find = adapter.find(&adapter_collection, queries.clone(), options.clone());
+                                async { if skip_auth { authorization.skip(find).await } else { find.await } }
+                            };
+                            self.replaying(find).await?
+                        } else {
+                            let find = adapter.find(&adapter_collection, queries, options);
+                            if skip_auth { authorization.skip(find).await? } else { find.await? }
+                        };
 
                         if let (Some(entry), Some(query_cache)) = (&entry, &query_cache)
                             && !self.is_read_from_replica()
@@ -422,7 +461,8 @@ impl Database {
             && (selects.is_empty() || !nested.is_empty())
             && !results.is_empty()
         {
-            results = self
+            let started = Instant::now();
+            let populated = self
                 .silent(hook.populate_selected(
                     results,
                     collection,
@@ -430,14 +470,22 @@ impl Database {
                     nested,
                     Some(!selects.is_empty()),
                 ))
-                .await?;
+                .await;
+            phase::record(phase::POPULATE, started.elapsed());
+            results = populated?;
         }
 
+        let started = Instant::now();
         let collection_id = collection.id();
         let custom_type = self.document_type(collection_id).is_some();
         let mut nodes = Vec::with_capacity(results.len());
+        let mut pace = Pace::new();
         for node in self.cast_after(collection, results)? {
-            let node = self.casting(collection, node)?;
+            pace.step().await;
+            let mut node = self.casting(collection, node)?;
+            if !node.is_empty() {
+                node.put(document::COLLECTION, Value::Str(Str::from(collection_id)));
+            }
             let mut node = self.decode(collection, node, &selections).await?;
             if !joined_collections.is_empty() {
                 node = self.decode_joins(node, &joined_collections).await?;
@@ -449,12 +497,15 @@ impl Database {
                 node = self.new_document(collection_id, node.array_copy())?;
             }
             if !node.is_empty() {
+                // Re-appended so $collection stays the last key, where find() has always returned it.
+                node.remove(document::COLLECTION);
                 node.put(document::COLLECTION, Value::Str(Str::from(collection_id)));
             }
             nodes.push(node);
         }
 
         let mut results = self.decorate_documents(Event::DocumentFind, collection, nodes).await?;
+        phase::record(phase::DOCUMENTS, started.elapsed());
 
         if collection_id == METADATA {
             results =
@@ -490,7 +541,10 @@ impl Database {
 
     /// The queries the adapter reads for `aggregate()` and `find()`, and for
     /// `count()` and `sum()` over the same rows (`readQueries()`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn read_queries(
         &self,
         collection: &Collection,
@@ -570,24 +624,42 @@ impl Database {
         assert_max(max)?;
 
         let collection = self.silent(self.get_collection(collection)).await?;
-        let queries = self.rewrite_queries(Event::DocumentCount, &collection, queries).await?;
-        let queries = Database::resolve_one_to_many_joins(&collection, queries)?;
+        self.read_with_hooks(
+            Event::DocumentCount,
+            &collection,
+            queries,
+            |hook, q| hook.split_count(&collection, q, max),
+            |q| self.count_in(&collection, q, max),
+        )
+        .await
+    }
+
+    async fn count_in(&self, collection: &Collection, queries: Vec<Query>, max: Option<i64>) -> Result<i64> {
+        let queries = Database::resolve_one_to_many_joins(collection, queries)?;
 
         let mut joined: Option<Joined> = None;
         if self.is_validating() && !queries.is_empty() {
             let resolved = self.resolve_joined_collections(&queries).await?;
-            self.validate_documents_queries(&collection, &queries, Some(&resolved)).await?;
+            self.validate_documents_queries(collection, &queries, Some(&resolved)).await?;
             joined = Some(resolved);
         }
 
-        let collection_granted = self.assert_readable(&collection)?;
+        let collection_granted = self.assert_readable(collection)?;
 
-        let prepared = self.prepare_read(&collection, queries, collection_granted, joined).await?;
+        let prepared = self.prepare_read(collection, queries, collection_granted, joined).await?;
         let count = match prepared {
             None => 0,
             Some((adapter_collection, queries, skip_auth)) => {
-                let count = self.inner.adapter.count(&adapter_collection, queries, max);
-                if skip_auth { self.authorization().skip(count).await? } else { count.await? }
+                if self.replays_reads() {
+                    let count = || {
+                        let count = self.inner.adapter.count(&adapter_collection, queries.clone(), max);
+                        async { if skip_auth { self.authorization().skip(count).await } else { count.await } }
+                    };
+                    self.replaying(count).await?
+                } else {
+                    let count = self.inner.adapter.count(&adapter_collection, queries, max);
+                    if skip_auth { self.authorization().skip(count).await? } else { count.await? }
+                }
             }
         };
 
@@ -692,37 +764,61 @@ impl Database {
         assert_max(max)?;
 
         let collection = self.silent(self.get_collection(collection)).await?;
-        let queries = self.rewrite_queries(Event::DocumentSum, &collection, queries).await?;
-        let queries = Database::resolve_one_to_many_joins(&collection, queries)?;
+        self.read_with_hooks(
+            Event::DocumentSum,
+            &collection,
+            queries,
+            |hook, q| hook.split_sum(&collection, q, max),
+            |q| self.sum_in(&collection, attribute, q, max),
+        )
+        .await
+    }
+
+    async fn sum_in(
+        &self,
+        collection: &Collection,
+        attribute: &str,
+        queries: Vec<Query>,
+        max: Option<i64>,
+    ) -> Result<Value> {
+        let queries = Database::resolve_one_to_many_joins(collection, queries)?;
 
         let mut joined: Option<Joined> = None;
         if self.is_validating() {
             let resolved = self.resolve_joined_collections(&queries).await?;
             if !queries.is_empty() {
-                self.validate_documents_queries(&collection, &queries, Some(&resolved)).await?;
+                self.validate_documents_queries(collection, &queries, Some(&resolved)).await?;
             }
-            self.validate_sum_attribute(&collection, attribute, &queries, Some(&resolved)).await?;
+            self.validate_sum_attribute(collection, attribute, &queries, Some(&resolved)).await?;
             joined = Some(resolved);
         }
 
         let mut attribute = attribute.to_owned();
-        if !attribute.contains('.') && !self.declares_sum_attribute(&collection, &attribute)? {
+        if !attribute.contains('.') && !self.declares_sum_attribute(collection, &attribute)? {
             let resolved = match joined.take() {
                 Some(j) => j,
                 None => self.resolve_joined_collections(&queries).await?,
             };
-            attribute = self.resolve_sum_attribute(&collection, &attribute, &queries, &resolved)?;
+            attribute = self.resolve_sum_attribute(collection, &attribute, &queries, &resolved)?;
             joined = Some(resolved);
         }
 
-        let collection_granted = self.assert_readable(&collection)?;
+        let collection_granted = self.assert_readable(collection)?;
 
-        let prepared = self.prepare_read(&collection, queries, collection_granted, joined).await?;
+        let prepared = self.prepare_read(collection, queries, collection_granted, joined).await?;
         let sum = match prepared {
             None => Value::Int(0),
             Some((adapter_collection, queries, skip_auth)) => {
-                let sum = self.inner.adapter.sum(&adapter_collection, &attribute, queries, max);
-                if skip_auth { self.authorization().skip(sum).await? } else { sum.await? }
+                if self.replays_reads() {
+                    let sum = || {
+                        let sum = self.inner.adapter.sum(&adapter_collection, &attribute, queries.clone(), max);
+                        async { if skip_auth { self.authorization().skip(sum).await } else { sum.await } }
+                    };
+                    self.replaying(sum).await?
+                } else {
+                    let sum = self.inner.adapter.sum(&adapter_collection, &attribute, queries, max);
+                    if skip_auth { self.authorization().skip(sum).await? } else { sum.await? }
+                }
             }
         };
 
@@ -907,7 +1003,7 @@ impl Database {
             .filter(|q| FLOATING_AGGREGATES.contains(&q.method()))
             .map(|q| q.alias().to_owned())
             .collect();
-        let fetched = self.fetch_read(&definition, queries.clone(), PermissionType::Read, true).await?;
+        let fetched = self.fetch_read(&definition, queries.clone(), PermissionType::Read, true, false).await?;
         let aggregation = Aggregation::from(self, &definition, &fetched.joined_by_alias, &queries);
 
         let mut rows: Vec<Array> = Vec::with_capacity(fetched.documents.len());
@@ -985,20 +1081,7 @@ impl Database {
             buffer: VecDeque::new(),
             done: false,
         };
-        Ok(Box::pin(futures_util::stream::unfold(pages, |mut pages| async move {
-            loop {
-                if let Some(document) = pages.buffer.pop_front() {
-                    return Some((Ok(document), pages));
-                }
-                if pages.done {
-                    return None;
-                }
-                if let Err(e) = pages.next().await {
-                    pages.done = true;
-                    return Some((Err(e), pages));
-                }
-            }
-        })))
+        Ok(cursor_stream(pages))
     }
 
     /// What `find()` checks of the cursor it is given for a joined or
@@ -1143,6 +1226,25 @@ impl Pages {
         self.cursor = last;
         Ok(())
     }
+}
+
+/// Builds the boxed cursor stream outside `async fn cursor` so the `Pin<Box<Unfold<...>>>`
+/// unsize coercion happens in a plain function rather than an async state machine.
+fn cursor_stream(pages: Pages) -> BoxStream<'static, Result<Document>> {
+    Box::pin(futures_util::stream::unfold(pages, |mut pages| async move {
+        loop {
+            if let Some(document) = pages.buffer.pop_front() {
+                return Some((Ok(document), pages));
+            }
+            if pages.done {
+                return None;
+            }
+            if let Err(e) = pages.next().await {
+                pages.done = true;
+                return Some((Err(e), pages));
+            }
+        }
+    }))
 }
 
 /// What `nextPageCheck()` returns: nothing to check, or the checks of a
@@ -1340,7 +1442,10 @@ fn tie_break_direction(
 /// none: the index answers only the distance.
 ///
 /// Fails as [`tie_break_direction`] does.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 pub(crate) fn add_tie_breaks(
     collection: &Collection,
     mut order_attributes: Vec<String>,

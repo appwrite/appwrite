@@ -208,8 +208,9 @@ async function mockStripe(
           return { error: declined }
         },
         elements: (options) => ({
-          create: () => ({
+          create: (type) => ({
             mount: (container) => {
+              if (type !== 'payment') return
               container.setAttribute('data-mocked-secret', options.clientSecret)
             },
             unmount: () => {},

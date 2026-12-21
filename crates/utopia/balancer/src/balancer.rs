@@ -10,26 +10,30 @@ pub type Filter<T> = Arc<dyn Fn(&T) -> bool + Send + Sync>;
 /// Chooses one of its options with an [`Algorithm`], among those every
 /// filter accepts.
 ///
-/// Options are any type: [`Candidate`](crate::Candidate) for PHP's state
-/// bags, or your own endpoint type. Filters run on every
+/// Options are any type, such as your own endpoint struct. Filters run on every
 /// [`Balancer::run`], so they see the options' current state.
 ///
 /// PHP: `Utopia\Balancer\Balancer`.
 ///
 /// ```
-/// use utopia_balancer::{Balancer, Candidate, RoundRobin};
+/// use utopia_balancer::{Balancer, RoundRobin};
+///
+/// struct Worker {
+///     hostname: &'static str,
+///     online: bool,
+/// }
 ///
 /// let mut balancer = Balancer::new(RoundRobin::new(-1));
 /// balancer
-///     .add_option(Candidate::from([("hostname", "worker-1".into()), ("online", true.into())]))
-///     .add_option(Candidate::from([("hostname", "worker-2".into()), ("online", false.into())]))
-///     .add_option(Candidate::from([("hostname", "worker-3".into()), ("online", true.into())]))
-///     .add_filter(|c| c.get("online").is_some_and(|v| v.truthy()));
+///     .add_option(Worker { hostname: "worker-1", online: true })
+///     .add_option(Worker { hostname: "worker-2", online: false })
+///     .add_option(Worker { hostname: "worker-3", online: true })
+///     .add_filter(|w| w.online);
 ///
-/// let host = |b: &mut Balancer<Candidate, RoundRobin>| b.run().unwrap().and_then(|c| c.get("hostname").cloned());
-/// assert_eq!(host(&mut balancer), Some("worker-1".into()));
-/// assert_eq!(host(&mut balancer), Some("worker-3".into()));
-/// assert_eq!(host(&mut balancer), Some("worker-1".into()));
+/// let host = |b: &mut Balancer<Worker, RoundRobin>| b.run().unwrap().map(|w| w.hostname);
+/// assert_eq!(host(&mut balancer), Some("worker-1"));
+/// assert_eq!(host(&mut balancer), Some("worker-3"));
+/// assert_eq!(host(&mut balancer), Some("worker-1"));
 /// ```
 ///
 /// ```php

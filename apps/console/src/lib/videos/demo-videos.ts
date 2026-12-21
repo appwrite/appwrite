@@ -144,18 +144,16 @@ export const DEMO_VIDEOS: DemoVideo[] = [
 ]
 
 /**
- * Local high-quality 1080p encode of Pixabay "Water, Falls, Waterfall" for the
- * Videos marketing hero. Pixabay Content License (McPix22). Downscaled from
- * the 4K source at CRF 16, capped at 20 Mbps, so the hero player is above
- * the bitrate the frame needs.
+ * Pixabay "Water, Falls, Waterfall" (McPix22, Pixabay Content License) for the
+ * Videos marketing hero: a public Appwrite Video in the Console's own project
+ * (`new-console`, bucket `product-videos`), streamed in the Appwrite player
+ * from its HLS ladder (360p, 720p, 1080p) as any visitor would.
  */
 export const VIDEOS_HERO_DEMO = {
-  id: 'waterfall',
-  src: '/videos/demo/waterfall-1080p.mp4?v=hq',
-  poster: '/videos/demo/waterfall-poster.jpg',
+  projectId: 'new-console',
+  videoId: 'videos-hero-falls',
   fileName: 'falls.mp4',
   sizeLabel: '85 MB',
-  startAt: 0,
   title: 'Waterfall',
   license: 'Pixabay Content License',
   licenseHref: 'https://pixabay.com/service/license-summary/',

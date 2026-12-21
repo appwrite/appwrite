@@ -26,6 +26,7 @@ use super::builder::{
     ClickHouseBuilder, MariaDbBuilder, MongoDbBuilder, MySqlBuilder, Native, PostgreSqlBuilder, SqliteBuilder, prepare,
 };
 use crate::classes::engine;
+use crate::ffi::zend_post_startup_cb;
 
 /// Each interface, the dialects that implement it (bit 0 is MySQL, then MariaDB, PostgreSQL, SQLite,
 /// ClickHouse and MongoDB) and its methods. Generated from the PHP classes.
@@ -299,11 +300,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
     Ok(())
 }
 
-unsafe extern "C" {
-    /// PHP's hook for after every module has started.
-    static mut zend_post_startup_cb: Option<unsafe extern "C" fn() -> i32>;
-}
-
 /// The hook that was installed before ours.
 static PREVIOUS: AtomicUsize = AtomicUsize::new(0);
 
@@ -451,6 +447,7 @@ unsafe extern "C" fn finish() -> i32 {
     if previous != 0 {
         // SAFETY: stored from the hook itself in `register`.
         let previous: unsafe extern "C" fn() -> i32 = unsafe { std::mem::transmute(previous) };
+        // SAFETY: the previous hook, called as the engine calls it, with no arguments.
         if unsafe { previous() } != 0 {
             return -1;
         }

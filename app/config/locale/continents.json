@@ -1,0 +1,37 @@
+{
+    "AF": {
+        "name": "Africa",
+        "latitude": 8.7832,
+        "longitude": 34.5085
+    },
+    "AN": {
+        "name": "Antarctica",
+        "latitude": -82.8628,
+        "longitude": 135.0
+    },
+    "AS": {
+        "name": "Asia",
+        "latitude": 34.0479,
+        "longitude": 100.6197
+    },
+    "EU": {
+        "name": "Europe",
+        "latitude": 54.526,
+        "longitude": 15.2551
+    },
+    "NA": {
+        "name": "North America",
+        "latitude": 54.526,
+        "longitude": -105.2551
+    },
+    "OC": {
+        "name": "Oceania",
+        "latitude": -22.7359,
+        "longitude": 140.0188
+    },
+    "SA": {
+        "name": "South America",
+        "latitude": -8.7832,
+        "longitude": -55.4915
+    }
+}

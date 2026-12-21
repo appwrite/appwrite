@@ -12,8 +12,16 @@ import type {
   AlertMetric,
   AlertResourceType,
 } from '@/lib/appwrite/monitors'
-import { USAGE_API_MAX_LIMIT } from '@/lib/usage/breakdown-limits'
-import type { UsageChartInterval } from '@/lib/usage/chart-interval'
+import {
+  USAGE_API_MAX_LIMIT,
+  resolveUsageListOrder,
+} from '@/lib/usage/breakdown-limits'
+import { assertProjectUsageReadable } from '@/lib/usage/paused-projects'
+import {
+  toUsageInterval,
+  type UsageChartInterval,
+} from '@/lib/usage/chart-interval'
+import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 
 export type AlertPoint = { time: number; value: number }
 
@@ -214,6 +222,7 @@ function source(
     case 'realtime.messages.sent':
     case 'renditions.success':
     case 'renditions.failed':
+    case 'sandboxes.mbSeconds':
       return whole('counter')
     case 'network.bandwidth':
       return {
@@ -233,7 +242,11 @@ function source(
       return {
         series: [
           {
-            metrics: ['executions.mbSeconds', 'builds.mbSeconds'],
+            metrics: [
+              'executions.mbSeconds',
+              'builds.mbSeconds',
+              'sandboxes.mbSeconds',
+            ],
             queries: [],
           },
         ],
@@ -392,6 +405,7 @@ export async function fetchAlertSeries(
         : 0
   const fetchStart = start - lead * plan.bucket * 1000
 
+  assertProjectUsageReadable(projectId)
   const usage = sdk.forProject(projectId).usage
   const responses: (Models.UsageEventList | Models.UsageGaugeList)[] =
     await Promise.all(
@@ -399,16 +413,17 @@ export async function fetchAlertSeries(
         const request = {
           metrics: series.metrics,
           queries: series.queries,
-          interval: plan.interval,
+          interval: toUsageInterval(plan.interval),
           startAt: new Date(fetchStart).toISOString(),
           endAt: new Date(end).toISOString(),
-          orderBy: 'time' as const,
-          orderDir: 'asc' as const,
-          limit: USAGE_API_MAX_LIMIT,
+          ...resolveUsageListOrder({
+            interval: plan.interval,
+            hasDimensions: false,
+          }),
         }
         return from.kind === 'counter'
           ? usage.listEvents(request)
-          : usage.listGauges(request)
+          : usage.listGauges(request).then(scaleGaugeList)
       }),
     )
 

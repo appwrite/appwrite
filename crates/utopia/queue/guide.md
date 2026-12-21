@@ -1,4 +1,4 @@
-A worker in Rust takes messages from the same NATS JetStream or Redis queue as the `utopia-php/queue` workers, at the same time, and settles them the way `Broker\Nats` or `Broker\Redis` does. A queue can move to Rust one replica at a time. This guide covers the common tasks.
+A `Worker` takes messages from a NATS JetStream or Redis queue and settles each one by what its handler returned. Several workers, on several hosts, can take messages from the same queue at the same time. This guide covers the common tasks.
 
 ## Consume a queue
 
@@ -12,7 +12,7 @@ let worker = Worker::connect("nats://user:password@nats:4222", "v1-mails").await
 let stop = std::future::pending::<()>(); // tokio::signal::ctrl_c(), say
 
 worker
-    .consume(Consume { concurrency: 6, prefetch: 0 }, stop, async |delivery: &Delivery| {
+    .consume(Consume::adaptive(1, 64), stop, async |delivery: &Delivery| {
         // Process delivery.envelope.payload.
         Ok(())
     })
@@ -41,16 +41,20 @@ $server
 $server->start();
 ```
 
-## Prefetch
+## Concurrency and prefetch
 
-`prefetch` messages wait ahead of the running calls, so a call that ends finds the next one waiting instead of asking the server for it. That saves one round trip per call, and it is held against the queue's maxAckPending, which every worker on the queue shares, and run before a stop returns. Choose it by how long a call takes:
+`Consume::adaptive(min, max)` adjusts concurrency between `min` and `max` from handler latency, `Failure::Retry` outcomes, local Tokio scheduling lag, and Linux cgroup working-set memory pressure (`>50%` exits slow start, `>75%` freezes growth, `>85%` backs off) — ramping quickly with slow start and backing off automatically when downstream queues up or fails. It also sizes prefetch automatically from active concurrency, handler duration, and observed broker RTT (dropping to `0` on slow handlers or quiet queues), and shares an ephemeral warm-start hint across replicas via the broker (JetStream KV bucket `utopia_queue_adaptive_r{replicas}` on NATS, or `utopia-queue.adaptive.<queue>` with a 5-minute TTL on Redis). Disable hints with `.with_broker_hints(false)` on least-privilege NATS accounts that only allow `Q_<NAME>*` streams.
 
-| Handler | Prefetch |
+For multi-tenant fan-out or heterogeneous queues where high latency reflects per-job size or slow unrelated peers rather than a shared bottleneck (e.g. webhooks to arbitrary customer URLs, bimodal cache-hit/miss jobs, or variable-size deletes), use `Consume::resource_bounded(min, max)` — it keeps the Tokio lag, cgroup memory, and `Failure::Retry` brakes without latency-gradient backoff.
+
+For queues that need a strict ceiling (e.g. strictly ordered work or external rate limits), use `Consume::fixed(concurrency, prefetch)`:
+
+| Handler | Fixed prefetch |
 | --- | --- |
 | Slow: builds, deletes, mails, webhooks | 0. A message waiting behind a slow call is one another worker could be running, and one a stop has to wait for. |
 | Quick, about a round trip | About `concurrency` |
 
-Prefetch or not, messages come from a pull request held open on the server and handed over as they arrive, so a quiet queue is not asked once per message. PHP's `prefetch` defaults to `coroutines`; there is no default here.
+Prefetch or not, held messages count against the consumer's `maxAckPending`, which every worker on the queue shares, and a stop runs them before it returns. Messages come from one pull request held open on the server and handed over as they arrive, so a quiet queue is not asked once per message.
 
 ## Consume in batches
 
@@ -84,11 +88,9 @@ worker.consume_batch(batches, stop, Rows::default).await?;
 
 There is no concurrency to set: `add` does not wait on anything, and one batch is written at a time while the next one fills. A worker holds at most `2 × size` messages, so a write slower than the next batch fills stops it taking more until the write ends.
 
-PHP has no batch handler: a job is one message.
-
 ## Give up on a message
 
-A failure no retry can fix, such as a payload naming something that does not exist, goes straight to the dead stream instead of spending its retries. `retry()` in PHP requeues it once the fault is fixed.
+A failure no retry can fix, such as a payload naming something that does not exist, goes straight to the dead stream instead of spending its retries, and waits there to be requeued once the fault is fixed.
 
 ```
 use utopia_queue::Failure;
@@ -107,7 +109,7 @@ throw new PermanentFailure('The region is not configured');
 
 ## Provision a queue
 
-`connect` provisions the queue before it consumes, as `Broker\Nats` does on a PHP worker's first receive: the `Q_<NAME>` work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` consumer, created or rewritten to what the DSN's query says. The query is read as `Broker\Nats::fromDSN()` reads it (`ackWait`, `maxDeliver`, `replicas`, `backoff`, `deadMaxAge`, `duplicateWindow`, `maxAge`, `maxMsgSize`, `maxMsgs`, `maxBytes`, `discard`, `maxAckPending`, `maxWaiting`), and anything else in it is refused. Given the same DSN, a Rust worker and a PHP one write the same configuration, so a DSN change reaches the queue when either restarts.
+`connect` provisions the queue before it consumes: the `Q_<NAME>` work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` consumer, created or rewritten to what the DSN's query says. The query takes `ackWait`, `maxDeliver`, `replicas`, `backoff`, `deadMaxAge`, `duplicateWindow`, `maxAge`, `maxMsgSize`, `maxMsgs`, `maxBytes`, `discard`, `maxAckPending` and `maxWaiting`, and anything else in it is refused. Workers given the same DSN write the same configuration, so a DSN change reaches the queue when any of them restarts.
 
 A configuration built some other way goes to `join` as a `Provision`:
 
@@ -124,8 +126,6 @@ let worker = Worker::join(js, "v1-mails", &provision).await?;
 
 A stream that another queue's name maps to is refused rather than rewritten.
 
-## What stays in PHP
+## Dead letters
 
-Dead letters land on the same subjects with the same headers, so PHP's `retry()` and failed counts see them. A message that cannot be decoded, or that reaches the spare delivery, is dead-lettered on arrival.
-
-The max-deliveries advisory and `reap()` stay with the PHP workers.
+A message that cannot be decoded, or that reaches the spare delivery, is dead-lettered on arrival. The spare delivery is one past the last attempt, and a message reaches it only when every delivery before it died unacknowledged, as when a worker crashes mid-message.

@@ -1,8 +1,10 @@
 import 'dotenv/config'
+import os from 'node:os'
 import { devices, type PlaywrightTestConfig } from '@playwright/test'
 import { env } from './e2e/config/env'
 import { SERVER_ENV } from './e2e/config/server'
 import { E2E_VIEWPORT } from './e2e/config/viewport'
+import type { Options } from './e2e/fixtures'
 
 const isCI = env.CI
 const storageState = 'e2e/.auth/auth.json'
@@ -16,6 +18,7 @@ const desktopChrome = {
 const consoleDatabaseUse = {
   ...desktopChrome,
   storageState,
+  liveApi: true,
   video: {
     mode: 'retain-on-failure' as const,
     size: E2E_VIEWPORT,
@@ -26,7 +29,7 @@ const consoleDatabaseUse = {
   navigationTimeout: 45_000,
 }
 
-const config: PlaywrightTestConfig = {
+const config: PlaywrightTestConfig<Options> = {
   timeout: 90_000,
   expect: {
     timeout: 15_000,
@@ -38,14 +41,17 @@ const config: PlaywrightTestConfig = {
     : [['html', { open: 'never', outputFolder: 'playwright-report' }]],
   retries: isCI ? 2 : 0,
   forbidOnly: isCI,
-  workers: isCI ? 2 : undefined,
+  // Scale CI workers with available vCPUs (respects cgroup/affinity limits: 4 on 4-vCPU, 6 on 8-vCPU, 2 on 2-vCPU).
+  workers: isCI
+    ? Math.min(6, Math.max(2, os.availableParallelism()))
+    : undefined,
   testDir: 'e2e',
   outputDir: 'test-results',
   globalTeardown: './e2e/global-teardown.ts',
   use: {
     baseURL: 'http://localhost:4173/',
     viewport: E2E_VIEWPORT,
-    screen: E2E_VIEWPORT,
+    contextOptions: { screen: E2E_VIEWPORT },
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
@@ -56,6 +62,7 @@ const config: PlaywrightTestConfig = {
       timeout: 20 * 60_000,
       use: {
         ...desktopChrome,
+        liveApi: true,
       },
     },
     {
@@ -78,6 +85,7 @@ const config: PlaywrightTestConfig = {
       use: {
         ...desktopChrome,
         storageState,
+        liveApi: true,
       },
     },
     {
@@ -100,6 +108,7 @@ const config: PlaywrightTestConfig = {
       use: {
         ...desktopChrome,
         storageState,
+        liveApi: true,
       },
     },
     {
@@ -113,6 +122,7 @@ const config: PlaywrightTestConfig = {
       use: {
         ...desktopChrome,
         storageState,
+        liveApi: true,
       },
     },
     {
@@ -125,6 +135,7 @@ const config: PlaywrightTestConfig = {
       use: {
         ...desktopChrome,
         storageState,
+        liveApi: true,
       },
     },
     {

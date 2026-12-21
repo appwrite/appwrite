@@ -50,11 +50,11 @@ use crate::relationship::{Relationship, RelationshipSide, Update};
 use crate::validator::authorization::Authorization;
 use crate::value::{Array, Value};
 
-mod documents;
-mod operators;
-mod query;
+pub(crate) mod documents;
+pub(crate) mod operators;
+pub(crate) mod query;
 mod schema;
-mod store;
+pub(crate) mod store;
 
 /// The in-memory adapter. See the [module docs](self).
 ///
@@ -244,6 +244,10 @@ pub(crate) fn filter(value: &str) -> String {
 impl Adapter for Memory {
     fn state(&self) -> &State {
         &self.state
+    }
+
+    fn engine_name(&self) -> &'static str {
+        "memory"
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -438,6 +442,11 @@ impl Adapter for Memory {
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         let ctx = self.ctx();
         self.store().rename_index(&ctx, collection, old, new)
+    }
+
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        let ctx = self.ctx();
+        Ok(self.store().shared_indexes(&ctx, collection, owner))
     }
 
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document> {

@@ -3,8 +3,6 @@ import {
   isAnalyticsDocsEnabled,
   isAnalyticsDocsHref,
 } from '../analytics-docs-feature'
-import { isReviewsDocsEnabled } from '../reviews-docs-feature'
-import { isVideosDocsEnabled } from '../videos-docs-feature'
 import { isBeepDocsEnabled, isBeepDocsHref } from '../beep-docs-feature'
 import { isZeroDocsEnabled, isZeroDocsHref } from '../zero-docs-feature'
 import type { DocsNavGroup, DocsNavTree } from '../types'
@@ -19,7 +17,7 @@ function withoutHref(
   navigation: DocsNavTree,
   isHiddenHref: (href: string) => boolean,
 ): DocsNavTree {
-  return navigation.flatMap((entry) => {
+  return navigation.flatMap<DocsNavTree[number]>((entry) => {
     if (isNavGroup(entry)) {
       const items = entry.items.filter((item) => !isHiddenHref(item.href))
       if (items.length === 0) return []
@@ -65,14 +63,6 @@ export function getAllDocsSectionNavs(): DocsSectionNavConfig[] {
             }
           : config,
       )
-  }
-
-  if (!isVideosDocsEnabled()) {
-    configs = configs.filter((config) => config.prefix !== 'products/videos')
-  }
-
-  if (!isReviewsDocsEnabled()) {
-    configs = configs.filter((config) => config.prefix !== 'products/reviews')
   }
 
   if (!isBeepDocsEnabled()) {

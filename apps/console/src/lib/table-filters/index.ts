@@ -56,12 +56,19 @@ export { teamsFilterColumns } from './filter-configs/teams'
 export { bucketsFilterColumns } from './filter-configs/buckets'
 export { filesFilterColumns } from './filter-configs/files'
 export { videosFilterColumns } from './filter-configs/videos'
+export { aiGenerationsFilterColumns } from './filter-configs/ai-generations'
+export {
+  aiModelsFilterColumns,
+  getAIModelsFilterQueries,
+  toAIModelId,
+} from './filter-configs/ai-models'
 export { videoRenditionsFilterColumns } from './filter-configs/video-renditions'
 export { videoProfilesFilterColumns } from './filter-configs/video-profiles'
 export {
   databasesFilterColumns,
   getDatabasesFilterColumns,
   getDatabaseTypeFilterOptions,
+  getDatabasesFilterQueries,
   getSelectedDatabaseTypesFromFilterMap,
   omitDatabaseTypeFilters,
   setSelectedDatabaseTypesInFilterMap,

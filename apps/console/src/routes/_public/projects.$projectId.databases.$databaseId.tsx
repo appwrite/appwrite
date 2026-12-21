@@ -1,9 +1,5 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { DATABASE_HOME_TO } from '@/lib/database-routes'
-import {
-  productRouteKindQueryOptions,
-  projectQueryOptions,
-} from '@/lib/react-query/hooks'
 
 /**
  * Legacy path without product segment: /projects/:projectId/databases/:databaseId
@@ -18,6 +14,11 @@ export const Route = createFileRoute(
     if (typeof window === 'undefined') return
     const { projectId, databaseId } = params
     const { queryClient } = context
+    const [{ projectQueryOptions }, { productRouteKindQueryOptions }] =
+      await Promise.all([
+        import('@/lib/react-query/hooks/projects'),
+        import('@/lib/react-query/hooks/databases'),
+      ])
     await queryClient.ensureQueryData(projectQueryOptions(projectId))
     const dbKind = await queryClient.ensureQueryData(
       productRouteKindQueryOptions(projectId, databaseId),

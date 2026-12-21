@@ -71,8 +71,25 @@ final class Adapter implements Base, Benchmarks
         '{"method":"select","values":["name","email","age"]}',
     ];
 
+    /** utopia-php/database's classes the utopia extension can serve: the oracle must run their PHP. */
+    public const VENDOR_CLASSES = [
+        \Utopia\Database\Id::class,
+        \Utopia\Database\Role::class,
+        \Utopia\Database\Permission::class,
+        \Utopia\Database\DateTime::class,
+        \Utopia\Database\Validator\Key::class,
+        \Utopia\Database\Validator\Label::class,
+        \Utopia\Database\Validator\UID::class,
+    ];
+
     public function operations(): array
     {
+        foreach (self::VENDOR_CLASSES as $class) {
+            if ((new \ReflectionClass($class))->isInternal()) {
+                throw new \RuntimeException($class . ' is the utopia extension\'s, not utopia-php/database\'s PHP: '
+                    . 'run the oracle with utopia.libraries leaving out database and database-validators (bin/compat-php)');
+            }
+        }
         // core.php first: the other areas register through Core::operations().
         $operations = require __DIR__ . '/ops/core.php';
         foreach (glob(__DIR__ . '/ops/*.php') ?: [] as $file) {

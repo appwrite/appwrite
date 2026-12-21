@@ -68,7 +68,7 @@ fn test_a_catch_of_query_catches_order_and_operator() {
 
 #[test]
 fn test_php_class_round_trip() {
-    for kind in [Kind::Database, Kind::Unique, Kind::Order, Kind::Pdo, Kind::DateMalformedString] {
+    for kind in [Kind::Database, Kind::Unique, Kind::Order, Kind::Driver, Kind::DateMalformedString] {
         assert_eq!(Kind::from_php_class(kind.php_class()), Some(kind));
     }
     assert_eq!(Kind::Database.php_class(), "Utopia\\Database\\Exception");
@@ -101,7 +101,7 @@ fn test_every_argument_is_optional() {
 
 #[test]
 fn test_a_mapped_driver_error_keeps_its_sqlstate() {
-    let driver = Error::new(Kind::Pdo, "SQLSTATE[HY000]: General error: 2006 MySQL server has gone away")
+    let driver = Error::new(Kind::Driver, "SQLSTATE[HY000]: General error: 2006 MySQL server has gone away")
         .with_string_code(b"HY000");
     let e = Error::duplicate("Document already exists").with_string_code(b"HY000").with_previous(driver.clone());
     assert_eq!(e.state(), Some("HY000"));

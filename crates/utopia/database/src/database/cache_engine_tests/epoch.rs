@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use crate::adapter::Adapter;
 use crate::cache::Query as QueryCache;
+use crate::cache::Unfinished;
 use crate::cache::testing::{Leasable, over};
 use crate::database::cache_fixtures::run;
 use crate::database::cache_fixtures::{collection, doc, string, uncached_twin, unique};
@@ -149,9 +150,14 @@ fn an_activation_failure_after_commit_leaves_the_epoch_blocked() {
         create_hook(&database).await;
         fails.fail_activations("#state");
         rename(&database, "webhooks", "hook", "updated").await.unwrap();
+        Unfinished::reset();
         assert_eq!(name(&database, "webhooks", "hook").await, Value::from("updated"));
         change(&database, "webhooks", "hook").await;
-        assert_eq!(name(&database, "webhooks", "hook").await, Value::from("changed"), "it stays uncached");
+        assert_eq!(
+            name(&database, "webhooks", "hook").await,
+            Value::from("changed"),
+            "it stays uncached for a reader that cannot tell the write finished"
+        );
     });
 }
 
@@ -180,6 +186,7 @@ fn an_activation_failure_does_not_strand_other_collection_epochs() {
             })
             .await
             .unwrap();
+        Unfinished::reset();
         assert_eq!(name(&database, "webhooks", "hook").await, Value::from("updated"));
         change(&database, "webhooks", "hook").await;
         assert_eq!(name(&database, "webhooks", "hook").await, Value::from("changed"));
@@ -372,12 +379,37 @@ fn an_owner_release_failure_does_not_fail_the_committed_write() {
 }
 
 #[test]
+fn an_owner_whose_release_failed_stops_blocking_once_the_cache_recovers() {
+    run(|| async {
+        Unfinished::reset();
+        let cache = Leasable::new();
+        let database = with_cache(&cache, None, None).await;
+        database
+            .create_document("webhooks", doc(vec![("$id", Value::from("hook")), ("name", Value::from("original"))]))
+            .await
+            .unwrap();
+        cache.fail_completions();
+        rename(&database, "webhooks", "hook", "updated").await.unwrap();
+        cache.recover_completions();
+        assert_eq!(name(&database, "webhooks", "hook").await, Value::from("updated"));
+        assert_eq!(name(&database, "webhooks", "hook").await, Value::from("updated"));
+        change(&database, "webhooks", "hook").await;
+        assert_eq!(
+            name(&database, "webhooks", "hook").await,
+            Value::from("updated"),
+            "a recovered cache serves the collection again instead of blocking it until the writer times out"
+        );
+    });
+}
+
+#[test]
 fn a_lost_activation_does_not_keep_the_collection_uncached() {
     run(|| async {
         let (cache, fails) = fail_epochs();
         let (database, adapter) = counted(&cache).await;
         fails.fail_activations("#state");
         rename(&database, "webhooks", "hook", "updated").await.unwrap();
+        Unfinished::reset();
         assert_eq!(name(&database, "webhooks", "hook").await, Value::from("updated"));
         change(&database, "webhooks", "hook").await;
         assert_eq!(name(&database, "webhooks", "hook").await, Value::from("changed"));
@@ -444,6 +476,7 @@ fn a_write_after_an_abandoned_write_reenables_the_collection() {
         let (database, adapter) = counted(&cache).await;
         abandon.store(true, Ordering::SeqCst);
         rename(&database, "webhooks", "hook", "abandoned").await.unwrap();
+        Unfinished::reset();
         rename(&database, "webhooks", "hook", "second").await.unwrap();
         assert_eq!(name(&database, "webhooks", "hook").await, Value::from("second"));
         change(&database, "webhooks", "hook").await;

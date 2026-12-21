@@ -227,7 +227,9 @@ final class EvaluationCustomServerTest extends Scope
         $this->assertSame($this->getRoot()['$id'], $delivery['data']['acknowledgedBy']);
         $this->assertSame('firing', $delivery['data']['status']);
         // Every member's bell shows it, so none offers acknowledging it again.
-        $this->assertSame('acknowledged', $this->bellNotifications($name)[0]['status']);
+        $bell = $this->bellNotifications($name)[0];
+        $this->assertSame('acknowledged', $bell['status']);
+        $this->assertTrue($bell['read']);
 
         // Acknowledging again keeps the first member on it and fires nothing new.
         $again = $this->updateAlert($firing['alertId'], true);
@@ -305,6 +307,22 @@ final class EvaluationCustomServerTest extends Scope
             $this->assertSame(['firing' => 1, 'resolved' => 1], $this->teamNotifications($name));
         }, 60_000, 1_000);
         $this->assertCount(2, $this->pushes($device['token'], 'alert:' . $firing['alertId']));
+
+        // The resolution email replies to the firing one: both reference the alert, and the reply keeps the firing's subject.
+        $firingEmail = $this->getLastEmailByAddress($this->getRoot()['email'], function (array $email) use ($name) {
+            $this->assertStringStartsWith('[Firing] ' . $name . ' · ', $email['subject']);
+        });
+        $resolvedEmail = $this->getLastEmailByAddress($this->getRoot()['email'], function (array $email) use ($name) {
+            $this->assertStringStartsWith('Re: [Firing] ' . $name . ' · ', $email['subject']);
+        });
+        $this->assertSame('Re: ' . $firingEmail['subject'], $resolvedEmail['subject']);
+        $this->assertStringContainsString('is no longer above', (string) $resolvedEmail['html']);
+        $reference = $this->threadReference($firing['alertId']);
+        $this->assertSame($reference, $firingEmail['headers']['references'] ?? null);
+        $this->assertArrayNotHasKey('in-reply-to', $firingEmail['headers']);
+        $this->assertSame($reference, $resolvedEmail['headers']['references'] ?? null);
+        $this->assertSame($reference, $resolvedEmail['headers']['in-reply-to'] ?? null);
+        $this->assertNotSame($firingEmail['messageId'], $resolvedEmail['messageId']);
         // Resolving updates the same notification, unread again, so the console offers no acknowledging it.
         $this->assertEventually(function () use ($name, $notification) {
             $bell = $this->bellNotifications($name);
@@ -315,6 +333,39 @@ final class EvaluationCustomServerTest extends Scope
             $this->assertSame($notification['subjectId'], $bell[0]['subjectId']);
             $this->assertFalse($bell[0]['read']);
         }, 60_000, 1_000);
+
+        // The phone reads the resolved alert by its subject, the alert its push names, and the bell shows it read in place.
+        $resolved = $this->bellNotifications($name)[0];
+        // Snoozed, so the push that clears the read alert from the tray is shown to ignore snoozes.
+        $snoozed = $this->client->call(Client::METHOD_PATCH, '/account/prefs', $device['headers'], ['prefs' => ['beep' => ['snoozes' => ['*' => (new \DateTimeImmutable('+1 hour'))->format(\DATE_ATOM)]]]]);
+        $this->assertSame(200, $snoozed['headers']['status-code']);
+        $read = $this->client->call(Client::METHOD_PATCH, '/notifications', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-project' => 'console',
+        ], [
+            'read' => true,
+            'queries' => [
+                Query::equal('subjectType', ['alerts'])->toString(),
+                Query::equal('subjectId', [$push['data']['alertId']])->toString(),
+            ],
+        ]);
+        $this->assertSame(200, $read['headers']['status-code']);
+        $this->assertSame([$resolved['$id']], \array_column($read['body']['notifications'], '$id'));
+        $bell = $this->bellNotifications($name)[0];
+        $this->assertTrue($bell['read']);
+        $this->assertSame($resolved['$updatedAt'], $bell['$updatedAt']);
+
+        // Every device gets a silent push naming the read alert, which shows nothing and wakes the app to clear its tray.
+        $cleared = $this->waitForPush($device['token'], null, null, fn (array $push) => ($push['data']['type'] ?? null) === 'read');
+        $this->assertSame(['type' => 'read', 'alertIds' => $firing['alertId']], $cleared['data']);
+        $this->assertSame('normal', $cleared['priority']);
+        foreach (['title', 'body', 'tag', 'sound', 'critical', 'mutableContent'] as $key) {
+            $this->assertArrayNotHasKey($key, $cleared);
+        }
+        $unsnoozed = $this->client->call(Client::METHOD_PATCH, '/account/prefs', $device['headers'], ['prefs' => ['beep' => ['snoozes' => []]]]);
+        $this->assertSame(200, $unsnoozed['headers']['status-code']);
 
         // The firing and the resolution are each counted once as the monitor's usage, for the console to chart.
         $usage = [
@@ -559,7 +610,7 @@ final class EvaluationCustomServerTest extends Scope
         $this->waitForStatus($monitorId, 'ok');
 
         $this->getLastEmailByAddress($developer, function (array $email) use ($name) {
-            $this->assertStringStartsWith('[Resolved] ' . $name . ' · ', $email['subject']);
+            $this->assertStringStartsWith('Re: [Firing] ' . $name . ' · ', $email['subject']);
         });
     }
 
@@ -570,6 +621,8 @@ final class EvaluationCustomServerTest extends Scope
         $named = $this->addMember($teamId, ['developer']);
         // Not a developer, so only the step naming them reaches them.
         $last = $this->addMember($teamId, ['admin']);
+        // Limited to another project, so even the step naming them does not reach them.
+        $elsewhere = $this->addMember($teamId, ['project-' . \uniqid() . '-developer']);
         $name = 'Escalation ' . \uniqid();
 
         for ($i = 0; $i < 5; $i++) {
@@ -583,7 +636,7 @@ final class EvaluationCustomServerTest extends Scope
             'steps' => [
                 ['delay' => 0, 'roles' => ['owner']],
                 ['delay' => 20, 'roles' => ['developer']],
-                ['delay' => 20, 'userIds' => [$this->memberId($teamId, $last)]],
+                ['delay' => 20, 'userIds' => [$this->memberId($teamId, $last), $this->memberId($teamId, $elsewhere)]],
             ],
         ]);
         $this->assertSame(201, $escalation['headers']['status-code']);
@@ -666,13 +719,24 @@ final class EvaluationCustomServerTest extends Scope
         // The resolution goes to everyone the escalation reached.
         $this->setThreshold($monitorId, 1e15);
         $this->waitForStatus($monitorId, 'ok');
+        // Each step's firing and the resolution share the alert's thread, whichever step reached the member first.
+        $reference = $this->threadReference($firing['alertId']);
         foreach ([$this->getRoot()['email'], $developer, $named, $last] as $address) {
-            $this->getLastEmailByAddress($address, function (array $email) use ($name) {
-                $this->assertStringStartsWith('[Resolved] ' . $name . ' · ', $email['subject']);
+            $stepEmail = $this->getLastEmailByAddress($address, function (array $email) use ($name) {
+                $this->assertStringStartsWith('[Firing] ' . $name . ' · ', $email['subject']);
             });
+            $this->assertSame($reference, $stepEmail['headers']['references'] ?? null);
+            $this->assertArrayNotHasKey('in-reply-to', $stepEmail['headers']);
+            $resolvedEmail = $this->getLastEmailByAddress($address, function (array $email) use ($name) {
+                $this->assertStringStartsWith('Re: [Firing] ' . $name . ' · ', $email['subject']);
+            });
+            $this->assertSame($reference, $resolvedEmail['headers']['in-reply-to'] ?? null);
+            $this->assertSame($reference, $resolvedEmail['headers']['references'] ?? null);
         }
 
         $this->assertSame([], $this->emailSubjects($lateDeveloper, $name));
+        // The member limited to another project heard nothing of this one, though step 3 named them.
+        $this->assertSame([], $this->emailSubjects($elsewhere, $name));
 
         // An escalation a monitor uses stays until the monitor moves back to roles.
         $refused = $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalation['body']['$id'], $this->organizationHeaders($teamId));
@@ -805,6 +869,95 @@ final class EvaluationCustomServerTest extends Scope
 
         // A project API key does not reach the organization's escalations, which name its members.
         $this->assertSame(401, $this->client->call(Client::METHOD_GET, '/organization/escalations', $this->headers())['headers']['status-code']);
+    }
+
+    public function testEscalationIdsAreScopedToTheirOrganization(): void
+    {
+        $teamId = $this->teamId();
+        $other = $this->createTeamFixture($this->consoleHeaders(), [
+            'teamId' => 'unique()',
+            'name' => 'Escalation IDs ' . \uniqid(),
+        ]);
+        $this->assertSame(200, $other['headers']['status-code']);
+        $other = $other['body']['$id'];
+        $escalationId = 'on-call-' . \uniqid();
+
+        $created = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($other), [
+            'escalationId' => $escalationId,
+            'name' => 'Theirs',
+            'steps' => [['delay' => 0, 'roles' => ['owner']]],
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame($escalationId, $created['body']['$id']);
+
+        /**
+         * Test for SUCCESS
+         */
+        // Another organization's ID is neither taken nor revealed: the same ID is free here.
+        $ours = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($teamId), [
+            'escalationId' => $escalationId,
+            'name' => 'Ours',
+            'steps' => [['delay' => 0, 'roles' => ['owner']]],
+        ]);
+        $this->assertSame(201, $ours['headers']['status-code']);
+        $this->assertSame($escalationId, $ours['body']['$id']);
+
+        // Each organization reaches only its own escalation under the shared ID.
+        $read = $this->client->call(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId));
+        $this->assertSame(200, $read['headers']['status-code']);
+        $this->assertSame('Ours', $read['body']['name']);
+        $this->assertSame('Theirs', $this->client->call(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['body']['name']);
+
+        $listed = $this->client->call(Client::METHOD_GET, '/organization/escalations', $this->organizationHeaders($teamId), [
+            'queries' => [Query::equal('$id', [$escalationId])->toString()],
+        ]);
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $this->assertSame(1, $listed['body']['total']);
+        $this->assertSame('Ours', $listed['body']['escalations'][0]['name']);
+
+        $page = $this->client->call(Client::METHOD_GET, '/organization/escalations', $this->organizationHeaders($teamId), [
+            'queries' => [Query::cursorAfter(new Document(['$id' => $escalationId]))->toString()],
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+
+        // A monitor of a project in this organization uses this organization's escalation.
+        $monitor = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+            'monitorId' => 'unique()',
+            'name' => 'Scoped escalation',
+            'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
+            'enabled' => false,
+            'escalationId' => $escalationId,
+        ]);
+        $this->assertSame(201, $monitor['headers']['status-code']);
+        $this->assertSame($escalationId, $monitor['body']['escalationId']);
+
+        $updated = $this->client->call(Client::METHOD_PATCH, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId), ['name' => 'Ours renamed']);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame($escalationId, $updated['body']['$id']);
+        $this->assertSame('Theirs', $this->client->call(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['body']['name']);
+
+        /**
+         * Test for FAILURE
+         */
+        // Within one organization an ID is still unique.
+        $duplicate = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($teamId), [
+            'escalationId' => $escalationId,
+            'name' => 'Again',
+            'steps' => [['delay' => 0, 'roles' => ['owner']]],
+        ]);
+        $this->assertSame(409, $duplicate['headers']['status-code']);
+        $this->assertSame('escalation_already_exists', $duplicate['body']['type']);
+
+        // This organization's monitor holds its escalation, not the other organization's.
+        $inUse = $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId));
+        $this->assertSame(409, $inUse['headers']['status-code']);
+        $this->assertSame('escalation_in_use', $inUse['body']['type']);
+        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['headers']['status-code']);
+        $this->assertSame(404, $this->client->call(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['headers']['status-code']);
+        $this->assertSame(200, $this->client->call(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId))['headers']['status-code']);
+
+        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitor['body']['$id'], $this->headers())['headers']['status-code']);
+        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId))['headers']['status-code']);
     }
 
     public function testMovedProjectMonitorsFollowTheOrganization(): void
@@ -2755,11 +2908,11 @@ final class EvaluationCustomServerTest extends Scope
     }
 
     /**
-     * The pushes the mock push service received for `$token` with `$tag`, oldest first.
+     * The pushes the mock push service received for `$token` with `$tag`, or with no tag when it is null, oldest first.
      *
      * @return list<array<string, mixed>>
      */
-    private function pushes(string $token, string $tag): array
+    private function pushes(string $token, ?string $tag): array
     {
         $pushes = [];
         // The .env points APNs and FCM at separate mock paths, so each push says which service carried it.
@@ -2781,7 +2934,7 @@ final class EvaluationCustomServerTest extends Scope
      * @param (callable(array<string, mixed>): bool)|null $match
      * @return array<string, mixed>
      */
-    private function waitForPush(string $token, string $tag, ?string $status, ?callable $match = null): array
+    private function waitForPush(string $token, ?string $tag, ?string $status, ?callable $match = null): array
     {
         $found = [];
         $this->assertEventually(function () use ($token, $tag, $status, $match, &$found) {
@@ -3015,6 +3168,16 @@ final class EvaluationCustomServerTest extends Scope
     }
 
     /**
+     * The message every email of the alert `$alertId` references, which mail clients thread them by.
+     */
+    private function threadReference(string $alertId): string
+    {
+        $address = System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', 'team@localhost.test');
+
+        return '<alert.' . $alertId . '@' . \substr($address, (int) \strrpos($address, '@') + 1) . '>';
+    }
+
+    /**
      * How many firing and resolved notices of the monitor named `$name` the
      * organization's owner was sent, counted by email: the console keeps one
      * notification per alert, which each notice updates.
@@ -3027,7 +3190,7 @@ final class EvaluationCustomServerTest extends Scope
 
         return [
             'firing' => \count(\array_filter($subjects, fn (string $subject) => \str_starts_with($subject, '[Firing] ' . $name . ' · '))),
-            'resolved' => \count(\array_filter($subjects, fn (string $subject) => \str_starts_with($subject, '[Resolved] ' . $name . ' · '))),
+            'resolved' => \count(\array_filter($subjects, fn (string $subject) => \str_starts_with($subject, 'Re: [Firing] ' . $name . ' · '))),
         ];
     }
 

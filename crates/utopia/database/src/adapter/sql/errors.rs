@@ -111,11 +111,11 @@ fn is_document_key(columns: &Option<Vec<String>>) -> bool {
 }
 
 impl Sql {
-    /// `processException()`: a driver error ([`Kind::Pdo`]) mapped to the
+    /// `processException()`: a driver error ([`Kind::Driver`]) mapped to the
     /// library's error it means, carrying it as its previous error; any
     /// other error as it is.
     pub(crate) fn process_exception(&self, e: Error) -> Error {
-        if e.kind() != Kind::Pdo {
+        if e.kind() != Kind::Driver {
             return e;
         }
         let state = e.state().unwrap_or("").to_owned();
@@ -123,58 +123,60 @@ impl Sql {
         let message = e.message().to_owned();
         let mapped = |kind: Kind, text: &str| -> Option<(Kind, String)> { Some((kind, text.to_owned())) };
         let is = |s: &str, c: i64| state == s && code == Some(c);
+        // PostgreSQL reports no error number: its SQLSTATE says it all.
+        let pg = |s: &str| state == s;
         let found: Option<(Kind, String)> = match self.engine {
             Engine::Postgres => {
-                if is("57014", 7) {
+                if pg("57014") {
                     mapped(Kind::Timeout, "Query timed out")
-                } else if is("42P07", 7) {
+                } else if pg("42P07") {
                     mapped(Kind::Duplicate, "Collection already exists")
-                } else if is("42701", 7) {
+                } else if pg("42701") {
                     mapped(Kind::Duplicate, "Attribute already exists")
-                } else if is("23505", 7) {
+                } else if pg("23505") {
                     if is_document_key(&postgres_violated_columns(&message)) {
                         mapped(Kind::Duplicate, "Document already exists")
                     } else {
                         mapped(Kind::Unique, UNIQUE_MESSAGE)
                     }
-                } else if is("22001", 7) {
+                } else if pg("22001") {
                     mapped(Kind::Truncate, "Resize would result in data truncation")
-                } else if is("22003", 7) {
+                } else if pg("22003") {
                     mapped(Kind::Limit, "Numeric value out of range")
-                } else if is("2201B", 7) {
+                } else if pg("2201B") {
                     mapped(Kind::Query, "Invalid regular expression")
-                } else if is("2201F", 7) {
+                } else if pg("2201F") {
                     mapped(Kind::Limit, "Invalid argument for power function")
-                } else if is("22008", 7) {
+                } else if pg("22008") {
                     mapped(Kind::Limit, "Datetime field overflow")
-                } else if is("54011", 7) {
+                } else if pg("54011") {
                     mapped(Kind::Limit, "Column limit reached")
-                } else if is("54000", 7) && message.contains("index row") {
+                } else if pg("54000") && message.contains("index row") {
                     mapped(Kind::Limit, "Index row size exceeds the maximum")
-                } else if is("42P01", 7) {
+                } else if pg("42P01") {
                     if self.is_undefined_alias(&message) {
                         mapped(Kind::Query, "Query references an undefined table or alias")
                     } else {
                         mapped(Kind::NotFound, "Collection not found")
                     }
-                } else if is("42703", 7) {
+                } else if pg("42703") {
                     mapped(Kind::NotFound, "Attribute not found")
-                } else if is("42P10", 7)
+                } else if pg("42P10")
                     && message.contains("for SELECT DISTINCT, ORDER BY expressions must appear in select list")
                 {
                     mapped(
                         Kind::Query,
                         "A distinct() query can only be ordered by a selected attribute on this database",
                     )
-                } else if is("40P01", 7) {
+                } else if pg("40P01") {
                     mapped(Kind::Contention, "Deadlock detected")
-                } else if is("40001", 7) {
+                } else if pg("40001") {
                     mapped(Kind::Contention, "Could not serialize access due to a concurrent update")
-                } else if is("55P03", 7) {
+                } else if pg("55P03") {
                     mapped(Kind::Contention, "Lock not available")
-                } else if is("22021", 7) {
+                } else if pg("22021") {
                     mapped(Kind::Character, "Invalid character")
-                } else if is("42883", 7) {
+                } else if pg("42883") {
                     mapped(Kind::Query, "Query applies a function or operator the attribute type does not support")
                 } else {
                     None
@@ -302,9 +304,8 @@ impl Sql {
     /// select by its statement.
     pub(crate) fn process_select_exception(&self, e: Error, query: &str) -> Error {
         if self.engine == Engine::Postgres
-            && e.kind() == Kind::Pdo
+            && e.kind() == Kind::Driver
             && e.state() == Some("42P10")
-            && e.driver_code() == Some(7)
             && query.starts_with("SELECT DISTINCT ")
         {
             return Error::query("A distinct() query can only be ordered by a selected attribute on this database")
@@ -339,7 +340,7 @@ impl Sql {
     /// lock conflict.
     pub(crate) fn is_transient(&self, error: &Error) -> bool {
         crate::connection::is_lost(error)
-            || (error.kind() == Kind::Pdo && self.process_exception(error.clone()).kind() == Kind::Contention)
+            || (error.kind() == Kind::Driver && self.process_exception(error.clone()).kind() == Kind::Contention)
     }
 }
 
@@ -348,11 +349,14 @@ mod tests {
     use super::*;
 
     async fn adapter(engine: Engine) -> Sql {
-        Sql::new(engine, super::super::pdo::Pdo::connect("sqlite::memory:", None, None).await.unwrap())
+        Sql::new(
+            engine,
+            super::super::driver::Connection::connect(super::super::driver::Config::memory()).await.unwrap(),
+        )
     }
 
     fn driver(state: &str, code: i64, message: &str) -> Error {
-        Error::new(Kind::Pdo, message).with_string_code(state.as_bytes()).with_driver_code(code)
+        Error::new(Kind::Driver, message).with_string_code(state.as_bytes()).with_driver_code(code)
     }
 
     fn mapped(sql: &Sql, error: Error) -> (Kind, String) {
@@ -372,11 +376,15 @@ mod tests {
         let mysql = adapter(Engine::MySql).await;
         assert_eq!(mapped(&mariadb, driver("42000", 1139, "Got error 'missing )' from regexp")), regex);
         assert_eq!(mapped(&mariadb, driver("22023", 3037, "Invalid GIS data")), spatial);
-        assert_eq!(mapped(&mariadb, driver("HY000", 3692, "Mismatched parenthesis")).0, Kind::Pdo);
+        assert_eq!(mapped(&mariadb, driver("HY000", 3692, "Mismatched parenthesis")).0, Kind::Driver);
         assert_eq!(mapped(&mysql, driver("HY000", 3692, "Mismatched parenthesis")), regex);
         assert_eq!(mapped(&mysql, driver("HY000", 3887, "invalid capture group name")), regex);
         assert_eq!(mapped(&mysql, driver("22S02", 3617, "Latitude 100 is out of range")), spatial);
         let postgres = adapter(Engine::Postgres).await;
+        assert_eq!(
+            mapped(&postgres, driver("22008", 7, "timestamp out of range")),
+            (Kind::Limit, "Datetime field overflow".to_owned())
+        );
         assert_eq!(
             mapped(&postgres, driver("2201B", 7, "invalid regular expression: parentheses () not balanced")),
             regex
@@ -445,7 +453,7 @@ mod tests {
                 )
             )
             .0,
-            Kind::Pdo
+            Kind::Driver
         );
     }
 }

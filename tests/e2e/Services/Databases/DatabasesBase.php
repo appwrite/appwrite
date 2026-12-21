@@ -49,6 +49,7 @@ trait DatabasesBase
     use Totals;
     use DottedPaths;
     use ErrorMessages;
+    use RelationshipIndexes;
 
     /**
      * Static caches for test data - keyed by project ID to support parallel test runs
@@ -1200,10 +1201,12 @@ trait DatabasesBase
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
             'description' => 'Invoices and refunds',
+            'enabled' => false,
         ]);
 
         $this->assertEquals(200, $database['headers']['status-code']);
         $this->assertSame('Invoices and refunds', $database['body']['description']);
+        $this->assertFalse($database['body']['enabled']);
 
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
@@ -1211,6 +1214,7 @@ trait DatabasesBase
 
         $this->assertEquals(200, $database['headers']['status-code']);
         $this->assertSame('Invoices and refunds', $database['body']['description']);
+        $this->assertFalse($database['body']['enabled']);
 
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
@@ -1384,6 +1388,87 @@ trait DatabasesBase
         $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
             'name' => 'Catalog',
             'description' => \str_repeat('a', 1025),
+        ]);
+
+        $this->assertEquals(400, $container['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_ARGUMENT_INVALID, $container['body']['type']);
+    }
+
+    public function testUpdateCollectionKeepsOmittedFlags(): void
+    {
+        if ($this->getSide() === 'client') {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Secured',
+            $this->getSecurityParam() => true,
+            'enabled' => false,
+        ]);
+
+        $this->assertEquals(201, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        $containerId = $container['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        // A rename alone must not turn security off or re-enable the container
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertSame('Renamed', $container['body']['name']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        $container = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        // Explicit nulls keep the stored values too
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            $this->getSecurityParam() => null,
+            'enabled' => null,
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        // Values that are passed still apply
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            $this->getSecurityParam() => false,
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertFalse($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertTrue($container['body']['enabled']);
+
+        /**
+         * Test for FAILURE
+         */
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            'enabled' => 'sometimes',
         ]);
 
         $this->assertEquals(400, $container['headers']['status-code']);
@@ -2778,6 +2863,105 @@ trait DatabasesBase
         }
     }
 
+    public function testUpdateIntegerAttributeWidensRange(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Widened integers',
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $attribute = $this->createAttribute($databaseId, $collectionId, 'integer', [
+            'key' => 'count',
+            'required' => false,
+            'min' => -2147483648,
+            'max' => 2147483647,
+        ]);
+        $this->assertEquals(202, $attribute['headers']['status-code']);
+        $this->assertEquals(-2147483648, $attribute['body']['min']);
+        $this->assertEquals(2147483647, $attribute['body']['max']);
+        $this->waitForAttribute($databaseId, $collectionId, 'count');
+
+        /**
+         * Test for FAILURE
+         */
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['count' => 2147483648],
+        ]);
+        $this->assertEquals(400, $document['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $attribute = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $collectionId, 'integer', 'count'), $headers, [
+            'required' => false,
+            'default' => null,
+            'min' => -3000000000,
+            'max' => 3000000000,
+        ]);
+        $this->assertEquals(200, $attribute['headers']['status-code']);
+        $this->assertEquals(-3000000000, $attribute['body']['min']);
+        $this->assertEquals(3000000000, $attribute['body']['max']);
+
+        $documentIds = [];
+
+        foreach ([2147483648, -2147483649] as $value) {
+            $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['count' => $value],
+            ]);
+            $this->assertEquals(201, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+            $documentIds[$value] = $document['body']['$id'];
+        }
+
+        foreach ($documentIds as $value => $documentId) {
+            $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+        }
+
+        $attribute = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $collectionId, 'integer', 'count'), $headers, [
+            'required' => false,
+            'default' => null,
+            'min' => -2147483648,
+            'max' => 2147483647,
+        ]);
+        $this->assertEquals(200, $attribute['headers']['status-code']);
+        $this->assertEquals(-2147483648, $attribute['body']['min']);
+        $this->assertEquals(2147483647, $attribute['body']['max']);
+
+        foreach ($documentIds as $value => $documentId) {
+            $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['count' => 2147483648],
+        ]);
+        $this->assertEquals(400, $document['headers']['status-code']);
+    }
+
     public function testUpdateAttributeClearsDefault(): void
     {
         if (!$this->getSupportForAttributes()) {
@@ -3176,6 +3360,59 @@ trait DatabasesBase
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals('relationship', $response['body']['key']);
         $this->assertEquals('plain', $response['body']['default']);
+    }
+
+    public function testCreateRelationshipAttributeDefaultTwoWayKeyConflict(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Relationships are not supported by this database adapter');
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $books = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Books',
+        ]);
+
+        $this->assertEquals(201, $books['headers']['status-code']);
+        $booksId = $books['body']['$id'];
+
+        $authors = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Authors',
+        ]);
+
+        $this->assertEquals(201, $authors['headers']['status-code']);
+        $authorsId = $authors['body']['$id'];
+
+        $author = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'author',
+        ]);
+
+        $this->assertEquals(202, $author['headers']['status-code']);
+        $this->assertSame($booksId, $author['body']['twoWayKey']);
+
+        $this->waitForAttribute($databaseId, $booksId, 'author');
+
+        $editor = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'editor',
+        ]);
+
+        $this->assertEquals(409, $editor['headers']['status-code']);
+        $this->assertSame($this->getRecordResource() === 'rows' ? Exception::COLUMN_ALREADY_EXISTS : Exception::ATTRIBUTE_ALREADY_EXISTS, $editor['body']['type']);
+        $this->assertStringContainsString("'{$booksId}'", $editor['body']['message']);
+        $this->assertStringContainsString('twoWayKey', $editor['body']['message']);
     }
 
     /**
@@ -4757,6 +4994,147 @@ trait DatabasesBase
         }, 60000, 500);
 
         $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+    }
+
+    public function testDeleteColumnOfProcessingIndex(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Processing index column deletion',
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'ProcessingIndex',
+        ]);
+
+        $this->assertEquals(201, $container['headers']['status-code']);
+        $containerId = $container['body']['$id'];
+
+        foreach (['email', 'shop'] as $key) {
+            $column = $this->createAttribute($databaseId, $containerId, ColumnType::String->value, [
+                'key' => $key,
+                'size' => 128,
+                'required' => false,
+            ]);
+
+            $this->assertEquals(202, $column['headers']['status-code']);
+        }
+
+        $this->waitForAllAttributes($databaseId, $containerId);
+
+        $index = $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $headers, [
+            'key' => 'emailShop',
+            'type' => IndexType::Unique->value,
+            $this->getIndexAttributesParam() => ['email', 'shop'],
+        ]);
+
+        $this->assertEquals(202, $index['headers']['status-code']);
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $containerId, '', 'shop'), $headers);
+
+        $this->assertEquals(409, $deleted['headers']['status-code']);
+
+        $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+    }
+
+    /**
+     * Creating an index and deleting one of its columns at the same time interleave differently on every run, so
+     * each run checks the end state: an accepted index is never built over a column that is gone, and an
+     * available index never lists one.
+     */
+    public function testCreateIndexWhileDeletingColumn(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Concurrent index and column deletion',
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        for ($run = 0; $run < 10; $run++) {
+            $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+                $this->getContainerIdParam() => Id::unique(),
+                'name' => 'Concurrent' . $run,
+            ]);
+
+            $this->assertEquals(201, $container['headers']['status-code']);
+            $containerId = $container['body']['$id'];
+
+            foreach (['email', 'shop'] as $key) {
+                $column = $this->createAttribute($databaseId, $containerId, ColumnType::String->value, [
+                    'key' => $key,
+                    'size' => 128,
+                    'required' => false,
+                ]);
+
+                $this->assertEquals(202, $column['headers']['status-code']);
+            }
+
+            $this->waitForAllAttributes($databaseId, $containerId);
+
+            [$created, $deleted] = $this->client->callConcurrently([
+                [Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $headers, [
+                    'key' => 'emailShop',
+                    'type' => IndexType::Unique->value,
+                    $this->getIndexAttributesParam() => ['email', 'shop'],
+                ]],
+                [Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $containerId, '', 'shop'), $headers, []],
+            ]);
+
+            $this->assertContains($created['headers']['status-code'], [202, 400], \json_encode($created['body']));
+            $this->assertContains($deleted['headers']['status-code'], [204, 409], \json_encode($deleted['body']));
+
+            $this->assertEventually(function () use ($databaseId, $containerId, $headers, $created, $deleted) {
+                $container = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
+                $this->assertNotContains('deleting', \array_column($container['body'][$this->getSchemaResource()], 'status'));
+                $columns = \array_column($container['body'][$this->getSchemaResource()], 'key');
+
+                $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId, 'emailShop'), $headers);
+
+                if ($created['headers']['status-code'] === 400) {
+                    $this->assertEquals(404, $index['headers']['status-code']);
+                    return;
+                }
+
+                // A unique index that loses a column is dropped, so only a delete that went ahead removes it.
+                if ($deleted['headers']['status-code'] === 204 && $index['headers']['status-code'] === 404) {
+                    return;
+                }
+
+                $this->assertEquals(200, $index['headers']['status-code']);
+                $this->assertEquals('available', $index['body']['status'], \json_encode($index['body']));
+                $this->assertSame([], \array_values(\array_diff($index['body'][$this->getIndexAttributesParam()], $columns)));
+            }, 60000, 500);
+
+            $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+        }
     }
 
     /**
@@ -7218,7 +7596,7 @@ trait DatabasesBase
             $postIds[$title] = $post['body']['$id'];
         }
 
-        $page = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $postsId), array_merge([
+        $list = fn (string $cursor): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $postsId), array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
@@ -7226,15 +7604,32 @@ trait DatabasesBase
                 Query::join($authorsId, 'author', [Query::on('authorId', '$id')])->toString(),
                 Query::select(['authorId'])->toString(),
                 Query::orderAsc('title')->toString(),
-                Query::cursorAfter(new Document(['$id' => $postIds['Post 2']]))->toString(),
+                Query::cursorAfter(new Document(['$id' => $cursor]))->toString(),
             ],
         ]);
 
-        $this->assertSame(200, $page['headers']['status-code'], 'a cursor the caller cannot read, or a select without the order attribute, must not break the next page');
+        $page = $list($postIds['Post 1']);
+        $this->assertSame(200, $page['headers']['status-code'], 'a select without the order attribute must not break the next page');
         $this->assertSame(
-            [$postIds['Post 3'], $postIds['Post 4']],
+            $this->getSide() === 'client'
+                ? [$postIds['Post 3'], $postIds['Post 4']]
+                : [$postIds['Post 2'], $postIds['Post 3'], $postIds['Post 4']],
             \array_column($page['body'][$this->getRecordResource()], '$id'),
         );
+
+        $page = $list($postIds['Post 2']);
+        if ($this->getSide() === 'client') {
+            // The cursor's order values come from the document it names: paging from one the caller cannot
+            // read would reveal that it exists and where it sorts, so it is answered as not found.
+            $this->assertSame(400, $page['headers']['status-code'], 'a cursor the caller cannot read is not found');
+            $this->assertSame('general_cursor_not_found', $page['body']['type']);
+        } else {
+            $this->assertSame(200, $page['headers']['status-code'], 'API keys and the console page past any document');
+            $this->assertSame(
+                [$postIds['Post 3'], $postIds['Post 4']],
+                \array_column($page['body'][$this->getRecordResource()], '$id'),
+            );
+        }
     }
 
     public function testListDocumentsRejectsOrderByRelationshipWithoutColumn(): void
@@ -10671,6 +11066,85 @@ trait DatabasesBase
         $this->assertEquals('album1', $artist['body']['albums'][0]['$id']);
         $this->assertEquals('Album 1', $artist['body']['albums'][0]['name']);
         $this->assertEquals($permissions, $artist['body']['albums'][0]['$permissions']);
+
+        // Assign a separate one-way link by ID and verify it on a fresh read.
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $albumsId = $albums['body']['$id'];
+        $artistsId = $artists['body']['$id'];
+        $link = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $albumsId) . '/relationship', $headers, [
+            $this->getRelatedIdParam() => $artistsId,
+            'type' => RelationshipType::ManyToOne->value,
+            'twoWay' => false,
+            'key' => 'producer',
+            'twoWayKey' => 'productions',
+        ]);
+        $this->assertSame(202, $link['headers']['status-code']);
+        $this->waitForAttribute($databaseId, $albumsId, 'producer');
+
+        $url = $this->getRecordUrl($databaseId, $albumsId, 'album1');
+        $artistId = $artist['body']['$id'];
+        $updated = $this->client->call(Client::METHOD_PATCH, $url, $headers, [
+            'data' => ['producer' => $artistId],
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame($artistId, $updated['body']['producer']['$id']);
+        $stored = $this->client->call(Client::METHOD_GET, $url, $headers, [
+            'queries' => [Query::select(['*', 'producer.$id', 'artist.$id'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($artistId, $stored['body']['producer']['$id']);
+        $this->assertSame($artistId, $stored['body']['artist']['$id']);
+
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $albumsId), $headers, [
+            $this->getRecordIdParam() => 'album2',
+            'data' => ['name' => 'Album 2', 'producer' => $artistId],
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame($artistId, $created['body']['producer']['$id']);
+        $stored = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $albumsId, 'album2'), $headers, [
+            'queries' => [Query::select(['*', 'producer.$id'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame('Album 2', $stored['body']['name']);
+        $this->assertSame($artistId, $stored['body']['producer']['$id']);
+
+        $nested = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $albumsId), $headers, [
+            $this->getRecordIdParam() => 'album3',
+            'data' => ['name' => 'Album 3', 'producer' => ['name' => 'Producer 1']],
+        ]);
+        $this->assertSame(201, $nested['headers']['status-code']);
+        $producerId = $nested['body']['producer']['$id'];
+        $this->assertNotEmpty($producerId);
+        $producerUrl = $this->getRecordUrl($databaseId, $artistsId, $producerId);
+        $producer = $this->client->call(Client::METHOD_GET, $producerUrl, $headers);
+        $this->assertSame(200, $producer['headers']['status-code']);
+        $this->assertSame('Producer 1', $producer['body']['name']);
+
+        $albumUrl = $this->getRecordUrl($databaseId, $albumsId, 'album3');
+        $edited = $this->client->call(Client::METHOD_PATCH, $albumUrl, $headers, [
+            'data' => ['producer' => ['$id' => $producerId, 'name' => 'Producer 2']],
+        ]);
+        $this->assertSame(200, $edited['headers']['status-code']);
+        $this->assertSame($producerId, $edited['body']['producer']['$id']);
+        $producer = $this->client->call(Client::METHOD_GET, $producerUrl, $headers);
+        $this->assertSame(200, $producer['headers']['status-code']);
+        $this->assertSame('Producer 2', $producer['body']['name']);
+
+        $replacement = Id::unique();
+        $linked = $this->client->call(Client::METHOD_PATCH, $albumUrl, $headers, [
+            'data' => ['producer' => ['$id' => $replacement, 'name' => 'Producer 3']],
+        ]);
+        $this->assertSame(200, $linked['headers']['status-code']);
+        $stored = $this->client->call(Client::METHOD_GET, $albumUrl, $headers, [
+            'queries' => [Query::select(['*', 'producer.$id', 'producer.name'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($replacement, $stored['body']['producer']['$id']);
+        $this->assertSame('Producer 3', $stored['body']['producer']['name']);
     }
 
     public function testManyToManyRelationship(): void
@@ -12239,6 +12713,14 @@ trait DatabasesBase
         $this->assertSame(200, $ontoMin['headers']['status-code'], $ontoMin['body']['message'] ?? '');
         $this->assertSame(3, $ontoMin['body']['count'], 'a decrement of 0.5 subtracts 1 down to the ceiled min');
         $this->assertSame(3, $count());
+
+        $ontoMax = $this->client->call(Client::METHOD_PATCH, $url . '/count/increment', $headers, [
+            'value' => 1.5,
+            'max' => 5.9,
+        ]);
+        $this->assertSame(200, $ontoMax['headers']['status-code']);
+        $this->assertSame(5, $ontoMax['body']['count']);
+        $this->assertSame(5, $this->client->call(Client::METHOD_GET, $url, $headers)['body']['count']);
 
         $zero = $this->client->call(Client::METHOD_PATCH, $url . '/count/increment', $headers, [
             'value' => 0,
@@ -16411,6 +16893,45 @@ trait DatabasesBase
             $this->assertIsInt($row['total']);
             $this->assertGreaterThanOrEqual(1, $row['total']);
         }
+    }
+
+    public function testGroupByWithHavingOrOverAliases(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupDocuments();
+        $databaseId = $data['databaseId'];
+        $groups = fn (array $having): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $data['moviesId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::sum('releaseYear', 'total')->toString(),
+                Query::groupBy(['releaseYear'])->toString(),
+                ...\array_map(static fn (Query $query): string => $query->toString(), $having),
+            ],
+        ]);
+
+        $all = $groups([]);
+        $this->assertSame(200, $all['headers']['status-code']);
+        $totals = \array_column($all['body'][$this->getRecordResource()], 'total', 'releaseYear');
+        $least = \min($totals);
+        $most = \max($totals);
+
+        $result = $groups([Query::having([Query::or([
+            Query::greaterThanEqual('total', $most),
+            Query::lessThanEqual('total', $least),
+        ])])]);
+
+        $this->assertSame(200, $result['headers']['status-code'], $result['body']['message'] ?? '');
+        $expected = \array_keys(\array_filter($totals, static fn (int $total): bool => $total === $most || $total === $least));
+        $this->assertLessThan(\count($totals), \count($expected), 'the fixture needs a group between the extremes for having to filter');
+        $actual = \array_column($result['body'][$this->getRecordResource()], 'releaseYear');
+        \sort($expected);
+        \sort($actual);
+        $this->assertSame($expected, $actual);
     }
 
     public function testDistinct(): void

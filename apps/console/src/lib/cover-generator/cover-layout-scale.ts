@@ -1,8 +1,5 @@
 import { COVER_HEIGHT, COVER_WIDTH } from '@/lib/cover-generator/constants'
 
-/** Display artboard width in the generator canvas at 100% zoom. */
-export const COVER_ARTBOARD_DISPLAY_WIDTH = 720
-
 export const COVER_LAYOUT_REFERENCE = {
   width: COVER_WIDTH,
   height: COVER_HEIGHT,
@@ -73,12 +70,4 @@ export function coverExportYToArtboardY(
   transform: CoverContentLayoutTransform,
 ): number {
   return (exportY - transform.translateY) / transform.scale
-}
-
-export function getCoverDisplayScale(exportWidth: number): number {
-  return COVER_ARTBOARD_DISPLAY_WIDTH / exportWidth
-}
-
-export function getCoverDisplayHeight(exportWidth: number, exportHeight: number): number {
-  return Math.round(exportHeight * getCoverDisplayScale(exportWidth))
 }

@@ -335,9 +335,9 @@ pub fn event(e: &Domain) -> Json {
             fields.push(("collection", s(collection)));
             fields.push(("rows", Json::Array(rows.iter().map(codec::encode_array).collect())));
         }
-        Domain::DocumentBatchCreated { collection, count }
-        | Domain::DocumentBatchUpdated { collection, count }
-        | Domain::DocumentBatchDeleted { collection, count }
+        Domain::DocumentBatchCreated { collection, count, .. }
+        | Domain::DocumentBatchUpdated { collection, count, .. }
+        | Domain::DocumentBatchDeleted { collection, count, .. }
         | Domain::DocumentCounted { collection, count } => {
             fields.push(("collection", s(collection)));
             fields.push(("count", Json::from(*count)));
@@ -347,7 +347,7 @@ pub fn event(e: &Domain) -> Json {
             fields.push(("document", codec::encode_document(document)));
             fields.push(("created", Json::Bool(*created)));
         }
-        Domain::DocumentBatchUpserted { collection, created, updated, count } => {
+        Domain::DocumentBatchUpserted { collection, created, updated, count, .. } => {
             fields.push(("count", Json::from(*count)));
             fields.push(("collection", s(collection)));
             fields.push(("created", Json::from(*created)));

@@ -14,16 +14,19 @@ export const Route = createFileRoute('/_marketing/agencies')({
   ...marketingRouteLifetime,
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
-  head: () => {
+  loader: async () => ({ faq: agenciesPage.faq.items }),
+  head: ({ loaderData }) => {
     const seo = getMarketingRouteHead({
       canonicalPath: '/agencies',
       pageName: 'Agencies',
       description:
         'Ship client projects on one Appwrite stack. A project per client, the same Console every time, and a handoff the client can run.',
     })
-    return { ...seo, scripts: [getMarketingFaqScript(agenciesPage.faq.items)] }
+    return {
+      ...seo,
+      scripts: loaderData?.faq ? [getMarketingFaqScript(loaderData.faq)] : [],
+    }
   },
-  loader: async () => {},
   component: AgenciesPage,
 })
 

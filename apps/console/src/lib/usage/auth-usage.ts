@@ -1,7 +1,6 @@
 import type { DateRange } from 'react-day-picker'
 import {
   formatCompactCount,
-  formatCompactCountAxis,
 } from '@/lib/usage/format-metric'
 import {
   computeChangePercent,
@@ -22,13 +21,22 @@ import { DEFAULT_USAGE_LOG_RETENTION_HOURS } from '@/lib/usage/usage-log-retenti
 /** Monthly active users (gauge snapshot per interval). */
 export const AUTH_MAU_GAUGE_METRIC = 'users.mau' as const
 
+/** Weekly active users (gauge snapshot per interval). */
+export const AUTH_WAU_GAUGE_METRIC = 'users.wau' as const
+
+/** Daily active users (gauge snapshot per interval). */
+export const AUTH_DAU_GAUGE_METRIC = 'users.dau' as const
+
+export type AuthActiveUsersGaugeMetric =
+  | typeof AUTH_MAU_GAUGE_METRIC
+  | typeof AUTH_WAU_GAUGE_METRIC
+  | typeof AUTH_DAU_GAUGE_METRIC
+
 /** Phone OTP verification attempts (event counter). */
 export const AUTH_OTP_EVENT_METRIC = 'auth.method.phone' as const
 
 /** Total registered users (gauge); sign-up chart uses per-interval growth. */
 export const AUTH_USERS_GAUGE_METRIC = 'users' as const
-
-export const AUTH_MAU_GAUGE_METRICS = [AUTH_MAU_GAUGE_METRIC] as const
 
 export type AuthUsageChartPoint = UsageChartPoint
 
@@ -39,6 +47,12 @@ export interface AuthUsageChartOverview {
 
 export const AUTH_MAU_DESCRIPTION =
   'Rolling monthly active user count over time. Each point is the MAU snapshot at that moment, not new users in that interval. MAU beyond your plan limit may incur additional charges.'
+
+export const AUTH_WAU_DESCRIPTION =
+  'Rolling weekly active user count over time. Each point is the count of users active since the start of the day 7 days earlier, not new users in that interval.'
+
+export const AUTH_DAU_DESCRIPTION =
+  'Daily active user count over time. Each point is the count of users active since the start of the previous day, not new users in that interval.'
 
 export const AUTH_OTP_DESCRIPTION =
   'Phone OTP verification attempts during the selected period. Each SMS or voice OTP sent counts toward your plan limit.'
@@ -104,12 +118,13 @@ export function toIncrementalGaugeChartPoints(
   })
 }
 
-/** MAU time series from usage.listGauges. */
+/** Active users (MAU, WAU or DAU) time series from usage.listGauges. */
 export async function fetchProjectAuthMauOverview(
   projectId: string,
   dateRange: DateRange | undefined,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   options?: FetchUsageOverviewOptions,
+  metric: AuthActiveUsersGaugeMetric = AUTH_MAU_GAUGE_METRIC,
 ): Promise<AuthUsageChartOverview> {
   const logRetentionHours =
     options?.logRetentionHours ?? DEFAULT_USAGE_LOG_RETENTION_HOURS
@@ -117,7 +132,7 @@ export async function fetchProjectAuthMauOverview(
   const overview = await fetchProjectUsageGaugesChartOverview(
     projectId,
     dateRange,
-    AUTH_MAU_GAUGE_METRICS,
+    [metric],
     interval,
     options?.queries,
     logRetentionHours,

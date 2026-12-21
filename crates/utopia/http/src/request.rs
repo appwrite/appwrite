@@ -42,6 +42,22 @@ const SINGLE: [&str; 8] = [
 /// PHP: `Request::SCHEMES`.
 pub const SCHEMES: [&str; 4] = ["http", "https", "ws", "wss"];
 
+/// Socket addresses are already parsed. Preserve the exact text supplied
+/// by `with_remote`, including values that are not valid IP addresses.
+#[derive(Debug, Clone)]
+enum RemoteAddr {
+    Ip(IpAddr),
+    Text(String),
+}
+
+#[derive(Debug, Clone, Default)]
+struct Post {
+    fields: Params,
+    files: Params,
+    _uploads: Option<Arc<multipart::Uploads>>,
+    invalid_utf8: bool,
+}
+
 /// An incoming HTTP request.
 ///
 /// Query, body and cookie params and uploaded files are parsed on first use.
@@ -51,7 +67,7 @@ pub struct Request {
     uri: String,
     query_string: Option<String>,
     protocol: Cow<'static, str>,
-    remote_addr: Option<String>,
+    remote_addr: Option<RemoteAddr>,
     remote_port: Option<u16>,
     server_port: Option<u16>,
     time: f64,
@@ -66,7 +82,7 @@ pub struct Request {
     payload: OnceLock<Params>,
     /// The body's fields and files, with the uploads' temporary files,
     /// shared by clones and removed when the last of them is dropped.
-    post: OnceLock<(Params, Params, Option<Arc<multipart::Uploads>>)>,
+    post: OnceLock<Post>,
     cookies: OnceLock<Params>,
 }
 
@@ -123,7 +139,7 @@ impl Request {
         let mut form = Form::None;
         for (name, value) in headers {
             if name.eq_ignore_ascii_case("cookie") {
-                // Swoole parses cookies out of the headers (`http_parse_cookie`).
+                // Keep cookie parsing separate from normal header lookups.
                 cookie_lines.push(value.to_owned());
                 continue;
             }
@@ -192,7 +208,7 @@ impl Request {
             _ => "HTTP/1.1",
         });
         if let Some(remote) = remote {
-            request.remote_addr = Some(remote.ip().to_string());
+            request.remote_addr = Some(RemoteAddr::Ip(remote.ip()));
             request.remote_port = Some(remote.port());
         }
         request
@@ -209,7 +225,7 @@ impl Request {
     ///
     /// PHP: `$server['remote_addr']`, `$server['remote_port']`.
     pub fn with_remote(mut self, addr: impl Into<String>, port: Option<u16>) -> Self {
-        self.remote_addr = Some(addr.into());
+        self.remote_addr = Some(RemoteAddr::Text(addr.into()));
         self.remote_port = port;
         self
     }
@@ -250,7 +266,10 @@ impl Request {
             }
             "query_string" => self.query_string.clone(),
             "server_protocol" => Some(self.protocol.clone().into_owned()),
-            "remote_addr" => self.remote_addr.clone(),
+            "remote_addr" => self.remote_addr.as_ref().map(|addr| match addr {
+                RemoteAddr::Ip(ip) => ip.to_string(),
+                RemoteAddr::Text(text) => text.clone(),
+            }),
             "remote_port" => self.remote_port.map(|p| p.to_string()),
             "server_port" => self.server_port.map(|p| p.to_string()),
             "request_time" => Some((self.time as i64).to_string()),
@@ -344,7 +363,10 @@ impl Request {
 
     /// The client's socket address, when known and a valid IP.
     pub fn remote_addr(&self) -> Option<IpAddr> {
-        self.remote_addr.as_deref().and_then(|a| a.parse().ok())
+        match self.remote_addr.as_ref()? {
+            RemoteAddr::Ip(ip) => Some(*ip),
+            RemoteAddr::Text(text) => text.parse().ok(),
+        }
     }
 
     // -- headers -----------------------------------------------------------
@@ -611,6 +633,11 @@ impl Request {
         self.cookies().get(name).and_then(Value::as_str)
     }
 
+    /// The `Cookie` header lines as sent, which [`Request::headers`] leaves out.
+    pub fn cookie_lines(&self) -> &[String] {
+        &self.cookie_lines
+    }
+
     /// Replaces the cookies.
     ///
     /// PHP: `setCookieParams($cookies)`.
@@ -621,16 +648,25 @@ impl Request {
 
     // -- params ------------------------------------------------------------
 
-    fn post(&self) -> &(Params, Params, Option<Arc<multipart::Uploads>>) {
-        self.post.get_or_init(|| match self.form {
-            Form::Urlencoded => (params::parse_query_bytes(&self.body), Map::new(), None),
-            Form::Multipart => {
-                let ct = self.headers.first("content-type").unwrap_or("");
-                let (post, files, uploads) = multipart::parse(ct, &self.body);
-                (post, files, Some(Arc::new(uploads)))
-            }
-            Form::None => (Map::new(), Map::new(), None),
+    fn post(&self) -> &Post {
+        self.post.get_or_init(|| {
+            let (fields, files, uploads) = match self.form {
+                Form::Urlencoded => (params::parse_form(&self.body), Params::new(), None),
+                Form::Multipart => {
+                    let ct = self.headers.first("content-type").unwrap_or("");
+                    let (fields, files, uploads) = multipart::parse(ct, &self.body);
+                    (fields, files, Some(Arc::new(uploads)))
+                }
+                Form::None => return Post::default(),
+            };
+            Post { invalid_utf8: fields.is_none(), fields: fields.unwrap_or_default(), files, _uploads: uploads }
         })
+    }
+
+    /// Whether a decoded form field name or text value cannot be represented
+    /// as UTF-8. File parts and non-form bodies are excluded.
+    pub fn has_invalid_form_encoding(&self) -> bool {
+        self.form != Form::None && self.post().invalid_utf8
     }
 
     /// The query string parameters, parsed on first use.
@@ -644,6 +680,9 @@ impl Request {
     /// `application/json` content type, else the form fields (urlencoded or
     /// multipart).
     pub fn payload_params(&self) -> &Params {
+        if self.form != Form::None {
+            return self.payload.get().unwrap_or_else(|| &self.post().fields);
+        }
         self.payload.get_or_init(|| {
             let ct = self.headers.line("content-type").unwrap_or_default();
             // substr($ct, 0, strpos($ct, ';') ?: strlen($ct))
@@ -651,7 +690,7 @@ impl Request {
                 Some(n) if n > 0 => &ct[..n],
                 _ => ct.as_str(),
             };
-            if ct == "application/json" { params::decode_payload(&self.body) } else { self.post().0.clone() }
+            if ct == "application/json" { params::decode_payload(&self.body) } else { Params::new() }
         })
     }
 
@@ -714,6 +753,25 @@ impl Request {
         &self.body
     }
 
+    /// Replaces the body and its content type (`None` removes the header): the body params
+    /// and form fields are parsed again, from the new body, on their next use.
+    ///
+    /// Rust only: for a request that arrives wrapped in another body.
+    pub fn set_content(&mut self, content_type: Option<&str>, body: Bytes) -> &mut Self {
+        match content_type {
+            Some(content_type) => self.headers.set("content-type", content_type),
+            None => self.headers.remove("content-type"),
+        };
+        self.form = match content_type {
+            Some(content_type) if self.has_body_params() => Form::from_content_type(content_type),
+            _ => Form::None,
+        };
+        self.body = body;
+        self.payload = OnceLock::new();
+        self.post = OnceLock::new();
+        self
+    }
+
     /// The raw body, except that a body of exactly `0` reads as empty.
     ///
     /// PHP: `getRawPayload()`; the `0` case reproduces
@@ -728,12 +786,12 @@ impl Request {
     ///
     /// PHP: `getFiles($key)`; lowercased as the Swoole adapter does.
     pub fn files(&self, key: &str) -> Option<&Value> {
-        self.post().1.get(&key.to_ascii_lowercase())
+        self.post().files.get(&key.to_ascii_lowercase())
     }
 
     /// Every uploaded file, by field name.
     pub fn all_files(&self) -> &Params {
-        &self.post().1
+        &self.post().files
     }
 
     // -- size and ranges ---------------------------------------------------
@@ -755,6 +813,13 @@ impl Request {
                     total += 2;
                 }
                 total += v.len();
+            }
+        }
+        // PHP counts Cookie as one header, joining repeated values with ", ".
+        if let Some((first, rest)) = self.cookie_lines.split_first() {
+            total += usize::from(!self.headers.is_empty()) + "cookie: ".len() + first.len();
+            for line in rest {
+                total += 2 + line.len();
             }
         }
         total + self.raw_payload().len()

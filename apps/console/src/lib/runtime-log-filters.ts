@@ -5,6 +5,7 @@
  */
 
 import { z } from 'zod'
+import type { RuntimeLogEntry } from '@/lib/runtime-log-entry'
 import {
   RUNTIME_LOG_LEVELS,
   type RuntimeLogLevel,
@@ -12,6 +13,8 @@ import {
 import type {
   RuntimeLogRange,
   RuntimeLogResourceType,
+  RuntimeLogScope,
+  RuntimeLogsFilter,
   RuntimeLogStream,
   RuntimeLogWindow,
 } from '@/lib/react-query/hooks/runtime-logs'
@@ -149,7 +152,128 @@ export function runtimeLogsSearchFromFilters(
   }
 }
 
+/**
+ * What `filters` ask the API for. Route loaders and the view build it the
+ * same way, so a loader's prefetch is the query the view reads.
+ */
+export function runtimeLogsFilter(
+  resourceType: RuntimeLogScope,
+  filters: RuntimeLogFilters,
+  deploymentId?: string,
+): RuntimeLogsFilter {
+  const isProject = resourceType === null
+  return {
+    deploymentId,
+    resourceType: isProject ? (filters.resource.type ?? undefined) : undefined,
+    resourceId: isProject ? filters.resource.id : undefined,
+    stream: filters.stream,
+    range: filters.range,
+    window: filters.window,
+  }
+}
+
+/** Nothing narrowed and the default range: the view as it first opens. */
+export function isDefaultRuntimeLogFilters(
+  filters: RuntimeLogFilters,
+): boolean {
+  return (
+    filters.resource.type === null &&
+    filters.stream === 'all' &&
+    filters.levels.length === 0 &&
+    filters.search.trim() === '' &&
+    filters.window === undefined &&
+    filters.range === DEFAULT_RUNTIME_LOG_FILTERS.range
+  )
+}
+
 /** True when any filter narrows the loaded lines in the browser. */
 export function filtersLoadedLines(filters: RuntimeLogFilters): boolean {
   return filters.levels.length > 0 || filters.search.trim() !== ''
+}
+
+/** A filter a line's context menu offers from the line's own values. */
+export interface RuntimeLogQuickFilter {
+  field: 'level' | 'resource' | 'resourceType' | 'stream'
+  /** The list already shows only this value, so choosing it clears the filter. */
+  active: boolean
+  /** The filters it sets. */
+  patch: Partial<RuntimeLogFilters>
+  /** The filters that hide lines with this value instead, where they can. */
+  exclude?: Partial<RuntimeLogFilters>
+}
+
+/**
+ * The quick filters a line's context menu offers, in the row's order: its
+ * level, its resource and kind of resource on project-wide lists, then its
+ * stream. Each shows only lines like this one, or clears itself once in use.
+ * Level and stream can hide those lines instead; a resource can't, since the
+ * API reads one resource or one kind, never all but one.
+ */
+export function runtimeLogQuickFilters(
+  entry: Pick<RuntimeLogEntry, 'log' | 'level'>,
+  filters: RuntimeLogFilters,
+  /**
+   * Project-wide lists only. `filterable` when the list can narrow to the
+   * line's resource, and `name` for the picker to show once it does.
+   */
+  resource?: { filterable: boolean; name?: string },
+): RuntimeLogQuickFilter[] {
+  const { log, level } = entry
+  const quick: RuntimeLogQuickFilter[] = []
+
+  const onlyLevel = filters.levels.length === 1 && filters.levels[0] === level
+  const shownLevels: readonly RuntimeLogLevel[] =
+    filters.levels.length > 0 ? filters.levels : RUNTIME_LOG_LEVELS
+  quick.push({
+    field: 'level',
+    active: onlyLevel,
+    patch: { levels: onlyLevel ? [] : [level] },
+    exclude:
+      onlyLevel || !shownLevels.includes(level)
+        ? undefined
+        : {
+            levels: normalizeRuntimeLogLevels(
+              shownLevels.filter((shown) => shown !== level),
+            ),
+          },
+  })
+
+  const type = RESOURCE_TYPES.find((known) => known === log.resourceType)
+  if (resource && filters.resource.id) {
+    // Every line is the picked resource's, so the filter only clears
+    quick.push({
+      field: 'resource',
+      active: true,
+      patch: { resource: { type: null } },
+    })
+  } else if (resource && type) {
+    if (resource.filterable) {
+      quick.push({
+        field: 'resource',
+        active: false,
+        patch: { resource: { type, id: log.resourceId, name: resource.name } },
+      })
+    }
+    const kind = filters.resource.type === type
+    quick.push({
+      field: 'resourceType',
+      active: kind,
+      patch: { resource: kind ? { type: null } : { type } },
+    })
+  }
+
+  if (log.stream === 'stdout' || log.stream === 'stderr') {
+    const onlyStream = filters.stream === log.stream
+    quick.push({
+      field: 'stream',
+      active: onlyStream,
+      patch: { stream: onlyStream ? 'all' : log.stream },
+      exclude:
+        filters.stream === 'all'
+          ? { stream: log.stream === 'stdout' ? 'stderr' : 'stdout' }
+          : undefined,
+    })
+  }
+
+  return quick
 }

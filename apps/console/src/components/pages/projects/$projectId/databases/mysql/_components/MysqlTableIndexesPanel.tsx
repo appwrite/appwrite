@@ -35,7 +35,6 @@ import {
   useExecuteMysqlSql,
   useMysqlTableIndexes} from '@/lib/react-query/hooks'
 import { buildMysqlDropIndexSql } from '@/lib/mysql-table-ddl'
-import { parseMysqlTableId } from '@/lib/mysql-database-routes'
 import {
   formatMysqlIndexMetadataPreview,
   parseMysqlIndexIncludeColumns} from '@/lib/mysql-index-metadata'
@@ -89,7 +88,6 @@ export function MysqlTableIndexesPanel({
   onCreateDialogOpenChange}: MysqlTableIndexesPanelProps) {
   const t = useT()
   const { projectId } = useParams({ strict: false }) as { projectId: string }
-  const { schema } = parseMysqlTableId(tableId)
   const { canWrite } = useDatabaseTableOperationsAccess()
 
   const { indexes, isLoading, refetch } = useMysqlTableIndexes(

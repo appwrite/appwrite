@@ -361,8 +361,8 @@ async function mockAppwriteApi(page: Page) {
       })
 
     if (apiPath === '/usage/events') {
-      // logs.lines and logs.lines.stderr per bucket, as the interval task
-      // records them: per resource, and again per function or site deployment
+      // logs.lines and logs.lines.stderr per bucket per resource, and
+      // deployments.logs.lines(.stderr) per function or site deployment
       const types = equalValues(url, 'resourceType')
       const ids = equalValues(url, 'resourceId')
       const interval = url.searchParams.get('interval') ?? '1h'
@@ -413,7 +413,7 @@ async function mockAppwriteApi(page: Page) {
           .filter(([key]) => key.startsWith('metrics['))
           .map(([, metric]) => ({
             metric,
-            points: series(metric === 'logs.lines.stderr'),
+            points: series(metric.endsWith('.stderr')),
           })),
       })
     }
@@ -557,6 +557,15 @@ async function pickStream(page: Page, stream: string) {
   await page.keyboard.press('Escape')
 }
 
+/** Right-clicks the line, opens its Filters submenu and picks `item`. */
+async function quickFilter(page: Page, line: RegExp, item: string) {
+  await page.getByRole('log').getByRole('button', { name: line }).click({
+    button: 'right',
+  })
+  await page.getByRole('menuitem', { name: 'Filters' }).click()
+  await page.getByRole('menuitem', { name: item, exact: true }).click()
+}
+
 async function expectRuntimeLogs(page: Page) {
   const logs = page.getByRole('log')
 
@@ -598,16 +607,21 @@ test.describe('runtime logs', () => {
     // Another deployment from the picker
     await page.getByPlaceholder('Search logs...').fill('')
     const picker = page.getByRole('combobox', { name: 'Deployment' })
-    // Deployments without a commit message are named by how they were made
-    await expect(picker).toContainText('Manual deployment')
+    // Deployments are named by their ID, badged like the deployments list:
+    // the live one as Active, the rest by status
+    await expect(picker).toHaveText(`${ACTIVE}Active`)
     await picker.click()
     await expect(page.getByRole('option')).toHaveCount(2)
+    await expect(
+      page.getByRole('option').filter({ hasText: ACTIVE }),
+    ).toHaveText(new RegExp(`^${ACTIVE}.+ agoActive$`))
+    // The commit message is searchable, but not shown
     await page.getByPlaceholder('Search deployments').fill('checkout totals')
     await expect(page.getByRole('option')).toHaveCount(1)
-    // Only the commit's first line is shown
     await expect(page.getByRole('option')).toHaveText(
-      new RegExp(`^${OLDER_COMMIT}${OLDER}`),
+      new RegExp(`^${OLDER}.+ agoReady$`),
     )
+    await expect(page.getByRole('option')).not.toContainText(OLDER_COMMIT)
     await page.getByRole('option').filter({ hasText: OLDER }).click()
     await expect(page.getByRole('log')).toContainText(OTHER_DEPLOYMENT)
     await expect(page).toHaveURL(new RegExp(`deploymentId=${OLDER}`))
@@ -690,6 +704,47 @@ test.describe('runtime logs', () => {
     await expect(
       page.getByRole('button', { name: 'Wrap lines' }),
     ).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+  })
+
+  test("a line's menu filters by its level and stream", async ({ page }) => {
+    await enableRuntimeLogs(page)
+    await mockAppwriteApi(page)
+
+    await page.goto(
+      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    const logs = page.getByRole('log')
+    await expect(logs).toContainText('payment failed', { timeout: 30_000 })
+
+    // Only the line's level, then every level again
+    await quickFilter(page, /payment failed/, 'Level: Error')
+    await expect(page).toHaveURL(/level=error/)
+    await expect(logs).toContainText(STDERR)
+    await expect(logs).not.toContainText('request completed')
+    await quickFilter(page, /payment failed/, 'Remove filter: Level')
+    await expect(logs).toContainText('request completed')
+    await expect(page).not.toHaveURL(/level=/)
+
+    // ...or hide it, which keeps the other levels checked
+    await quickFilter(page, /cache miss/, 'Exclude this value: Debug')
+    await expect(logs).not.toContainText('cache miss')
+    await expect(logs).toContainText('request completed')
+    await expect(page.getByText('Error, Warning, Info')).toBeVisible()
+    await page.getByRole('button', { name: 'Remove filter' }).click()
+    await expect(logs).toContainText('cache miss')
+
+    // The stream goes to the API, to show or to hide
+    await quickFilter(page, /request completed/, 'Stream: stdout')
+    await expect(page).toHaveURL(/stream=stdout/)
+    await expect(logs).toContainText(STDOUT)
+    await expect(logs).not.toContainText(STDERR)
+    await quickFilter(page, /request completed/, 'Remove filter: Stream')
+    await expect(page).not.toHaveURL(/stream=/)
+    await quickFilter(page, /request completed/, 'Exclude this value: stdout')
+    await expect(page).toHaveURL(/stream=stderr/)
+    await expect(logs).toContainText(STDERR)
+    await expect(logs).not.toContainText(STDOUT)
   })
 
   test('the volume chart counts lines and zooms into a dragged window', async ({
@@ -881,6 +936,37 @@ test.describe('runtime logs', () => {
     )
   })
 
+  test("a line's menu filters the project Logs page by its resource", async ({
+    page,
+  }) => {
+    await enableRuntimeLogs(page)
+    await mockAppwriteApi(page)
+
+    await page.goto(`/projects/${PROJECT.$id}/logs`, {
+      waitUntil: 'domcontentloaded',
+    })
+    const logs = page.getByRole('log')
+    const resource = page.getByRole('combobox', { name: 'Resource' })
+    const siteLine = new RegExp(SITE_LINE)
+    await expect(logs).toContainText(SITE_LINE, { timeout: 30_000 })
+
+    // Its kind of resource, as the picker names it...
+    await quickFilter(page, siteLine, 'Resource type: Sites')
+    await expect(page).toHaveURL(/resource=sites(&|$)/)
+    await expect(resource).toContainText('All sites')
+    await expect(logs).not.toContainText(FUNCTION_LINE)
+
+    // ...then the resource itself
+    await quickFilter(page, siteLine, `Resource: ${SITE.name}`)
+    await expect(page).toHaveURL(new RegExp(`resource=sites(%3A|:)${SITE.$id}`))
+    await expect(resource).toContainText(SITE.name)
+
+    // A picked resource only clears, back to every resource
+    await quickFilter(page, siteLine, 'Remove filter: Resource')
+    await expect(page).not.toHaveURL(/resource=/)
+    await expect(logs).toContainText(FUNCTION_LINE)
+  })
+
   test('the project Logs page opens on its product empty state', async ({
     page,
   }) => {
@@ -913,15 +999,84 @@ test.describe('runtime logs', () => {
     await expect(
       page.getByRole('link', { name: 'Read the docs' }),
     ).toBeVisible()
-    // No empty chart under it, and the toolbar stays to look further back
+    // It stands alone, like the other Observe pages' first view: no chart,
+    // no toolbar
     await expect(page.getByRole('region', { name: 'Log volume' })).toHaveCount(
       0,
     )
-    await expect(page.getByPlaceholder('Search logs...')).toBeVisible()
+    await expect(page.getByPlaceholder('Search logs...')).toHaveCount(0)
+  })
 
-    // A narrowed list is just empty, not new
-    await page.getByPlaceholder('Search logs...').fill('timeout')
-    await expect(page.getByText('No matching lines')).toBeVisible()
+  test('a quiet hour is told apart from a resource that never logged', async ({
+    page,
+  }) => {
+    await enableRuntimeLogs(page)
+    await mockAppwriteApi(page)
+    // No line in the last hour; earlier today only the active deployment wrote
+    await page.route(/\/v1\/(logs|usage\/events)/, (route) => {
+      const url = new URL(route.request().url())
+      const startAt = url.searchParams.get('startAt')
+      const dayLong =
+        !!startAt && Date.now() - Date.parse(startAt) > 2 * 60 * 60_000
+      const activeDeployment =
+        !!equalValues(url, 'resourceType')?.includes('deployments') &&
+        !!equalValues(url, 'resourceId')?.includes(ACTIVE)
+      const body = url.pathname.endsWith('/usage/events')
+        ? {
+            interval: url.searchParams.get('interval') ?? '1h',
+            metrics:
+              dayLong && activeDeployment
+                ? [
+                    {
+                      metric: 'deployments.logs.lines',
+                      points: [
+                        {
+                          time: new Date(
+                            Date.now() - 3 * 60 * 60_000,
+                          ).toISOString(),
+                          value: 4,
+                        },
+                      ],
+                    },
+                  ]
+                : [],
+          }
+        : { total: 0, logs: [] }
+      return route.fulfill({
+        status: 200,
+        headers: {
+          'access-control-allow-origin':
+            route.request().headers()['origin'] ?? '*',
+          'access-control-allow-credentials': 'true',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+    })
+
+    // The active deployment wrote lines earlier today: widen the range
+    await page.goto(
+      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    await expect(page.getByText('No logs in this time range')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(
+      page.getByRole('button', { name: 'Show the last 24 hours' }),
+    ).toBeVisible()
+
+    // The older deployment never logged: the same empty list as Requests
+    await page.goto(
+      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs?deploymentId=${OLDER}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    await expect(page.getByText('No logs yet')).toBeVisible({ timeout: 30_000 })
+    await expect(
+      page.getByRole('button', { name: 'Show the last 24 hours' }),
+    ).toHaveCount(0)
+    // The toolbar stays, as it does on the tabs beside it
+    await expect(page.getByPlaceholder('Search logs...')).toBeVisible()
   })
 
   test('the project Logs page keeps its filters in the URL', async ({

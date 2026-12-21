@@ -12,11 +12,14 @@ import {
   keepPreviousData,
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { z } from 'zod'
 import {
   Query,
   Runtime,
-  FunctionTemplateUseCase,
+  ProjectKeyScopes,
   ID,
+  ProxyResourceType,
+  StatusCode,
 } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -25,7 +28,7 @@ import {
   fetchLookupBatches,
 } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
-import { isFeatureEnabled } from '@/lib/console-profiles'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { SpecificationType } from '@/lib/specifications'
 import {
   fetchAllVariables,
@@ -39,7 +42,7 @@ import {
   SMALL_PAGE_SIZE,
 } from './constants'
 import { Dependencies } from './dependencies'
-import { keepNewerLatestDeployment } from '@/lib/utils/deployment-status'
+import { shareLatestDeployment } from '@/lib/utils/deployment-status'
 import type { SmtpProxyRule } from '@/lib/function-smtp-domain'
 
 const EMPTY_PROXY_RULES: Models.ProxyRule[] = []
@@ -128,12 +131,6 @@ export async function fetchProjectFunctionsByIds(
   return { functions }
 }
 
-// Object form of functions.update() params (SDK has overloads; avoid string | object union)
-type FunctionUpdateParams = Extract<
-  Parameters<ReturnType<typeof sdk.forProject>['functions']['update']>[0],
-  object
->
-
 /**
  * Build full function update params from current function and partial updates.
  * Use this for any functions.update() call so omitted fields are preserved
@@ -142,7 +139,7 @@ type FunctionUpdateParams = Extract<
 export function buildFunctionUpdateParams(
   func: Models.Function,
   updates: Partial<Models.Function>,
-): FunctionUpdateParams {
+) {
   // Schedule and interval are mutually exclusive, so setting one clears the other.
   const scheduleUpdates: Partial<Models.Function> = {}
   if (updates.schedule && updates.interval === undefined) {
@@ -155,7 +152,6 @@ export function buildFunctionUpdateParams(
   return {
     functionId: func.$id,
     name: func.name,
-    runtime: func.runtime as unknown,
     execute: func.execute || undefined,
     events: func.events || undefined,
     schedule: func.schedule || undefined,
@@ -165,22 +161,28 @@ export function buildFunctionUpdateParams(
     logging: func.logging ?? undefined,
     entrypoint: func.entrypoint || undefined,
     commands: func.commands || undefined,
-    scopes: func.scopes || undefined,
     installationId: func.installationId,
     providerRepositoryId: func.providerRepositoryId,
     providerBranch: func.providerBranch,
     providerSilentMode: func.providerSilentMode,
     providerRootDirectory: func.providerRootDirectory,
-    providerBranches:
-      (func as { providerBranches?: string[] }).providerBranches || undefined,
-    providerPaths:
-      (func as { providerPaths?: string[] }).providerPaths || undefined,
+    providerBranches: func.providerBranches,
+    providerPaths: func.providerPaths,
     buildSpecification: func.buildSpecification,
     runtimeSpecification: func.runtimeSpecification,
     deploymentRetention: func.deploymentRetention,
     ...updates,
     ...scheduleUpdates,
-  } as unknown as FunctionUpdateParams
+    // Leave newer server values untouched when the SDK cannot represent them.
+    runtime:
+      updates.runtime !== undefined
+        ? z.enum(Runtime).parse(updates.runtime)
+        : z.enum(Runtime).safeParse(func.runtime).data,
+    scopes:
+      updates.scopes !== undefined
+        ? z.array(z.enum(ProjectKeyScopes)).parse(updates.scopes)
+        : z.array(z.enum(ProjectKeyScopes)).safeParse(func.scopes).data,
+  }
 }
 
 /**
@@ -256,34 +258,19 @@ function templatesSortKey(arr: string[] | undefined): string {
   return [...arr].sort().join('\u0001')
 }
 
-/** Use case of the alert function templates, listed only while the alerts preview is on. */
+/** Use case of the alert function templates, as the API's `useCases` values name it. */
 export const ALERT_TEMPLATES_USE_CASE = 'monitoring'
 
-/**
- * Use cases to ask the API for. Without the alerts preview that is every use case but
- * monitoring, and `[]` when a filter asked for monitoring alone, so nothing is listed.
- */
-function visibleTemplateUseCases(
-  useCases: string[] | undefined,
-): string[] | undefined {
-  if (isFeatureEnabled('alerts')) return useCases
-  const requested = useCases?.length
-    ? useCases
-    : Object.values(FunctionTemplateUseCase)
-  return requested.filter((useCase) => useCase !== ALERT_TEMPLATES_USE_CASE)
-}
-
-/** SDK types use enum arrays; API accepts the same string values as the template catalog. */
-function listTemplatesFilterPayload(
+function listTemplatesQueries(
   runtimes: string[] | undefined,
   useCases: string[] | undefined,
-): { runtimes?: Runtime[]; useCases?: FunctionTemplateUseCase[] } {
-  return {
-    runtimes: runtimes?.length ? (runtimes as unknown as Runtime[]) : undefined,
-    useCases: useCases?.length
-      ? (useCases as unknown as FunctionTemplateUseCase[])
-      : undefined,
-  }
+  limit: number,
+  offset: number,
+): string[] {
+  const queries = [Query.limit(limit), Query.offset(offset)]
+  if (runtimes?.length) queries.push(Query.containsAny('runtimes', runtimes))
+  if (useCases?.length) queries.push(Query.containsAny('useCases', useCases))
+  return queries
 }
 
 /**
@@ -301,16 +288,9 @@ export async function fetchFunctionTemplatesPage(
     return { templates: [], total: 0 }
   }
 
-  const visibleUseCases = visibleTemplateUseCases(useCases)
-  if (visibleUseCases?.length === 0) {
-    return { templates: [], total: 0 }
-  }
-
   const projectSdk = sdk.forProject(projectId)
   const response = await projectSdk.functions.listTemplates({
-    ...listTemplatesFilterPayload(runtimes, visibleUseCases),
-    limit,
-    offset,
+    queries: listTemplatesQueries(runtimes, useCases, limit, offset),
     total: true,
   })
 
@@ -341,7 +321,6 @@ export function functionTemplatesPageQueryOptions(
       limit,
       templatesSortKey(rt),
       templatesSortKey(uc),
-      isFeatureEnabled('alerts'),
     ],
     queryFn: () =>
       fetchFunctionTemplatesPage(projectId!, offset, limit, rt, uc),
@@ -372,20 +351,18 @@ export async function fetchAllFunctionTemplates(
     return { templates: [], total: 0 }
   }
 
-  const visibleUseCases = visibleTemplateUseCases(filters?.useCases)
-  if (visibleUseCases?.length === 0) {
-    return { templates: [], total: 0 }
-  }
-
   const projectSdk = sdk.forProject(projectId)
   const all: Models.TemplateFunction[] = []
   let offset = 0
   let total = 0
   while (true) {
     const response = await projectSdk.functions.listTemplates({
-      ...listTemplatesFilterPayload(filters?.runtimes, visibleUseCases),
-      limit: FUNCTION_TEMPLATES_LIST_BATCH,
-      offset,
+      queries: listTemplatesQueries(
+        filters?.runtimes,
+        filters?.useCases,
+        FUNCTION_TEMPLATES_LIST_BATCH,
+        offset,
+      ),
       total: offset === 0,
     })
 
@@ -434,7 +411,6 @@ export function allFunctionTemplatesQueryOptions(
       projectId,
       templatesSortKey(filters?.runtimes),
       templatesSortKey(filters?.useCases),
-      isFeatureEnabled('alerts'),
     ],
     queryFn: () => fetchAllFunctionTemplates(projectId!, filters),
     enabled: !!projectId,
@@ -756,8 +732,7 @@ export function projectFunctionQueryOptions(
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     gcTime: projectId && functionId ? 5 * 60 * 1000 : 0,
-    structuralSharing: (oldData, newData) =>
-      keepNewerLatestDeployment(oldData, newData),
+    structuralSharing: shareLatestDeployment,
   })
 }
 
@@ -1194,7 +1169,8 @@ export function useFunctionExecutions(
 }
 
 /**
- * Hook to fetch function variables with pagination
+ * Hook to fetch function variables with pagination.
+ * `variables` is the current page. `allVariables` is the full list.
  *
  * @param projectId - The project ID
  * @param functionId - The function ID
@@ -1212,7 +1188,7 @@ export function useFunctionVariables(
     functionVariablesQueryOptions(projectId, functionId),
   )
 
-  const all = data?.variables ?? []
+  const all = useMemo(() => data?.variables ?? [], [data?.variables])
 
   const { variables, total } = useMemo(() => {
     const totalCount = all.length
@@ -1226,6 +1202,7 @@ export function useFunctionVariables(
   return {
     data,
     variables,
+    allVariables: all,
     total,
     isLoading,
     error,
@@ -1484,6 +1461,35 @@ export function useProjectRuntimes(projectId: string | null | undefined) {
   return useQuery(projectRuntimesQueryOptions(projectId))
 }
 
+export function functionFrameworksQueryOptions(
+  projectId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['functionFrameworks', 'project', projectId],
+    queryFn: () => sdk.forProject(projectId!).functions.listFrameworks(),
+    enabled: !!projectId,
+    staleTime: LONG_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function useFunctionFrameworks(projectId: string | null | undefined) {
+  // While the feature flag is off the list is empty, which hides every framework UI.
+  const { features } = useConsoleProfile()
+  const { data, isLoading } = useQuery({
+    ...functionFrameworksQueryOptions(projectId),
+    enabled: features.functionFrameworks && !!projectId,
+  })
+  return {
+    frameworks: features.functionFrameworks ? (data?.frameworks ?? []) : [],
+    isLoading,
+  }
+}
+
 /**
  * Hook to fetch function specifications
  */
@@ -1547,9 +1553,6 @@ export function useCreateFunctionDomainRule(
         if (!redirectUrl?.trim() || !statusCode) {
           throw new Error('Redirect URL and status code are required')
         }
-        const { ProxyResourceType, StatusCode } = await import(
-          '@appwrite.io/console'
-        )
         const codeMap: Record<
           string,
           (typeof StatusCode)[keyof typeof StatusCode]
