@@ -231,7 +231,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
         _ => return Err(refuse(context, Unported::Codec)),
     };
 
-    let source = contents::whole(context, device, &file, &path).await?;
+    let source = contents::whole(context, device, &bucket, &file, &path).await?;
     if matches!(Format::detect(&source), Ok(Format::Avif | Format::Heic)) {
         return Err(refuse(context, Unported::Codec));
     }

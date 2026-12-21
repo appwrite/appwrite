@@ -27,8 +27,8 @@ use utopia_storage::{Cipher, Device, DeviceType, Sink};
 use utopia_validators::object::Text;
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
+use appwrite_core::database::project_keys;
 use appwrite_core::platform::Context;
-use appwrite_core::unported::{Reason, refuse};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -79,10 +79,7 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     context.optional_str("token", "", &Text::new(512))?;
 
     let db = context.db()?;
-    let file = file(context, &db, &bucket_id, &file_id, false).await?.1;
-    if envelope(&file).is_some_and(|envelope| envelope.get("projectKey").is_some()) {
-        return Err(refuse(context, ProjectKey));
-    }
+    let (bucket, file) = file(context, &db, &bucket_id, &file_id, false).await?;
 
     let path = file.string_or_empty("path");
     let device = crate::device::files(&context.project.id).map_err(storage_error)?;
@@ -102,7 +99,7 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     }
     headers(&mut response, kind, &file);
 
-    let contents = contents(context, device, &file, &path, size, range).await?;
+    let contents = contents(context, device, &bucket, &file, &path, size, range).await?;
     if context.state.is_shadow()
         && context.request.header_line(DIGEST_REQUEST_HEADER).is_some_and(|value| value.eq_ignore_ascii_case("sha256"))
     {
@@ -182,10 +179,16 @@ pub(crate) async fn file(
 
 /// The file's whole bytes as stored at `path` on `device`, decrypted and decompressed, as
 /// the preview reads them (`$deviceForFiles->read($path)`, then `decrypt()` and
-/// `decompress()`).
-pub(crate) async fn whole(context: &Context, device: Arc<dyn Device>, file: &Document, path: &str) -> Result<Bytes> {
+/// `decompress()`). `bucket` is the bucket the file was read from.
+pub(crate) async fn whole(
+    context: &Context,
+    device: Arc<dyn Device>,
+    bucket: &Document,
+    file: &Document,
+    path: &str,
+) -> Result<Bytes> {
     let size = int(file, "sizeOriginal", 0);
-    match contents(context, device, file, path, size, None).await? {
+    match contents(context, device, bucket, file, path, size, None).await? {
         Contents::Whole(bytes) => Ok(bytes),
         Contents::Streamed { first, mut rest, .. } => {
             let mut out = first.to_vec();
@@ -298,6 +301,7 @@ fn peak() -> i64 {
 async fn contents(
     context: &Context,
     device: Arc<dyn Device>,
+    bucket: &Document,
     file: &Document,
     path: &str,
     size: i64,
@@ -313,7 +317,7 @@ async fn contents(
 
     // `Encryption::isSegmented()`: read by range and streamed, never held whole.
     if cipher == Cipher::NAME && algorithm.as_deref() == Some("none") {
-        let key = file_key(context, file)?;
+        let key = file_key(context, bucket, file).await?;
         if let Some((start, end)) = range {
             let bytes = key.range(device.as_ref(), path, size, start, end).await.map_err(storage_error)?;
             return Ok(Contents::Whole(bytes.into()));
@@ -333,7 +337,7 @@ async fn contents(
     let mut source: Option<Vec<u8>> = None;
     if !cipher.is_empty() {
         let stored = read(device.as_ref(), path, 0, None).await?;
-        source = Some(decrypt(context, file, &cipher, &stored)?);
+        source = Some(decrypt(context, bucket, file, &cipher, &stored).await?);
     }
     let decompressed = match algorithm.as_deref() {
         Some("zstd") => Some(Zstd::new().decompress(&stored_or(source.take(), device.as_ref(), path).await?)),
@@ -400,9 +404,9 @@ async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>)
 /// `Encryption::decrypt($data)` of a whole stored file: a segmented one with
 /// its own key, else the single AES-128-GCM envelope of files written before
 /// segmented encryption, under `_APP_OPENSSL_KEY_V<openSSLVersion>`.
-fn decrypt(context: &Context, file: &Document, cipher: &str, data: &[u8]) -> Result<Vec<u8>> {
+async fn decrypt(context: &Context, bucket: &Document, file: &Document, cipher: &str, data: &[u8]) -> Result<Vec<u8>> {
     if cipher == Cipher::NAME {
-        return file_key(context, file)?.decrypt(data, 0, true).map_err(storage_error);
+        return file_key(context, bucket, file).await?.decrypt(data, 0, true).map_err(storage_error);
     }
     let failed = || Error::with_message(ErrorType::GeneralServerError, format!("Failed to decrypt file {}", file.id()));
     if cipher != "aes-128-gcm" {
@@ -422,21 +426,6 @@ fn master(context: &Context, version: &str) -> String {
     appwrite_core::crypto::env_key(version).unwrap_or_default()
 }
 
-/// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`), which
-/// only PHP unwraps yet: PHP serves it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ProjectKey;
-
-impl Reason for ProjectKey {
-    fn name(self) -> &'static str {
-        "projectKey"
-    }
-
-    fn message(self) -> &'static str {
-        "Files whose key is wrapped by a project key are not served here yet."
-    }
-}
-
 /// `metadata.encryption`: the file's wrapped key, when it has one.
 fn envelope(file: &Document) -> Option<serde_json::Value> {
     let metadata = match file.json("metadata") {
@@ -448,14 +437,26 @@ fn envelope(file: &Document) -> Option<serde_json::Value> {
 }
 
 /// `Encryption::open()`: the file's own key, unwrapped from its metadata
-/// (`metadata.encryption`: `{"key": <base64>, "version": <master key version>}`).
-fn file_key(context: &Context, file: &Document) -> Result<Cipher> {
+/// (`metadata.encryption`): `{"key": <base64>, "version": <master key version>}`, or
+/// `{"key": <base64>, "projectKey": <id>}`, which only opens in the project, bucket and file
+/// it was wrapped for.
+async fn file_key(context: &Context, bucket: &Document, file: &Document) -> Result<Cipher> {
     let Some(envelope) = envelope(file) else {
         return Err(Error::with_message(
             ErrorType::GeneralServerError,
             format!("File {} has no encryption key", file.id()),
         ));
     };
+    // `isset($envelope['projectKey'])`.
+    if envelope.get("projectKey").is_some_and(|key| !key.is_null()) {
+        let fields = envelope.as_object().cloned().unwrap_or_default();
+        let platform = context.platform_db()?;
+        let key =
+            project_keys::file_key(&platform, &fields, &context.project.sequence, &sequence_text(bucket), file.id())
+                .await
+                .map_err(|message| Error::with_message(ErrorType::GeneralServerError, message))?;
+        return Cipher::new(&key).map_err(storage_error);
+    }
     let text = |key: &str| match envelope.get(key) {
         Some(serde_json::Value::String(s)) => s.clone(),
         Some(serde_json::Value::Number(n)) => n.to_string(),
