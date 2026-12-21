@@ -2,11 +2,16 @@ import type { Page, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
+/** The sidebar's AI item, which also reads "New" for a while after launch. */
+const AI_NAV_NAME = /^AI( New)?$/
+
 /**
  * The AI usage category shows only for an organization whose plan has the AI
  * service (`supportsAI`). It charts `ai.requests` and the two `ai.tokens.*`
- * metrics, and splits requests by the HTTP status they ended with and by
- * model, which the events carry as their resource ID.
+ * metrics, shows the share of input tokens read from the prompt cache
+ * (`ai.tokens.input.cached`, part of the input), and splits requests by the
+ * HTTP status they ended with and by model, which the events carry as their
+ * resource ID.
  *
  * The Appwrite API is mocked at the network layer and the real console pages
  * are asserted.
@@ -69,6 +74,7 @@ const SCOPES = ['projects.read', 'projects.write', 'billing.read', 'usage.read']
 const TOTALS: Record<string, number> = {
   'ai.requests': 1200,
   'ai.tokens.input': 3_400_000,
+  'ai.tokens.input.cached': 1_360_000,
   'ai.tokens.output': 612_000,
 }
 
@@ -260,12 +266,13 @@ function cardHeader(page: Page, title: string) {
 }
 
 /** A breakdown row: its label and value. */
+/** A breakdown row: a click on it filters the page by its value. */
 function breakdownRow(page: Page, label: string) {
-  return page.getByTitle(label, { exact: true }).first()
+  return page.getByTitle(`Filter by ${label}`, { exact: true }).first()
 }
 
 function aiNavLink(page: Page) {
-  return page.locator('aside').getByRole('link', { name: 'AI', exact: true })
+  return page.locator('aside').getByRole('link', { name: AI_NAV_NAME })
 }
 
 test.describe('AI usage (mocked API)', () => {
@@ -295,6 +302,10 @@ test.describe('AI usage (mocked API)', () => {
     await expect(cardHeader(page, 'Output tokens')).toContainText(
       /^Output tokens612K\D/,
     )
+    // The cached part of the input, next to it: a share and a count.
+    await expect(
+      cardHeader(page, 'Input tokens').locator('xpath=..'),
+    ).toContainText('Cached40%1.4M tokens')
     await expect(aiNavLink(page)).toBeVisible()
 
     await expect(
@@ -321,6 +332,17 @@ test.describe('AI usage (mocked API)', () => {
       expect(request.metrics).toEqual(['ai.requests'])
       expect(request.filters).toEqual(['resourceType=aiModels'])
     }
+
+    // A click on a model filters the page by it.
+    await breakdownRow(page, 'appwrite/ergo-1.0').click()
+    await expect(page).toHaveURL(/[?&]query=/)
+    await expect
+      .poll(() =>
+        eventsRequests.some((request) =>
+          request.filters.includes('resourceId=appwrite/ergo-1.0'),
+        ),
+      )
+      .toBe(true)
   })
 
   for (const [name, plan] of [

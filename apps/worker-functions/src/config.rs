@@ -208,11 +208,12 @@ pub struct NamedDsn {
 impl Config {
     /// Fallback Redis URL constructed from `_APP_REDIS_*`.
     pub fn fallback_redis_url(&self) -> String {
+        let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
         let auth = match (self.redis.user.as_str(), self.redis.pass.expose().as_str()) {
             ("", "") => String::new(),
-            ("", pass) => format!(":{}@", percent_encode_userinfo(pass)),
-            (user, "") => format!("{}@", percent_encode_userinfo(user)),
-            (user, pass) => format!("{}:{}@", percent_encode_userinfo(user), percent_encode_userinfo(pass)),
+            ("", pass) => format!(":{}@", encode(pass)),
+            (user, "") => format!("{}@", encode(user)),
+            (user, pass) => format!("{}:{}@", encode(user), encode(pass)),
         };
         format!("redis://{}{}:{}", auth, self.redis.host, self.redis.port)
     }
@@ -287,11 +288,12 @@ impl Config {
             return extract_named_connection(raw, "console");
         }
         let adapter = self.database.adapter.trim();
+        let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
         let auth = match (self.database.user.as_str(), self.database.pass.expose().as_str()) {
             ("", "") => String::new(),
-            ("", pass) => format!(":{}@", percent_encode_userinfo(pass)),
-            (user, "") => format!("{}@", percent_encode_userinfo(user)),
-            (user, pass) => format!("{}:{}@", percent_encode_userinfo(user), percent_encode_userinfo(pass)),
+            ("", pass) => format!(":{}@", encode(pass)),
+            (user, "") => format!("{}@", encode(user)),
+            (user, pass) => format!("{}:{}@", encode(user), encode(pass)),
         };
         format!("{adapter}://{auth}{}:{}/{}", self.database.host, self.database.port, self.database.schema)
     }
@@ -363,12 +365,13 @@ impl Config {
     }
 }
 
-/// Loads all `_APP_OPENSSL_KEY_V<n>` environment variables and resolves the active key for
-/// `_APP_OPENSSL_KEY_CURRENT`.
+/// Loads all `_APP_OPENSSL_KEY_V<n>` environment variables, which decrypt stored values, and
+/// the key tokens are signed with, which must be set.
 #[derive(Debug, Clone)]
 pub struct OpenSslKeys {
-    pub current: String,
     pub versions: HashMap<String, String>,
+    /// `SigningKey::current()`: `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`, required.
+    pub signing: String,
 }
 
 impl OpenSslKeys {
@@ -378,21 +381,32 @@ impl OpenSslKeys {
 
     pub fn from_iter(current_version: &str, vars: impl IntoIterator<Item = (String, String)>) -> Result<Self, String> {
         let mut versions = HashMap::new();
+        let mut signing_versions = HashMap::new();
+        let mut signing_version = "1".to_owned();
         for (k, v) in vars {
             if let Some(ver) = k.strip_prefix("_APP_OPENSSL_KEY_V")
                 && !ver.is_empty()
                 && !v.is_empty()
             {
                 versions.insert(ver.to_owned(), v);
+            } else if let Some(ver) = k.strip_prefix("_APP_SIGNING_KEY_V")
+                && !ver.is_empty()
+                && !v.is_empty()
+            {
+                signing_versions.insert(ver.to_owned(), v);
+            } else if k == "_APP_SIGNING_KEY_CURRENT" && !v.is_empty() && v != "0" {
+                signing_version = v;
             }
         }
-        let current = versions
+        versions
             .get(current_version)
             .or_else(|| versions.get("1"))
-            .cloned()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| format!("missing _APP_OPENSSL_KEY_V{current_version}"))?;
-        Ok(Self { current, versions })
+        let signing = signing_versions
+            .remove(&signing_version)
+            .ok_or_else(|| format!("_APP_SIGNING_KEY_V{signing_version} is not set. Set it to sign tokens."))?;
+        Ok(Self { versions, signing })
     }
 }
 
@@ -506,30 +520,15 @@ pub fn normalize_redis_url(raw: &str) -> String {
         "rediss" | "tls" => "rediss",
         _ => "redis",
     };
+    let encode = |bytes: &[u8]| php_std::encoding::rawurlencode(bytes);
     let auth = match (dsn.user(), dsn.password()) {
         (None, None) => String::new(),
-        (None, Some(pass)) => format!(":{}@", percent_encode_userinfo(&String::from_utf8_lossy(pass))),
-        (Some(user), None) => format!("{}@", percent_encode_userinfo(&String::from_utf8_lossy(user))),
-        (Some(user), Some(pass)) => format!(
-            "{}:{}@",
-            percent_encode_userinfo(&String::from_utf8_lossy(user)),
-            percent_encode_userinfo(&String::from_utf8_lossy(pass))
-        ),
+        (None, Some(pass)) => format!(":{}@", encode(pass)),
+        (Some(user), None) => format!("{}@", encode(user)),
+        (Some(user), Some(pass)) => format!("{}:{}@", encode(user), encode(pass)),
     };
     let port = dsn.port().unwrap_or(6379);
     format!("{scheme}://{auth}{}:{port}", dsn.host())
-}
-
-fn percent_encode_userinfo(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -604,13 +603,32 @@ mod tests {
     }
 
     #[test]
-    fn loads_openssl_keys_and_selects_current_version() {
-        let keys = OpenSslKeys::from_iter(
+    fn refuses_to_start_without_a_signing_key() {
+        let error = OpenSslKeys::from_iter(
             "2",
             vec![("_APP_OPENSSL_KEY_V1".into(), "key-one".into()), ("_APP_OPENSSL_KEY_V2".into(), "key-two".into())],
         )
+        .unwrap_err();
+        assert_eq!(error, "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
+    }
+
+    #[test]
+    fn signs_with_the_current_signing_key() {
+        let keys = OpenSslKeys::from_iter(
+            "1",
+            vec![
+                ("_APP_OPENSSL_KEY_V1".into(), "key-one".into()),
+                ("_APP_SIGNING_KEY_V1".into(), "signing-one".into()),
+                ("_APP_SIGNING_KEY_V2".into(), "signing-two".into()),
+                ("_APP_SIGNING_KEY_CURRENT".into(), "2".into()),
+            ],
+        )
         .unwrap();
-        assert_eq!(keys.current, "key-two");
-        assert_eq!(keys.versions.get("1").map(String::as_str), Some("key-one"));
+        assert_eq!(keys.signing, "signing-two");
+        assert_eq!(
+            keys.versions.get("1").map(String::as_str),
+            Some("key-one"),
+            "Data keeps decrypting with the encryption key"
+        );
     }
 }

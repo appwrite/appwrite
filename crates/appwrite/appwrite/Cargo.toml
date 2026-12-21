@@ -1,0 +1,138 @@
+[package]
+name = "appwrite"
+description = "Appwrite services and Utopia libraries for downstream Rust applications."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = ["core"]
+account = ["dep:appwrite-account"]
+avatars = ["dep:appwrite-avatars"]
+console = ["dep:appwrite-console"]
+core = ["dep:appwrite-core"]
+databases = ["dep:appwrite-databases"]
+functions = ["dep:appwrite-functions"]
+health = ["dep:appwrite-health"]
+locale = ["dep:appwrite-locale"]
+messaging = ["dep:appwrite-messaging"]
+projects = ["dep:appwrite-projects"]
+proxy = ["dep:appwrite-proxy"]
+reviews = ["dep:appwrite-reviews"]
+sites = ["dep:appwrite-sites"]
+storage = ["dep:appwrite-storage"]
+teams = ["dep:appwrite-teams"]
+users = ["dep:appwrite-users"]
+worker = ["dep:appwrite-worker"]
+php-std = ["dep:php-std"]
+task-stats-resources = ["dep:task-stats-resources"]
+utopia-abuse = ["dep:utopia-abuse"]
+utopia-async = ["dep:utopia-async"]
+utopia-auth = ["dep:utopia-auth"]
+utopia-cache = ["dep:utopia-cache"]
+utopia-cdn = ["dep:utopia-cdn"]
+utopia-circuit-breaker = ["dep:utopia-circuit-breaker"]
+utopia-clickhouse = ["dep:utopia-clickhouse"]
+utopia-client = ["dep:utopia-client"]
+utopia-config = ["dep:utopia-config"]
+utopia-database = ["dep:utopia-database"]
+utopia-dns = ["dep:utopia-dns"]
+utopia-domains = ["dep:utopia-domains"]
+utopia-dsn = ["dep:utopia-dsn"]
+utopia-emails = ["dep:utopia-emails"]
+utopia-feed = ["dep:utopia-feed"]
+utopia-geo = ["dep:utopia-geo"]
+utopia-http = ["dep:utopia-http"]
+utopia-lock = ["dep:utopia-lock"]
+utopia-mongo = ["dep:utopia-mongo"]
+utopia-pools = ["dep:utopia-pools"]
+utopia-query = ["dep:utopia-query"]
+utopia-queue = ["dep:utopia-queue"]
+utopia-schedule = ["dep:utopia-schedule"]
+utopia-span = ["dep:utopia-span"]
+utopia-storage = ["dep:utopia-storage"]
+utopia-system = ["dep:utopia-system"]
+utopia-telemetry = ["dep:utopia-telemetry"]
+utopia-user-agent = ["dep:utopia-user-agent"]
+utopia-validators = ["dep:utopia-validators"]
+
+# Keep the library and its optional backends independently selectable.
+utopia-auth-jwt = ["utopia-auth", "utopia-auth/jwt"]
+utopia-auth-service = ["utopia-auth", "utopia-auth/service"]
+utopia-cache-default = ["utopia-cache", "utopia-cache/default"]
+utopia-cache-redis = ["utopia-cache", "utopia-cache/redis"]
+utopia-circuit-breaker-default = ["utopia-circuit-breaker", "utopia-circuit-breaker/default"]
+utopia-circuit-breaker-redis = ["utopia-circuit-breaker", "utopia-circuit-breaker/redis"]
+utopia-database-mariadb-tls = ["utopia-database", "utopia-database/mariadb-tls"]
+utopia-database-memory = ["utopia-database", "utopia-database/memory"]
+utopia-database-mongo = ["utopia-database", "utopia-database/mongo"]
+utopia-database-mysql = ["utopia-database", "utopia-database/mysql"]
+utopia-database-pool = ["utopia-database", "utopia-database/pool"]
+utopia-database-postgres = ["utopia-database", "utopia-database/postgres"]
+utopia-database-postgres-tls = ["utopia-database", "utopia-database/postgres-tls"]
+utopia-database-sqlite = ["utopia-database", "utopia-database/sqlite"]
+utopia-domains-registrar = ["utopia-domains", "utopia-domains/registrar"]
+utopia-emails-service = ["utopia-emails", "utopia-emails/service"]
+utopia-feed-default = ["utopia-feed", "utopia-feed/default"]
+utopia-feed-http = ["utopia-feed", "utopia-feed/http"]
+utopia-feed-redis = ["utopia-feed", "utopia-feed/redis"]
+utopia-geo-client = ["utopia-geo", "utopia-geo/client"]
+utopia-queue-signal = ["utopia-queue", "utopia-queue/signal"]
+utopia-storage-default = ["utopia-storage", "utopia-storage/default"]
+utopia-storage-s3 = ["utopia-storage", "utopia-storage/s3"]
+utopia-storage-telemetry = ["utopia-storage", "utopia-storage/telemetry"]
+
+[dependencies]
+appwrite-account = { workspace = true, optional = true }
+appwrite-avatars = { workspace = true, optional = true }
+appwrite-console = { workspace = true, optional = true }
+appwrite-core = { workspace = true, optional = true }
+appwrite-databases = { workspace = true, optional = true }
+appwrite-functions = { workspace = true, optional = true }
+appwrite-health = { workspace = true, optional = true }
+appwrite-locale = { workspace = true, optional = true }
+appwrite-messaging = { workspace = true, optional = true }
+appwrite-projects = { workspace = true, optional = true }
+appwrite-proxy = { workspace = true, optional = true }
+appwrite-reviews = { workspace = true, optional = true }
+appwrite-sites = { workspace = true, optional = true }
+appwrite-storage = { workspace = true, optional = true }
+appwrite-teams = { workspace = true, optional = true }
+appwrite-users = { workspace = true, optional = true }
+appwrite-worker = { path = "../worker", optional = true }
+php-std = { workspace = true, optional = true, default-features = true }
+task-stats-resources = { path = "../../../apps/task-stats-resources", optional = true }
+utopia-abuse = { workspace = true, optional = true, default-features = true }
+utopia-async = { workspace = true, optional = true }
+utopia-auth = { workspace = true, optional = true }
+utopia-cache = { path = "../../utopia/cache", optional = true, default-features = false }
+utopia-cdn = { path = "../../utopia/cdn", optional = true }
+utopia-circuit-breaker = { workspace = true, optional = true }
+utopia-clickhouse = { workspace = true, optional = true }
+utopia-client = { workspace = true, optional = true }
+utopia-config = { workspace = true, optional = true }
+utopia-database = { workspace = true, optional = true }
+utopia-dns = { workspace = true, optional = true }
+utopia-domains = { workspace = true, optional = true }
+utopia-dsn = { workspace = true, optional = true }
+utopia-emails = { workspace = true, optional = true }
+utopia-feed = { path = "../../utopia/feed", optional = true, default-features = false }
+utopia-geo = { workspace = true, optional = true }
+utopia-http = { workspace = true, optional = true }
+utopia-lock = { workspace = true, optional = true }
+utopia-mongo = { workspace = true, optional = true }
+utopia-pools = { workspace = true, optional = true }
+utopia-query = { workspace = true, optional = true }
+utopia-queue = { path = "../../utopia/queue", optional = true }
+utopia-schedule = { path = "../../utopia/schedule", optional = true }
+utopia-span = { workspace = true, optional = true, default-features = true }
+utopia-storage = { workspace = true, optional = true }
+utopia-system = { workspace = true, optional = true }
+utopia-telemetry = { workspace = true, optional = true, default-features = true }
+utopia-user-agent = { workspace = true, optional = true }
+utopia-validators = { workspace = true, optional = true }
+
+[lints]
+workspace = true

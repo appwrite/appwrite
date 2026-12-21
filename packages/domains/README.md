@@ -21,8 +21,9 @@ Utopia Domains requires PHP 8.5 or later with the cURL, mbstring, SimpleXML and 
 ## Domain parsing
 
 `Domain` comes from the `utopia` PHP extension (`ext-utopia`, built from `crates/extension` in
-appwrite/appwrite); this package holds the validators, the registrars and the Public Suffix List
-(`data/data.php`) the extension embeds. 4.4.x is the last release with the parser in PHP.
+appwrite/appwrite); this package holds the validators, the registrars and the refresh script
+(`data/import.php`) for the Public Suffix List (`crates/utopia/domains/data/public-suffix-list.txt`)
+the extension embeds. 4.4.x is the last release with the parser in PHP.
 
 ```php
 <?php
@@ -65,7 +66,7 @@ The parser exposes these methods:
 - `isPrivate()` reports whether the suffix belongs to the private section.
 - `isTest()` reports whether the top-level domain is `localhost` or `test`.
 
-The generated dataset lives in `data/data.php`. Maintainers can refresh it with:
+The generated dataset lives in `crates/utopia/domains/data/public-suffix-list.txt`. Maintainers can refresh it with:
 
 ```bash
 php data/import.php

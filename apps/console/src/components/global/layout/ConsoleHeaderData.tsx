@@ -8,6 +8,11 @@ import {
   useOrganizationScopes,
 } from '@/lib/react-query/hooks/organizations'
 import { useProject } from '@/lib/react-query/hooks/projects'
+import {
+  consoleVariablesQueryOptions,
+  isReviewsEnabled,
+} from '@/lib/react-query/hooks/console-variables'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { consoleTeamQueryOptions } from '@/lib/react-query/hooks/teams'
 import { useIsZeroAccount } from '@/hooks/use-zero-account'
 
@@ -20,6 +25,8 @@ export interface ConsoleHeaderDataSnapshot {
   zeroAccount: boolean
   organizationPlan: ReturnType<typeof useOrganizationPlan>['plan']
   isPlanFetched: boolean
+  /** Code review runs in the project's region, and not in an environment. */
+  reviewsEnabled: boolean
 }
 
 export const DEFAULT_CONSOLE_HEADER_DATA: ConsoleHeaderDataSnapshot = {
@@ -31,6 +38,7 @@ export const DEFAULT_CONSOLE_HEADER_DATA: ConsoleHeaderDataSnapshot = {
   zeroAccount: false,
   organizationPlan: undefined,
   isPlanFetched: false,
+  reviewsEnabled: false,
 }
 
 type ConsoleHeaderDataProps = {
@@ -85,6 +93,15 @@ export function ConsoleHeaderData({
   const zeroAccount = useIsZeroAccount()
   const { plan: organizationPlan, isFetched: isPlanFetched } =
     useOrganizationPlan(orgId)
+  // Only a project has a region to ask, so organization pages skip the call
+  const { data: regionReviewsEnabled = false } = useQuery({
+    ...consoleVariablesQueryOptions(project?.region),
+    enabled: !!project?.region,
+    select: isReviewsEnabled,
+  })
+  // Reviews run on Git installations, which an environment cannot connect
+  const environmentId = useActiveEnvironmentId(projectId)
+  const reviewsEnabled = !!projectId && regionReviewsEnabled && !environmentId
 
   useEffect(() => {
     onSnapshot({
@@ -96,6 +113,7 @@ export function ConsoleHeaderData({
       zeroAccount,
       organizationPlan,
       isPlanFetched,
+      reviewsEnabled,
     })
   }, [
     onSnapshot,
@@ -107,6 +125,7 @@ export function ConsoleHeaderData({
     zeroAccount,
     organizationPlan,
     isPlanFetched,
+    reviewsEnabled,
   ])
 
   return null

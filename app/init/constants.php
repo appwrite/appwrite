@@ -120,7 +120,7 @@ const APP_RESOURCE_TOKEN_ACCESS = 24 * 60 * 60; // 24 hours
 const APP_FILE_ACCESS = 24 * 60 * 60; // 24 hours
 const APP_CACHE_UPDATE = 24 * 60 * 60; // 24 hours
 const APP_CACHE_BUSTER = 4327;
-const APP_VERSION_STABLE = '2.8.0';
+const APP_VERSION_STABLE = '2.8.1';
 const APP_READINESS_MARKER = '/tmp/.appwrite-ready';
 const APP_DATABASE_ATTRIBUTE_EMAIL = 'email';
 const APP_DATABASE_ATTRIBUTE_ENUM = 'enum';
@@ -294,6 +294,7 @@ const ONBOARDING_STATUS_SKIPPED = 'skipped';
 const MFA_RECENT_DURATION = 1800; // 30 mins
 const PASSKEY_TOKEN_DURATION = 60;
 const APP_LIMIT_USER_PASSKEYS = 10;
+const APP_LIMIT_MOCK_PHONES = 10;
 const SESSION_RECENT_DURATION = 600; // 10 mins
 
 

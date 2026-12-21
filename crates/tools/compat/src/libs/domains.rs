@@ -8,6 +8,12 @@ use crate::adapter::Fault;
 use crate::bench::Bench;
 
 pub const BENCHES: &[(&str, &str)] = &[
+    ("opensrs_sign", "Sign one lookup envelope"),
+    ("opensrs_one", "OpenSRS build and parse one lookup"),
+    ("opensrs_full", "OpenSRS build and parse 50 sequential lookups"),
+    ("opensrs_mixed", "OpenSRS build and parse two names, one unavailable"),
+    ("opensrs_error", "OpenSRS build and parse a refusal"),
+    ("opensrs_loopback", "OpenSRS build and parse one lookup over loopback"),
     ("namecom_one", "Name.com build and parse one available name"),
     ("namecom_full", "Name.com build and parse 50 available names"),
     ("namecom_mixed", "Name.com build and parse two names, one unavailable"),
@@ -15,6 +21,7 @@ pub const BENCHES: &[(&str, &str)] = &[
     ("namecom_loopback", "Name.com build and parse one lookup over loopback HTTP"),
     ("public", "Check the host of a public URL"),
     ("registrable", "Check a subdomain under a multi-label suffix"),
+    ("namecom_quote", "Check the purchase quote from availability"),
     ("price_cache", "Read a warm premium price from the memory cache"),
 ];
 
@@ -46,7 +53,7 @@ pub async fn bench(name: &str) -> Result<Bench, Fault> {
                 }
             }))
         }
-        n if n.starts_with("namecom_") => replay(n).await,
+        n if n.starts_with("namecom_") || n.starts_with("opensrs_") => replay(n).await,
         _ => Err(Fault::new(format!("domains: unknown benchmark {name}"))),
     }
 }
@@ -61,7 +68,7 @@ use utopia_client::{
     Adapter, Bytes, HyperAdapter, Request, Response,
     adapter::{BoxFuture, ChunkSink, ResponseHook, TransportConfig},
 };
-use utopia_domains::registrar::{Error, NameCom};
+use utopia_domains::registrar::{Error, NameCom, OpenSrs};
 
 #[derive(Clone, Debug)]
 struct Replay {
@@ -73,13 +80,21 @@ type Reply = Result<Response<Bytes>, utopia_client::Error>;
 impl Adapter for Replay {
     fn send(&self, r: Request<Bytes>, timeout: Option<Duration>) -> BoxFuture<'_, Reply> {
         if self.check.load(Ordering::Relaxed) {
-            assert_eq!(hex::encode(Sha256::digest(r.body())), self.case["hash"]);
+            let hash = hex::encode(Sha256::digest(r.body()));
+            if let Some(requests) = self.case.get("requests") {
+                assert_eq!(requests[hash].as_str().unwrap(), r.headers()["x-signature"]);
+            } else {
+                assert_eq!(hash, self.case["hash"]);
+            }
         }
         if let Some((client, uri)) = &self.local {
             let request = Request::post(uri.clone()).body(r.into_body()).unwrap();
             return client.send(request, timeout);
         }
-        let bytes = Bytes::copy_from_slice(self.case["reply"].as_str().unwrap().as_bytes());
+        let other =
+            self.case.get("other").is_some() && std::str::from_utf8(r.body()).unwrap().contains("d2.example.org");
+        let bytes =
+            Bytes::copy_from_slice(self.case[if other { "other" } else { "reply" }].as_str().unwrap().as_bytes());
         let reply = Response::builder().status(self.case["status"].as_u64().unwrap() as u16).body(bytes).unwrap();
         Box::pin(async move { Ok(reply) })
     }
@@ -102,13 +117,40 @@ impl Adapter for Replay {
 
 async fn replay(name: &str) -> Result<Bench, Fault> {
     let cases: Value = serde_json::from_str(include_str!("../../../../../tests/compat/domains/fixtures.json")).unwrap();
-    let case = &cases[name];
+    if name == "opensrs_sign" {
+        let body = cases["opensrs_one"]["body"].as_str().unwrap().to_owned();
+        let sign = move || OpenSrs::signature(body.as_bytes(), b"key");
+        let expected = cases["opensrs_one"]["requests"].as_object().unwrap().values().next().unwrap();
+        assert_eq!(std::str::from_utf8(&sign()).unwrap(), expected.as_str().unwrap());
+        return Ok(Bench::sync(move || {
+            black_box(sign());
+        }));
+    }
+    let case = &cases[if name == "namecom_quote" { "namecom_one" } else { name }];
     let check = Arc::new(AtomicBool::new(true));
     let local = name
         .ends_with("_loopback")
         .then(|| (Arc::new(HyperAdapter::new()), format!("http://127.0.0.1:18996/{name}").parse().unwrap()));
     let client = Replay { case: case.clone(), check: check.clone(), local };
-    let provider = NameCom::new("user", "test").with_client(client);
+    if name == "namecom_quote" {
+        let mut provider = NameCom::new("user", "test").with_client(client);
+        provider.cache = Cache::new(utopia_cache::Memory::new());
+        let provider = Arc::new(provider);
+        let domain = "d1.example.org";
+        provider.available(&[domain.into()]).await.unwrap();
+        assert!(provider.has_purchase_quote(domain, 1).await.unwrap());
+        return Ok(Bench::future(move || {
+            let provider = Arc::clone(&provider);
+            async move {
+                black_box(provider.has_purchase_quote(domain, 1).await.unwrap());
+            }
+        }));
+    }
+    let provider: Box<dyn Registrar> = if name.starts_with("opensrs_") {
+        Box::new(OpenSrs::new("key", "user", "pass").with_client(client))
+    } else {
+        Box::new(NameCom::new("user", "test").with_client(client))
+    };
     let names: Vec<_> = (1..=case["count"].as_u64().unwrap()).map(|i| format!("d{i}.example.org")).collect();
     let actual = match provider.available(&names).await {
         Ok(results) => Value::Object(results.into_iter().map(|(k, v)| (k, v.into())).collect()),

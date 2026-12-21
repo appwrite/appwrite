@@ -577,7 +577,7 @@ fn replay_body(body: &str, state: &Json, ids: &[&str]) -> String {
 /// The build both platforms run as (`_APP_VERSION`), unlike the server version they share.
 const BUILD: &str = "1.53.250";
 
-/// The shadow process's key ([`appwrite_core::shadow::key`] of `_APP_OPENSSL_KEY_V1`).
+/// The shadow process's key ([`appwrite_core::shadow::key`] of the signing key).
 const SHADOW_KEY: &str = "shadow-key";
 
 /// The headers of a replay: the mark, the content type and the key.
@@ -1003,13 +1003,24 @@ async fn a_replay_reads_a_row_as_php_s_mariadb_adapter_gives_it() {
     rig.assert_untouched(&untouched).await;
 
     // The other three routes of the first phase read the same row.
-    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new"]}"#, &state, &[]).await;
+    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new","beta"]}"#, &state, &[]).await;
     assert_eq!(labels["status"], 200, "{labels}");
     assert_eq!(labels["body"]["labels"], json!(["beta", "new"]));
     assert_eq!(labels["body"]["name"], row["name"]);
     let prefs = rig.replay("PATCH", "/v1/users/php1/prefs", r#"{"prefs":{"theme":"light"}}"#, &state, &[]).await;
     assert_eq!(prefs["status"], 200, "{prefs}");
     assert_eq!(prefs["body"], json!({ "theme": "light" }));
+    for input in [r#"{"prefs":{}}"#, r#"{"prefs":[]}"#] {
+        let empty = rig.replay("PATCH", "/v1/users/php1/prefs", input, &state, &[]).await;
+        assert_eq!(empty["status"], 200);
+        assert_eq!(empty["body"], json!({}));
+    }
+    let cleared = rig.replay("PATCH", "/v1/users/php1/name", r#"{"name":""}"#, &state, &[]).await;
+    assert_eq!(cleared["status"], 200);
+    assert_eq!(cleared["body"]["name"], "");
+    let invalid =
+        rig.replay("PATCH", "/v1/users/php1/verification", r#"{"emailVerification":"true"}"#, &state, &[]).await;
+    assert_eq!(invalid["status"], 400);
     let status = rig.replay("PATCH", "/v1/users/php1/status", r#"{"status":false}"#, &state, &[]).await;
     assert_eq!(status["status"], 200, "{status}");
     assert_eq!(status["body"]["status"], false);
@@ -1169,6 +1180,47 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
 async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it() {
     let rig = Rig::new("current").await;
     let untouched = rig.stores().await;
+    // These records belong to u2. A request through u1 must not mutate them.
+    for (method, path, body) in [
+        ("PATCH", "/v1/users/u1/targets/t-email", r#"{"name":"Other"}"#),
+        ("DELETE", "/v1/users/u1/targets/t-email", ""),
+        ("DELETE", "/v1/users/u1/sessions/s1", ""),
+        ("PATCH", "/v1/users/u1/passkeys/pk1", r#"{"name":"Other"}"#),
+        ("DELETE", "/v1/users/u1/passkeys/pk1", ""),
+    ] {
+        let denied = rig.dry_run(method, path, body).await;
+        assert_eq!(denied["status"], 404);
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
+    for (method, path, body) in [
+        ("POST", "/v1/users/u2/tokens", r#"{"length":3}"#),
+        ("POST", "/v1/users/u2/tokens", r#"{"expire":59}"#),
+        ("POST", "/v1/users/u2/jwts", r#"{"duration":3601}"#),
+        ("DELETE", "/v1/users/u2/mfa/authenticators/unknown", ""),
+    ] {
+        let denied = rig.dry_run(method, path, body).await;
+        assert_eq!(denied["status"], 400, "{path}");
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
+    // Invalid import options must fail during parameter validation, before user creation.
+    for (route, field, invalid) in [
+        ("/v1/users/sha", "passwordVersion", json!("unknown")),
+        ("/v1/users/scrypt", "passwordMemory", json!(17)),
+        ("/v1/users/scrypt", "passwordLength", json!(15)),
+    ] {
+        let case = CASES.iter().find(|case| case.route == route).unwrap();
+        let mut body = parsed(case.body);
+        body[field] = invalid;
+        let denied = rig.dry_run("POST", route, &body.to_string()).await;
+        assert_eq!(denied["status"], 400, "{field}");
+        assert!(writes(&denied).is_empty());
+    }
+    rig.assert_untouched(&untouched).await;
+
     let name = r#"{"name":"Bob"}"#;
 
     let envelope = rig.dry_run("PATCH", "/v1/users/u1/name", name).await;
@@ -1553,7 +1605,7 @@ const NONE: [&str; 0] = [];
 
 cases! {
     create: "POST" "/v1/users" as "/v1/users",
-        r#"{"userId":"unique()","email":"new@example.com","phone":"+14155550111","password":"correct-horse-battery","name":"New"}"#,
+        r#"{"userId":"unique()","email":"new@example.com","phone":"+262692000000","password":"correct-horse-battery","name":"New"}"#,
         201, CREATED;
     create_argon2: "POST" "/v1/users/argon2" as "/v1/users/argon2",
         r#"{"userId":"imported","email":"new@example.com","password":"$argon2i$v=19$m=20,t=3,p=2$YXBwd3JpdGU$A/54i238ed09ZR4NwlACU5XnkjNBZU9QeOEuhjLiexI","name":"New"}"#,
@@ -1625,10 +1677,10 @@ fn every_write_route_is_dry_run_and_checked() {
     let writes: Vec<(String, &str)> = appwrite_users::Users
         .routes()
         .iter()
-        .filter(|route| route.method.as_str() != "GET")
+        .filter(|route| route.method().as_str() != "GET")
         .map(|route| {
-            assert!(route.labels.dry_run, "{} {} is not labelled for dry runs", route.method, route.path);
-            (route.method.to_string(), route.path)
+            assert!(route.labels().dry_run, "{} {} is not labelled for dry runs", route.method(), route.path());
+            (route.method().to_string(), route.path())
         })
         .collect();
     assert_eq!(writes.len(), 34);

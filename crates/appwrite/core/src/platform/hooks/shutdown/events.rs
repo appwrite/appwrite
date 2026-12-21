@@ -23,8 +23,8 @@ impl Job {
         let member = serde_json::from_slice::<Value>(&self.payload)
             .ok()
             .and_then(|p| p.get("userId").and_then(Value::as_str).map(str::to_owned));
-        let target = match &self.database {
-            Some(database) => {
+        let target = match (&self.database, &self.bucket) {
+            (Some(database), _) => {
                 // `fromPayload()` reads the payload as rendered, before the sensitive keys go.
                 let payload = serde_json::from_slice::<Value>(&self.payload).unwrap_or(Value::Null);
                 event::database_realtime_target(
@@ -35,11 +35,15 @@ impl Job {
                     database.document_security,
                 )
             }
-            None if first.starts_with("functions.") => {
+            (None, Some(bucket)) => {
+                let payload = serde_json::from_slice::<Value>(&self.payload).unwrap_or(Value::Null);
+                event::bucket_realtime_target(first, &payload, &bucket.read, bucket.file_security)
+            }
+            (None, None) if first.starts_with("functions.") => {
                 let payload = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
                 event::execution_realtime_target(first, &self.project.id, &payload)
             }
-            None => event::realtime_target(first, member.as_deref()),
+            (None, None) => event::realtime_target(first, member.as_deref()),
         };
         let Some(target) = target else { return };
         let Some(message) = event::realtime_message(&self.project.id, &target, user_id, events, payload) else {
@@ -55,7 +59,7 @@ impl Job {
         let user_id = self.params.iter().find(|(k, _)| k == "userId").map(|(_, v)| v.as_str());
         // Account, user and team events reach realtime in the console too, so
         // a console user's connections end with their access.
-        let allowed_on_console = self.route.groups.iter().any(|g| event::CONSOLE_ALLOWLIST.contains(g));
+        let allowed_on_console = self.route.groups().iter().any(|g| event::CONSOLE_ALLOWLIST.contains(g));
         if !self.project.is_console() || allowed_on_console {
             let hidden = self.hidden_membership_fields(events.first().map(String::as_str).unwrap_or(""));
             if self.sensitive.is_empty() && hidden.is_empty() {

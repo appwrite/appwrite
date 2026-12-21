@@ -563,6 +563,17 @@ impl Adapter for Mongo {
         &self.state
     }
 
+    /// A standalone server ignores `for_update`, and a write that matches
+    /// no row still succeeds. Only a session transaction aborts on a
+    /// competing delete.
+    fn locks_rows(&self) -> bool {
+        self.transaction_session().is_some()
+    }
+
+    fn engine_name(&self) -> &'static str {
+        "mongodb"
+    }
+
     /// `setDatabase()`: also points the client at it, so operations follow
     /// it like every other adapter's. A name the client refuses as empty
     /// points it back at the database it was built for.
@@ -951,6 +962,37 @@ impl Adapter for Mongo {
         _skip_permissions: bool,
     ) -> Result<Document> {
         self.update_document_impl(collection, id, document).await
+    }
+
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        _skip_permissions: bool,
+    ) -> Result<Document> {
+        // With a transaction, the read and write share a snapshot. A
+        // competing edit aborts the write, so retain PHP's normalization
+        // of stored defaults and BSON types inside that transaction.
+        if self.transaction_session().is_some() {
+            return self.update_document_impl(collection, id, document).await;
+        }
+
+        // MongoDB standalone has no read lock. Project the encoded document
+        // onto the input keys, including explicit nulls, before building
+        // either $set or an operator pipeline. Never replay a merged row.
+        let mut patch = Document::default();
+        for key in requested.keys() {
+            let key = key.to_owned();
+            if let Some(value) = document.as_array().get(&key) {
+                patch.as_array_mut().set(key, value.clone());
+            }
+        }
+        if !patch.is_empty() {
+            self.update_document_impl(collection, id, patch).await?;
+        }
+        Ok(document)
     }
 
     async fn update_documents(
