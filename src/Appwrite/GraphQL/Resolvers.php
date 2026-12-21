@@ -4,6 +4,9 @@ namespace Appwrite\GraphQL;
 
 use Appwrite\GraphQL\Exception as GQLException;
 use Appwrite\Promises\Swoole;
+use Appwrite\SDK\ContentType;
+use Appwrite\SDK\Method;
+use Appwrite\SDK\MethodType;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Validator\Authorization;
@@ -72,6 +75,30 @@ class Resolvers
         return $names;
     }
 
+    private static function isRawRoute(Route $route): bool
+    {
+        $sdk = $route->getLabel('sdk', false);
+        foreach (\is_array($sdk) ? $sdk : ($sdk instanceof Method ? [$sdk] : []) as $method) {
+            if ($method->getType() === MethodType::LOCATION) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function isMultipartRoute(Route $route): bool
+    {
+        $sdk = $route->getLabel('sdk', false);
+        foreach (\is_array($sdk) ? $sdk : ($sdk instanceof Method ? [$sdk] : []) as $method) {
+            if ($method->getRequestType() === ContentType::MULTIPART) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * Create a resolver for a given API {@see Route}.
      *
@@ -90,14 +117,30 @@ class Resolvers
             $request = $utopia->context()->get('request');
             $response = $utopia->context()->get('response');
 
-            if ($route?->getLabel('graphql.rust', false)) {
-                $endpoint = System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
+            $rustModule = $route?->getLabel('graphql.rust', false);
+            if ($rustModule) {
+                $endpoint = $rustModule === 'storage'
+                    ? (System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', ''))
+                    : System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
                 if ($endpoint !== '') {
                     /** @var ResolverLock $lock */
                     $lock = $utopia->context()->get('resolverLock');
                     $lock->acquire();
                     try {
-                        $payload = (new RustResolver($endpoint))->resolve($request, $method, $route->getPath(), $args, self::objectParams($route));
+                        $resolver = new RustResolver($endpoint);
+                        if (self::isRawRoute($route)) {
+                            $resolver->resolveRaw($request, $response, $method, $route->getPath(), $args);
+                            $resolve(null);
+                            return;
+                        }
+                        $payload = $resolver->resolve(
+                            $request,
+                            $method,
+                            $route->getPath(),
+                            $args,
+                            self::objectParams($route),
+                            self::isMultipartRoute($route),
+                        );
                     } catch (\Throwable $e) {
                         $reject($e);
                         return;

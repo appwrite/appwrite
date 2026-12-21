@@ -1,0 +1,27 @@
+{
+    "h264": {
+        "name": "H.264",
+        "enabled": true,
+        "outputs": [
+            "hls",
+            "dash",
+            "cmaf"
+        ]
+    },
+    "hevc": {
+        "name": "HEVC",
+        "enabled": false,
+        "outputs": [
+            "hls",
+            "dash",
+            "cmaf"
+        ]
+    },
+    "vp9": {
+        "name": "VP9",
+        "enabled": false,
+        "outputs": [
+            "dash"
+        ]
+    }
+}

@@ -96,6 +96,8 @@ final class FunctionsCustomClientTest extends Scope
             'activate' => true
         ]);
 
+        $this->assertSyncExecutionStatus($functionId);
+
         // Deny create async execution as guest
         $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', [
             'content-type' => 'application/json',

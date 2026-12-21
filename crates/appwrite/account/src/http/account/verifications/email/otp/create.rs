@@ -65,7 +65,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let token = crate::base::token_document(
         context,
         &user.id,
-        documents::internal_id(user.sequence),
+        documents::internal_id(&user.sequence),
         proofs::TOKEN_TYPE_VERIFICATION_OTP,
         &proofs::token_hash(&secret)?,
         expire.into(),

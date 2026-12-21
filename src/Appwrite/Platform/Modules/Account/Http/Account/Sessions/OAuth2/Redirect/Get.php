@@ -170,6 +170,8 @@ class Get extends Base
             }
         }
 
+        $this->assertOAuth2ProviderAvailable($provider, $project);
+
         $definition = $this->getOAuth2Provider($provider);
         $className = $definition['class'] ?? null;
         if ($className === null || !\class_exists($className)) {

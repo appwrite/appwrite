@@ -7,58 +7,32 @@ use Appwrite\Auth\Validator\Hash\Bcrypt;
 use Appwrite\Auth\Validator\Hash\PHPass;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\Phone;
-use Appwrite\SDK\Specification\Validator\PasswordFormat;
-use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Database\Validator\Filename;
+use Appwrite\Utopia\Database\Validator\Folder;
 use Appwrite\Utopia\Database\Validator\KeywordId;
-use Appwrite\Utopia\Database\Validator\Operation;
-use Appwrite\Utopia\Database\Validator\Queries\Collections;
-use Appwrite\Utopia\Database\Validator\Queries\ConsoleOAuth2Providers;
-use Appwrite\Utopia\Database\Validator\Queries\Continents;
-use Appwrite\Utopia\Database\Validator\Queries\Countries;
-use Appwrite\Utopia\Database\Validator\Queries\Currencies;
-use Appwrite\Utopia\Database\Validator\Queries\Databases;
-use Appwrite\Utopia\Database\Validator\Queries\FileTokens;
+use Appwrite\Utopia\Database\Validator\Queries\Buckets;
+use Appwrite\Utopia\Database\Validator\Queries\Files;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
-use Appwrite\Utopia\Database\Validator\Queries\Indexes;
-use Appwrite\Utopia\Database\Validator\Queries\Languages;
-use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
-use Appwrite\Utopia\Database\Validator\Queries\Messages;
-use Appwrite\Utopia\Database\Validator\Queries\Notifications;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
-use Appwrite\Utopia\Database\Validator\Queries\Phones;
-use Appwrite\Utopia\Database\Validator\Queries\Providers;
-use Appwrite\Utopia\Database\Validator\Queries\Rules;
-use Appwrite\Utopia\Database\Validator\Queries\Scopes;
-use Appwrite\Utopia\Database\Validator\Queries\Subscribers;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
-use Appwrite\Utopia\Database\Validator\Queries\Teams;
-use Appwrite\Utopia\Database\Validator\Queries\Topics;
-use Appwrite\Utopia\Database\Validator\Queries\Transactions;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
-use Utopia\Database\Database;
+use Appwrite\Utopia\Request;
+use Appwrite\Utopia\Request\Validator\File;
+use Utopia\Config\Config;
 use Utopia\Database\PermissionType;
-use Utopia\Database\Validator\Datetime;
-use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\Permissions;
-use Utopia\Database\Validator\Roles;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
 use Utopia\System\System;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
 use Utopia\Validator\Boolean;
-use Utopia\Validator\Domain;
-use Utopia\Validator\Integer;
-use Utopia\Validator\IP;
-use Utopia\Validator\JSON\FCM;
-use Utopia\Validator\JSON\ObjectValidator;
+use Utopia\Validator\HexColor;
 use Utopia\Validator\Nullable;
-use Utopia\Validator\Numeric;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
-use Utopia\Validator\URL;
 use Utopia\Validator\Validator;
 use Utopia\Validator\WhiteList;
 
@@ -92,14 +66,16 @@ final class Declaration
     }
 
     /**
+     * Rebuild validators for retired Rust routes loaded by GraphQL (Users, Storage).
+     *
      * @param array<string, mixed> $param
      * @return Validator|\Closure
      */
     public static function validator(array $param): Validator|\Closure
     {
         $validator = match ($param['validator']) {
-            'PasswordFormat' => new PasswordFormat(new Text($param['max'] ?? 256, 0)),
             'Range' => new Range($param['min'], $param['max']),
+            'FloatRange' => new Range($param['min'], $param['max'], Range::TYPE_FLOAT),
             'WhiteList' => new WhiteList($param['values'], $param['strict'] ?? true),
             'KeywordId' => new KeywordId($param['keyword']),
             'UID' => new UID(),
@@ -109,77 +85,42 @@ final class Declaration
             'Bcrypt' => new Bcrypt(),
             'PHPass' => new PHPass(),
             'Password' => new Password(allowEmpty: $param['allowEmpty'] ?? false),
-            'CompoundUID' => new CompoundUID(),
-            'FutureDatetime' => new Datetime(requireDateInFuture: true),
-            'ProjectDatetime' => static function (Database $dbForProject): Datetime {
-                $limits = $dbForProject->getAdapter()->limits();
-                return new Datetime($limits->minDateTime, $limits->maxDateTime);
-            },
-            'Integer' => new Integer(),
-            'IP' => new IP(),
-            'URL' => new URL(),
-            'Numeric' => new Numeric(),
-            'JSONObject' => new ObjectValidator(),
-            'EmbeddingTexts' => static fn (array $plan) => new ArrayList(new Text(0, requireNonBlank: true), $plan['databasesMaxEmbeddingTexts'] ?? APP_LIMIT_DATABASE_BATCH),
-            'Permissions' => new Permissions($param['max'], array_map(PermissionType::from(...), $param['allowed'])),
-            'DocumentBatch' => static fn (array $plan) => new ArrayList(new ObjectValidator(), $plan['databasesBatchSize'] ?? APP_LIMIT_DATABASE_BATCH),
-            'FCM' => new FCM(),
             'Email' => new Email(allowEmpty: $param['allowEmpty'] ?? false),
-            'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false),
-            'SubscriptionRoles' => new Roles($param['max']),
-            'Datetime' => new Datetime(requireDateInFuture: $param['future'] ?? false),
-            'Domain' => new Domain(),
-            'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
-            'Redirect' => static fn ($redirectValidator) => $redirectValidator,
+            'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false, normalize: $param['normalize'] ?? false),
             'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
-            'Text' => new Text($param['max'], $param['min'] ?? 1),
-            'LocaleCodes' => static fn ($localeCodes) => new WhiteList($localeCodes),
-            'Notifications' => new Notifications(),
             'Boolean' => new Boolean($param['loose'] ?? true),
-            'Collections' => new Collections(),
-            'Databases' => new Databases(),
-            'DocumentOperations' => new ArrayList(new Operation(type: 'documentsdb')),
-            'Indexes' => new Indexes(),
-            'Key' => new Key(),
-            'IndexAttribute' => new Key(true),
-            'IndexLength' => new Nullable(new Integer()),
-            'Teams' => new Teams(),
-            'Topics' => new Topics(),
-            'Transactions' => new Transactions(),
             'Users' => new Users(),
-            'Messages' => new Messages(),
             'Passkeys' => new Passkeys(),
-            'Providers' => new Providers(),
-            'Rules' => new Rules(),
-            'FileTokens' => new FileTokens(),
-            'ConsoleOAuth2ProvidersQueries' => new ConsoleOAuth2Providers(),
-            'ContinentsQueries' => new Continents(),
-            'CountriesQueries' => new Countries(),
-            'CurrenciesQueries' => new Currencies(),
-            'LanguagesQueries' => new Languages(),
-            'LocaleCodesQueries' => new LocaleCodes(),
-            'PhonesQueries' => new Phones(),
-            'ScopesQueries' => new Scopes(),
-            'Subscribers' => new Subscribers(),
             'Targets' => new Targets(),
             'Identities' => new Identities(),
             'Memberships' => new Memberships(),
-            default => throw new \LogicException('Unknown SDK parameter validator'),
+            'Buckets' => new Buckets(),
+            'Files' => new Files(),
+            'Extensions' => new ArrayList(new Text(64), APP_LIMIT_ARRAY_PARAMS_SIZE),
+            'Filename' => new Filename(128),
+            'Folder' => new Folder(),
+            'FileSize' => static fn (array $plan) => new Range(0, empty($plan['fileSize']) ? (int) System::getEnv('_APP_STORAGE_LIMIT', 0) : $plan['fileSize'] * 1000 * 1000),
+            'File' => new File(),
+            'HexColor' => new HexColor(),
+            'ImageFormat' => new WhiteList([...\array_keys(Config::getParam('storage-outputs')), Request::NEGOTIATE_AUTO], true),
+            'Permissions' => new Permissions($param['max'], \array_map(PermissionType::from(...), $param['allowed'])),
+            'Text' => new Text($param['max'], $param['min'] ?? 1),
+            default => throw new \LogicException('Unknown GraphQL parameter validator: ' . (string) $param['validator']),
         };
-        if (isset($param['arrayMax'])) {
-            $validator = new ArrayList($validator, $param['arrayMax']);
-        }
         if ($param['nullable'] ?? false) {
-            $validator = $validator instanceof \Closure
+            return $validator instanceof \Closure
                 ? static fn (...$resources) => new Nullable($validator(...$resources))
                 : new Nullable($validator);
         }
+
         return $validator;
     }
 
     /** @param array<string, mixed> $definition */
     private static function method(array $definition): Method
     {
+        $hide = ($definition['previewOnly'] ?? false) ? true : ($definition['previewOnlyPlatforms'] ?? false);
+
         return new Method(
             namespace: $definition['namespace'],
             group: $definition['group'],
@@ -192,8 +133,11 @@ final class Declaration
             deprecated: isset($definition['deprecated']) ? new Deprecated(...$definition['deprecated']) : null,
             requestExamples: $definition['requestExamples'] ?? [],
             contentType: isset($definition['contentType']) ? ContentType::from($definition['contentType']) : ContentType::JSON,
+            packaging: $definition['packaging'] ?? false,
+            requestType: isset($definition['requestType']) ? ContentType::from($definition['requestType']) : ContentType::JSON,
+            locationAuth: $definition['locationAuth'] ?? [],
             type: isset($definition['type']) ? MethodType::from($definition['type']) : null,
-            hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : ($definition['previewOnlyPlatforms'] ?? false),
+            hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') === 'enabled' ? false : $hide,
             public: $definition['public'] ?? true,
         );
     }

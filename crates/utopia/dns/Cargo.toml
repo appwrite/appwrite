@@ -23,6 +23,8 @@ utopia-domains.workspace = true
 utopia-telemetry.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
+[dev-dependencies]
+rcgen.workspace = true
 
 [package.metadata.utopia]
 category = "servers"

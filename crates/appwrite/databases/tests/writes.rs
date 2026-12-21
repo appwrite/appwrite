@@ -254,8 +254,12 @@ async fn bulk_and_staged_writes_are_left_to_php() {
 
 /// Exercise the real fallback transport. Repeat with the loop marker to observe the reason
 /// Rust would otherwise strip and ensure a request that cannot be forwarded stays refused.
-#[utopia_async::test]
-async fn excluded_writes_reach_php_before_effects() {
+#[test]
+fn excluded_writes_reach_php_before_effects() {
+    run_nested_write_test(check_write_fallback);
+}
+
+async fn check_write_fallback() {
     use appwrite_core::platform::DefaultHooks;
     use std::sync::{Arc, Mutex};
 
@@ -268,16 +272,27 @@ async fn excluded_writes_reach_php_before_effects() {
     drop(platform);
     // Only the declaring side has a relationship in Appwrite's catalog.
     let name = column(Attribute::string("name", 128), "string");
-    let teams = collection_of(&db, &legacy, "legacy", "teams", &[], false, true, vec![name]).await;
+    let teams = collection_of(&db, &legacy, "legacy", "teams", &[r#"read("any")"#], false, true, vec![name]).await;
     let team = support::relationship_column("team", "teams", "manyToOne", "players", "parent", false);
-    let players = collection_of(&db, &legacy, "legacy", "players", &[], false, true, vec![team]).await;
+    let players = collection_of(
+        &db,
+        &legacy,
+        "legacy",
+        "players",
+        &[r#"read("any")"#, r#"update("any")"#],
+        false,
+        true,
+        vec![team],
+    )
+    .await;
     let link = Relationship::many_to_one(&teams).key("team").two_way(false).two_way_key("players");
     db.create_relationship(&players, link).await.unwrap();
     // Staged single writes look up their transaction here instead of handing off.
     support::transaction_collections(&db).await;
     db.create_document(&teams, document("t1", &[], &[("name", Value::from("Blue"))])).await.unwrap();
+    db.create_document(&teams, document("t2", &[], &[("name", Value::from("Green"))])).await.unwrap();
     db.create_document(&players, document("p1", &[], &[("team", Value::from("t1"))])).await.unwrap();
-    drop(db);
+    let player_table = db.get_collection(&players).await.unwrap();
     let commands = support::Commands::default();
     let redis = support::fake_redis(commands.clone());
     let cache = Arc::new(support::CountingCache::default());
@@ -341,7 +356,8 @@ async fn excluded_writes_reach_php_before_effects() {
             ("POST", base.to_owned(), json!({singular:"new","data":false}), "writeShape"),
             ("POST", base.to_owned(), json!({"data":{field:"New"}}), "writeShape"),
             ("PATCH", item.clone(), json!({}), "writeShape"),
-            ("PUT", item.clone(), update.clone(), "writeShape"),
+            ("PUT", item.clone(), json!({}), "writeShape"),
+            ("PUT", item.clone(), json!({"data":{"pages":operator}}), "operator"),
             ("PATCH", item.clone(), json!({"data":update["data"].to_string()}), "writeShape"),
             ("PATCH", item.clone(), json!({"data":{field:"Changed"}, "permissions":{}}), "writeShape"),
             ("PATCH", item.clone(), json!({"data":{field:"Changed"}, "queries":[]}), "writeShape"),
@@ -389,6 +405,42 @@ async fn excluded_writes_reach_php_before_effects() {
             ("/v1/tablesdb/legacy/tables/players/rows", "/v1/tablesdb/legacy/tables/teams/rows")
         };
         cases.extend([
+            (
+                "POST",
+                players.to_owned(),
+                json!({singular:"p4","data":{"team":{"$id":"t2","name":"Edited"}}}),
+                "relationshipWrite",
+            ),
+            (
+                "POST",
+                players.to_owned(),
+                json!({singular:"p4","data":{"team":{"name":"New","$permissions":[]}}}),
+                "relationshipWrite",
+            ),
+            (
+                "POST",
+                players.to_owned(),
+                json!({singular:"p4","data":{"team":{"name":{"nested":"New"}}}}),
+                "relationshipWrite",
+            ),
+            ("POST", players.to_owned(), json!({singular:"p4","data":{"team":null}}), "relationshipWrite"),
+            ("PATCH", format!("{players}/p1"), json!({"data":{"team":{"name":"No ID"}}}), "relationshipWrite"),
+            (
+                "PATCH",
+                format!("{players}/p1"),
+                json!({"data":{"team":{"$id":"t2","name":"Edited","$permissions":[]}}}),
+                "relationshipWrite",
+            ),
+            (
+                "PATCH",
+                format!("{players}/p1"),
+                json!({"data":{"team":{"$id":"t2","name":"Edited"}},"transactionId":"tx"}),
+                "relationshipWrite",
+            ),
+            ("PATCH", format!("{players}/p1"), json!({"data":{"team":null}}), "relationshipWrite"),
+            ("PATCH", format!("{players}/p1"), json!({"data":{"team":{"$id":"t2"}}}), "relationshipWrite"),
+            ("PATCH", format!("{players}/p1"), json!({"data":{"team":"t2"},"transactionId":"tx"}), "relationshipWrite"),
+            ("PATCH", format!("{players}/p1"), json!({"data":{"team":"t2"},"permissions":[]}), "relationshipWrite"),
             ("DELETE", format!("{players}/p1"), json!({}), "relationshipWrite"),
             ("DELETE", format!("{teams}/t1"), json!({}), "relationshipWrite"),
             // The schema decides even when the row has no links (a2) or does not exist.
@@ -403,6 +455,14 @@ async fn excluded_writes_reach_php_before_effects() {
             ),
             ("POST", posts.to_owned(), json!({singular:"p3","data":{"author":{"name":"New"}}}), "relationshipWrite"),
             ("PATCH", format!("{posts}/p1"), json!({"data":{"author":"a2"}}), "relationshipWrite"),
+            // An upsert that names a relationship stays with PHP, on either path.
+            ("PUT", format!("{posts}/p1"), json!({"data":{"author":"a2"}}), "relationshipWrite"),
+            (
+                "PUT",
+                format!("{posts}/p9"),
+                json!({"data":{"title":"New","author":{"name":"New"}}}),
+                "relationshipWrite",
+            ),
             ("PATCH", format!("{posts}/p1"), json!({"data":{"author":null}}), "relationshipWrite"),
             ("PATCH", format!("{authors}/a1"), json!({"data":{"posts":[]}}), "relationshipWrite"),
             ("PATCH", format!("{authors}/a1"), json!({"data":{"posts":["p2"]}}), "relationshipWrite"),
@@ -438,6 +498,122 @@ async fn excluded_writes_reach_php_before_effects() {
     assert_eq!(support::effects(&commands), Vec::<String>::new());
     assert!(files() == before, "SQLite changed");
     assert!(cache.take_purged().is_empty());
+    // A one-way link can move without writing to the related row.
+    for (path, id) in [
+        ("/v1/databases/legacy/collections/players/documents/p1", "t2"),
+        ("/v1/tablesdb/legacy/tables/players/rows/p1", "t1"),
+    ] {
+        let body = json!({"data":{"team":id}});
+        let answer = send_json(&platform, "PATCH", path, &headers, Some(&body)).await;
+        assert_eq!(answer.status, 200);
+        assert_eq!(answer.body["team"]["$id"], id);
+        let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("team"), Some(&Value::from(id)));
+        assert!(sent.lock().unwrap().is_empty());
+    }
+    for (path, param, id) in [
+        ("/v1/databases/legacy/collections/players/documents", "documentId", "p2"),
+        ("/v1/tablesdb/legacy/tables/players/rows", "rowId", "p3"),
+    ] {
+        let body = json!({param:id,"data":{"team":"t2"}});
+        let answer = send_json(&platform, "POST", path, &headers, Some(&body)).await;
+        assert_eq!(answer.status, 201);
+        assert_eq!(answer.body["team"]["$id"], "t2");
+        let stored = db.adapter().get_document(&player_table, id, Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("team"), Some(&Value::from("t2")));
+        assert!(sent.lock().unwrap().is_empty());
+    }
+    let team_table = db.get_collection(&teams).await.unwrap();
+    for (path, param, prefix) in [
+        ("/v1/databases/legacy/collections/players/documents", "documentId", "doc"),
+        ("/v1/tablesdb/legacy/tables/players/rows", "rowId", "row"),
+    ] {
+        let mut previous = None;
+        for (suffix, team) in
+            [("implicit", json!({"name":"New"})), ("explicit", json!({"$id":"unique()","name":"New"}))]
+        {
+            let id = format!("{prefix}-{suffix}");
+            let body = json!({param:id,"data":{"team":team}});
+            let answer = send_json(&platform, "POST", path, &headers, Some(&body)).await;
+            assert_eq!(answer.status, 201);
+            let child = answer.body["team"]["$id"].as_str().unwrap();
+            assert!(!child.is_empty());
+            assert_ne!(child, "unique()");
+            assert_ne!(previous.as_deref(), Some(child));
+            previous = Some(child.to_owned());
+            let stored = db.adapter().get_document(&player_table, &id, Vec::new(), false).await.unwrap();
+            assert_eq!(stored.get("team"), Some(&Value::from(child)));
+            let team = db.adapter().get_document(&team_table, child, Vec::new(), false).await.unwrap();
+            assert_eq!(team.get("name"), Some(&Value::from("New")));
+
+            // The child insert precedes the duplicate parent. Neither can survive a failed attempt.
+            let before = db.adapter().count(&team_table, vec![], None).await.unwrap();
+            let duplicate = send_json(&platform, "POST", path, &headers, Some(&body)).await;
+            assert_eq!(duplicate.status, 409);
+            assert_eq!(db.adapter().count(&team_table, vec![], None).await.unwrap(), before);
+            assert!(sent.lock().unwrap().is_empty());
+        }
+    }
+    // A caller who can edit the parent and read the child still needs
+    // permission to edit the child. A rejected edit must leave the link alone.
+    let path = "/v1/databases/legacy/collections/players/documents/p1";
+    let edit = json!({"data":{"team":{"$id":"t2","name":"Edited"}}});
+    let denied = send_json(&platform, "PATCH", path, &[ADA], Some(&edit)).await;
+    assert_eq!(denied.kind(), "user_unauthorized");
+    let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
+    assert_eq!(stored.get("team"), Some(&Value::from("t1")));
+    let stored = db.adapter().get_document(&team_table, "t2", Vec::new(), false).await.unwrap();
+    assert_eq!(stored.get("name"), Some(&Value::from("Green")));
+
+    for (path, id, name) in [
+        (path, "t2", "Edited"),
+        ("/v1/tablesdb/legacy/tables/players/rows/p1", "t3", "Created"),
+        ("/v1/tablesdb/legacy/tables/players/rows/p1", "t3", "Renamed"),
+    ] {
+        let body = json!({"data":{"team":{"$id":id,"name":name}}});
+        let answer = send_json(&platform, "PATCH", path, &headers, Some(&body)).await;
+        assert_eq!(answer.status, 200);
+        assert_eq!(answer.body["team"]["$id"], id);
+        assert_eq!(answer.body["team"]["name"], name);
+        let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("team"), Some(&Value::from(id)));
+        let team = db.adapter().get_document(&team_table, id, Vec::new(), false).await.unwrap();
+        assert_eq!(team.get("name"), Some(&Value::from(name)));
+    }
+
+    // Only abort if the nested edit or insert reached the writer before
+    // the owner update. Both rows must roll back without a PHP retry.
+    let reject = format!(
+        "CREATE TRIGGER reject_owner BEFORE UPDATE ON {ns}_{players} WHEN OLD._uid = 'p1'
+        AND EXISTS (SELECT 1 FROM {ns}_{teams} WHERE _uid = NEW.team AND name = 'Rolled back')
+        BEGIN SELECT RAISE(ABORT, 'owner refused'); END",
+        ns = db.namespace()
+    );
+    db.adapter().raw_query().unwrap().raw_mutation(&reject, Default::default()).await.unwrap();
+    for id in ["t2", "t4"] {
+        let body = json!({"data":{"team":{"$id":id,"name":"Rolled back"}}});
+        let failed = send_json(&platform, "PATCH", path, &headers, Some(&body)).await;
+        assert!(failed.status >= 400);
+        let stored = db.adapter().get_document(&player_table, "p1", Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("team"), Some(&Value::from("t3")));
+        let child = db.adapter().get_document(&team_table, id, Vec::new(), false).await.unwrap();
+        if id == "t2" {
+            assert_eq!(child.get("name"), Some(&Value::from("Edited")));
+        } else {
+            assert!(child.is_empty());
+        }
+        assert!(sent.lock().unwrap().is_empty());
+    }
+    drop(db);
+    // A single upsert is served here, for a document and for a row. It is not handed off.
+    for (target, field) in [(format!("{BOOKS}/b1"), "title"), (format!("{PEOPLE}/r1"), "name")] {
+        let body = json!({"data":{field:"Upserted"}});
+        let answer = send_json(&platform, "PUT", &target, &headers, Some(&body)).await;
+        assert_eq!(answer.status, 200, "PUT {target}: {}", answer.raw);
+        assert_eq!(answer.body[field], "Upserted", "PUT {target}");
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "PUT {target}");
+        assert!(sent.lock().unwrap().is_empty(), "PUT {target}");
+    }
     assert_eq!(staged.len(), 6);
     for (method, target, body) in staged {
         let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
@@ -626,6 +802,24 @@ async fn a_key_updates_a_document() {
     );
     assert_eq!(published[0]["roles"], json!(["users"]));
     assert_eq!(data["payload"]["title"], "Dune Messiah");
+    assert_eq!(data["payload"]["$sequence"], updated.body["$sequence"]);
+
+    // Older clients get integer sequences. Events keep the current wire format.
+    let key = write_key();
+    let legacy = call(
+        &stack,
+        "PATCH",
+        &format!("{BOOKS}/b1"),
+        &[("x-appwrite-key", &key), ("x-appwrite-response-format", "1.8.0")],
+        json!({"data": {"title": "Children of Dune"}}),
+    )
+    .await;
+    assert_eq!(legacy.status, 200);
+    assert!(legacy.body["$sequence"].is_number());
+    settle().await;
+    let published = realtime(&stack);
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0]["data"]["payload"]["$sequence"], updated.body["$sequence"]);
     remove_databases("update-document");
 }
 
@@ -1080,6 +1274,17 @@ async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
         refused.error(),
         (400, "column_limit_exceeded", 400, "Column \"pages\" has reached the minimum value of 411")
     );
+    // Explicit null leaves the bound unset, just like omitting it.
+    for (target, parent) in [(document.as_str(), "$collectionId"), (row, "$tableId")] {
+        let added = keyed(&stack, "PATCH", &format!("{target}/pages/increment"), json!({"max":null})).await;
+        assert_eq!(added.status, 200, "{}", added.raw);
+        assert_eq!(added.body[parent], "books");
+        assert_eq!(added.body["pages"], 412);
+        let subtracted = keyed(&stack, "PATCH", &format!("{target}/pages/decrement"), json!({"min":null})).await;
+        assert_eq!(subtracted.status, 200, "{}", subtracted.raw);
+        assert_eq!(subtracted.body[parent], "books");
+        assert_eq!(subtracted.body["pages"], 411);
+    }
     let invalid = keyed(&stack, "PATCH", &format!("{row}/title/increment"), json!({})).await;
     assert_eq!(invalid.kind(), "attribute_type_invalid", "{}", invalid.raw);
     let missing = keyed(&stack, "PATCH", &format!("{row}/absent/increment"), json!({})).await;
@@ -1160,14 +1365,17 @@ async fn upserts_and_counters_publish_the_result_and_meter_one_write() {
 /// An update writes a row's encrypted columns back as they were: the bytes `encrypt` was given,
 /// UTF-8 or not, in a column, an array and a related row. A value that does not decrypt stays as
 /// stored until a write replaces it.
-///
-/// On a larger stack: an unoptimized build needs just over a test thread's 2 MiB to update a row
-/// and its related row in one request.
 #[test]
 fn encrypted_values_are_written_back_exactly() {
+    run_nested_write_test(encrypted_values);
+}
+
+// Updating a row and its related row in one request needs more than the
+// default 2 MiB test thread stack in an unoptimized build.
+fn run_nested_write_test<F: Future<Output = ()> + 'static>(test: fn() -> F) {
     std::thread::Builder::new()
         .stack_size(8 * 1024 * 1024)
-        .spawn(|| utopia_async::Builder::current_thread().build().expect("a runtime").block_on(encrypted_values()))
+        .spawn(move || utopia_async::Builder::current_thread().build().expect("a runtime").block_on(test()))
         .expect("a thread")
         .join()
         .unwrap_or_else(|e| std::panic::resume_unwind(e));

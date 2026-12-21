@@ -280,16 +280,20 @@ final class WriteFailureSemanticsTest extends TestCase
         if (!$headers && $parts[0] !== 'PUB') {
             return null;
         }
-        if (\count($parts) !== ($headers ? 5 : 4)) {
+        if ($headers && \count($parts) === 5) {
+            $headerLength = (int) $parts[3];
+            $totalLength = (int) $parts[4];
+        } elseif (!$headers && \count($parts) === 4) {
+            $headerLength = 0;
+            $totalLength = (int) $parts[3];
+        } else {
             return null;
         }
-
-        $headerLength = $headers ? (int) $parts[3] : 0;
 
         return [
             'subject' => $parts[1],
             'reply' => $parts[2],
-            'payload' => substr($wire, $end + 2 + $headerLength, (int) $parts[$headers ? 4 : 3] - $headerLength),
+            'payload' => substr($wire, $end + 2 + $headerLength, $totalLength - $headerLength),
         ];
     }
 }

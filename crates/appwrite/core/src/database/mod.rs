@@ -413,7 +413,7 @@ impl Databases {
             database
                 .set_shared_tables(true)
                 .set_global_collections(&collections::project_global_collections())
-                .set_tenant(Value::Int(project.sequence_i64()));
+                .set_tenant(project.tenant());
             database.set_namespace(&namespace);
         } else {
             database.set_shared_tables(false).set_tenant(Value::Null);

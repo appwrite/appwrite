@@ -443,6 +443,8 @@ impl Database {
                 queries,
                 PermissionType::Delete,
                 false,
+                // Keep the rechecked image stable through the conditional batch delete.
+                self.adapter().locks_rows(),
             ))))
             .await?;
 

@@ -10,11 +10,16 @@ publish = false
 [features]
 default = ["core"]
 account = ["dep:appwrite-account"]
+avatars = ["dep:appwrite-avatars"]
+console = ["dep:appwrite-console"]
 core = ["dep:appwrite-core"]
 databases = ["dep:appwrite-databases"]
 functions = ["dep:appwrite-functions"]
 health = ["dep:appwrite-health"]
+locale = ["dep:appwrite-locale"]
 messaging = ["dep:appwrite-messaging"]
+proxy = ["dep:appwrite-proxy"]
+reviews = ["dep:appwrite-reviews"]
 sites = ["dep:appwrite-sites"]
 storage = ["dep:appwrite-storage"]
 teams = ["dep:appwrite-teams"]
@@ -80,11 +85,16 @@ utopia-storage-telemetry = ["utopia-storage", "utopia-storage/telemetry"]
 
 [dependencies]
 appwrite-account = { workspace = true, optional = true }
+appwrite-avatars = { workspace = true, optional = true }
+appwrite-console = { workspace = true, optional = true }
 appwrite-core = { workspace = true, optional = true }
 appwrite-databases = { workspace = true, optional = true }
 appwrite-functions = { workspace = true, optional = true }
 appwrite-health = { workspace = true, optional = true }
+appwrite-locale = { workspace = true, optional = true }
 appwrite-messaging = { workspace = true, optional = true }
+appwrite-proxy = { workspace = true, optional = true }
+appwrite-reviews = { workspace = true, optional = true }
 appwrite-sites = { workspace = true, optional = true }
 appwrite-storage = { workspace = true, optional = true }
 appwrite-teams = { workspace = true, optional = true }

@@ -344,7 +344,7 @@ Database::addFilter(
         $project = \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document);
         $projectKeys = new Keys($platform, new Env());
 
-        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $collection, $attribute, $projectKeys->current($project, $database));
+        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $collection, $attribute, $document->getId(), $projectKeys->current($project, $database));
     },
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         if (is_null($value)) {
@@ -366,7 +366,7 @@ Database::addFilter(
             $platform = !$database->hasSharedTables() && $database->getNamespace() === $platform->getNamespace() && $database->getHostname() === $platform->getHostname() ? $database : $platform;
             $collection = $collection !== '' ? $collection : $document->getCollection();
 
-            return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document), $collection, $attribute);
+            return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document), $collection, $attribute, $document->getId());
         }
 
         $key = EncryptionKey::get((string) $value['version']);
