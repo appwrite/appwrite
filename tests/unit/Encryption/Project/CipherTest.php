@@ -10,11 +10,11 @@ use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Tests\Unit\Database\HostlessFactory;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
 use Utopia\Database\Adapter;
+use Utopia\Database\Adapter\Pool as DatabasePool;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
@@ -57,10 +57,6 @@ final class CipherTest extends TestCase
     /** @var array<string, true> Test collections created so far, by database handle */
     private array $collections = [];
 
-    private Group $pools;
-
-    private Cache $cache;
-
     protected function setUp(): void
     {
         // Migrations (V23 and others) replace the subquery filters for the process: read with the app's own
@@ -80,8 +76,6 @@ final class CipherTest extends TestCase
             $pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, 1.0));
         }
         $cache = new Cache(new MemoryCache());
-        $this->pools = $pools;
-        $this->cache = $cache;
 
         // The filter builds its platform database from the registry, as every process does
         $register = new Registry();
@@ -499,23 +493,80 @@ final class CipherTest extends TestCase
     }
 
     /**
-     * The platform pool holds one connection, which the transaction holds. Its adapters, as Cloud's, do not know
-     * their host, so asking a fresh platform handle for it would wait on that connection and time out.
+     * A platform row encoded inside a transaction, on pool adapters that name no host as Cloud's do: telling the
+     * platform handle apart and sealing with the key borrow no second connection from a pool of one.
      */
-    public function testAPlatformRowEncodedInsideATransactionBorrowsNoOtherConnection(): void
+    public function testAPlatformRowEncodedInATransactionBorrowsNoSecondConnection(): void
     {
-        $collections = (include __DIR__ . '/../../../../app/config/collections.php')['console'];
-        foreach (['projects', 'webhooks'] as $id) {
-            $this->dbForPlatform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
+        $pools = new Group();
+        foreach (['console', self::HOST] as $name) {
+            $connection = new ConnectedMemory();
+            $pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, 0.0));
         }
-        $this->storeRaw('projects', 'project42', ['$sequence' => '42', 'encryptionKeyVersion' => 1]);
+        $cache = new Cache(new MemoryCache());
+        $GLOBALS['register']->set('pools', fn () => $pools);
+        $GLOBALS['register']->set('cache', fn () => $cache);
         $GLOBALS['register']->set('databaseFactory', fn () => fn (Group $pools, Cache $cache, Authorization $authorization): Factory => new HostlessFactory($pools, $cache, $authorization));
-        $platform = new HostlessFactory($this->pools, $this->cache, new Authorization())->platform();
+
+        $platform = (new HostlessFactory($pools, $cache, new Authorization()))->platform();
+        $platform->create();
+        $collections = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console'];
+        foreach (['projectKeys', 'projects', 'webhooks'] as $id) {
+            $platform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
+        }
+        $platform->getAuthorization()->skip(fn () => $platform->createDocument('projectKeys', $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', '42-1'))));
+        $now = DateTime::now();
+        $platform->getAdapter()->createDocument($platform->getCollection('projects'), new Document(['$id' => 'project42', '$sequence' => '42', '$permissions' => [], '$createdAt' => $now, '$updatedAt' => $now, 'encryptionKeyVersion' => 1]));
         $webhooks = $platform->getCollection('webhooks');
+        // A cold key cache: the key row is read from the database
+        $platform->purgeCachedDocument('projectKeys', '42-1');
 
         $encoded = $platform->withTransaction(fn () => $platform->encode($webhooks, new Document(['$id' => 'hook', 'projectInternalId' => '42', 'projectId' => 'project42', 'name' => 'Hook', 'httpPass' => 'hook secret'])));
 
         $this->assertSame('42:1', \json_decode((string) $encoded->getAttribute('httpPass'), true)['key']);
+    }
+
+    /**
+     * A platform row read inside a transaction, on pool adapters that name no host as Cloud's do: telling the
+     * platform handle apart and opening the key borrow no second connection from a pool of one.
+     */
+    public function testAPlatformRowReadInATransactionBorrowsNoSecondConnection(): void
+    {
+        $pools = new Group();
+        foreach (['console', self::HOST] as $name) {
+            $connection = new ConnectedMemory();
+            $pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, 0.0));
+        }
+        $cache = new Cache(new MemoryCache());
+        $GLOBALS['register']->set('pools', fn () => $pools);
+        $GLOBALS['register']->set('cache', fn () => $cache);
+        $GLOBALS['register']->set('databaseFactory', fn () => fn (Group $pools, Cache $cache, Authorization $authorization): Factory => new HostlessFactory($pools, $cache, $authorization));
+
+        $platform = (new HostlessFactory($pools, $cache, new Authorization()))->platform();
+        $platform->create();
+        $collections = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console'];
+        foreach (['projectKeys', 'webhooks'] as $id) {
+            $platform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
+        }
+        $platform->getAuthorization()->skip(fn () => $platform->createDocument('projectKeys', $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', '42-1'))));
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $now = DateTime::now();
+        $platform->getAdapter()->createDocument($platform->getCollection('webhooks'), new Document([
+            '$id' => 'hook',
+            '$permissions' => [],
+            '$createdAt' => $now,
+            '$updatedAt' => $now,
+            'projectInternalId' => '42',
+            'projectId' => 'project42',
+            'name' => 'Hook',
+            'httpPass' => $cipher->encrypt('hook secret', '42', 'webhooks', 'httpPass', 'hook', 1),
+        ]));
+        // A cold key cache: the key row is read from the database
+        $platform->purgeCachedDocument('projectKeys', '42-1');
+
+        $hook = $platform->getAuthorization()->skip(fn () => $platform->withTransaction(fn () => $platform->getDocument('webhooks', 'hook', forUpdate: true)));
+
+        $this->assertSame('hook secret', $hook->getAttribute('httpPass'));
     }
 
     /**
@@ -568,5 +619,17 @@ final class CipherTest extends TestCase
         $database->create();
 
         return $database;
+    }
+}
+
+/**
+ * Pool adapters that name no host, so asking one its host borrows a connection, as Cloud's factory builds them.
+ */
+final class HostlessFactory extends Factory
+{
+    #[\Override]
+    protected function adapter(string $name): DatabasePool
+    {
+        return (new DatabasePool($this->pools->get($name)))->setDatabase($this->database);
     }
 }

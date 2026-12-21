@@ -365,10 +365,15 @@ Database::addFilter(
 
         // A value naming a project key opens only with that key, never with the server key. Its keys are read as encode reads them
         if (\is_array($value) && \array_key_exists('key', $value)) {
-            $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
-            $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
-            $platform = $factory->platform(); // A platform row reads its key and owner on the caller's handle, which may hold the pool's only connection
-            $platform = !$database->hasSharedTables() && $database->getNamespace() === $platform->getNamespace() && $database->getHostname() === $platform->getHostname() ? $database : $platform;
+            // One platform handle per caller handle, never one per value
+            static $platforms = new \WeakMap();
+            if (!isset($platforms[$database])) {
+                $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
+                $platform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+                // False: a platform row reads on the caller's handle, which may hold the pool's only connection
+                $platforms[$database] = \Appwrite\Encryption\Project\Owner::isPlatform($platform, $database) ? false : $platform;
+            }
+            $platform = $platforms[$database] ?: $database;
             $collection = $collection !== '' ? $collection : $document->getCollection();
 
             return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document), $collection, $attribute, $document->getId());

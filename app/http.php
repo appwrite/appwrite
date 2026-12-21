@@ -6,8 +6,6 @@ require_once __DIR__ . '/init/span.php';
 $setRequestContext = require __DIR__ . '/init/resources/request.php';
 
 use Appwrite\Auth\EncryptionKey;
-use Appwrite\Encryption\Project\Keys;
-use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Platform\Modules\Console\Http\OAuth2Providers\XList as OAuth2Providers;
 use Appwrite\Platform\Retired;
 use Appwrite\SMTP\Secure;
@@ -287,11 +285,6 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
                     indexes: $indexes,
                 )));
             }
-
-            // The console's data key, before any console write. Kept if it exists and opens; a missing or wrong
-            // _APP_OPENSSL_KEY_V3 stops the server here.
-            (new Keys($dbForPlatform, new Env()))->backfill(new Document(['$id' => 'console', '$sequence' => 'console']));
-            Console::success('[Setup] - Console data key is ready');
         });
 
         $projectCollections = $collections['projects'];
