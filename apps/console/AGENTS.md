@@ -1712,7 +1712,7 @@ After flagging a post:
 
 ### Runtime version tables
 
-The version tables on the runtimes page and the runtime lifecycle page are generated. Never edit the `src/content/docs-partials/runtimes-*.md` partials by hand.
+The version tables on the runtimes page and the runtime lifecycle page are generated, and have no fixed column widths so they fit the docs column. Never edit the `src/content/docs-partials/runtimes-*.md` partials by hand.
 
 - **Source of truth:** `src/lib/docs/runtimes.json`. It holds each version's architectures, upstream end-of-life date and `deprecated` flag (copied from the runtime catalog), and the lists of runtimes enabled on Appwrite Cloud.
 - **When it changes:**

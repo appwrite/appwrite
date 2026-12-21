@@ -1,65 +1,58 @@
-Kotlin publishes no end-of-life dates. Images: [openruntimes/kotlin](https://hub.docker.com/r/openruntimes/kotlin/tags).
+Kotlin publishes no end-of-life dates. Architectures: x86, arm64, armv7 and armv8. `kotlin-2.5`: x86 and arm64. Images: [openruntimes/kotlin](https://hub.docker.com/r/openruntimes/kotlin/tags).
 
 {% table %}
 
-- Version {% width=130 %}
-- Architectures {% width=180 %}
-- Appwrite Cloud {% width=150 %}
-- End of life {% width=115 %}
-- Frozen {% width=115 %}
-- Migrated {% width=115 %}
+- Version
+- Appwrite Cloud
+- End of life
+- Frozen
+- Migrated
 
 ---
 
 - `kotlin-1.6` (deprecated)
-- x86 / arm64 / armv7 / armv8
 - No
-- Not published
+- None
 - —
 - —
 
 ---
 
 - `kotlin-1.8`
-- x86 / arm64 / armv7 / armv8
 - No
-- Not published
+- None
 - —
 - —
 
 ---
 
 - `kotlin-1.9`
-- x86 / arm64 / armv7 / armv8
 - No
-- Not published
+- None
 - —
 - —
 
 ---
 
 - `kotlin-2.0`
-- x86 / arm64 / armv7 / armv8
 - No
-- Not published
+- None
 - —
 - —
 
 ---
 
 - `kotlin-2.3`
-- x86 / arm64 / armv7 / armv8
 - Functions
-- Not published
+- None
 - —
 - —
 
 ---
 
 - `kotlin-2.5`
-- x86 / arm64
 - Functions
-- Not published
+- None
 - —
 - —
 

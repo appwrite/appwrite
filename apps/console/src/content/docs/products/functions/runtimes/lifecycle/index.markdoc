@@ -42,13 +42,17 @@ For example, a version that reaches its end of life on October 31, 2027 is depre
 
 # Schedule {% #schedule %}
 
-The table below lists every runtime version and the month each stage starts. Deprecation starts in the end-of-life month. The [runtimes page](/docs/products/functions/runtimes) has the same dates per runtime, along with each version's architectures and where it's available on Appwrite Cloud.
+These runtime versions have dates, listed in the order they're frozen. Each one is deprecated in its end-of-life month.
 
-A dash means the version doesn't have dates yet. This covers versions that are already past their end of life, and languages that don't publish end-of-life dates. Their dates will be announced.
+{% partial file="runtimes-schedule.md" /%}
 
-A version marked `(deprecated)` still runs, but no longer receives runtime updates.
+## Versions without dates yet {% #not-scheduled %}
 
-{% partial file="runtimes-overview.md" /%}
+The versions below, listed by runtime, don't have dates yet. Some are already past their end of life, some reach it soon, and some belong to languages that don't publish end-of-life dates. Their dates will be announced.
+
+{% partial file="runtimes-unscheduled.md" /%}
+
+The [runtimes page](/docs/products/functions/runtimes) lists every version of each runtime, with its end of life, its architectures, and where it's available on Appwrite Cloud.
 
 # Notifications {% #notifications %}
 

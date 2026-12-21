@@ -1,7 +1,7 @@
 /**
  * Renders the runtime version tables from src/lib/docs/runtimes.json into docs
- * partials: runtimes-overview.md for the runtime lifecycle page and
- * runtimes-<id>.md for each section of the runtimes page.
+ * partials: runtimes-schedule.md and runtimes-unscheduled.md for the runtime
+ * lifecycle page, and runtimes-<id>.md for each section of the runtimes page.
  * Run: bun run generate:runtime-docs (also part of generate:docs)
  */
 import { readFile, readdir, unlink, writeFile } from 'node:fs/promises'
@@ -99,19 +99,25 @@ function cloud(key: string): string {
 }
 
 const NO_EOL: Record<Policy, string> = {
-  fixed: 'Not set yet',
-  release: 'Not published',
+  fixed: 'Not set',
+  release: 'None',
   none: 'None',
+}
+
+function scheduled(
+  runtime: Runtime,
+  version: Version,
+): version is Version & { eol: string } {
+  return (
+    runtime.policy === 'fixed' &&
+    !!version.eol &&
+    version.eol >= scheduledFromEol
+  )
 }
 
 function stages(runtime: Runtime, version: Version): string[] {
   const eol = version.eol ? month(version.eol) : NO_EOL[runtime.policy]
-  if (
-    runtime.policy !== 'fixed' ||
-    !version.eol ||
-    version.eol < scheduledFromEol
-  )
-    return [eol, '—', '—']
+  if (!scheduled(runtime, version)) return [eol, '—', '—']
   return [
     eol,
     month(version.eol, frozenAfterMonths),
@@ -119,49 +125,90 @@ function stages(runtime: Runtime, version: Version): string[] {
   ]
 }
 
+function list(items: string[]): string {
+  return items.length < 2
+    ? (items[0] ?? '')
+    : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+}
+
+function code(key: string): string {
+  return `\`${key}\``
+}
+
+function link(runtime: Runtime): string {
+  return `[${runtime.name}](/docs/products/functions/runtimes#${runtime.id})`
+}
+
+// The most common set of architectures, then each version that differs from it.
+function architectures(runtime: Runtime): string {
+  const groups = new Map<string, string[]>()
+  for (const version of runtime.versions) {
+    const set = list(version.architectures)
+    groups.set(set, [...(groups.get(set) ?? []), code(version.key)])
+  }
+  const [common, ...others] = [...groups].sort(
+    (a, b) => b[1].length - a[1].length,
+  )
+  return [
+    `Architectures: ${common[0]}.`,
+    ...others.map(([set, keys]) => `${list(keys)}: ${set}.`),
+  ].join(' ')
+}
+
+// Columns get no fixed widths: the table sizes to its content and fits the docs column.
+// The unscheduled table lists bare version numbers, since keys wrap at their hyphen.
 const STAGE_HEAD = ['End of life', 'Frozen', 'Migrated']
 const files = new Map<string, string>()
 
 files.set(
-  `${PREFIX}overview.md`,
+  `${PREFIX}schedule.md`,
   table(
-    ['Runtime {% width=110 %}', 'Version {% width=130 %}', ...STAGE_HEAD],
-    data.runtimes.flatMap((runtime) =>
-      runtime.versions.map((version, index) => [
-        index === 0
-          ? `[${runtime.name}](/docs/products/functions/runtimes#${runtime.id})`
-          : '&nbsp;',
-        label(version),
+    ['Runtime', 'Version', ...STAGE_HEAD],
+    data.runtimes
+      .flatMap((runtime) =>
+        runtime.versions
+          .filter((version) => scheduled(runtime, version))
+          .map((version) => ({ runtime, version })),
+      )
+      .sort((a, b) => a.version.eol!.localeCompare(b.version.eol!))
+      .map(({ runtime, version }) => [
+        link(runtime),
+        code(version.key),
         ...stages(runtime, version),
       ]),
-    ),
+  ),
+)
+
+files.set(
+  `${PREFIX}unscheduled.md`,
+  table(
+    ['Runtime', 'Versions'],
+    data.runtimes.flatMap((runtime) => {
+      const keys = runtime.versions
+        .filter((version) => !scheduled(runtime, version))
+        .map((version) => version.key.slice(runtime.id.length + 1))
+      return keys.length ? [[link(runtime), keys.join(', ')]] : []
+    }),
   ),
 )
 
 for (const runtime of data.runtimes) {
-  const sources = [`Images: [openruntimes/${runtime.id}](${runtime.images})`]
+  const sources = [`Images: [openruntimes/${runtime.id}](${runtime.images}).`]
   if (runtime.eolSource)
     sources.push(
-      `End-of-life dates: [${runtime.eolSource.label}](${runtime.eolSource.url})`,
+      `End-of-life dates: [${runtime.eolSource.label}](${runtime.eolSource.url}).`,
     )
-  const intro = [runtime.note, `${sources.join('. ')}.`]
-    .filter(Boolean)
-    .join(' ')
   files.set(
     `${PREFIX}${runtime.id}.md`,
     [
-      intro,
+      [runtime.note, architectures(runtime), ...sources]
+        .filter(Boolean)
+        .join(' '),
       '',
       table(
-        [
-          'Version {% width=130 %}',
-          'Architectures {% width=180 %}',
-          'Appwrite Cloud {% width=150 %}',
-          ...STAGE_HEAD.map((label) => `${label} {% width=115 %}`),
-        ],
+        ['Version', 'Appwrite Cloud', ...STAGE_HEAD],
         runtime.versions.map((version) => [
           label(version),
-          version.architectures.join(' / '),
           cloud(version.key),
           ...stages(runtime, version),
         ]),

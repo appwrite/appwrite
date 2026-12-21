@@ -1,18 +1,16 @@
-Java runtimes are built on Eclipse Temurin. Dates for long-term support versions are the earliest end of support that Adoptium commits to. Images: [openruntimes/java](https://hub.docker.com/r/openruntimes/java/tags). End-of-life dates: [Eclipse Temurin support](https://adoptium.net/support/).
+Java runtimes are built on Eclipse Temurin. Dates for long-term support versions are the earliest end of support that Adoptium commits to. Architectures: x86, arm64, armv7 and armv8. `java-27`: x86 and arm64. Images: [openruntimes/java](https://hub.docker.com/r/openruntimes/java/tags). End-of-life dates: [Eclipse Temurin support](https://adoptium.net/support/).
 
 {% table %}
 
-- Version {% width=130 %}
-- Architectures {% width=180 %}
-- Appwrite Cloud {% width=150 %}
-- End of life {% width=115 %}
-- Frozen {% width=115 %}
-- Migrated {% width=115 %}
+- Version
+- Appwrite Cloud
+- End of life
+- Frozen
+- Migrated
 
 ---
 
 - `java-8.0`
-- x86 / arm64 / armv7 / armv8
 - No
 - Dec 2032
 - Feb 2033
@@ -21,7 +19,6 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 ---
 
 - `java-11.0`
-- x86 / arm64 / armv7 / armv8
 - No
 - Jan 2032
 - Mar 2032
@@ -30,7 +27,6 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 ---
 
 - `java-17.0`
-- x86 / arm64 / armv7 / armv8
 - No
 - Jan 2029
 - Mar 2029
@@ -39,7 +35,6 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 ---
 
 - `java-18.0` (deprecated)
-- x86 / arm64 / armv7 / armv8
 - No
 - Sep 2022
 - —
@@ -48,7 +43,6 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 ---
 
 - `java-21.0`
-- x86 / arm64 / armv7 / armv8
 - No
 - Sep 2031
 - Nov 2031
@@ -57,7 +51,6 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 ---
 
 - `java-22`
-- x86 / arm64 / armv7 / armv8
 - No
 - Sep 2024
 - —
@@ -66,7 +59,6 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 ---
 
 - `java-25`
-- x86 / arm64 / armv7 / armv8
 - Functions
 - Sep 2033
 - Nov 2033
@@ -75,7 +67,6 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 ---
 
 - `java-27`
-- x86 / arm64
 - Functions
 - Mar 2027
 - —

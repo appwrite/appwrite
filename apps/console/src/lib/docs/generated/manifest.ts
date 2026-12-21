@@ -3182,14 +3182,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Runtimes",
     "description": "Choose the right runtime environment for your serverless functions in Appwrite. Explore available runtimes, dependencies, and runtime-specific considerations.",
     "layout": "article",
-    "readingTimeMinutes": 13
+    "readingTimeMinutes": 10
   },
   {
     "slug": "products/functions/runtimes/lifecycle",
     "title": "Runtime lifecycle",
     "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
     "layout": "article",
-    "readingTimeMinutes": 10
+    "readingTimeMinutes": 6
   },
   {
     "slug": "products/functions/templates",
