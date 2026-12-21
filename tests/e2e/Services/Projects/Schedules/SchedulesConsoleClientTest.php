@@ -59,6 +59,8 @@ final class SchedulesConsoleClientTest extends Scope
 
         self::$cachedScheduleData = array_merge($data, [
             'scheduleId' => $response['body']['$id'],
+            'createdAt' => $response['body']['$createdAt'],
+            'resourceUpdatedAt' => $response['body']['resourceUpdatedAt'],
             'functionId' => $functionId,
         ]);
 

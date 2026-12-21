@@ -104,6 +104,8 @@ trait SchedulesBase
             'projectId', 'schedule', 'interval', 'data', 'active', 'region',
         ], array_keys($body));
         $this->assertSame($scheduleId, $body['$id']);
+        $this->assertSame($data['createdAt'], $body['$createdAt']);
+        $this->assertSame($data['resourceUpdatedAt'], $body['resourceUpdatedAt']);
         $this->assertSame($id, $body['projectId']);
         $this->assertSame($data['functionId'], $body['resourceId']);
         $this->assertSame('function', $body['resourceType']);
@@ -229,6 +231,7 @@ trait SchedulesBase
         $this->assertSame(200, $response['headers']['status-code']);
         $byId = array_column($response['body']['schedules'], null, '$id');
         $this->assertArrayHasKey($data['scheduleId'], $byId);
+        $this->assertSame($data['resourceUpdatedAt'], $byId[$data['scheduleId']]['resourceUpdatedAt']);
         $this->assertSame(['attempt' => 2, 'notify' => false], $byId[$data['scheduleId']]['data']);
 
         /** Filter by active status */
