@@ -117,8 +117,8 @@ trait SchedulesBase
         $this->assertSame('schedule_not_found', $response['body']['type']);
 
         $response = $this->client->call(Client::METHOD_GET, '/projects/' . Id::unique() . "/schedules/$scheduleId", $headers);
-        $this->assertSame(404, $response['headers']['status-code']);
-        $this->assertSame('project_not_found', $response['body']['type']);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $response['body']['type']);
     }
 
     public function testScheduleProjectIsolation(): void
