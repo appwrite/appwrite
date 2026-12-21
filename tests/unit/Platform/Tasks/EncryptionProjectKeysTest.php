@@ -9,7 +9,6 @@ use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Platform\Tasks\Encryption;
-use Appwrite\Storage\Encryption as FileEncryption;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
@@ -20,8 +19,6 @@ use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
-use Utopia\Database\Event\DispatcherHook;
-use Utopia\Database\Event\Document\Found;
 use Utopia\Database\Filter\Callback;
 use Utopia\Database\Filter\Registry as Filters;
 use Utopia\Database\Validator\Authorization;
@@ -307,91 +304,18 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertArrayHasKey('key', $this->envelope($this->dbForProject, 'tokens', 'lasting', 'secret'));
     }
 
-    public function testFileKeysMoveOntoTheProjectKeyAndStillOpenTheFile(): void
+    public function testFileKeysStayOnTheServerKey(): void
     {
-        $cipher = Cipher::generate();
-        $stored = $cipher->encrypt('pixels', 0, true);
-        $this->file('photo', $cipher);
-
-        $moved = $this->move(commit: true, only: 'files');
-
-        $file = $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo');
-        $envelope = $file->getAttribute('metadata')['encryption'];
-        $this->assertSame(1, $moved);
-        $this->assertSame($this->project->getSequence() . ':1', $envelope['projectKey'] ?? null);
-        $this->assertNull($file->getAttribute('openSSLVersion'));
-        $this->assertSame('2020-01-01T00:00:00.000+00:00', $file->getUpdatedAt());
-        // The stored bytes are not rewritten: the same file key opens them, now unwrapped by the project key
-        $this->assertSame('pixels', FileEncryption::cipher($envelope, new Keys($this->dbForPlatform, new Env()), $this->project, $this->bucket, 'photo')->decrypt($stored, 0, true));
-    }
-
-    public function testASecondRunHasNoFileKeyLeftToMove(): void
-    {
-        $this->file('photo', Cipher::generate());
-        $this->move(commit: true, only: 'files');
-        $after = $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo')->getArrayCopy();
-
-        $this->assertSame(0, $this->move(commit: false, only: 'files'));
-        $this->assertSame(0, $this->move(commit: true, only: 'files'));
-        $this->dbForProject->purgeCachedDocument('bucket_' . $this->bucket->getSequence(), 'photo');
-        $this->assertSame($after, $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo')->getArrayCopy());
-    }
-
-    public function testAFileKeyThatDoesNotOpenIsLeftAndNotCounted(): void
-    {
-        // Wrapped by a server key version this server does not have
-        $this->file('photo', Cipher::generate(), version: '9');
-        $before = $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo')->getAttribute('metadata');
-
-        $moved = $this->move(commit: true, only: 'files');
-
-        $this->assertSame(0, $moved);
-        $this->assertSame($before, $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo')->getAttribute('metadata'));
-    }
-
-    public function testAFileDeletedMidRunIsSkippedAndTheRunGoesOn(): void
-    {
-        $this->file('photo', Cipher::generate());
-        $this->file('video', Cipher::generate());
+        // Storage cannot open a file key under a project key until cloud#9305, and moving never rotates
+        $this->file('photo', Cipher::generate(), version: '3');
         $bucket = 'bucket_' . $this->bucket->getSequence();
-        // Deleted after the task's page of files is read and before its key is written
-        $deleted = false;
-        $this->dbForProject->addHook(new DispatcherHook()->on(Found::class, function (Found $event) use ($bucket, &$deleted): void {
-            if ($deleted || $event->collection !== $bucket) {
-                return;
-            }
-            $deleted = true;
-            $this->dbForProject->deleteDocument($bucket, 'photo');
-        }));
+        $before = $this->dbForProject->getDocument($bucket, 'photo')->getArrayCopy();
 
-        $moved = $this->move(commit: true, only: 'files');
-
-        $this->assertSame(1, $moved);
-        $this->assertTrue($this->dbForProject->getDocument($bucket, 'photo')->isEmpty());
-        $this->assertArrayHasKey('projectKey', $this->dbForProject->getDocument($bucket, 'video')->getAttribute('metadata')['encryption']);
-    }
-
-    public function testAFileKeyMoveKeepsMetadataWrittenSinceTheFileWasRead(): void
-    {
-        $this->file('photo', Cipher::generate());
-        $bucket = 'bucket_' . $this->bucket->getSequence();
-        // Written after the task's page of files is read and before its key is written
-        $written = false;
-        $this->dbForProject->addHook(new DispatcherHook()->on(Found::class, function (Found $event) use ($bucket, &$written): void {
-            if ($written || $event->collection !== $bucket) {
-                return;
-            }
-            $written = true;
-            $metadata = $this->dbForProject->getDocument($bucket, 'photo')->getAttribute('metadata');
-            $this->dbForProject->updateDocument($bucket, 'photo', new Document(['metadata' => [...$metadata, 'content_type' => 'image/png']]));
-        }));
-
-        $this->assertSame(1, $this->move(commit: true, only: 'files'));
+        $this->assertSame(0, $this->move(commit: false, only: ''));
+        $this->assertSame(0, $this->move(commit: true, only: ''));
 
         $this->dbForProject->purgeCachedDocument($bucket, 'photo');
-        $metadata = $this->dbForProject->getDocument($bucket, 'photo')->getAttribute('metadata');
-        $this->assertSame('image/png', $metadata['content_type'] ?? null);
-        $this->assertArrayHasKey('projectKey', $metadata['encryption']);
+        $this->assertSame($before, $this->dbForProject->getDocument($bucket, 'photo')->getArrayCopy());
     }
 
     public function testTheProjectsOwnRowIsCountedWhenItsValuesMove(): void
@@ -410,40 +334,6 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame(1, $moved);
         $this->assertSame($this->project->getSequence() . ':1', \json_decode((string) $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'), true)['key'] ?? null);
         $this->assertSame(['enabled' => true], $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('smtp'));
-    }
-
-    public function testADryRunDoesNotCountAFileKeyThatDoesNotOpen(): void
-    {
-        $this->file('photo', Cipher::generate(), version: '9');
-        $this->file('other', Cipher::generate());
-
-        $this->assertSame(1, $this->move(commit: false, only: 'files'));
-    }
-
-    public function testAMalformedFileKeyEnvelopeIsLeftAndNotCounted(): void
-    {
-        $this->dbForProject->createDocument('bucket_' . $this->bucket->getSequence(), new Document([
-            '$id' => 'broken',
-            'openSSLCipher' => Cipher::NAME,
-            'openSSLVersion' => '2',
-            'metadata' => ['encryption' => ['key' => ['not', 'a', 'string'], 'version' => '2']],
-        ]));
-        $this->file('photo', Cipher::generate());
-
-        $this->assertSame(1, $this->move(commit: false, only: 'files'));
-        $this->assertSame(1, $this->move(commit: true, only: 'files'));
-        $this->assertSame(['key' => ['not', 'a', 'string'], 'version' => '2'], $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'broken')->getAttribute('metadata')['encryption']);
-    }
-
-    public function testPausesOnceAfterEachBatchOfFileKeys(): void
-    {
-        foreach (['a', 'b', 'c'] as $id) {
-            $this->file($id, Cipher::generate());
-        }
-
-        $this->move(commit: true, batch: 2, pause: 250, only: 'files');
-
-        $this->assertSame([250, 250], $this->pauses);
     }
 
     public function testABackupScheduleIsFoundByItsProjectIdAndLeftByTheConsole(): void

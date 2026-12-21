@@ -7,7 +7,6 @@ use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Project\Owner;
 use Appwrite\Encryption\Wrapper\Env;
-use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Storage\Encryption as FileEncryption;
 use Utopia\Config\Config;
@@ -35,7 +34,8 @@ use Utopia\Validator\WhiteList;
  *
  * With `--to=project-keys` it instead moves every value without a project
  * `key` onto its project's key. Values that already name a key are left as
- * they are. A project needs its key first: `--only=keys` creates it.
+ * they are. A project needs its key first: `--only=keys` creates it. File
+ * keys stay on the server key until cloud#9305, so only documents move.
  */
 class Encryption extends Action
 {
@@ -78,7 +78,7 @@ class Encryption extends Action
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
             ->param('only', '', new WhiteList(['', 'documents', 'files'], true), 'Re-encrypt only stored documents or only storage files.', true)
-            ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for values that have none yet. Projects without a key are skipped and fail the run: run --only=keys first.', true)
+            ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for stored values that have none yet (documents only: file keys stay on the server key until cloud#9305). Projects without a key are skipped and fail the run: run --only=keys first.', true)
             ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch that wrote something, so one project never floods its database.', true)
             ->inject('dbForPlatform')
             ->inject('getProjectDB')
@@ -95,8 +95,10 @@ class Encryption extends Action
      */
     public function action(bool|string $commit, string $after, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null, ?callable $sleep = null): int
     {
+        $moving = $to === self::TO_PROJECT_KEYS;
         $documents = \in_array($only, ['', 'documents'], true);
-        $files = \in_array($only, ['', 'files'], true);
+        // File keys stay on the server key until storage opens a key under a project key (cloud#9305)
+        $files = !$moving && \in_array($only, ['', 'files'], true);
         $getDeviceForFiles ??= fn (Document $project): Device => getDevice(APP_STORAGE_UPLOADS . '/app-' . $project->getId());
         $commit = \strval($commit) === 'true' || $commit === true;
         $batch = (int) $batch;
@@ -106,8 +108,13 @@ class Encryption extends Action
         $this->pause = (int) $pause;
         $this->sleep = $sleep ?? fn (int $milliseconds) => \usleep($milliseconds * 1000);
 
-        $moving = $to === self::TO_PROJECT_KEYS;
         $unit = $moving ? ' values' : ' documents';
+
+        if ($moving && $only === 'files') {
+            Console::error('File keys stay on the server key until cloud#9305: --to=project-keys moves documents only.');
+            Console::exit(1);
+            return 0;
+        }
 
         if ($moving) {
             try {
@@ -200,9 +207,7 @@ class Encryption extends Action
             }
 
             if ($files) {
-                $count += $moving
-                    ? $this->fileKeys($dbForProject, $project, $projectKeys, $commit, $batch)
-                    : $this->files($dbForProject, $getDeviceForFiles($project), $project, $projectKeys, $version, $commit, $batch);
+                $count += $this->files($dbForProject, $getDeviceForFiles($project), $project, $projectKeys, $version, $commit, $batch);
             }
 
             if (!$documents) {
@@ -424,112 +429,6 @@ class Encryption extends Action
         } catch (\RuntimeException) {
             return null;
         }
-    }
-
-    /**
-     * Wrap each segmented file's key with the project key instead of the server key, returning how many keys
-     * were, or in a dry run would be, wrapped again. The stored bytes stay as they are.
-     */
-    private function fileKeys(Database $dbForProject, Document $project, Keys $projectKeys, bool $commit, int $batch): int
-    {
-        $count = 0;
-        $failed = 0;
-
-        foreach ($dbForProject->cursor('buckets', batchSize: $batch) as $bucket) {
-            $collection = 'bucket_' . $bucket->getSequence();
-            // A bucket's metadata row can outlive its table; querying the table then throws `Collection not found`
-            if ($dbForProject->findCollection($collection) === null || !$dbForProject->collectionExists($collection)) {
-                continue;
-            }
-
-            $cursor = null;
-
-            do {
-                $written = 0;
-                // A key under the server key records its version; one under the project key records none
-                $queries = [Query::equal('openSSLCipher', [Cipher::NAME]), Query::isNotNull('openSSLVersion'), Query::orderAsc('$sequence'), Query::limit($batch)];
-                if ($cursor !== null) {
-                    $queries[] = Query::cursorAfter($cursor);
-                }
-
-                $files = $dbForProject->find($collection, $queries);
-
-                foreach ($files as $file) {
-                    $metadata = $file->getAttribute('metadata', []);
-                    $envelope = $metadata['encryption'] ?? null;
-                    if (\is_array($envelope) && isset($envelope['projectKey'])) {
-                        continue;
-                    }
-
-                    // A key under a server key is its wrapped bytes and that key's version: anything else cannot be opened
-                    if (!\is_array($envelope) || !\is_string($envelope['key'] ?? null) || (!\is_string($envelope['version'] ?? null) && !\is_int($envelope['version'] ?? null))) {
-                        Console::warning('  ' . $collection . '/' . $file->getId() . ': file key envelope is malformed, skipped');
-                        $failed++;
-                        continue;
-                    }
-
-                    if (!$commit) {
-                        // Only a key that opens with its server key version would be moved
-                        try {
-                            FileEncryption::cipher($envelope, $projectKeys, $project, $bucket, $file->getId());
-                            $count++;
-                        } catch (AppwriteException) {
-                            $failed++;
-                        }
-                        continue;
-                    }
-
-                    try {
-                        $moved = FileEncryption::rewrap($envelope, $projectKeys, $project, $bucket, $file->getId());
-                    } catch (AppwriteException $error) {
-                        Console::warning('  ' . $collection . '/' . $file->getId() . ': ' . $error->getMessage() . ', skipped');
-                        $failed++;
-                        continue;
-                    }
-
-                    // Locked from read to write, as documents are, so metadata written since the page was read is kept.
-                    // Only this region's cached copy is purged: a key under the server key still opens elsewhere until it expires
-                    $updated = $dbForProject->silent(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $collection, $file, $envelope, $moved): bool {
-                        $locked = $dbForProject->getDocument($collection, $file->getId(), forUpdate: true);
-                        $metadata = $locked->getAttribute('metadata', []);
-                        // Gone, or its key changed since it was read: left as it is, a later run sees it again
-                        if ($locked->isEmpty() || ($metadata['encryption'] ?? null) !== $envelope) {
-                            return false;
-                        }
-
-                        $metadata['encryption'] = $moved;
-                        $dbForProject->withPreserveDates(true, fn () => $dbForProject->updateDocument($collection, $file->getId(), new Document([
-                            'metadata' => $metadata,
-                            'openSSLVersion' => null,
-                            '$updatedAt' => $locked->getUpdatedAt(),
-                        ])));
-
-                        return true;
-                    }));
-
-                    if ($updated) {
-                        $count++;
-                        $written++;
-                    }
-                }
-
-                if ($written > 0 && $this->pause > 0) {
-                    ($this->sleep)($this->pause);
-                }
-
-                $cursor = \end($files) ?: null;
-            } while (\count($files) === $batch);
-        }
-
-        if ($count > 0) {
-            Console::log('  file keys: ' . $count);
-        }
-
-        if ($failed > 0) {
-            Console::warning('  file keys: ' . $failed . ' left, the key is malformed or does not open with its server key version');
-        }
-
-        return $count;
     }
 
     /**
