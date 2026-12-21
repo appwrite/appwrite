@@ -50,7 +50,8 @@ trait HealthBase
             $this->assertSame('disabled', $response['body']['status']);
             $this->assertSame('', $response['body']['version']);
         } else {
-            $this->assertContains($response['body']['status'], ['pass', 'fail']);
+            $this->assertSame('pass', $response['body']['status']);
+            $this->assertStringStartsWith('ClamAV', $response['body']['version']);
         }
         $this->assertIsString($response['body']['status']);
         $this->assertIsString($response['body']['version']);
