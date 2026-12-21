@@ -3182,14 +3182,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Runtimes",
     "description": "Choose the right runtime environment for your serverless functions in Appwrite. Explore available runtimes, dependencies, and runtime-specific considerations.",
     "layout": "article",
-    "readingTimeMinutes": 11
+    "readingTimeMinutes": 12
   },
   {
     "slug": "products/functions/runtimes/lifecycle",
     "title": "Runtime lifecycle",
     "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/functions/templates",
@@ -3616,7 +3616,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Frameworks",
     "description": "Discover which frameworks are supported out-of-the-box by Appwrite Sites.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "products/sites/instant-rollbacks",

@@ -1,4 +1,4 @@
-LTS releases are supported for three years and standard-term support (STS) releases for two, so an STS release reaches end of life on the same day as the LTS release before it. Architectures: x86, arm64, armv7 and armv8. `dotnet-11`: x86 and arm64. Images: [openruntimes/dotnet](https://hub.docker.com/r/openruntimes/dotnet/tags). End-of-life dates: [.NET support policy](https://dotnet.microsoft.com/platform/support/policy/dotnet-core).
+LTS releases are supported for three years. Since .NET 9, standard-term support (STS) releases are supported for two years, so .NET 11 (STS) reaches end of life on the same day as .NET 10 (LTS). Architectures: x86, arm64, armv7 and armv8. `dotnet-11`: x86 and arm64. Images: [openruntimes/dotnet](https://hub.docker.com/r/openruntimes/dotnet/tags). End-of-life dates: [.NET support policy](https://dotnet.microsoft.com/platform/support/policy/dotnet-core).
 
 {% table %}
 

@@ -42,6 +42,12 @@ For example, a version that reaches its end of life on October 31, 2027 is depre
 
 # Schedule {% #schedule %}
 
+## By runtime {% #by-runtime %}
+
+{% partial file="runtimes-summary.md" /%}
+
+## Scheduled versions {% #scheduled %}
+
 These runtime versions have dates, listed in the order they're frozen. Each one is deprecated in its end-of-life month. `(LTS)` marks a long-term support release, and `(STS)` a .NET standard-term support release. Some older LTS releases, such as Java 8 and 11, are supported upstream for longer than newer ones, so they're retired later.
 
 {% partial file="runtimes-schedule.md" /%}
@@ -53,6 +59,12 @@ The versions below, listed by runtime, don't have dates yet. Deprecated versions
 {% partial file="runtimes-unscheduled.md" /%}
 
 The [runtimes page](/docs/products/functions/runtimes) lists every version of each runtime, with its end of life, its architectures, and where it's available on Appwrite Cloud.
+
+## Sites frameworks {% #sites-frameworks %}
+
+Each Sites framework builds on a default runtime version, which you can change in the site's **Settings**. The table shows each framework's default and when it reaches end of life.
+
+{% partial file="runtimes-frameworks.md" /%}
 
 # Notifications {% #notifications %}
 

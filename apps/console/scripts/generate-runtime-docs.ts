@@ -1,7 +1,11 @@
 /**
- * Renders the runtime version tables from src/lib/docs/runtimes.json into docs
- * partials: runtimes-schedule.md and runtimes-unscheduled.md for the runtime
- * lifecycle page, and runtimes-<id>.md for each section of the runtimes page.
+ * Renders the runtime version tables from src/lib/docs/runtimes.json, and the
+ * Sites framework defaults from app/config/frameworks.json, into docs partials:
+ * - runtimes-summary.md: one row per runtime (runtimes and lifecycle pages);
+ * - runtimes-schedule.md and runtimes-unscheduled.md (lifecycle page);
+ * - runtimes-frameworks.md: one row per Sites framework (lifecycle and Sites
+ *   frameworks pages);
+ * - runtimes-<id>.md: each section of the runtimes page.
  * Run: bun run generate:runtime-docs (also part of generate:docs)
  */
 import { readFile, readdir, unlink, writeFile } from 'node:fs/promises'
@@ -12,6 +16,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(__dirname, '..')
 const DATA_FILE = join(ROOT, 'src', 'lib', 'docs', 'runtimes.json')
 const PARTIALS_DIR = join(ROOT, 'src', 'content', 'docs-partials')
+// The console lives at apps/console in the appwrite repo. Override with
+// APPWRITE_REPO to read the frameworks from another checkout.
+const APPWRITE_REPO = process.env.APPWRITE_REPO ?? join(ROOT, '..', '..')
+const FRAMEWORKS_FILE = join(APPWRITE_REPO, 'app', 'config', 'frameworks.json')
 const PREFIX = 'runtimes-'
 
 type Policy = 'fixed' | 'release' | 'none'
@@ -34,7 +42,15 @@ interface Runtime {
   versions: Version[]
 }
 
+interface Framework {
+  key: string
+  name: string
+  buildRuntime: string
+  runtimes: string[]
+}
+
 interface Data {
+  asOf: string
   schedule: {
     frozenAfterMonths: number
     migratedAfterMonths: number
@@ -164,6 +180,67 @@ function architectures(runtime: Runtime): string {
 // The unscheduled table lists bare version numbers, since keys wrap at their hyphen.
 const STAGE_HEAD = ['End of life', 'Frozen', 'Migrated']
 const files = new Map<string, string>()
+const runtimeById = new Map(
+  data.runtimes.map((runtime) => [runtime.id, runtime]),
+)
+
+files.set(
+  `${PREFIX}summary.md`,
+  `The latest version of each runtime on Appwrite Cloud, and the next of its versions to reach end of life, as of ${new Date(data.asOf).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}.\n\n` +
+    table(
+      ['Runtime', 'Latest on Appwrite Cloud', 'Next end of life'],
+      data.runtimes.map((runtime) => {
+        const latest = runtime.versions.findLast(
+          (version) => functions.has(version.key) || sites.has(version.key),
+        )
+        const next = runtime.versions
+          .filter((version) => version.eol && version.eol > data.asOf)
+          .sort((a, b) => a.eol!.localeCompare(b.eol!))[0]
+        return [
+          link(runtime),
+          latest ? label(latest) : 'Not on Cloud',
+          next
+            ? `${code(next.key)} in ${month(next.eol!)}`
+            : runtime.policy === 'none'
+              ? 'None'
+              : 'Not published',
+        ]
+      }),
+    ),
+)
+
+const frameworks: Record<string, Framework> = JSON.parse(
+  await readFile(FRAMEWORKS_FILE, 'utf-8'),
+)
+files.set(
+  `${PREFIX}frameworks.md`,
+  table(
+    ['Framework', 'Default build runtime', 'End of life', 'Also builds on'],
+    Object.values(frameworks).map((framework) => {
+      const id = framework.buildRuntime.replace(/-[^-]+$/, '')
+      const runtime = runtimeById.get(id)
+      const version = runtime?.versions.find(
+        (entry) => entry.key === framework.buildRuntime,
+      )
+      if (!runtime || !version)
+        throw new Error(
+          `Unknown build runtime ${framework.buildRuntime} for ${framework.key}`,
+        )
+      const others = framework.runtimes
+        .map((name) => runtimeById.get(name.toLowerCase()))
+        .filter((entry): entry is Runtime => !!entry && entry.id !== id)
+      return [
+        framework.name,
+        label(version).replace(
+          code(version.key),
+          `[${code(version.key)}](/docs/products/functions/runtimes#${runtime.id})`,
+        ),
+        stages(runtime, version)[0],
+        others.length ? others.map(link).join(', ') : '—',
+      ]
+    }),
+  ),
+)
 
 files.set(
   `${PREFIX}schedule.md`,
