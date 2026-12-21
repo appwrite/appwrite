@@ -23,8 +23,18 @@ use Utopia\Database\Validator\Authorization;
 
 final class MigrationVersionsTest extends TestCase
 {
+    private string|false $masterKey = false;
+
+    protected function setUp(): void
+    {
+        // V25's console run gives the console its key, which needs the master key
+        $this->masterKey = \getenv('_APP_OPENSSL_KEY_V3');
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+    }
+
     protected function tearDown(): void
     {
+        \putenv($this->masterKey === false ? '_APP_OPENSSL_KEY_V3' : '_APP_OPENSSL_KEY_V3=' . $this->masterKey);
         require __DIR__ . '/../../../app/init/database/filters.php';
     }
 
@@ -208,6 +218,11 @@ final class MigrationVersionsTest extends TestCase
                 Attribute::boolean(key: 'read'),
             ],
         ));
+
+        // The console's run gives the platform's projects their keys
+        $database->createCollection(Collection::create(id: 'projects', attributes: [
+            Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+        ]));
 
         $migration = new class () extends V25 {
             #[\Override]
