@@ -24,3 +24,40 @@ pub(crate) async fn png(
     };
     Ok(ctx.avatar_png(bytes))
 }
+
+pub(crate) async fn initials(
+    text: String,
+    font: std::sync::Arc<[u8]>,
+    width: u32,
+    height: u32,
+    background: String,
+) -> Option<Vec<u8>> {
+    utopia_async::spawn_blocking(move || {
+        // PHP uses ICU transliteration for missing glyphs. Let it handle those names.
+        for letter in text.chars() {
+            if !utopia_image::has_glyph(&font, letter).ok()? {
+                return None;
+            }
+        }
+        let width = if width == 0 { 500 } else { width };
+        let height = if height == 0 { 500 } else { height };
+        let size = f64::from(width.min(height)) * 1.6 / (2 + text.chars().count()) as f64;
+        let drawing = utopia_image::Drawing::Text {
+            text,
+            font,
+            size,
+            color: "#FFFFFF".to_owned(),
+            x: f64::from(width) / 1.97,
+            y: f64::from(height) / 2.0 + size / 3.0,
+        };
+        Canvas::blank(width, height, &background, Limits::default())
+            .ok()?
+            .draw(drawing)
+            .ok()?
+            .encode(OutputFormat::Png, None)
+            .ok()
+    })
+    .await
+    .ok()
+    .flatten()
+}

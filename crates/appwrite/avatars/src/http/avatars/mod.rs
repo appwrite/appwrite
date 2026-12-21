@@ -1,5 +1,5 @@
 //! Avatars SDK operations in service order.
-use appwrite_core::platform::params::{Bool, Parameter, RequiredText, Text, Uid};
+use appwrite_core::platform::params::{Bool, Parameter, RequiredText, Uid};
 use appwrite_core::platform::{Group, Labels, Limit, Part, Route};
 use appwrite_core::{param, params, route};
 use serde_json::{Value, json};
@@ -21,7 +21,6 @@ enum Field {
     Url,
     Size,
     Margin,
-    Background,
     ScreenshotUrl,
     Headers,
     ViewportWidth,
@@ -58,7 +57,6 @@ impl Parameter for Field {
             Self::Url => json!({"default":"","validator":"InjectedPublicURL","injections":["publicURL"]}),
             Self::Size => json!({"default":400,"validator":"Range","optional":true,"min":1,"max":1000}),
             Self::Margin => json!({"default":1,"validator":"Range","optional":true,"min":0,"max":10}),
-            Self::Background => json!({"default":"","validator":"HexColor","optional":true}),
             Self::ScreenshotUrl => {
                 json!({"default":"","validator":"InjectedPublicURL","injections":["publicURL"],"example":"https://example.com"})
             }

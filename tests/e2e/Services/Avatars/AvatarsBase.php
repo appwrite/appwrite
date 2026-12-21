@@ -2,6 +2,7 @@
 
 namespace Tests\E2E\Services\Avatars;
 
+use Appwrite\AvatarPhotos\Providers\Initials;
 use Appwrite\Extend\Exception;
 use Tests\E2E\Client;
 use Utopia\Database\Id;
@@ -21,7 +22,7 @@ trait AvatarsBase
 
     private const string SCREENSHOT_URL = 'http://screenshot.webapp.com';
 
-    public function testGetStaticAvatar(): void
+    private function avatarReadHeaders(): array
     {
         $headers = ['x-appwrite-project' => $this->getProject()['$id']];
         $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
@@ -31,6 +32,50 @@ trait AvatarsBase
             $headers['x-appwrite-fallback'] = '1';
         }
 
+        return $headers;
+    }
+
+    public function testGetInitialsRendering(): void
+    {
+        $user = $this->getUser();
+        $headers = $this->avatarReadHeaders();
+        $path = '/avatars/initials';
+        $session = $headers + [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $headers['x-appwrite-project'] . '=' . $user['session'],
+        ];
+        $profile = $this->client->call(Client::METHOD_GET, $path, $session);
+        $this->assertSame(200, $profile['headers']['status-code']);
+        $expected = (new Initials())->render($user['name'], 500, 500);
+        $this->assertTrue($expected === $profile['body'], 'Missing name should use the current profile');
+
+        foreach ([
+            ['name' => '@alpha_beta'],
+            ['name' => 'alpha_beta gamma', 'width' => 130, 'height' => 72, 'background' => 'abc123'],
+            ['name' => 'alpha beta gamma delta epsilon', 'width' => 0, 'height' => 72],
+            ['name' => 'ßeta alpha', 'height' => 0, 'width' => 80],
+            ['name' => 'ignored !word 3'],
+            ['name' => '!!!'],
+        ] as $params) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame('image/png', $response['headers']['content-type']);
+            $this->assertSame('private, max-age=3888000', $response['headers']['cache-control']);
+            $provider = new Initials($params['background'] ?? '');
+            $expected = $provider->render($params['name'], $params['width'] ?? 500, $params['height'] ?? 500);
+            $this->assertTrue($expected === $response['body'], 'Initials PNG differs from the PHP provider');
+        }
+
+        foreach ([['width' => 2001], ['height' => -1], ['background' => 'invalid'], ['name' => \str_repeat('a', 129)]] as $params) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+        }
+    }
+
+    public function testGetStaticAvatar(): void
+    {
+        $headers = $this->avatarReadHeaders();
         $root = \dirname(__DIR__, 4) . '/app/config/';
         foreach (['flags' => 'us', 'browsers' => 'ch', 'credit-cards' => 'visa'] as $set => $code) {
             $catalog = \json_decode((string) \file_get_contents($root . "avatars/$set.json"), true, flags: JSON_THROW_ON_ERROR);
