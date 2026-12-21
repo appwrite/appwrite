@@ -37,6 +37,9 @@ const INSERT_BATCH_SIZE: usize = 1000;
 const READY_TTL: Duration = Duration::from_secs(15);
 /// Sentinel tenant used to verify ClickHouse tables exist (`Connection::HEALTH_TENANT`).
 const HEALTH_TENANT: &str = "__health__";
+/// Starts the id of every gauge row this sampler writes. Other writers use hex ids, so the
+/// resume point is read from this sampler's own rows and nothing else under the metric.
+const SAMPLE_ID_PREFIX: &str = "concurrency-";
 
 const EVENTS_TABLE: &str = "projects_usage_events";
 const GAUGES_TABLE: &str = "projects_usage_gauges";
@@ -222,13 +225,10 @@ impl ClickHouseUsageStore {
             format!("SELECT 1 FROM {db}.`{GAUGES_TABLE}` WHERE `tenant` = {{tenant:String}} LIMIT 1 FORMAT JSON"),
             format!("SELECT 1 FROM {db}.`{EVENTS_DAILY_TABLE}` WHERE `tenant` = {{tenant:String}} LIMIT 1 FORMAT JSON"),
         ];
-        // Only rows on a bucket boundary are this sampler's: a zero written at an arbitrary
-        // instant (a deletion tombstone) must not move the resume point past buckets not yet
-        // sampled.
         let last_sample_sql = format!(
             "SELECT `time` FROM {db}.`{GAUGES_TABLE}` \
              WHERE `metric` = {{metric:String}} AND `time` >= {{floor:DateTime64(3, 'UTC')}} \
-             AND `time` = toStartOfInterval(`time`, INTERVAL 5 MINUTE) \
+             AND startsWith(`id`, {{prefix:String}}) \
              ORDER BY `time` DESC LIMIT 1 FORMAT JSON"
         );
         let read_deltas_sql = format!(
@@ -301,6 +301,7 @@ impl UsageStore for ClickHouseUsageStore {
         let params = vec![
             ("metric".to_owned(), METRIC_REALTIME_CONNECTIONS.to_owned()),
             ("floor".to_owned(), datetime64(floor * 1_000)),
+            ("prefix".to_owned(), SAMPLE_ID_PREFIX.to_owned()),
         ];
         let body = self
             .client
@@ -341,17 +342,7 @@ impl UsageStore for ClickHouseUsageStore {
 
     async fn write_gauges(&self, samples: &[GaugeSample]) -> Result<(), String> {
         for chunk in samples.chunks(INSERT_BATCH_SIZE) {
-            let mut body = Vec::with_capacity(chunk.len() * 128);
-            for sample in chunk {
-                let mut row = Map::with_capacity(5);
-                row.insert("id".to_owned(), Value::String(generate_id()));
-                row.insert("metric".to_owned(), Value::String(METRIC_REALTIME_CONNECTIONS.to_owned()));
-                row.insert("value".to_owned(), Value::from(sample.value));
-                row.insert("time".to_owned(), Value::String(datetime64(sample.time * 1_000)));
-                row.insert("tenant".to_owned(), Value::String(sample.tenant.clone()));
-                serde_json::to_writer(&mut body, &row).map_err(|error| format!("JSON encode failed: {error}"))?;
-                body.push(b'\n');
-            }
+            let body = gauge_rows(chunk)?;
             self.client
                 .insert_json_each_row(GAUGES_TABLE, body)
                 .await
@@ -359,6 +350,22 @@ impl UsageStore for ClickHouseUsageStore {
         }
         Ok(())
     }
+}
+
+/// The `JSONEachRow` body of one insert of concurrency gauge rows.
+fn gauge_rows(samples: &[GaugeSample]) -> Result<Vec<u8>, String> {
+    let mut body = Vec::with_capacity(samples.len() * 128);
+    for sample in samples {
+        let mut row = Map::with_capacity(5);
+        row.insert("id".to_owned(), Value::String(format!("{SAMPLE_ID_PREFIX}{}", generate_id())));
+        row.insert("metric".to_owned(), Value::String(METRIC_REALTIME_CONNECTIONS.to_owned()));
+        row.insert("value".to_owned(), Value::from(sample.value));
+        row.insert("time".to_owned(), Value::String(datetime64(sample.time * 1_000)));
+        row.insert("tenant".to_owned(), Value::String(sample.tenant.clone()));
+        serde_json::to_writer(&mut body, &row).map_err(|error| format!("JSON encode failed: {error}"))?;
+        body.push(b'\n');
+    }
+    Ok(body)
 }
 
 fn quote_identifier(identifier: &str) -> String {
@@ -424,8 +431,8 @@ mod tests {
     use time::OffsetDateTime;
 
     use super::{
-        ClickHouseDeltaRow, DeltaRow, GaugeSample, INTERVAL_SECONDS, JsonResponse, LAG_SECONDS, SampleOutcome,
-        UsageStore, WINDOW_SECONDS, parse_clickhouse_datetime, parse_json_i64, sample,
+        ClickHouseDeltaRow, DeltaRow, GaugeSample, INTERVAL_SECONDS, JsonResponse, LAG_SECONDS, SAMPLE_ID_PREFIX,
+        SampleOutcome, UsageStore, WINDOW_SECONDS, gauge_rows, parse_clickhouse_datetime, parse_json_i64, sample,
     };
 
     struct FakeUsage {
@@ -519,6 +526,26 @@ mod tests {
                 GaugeSample { tenant: "42".into(), value: 2, time: end - INTERVAL_SECONDS },
             ]
         );
+    }
+
+    #[test]
+    fn written_rows_carry_an_id_no_hex_id_starts_with() {
+        let body = gauge_rows(&[
+            GaugeSample { tenant: "42".into(), value: 3, time: 1_765_480_800 },
+            GaugeSample { tenant: "7".into(), value: 0, time: 1_765_480_800 },
+        ])
+        .unwrap();
+        let ids: Vec<String> = body
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| serde_json::from_slice::<serde_json::Value>(line).unwrap()["id"].as_str().unwrap().to_owned())
+            .collect();
+
+        assert_eq!(ids.len(), 2);
+        assert!(ids.iter().all(|id| id.starts_with(SAMPLE_ID_PREFIX)), "{ids:?}");
+        assert_ne!(ids[0], ids[1]);
+        // Other writers' ids are hex, so none of them can start with the prefix.
+        assert!(!SAMPLE_ID_PREFIX.chars().all(|c| c.is_ascii_hexdigit()));
     }
 
     #[tokio::test]
