@@ -34,7 +34,8 @@ use Utopia\Validator\WhiteList;
  *
  * With `--to=project-keys` it instead moves every value without a project
  * `key` onto its project's key. Values that already name a key are left as
- * they are. A project needs its key first: `--only=keys` creates it. File
+ * they are. A project needs its key first: `migrate` creates it (Cloud:
+ * `task-patch-add-project-keys-schema --commit=true`). File
  * keys stay on the server key until cloud#9305, so only documents move.
  */
 class Encryption extends Action
@@ -48,6 +49,9 @@ class Encryption extends Action
      * left on the global key until they expire. A row without an `expire` is moved like any other.
      */
     public const array EXPIRING = ['tokens', 'challenges', 'transfers'];
+
+    /** What creates a missing project key */
+    private const string CREATE_KEYS = 'run `migrate` first (Cloud: `task-patch-add-project-keys-schema --commit=true`)';
 
     /** Cloud's backup schedules: they name their project by `projectId` only */
     public const string SCHEDULE_BACKUP = 'backup';
@@ -78,7 +82,7 @@ class Encryption extends Action
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
             ->param('only', '', new WhiteList(['', 'documents', 'files'], true), 'Re-encrypt only stored documents or only storage files.', true)
-            ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for stored values that have none yet (documents only: file keys stay on the server key until cloud#9305). Projects without a key are skipped and fail the run: run --only=keys first.', true)
+            ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for stored values that have none yet (documents only: file keys stay on the server key until cloud#9305). Projects without a key are skipped and fail the run: run migrate first (Cloud: task-patch-add-project-keys-schema --commit=true).', true)
             ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch that wrote something, so one project never floods its database.', true)
             ->inject('dbForPlatform')
             ->inject('getProjectDB')
@@ -136,7 +140,7 @@ class Encryption extends Action
 
         $collections = Config::getParam('collections', []);
         $total = 0;
-        // Moving needs each project's key, which only project creation and --only=keys make
+        // Moving needs each project's key, which only project creation and `migrate` make
         $keyless = [];
 
         if ($after === '' && $moving && $documents) {
@@ -148,7 +152,7 @@ class Encryption extends Action
             }
             if (!$consoleKeyed) {
                 $keyless[] = Owner::CONSOLE_PROJECT;
-                Console::warning('Project console has no key, skipped: run --only=keys first');
+                Console::warning('Project console has no key, skipped: ' . self::CREATE_KEYS);
             } else {
                 // The console's own users and what signs them in move onto the console's key; the platform
                 // rows of projects are left to each project below
@@ -195,7 +199,7 @@ class Encryption extends Action
             if ($moving) {
                 if ((int) $project->getAttribute('encryptionKeyVersion', 0) < 1) {
                     $keyless[] = $project->getId();
-                    Console::warning('Project ' . $project->getId() . ' has no key, skipped: run --only=keys first');
+                    Console::warning('Project ' . $project->getId() . ' has no key, skipped: ' . self::CREATE_KEYS);
                     continue;
                 }
 
@@ -255,7 +259,7 @@ class Encryption extends Action
                 Console::warning('Left on the global key, no owning project: ' . $collection . ' ' . $count);
             }
             if ($keyless !== []) {
-                throw new \RuntimeException(\count($keyless) . ' projects need --only=keys first, nothing of theirs was moved: ' . \implode(', ', $keyless));
+                throw new \RuntimeException(\count($keyless) . ' projects have no key, nothing of theirs was moved: ' . \implode(', ', $keyless) . '. ' . \ucfirst(self::CREATE_KEYS) . '.');
             }
             return $total;
         }

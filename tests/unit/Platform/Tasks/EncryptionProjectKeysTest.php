@@ -103,7 +103,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $schema = Config::getParam('collections', [])['console']['projectKeys'];
         $this->dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
 
-        // After `bin/encryption --only=keys`, which runs before values move: the console and the project have key version 1
+        // After `migrate`, which runs before values move: the console and the project have key version 1
         $this->project = $this->raw($this->dbForPlatform, 'projects', ['$id' => 'project', 'region' => 'default', 'encryptionKeyVersion' => 1, 'smtp' => null]);
         $projectKeys = new Keys($this->dbForPlatform, new Env());
         $projectKeys->create(new Document(['$id' => 'console', '$sequence' => 'console']), 1);
@@ -180,7 +180,7 @@ final class EncryptionProjectKeysTest extends TestCase
                 $this->move(commit: $commit);
                 $this->fail('A project without a key must fail the run');
             } catch (\RuntimeException $error) {
-                $this->assertStringContainsString('--only=keys', $error->getMessage());
+                $this->assertStringContainsString('`migrate`', $error->getMessage());
                 $this->assertStringContainsString('project', $error->getMessage());
             }
         }
