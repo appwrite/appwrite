@@ -180,6 +180,23 @@ trait HealthBase
         }, 60_000, 500);
     }
 
+    public function testGetFailedJobs(): void
+    {
+        $name = System::getEnv('_APP_VIDEOS_QUEUE_NAME', 'v1-videos');
+        $path = '/health/queue/failed/' . rawurlencode($name);
+        $response = $this->callGet($path);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertIsInt($response['body']['size']);
+
+        // Queue dispatch compares names exactly, including case.
+        $other = strtoupper($name) === $name ? strtolower($name) : strtoupper($name);
+        if ($other !== $name) {
+            $response = $this->callGet('/health/queue/failed/' . rawurlencode($other));
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+        }
+    }
+
     public function testGetGeo(): void
     {
         $headers = $this->healthHeaders();
