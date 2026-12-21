@@ -135,7 +135,7 @@ async fn seeded(test: &str) -> (std::collections::HashMap<String, appwrite_core:
         let (stored, fields) = segmented(&small, before);
         put(&db, &dir, public, Fixture { id, stored, fields, ..Fixture::plain(id, &small) }).await;
     }
-    // Its key wrapped by the project's key, which only PHP unwraps yet.
+    // Its key wrapped by the project's key, which is not served yet.
     let (stored, mut fields) = segmented(&small, "");
     let metadata = serde_json::json!({"encryption": {"key": "a2V5", "projectKey": "1:1"}});
     fields[1] = ("metadata", Value::from(metadata.to_string().as_str()));
@@ -362,9 +362,9 @@ async fn refusals() {
     cleanup("contents-refusals");
 }
 
-/// A file whose key is wrapped by its project's key is left to PHP, with its reason.
+/// A file whose key is wrapped by its project's key is not served yet, with its reason.
 #[utopia_async::test]
-async fn project_key_files_are_left_to_php() {
+async fn project_key_files_are_not_served_yet() {
     let (platform, _) = serving("contents-project-key").await;
     for action in ["download", "view"] {
         let answer = get(&platform, &format!("{FILES}/projectkey/{action}"), &[ADA]).await;

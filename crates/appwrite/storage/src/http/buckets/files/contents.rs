@@ -422,8 +422,7 @@ pub(crate) fn master(context: &Context, version: &str) -> String {
     appwrite_core::crypto::env_key(version).unwrap_or_default()
 }
 
-/// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`), which
-/// only PHP unwraps yet: PHP serves it.
+/// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`): not served yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ProjectKey;
 
