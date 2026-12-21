@@ -22,6 +22,19 @@ use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
 use crate::telemetry::HttpInstruments;
 use utopia_telemetry::{Counter, NoTelemetry, Telemetry};
 
+pub(super) async fn check_pubsub_health(pubsub: Option<ConnectionManager>) -> crate::Result<()> {
+    // Cloud's disabled PubSub adapter acknowledges ping without a connection.
+    let Some(mut connection) = pubsub else { return Ok(()) };
+    // The Redis response timeout starts after the manager finishes reconnecting.
+    // Bound the whole health check to PHP's default Redis timeout.
+    let ping = utopia_cache::redis::cmd("PING");
+    let reply = utopia_async::timeout(Duration::from_secs(3), ping.query_async::<String>(&mut connection)).await;
+    if matches!(reply, Ok(Ok(value)) if value == "PONG") {
+        return Ok(());
+    }
+    Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Pubsub failure on: pubsub"))
+}
+
 /// Shared state, created once at startup.
 pub struct State {
     pub config: Config,
@@ -995,7 +1008,7 @@ mod tests {
     /// accepted) and the command's name.
     type Received = Arc<std::sync::Mutex<Vec<(usize, String)>>>;
 
-    /// A Redis that answers every command `+OK` (`HGET` misses, `PUBLISH`
+    /// A Redis that answers `PING` with `PONG` (`HGET` misses, `PUBLISH`
     /// reaches no one) and records which connection sent it. Returns its port.
     fn tagging_redis(received: Received) -> u16 {
         tagging_redis_on(0, received)
@@ -1003,6 +1016,10 @@ mod tests {
 
     /// [`tagging_redis`] on `port`, or on a free one for 0.
     fn tagging_redis_on(port: u16, received: Received) -> u16 {
+        tagging_redis_with_ping(port, received, b"+PONG\r\n")
+    }
+
+    fn tagging_redis_with_ping(port: u16, received: Received, ping_reply: &'static [u8]) -> u16 {
         use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1033,6 +1050,7 @@ mod tests {
                             }
                         }
                         let reply: &[u8] = match name.as_str() {
+                            "PING" => ping_reply,
                             "HGET" => b"$-1\r\n",
                             "PUBLISH" => b":0\r\n",
                             _ => b"+OK\r\n",
@@ -1104,13 +1122,37 @@ mod tests {
         for i in 0..6 {
             assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
         }
+        let before = senders(&received, "PING");
+        check_pubsub_health(None).await.unwrap();
+        assert_eq!(senders(&received, "PING"), before);
+        check_pubsub_health(redis.pubsub.clone()).await.unwrap();
+        assert!(senders(&received, "PUBLISH").is_empty());
         let mut pubsub = redis.pubsub.unwrap();
         utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg("m").query_async::<i64>(&mut pubsub).await.unwrap();
         let publisher = senders(&received, "PUBLISH");
         assert_eq!(publisher.len(), 1);
+        assert_eq!(&senders(&received, "PING")[before.len()..], publisher.as_slice());
         let cache: HashSet<usize> = senders(&received, "HGET").into_iter().collect();
         assert_eq!(cache.len(), 3, "the cache's three connections: {cache:?}");
         assert!(!cache.contains(&publisher[0]), "the cache stays off pub/sub's connection");
+
+        // An empty reply leaves the socket open without answering PING.
+        for reply in [b"+UNEXPECTED\r\n".as_slice(), b"-ERR private adapter detail\r\n", b""] {
+            let failed = Received::default();
+            let port = tagging_redis_with_ping(0, failed.clone(), reply);
+            let client = redis_client(&local("_APP_CONNECTIONS_PUBSUB", port).url()).unwrap();
+            let connection = ConnectionManager::new(client).await.unwrap();
+            // Half a second of slack over the three-second limit, so a longer limit fails here.
+            let error = utopia_async::timeout(Duration::from_millis(3500), check_pubsub_health(Some(connection)))
+                .await
+                .expect("PubSub health must finish within three seconds even when Redis does not reply")
+                .unwrap_err();
+            assert_eq!(error.status(), 500);
+            assert_eq!(error.message, "Pubsub failure on: pubsub");
+            assert_eq!(error.public_message(), "Server Error");
+            assert!(!senders(&failed, "PING").is_empty());
+            assert!(senders(&failed, "PUBLISH").is_empty());
+        }
     }
 
     /// The cache's connection and the spare are timed together, under their own labels, and the
