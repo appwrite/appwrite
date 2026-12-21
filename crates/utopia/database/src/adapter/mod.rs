@@ -639,6 +639,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// adapter they built instead).
     fn as_any(&self) -> &dyn Any;
 
+    /// The name of the pool the connections come from (`Pool::getPool()->name`), when they
+    /// come from one.
+    fn pool_name(&self) -> Option<&str> {
+        None
+    }
+
     /// The capabilities the adapter supports (`capabilities()`): by default
     /// key, array and unique indexes.
     fn capabilities(&self) -> Capabilities {

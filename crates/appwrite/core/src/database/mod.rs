@@ -571,12 +571,20 @@ async fn get_project_sequence(platform: &Database, project_id: &str) -> std::res
     Ok(project.sequence().map(to_text).unwrap_or_default())
 }
 
-/// Whether `database` is the platform database `platform`: no shared tables, the platform's
-/// namespace and its pool's hostname, as `Owner::getProject()` tells.
+/// `Owner::isPlatform()`: whether `database` is the platform database `platform`. No shared
+/// tables, the platform's namespace, and the same adapter or pool; only adapters of their own,
+/// which hold their connection, are told apart by hostname.
 pub(crate) async fn is_platform(database: &Database, platform: &Database) -> bool {
-    !database.shared_tables()
-        && database.namespace() == platform.namespace()
-        && matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b)
+    if database.shared_tables() || database.namespace() != platform.namespace() {
+        return false;
+    }
+    if Arc::ptr_eq(database.adapter(), platform.adapter()) {
+        return true;
+    }
+    if let (Some(pool), Some(platform)) = (database.adapter().pool_name(), platform.adapter().pool_name()) {
+        return pool == platform;
+    }
+    matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b)
 }
 
 /// `Owner::getPlatformProject()`: the project a row of a platform collection belongs to.
@@ -586,6 +594,8 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
         // The console's own users, and what signs them in.
         "users" | "tokens" | "authenticators" | "challenges" | "sessions" | "devices" | "identities"
         | "memberships" | "providers" => CONSOLE_PROJECT.to_owned(),
+        // Cloud's console collections, which CE's schema does not have
+        "ssoProviders" | "appKeys" | "paymentMethods" | "billingInvoices_v2" => CONSOLE_PROJECT.to_owned(),
         "projects" => document.sequence().map(to_text).unwrap_or_default(),
         "schedules" => match text("resourceType").as_str() {
             "function" | "execution" | "message" => text("projectInternalId"),
