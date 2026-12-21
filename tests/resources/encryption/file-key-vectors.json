@@ -1,0 +1,109 @@
+{
+    "description": "File keys wrapped by a project key ({key, projectKey} in metadata.encryption), as Storage\\Encryption opens them. Every key and IV here is a fixed test value.",
+    "aad": "appwrite/file-key/1|{projectInternalId}|{bucketInternalId}|{fileId}",
+    "layout": "base64(iv[12] . aes-256-gcm(fileKey[32]) . tag[16])",
+    "masterKey": {
+        "variable": "_APP_OPENSSL_KEY_V3",
+        "version": "3",
+        "value": "hyXEgohyvmshcRVnvW3j/s4QVuyQ6ofzBrHPgFumPUY="
+    },
+    "projectKeys": [
+        {
+            "projectInternalId": "1",
+            "version": 1,
+            "key": "5d0c6f1b2a9e4c8f7a3b1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a4938271605",
+            "wrapContext": "appwrite/project-key/1|1|1",
+            "wrappedKey": "fx4tPEtaaXiHlqW0WeBjI9Hg6oa5py6sGC0U2IDPQFstrQ0R2gOFcYPwuW2SuCC8V68UnUQjJ8WZB24f",
+            "wrapper": "env",
+            "wrapperVersion": "3"
+        }
+    ],
+    "vectors": [
+        {
+            "name": "file key of a project-key file",
+            "projectInternalId": "1",
+            "bucketInternalId": "1",
+            "fileId": "projectkey",
+            "aad": "appwrite/file-key/1|1|1|projectkey",
+            "iv": "a1b2c3d4e5f60718293a4b5c",
+            "fileKey": "0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0",
+            "envelope": {
+                "key": "obLD1OX2BxgpOktcRCNgtZfrCQjmx1AUs9U0mhlwqZmAoDXiROq5ESuVjGcU2dlvxyyuDJoa2doG4KHB",
+                "projectKey": "1:1"
+            }
+        }
+    ],
+    "rejects": [
+        {
+            "name": "read from another bucket",
+            "projectInternalId": "1",
+            "bucketInternalId": "2",
+            "fileId": "projectkey",
+            "envelope": {
+                "key": "obLD1OX2BxgpOktcRCNgtZfrCQjmx1AUs9U0mhlwqZmAoDXiROq5ESuVjGcU2dlvxyyuDJoa2doG4KHB",
+                "projectKey": "1:1"
+            }
+        },
+        {
+            "name": "read as another file",
+            "projectInternalId": "1",
+            "bucketInternalId": "1",
+            "fileId": "other",
+            "envelope": {
+                "key": "obLD1OX2BxgpOktcRCNgtZfrCQjmx1AUs9U0mhlwqZmAoDXiROq5ESuVjGcU2dlvxyyuDJoa2doG4KHB",
+                "projectKey": "1:1"
+            }
+        },
+        {
+            "name": "stored in another project",
+            "projectInternalId": "2",
+            "bucketInternalId": "1",
+            "fileId": "projectkey",
+            "envelope": {
+                "key": "obLD1OX2BxgpOktcRCNgtZfrCQjmx1AUs9U0mhlwqZmAoDXiROq5ESuVjGcU2dlvxyyuDJoa2doG4KHB",
+                "projectKey": "2:1"
+            }
+        },
+        {
+            "name": "names another project key",
+            "projectInternalId": "2",
+            "bucketInternalId": "1",
+            "fileId": "projectkey",
+            "envelope": {
+                "key": "obLD1OX2BxgpOktcRCNgtZfrCQjmx1AUs9U0mhlwqZmAoDXiROq5ESuVjGcU2dlvxyyuDJoa2doG4KHB",
+                "projectKey": "1:1"
+            }
+        },
+        {
+            "name": "names a missing key version",
+            "projectInternalId": "1",
+            "bucketInternalId": "1",
+            "fileId": "projectkey",
+            "envelope": {
+                "key": "obLD1OX2BxgpOktcRCNgtZfrCQjmx1AUs9U0mhlwqZmAoDXiROq5ESuVjGcU2dlvxyyuDJoa2doG4KHB",
+                "projectKey": "1:2"
+            }
+        },
+        {
+            "name": "carries other fields",
+            "projectInternalId": "1",
+            "bucketInternalId": "1",
+            "fileId": "projectkey",
+            "envelope": {
+                "key": "obLD1OX2BxgpOktcRCNgtZfrCQjmx1AUs9U0mhlwqZmAoDXiROq5ESuVjGcU2dlvxyyuDJoa2doG4KHB",
+                "projectKey": "1:1",
+                "version": "3"
+            }
+        },
+        {
+            "name": "a truncated key",
+            "projectInternalId": "1",
+            "bucketInternalId": "1",
+            "fileId": "projectkey",
+            "envelope": {
+                "key": "obLD1OX2BxgpOktcRCNgtZfrCQjmx1AUs9U0mhlwqZmAoDXiROq5ESuVjGcU2dlvxyyuDJoa2doG4KE=",
+                "projectKey": "1:1"
+            }
+        }
+    ]
+}
