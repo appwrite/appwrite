@@ -15,7 +15,8 @@ import { expect, test } from './fixtures'
  * The API is mocked at the network layer.
  */
 
-const NOW = '2026-11-23T13:55:15.000+00:00'
+// Recent, so the Console shows it as "… ago" instead of a date
+const NOW = new Date(Date.now() - 60 * 60_000).toISOString()
 
 const ACCOUNT = {
   $id: 'user000000000000000001',
