@@ -73,6 +73,26 @@ trait AvatarsBase
         }
     }
 
+    public function testGetInitialsRenderingFallback(): void
+    {
+        $headers = $this->avatarReadHeaders();
+        $path = '/avatars/initials';
+        // The bundled Latin font lacks this initial. PHP handles transliteration.
+        $params = ['name' => '東京', 'width' => 80, 'height' => 72];
+        if (isset($headers['x-appwrite-fallback'])) {
+            $refused = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+            $this->assertSame(405, $refused['headers']['status-code']);
+            $this->assertSame('avatar-unavailable', $refused['headers']['x-appwrite-unported-reason'] ?? null);
+            unset($headers['x-appwrite-fallback']);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('image/png', $response['headers']['content-type']);
+        $expected = (new Initials())->render($params['name'], $params['width'], $params['height']);
+        $this->assertTrue($expected === $response['body'], 'Fallback PNG differs from the PHP provider');
+    }
+
     public function testGetStaticAvatar(): void
     {
         $headers = $this->avatarReadHeaders();
