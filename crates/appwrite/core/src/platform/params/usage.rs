@@ -4,43 +4,33 @@ use super::ActionContext;
 use crate::{Error, ErrorType, Result};
 use serde_json::Value;
 use utopia_clickhouse::Client;
-use utopia_dsn::Dsn;
 
 impl ActionContext<'_> {
     /// Use the same reserved tenant as PHP so that no project data is needed.
     pub async fn check_usage_health(&self) -> Result<()> {
-        let dsn = if self.config().edition == "cloud" {
-            utopia_system::env("_APP_CONNECTIONS_DB_USAGE").ok_or_else(not_ready)?
-        } else {
-            crate::config::usage_dsn()
-        };
-        let parsed = Dsn::parse(&dsn).map_err(|_| not_ready())?;
-        // PHP requires explicit credentials, port and database for this adapter.
-        if parsed.user().is_none()
-            || parsed.password().is_none()
-            || parsed.port().is_none()
-            || parsed.path().iter().all(|byte| *byte == b'/')
-        {
-            return Err(not_ready());
-        }
-        let client = Client::from_dsn(&dsn).map_err(|_| not_ready())?;
-        let body = client.select("SELECT 1 AS ping FORMAT JSON", &[]).await.map_err(|_| not_ready())?;
-        let response: Value = serde_json::from_slice(&body).map_err(|_| not_ready())?;
-        if response["data"][0]["ping"].is_null() {
-            return Err(not_ready());
-        }
-
-        // Version and uptime are optional diagnostics in PHP, never part of readiness.
-        let params = [("tenant".to_owned(), "__health__".to_owned())];
-        for sql in SCHEMA_READS {
-            let body = client.select(sql, &params).await.map_err(|_| not_ready())?;
-            let response: Value = serde_json::from_slice(&body).map_err(|_| not_ready())?;
-            if !response["data"].is_array() {
-                return Err(not_ready());
-            }
-        }
-        Ok(())
+        let client = self.0.state.usage_health.as_ref().ok_or_else(not_ready)?;
+        // Give the whole probe one request deadline, including all three schema reads.
+        utopia_async::timeout(utopia_clickhouse::DEFAULT_TIMEOUT, probe(client)).await.map_err(|_| not_ready())?
     }
+}
+
+async fn probe(client: &Client) -> Result<()> {
+    let body = client.select("SELECT 1 AS ping FORMAT JSON", &[]).await.map_err(|_| not_ready())?;
+    let response: Value = serde_json::from_slice(&body).map_err(|_| not_ready())?;
+    if response["data"][0]["ping"].is_null() {
+        return Err(not_ready());
+    }
+
+    // Version and uptime are optional diagnostics in PHP, never part of readiness.
+    let params = [("tenant".to_owned(), "__health__".to_owned())];
+    for sql in SCHEMA_READS {
+        let body = client.select(sql, &params).await.map_err(|_| not_ready())?;
+        let response: Value = serde_json::from_slice(&body).map_err(|_| not_ready())?;
+        if !response["data"].is_array() {
+            return Err(not_ready());
+        }
+    }
+    Ok(())
 }
 
 fn not_ready() -> Error {

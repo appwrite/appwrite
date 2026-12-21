@@ -32,6 +32,25 @@ pub(super) async fn check_pubsub_health(pubsub: Option<ConnectionManager>) -> cr
     Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Pubsub failure on: pubsub"))
 }
 
+fn usage_health_client(config: &Config) -> Option<utopia_clickhouse::Client> {
+    let dsn = if config.edition == "cloud" {
+        utopia_system::env("_APP_CONNECTIONS_DB_USAGE")?
+    } else if config.usage_stats {
+        crate::config::usage_dsn()
+    } else {
+        return None;
+    };
+    let parsed = utopia_dsn::Dsn::parse(&dsn).ok()?;
+    // PHP requires explicit credentials, port and database for this adapter.
+    parsed.user()?;
+    parsed.password()?;
+    parsed.port()?;
+    if parsed.path().iter().all(|byte| *byte == b'/') {
+        return None;
+    }
+    utopia_clickhouse::Client::from_dsn(&dsn).ok()
+}
+
 /// Shared state, created once at startup.
 pub struct State {
     pub config: Config,
@@ -102,6 +121,8 @@ pub struct State {
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
+    /// Reuse the usage HTTP pool across probes without sharing execution storage settings.
+    pub(super) usage_health: Option<utopia_clickhouse::Client>,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
@@ -288,6 +309,7 @@ impl State {
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
         let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
+        let usage_health = usage_health_client(&config);
         let engines = connection_engines(&pools).await;
         let hostnames =
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
@@ -351,6 +373,7 @@ impl State {
             runtime_delay: None,
             cache_connections: None,
             executions,
+            usage_health,
         })
     }
 
