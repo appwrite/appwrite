@@ -13,7 +13,7 @@ import { AuthFlowShell } from '@/components/global/auth/AuthFlowShell'
 import { sdk } from '@/lib/appwrite/sdk'
 import { fetchConsoleAccount } from '@/lib/console-account-get'
 import { CONSOLE_ENTRY_PATH } from '@/lib/root-guest-redirect'
-import { AppwriteException, OAuthProvider } from '@appwrite.io/console'
+import { AppwriteException } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import {
   setLastLoginMethod,
@@ -136,7 +136,7 @@ function SignInPage() {
       setLastLoginMethod(provider)
 
       const url = await sdk.forConsole.account.createOAuth2Session({
-        provider: CONSOLE_OAUTH_PROVIDERS[provider] as OAuthProvider,
+        provider: CONSOLE_OAUTH_PROVIDERS[provider],
         success: successUrl,
         failure: failureUrl,
       })
