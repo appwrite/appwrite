@@ -30,6 +30,8 @@ trait ProjectsBase
             $updated = $this->client->call(Client::METHOD_PATCH, $path . '/cli.install', $headers, ['skip' => true]);
             $this->assertSame(200, $updated['headers']['status-code']);
             $this->assertSame('skipped', $updated['body']['status']);
+            // This separate Console account has no membership in the fixture team.
+            $other = $this->getRoot();
         }
 
         $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
@@ -60,6 +62,11 @@ trait ProjectsBase
         $missing = $this->client->call(Client::METHOD_GET, '/projects/' . Id::unique() . '/stages', $headers);
         $this->assertSame(404, $missing['headers']['status-code']);
         $this->assertSame('project_not_found', $missing['body']['type']);
+
+        $headers['cookie'] = 'a_session_console=' . $other['session'];
+        $denied = $this->client->call(Client::METHOD_GET, $path, $headers);
+        $this->assertSame(404, $denied['headers']['status-code']);
+        $this->assertSame('project_not_found', $denied['body']['type']);
     }
 
     /**
