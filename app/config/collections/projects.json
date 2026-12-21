@@ -2022,6 +2022,14 @@
                 "filters": [
                     "json"
                 ]
+            },
+            {
+                "key": "versions",
+                "type": "string",
+                "size": 16777215,
+                "filters": [
+                    "json"
+                ]
             }
         ],
         "indexes": [
