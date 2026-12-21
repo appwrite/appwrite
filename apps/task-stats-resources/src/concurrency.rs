@@ -222,9 +222,13 @@ impl ClickHouseUsageStore {
             format!("SELECT 1 FROM {db}.`{GAUGES_TABLE}` WHERE `tenant` = {{tenant:String}} LIMIT 1 FORMAT JSON"),
             format!("SELECT 1 FROM {db}.`{EVENTS_DAILY_TABLE}` WHERE `tenant` = {{tenant:String}} LIMIT 1 FORMAT JSON"),
         ];
+        // Only rows on a bucket boundary are this sampler's: a zero written at an arbitrary
+        // instant (a deletion tombstone) must not move the resume point past buckets not yet
+        // sampled.
         let last_sample_sql = format!(
             "SELECT `time` FROM {db}.`{GAUGES_TABLE}` \
              WHERE `metric` = {{metric:String}} AND `time` >= {{floor:DateTime64(3, 'UTC')}} \
+             AND `time` = toStartOfInterval(`time`, INTERVAL 5 MINUTE) \
              ORDER BY `time` DESC LIMIT 1 FORMAT JSON"
         );
         let read_deltas_sql = format!(
