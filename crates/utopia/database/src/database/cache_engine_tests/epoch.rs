@@ -229,6 +229,38 @@ fn an_unreadable_epoch_is_not_cached_as_a_block() {
 }
 
 #[test]
+fn a_failed_cleanup_of_a_finished_writer_is_not_cached_as_a_block() {
+    run(|| async {
+        Unfinished::reset();
+        let cache = Leasable::new();
+        let (database, adapter) = counted(&cache).await;
+        let key = database.cache_keys("webhooks", None, &[]).await.unwrap().0;
+        database.purge_cached_document(METADATA, "webhooks").await.unwrap();
+        // The record no longer holds the writer: only the reply to its release was lost.
+        Unfinished::add(&key, "lost-reply", 60);
+        let failed = Arc::new(AtomicBool::new(false));
+        let once = failed.clone();
+        cache.on_swap(move |key, _, _| {
+            (key.ends_with("#state") && !once.swap(true, Ordering::SeqCst)).then(|| {
+                Err(utopia_cache::Error::Unavailable {
+                    message: "Versioned cache unavailable".to_owned(),
+                    previous: None,
+                })
+            })
+        });
+        assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        assert!(failed.load(Ordering::SeqCst), "the cleanup failed");
+
+        assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        adapter.reset();
+        for _ in 0..3 {
+            assert_eq!(name(&database, "webhooks", "hook").await, Value::from("original"));
+        }
+        assert_eq!(document_reads(&adapter), 0, "a failed cleanup does not keep the collection uncached");
+    });
+}
+
+#[test]
 fn a_writer_s_block_is_cached_with_the_definition() {
     run(|| async {
         let cache = Leasable::new();
