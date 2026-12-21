@@ -70,6 +70,7 @@ COPY app/config/locale/countries.json /usr/src/code/app/config/locale/countries.
 COPY app/config/locale/eu.json /usr/src/code/app/config/locale/eu.json
 COPY app/config/locale/translations /usr/src/code/app/config/locale/translations
 COPY app/config/locale/templates /usr/src/code/app/config/locale/templates
+COPY app/assets/fonts/inter-v8-latin-regular.ttf /usr/src/code/app/assets/fonts/inter-v8-latin-regular.ttf
 COPY app/assets/security/10k-common-passwords /usr/src/code/app/assets/security/10k-common-passwords
 
 COPY --from=builder /usr/local/bin/appwrite-rust /usr/local/bin/appwrite-rust

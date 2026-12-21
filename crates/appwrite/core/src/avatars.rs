@@ -24,6 +24,7 @@ impl unported::Reason for Unavailable {
 }
 
 pub(crate) struct Catalogs {
+    pub(crate) font: Option<std::sync::Arc<[u8]>>,
     flags: Option<Catalog>,
     browsers: Option<Catalog>,
     cards: Option<Catalog>,
@@ -32,6 +33,10 @@ pub(crate) struct Catalogs {
 impl Catalogs {
     pub(crate) async fn load(config: &Config) -> Self {
         Self {
+            font: utopia_async::fs::read(config.asset("app/assets/fonts/inter-v8-latin-regular.ttf"))
+                .await
+                .ok()
+                .map(Into::into),
             flags: Catalog::load(config, "flags").await,
             browsers: Catalog::load(config, "browsers").await,
             cards: Catalog::load(config, "credit-cards").await,
@@ -108,11 +113,11 @@ impl Input for Code {
     }
 }
 
-pub struct Dimension;
+pub struct Dimension(pub u32);
 
 impl Parameter for Dimension {
     fn metadata(&self) -> Value {
-        json!({"default":100,"validator":"Range","optional":true,"min":0,"max":2000})
+        json!({"default":self.0,"validator":"Range","optional":true,"min":0,"max":2000})
     }
 }
 
@@ -120,7 +125,7 @@ impl Input for Dimension {
     type Output = u32;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<u32> {
-        let value = context.optional(name, 100.into(), &Range::new(0, 2000))?;
+        let value = context.optional(name, self.0.into(), &Range::new(0, 2000))?;
         Ok(Range::value(&value).unwrap_or_default() as u32)
     }
 }
@@ -140,4 +145,36 @@ impl Input for Quality {
         let value = context.optional(name, (-1).into(), &Range::new(-1, 100))?;
         Ok(Range::value(&value).and_then(|n| u8::try_from(n).ok()))
     }
+}
+
+pub struct Background;
+
+impl Parameter for Background {
+    fn metadata(&self) -> Value {
+        json!({"default":"","validator":"HexColor","optional":true})
+    }
+}
+
+impl Input for Background {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let color = context.optional_str(name, "", &utopia_validators::object::HexColor)?.unwrap_or_default();
+        Ok(if color.is_empty() { "#4F4F4F".to_owned() } else { format!("#{color}") })
+    }
+}
+
+/// Uppercase before splitting so a letter that expands still contributes one initial.
+pub fn initials(label: &str) -> Option<String> {
+    let pattern = php_std::pcre::Regex::compiled(br"/^[\p{L}\p{N}]/u").ok()?;
+    let upper = label.to_uppercase();
+    let name = upper.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b']).trim_start_matches('@');
+    let separator = if name.contains(' ') { ' ' } else { '_' };
+    Some(
+        name.split(separator)
+            .filter(|word| pattern.is_match(word.as_bytes()))
+            .filter_map(|word| word.chars().next())
+            .take(4)
+            .collect(),
+    )
 }

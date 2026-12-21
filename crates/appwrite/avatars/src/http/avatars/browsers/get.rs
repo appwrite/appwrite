@@ -7,8 +7,8 @@ use utopia_http::Method;
 
 params! { Params {
     code: param!("code", Code(Set::Browser), "Browser Code."),
-    width: param!("width", Dimension, "Image width. Pass an integer between 0 to 2000. Defaults to 100."),
-    height: param!("height", Dimension, "Image height. Pass an integer between 0 to 2000. Defaults to 100."),
+    width: param!("width", Dimension(100), "Image width. Pass an integer between 0 to 2000. Defaults to 100."),
+    height: param!("height", Dimension(100), "Image height. Pass an integer between 0 to 2000. Defaults to 100."),
     quality: param!("quality", Quality, "Image quality. Pass an integer between 0 to 100. Defaults to keep existing image quality."),
 } }
 

@@ -1411,6 +1411,7 @@ jobs:
             crates
             apps/task-stats-resources
             app/assets/security
+            app/assets/fonts
             app/config/avatars
             app/config/scopes
             app/config/locale
@@ -1549,7 +1550,7 @@ jobs:
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/storage/buckets/unknown/files/unknown/preview \
-            /v1/avatars/flags/us /v1/avatars/browsers/ch /v1/avatars/credit-cards/visa \
+            /v1/avatars/initials /v1/avatars/flags/us /v1/avatars/browsers/ch /v1/avatars/credit-cards/visa \
             /v1/console/resources /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
             /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
             /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
@@ -1723,7 +1724,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Avatars \
-            --filter 'testGetStaticAvatar' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testGetStaticAvatar|testGetInitialsRendering' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run Console reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1864,7 +1865,9 @@ jobs:
           # A commit that replays staged operations still goes to PHP; only rollback and an empty commit are served.
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           # Bulk document and row creates share the single-create paths and still go to PHP.
+          # The initials fallback test requests a glyph absent from the bundled Latin font.
           EXPECTED: |-
+            /v1/avatars/initials avatar-unsupported-glyph
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk
