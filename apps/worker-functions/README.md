@@ -9,6 +9,10 @@ cargo build --manifest-path apps/worker-functions/Cargo.toml
 cargo test --manifest-path apps/worker-functions/Cargo.toml
 ```
 
+To include the schedule retry tests, set `POSTGRES_URL` to a test PostgreSQL database and run
+`cargo test --locked --manifest-path apps/worker-functions/Cargo.toml -- --include-ignored`.
+Each test creates temporary tables on its own connection.
+
 ## Configuration
 
 Reads environment variables (over an optional YAML config file passed as the first argument):

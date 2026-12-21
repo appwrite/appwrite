@@ -304,9 +304,17 @@ async fn process_message(state: &AppState, delivery: &Delivery, span: &Span) -> 
     // One-shot scheduled execution claiming (`type == "schedule"` && `execution.scheduleId != ""`).
     let schedule_id = msg.schedule_id();
     if msg.msg_type == "schedule" && !schedule_id.is_empty() {
-        enqueue_scheduled_execution(state, &project, &msg.execution_id(), &schedule_id, &msg.function_id)
-            .await
-            .map_err(|e| (QueueFailure::Retry, e))?;
+        enqueue_scheduled_execution(
+            &state.db,
+            async |payload| state.publishers.publish_function(payload).await,
+            resolve_platform(state, &Map::new()),
+            &project,
+            &msg.execution_id(),
+            &schedule_id,
+            &msg.function_id,
+        )
+        .await
+        .map_err(|e| (QueueFailure::Retry, e))?;
         return Ok(());
     }
 
@@ -477,14 +485,16 @@ async fn process_message(state: &AppState, delivery: &Delivery, span: &Span) -> 
 /// Claims a one-shot execution schedule (`SELECT ... FOR UPDATE`, `active = false`), enqueues a
 /// runnable `type: "schedule"` message, and deletes the schedule row.
 async fn enqueue_scheduled_execution(
-    state: &AppState,
+    db: &Databases,
+    publish: impl AsyncFnOnce(&Value) -> Result<String, String>,
+    platform: Map<String, Value>,
     project: &ProjectContext,
     execution_id: &str,
     schedule_id: &str,
     fallback_function_id: &str,
 ) -> Result<(), String> {
     let now = datetime::now();
-    let Some(claimed) = state.db.claim_schedule(schedule_id, &now).await? else {
+    let Some(claimed) = db.claim_schedule(schedule_id, &now).await? else {
         return Ok(());
     };
     let function_id = claimed
@@ -495,7 +505,7 @@ async fn enqueue_scheduled_execution(
         .unwrap_or(fallback_function_id);
 
     if function_id.is_empty() {
-        let _ = state.db.delete_schedule(schedule_id).await;
+        let _ = db.delete_schedule(schedule_id).await;
         return Ok(());
     }
 
@@ -515,18 +525,22 @@ async fn enqueue_scheduled_execution(
         "path": claimed.data.get("path").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("/"),
         "headers": claimed.data.get("headers").cloned().unwrap_or_else(|| json!([])),
         "method": claimed.data.get("method").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("POST"),
-        "platform": resolve_platform(state, &Map::new()),
+        "platform": platform,
         "eventId": "",
     });
 
-    if let Err(err) = state.publishers.publish_function(&follow_up).await {
+    if let Err(err) = publish(&follow_up).await {
         // Publish failed: release the claim so a later retry can publish it.
-        let _ = state.db.release_schedule(schedule_id, &datetime::now()).await;
+        if let Err(release) = db.release_schedule(schedule_id, &datetime::now()).await {
+            return Err(format!(
+                "Failed to publish execution {execution_id}: {err}. Recovery failed for schedule {schedule_id}: {release}"
+            ));
+        }
         return Err(err);
     }
 
     // Once published, keep the schedule inactive even if cleanup fails so it cannot double-fire.
-    if !state.db.delete_schedule(schedule_id).await? {
+    if !db.delete_schedule(schedule_id).await? {
         return Err("Failed to remove claimed execution schedule".to_owned());
     }
     Ok(())

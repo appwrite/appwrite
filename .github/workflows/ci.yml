@@ -704,10 +704,14 @@ jobs:
         run: |
           docker network create crates
           docker run -d --name crates-nats --network crates nats:2.12-alpine --jetstream
+          if [ "$TASK" = checks ]; then
+            docker run -d --name crates-postgres --network crates -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
+          fi
           docker run -d --name crates-redis --network crates redis:7-alpine
           mkdir -p ~/.kache-work
           docker run --rm --volume "$PWD:/usr/local/src" --env CARGO_TARGET_DIR=/work/target \
             --network crates --env NATS_URL=nats://crates-nats:4222 \
+            --env POSTGRES_URL=postgresql://postgres@crates-postgres/postgres \
             --env REDIS_URL=redis://crates-redis:6379 --env TASK \
             --env RUSTDOCFLAGS="-C target-feature=-crt-static" \
             --volume "$KACHE_BIN:/opt/kache:ro" --volume "$KACHE_CONFIG_DIR:/opt/kache-config:ro" \
@@ -750,7 +754,7 @@ jobs:
               cargo test --locked --manifest-path apps/worker-executions/Cargo.toml -- --include-ignored &&
               cargo fmt --all --check --manifest-path apps/worker-functions/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-functions/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-functions/Cargo.toml &&
+              cargo test --locked --manifest-path apps/worker-functions/Cargo.toml -- --include-ignored &&
               cargo fmt --all --check --manifest-path apps/worker-mails/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-mails/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-mails/Cargo.toml &&
