@@ -6,7 +6,7 @@ use utopia_database::value::list;
 use utopia_database::{Attribute, Collection, Document, Index, Permission, Value};
 use utopia_http::Response;
 use utopia_query::OrderDirection::Asc;
-use utopia_validators::object::{ArrayList, Nullable, Range, Text, WhiteList};
+use utopia_validators::object::{ArrayList, Range, Text, WhiteList};
 
 use appwrite_core::database::documents::sequence_text;
 use appwrite_core::platform::params;
@@ -15,8 +15,10 @@ use appwrite_core::validators::CustomId;
 use appwrite_core::{Error, ErrorType, Result};
 
 use super::{
-    AGGREGATED_PERMISSIONS, BucketPermissionsParam, COMPRESSIONS, LIMIT_ARRAY_PARAMS_SIZE, max_file_size_limit,
+    AGGREGATED_PERMISSIONS, COMPRESSIONS, LIMIT_ARRAY_PARAMS_SIZE, PermissionsParam, max_file_size_limit,
+    optional_permissions,
 };
+use crate::schema::{self, bucket as bucket_attr};
 use crate::{BUCKETS_WRITE, model};
 
 appwrite_core::params! { spec Params {
@@ -55,12 +57,7 @@ pub const ROUTE: Route = route!(
 pub async fn action(context: &mut Context) -> Result<Response> {
     let raw_bucket_id = context.required_str("bucketId", &CustomId)?;
     let name = context.required_str("name", &Text::new(128))?;
-    let permissions = match context.optional("permissions", Json::Null, &Nullable(BucketPermissionsParam::new()))? {
-        Json::Array(items) => {
-            Some(items.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<String>>())
-        }
-        _ => None,
-    };
+    let permissions = optional_permissions(context, PermissionsParam::all())?;
     let file_security = context.optional_bool("fileSecurity", false)?;
     let enabled = context.optional_bool("enabled", true)?;
     let max_limit = max_file_size_limit(context);
@@ -92,40 +89,43 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
     let mut doc = Document::empty();
     doc.put("$id", Value::from(bucket_id.as_str()));
-    doc.put("$collection", Value::from("buckets"));
+    doc.put("$collection", Value::from(schema::BUCKETS));
     doc.put("$permissions", list(permissions.iter().map(|p| Value::from(p.as_str()))));
-    doc.put("name", Value::from(name.as_str()));
-    doc.put("description", Value::from(description.as_str()));
-    doc.put("maximumFileSize", Value::Int(maximum_file_size));
-    doc.put("allowedFileExtensions", list(allowed_file_extensions.iter().map(|e| Value::from(e.as_str()))));
-    doc.put("fileSecurity", Value::Bool(file_security));
-    doc.put("enabled", Value::Bool(enabled));
-    doc.put("compression", Value::from(compression.as_str()));
-    doc.put("encryption", Value::Bool(encryption));
-    doc.put("antivirus", Value::Bool(antivirus));
-    doc.put("transformations", Value::Bool(transformations));
-    doc.put("stripMetadata", Value::Bool(strip_metadata));
+    doc.put(bucket_attr::NAME, Value::from(name.as_str()));
+    doc.put(bucket_attr::DESCRIPTION, Value::from(description.as_str()));
+    doc.put(bucket_attr::MAXIMUM_FILE_SIZE, Value::Int(maximum_file_size));
+    doc.put(
+        bucket_attr::ALLOWED_FILE_EXTENSIONS,
+        list(allowed_file_extensions.iter().map(|e| Value::from(e.as_str()))),
+    );
+    doc.put(bucket_attr::FILE_SECURITY, Value::Bool(file_security));
+    doc.put(bucket_attr::ENABLED, Value::Bool(enabled));
+    doc.put(bucket_attr::COMPRESSION, Value::from(compression.as_str()));
+    doc.put(bucket_attr::ENCRYPTION, Value::Bool(encryption));
+    doc.put(bucket_attr::ANTIVIRUS, Value::Bool(antivirus));
+    doc.put(bucket_attr::TRANSFORMATIONS, Value::Bool(transformations));
+    doc.put(bucket_attr::STRIP_METADATA, Value::Bool(strip_metadata));
     let search = format!("{bucket_id} {name} {description}");
-    doc.put("search", Value::from(search.as_str()));
+    doc.put(bucket_attr::SEARCH, Value::from(search.as_str()));
 
     context.commit();
 
-    if let Err(error) = db.create_document("buckets", doc).await {
+    if let Err(error) = db.create_document(schema::BUCKETS, doc).await {
         if error.is_a(utopia_database::error::Kind::Duplicate) {
             return Err(Error::new(ErrorType::StorageBucketAlreadyExists));
         }
         return Err(error.into());
     }
 
-    let bucket = db.get_document("buckets", &bucket_id, Vec::new(), false).await?;
-    let collection_id = format!("bucket_{}", sequence_text(&bucket));
+    let bucket = db.get_document(schema::BUCKETS, &bucket_id, Vec::new(), false).await?;
+    let collection_id = schema::bucket_collection(&sequence_text(&bucket));
     let collection = files_collection(&collection_id, permissions, file_security)?;
 
     // The files collection is DDL and cannot share a transaction with the document insert above,
     // and its name needs the document's sequence, so the document is committed first. A bucket
     // without its collection can never hold a file: remove it rather than leave an orphan.
     if let Err(error) = db.create_collection(collection).await {
-        let _ = db.delete_document("buckets", &bucket_id).await;
+        let _ = db.delete_document(schema::BUCKETS, &bucket_id).await;
         if error.is_a(utopia_database::error::Kind::Duplicate) {
             return Err(Error::new(ErrorType::StorageBucketAlreadyExists));
         }
