@@ -142,6 +142,7 @@ pub(crate) fn capturing() -> bool {
 
 // Written by the successful SQL INSERT itself. A subsequent get_sequences
 // lookup by ID can already refer to a replacement, even before response flush.
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) fn inserted(sequence: Option<u64>) {
     let _ = CAPTURE.try_with(|slot| slot.borrow_mut().inserted = sequence);
 }
