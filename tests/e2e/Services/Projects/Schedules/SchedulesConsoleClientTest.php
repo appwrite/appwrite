@@ -10,7 +10,6 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
 use Tests\E2E\Services\Projects\ProjectDatabase;
 use Utopia\Database\Id;
-use Utopia\System\System;
 
 final class SchedulesConsoleClientTest extends Scope
 {

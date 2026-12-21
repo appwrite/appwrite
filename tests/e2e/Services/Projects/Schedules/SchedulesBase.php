@@ -174,7 +174,7 @@ trait SchedulesBase
         $this->assertSame(0, $response['body']['total']);
 
         $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
-            'queries' => [Query::cursorAfter($scheduleId)->toString()],
+            'queries' => [Query::cursorAfter(new Document(['$id' => $scheduleId]))->toString()],
         ]);
         $this->assertSame(400, $response['headers']['status-code']);
         $this->assertSame('general_cursor_not_found', $response['body']['type']);
@@ -215,7 +215,7 @@ trait SchedulesBase
             $this->assertSame([$scheduleId], array_column($response['body']['schedules'], '$id'));
 
             $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
-                'queries' => [Query::cursorAfter($scheduleId)->toString()],
+                'queries' => [Query::cursorAfter(new Document(['$id' => $scheduleId]))->toString()],
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
         } finally {
@@ -265,7 +265,7 @@ trait SchedulesBase
         }
 
         $response = $this->client->call(Client::METHOD_GET, "/projects/$id/schedules", $headers, [
-            'queries' => [Query::cursorAfter($data['scheduleId'])->toString()],
+            'queries' => [Query::cursorAfter(new Document(['$id' => $data['scheduleId']]))->toString()],
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotContains($data['scheduleId'], array_column($response['body']['schedules'], '$id'));
