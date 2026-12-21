@@ -6,7 +6,6 @@ namespace Tests\Unit\SDK;
 
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
-use Appwrite\SDK\Specification\Format;
 use PHPUnit\Framework\TestCase;
 use Utopia\Http\Http;
 
@@ -29,7 +28,21 @@ final class ParametersTest extends TestCase
     {
         require_once __DIR__ . '/../../../app/controllers/general.php';
 
-        foreach (Http::getRoutes() as $routes) {
+        self::$methods = self::methods();
+    }
+
+    /**
+     * The registered routes' SDK methods, each with its params in SDK order.
+     *
+     * @param array<array<\Utopia\Http\Route>>|null $registered
+     *
+     * @return array<string, array<string, list<string>>>
+     */
+    public static function methods(?array $registered = null): array
+    {
+        $collected = [];
+
+        foreach ($registered ?? Http::getRoutes() as $routes) {
             foreach ($routes as $route) {
                 if (!$route->getLabel('docs', true) || $route->getLabel('mock', false)) {
                     continue;
@@ -43,7 +56,7 @@ final class ParametersTest extends TestCase
                         continue;
                     }
 
-                    // Mirrors Format::getMethodParameters(): what the spec emits for this method
+                    // Keep the released positional order even when the server allows omission.
                     $params = \array_merge($route->getParams(), $method->getAdditionalParameters());
                     foreach ($method->getParameters() as $parameter) {
                         $name = $parameter->getName();
@@ -67,7 +80,7 @@ final class ParametersTest extends TestCase
                             continue;
                         }
                         $path = \array_intersect([':' . $name, ...\array_map(fn (string $alias) => ':' . $alias, $param['aliases'] ?? [])], $segments) !== [];
-                        $entry = ['name' => $name, 'required' => $path || Format::isRequired((bool) $param['optional'], $method->getNamespace() . '.' . $method->getMethodName(), $name)];
+                        $entry = ['name' => $name, 'required' => $path || self::isRequired((bool) $param['optional'], $method->getNamespace() . '.' . $method->getMethodName(), $name)];
                         if ($path || \in_array(\array_values($route->getMethods())[0], ['GET', 'DELETE'], true)) {
                             $listed[] = $entry;
                         } else {
@@ -86,23 +99,39 @@ final class ParametersTest extends TestCase
                     foreach ($method->getAuth() as $auth) {
                         $platform = $auth instanceof AuthType ? $auth->getPlatform() : null;
                         if ($platform !== null) {
-                            self::$methods[$platform][$method->getNamespace() . '.' . $method->getMethodName()] = $names;
+                            $collected[$platform][$method->getNamespace() . '.' . $method->getMethodName()] = $names;
                         }
                     }
                 }
             }
         }
 
-        \ksort(self::$methods);
-        foreach (self::$methods as &$methods) {
+        \ksort($collected);
+        foreach ($collected as &$methods) {
             \ksort($methods);
         }
+
+        return $collected;
+    }
+
+    private static function isRequired(bool $optional, string $methodName, string $paramName): bool
+    {
+        return !$optional || match ($paramName) {
+            'hostname' => \in_array($methodName, ['project.createWebPlatform', 'project.updateWebPlatform'], true),
+            'userId' => \in_array($methodName, ['account.createEmailToken', 'account.createPhoneToken', 'account.createMagicURLToken'], true),
+            'tokenId' => \in_array($methodName, ['account.createSession', 'account.updateRecoveryOTP'], true),
+            default => false,
+        };
     }
 
     public function testReleasedOrderIsKept(): void
     {
-        foreach ($this->locked() as $platform => $methods) {
+        foreach (self::locked() as $platform => $methods) {
             foreach ($methods as $name => $locked) {
+                if (self::rustOnly($name)) {
+                    continue;
+                }
+
                 $this->assertArrayHasKey($name, self::$methods[$platform] ?? [], "SDK method '{$name}' was removed from the {$platform} SDKs. Removing a method breaks every call to it; if this is an intended breaking change, delete it from app/config/sdks/parameters.lock.json.");
 
                 $current = self::$methods[$platform][$name];
@@ -127,7 +156,7 @@ final class ParametersTest extends TestCase
 
     public function testMethodsAreLocked(): void
     {
-        $locked = $this->locked();
+        $locked = self::locked();
 
         foreach (self::$methods as $platform => $methods) {
             foreach ($methods as $name => $params) {
@@ -141,9 +170,18 @@ final class ParametersTest extends TestCase
     }
 
     /**
+     * Whether `$name` belongs to a module with no PHP routes left. Its declarations come from the
+     * Rust API, so tests/e2e/specs/SpecParityTest.php checks its locked order.
+     */
+    public static function rustOnly(string $name): bool
+    {
+        return \str_starts_with($name, 'users.') || \str_starts_with($name, 'storage.') || \str_starts_with($name, 'teams.');
+    }
+
+    /**
      * @return array<string, array<string, list<string>>>
      */
-    private function locked(): array
+    public static function locked(): array
     {
         return \json_decode((string) \file_get_contents(self::LOCK), true, flags: JSON_THROW_ON_ERROR);
     }

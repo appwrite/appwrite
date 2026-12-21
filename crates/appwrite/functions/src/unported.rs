@@ -26,7 +26,7 @@ impl Reason for Unported {
 
     fn message(self) -> &'static str {
         match self {
-            Unported::ExecutionForm => "Only immediate asynchronous executions are served here.",
+            Unported::ExecutionForm => "Only JSON creates, synchronous or immediate, are served here.",
             Unported::ScheduleRuns => "Functions in a response format before 1.4.0 are not served here yet.",
         }
     }

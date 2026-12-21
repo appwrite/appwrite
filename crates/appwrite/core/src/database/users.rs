@@ -106,7 +106,7 @@ pub fn new_target(user: &User, provider_type: &str, identifier: &str) -> Documen
     let mut target = Document::default();
     target.put("$permissions", owner_permissions(&user.id));
     target.put("userId", user.id.as_str().into());
-    target.put("userInternalId", documents::internal_id(user.sequence));
+    target.put("userInternalId", documents::internal_id(&user.sequence));
     target.put("providerType", provider_type.into());
     target.put("identifier", identifier.into());
     target
@@ -132,7 +132,7 @@ pub async fn create_target(
 pub async fn target_by_identifier(
     db: &Database,
     identifier: &str,
-    exclude_user_sequence: Option<i64>,
+    exclude_user_sequence: Option<&str>,
 ) -> Result<Option<Target>> {
     let mut queries = vec![Query::equal("identifier", [identifier])];
     if let Some(sequence) = exclude_user_sequence {
@@ -144,7 +144,7 @@ pub async fn target_by_identifier(
 
 /// Whether an identity has `providerEmail = $email` (of another user than
 /// `exclude_user_sequence`, when given).
-pub async fn identity_email_taken(db: &Database, email: &str, exclude_user_sequence: Option<i64>) -> Result<bool> {
+pub async fn identity_email_taken(db: &Database, email: &str, exclude_user_sequence: Option<&str>) -> Result<bool> {
     let mut queries = vec![Query::equal("providerEmail", [email])];
     if let Some(sequence) = exclude_user_sequence {
         queries.push(Query::not_equal("userInternalId", sequence.to_string()));

@@ -48,12 +48,10 @@ impl Default for TlsSettings {
 }
 
 impl TlsSettings {
-    /// Builds a `rustls::ClientConfig` with an explicit `ring` provider so
+    /// Builds a `rustls::ClientConfig` with an explicit `aws-lc-rs` provider so
     /// nothing relies on process-wide default provider installation.
     pub(crate) fn build(&self) -> Result<ClientConfig, Error> {
-        // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange). Keep ring until the workspace chooses a post-quantum provider.
-        #[allow(deprecated)]
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let versions: &[&rustls::SupportedProtocolVersion] = match self.min_version {
             Tls::V1_2 => &[&rustls::version::TLS13, &rustls::version::TLS12],
             Tls::V1_3 => &[&rustls::version::TLS13],
@@ -204,5 +202,62 @@ impl ServerCertVerifier for NoCertificateVerification {
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.algorithms.supported_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustls::NamedGroup;
+
+    use super::{ClientConfig, Tls, TlsSettings};
+
+    const CA_CERT: &[u8] = b"\
+-----BEGIN CERTIFICATE-----
+MIIBYzCCAQqgAwIBAgICEAAwCgYIKoZIzj0EAwIwGTEXMBUGA1UEAwwOVXRvcGlh
+IFRlc3QgQ0EwHhcNMjAwMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAZMRcwFQYD
+VQQDDA5VdG9waWEgVGVzdCBDQTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJyR
+6dLfr9NCEzj7JNpL+lgN22rRUKARTWTot6Dmkn/Vr1ae5ueRcnHUlbY2kiEWHH4+
+jhD9yIWM0dqRKQmWmB6jQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQD
+AgEGMB0GA1UdDgQWBBRbdDehqhu9nfV+/LOh6CqRXRF6uzAKBggqhkjOPQQDAgNH
+ADBEAiBQzrz2W4Niu8IYGKy4lhF6bdYBe8UY2Da9Y1azom4I/AIgbfkNRkqomzpk
+ID6uw4dnxUtpKqjNiYznSGBUM5lNgeI=
+-----END CERTIFICATE-----
+";
+
+    fn first_group(config: &ClientConfig) -> NamedGroup {
+        config.crypto_provider().kx_groups.first().expect("the provider offers a key exchange group").name()
+    }
+
+    #[test]
+    fn default_settings_offer_x25519mlkem768_first() {
+        let config = TlsSettings::default().build().unwrap();
+        assert_eq!(first_group(&config), NamedGroup::X25519MLKEM768);
+    }
+
+    #[test]
+    fn tls13_only_settings_offer_x25519mlkem768_first() {
+        let config = TlsSettings { min_version: Tls::V1_3, ..TlsSettings::default() }.build().unwrap();
+        assert_eq!(first_group(&config), NamedGroup::X25519MLKEM768);
+    }
+
+    #[test]
+    fn unverified_settings_offer_x25519mlkem768_first() {
+        let config = TlsSettings { verify: false, ..TlsSettings::default() }.build().unwrap();
+        assert_eq!(first_group(&config), NamedGroup::X25519MLKEM768);
+    }
+
+    #[test]
+    fn custom_ca_pem_settings_offer_x25519mlkem768_first() {
+        let config = TlsSettings { custom_ca_pem: Some(CA_CERT.to_vec()), ..TlsSettings::default() }.build().unwrap();
+        assert_eq!(first_group(&config), NamedGroup::X25519MLKEM768);
+    }
+
+    #[test]
+    fn custom_ca_path_settings_offer_x25519mlkem768_first() {
+        let path = std::env::temp_dir().join(format!("utopia-client-ca-{}.pem", std::process::id()));
+        std::fs::write(&path, CA_CERT).unwrap();
+        let config = TlsSettings { custom_ca_path: Some(path.clone()), ..TlsSettings::default() }.build();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(first_group(&config.unwrap()), NamedGroup::X25519MLKEM768);
     }
 }

@@ -1498,7 +1498,7 @@ trait GraphQLBase
             case self::GET_USER_SESSIONS:
                 return 'query listUserSessions($userId : String!) {
                     usersListSessions(userId : $userId) {
-                        total 
+                        total
                         sessions {
                             _id
                             userId
@@ -1941,8 +1941,8 @@ trait GraphQLBase
                 }';
             case self::GET_ACCOUNT_PREFS:
                 return 'query getAccountPreferences {
-                    accountGetPrefs { 
-                        data 
+                    accountGetPrefs {
+                        data
                     }
                 }';
             case self::GET_ACCOUNT_SESSIONS:
@@ -2085,10 +2085,10 @@ trait GraphQLBase
                         _id
                         userId
                         teamId
-                        userName 
+                        userName
                         userEmail
-                        invited 
-                        joined 
+                        invited
+                        joined
                         confirm
                         roles
                     }
@@ -2099,10 +2099,10 @@ trait GraphQLBase
                         _id
                         userId
                         teamId
-                        userName 
+                        userName
                         userEmail
-                        invited 
-                        joined 
+                        invited
+                        joined
                         confirm
                         roles
                     }
@@ -2113,10 +2113,10 @@ trait GraphQLBase
                         _id
                         userId
                         teamId
-                        userName 
+                        userName
                         userEmail
-                        invited 
-                        joined 
+                        invited
+                        joined
                         confirm
                         roles
                     }
@@ -2128,7 +2128,7 @@ trait GraphQLBase
                     }
                 }';
             case self::GET_FUNCTION:
-                return 'query getFunction($functionId: String!) { 
+                return 'query getFunction($functionId: String!) {
                     functionsGet(functionId: $functionId) {
                         _id
                         name

@@ -617,6 +617,7 @@ final class UsageCustomServerTest extends Scope
                 'port' => $port,
                 'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
                 'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+                'autoTLS' => false,
                 'fromName' => 'Appwrite',
                 'fromEmail' => 'usage@appwrite.io',
                 'enabled' => true,

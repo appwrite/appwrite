@@ -1,33 +1,52 @@
 //! `Modules/Functions/Http/Executions`.
 
 pub mod create;
+pub mod delete;
 pub mod get;
 pub mod list;
 
 use php_std::datetime::TzInfo;
 use utopia_database::{Document, Value};
 
-use appwrite_core::platform::Context;
+use appwrite_core::platform::params::{Input, Parameter, ProjectUid};
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 
 /// `APP_FUNCTION_EXECUTION_QUEUE_ALLOWANCE`: how long an execution may wait for an executor
 /// beyond its function's timeout, in seconds.
 const QUEUE_ALLOWANCE: i64 = 900;
 
+/// SDKs put functionId first. Live reads report invalid execution IDs or list
+/// filters before a bad function ID, so propagate the ID error at lookup time.
+pub struct ExecutionFunctionId;
+
+impl Parameter for ExecutionFunctionId {
+    fn metadata(&self) -> serde_json::Value {
+        ProjectUid.metadata()
+    }
+}
+
+impl Input for ExecutionFunctionId {
+    type Output = Result<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Ok(ProjectUid.read(context, name))
+    }
+}
+
 /// The function an execution read names, as PHP finds it: read without authorization, then
 /// `function_not_found` when it is missing, or disabled for a caller who is neither a key nor
 /// privileged. Also the roles the executions store checks (`None`: every execution).
-pub(crate) async fn function(context: &mut Context) -> Result<(Document, Option<Vec<String>>)> {
+pub(crate) async fn function(context: &mut ActionContext<'_>, id: &str) -> Result<(Document, Option<Vec<String>>)> {
     let db = context.db()?;
-    let id = context.required_str("functionId", &appwrite_core::validators::uid_for(&db))?;
-    let function = load(context, &db, &id).await?;
+    let function = load(context, &db, id).await?;
     let roles =
-        if context.is_key() || context.is_privileged() { None } else { Some(context.authorization.role_names()) };
+        if context.is_key() || context.is_privileged() { None } else { Some(context.authorization().role_names()) };
     Ok((function, roles))
 }
 
-async fn load(context: &Context, db: &utopia_database::Database, id: &str) -> Result<Document> {
-    let function = context.authorization.skip(db.get_document("functions", id, Vec::new(), false)).await?;
+async fn load(context: &ActionContext<'_>, db: &utopia_database::Database, id: &str) -> Result<Document> {
+    let function = context.authorization().skip(db.get_document("functions", id, Vec::new(), false)).await?;
     let unrestricted = context.is_key() || context.is_privileged();
     let enabled = function.get("enabled").is_some_and(|v| utopia_database::value::to_plain(v).truthy());
     if function.is_empty() || (!enabled && !unrestricted) {

@@ -1,6 +1,7 @@
 //! Files (`Http/Buckets/Files`).
 
 pub mod contents;
+pub mod create;
 pub mod delete;
 pub mod download;
 pub mod get;

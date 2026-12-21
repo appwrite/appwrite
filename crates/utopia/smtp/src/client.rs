@@ -682,15 +682,12 @@ async fn tls_handshake(tcp: TcpStream, peer_name: &str, connect_timeout: Duratio
 fn tls_connector() -> TlsConnector {
     static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
     let config = CONFIG.get_or_init(|| {
-        // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange). Keep ring until the workspace chooses a post-quantum provider.
-        #[allow(deprecated)]
-        let tls_provider = rustls::crypto::ring::default_provider();
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         Arc::new(
-            rustls::ClientConfig::builder_with_provider(Arc::new(tls_provider))
+            rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
                 .with_safe_default_protocol_versions()
-                .expect("ring supports TLS 1.2 and 1.3")
+                .expect("aws-lc-rs supports TLS 1.2 and 1.3")
                 .with_root_certificates(roots)
                 .with_no_client_auth(),
         )
@@ -768,6 +765,13 @@ mod tests {
         assert!(!p_dbg.contains("super-secret-password"));
         assert!(!l_dbg.contains("another-secret-password"));
         assert!(p_dbg.contains("<redacted>"));
+    }
+
+    #[test]
+    fn tls_connector_offers_x25519mlkem768_first() {
+        let connector = tls_connector();
+        let groups = &connector.config().crypto_provider().kx_groups;
+        assert_eq!(groups.first().map(|group| group.name()), Some(rustls::NamedGroup::X25519MLKEM768));
     }
 
     #[tokio::test]

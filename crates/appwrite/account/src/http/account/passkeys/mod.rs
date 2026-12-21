@@ -15,7 +15,7 @@ pub(super) const PASSKEY: &str = "passkey";
 
 /// `$user->getSequence()`, of the caller (also while impersonating).
 pub(super) fn caller_sequence(context: &ActionContext<'_>) -> String {
-    context.user().map(|user| user.sequence).unwrap_or_default().to_string()
+    context.user().map(|user| user.sequence.clone()).unwrap_or_default()
 }
 
 /// Whether an authenticator is a passkey of the user with `sequence`.

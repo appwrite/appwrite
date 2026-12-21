@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Users;
 
 use Ahc\Jwt\JWT;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
@@ -456,36 +455,29 @@ final class UsersCustomServerTest extends Scope
         return \json_decode($reference['body'], flags: JSON_THROW_ON_ERROR);
     }
 
-    public static function models(): \Generator
-    {
-        yield 'team' => ['teams', 'teamId', Client::METHOD_PUT];
-        yield 'user' => ['users', 'userId', Client::METHOD_PATCH];
-    }
-
-    #[DataProvider('models')]
     #[Group('rustReads')]
-    public function testModelBytes(string $collection, string $key, string $update): void
+    public function testTeamBytes(): void
     {
         $this->setUpSerializerRust();
 
         $headers = $this->headers + $this->getHeaders();
         $id = Id::unique();
-        $path = "/$collection/$id";
-        $create = $this->php->call(Client::METHOD_POST, "/$collection", $headers, [$key => $id, 'name' => 'Café / "test"']);
+        $path = "/teams/$id";
+        $create = $this->php->call(Client::METHOD_POST, '/teams', $headers, ['teamId' => $id, 'name' => 'Café / "test"']);
         $this->assertSame(201, $create['headers']['status-code']);
 
         $empty = $this->compare($headers, "$path/prefs");
         $this->assertTrue($empty instanceof \stdClass && (array) $empty === []);
         $prefs = ['z' => 7, 'a' => 1.25, 'missing' => null, 'items' => [], 'text' => "Café / \"test\"\\\n"];
-        $write = $this->php->call($update, "$path/prefs", $headers, ['prefs' => $prefs]);
+        $write = $this->php->call(Client::METHOD_PUT, "$path/prefs", $headers, ['prefs' => $prefs]);
         $this->assertSame(200, $write['headers']['status-code']);
         $stored = $this->compare($headers, "$path/prefs");
         foreach ($prefs as $name => $value) {
             $this->assertTrue(\property_exists($stored, $name) && $stored->{$name} === $value, "Fixture changed at $name");
         }
         $this->assertSame($id, $this->compare($headers, $path)->{'$id'});
-        $list = $this->compare($headers, "/$collection", ['queries' => [Query::equal('$id', [$id])->toString()]]);
-        $this->assertSame([$id], \array_column($list->{$collection}, '$id'));
+        $list = $this->compare($headers, '/teams', ['queries' => [Query::equal('$id', [$id])->toString()]]);
+        $this->assertSame([$id], \array_column($list->teams, '$id'));
     }
 
     #[Group('rustReads')]
@@ -524,12 +516,9 @@ final class UsersCustomServerTest extends Scope
         ]);
         $this->assertSame(201, $member['headers']['status-code']);
         $id = $member['body']['$id'];
-        $userId = $member['body']['userId'];
         $this->assertSame($id, $this->compare($headers, "$path/$id")->{'$id'});
-        foreach ([$path, "/users/$userId/memberships"] as $route) {
-            $list = $this->compare($headers, $route);
-            $this->assertSame([$id], \array_column($list->memberships, '$id'));
-        }
+        $list = $this->compare($headers, $path);
+        $this->assertSame([$id], \array_column($list->memberships, '$id'));
     }
 
     #[Group('rustReads')]
@@ -550,10 +539,7 @@ final class UsersCustomServerTest extends Scope
         $subscribers = $this->compare($headers, "/messaging/topics/$id/subscribers");
         $this->assertSame([], $subscribers->subscribers);
 
-        [$userId, $targetId] = $this->emailTarget($headers);
-        $this->assertSame($targetId, $this->compare($headers, "/users/$userId/targets/$targetId")->{'$id'});
-        $targets = $this->compare($headers, "/users/$userId/targets");
-        $this->assertSame([$targetId], \array_column($targets->targets, '$id'));
+        $targetId = $this->emailTarget($headers);
 
         $subscriberId = Id::unique();
         $path = "/messaging/topics/$id/subscribers";
@@ -573,7 +559,7 @@ final class UsersCustomServerTest extends Scope
         $this->setUpSerializerRust();
 
         $headers = $this->headers + $this->getHeaders();
-        [, $targetId] = $this->emailTarget($headers);
+        $targetId = $this->emailTarget($headers);
         $id = Id::unique();
         $draft = $this->php->call(Client::METHOD_POST, '/messaging/messages/email', $headers, [
             'messageId' => $id,
@@ -611,18 +597,17 @@ final class UsersCustomServerTest extends Scope
         $this->assertSame([$id], \array_column($list->providers, '$id'));
     }
 
-    /** @return array{string, string} */
-    private function emailTarget(array $headers): array
+    /** The email target of a new user, created on the Rust API: Users has no PHP routes. */
+    private function emailTarget(array $headers): string
     {
         $userId = Id::unique();
-        $user = $this->php->call(Client::METHOD_POST, '/users', $headers, [
+        $user = $this->rust->call(Client::METHOD_POST, '/users', $headers, [
             'userId' => $userId,
             'email' => $userId . '@localhost.test',
             'name' => 'Topic subscriber',
         ]);
         $this->assertSame(201, $user['headers']['status-code']);
-        $targetId = $user['body']['targets'][0]['$id'];
 
-        return [$userId, $targetId];
+        return $user['body']['targets'][0]['$id'];
     }
 }
