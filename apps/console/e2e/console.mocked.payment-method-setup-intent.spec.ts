@@ -302,6 +302,22 @@ test.describe('add payment method with an incomplete one on file (mocked API)', 
     expect(state.deleted).toEqual([])
   })
 
+  test('a setup intent awaiting authentication is renewed before mounting', async ({
+    page,
+  }) => {
+    const state: MockState = { methods: [INCOMPLETE], deleted: [], created: 0 }
+    await mockApis(page, state)
+    await mockStripe(page, 'requires_action')
+
+    const dialog = await openAddPaymentMethod(page)
+
+    await expect(
+      dialog.locator(`[data-mocked-secret="${RENEWED_SECRET}_1"]`),
+    ).toBeAttached()
+    expect(state.renewed).toBe(1)
+    expect(state.created).toBe(0)
+  })
+
   test('a declined card gets a fresh setup intent before the next attempt', async ({
     page,
   }) => {
