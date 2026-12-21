@@ -298,6 +298,7 @@ mod tests {
             "/v1/storage/buckets/:bucketId/files/:fileId",
             "/v1/health",
             "/v1/health/version",
+            "/v1/health/db",
             "/v1/health/geo",
             "/v1/health/time",
             "/v1/functions/:functionId/executions",

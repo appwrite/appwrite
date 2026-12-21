@@ -134,6 +134,12 @@ impl<'a> ActionContext<'a> {
         self.0.platform_db()
     }
 
+    /// Database health exposes pool aliases and elapsed milliseconds in configuration order.
+    pub async fn database_health(&self) -> Result<Vec<(String, u64)>> {
+        let pools = crate::config::database_health_pools(&self.0.state.config.databases);
+        self.0.state.databases.health(pools).await
+    }
+
     /// Mark the request immediately before its first side effect so PHP cannot
     /// replay it, even if the operation later fails. See [`Context::commit`].
     pub fn commit(&mut self) {

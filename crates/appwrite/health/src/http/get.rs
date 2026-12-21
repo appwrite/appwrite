@@ -17,5 +17,5 @@ pub(crate) const ROUTE: Route = route!(
 );
 
 async fn action(ctx: &mut ActionContext<'_>, _: Params) -> Result<Reply> {
-    Ok(ctx.ok(&HealthStatus { name: "http", ping: 0, status: "pass" }))
+    Ok(ctx.ok(&HealthStatus { name: "http".into(), ping: 0, status: "pass" }))
 }
