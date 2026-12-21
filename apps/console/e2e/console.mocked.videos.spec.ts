@@ -1980,25 +1980,81 @@ function protectedMpd(origin: string, output: 'cmaf' | 'dash'): string {
 </MPD>`
 }
 
+/** The key tag CMAF's HLS playlists carry for FairPlay, as the API writes it. */
+function fairPlayKeyTag(): string {
+  const kid = [
+    DRM_KID.slice(0, 8),
+    DRM_KID.slice(8, 12),
+    DRM_KID.slice(12, 16),
+    DRM_KID.slice(16, 20),
+    DRM_KID.slice(20),
+  ].join('-')
+  return `METHOD=SAMPLE-AES,URI="skd://${kid}",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"`
+}
+
+/** The path of a CMAF rendition's file, as the API writes it into a playlist. */
+const cmafPath = (file: string) =>
+  `/v1/videos/${VIDEO_ID}/outputs/cmaf/renditions/rendition0000000000cmaf/${file}?project=${PROJECT_ID}`
+
+/** CMAF's HLS master of a protected video licensed for FairPlay. */
+function fairPlayMaster(): string {
+  return [
+    '#EXTM3U',
+    '#EXT-X-VERSION:7',
+    `#EXT-X-SESSION-KEY:${fairPlayKeyTag()}`,
+    '#EXT-X-STREAM-INF:BANDWIDTH=30000,RESOLUTION=96x54,CODECS="vp09.00.10.08.01.02.02.02.00"',
+    cmafPath('streams/0/playlist.m3u8'),
+    '',
+  ].join('\n')
+}
+
+/** The media playlist of that master: the encrypted cbcs fixture, one segment long. */
+function fairPlayMediaPlaylist(): string {
+  return [
+    '#EXTM3U',
+    '#EXT-X-VERSION:7',
+    '#EXT-X-TARGETDURATION:1',
+    '#EXT-X-PLAYLIST-TYPE:VOD',
+    '#EXT-X-MEDIA-SEQUENCE:0',
+    `#EXT-X-KEY:${fairPlayKeyTag()}`,
+    `#EXT-X-MAP:URI="${cmafPath('segments/drm-cbcs-init.mp4')}"`,
+    '#EXTINF:1.000,',
+    cmafPath('segments/drm-cbcs-segment0.m4s'),
+    '#EXT-X-ENDLIST',
+    '',
+  ].join('\n')
+}
+
 type ProtectedStreamCalls = {
   manifests: URL[]
+  playlists: URL[]
+  certificates: URL[]
   licenses: Array<{ url: URL; body: unknown }>
 }
 
 /**
  * The protected stream of `VIDEO_ID`, over the API mock: its DASH masters,
- * its encrypted segments and its Clear Key license route. `license` answers a
- * license request; by default it hands out the test key. `manifestError`
- * refuses the masters as the API does when no provider licenses the video.
+ * CMAF's HLS playlists, its encrypted segments, the FairPlay certificate, and
+ * the Clear Key and FairPlay license routes. `license` answers a license
+ * request; by default it hands out the test key as Clear Key does, which also
+ * serves the Clear Key module standing in for FairPlay (`stubFairPlayBrowser`).
+ * `certificate` answers the certificate request. `manifestError` refuses the
+ * masters as the API does when no provider licenses the video.
  */
 async function serveProtectedStream(
   page: Page,
   options: {
     license?: (route: Route) => Promise<void>
+    certificate?: (route: Route) => Promise<void>
     manifestError?: { code: number; type: string; message: string }
   } = {},
 ): Promise<ProtectedStreamCalls> {
-  const calls: ProtectedStreamCalls = { manifests: [], licenses: [] }
+  const calls: ProtectedStreamCalls = {
+    manifests: [],
+    playlists: [],
+    certificates: [],
+    licenses: [],
+  }
   await page.route(`**/v1/videos/${VIDEO_ID}/outputs/**`, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -2007,6 +2063,32 @@ async function serveProtectedStream(
       return route.fulfill({ status: 204, headers })
     }
     const file = url.pathname.split('/').pop() ?? ''
+    const cmaf = url.pathname.includes('/outputs/cmaf/')
+    if (cmaf && (file === 'master.m3u8' || file === 'playlist.m3u8')) {
+      calls.playlists.push(url)
+      if (options.manifestError && file === 'master.m3u8') {
+        return route.fulfill({
+          status: options.manifestError.code,
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify({ ...options.manifestError, version: '1.0' }),
+        })
+      }
+      return route.fulfill({
+        status: 200,
+        headers: { ...headers, 'content-type': 'application/x-mpegurl' },
+        body:
+          file === 'master.m3u8' ? fairPlayMaster() : fairPlayMediaPlaylist(),
+      })
+    }
+    if (url.pathname.endsWith('/licenses/fairplay/certificate')) {
+      calls.certificates.push(url)
+      if (options.certificate) return options.certificate(route)
+      return route.fulfill({
+        status: 200,
+        headers: { ...headers, 'content-type': 'application/octet-stream' },
+        body: Buffer.from('fairplay certificate'),
+      })
+    }
     if (file === 'master.mpd') {
       calls.manifests.push(url)
       if (options.manifestError) {
@@ -2023,7 +2105,10 @@ async function serveProtectedStream(
         body: protectedMpd(url.origin, output),
       })
     }
-    if (url.pathname.endsWith('/licenses/clearkey')) {
+    if (
+      url.pathname.endsWith('/licenses/clearkey') ||
+      url.pathname.endsWith('/licenses/fairplay')
+    ) {
       calls.licenses.push({ url, body: request.postDataJSON() })
       if (options.license) return options.license(route)
       return route.fulfill({
@@ -2131,36 +2216,68 @@ async function mockVideoProviders(
   return calls
 }
 
-/** A browser whose DRM module has only `keySystem`, decrypting `schemes`. */
-async function stubKeySystems(
-  page: Page,
-  keySystem: string,
-  schemes: string[],
-) {
-  await page.addInitScript(
-    ({ keySystem, schemes }) => {
-      navigator.requestMediaKeySystemAccess = async (system, iterable) => {
-        const configs = [...iterable]
-        const capability = configs[0]?.videoCapabilities?.[0] as
-          | { encryptionScheme?: string }
-          | undefined
-        if (
-          system !== keySystem ||
-          !schemes.includes(capability?.encryptionScheme ?? '')
-        ) {
-          throw new DOMException('Unsupported', 'NotSupportedError')
-        }
-        return {
-          keySystem: system,
-          getConfiguration: () => configs[0],
-          createMediaKeys: async () => {
-            throw new DOMException('Unsupported', 'NotSupportedError')
-          },
-        } as MediaKeySystemAccess
+/**
+ * A browser whose only DRM system is FairPlay, like Safari. Chrome has no
+ * FairPlay module, so its Clear Key module answers for `com.apple.fps`, both
+ * where the player probes (`requestMediaKeySystemAccess`) and where Shaka asks
+ * (`mediaCapabilities.decodingInfo`). The player takes its whole FairPlay path
+ * (CMAF's HLS playlist, the certificate, the FairPlay license route), and
+ * Chrome decrypts the cbcs fixture with the key the mocked license route hands
+ * out. Clear Key takes no certificate, so the certificate is accepted as
+ * Safari would accept it.
+ */
+async function stubFairPlayBrowser(page: Page) {
+  await page.addInitScript(() => {
+    const FAIRPLAY = 'com.apple.fps'
+    const asFairPlay = (access: MediaKeySystemAccess) =>
+      ({
+        keySystem: FAIRPLAY,
+        getConfiguration: () => access.getConfiguration(),
+        createMediaKeys: () => access.createMediaKeys(),
+      }) as MediaKeySystemAccess
+
+    const requestAccess = navigator.requestMediaKeySystemAccess.bind(navigator)
+    navigator.requestMediaKeySystemAccess = async (system, iterable) => {
+      if (system !== FAIRPLAY) {
+        throw new DOMException('Unsupported', 'NotSupportedError')
       }
-    },
-    { keySystem, schemes },
-  )
+      // Clear Key reads the init data Chrome finds in the segments.
+      const configs = [...iterable].map((config) => ({
+        ...config,
+        initDataTypes: ['cenc', 'keyids'],
+      }))
+      return asFairPlay(await requestAccess('org.w3.clearkey', configs))
+    }
+
+    const capabilities = navigator.mediaCapabilities
+    const decodingInfo = capabilities.decodingInfo.bind(capabilities)
+    capabilities.decodingInfo = async (config) => {
+      const keySystem = config.keySystemConfiguration?.keySystem
+      if (!keySystem || !config.keySystemConfiguration) {
+        return decodingInfo(config)
+      }
+      if (keySystem !== FAIRPLAY) {
+        return {
+          supported: false,
+          smooth: false,
+          powerEfficient: false,
+          keySystemAccess: null,
+        }
+      }
+      const info = await decodingInfo({
+        ...config,
+        keySystemConfiguration: {
+          ...config.keySystemConfiguration,
+          keySystem: 'org.w3.clearkey',
+          initDataType: 'cenc',
+        },
+      })
+      const access = info.keySystemAccess
+      return access ? { ...info, keySystemAccess: asFairPlay(access) } : info
+    }
+
+    MediaKeys.prototype.setServerCertificate = async () => true
+  })
 }
 
 async function expectProtectedPlayback(page: Page) {
@@ -2184,13 +2301,16 @@ test.describe('video DRM (mocked API)', () => {
     await open(page, `/${VIDEO_ID}`, (page) => page.locator('video').first())
 
     await expectProtectedPlayback(page)
-    // The DASH master names Clear Key; the HLS playlists name only FairPlay.
+    // Chrome plays CMAF through its DASH master, which names Clear Key; only
+    // FairPlay plays CMAF's HLS playlist.
     expect(stream.manifests.map((url) => url.pathname)).toContain(
       `/v1/videos/${VIDEO_ID}/outputs/cmaf/master.mpd`,
     )
     expect(
       api.manifests.some((url) => url.pathname.endsWith('/master.m3u8')),
     ).toBe(false)
+    expect(stream.playlists).toEqual([])
+    expect(stream.certificates).toEqual([])
     // The player marks the stream as protected and names its key system.
     await expect(
       page.locator('[data-player-protection="org.w3.clearkey"]'),
@@ -2280,13 +2400,66 @@ test.describe('video DRM (mocked API)', () => {
     ).toBeVisible()
   })
 
-  test('tells Safari viewers that FairPlay playback comes later', async ({
+  test("plays a protected CMAF video with FairPlay, through CMAF's HLS playlist, in a browser that only has FairPlay", async ({
     page,
   }) => {
     await selectSelfHostedProfile(page)
-    await stubKeySystems(page, 'com.apple.fps', ['cbcs'])
+    await stubFairPlayBrowser(page)
+    const hlsOutput: URL[] = []
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (url.pathname.includes('/outputs/hls/')) hlsOutput.push(url)
+    })
     await mockAppwriteApi(page, PROTECTED_VIDEO, [
       protectedRendition(VideoOutput.Cmaf, 'cbcs'),
+      protectedRendition(VideoOutput.Dash, 'cenc'),
+    ])
+    const stream = await serveProtectedStream(page)
+    await open(page, `/${VIDEO_ID}`, (page) => page.locator('video').first())
+
+    await expectProtectedPlayback(page)
+    // CMAF's own HLS playlist: never a DASH master, never the hls output.
+    expect(stream.playlists[0].pathname).toBe(
+      `/v1/videos/${VIDEO_ID}/outputs/cmaf/master.m3u8`,
+    )
+    expect(stream.manifests).toEqual([])
+    expect(hlsOutput).toEqual([])
+    // The player supplies the license and certificate URLs the playlist does not name.
+    expect(stream.certificates[0].pathname).toBe(
+      `/v1/videos/${VIDEO_ID}/outputs/cmaf/licenses/fairplay/certificate`,
+    )
+    expect(stream.licenses[0].url.pathname).toBe(
+      `/v1/videos/${VIDEO_ID}/outputs/cmaf/licenses/fairplay`,
+    )
+    // Every request carries the Console's access, the playlists included.
+    for (const url of [
+      ...stream.playlists,
+      ...stream.certificates,
+      ...stream.licenses.map((license) => license.url),
+    ]) {
+      expect(url.searchParams.get('mode')).toBe('admin')
+    }
+    await expect(
+      page.locator('[data-player-protection="com.apple.fps"]'),
+    ).toHaveAttribute('aria-label', 'Protected with FairPlay')
+
+    // The format menu offers CMAF alone.
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Stream format' }).click()
+    const format = (name: RegExp) => page.getByRole('menuitemradio', { name })
+    await expect(format(/^CMAF/)).toBeEnabled()
+    await expect(format(/^DASH/)).toBeDisabled()
+    await expect(format(/^DASH/)).toContainText('FairPlay decrypts CMAF only')
+    await expect(format(/^HLS/)).toBeDisabled()
+  })
+
+  test('asks for a CMAF rendition in a browser that only has FairPlay', async ({
+    page,
+  }) => {
+    await selectSelfHostedProfile(page)
+    await stubFairPlayBrowser(page)
+    await mockAppwriteApi(page, PROTECTED_VIDEO, [
+      protectedRendition(VideoOutput.Dash, 'cenc'),
     ])
     const stream = await serveProtectedStream(page)
     await page.goto(`/projects/${PROJECT_ID}/videos/${VIDEO_ID}`, {
@@ -2294,15 +2467,87 @@ test.describe('video DRM (mocked API)', () => {
     })
 
     const notice = page.locator('[data-player-state="drm-blocked"]')
-    await expect(notice).toHaveAttribute('data-drm-issue', 'fairplay-only', {
-      timeout: 60_000,
-    })
-    await expect(notice).toContainText('Protected playback in Safari is coming')
+    await expect(notice).toHaveAttribute(
+      'data-drm-issue',
+      'fairplay-needs-cmaf',
+      { timeout: 60_000 },
+    )
+    await expect(notice).toContainText(
+      'This video has no format this browser can decrypt',
+    )
     await expect(
       notice.getByRole('button', { name: 'Play source file' }),
     ).toBeVisible()
     // Nothing is requested that the browser could not open.
     expect(stream.manifests).toEqual([])
+    expect(stream.playlists).toEqual([])
+  })
+
+  test('links to the DRM providers when FairPlay cannot license the video', async ({
+    page,
+  }) => {
+    await selectSelfHostedProfile(page)
+    await stubFairPlayBrowser(page)
+    await mockAppwriteApi(page, PROTECTED_VIDEO, [
+      protectedRendition(VideoOutput.Cmaf, 'cbcs'),
+    ])
+    const stream = await serveProtectedStream(page, {
+      certificate: (route) =>
+        route.fulfill({
+          status: 409,
+          headers: {
+            ...corsHeaders(route),
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            message:
+              'No enabled video provider can license this video for the requested DRM system.',
+            code: 409,
+            type: 'video_protection_unavailable',
+            version: '1.0',
+          }),
+        }),
+    })
+    await open(page, `/${VIDEO_ID}`, (page) => page.locator('video').first())
+
+    const alert = page.getByRole('alert')
+    await expect(alert).toContainText(
+      'No enabled DRM provider can license this video. Connect and enable one in DRM providers.',
+      { timeout: 60_000 },
+    )
+    await expect(
+      alert.getByRole('link', { name: 'Open DRM providers' }),
+    ).toHaveAttribute('href', `/projects/${PROJECT_ID}/videos/providers`)
+    expect(stream.certificates.length).toBeGreaterThanOrEqual(1)
+    expect(stream.licenses).toEqual([])
+  })
+
+  test('links to the DRM providers when no provider can name the video in HLS', async ({
+    page,
+  }) => {
+    await selectSelfHostedProfile(page)
+    await stubFairPlayBrowser(page)
+    await mockAppwriteApi(page, PROTECTED_VIDEO, [
+      protectedRendition(VideoOutput.Cmaf, 'cbcs'),
+    ])
+    await serveProtectedStream(page, {
+      manifestError: {
+        code: 409,
+        type: 'video_protection_unavailable',
+        message:
+          'No enabled video provider can license this video for the requested DRM system.',
+      },
+    })
+    await open(page, `/${VIDEO_ID}`, (page) => page.locator('video').first())
+
+    const alert = page.getByRole('alert')
+    await expect(alert).toContainText(
+      'No enabled DRM provider can license this video. Connect and enable one in DRM providers.',
+      { timeout: 60_000 },
+    )
+    await expect(
+      alert.getByRole('link', { name: 'Open DRM providers' }),
+    ).toBeVisible()
   })
 
   test('says protected playback needs a secure connection', async ({

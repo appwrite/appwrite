@@ -4,8 +4,11 @@ import {
   describeDashFailure,
   describeShakaErrorDetail,
   drmCodecMime,
+  fairPlayPlayerConfig,
+  playsOnlyFairPlay,
   probeDrmSupport,
   probeKeySystemScheme,
+  protectedOutputDecryptable,
   resolveProtectedPlayback,
   servedCodec,
   type DrmSupport,
@@ -50,7 +53,18 @@ function fakeBrowser(
 const support = (
   systems: DrmSupport['systems'],
   patch: Partial<DrmSupport> = {},
-): DrmSupport => ({ secure: true, eme: true, allowed: true, systems, ...patch })
+): DrmSupport => ({
+  secure: true,
+  eme: true,
+  allowed: true,
+  mse: true,
+  systems,
+  ...patch,
+})
+
+/** Safari: FairPlay for cbcs, nothing else. */
+const safari = (patch: Partial<DrmSupport> = {}) =>
+  support({ fairplay: { cenc: false, cbcs: true } }, patch)
 
 const ready = (cmaf: number, dash: number) => ({
   cmaf: Array.from({ length: cmaf }, (_, i) => `cmaf${i}`),
@@ -102,13 +116,25 @@ describe('probing the browser', () => {
       nav: fakeBrowser({ 'org.w3.clearkey': { cenc: true, cbcs: true } }),
       secure: false,
       allowed: true,
+      mse: true,
     })
     expect(result).toEqual({
       secure: false,
       eme: true,
       allowed: true,
+      mse: true,
       systems: {},
     })
+  })
+
+  test('reports whether Media Source Extensions exist', async () => {
+    const result = await probeDrmSupport('h264', {
+      nav: fakeBrowser({}),
+      secure: true,
+      allowed: true,
+      mse: false,
+    })
+    expect(result.mse).toBe(false)
   })
 
   test('never offers Clear Key on WebKit, which grants it but cannot play it', async () => {
@@ -159,7 +185,7 @@ describe('choosing the output of a protected video', () => {
         ready(1, 1),
         support({ widevine: { cenc: true, cbcs: true } }),
       ),
-    ).toEqual({ kind: 'play', output: 'cmaf' })
+    ).toEqual({ kind: 'play', output: 'cmaf', manifest: 'dash' })
   })
 
   test('falls back to DASH for a browser that decrypts only cenc', () => {
@@ -168,7 +194,7 @@ describe('choosing the output of a protected video', () => {
         ready(1, 1),
         support({ playready: { cenc: true, cbcs: false } }),
       ),
-    ).toEqual({ kind: 'play', output: 'dash' })
+    ).toEqual({ kind: 'play', output: 'dash', manifest: 'dash' })
   })
 
   test('keeps a saved format the browser decrypts, and ignores one it cannot', () => {
@@ -176,11 +202,13 @@ describe('choosing the output of a protected video', () => {
     expect(resolveProtectedPlayback(ready(1, 1), both, 'dash')).toEqual({
       kind: 'play',
       output: 'dash',
+      manifest: 'dash',
     })
     const cencOnly = support({ widevine: { cenc: true, cbcs: false } })
     expect(resolveProtectedPlayback(ready(1, 1), cencOnly, 'cmaf')).toEqual({
       kind: 'play',
       output: 'dash',
+      manifest: 'dash',
     })
   })
 
@@ -190,7 +218,7 @@ describe('choosing the output of a protected video', () => {
         ready(1, 0),
         support({ widevine: { cenc: null, cbcs: null } }),
       ),
-    ).toEqual({ kind: 'play', output: 'cmaf' })
+    ).toEqual({ kind: 'play', output: 'cmaf', manifest: 'dash' })
   })
 
   test('blocks an insecure page first', () => {
@@ -202,13 +230,80 @@ describe('choosing the output of a protected video', () => {
     ).toEqual({ kind: 'blocked', reason: 'insecure' })
   })
 
-  test('names FairPlay for a browser that only has it', () => {
+  test("plays CMAF with FairPlay, through CMAF's HLS playlist, in a browser that only has FairPlay", () => {
+    expect(resolveProtectedPlayback(ready(1, 1), safari())).toEqual({
+      kind: 'play',
+      output: 'cmaf',
+      manifest: 'hls',
+    })
+  })
+
+  test('never plays DASH with FairPlay, even when DASH was the saved choice', () => {
+    expect(resolveProtectedPlayback(ready(1, 1), safari(), 'dash')).toEqual({
+      kind: 'play',
+      output: 'cmaf',
+      manifest: 'hls',
+    })
+  })
+
+  test('asks for a CMAF rendition when FairPlay is the only system and only DASH is ready', () => {
+    expect(resolveProtectedPlayback(ready(0, 2), safari())).toEqual({
+      kind: 'blocked',
+      reason: 'fairplay-needs-cmaf',
+    })
+  })
+
+  test('plays FairPlay only with Media Source Extensions, which fetch the stream with the viewer access', () => {
+    expect(
+      resolveProtectedPlayback(ready(1, 1), safari({ mse: false })),
+    ).toEqual({ kind: 'blocked', reason: 'unsupported' })
+  })
+
+  test('keeps the DASH manifests first in a browser that also has FairPlay', () => {
     expect(
       resolveProtectedPlayback(
         ready(1, 1),
-        support({ fairplay: { cenc: false, cbcs: true } }),
+        support({
+          widevine: { cenc: true, cbcs: true },
+          fairplay: { cenc: false, cbcs: true },
+        }),
       ),
-    ).toEqual({ kind: 'blocked', reason: 'fairplay-only' })
+    ).toEqual({ kind: 'play', output: 'cmaf', manifest: 'dash' })
+  })
+
+  test('never resolves to the hls output, and plays the HLS playlist only for CMAF', () => {
+    const supports = [
+      safari(),
+      safari({ mse: false }),
+      support({ widevine: { cenc: true, cbcs: true } }),
+      support({ widevine: { cenc: null, cbcs: null } }),
+      support({ playready: { cenc: true, cbcs: false } }),
+      support({}),
+    ]
+    const readies = [ready(1, 1), ready(1, 0), ready(0, 1), ready(0, 0)]
+    for (const browser of supports) {
+      for (const outputs of readies) {
+        for (const saved of [null, 'hls', 'cmaf', 'dash', 'source']) {
+          const result = resolveProtectedPlayback(outputs, browser, saved)
+          if (result.kind !== 'play') continue
+          expect(['cmaf', 'dash']).toContain(result.output)
+          if (result.manifest === 'hls') expect(result.output).toBe('cmaf')
+        }
+      }
+    }
+  })
+
+  test('offers CMAF and not DASH in the format menu of a FairPlay browser', () => {
+    expect(protectedOutputDecryptable(safari(), 'cmaf')).toBe(true)
+    expect(protectedOutputDecryptable(safari(), 'dash')).toBe(false)
+    expect(playsOnlyFairPlay(safari())).toBe(true)
+    expect(protectedOutputDecryptable(safari({ mse: false }), 'cmaf')).toBe(
+      false,
+    )
+    expect(
+      playsOnlyFairPlay(support({ widevine: { cenc: true, cbcs: true } })),
+    ).toBe(false)
+    expect(playsOnlyFairPlay(null)).toBe(false)
   })
 
   test('says when the browser decrypts neither output', () => {
@@ -219,6 +314,33 @@ describe('choosing the output of a protected video', () => {
     expect(
       resolveProtectedPlayback(ready(1, 1), support({}, { allowed: false })),
     ).toEqual({ kind: 'blocked', reason: 'embed-policy' })
+  })
+})
+
+describe('configuring Shaka for FairPlay', () => {
+  const config = fairPlayPlayerConfig({
+    licenseUrl:
+      'http://localhost/v1/videos/v/outputs/cmaf/licenses/fairplay?project=p',
+    certificateUrl:
+      'http://localhost/v1/videos/v/outputs/cmaf/licenses/fairplay/certificate?project=p',
+  })
+
+  test('licenses FairPlay alone, so the playlist keys of other systems stay unused', () => {
+    expect(Object.keys(config.drm.servers)).toEqual(['com.apple.fps'])
+    expect(config.drm.servers['com.apple.fps']).toContain(
+      '/outputs/cmaf/licenses/fairplay?',
+    )
+    expect(config.drm.preferredKeySystems).toEqual(['com.apple.fps'])
+  })
+
+  test('fetches the certificate from the CMAF certificate route', () => {
+    expect(config.drm.advanced['com.apple.fps'].serverCertificateUri).toContain(
+      '/outputs/cmaf/licenses/fairplay/certificate?',
+    )
+  })
+
+  test("streams through Media Source Extensions, not Safari's own HLS", () => {
+    expect(config.streaming.useNativeHlsForFairPlay).toBe(false)
   })
 })
 
@@ -240,6 +362,27 @@ function licenseFailure(status: number, body: unknown) {
         ],
       },
       { sessionId: 's' },
+    ],
+  }
+}
+
+/** A Shaka FairPlay certificate failure: 6017 wrapping the HTTP error of the certificate route. */
+function certificateFailure(status: number, body: unknown) {
+  return {
+    code: 6017,
+    category: 6,
+    data: [
+      {
+        code: 1001,
+        category: 1,
+        data: [
+          'http://localhost/v1/videos/v/outputs/cmaf/licenses/fairplay/certificate?project=p',
+          status,
+          JSON.stringify(body),
+          {},
+          5,
+        ],
+      },
     ],
   }
 }
@@ -325,11 +468,73 @@ describe('describing a protected playback failure', () => {
     ).toBe(DRM_FAILURE_COPY.unreachable)
   })
 
+  test('reads a refused FairPlay certificate as the license route refusal it is', () => {
+    const failure = describeDashFailure(
+      certificateFailure(409, { type: 'video_protection_unavailable' }),
+      'console',
+      { fairPlay: true },
+    )
+    expect(failure).toMatchObject({
+      status: 409,
+      type: 'video_protection_unavailable',
+      action: 'providers',
+      refusal: false,
+    })
+    expect(
+      describeDashFailure(
+        certificateFailure(409, { type: 'video_protection_unavailable' }),
+        'end-user',
+        { fairPlay: true },
+      ),
+    ).toMatchObject({ message: DRM_FAILURE_COPY.failed, action: null })
+    expect(
+      describeDashFailure(
+        { code: 6017, data: [{ code: 1002, data: [] }] },
+        'console',
+        { fairPlay: true },
+      )?.message,
+    ).toBe(DRM_FAILURE_COPY.unreachable)
+  })
+
+  test('blames the FairPlay certificate when the browser refuses it', () => {
+    expect(
+      describeDashFailure({ code: 6004, data: [] }, 'console', {
+        fairPlay: true,
+      }),
+    ).toMatchObject({
+      message: DRM_FAILURE_COPY.certificate,
+      action: 'providers',
+    })
+    expect(
+      describeDashFailure({ code: 6006, data: [] }, 'console', {
+        fairPlay: true,
+      })?.message,
+    ).toBe(DRM_FAILURE_COPY.certificate)
+    expect(
+      describeDashFailure({ code: 6004, data: [] }, 'end-user', {
+        fairPlay: true,
+      })?.action,
+    ).toBeNull()
+  })
+
+  test('blames the FairPlay key server when the browser cannot use its answer', () => {
+    expect(
+      describeDashFailure({ code: 6008, data: [] }, 'console', {
+        fairPlay: true,
+      }),
+    ).toMatchObject({
+      message: DRM_FAILURE_COPY.keyServer,
+      action: 'providers',
+    })
+  })
+
   test.each([
     [6001, DRM_FAILURE_COPY.noSystem],
     [6012, DRM_FAILURE_COPY.noSystem],
     [6002, DRM_FAILURE_COPY.cdm],
+    [6006, DRM_FAILURE_COPY.cdm],
     [6008, DRM_FAILURE_COPY.rejected],
+    [6015, DRM_FAILURE_COPY.certificate],
     [6014, DRM_FAILURE_COPY.expired],
     [4012, DRM_FAILURE_COPY.restricted],
     [6020, DRM_FAILURE_COPY.insecure],
@@ -359,6 +564,13 @@ describe('describing a protected playback failure', () => {
       ),
     ).toBe(
       '6 / 6007 / HTTP 424 / video_license_failed / http://localhost/v1/videos/v/outputs/cmaf/licenses/widevine?project=p',
+    )
+    expect(
+      describeShakaErrorDetail(
+        certificateFailure(409, { type: 'video_protection_unavailable' }),
+      ),
+    ).toBe(
+      '6 / 6017 / HTTP 409 / video_protection_unavailable / http://localhost/v1/videos/v/outputs/cmaf/licenses/fairplay/certificate?project=p',
     )
   })
 })
