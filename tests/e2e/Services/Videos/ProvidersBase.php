@@ -56,7 +56,7 @@ trait ProvidersBase
         $defaults = match ($type) {
             'widevine' => ['signer' => 'widevine_test', 'secret' => self::WIDEVINE_SECRET, 'iv' => self::WIDEVINE_IV, 'endpoint' => 'https://license.uat.widevine.com'],
             'playready' => ['endpoint' => 'https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(kid:{kid},contentkey:{key:base64},ckt:{type})'],
-            'fairplay' => ['certificate' => \base64_encode('certificate'), 'endpoint' => self::FAIRPLAY_ENDPOINT, 'secret' => self::FAIRPLAY_SECRET],
+            'fairplay' => ['certificate' => \base64_encode(self::fairPlayCertificate()), 'endpoint' => self::FAIRPLAY_ENDPOINT, 'secret' => self::FAIRPLAY_SECRET],
             default => [],
         };
 
@@ -64,6 +64,12 @@ trait ProvidersBase
             'providerId' => Id::unique(),
             'name' => \ucfirst($type),
         ], $defaults, $params));
+    }
+
+    /** A FairPlay application certificate, DER: self-signed for tests, its private key never kept. */
+    private static function fairPlayCertificate(): string
+    {
+        return (string) \file_get_contents(__DIR__ . '/../../../resources/fairplay.cer');
     }
 
     /**
@@ -160,7 +166,7 @@ trait ProvidersBase
 
         $given = $this->client->call(Client::METHOD_PATCH, $path, $this->providerHeaders(), [
             'endpoint' => 'https://example.org/fairplay',
-            'certificate' => \base64_encode('certificate'),
+            'certificate' => \base64_encode(self::fairPlayCertificate()),
             'secret' => self::FAIRPLAY_SECRET,
         ]);
         $this->assertSame(200, $given['headers']['status-code']);
@@ -335,6 +341,21 @@ trait ProvidersBase
         $notBase64 = $this->createProvider('fairplay', ['certificate' => '***']);
         $this->assertSame(400, $notBase64['headers']['status-code']);
         $this->assertSame('general_argument_invalid', $notBase64['body']['type']);
+
+        $notACertificate = $this->createProvider('fairplay', ['certificate' => \base64_encode('certificate')]);
+        $this->assertSame(400, $notACertificate['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $notACertificate['body']['type']);
+
+        // Devices fetch the certificate: a private key given in its place
+        // would be published to every one of them.
+        $key = \openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
+        $this->assertNotFalse($key);
+        $this->assertTrue(\openssl_pkey_export($key, $pem));
+        $lines = \array_filter(\explode("\n", (string) $pem), fn (string $line): bool => $line !== '' && !\str_starts_with($line, '-----'));
+        $privateKey = $this->createProvider('fairplay', ['certificate' => \implode('', $lines)]);
+        $this->assertSame(400, $privateKey['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $privateKey['body']['type']);
+        $this->assertStringContainsString('Never the private key', $privateKey['body']['message']);
 
         $unknownPlaceholder = $this->createProvider('playready', ['endpoint' => 'https://test.playready.microsoft.com/?k={secret}&ck={key:base64}']);
         $this->assertSame(400, $unknownPlaceholder['headers']['status-code']);

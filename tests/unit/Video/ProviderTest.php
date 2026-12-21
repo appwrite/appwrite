@@ -66,9 +66,15 @@ final class ProviderTest extends TestCase
     private function fairplay(): Provider
     {
         return $this->provider(Provider::FAIRPLAY, [
-            'certificate' => \base64_encode('certificate'),
+            'certificate' => \base64_encode(self::certificate()),
             'secret' => self::KEY_SERVER_SECRET,
         ], ['endpoint' => 'https://ksm.example.test/fairplay']);
+    }
+
+    /** A FairPlay application certificate, DER: self-signed for tests, its private key never kept. */
+    private static function certificate(): string
+    {
+        return (string) \file_get_contents(__DIR__ . '/../../resources/fairplay.cer');
     }
 
     public function testOffersEveryRealSystemEverywhere(): void
@@ -156,7 +162,7 @@ final class ProviderTest extends TestCase
 
     public function testDecodesTheFairPlayCertificate(): void
     {
-        $this->assertSame('certificate', $this->fairplay()->adapter(new Transport())->certificate());
+        $this->assertSame(self::certificate(), $this->fairplay()->adapter(new Transport())->certificate());
     }
 
     public function testReachesItsServerThroughTheTransportItIsGiven(): void

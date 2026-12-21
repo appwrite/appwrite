@@ -27,7 +27,7 @@ final class FairPlayTest extends Providers
 
     protected function provider(): \Utopia\Video\DRM\FairPlay
     {
-        return new FairPlay("\x30\x82certificate", self::ENDPOINT, self::SECRET);
+        return new FairPlay(self::certificate(), self::ENDPOINT, self::SECRET);
     }
 
     /**
@@ -36,7 +36,7 @@ final class FairPlayTest extends Providers
     private function connected(string $answer = "ckc\x00bytes"): array
     {
         $transport = new FakeTransport($answer);
-        $provider = new FairPlay("\x30\x82certificate", self::ENDPOINT, self::SECRET);
+        $provider = new FairPlay(self::certificate(), self::ENDPOINT, self::SECRET);
         $provider->setTransport($transport);
 
         return [$provider, $transport];
@@ -57,7 +57,26 @@ final class FairPlayTest extends Providers
 
     public function testServesItsCertificate(): void
     {
-        $this->assertSame("\x30\x82certificate", $this->provider()->certificate());
+        $this->assertSame(self::certificate(), $this->provider()->certificate());
+    }
+
+    /**
+     * Devices fetch the certificate, so a private key given in its place by
+     * mistake would be published to every one of them.
+     */
+    public function testRefusesAPrivateKeyAsItsCertificate(): void
+    {
+        $key = \openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
+        $this->assertNotFalse($key);
+        $this->assertTrue(\openssl_pkey_export($key, $pem));
+        $this->assertIsString($pem);
+        $lines = \array_filter(\explode("\n", $pem), fn (string $line): bool => $line !== '' && ! \str_starts_with($line, '-----'));
+        $der = (string) \base64_decode(\implode('', $lines), true);
+
+        $this->expectException(Input::class);
+        $this->expectExceptionMessage('Never the private key');
+
+        new FairPlay($der, self::ENDPOINT, self::SECRET);
     }
 
     /**
@@ -148,10 +167,18 @@ final class FairPlayTest extends Providers
     {
         return [
             'no certificate' => ['', self::ENDPOINT, self::SECRET],
-            'an endpoint that is not a URL' => ['certificate', 'ksm.example.test', self::SECRET],
-            'an endpoint of another scheme' => ['certificate', 'ftp://ksm.example.test/', self::SECRET],
-            'a short secret' => ['certificate', self::ENDPOINT, 'short'],
+            'bytes that are not a certificate' => ["\x30\x82certificate", self::ENDPOINT, self::SECRET],
+            'a certificate in PEM' => [self::pem(), self::ENDPOINT, self::SECRET],
+            'an endpoint that is not a URL' => [self::certificate(), 'ksm.example.test', self::SECRET],
+            'an endpoint of another scheme' => [self::certificate(), 'ftp://ksm.example.test/', self::SECRET],
+            'a short secret' => [self::certificate(), self::ENDPOINT, 'short'],
         ];
+    }
+
+    /** The test certificate as PEM text, which the class takes only as DER. */
+    private static function pem(): string
+    {
+        return "-----BEGIN CERTIFICATE-----\n".\chunk_split(\base64_encode(self::certificate()), 64, "\n")."-----END CERTIFICATE-----\n";
     }
 
     #[DataProvider('unusable')]

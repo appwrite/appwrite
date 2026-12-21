@@ -50,9 +50,9 @@ final class MultiTest extends Providers
 
     public function testServesTheCertificateOfItsFairPlayProvider(): void
     {
-        $multi = new Multi(new ClearKey(), new FairPlay('certificate', 'https://ksm.example.test/fairplay', \str_repeat('s', 32)));
+        $multi = new Multi(new ClearKey(), new FairPlay(self::certificate(), 'https://ksm.example.test/fairplay', \str_repeat('s', 32)));
 
-        $this->assertSame('certificate', $multi->certificate());
+        $this->assertSame(self::certificate(), $multi->certificate());
     }
 
     public function testHasNoCertificateWithoutFairPlay(): void
