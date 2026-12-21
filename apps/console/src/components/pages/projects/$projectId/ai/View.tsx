@@ -5,8 +5,10 @@ import { toast } from 'sonner'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { LogRetentionChip } from '@/components/global/shared/LogRetentionChip'
-import { Pagination } from '@/components/global/shared/Pagination'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
+import {
+  LogsPaginationFooter,
+  LogsPaginationSkeleton,
+} from '@/components/global/shared/LogsTable'
 import {
   formatActivityLogRetentionLabel,
   getActivityLogRetentionDaysFromPlan,
@@ -17,16 +19,15 @@ import {
   type AIGenerationType,
 } from '@/lib/ai/generations'
 import { AI_PRODUCT_ICON } from '@/lib/ai/product-icon'
-import { canSeeUsageNav } from '@/lib/console-access-checks'
 import {
   aiKeys,
   useDeleteAIGenerations,
   useOrganizationPlan,
-  useOrganizationScopes,
   useProject,
 } from '@/lib/react-query/hooks'
 import { aiGenerationsFilterColumns } from '@/lib/table-filters'
 import { useT } from '@/lib/i18n/translate'
+import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { AIPlanGate, useProjectSupportsAI } from '../shared/AIPlanGate'
 import { useProjectConnectDialog } from '../shared/ProjectConnectDialogContext'
@@ -38,15 +39,15 @@ import { DeleteGenerationDialog } from './_components/DeleteGenerationDialog'
 import { GenerationDetailsDrawer } from './_components/GenerationDetailsDrawer'
 import { GenerationsEmptyState } from './_components/GenerationsEmptyState'
 import { GenerationsPreview } from './_components/GenerationsPreview'
-import { GenerationsTable } from './_components/GenerationsTable'
-import { UsageCard } from './_components/UsageCard'
+import {
+  GenerationsTable,
+  GenerationsTableSkeleton,
+} from './_components/GenerationsTable'
 import { useAIAccess } from './_components/use-ai-access'
 import {
   AI_GENERATIONS_DEFAULT_SORT_PARAM,
   useGenerationsList,
 } from './_components/use-generations-list'
-
-const PAGE_SIZE_OPTIONS = [10, 25, 50, 100]
 
 const isGenerationType = (value: unknown): value is AIGenerationType =>
   AI_GENERATION_TYPES.includes(value as AIGenerationType)
@@ -62,8 +63,6 @@ export function View() {
   const search = useSearch({ strict: false }) as Record<string, unknown>
 
   const { project } = useProject(projectId)
-  const { features } = useConsoleProfile()
-  const { access } = useOrganizationScopes(project?.teamId)
   const { canCreateGenerations, canWriteProviders } = useAIAccess(projectId)
   const { plan } = useOrganizationPlan(project?.teamId)
   const projectConnect = useProjectConnectDialog()
@@ -82,7 +81,6 @@ export function View() {
   const createPermissionTooltip = noWritePermission
     ? t("You don't have permission to create generations.")
     : undefined
-  const showUsage = features.usageStats && canSeeUsageNav(access, features)
 
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -255,6 +253,10 @@ export function View() {
     hasFilters && list.filtersMatch && !hasGenerations && !list.isLoading
   const showsFirstRunEmptyState =
     !showLoading && !showError && !hasGenerations && !hasFilters
+  // The list fills the page edge to edge, like a function's executions; the
+  // other states stay in the page's column.
+  const showsList =
+    supportsAI && !planLoading && !showError && (showLoading || hasGenerations)
 
   const retentionLabel = formatActivityLogRetentionLabel(
     getActivityLogRetentionDaysFromPlan(plan),
@@ -310,6 +312,8 @@ export function View() {
       showRefresh
       onRefresh={() => void handleRefresh()}
       isRefreshing={isRefreshing}
+      fullWidth={showsList}
+      showToolbarBottomBorder={showsList}
     />
   )
 
@@ -331,113 +335,115 @@ export function View() {
   }
 
   return (
-    <div className="flex flex-col">
-      {header}
-
-      <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 sm:px-6 sm:pb-6">
-        {showError ? (
-          <div className="rounded-lg border border-border bg-card py-12 text-center">
-            <p className="text-[13px] text-muted-foreground">
-              {getErrorMessage(list.error) ||
-                t('Failed to load generations. Please try again.')}
-            </p>
-          </div>
-        ) : showLoading ? (
-          <div className="rounded-lg border border-border bg-card py-12 text-center">
-            <p className="text-[13px] text-muted-foreground">
-              {t('Loading generations...')}
-            </p>
-          </div>
-        ) : noFilterResults || (!hasGenerations && hasFilters) ? (
-          <EmptyState
-            icon={AI_PRODUCT_ICON}
-            isEmpty={false}
-            hasFilters={hasFilters}
-            variant="card"
-          />
-        ) : !hasGenerations ? (
-          <GenerationsEmptyState
-            projectId={projectId}
-            onCreate={openCreate}
-            createDisabled={noWritePermission}
-            createDisabledTooltip={createPermissionTooltip}
-            onConnect={
-              projectConnect
-                ? () => projectConnect.openConnect('ai')
-                : undefined
-            }
-            canAddProvider={canWriteProviders}
-          />
-        ) : (
-          <>
-            <GenerationsTable
-              projectId={projectId}
-              generations={generations}
-              selectedGenerationIds={selectedGenerations}
-              onToggleGeneration={toggleGeneration}
-              onToggleAll={toggleAll}
-              activeGenerationId={openGenerationId}
-              onOpenGeneration={showGeneration}
-              onDeleteGeneration={setDeleteGenerationId}
-              deleteDisabled={noWritePermission}
-            />
-            <Pagination
-              currentPage={list.page}
-              totalItems={list.total}
-              pageSize={list.pageSize}
-              pageSizeOptions={PAGE_SIZE_OPTIONS}
-              onPageChange={(page) => {
-                setSelectedGenerations(new Set())
-                list.goToPage(page)
-              }}
-              onPageSizeChange={(size) => {
-                setSelectedGenerations(new Set())
-                list.changePageSize(size)
-              }}
-              itemLabel={t('generations')}
-            />
-            {/* Below the list, so the filters stay next to the rows they filter. */}
-            {showUsage ? (
-              <div className="mt-6">
-                <UsageCard projectId={projectId} />
-              </div>
-            ) : null}
-          </>
-        )}
-
-        {noWritePermission ? null : (
-          <SpreadsheetBulkActionsBar
-            selectedCount={selectedGenerations.size}
-            selectionBadge={
-              selectedGenerations.size === 1
-                ? t('1 generation selected')
-                : t('{count} generations selected').replace(
-                    '{count}',
-                    String(selectedGenerations.size),
-                  )
-            }
-            onClearSelection={() => setSelectedGenerations(new Set())}
-            deleteDialogOpen={bulkDeleteDialogOpen}
-            onDeleteDialogOpenChange={setBulkDeleteDialogOpen}
-            deleteDialogTitle={
-              selectedGenerations.size === 1
-                ? t('Delete generation')
-                : t('Delete generations')
-            }
-            deleteDialogDescription={
-              selectedGenerations.size === 1
-                ? t(
-                    'Are you sure you want to delete this generation? This action cannot be undone. A file it saved to Storage stays in its bucket.',
-                  )
-                : t(
-                    'Are you sure you want to delete {count} generations? This action cannot be undone. Files saved to Storage stay in their buckets.',
-                  ).replace('{count}', String(selectedGenerations.size))
-            }
-            onConfirmDelete={handleBulkDelete}
-            isDeleting={deleteMutation.isPending}
-          />
-        )}
+    <div className={cn('flex min-h-0 flex-1 flex-col', showsList && 'h-full')}>
+      <div
+        className={cn(showsList && 'sticky top-0 z-20 shrink-0 bg-background')}
+      >
+        {header}
       </div>
+
+      {showsList ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {showLoading ? (
+            <>
+              <GenerationsTableSkeleton rowCount={list.pageSize} />
+              <LogsPaginationSkeleton />
+            </>
+          ) : (
+            <>
+              <GenerationsTable
+                projectId={projectId}
+                generations={generations}
+                selectedGenerationIds={selectedGenerations}
+                onToggleGeneration={toggleGeneration}
+                onToggleAll={toggleAll}
+                activeGenerationId={openGenerationId}
+                onOpenGeneration={showGeneration}
+                onDeleteGeneration={setDeleteGenerationId}
+                deleteDisabled={noWritePermission}
+              />
+              <LogsPaginationFooter
+                currentPage={list.page}
+                total={list.total}
+                pageSize={list.pageSize}
+                onPageChange={(page) => {
+                  setSelectedGenerations(new Set())
+                  list.goToPage(page)
+                }}
+                onPageSizeChange={(size) => {
+                  setSelectedGenerations(new Set())
+                  list.changePageSize(size)
+                }}
+                itemLabel={t('generations')}
+              />
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 sm:px-6 sm:pb-6">
+          {showError ? (
+            <div className="rounded-lg border border-border bg-card py-12 text-center">
+              <p className="text-[13px] text-muted-foreground">
+                {getErrorMessage(list.error) ||
+                  t('Failed to load generations. Please try again.')}
+              </p>
+            </div>
+          ) : noFilterResults || (!hasGenerations && hasFilters) ? (
+            <EmptyState
+              icon={AI_PRODUCT_ICON}
+              isEmpty={false}
+              hasFilters={hasFilters}
+              variant="card"
+            />
+          ) : (
+            <GenerationsEmptyState
+              projectId={projectId}
+              onCreate={openCreate}
+              createDisabled={noWritePermission}
+              createDisabledTooltip={createPermissionTooltip}
+              onConnect={
+                projectConnect
+                  ? () => projectConnect.openConnect('ai')
+                  : undefined
+              }
+              canAddProvider={canWriteProviders}
+            />
+          )}
+        </div>
+      )}
+
+      {noWritePermission ? null : (
+        <SpreadsheetBulkActionsBar
+          selectedCount={selectedGenerations.size}
+          selectionBadge={
+            selectedGenerations.size === 1
+              ? t('1 generation selected')
+              : t('{count} generations selected').replace(
+                  '{count}',
+                  String(selectedGenerations.size),
+                )
+          }
+          onClearSelection={() => setSelectedGenerations(new Set())}
+          deleteDialogOpen={bulkDeleteDialogOpen}
+          onDeleteDialogOpenChange={setBulkDeleteDialogOpen}
+          deleteDialogTitle={
+            selectedGenerations.size === 1
+              ? t('Delete generation')
+              : t('Delete generations')
+          }
+          deleteDialogDescription={
+            selectedGenerations.size === 1
+              ? t(
+                  'Are you sure you want to delete this generation? This action cannot be undone. A file it saved to Storage stays in its bucket.',
+                )
+              : t(
+                  'Are you sure you want to delete {count} generations? This action cannot be undone. Files saved to Storage stay in their buckets.',
+                ).replace('{count}', String(selectedGenerations.size))
+          }
+          onConfirmDelete={handleBulkDelete}
+          isDeleting={deleteMutation.isPending}
+        />
+      )}
 
       <DeleteGenerationDialog
         projectId={projectId}

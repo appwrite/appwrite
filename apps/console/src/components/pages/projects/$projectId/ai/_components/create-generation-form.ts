@@ -12,7 +12,6 @@ import {
   AIVideoResolution,
 } from '@appwrite.io/console'
 import {
-  AI_MEDIA_MODEL_SUGGESTIONS,
   AI_PARAM_LIMITS,
   type AIGenerationType,
   type AIMethodParams,
@@ -111,12 +110,12 @@ export function getInitialFormState(
   initial: CreateGenerationInitial = {},
 ): CreateGenerationFormState {
   const type = initial.type ?? 'text'
+  // The first model of each type comes from the providers, once they are listed.
   const models: Record<AIGenerationType, string> = {
-    // The first text model comes from the providers, once they are listed.
     text: '',
-    image: AI_MEDIA_MODEL_SUGGESTIONS.image[0] ?? '',
-    speech: AI_MEDIA_MODEL_SUGGESTIONS.speech[0] ?? '',
-    video: AI_MEDIA_MODEL_SUGGESTIONS.video[0] ?? '',
+    image: '',
+    speech: '',
+    video: '',
   }
   if (initial.model) models[type] = initial.model
 

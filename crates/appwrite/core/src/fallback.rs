@@ -215,11 +215,11 @@ impl Fallback {
                 continue;
             }
             for value in values {
-                forwarded = forwarded.header(name, value);
+                forwarded = forwarded.header(name, header_value(value)?);
             }
         }
         for line in request.cookie_lines() {
-            forwarded = forwarded.header(http::header::COOKIE, line);
+            forwarded = forwarded.header(http::header::COOKIE, header_value(line)?);
         }
         let client = request.header_line("x-forwarded-for");
         let socket = request.remote_addr().map(|address| address.to_string());
@@ -228,7 +228,7 @@ impl Fallback {
             (client, socket) => client.or(socket),
         };
         if let Some(chain) = chain {
-            forwarded = forwarded.header("x-forwarded-for", chain);
+            forwarded = forwarded.header("x-forwarded-for", header_value(&chain)?);
         }
         forwarded = forwarded.header(MARKER, "1");
         let forwarded = forwarded.body(request.body().clone()).map_err(|_| "request")?;
@@ -244,4 +244,10 @@ impl Fallback {
         response.flush();
         Ok(response)
     }
+}
+
+/// `value` as a header value, its bytes as they came: http 1.6 refuses non-ASCII text from a
+/// `&str`, but a header may carry it (obs-text), and PHP takes it as sent.
+fn header_value(value: &str) -> Result<http::HeaderValue, &'static str> {
+    http::HeaderValue::from_bytes(value.as_bytes()).map_err(|_| "request")
 }

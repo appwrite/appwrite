@@ -8,6 +8,7 @@ use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Utopia\Database\Query;
+use Utopia\System\System;
 
 final class ProjectKeysTest extends Scope
 {
@@ -37,14 +38,26 @@ final class ProjectKeysTest extends Scope
         $this->assertSame('active', $keys[0]->getAttribute('status'));
     }
 
-    public function testConsoleHasItsFirstKeyFromBoot(): void
+    public function testBootCreatesNoConsoleKey(): void
     {
-        // A console write on a stack nothing has backfilled: the console's key v1 is there, made when the server started
+        // CI runs this on the started stack before it migrates: the server's start wrote no console key
+        if (System::getEnv('_APP_E2E_FRESH_INSTANCE', 'disabled') !== 'enabled') {
+            $this->markTestSkipped('Requires a started instance that no migration has run on.');
+        }
+        // No console write: once the release encrypts with project keys, the console cannot write before it has its key
+        $key = $this->withFactory(fn ($factory) => $factory->platform()->getDocument('projectKeys', 'console-1'));
+
+        $this->assertTrue($key->isEmpty(), 'The server created the console key at boot');
+    }
+
+    public function testMigrationGivesTheConsoleItsFirstKey(): void
+    {
+        // CI runs the migration once the stack is up, as an upgrade does
         $this->getProject(true);
 
         $key = $this->withFactory(fn ($factory) => $factory->platform()->getDocument('projectKeys', 'console-1'));
 
-        $this->assertFalse($key->isEmpty(), 'The console has no key version 1');
+        $this->assertFalse($key->isEmpty(), 'The console has no key version 1 after the migration');
         $this->assertSame(1, $key->getAttribute('version'));
         $this->assertSame('console', $key->getAttribute('projectId'));
         $this->assertSame('active', $key->getAttribute('status'));

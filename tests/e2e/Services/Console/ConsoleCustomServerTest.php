@@ -12,6 +12,7 @@ use Utopia\Database\Query;
 
 final class ConsoleCustomServerTest extends Scope
 {
+    use ConsoleBase;
     use ProjectCustom;
     use SideServer;
 

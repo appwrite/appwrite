@@ -8,8 +8,10 @@ const AI_NAV_NAME = /^AI( New)?$/
 /**
  * The AI usage category shows only for an organization whose plan has the AI
  * service (`supportsAI`). It charts `ai.requests` and the two `ai.tokens.*`
- * metrics, and splits requests by the HTTP status they ended with and by
- * model, which the events carry as their resource ID.
+ * metrics, shows the share of input tokens read from the prompt cache
+ * (`ai.tokens.input.cached`, part of the input), and splits requests by the
+ * HTTP status they ended with and by model, which the events carry as their
+ * resource ID.
  *
  * The Appwrite API is mocked at the network layer and the real console pages
  * are asserted.
@@ -72,6 +74,7 @@ const SCOPES = ['projects.read', 'projects.write', 'billing.read', 'usage.read']
 const TOTALS: Record<string, number> = {
   'ai.requests': 1200,
   'ai.tokens.input': 3_400_000,
+  'ai.tokens.input.cached': 1_360_000,
   'ai.tokens.output': 612_000,
 }
 
@@ -299,6 +302,10 @@ test.describe('AI usage (mocked API)', () => {
     await expect(cardHeader(page, 'Output tokens')).toContainText(
       /^Output tokens612K\D/,
     )
+    // The cached part of the input, next to it: a share and a count.
+    await expect(
+      cardHeader(page, 'Input tokens').locator('xpath=..'),
+    ).toContainText('Cached40%1.4M tokens')
     await expect(aiNavLink(page)).toBeVisible()
 
     await expect(

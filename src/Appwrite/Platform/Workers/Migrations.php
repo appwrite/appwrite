@@ -111,7 +111,7 @@ class Migrations extends Action
             ->inject('getProjectDB')
             ->inject('queueForRealtime')
             ->inject('deviceForMigrations')
-            ->inject('deviceForFiles')
+            ->inject('deviceForPlatformFiles')
             ->inject('publisherForMails')
             ->inject('usage')
             ->inject('publisherForUsage')
@@ -962,7 +962,7 @@ class Migrations extends Action
             $permissions[] = Permission::read(Role::user($user->getId()));
         }
 
-        $this->dbForPlatform->createDocument('bucket_' . $bucket->getSequence(), new Document([
+        $file = $this->dbForPlatform->createDocument('bucket_' . $bucket->getSequence(), new Document([
             '$id' => $fileId,
             '$permissions' => $permissions,
             'bucketId' => $bucket->getId(),
@@ -994,18 +994,19 @@ class Migrations extends Action
         // The link is emailed, so it lives as long as the file itself does.
         $encoder = new JWT(SigningKey::current(), 'HS256', DATA_EXPORT_RETENTION, 0);
         $jwt = $encoder->encode([
-            'bucketId' => $bucketId,
-            'fileId' => $fileId,
-            'projectId' => $project->getId(),
-            'internal' => true,
-            'disposition' => 'attachment',
+            'resourceType' => TOKENS_RESOURCE_TYPE_FILES,
+            'projectId' => 'console',
+            'bucketId' => $bucket->getId(),
+            'fileId' => $file->getId(),
+            'bucketInternalId' => (string) $bucket->getSequence(),
+            'fileInternalId' => (string) $file->getSequence(),
         ]);
 
-        // Generate download URL with JWT
+        // Generate download URL with stateless resource token
         $endpoint = System::getEnv('_APP_DOMAIN', '');
         $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'enabled' ? 'https' : 'http';
 
-        $downloadUrl = "{$protocol}://{$endpoint}/v1/storage/buckets/{$bucketId}/files/{$fileId}/push?project={$project->getId()}&jwt={$jwt}";
+        $downloadUrl = "{$protocol}://{$endpoint}/v1/storage/buckets/{$bucketId}/files/{$fileId}/download?project=console&token={$jwt}";
 
         $options['downloadUrl'] = $downloadUrl;
         $migration->setAttribute('options', $options);
