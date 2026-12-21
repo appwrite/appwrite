@@ -469,11 +469,12 @@ final class NotificationsTest extends TestCase
                 'project' => ['$id' => 'project-x'],
                 'recipient' => 'victim@example.test',
                 'subject' => 'Verify your email for {{project}}',
-                'body' => '<p>Hello {{user}},</p><p><a href="{{redirect}}">Confirm</a></p><p>{{redirect}}</p>',
+                'body' => '<p>Hello {{user}},</p><p><a href="{{redirect}}">Confirm</a></p><p>{{redirect}}</p><p><img alt="a > b" title="{{team}}"></p>',
                 'bodyTemplate' => __DIR__ . '/../../../../app/config/locale/templates/email-base-styled.tpl',
                 'variables' => [
                     'user' => 'Go to https://www.evil.example',
                     'project' => 'evil.example/login',
+                    'team' => 'evil.example/team',
                     // The styled base prints the platform in the footer and in the logo's alt text.
                     'platform' => 'evil.example/platform',
                     'redirect' => 'https://cloud.example.test/verify?userId=1&secret=2',
@@ -495,6 +496,8 @@ final class NotificationsTest extends TestCase
         $this->assertStringNotContainsString('evil.example/login', $content);
         $this->assertSame(1, \substr_count($content, 'evil.example/platform'));
         $this->assertStringContainsString('alt="evil.example/platform logo"', $content);
+        // A ">" inside a quoted value does not end the tag, so the value after it is still left whole.
+        $this->assertStringContainsString('<img alt="a > b" title="evil.example/team">', $content);
 
         // The links the server built still work, in the button and where a template prints one bare.
         $this->assertStringContainsString('<a href="https://cloud.example.test/verify?userId=1&amp;secret=2">Confirm</a>', $content);

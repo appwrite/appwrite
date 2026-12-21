@@ -1005,7 +1005,25 @@ class Notifications extends Action
         // Each piece after the first opens inside a tag; what follows its ">" is text, or a style sheet.
         $pieces = \explode('<', $markup);
         foreach ($pieces as $index => $piece) {
-            $end = $index === 0 ? 0 : \strpos($piece, '>');
+            $end = 0;
+            if ($index > 0 && \str_starts_with($piece, '!')) {
+                // A comment or declaration quotes nothing, so an apostrophe in one opens no value.
+                $end = \strpos($piece, '>');
+            } elseif ($index > 0) {
+                // A ">" inside a quoted attribute value does not close the tag.
+                $quote = '';
+                $end = false;
+                foreach (\str_split($piece) as $offset => $character) {
+                    if ($quote !== '') {
+                        $quote = $character === $quote ? '' : $quote;
+                    } elseif ($character === '"' || $character === "'") {
+                        $quote = $character;
+                    } elseif ($character === '>') {
+                        $end = $offset;
+                        break;
+                    }
+                }
+            }
             if ($end === false || \stripos($piece, 'style') === 0) {
                 continue;
             }
