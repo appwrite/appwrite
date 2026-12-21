@@ -127,7 +127,8 @@ async fn connect(config: &Config, cycle: Cycle, telemetry: &dyn Telemetry) -> Re
         ConnectionManagerConfig::new().set_connection_timeout(Some(connect)).set_response_timeout(Some(reply));
     let redis = redis.get_connection_manager_with_config(timeouts).await.map_err(|error| failure(&error))?;
     let store = RedisStore::new(redis, format!("{KEY}{}", config.region()));
-    let publisher = Publisher::connect(&config.queue_dsn()).await.map_err(|error| failure(&error))?;
+    let queue = config.queue_dsn().map_err(|message| Failure::new("process.start", message))?;
+    let publisher = Publisher::connect(&queue).await.map_err(|error| failure(&error))?;
 
     // Moments missed while no replica could publish are caught up for a whole cycle: each one is
     // a slot that would otherwise wait for its next turn. The worker drops a moment a newer one

@@ -58,17 +58,23 @@ impl Config {
 
     /// Queue DSN, as Appwrite Cloud resolves the maintenance publisher's: `_APP_CONNECTIONS_QUEUE_MAINTENANCE`
     /// when it holds a DSN, else the connection it names (`queue` when empty) in
-    /// `_APP_CONNECTIONS_QUEUE`, otherwise the `_APP_REDIS_*` server.
-    pub fn queue_dsn(&self) -> String {
+    /// `_APP_CONNECTIONS_QUEUE`, otherwise the `_APP_REDIS_*` server. A name the list does not hold
+    /// is an error, as it is in PHP: another connection would take the slots where no worker reads.
+    pub fn queue_dsn(&self) -> Result<String, String> {
         let own = self.queue.dsn.as_ref().map_or("", |dsn| utopia_dsn::list::unnamed(dsn.expose()));
         if own.contains("://") {
-            return own.to_owned();
+            return Ok(own.to_owned());
         }
-        let name = if own.is_empty() { "queue" } else { own };
-        match self.queue.fallback.as_ref().map_or("", |list| utopia_dsn::list::named(list.expose(), name)) {
+        let list = self.queue.fallback.as_ref().map_or("", |list| list.expose());
+        if !own.is_empty() {
+            return utopia_dsn::list::find(list, own)
+                .map(str::to_owned)
+                .ok_or_else(|| format!("queue connection '{own}' is not in _APP_CONNECTIONS_QUEUE"));
+        }
+        Ok(match utopia_dsn::list::named(list, "queue") {
             "" => self.redis.dsn(),
             dsn => dsn.to_owned(),
-        }
+        })
     }
 
     /// DSN of the Redis the claim lives in, the one the PHP schedulers' `lock` pool connects to:
@@ -155,7 +161,7 @@ mod tests {
         assert_eq!(config.queue.name, "v1-maintenance");
         assert_eq!(config.period, 604_800);
         assert_eq!(config.region(), "default");
-        assert_eq!(config.queue_dsn(), "redis://redis:6379");
+        assert_eq!(config.queue_dsn().unwrap(), "redis://redis:6379");
         assert_eq!(config.lock_dsn(), "redis://redis:6379");
     }
 
@@ -168,8 +174,8 @@ mod tests {
             ("_APP_REDIS_PASS", "p@ss:w/rd"),
         ]);
 
-        assert_eq!(config.queue_dsn(), "redis://app:p%40ss%3Aw%2Frd@cache.internal:6380");
-        assert_eq!(config.lock_dsn(), config.queue_dsn());
+        assert_eq!(config.queue_dsn().unwrap(), "redis://app:p%40ss%3Aw%2Frd@cache.internal:6380");
+        assert_eq!(config.lock_dsn(), config.queue_dsn().unwrap());
     }
 
     #[test]
@@ -179,10 +185,21 @@ mod tests {
             load([("_APP_CONNECTIONS_QUEUE", list), ("_APP_CONNECTIONS_QUEUE_MAINTENANCE", own)]).queue_dsn()
         };
 
-        assert_eq!(queue(""), "nats://nats:4222?backoff=30,120");
-        assert_eq!(queue("feed"), "redis://dragonfly:6379");
-        assert_eq!(queue("maintenance=nats://nats:4222?replicas=3"), "nats://nats:4222?replicas=3");
-        assert_eq!(load([("_APP_CONNECTIONS_QUEUE_MAINTENANCE", "nats://nats:4222")]).queue_dsn(), "nats://nats:4222");
+        assert_eq!(queue("").unwrap(), "nats://nats:4222?backoff=30,120");
+        assert_eq!(queue("feed").unwrap(), "redis://dragonfly:6379");
+        assert_eq!(queue("maintenance=nats://nats:4222?replicas=3").unwrap(), "nats://nats:4222?replicas=3");
+        let own = load([("_APP_CONNECTIONS_QUEUE_MAINTENANCE", "nats://nats:4222")]);
+        assert_eq!(own.queue_dsn().unwrap(), "nats://nats:4222");
+    }
+
+    #[test]
+    fn a_queue_connection_the_list_does_not_hold_is_an_error() {
+        let named = |list: &str| {
+            load([("_APP_CONNECTIONS_QUEUE", list), ("_APP_CONNECTIONS_QUEUE_MAINTENANCE", "maintenance")]).queue_dsn()
+        };
+
+        assert!(named("feed=redis://dragonfly:6379,queue=nats://nats:4222").unwrap_err().contains("'maintenance'"));
+        assert!(named("").unwrap_err().contains("'maintenance'"));
     }
 
     #[test]
@@ -193,7 +210,7 @@ mod tests {
             ("_APP_REGION", "fra"),
         ]);
 
-        assert_eq!(config.queue_dsn(), "nats://nats:4222");
+        assert_eq!(config.queue_dsn().unwrap(), "nats://nats:4222");
         assert_eq!(config.lock_dsn(), "redis://locks:6379");
         assert_eq!(config.region(), "fra");
         assert_eq!(load([("_APP_CONNECTIONS_LOCKS", "redis://locks:6379")]).lock_dsn(), "redis://locks:6379");
