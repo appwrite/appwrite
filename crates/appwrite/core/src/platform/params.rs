@@ -384,6 +384,15 @@ impl<'a> ActionContext<'a> {
         Ok(())
     }
 
+    pub fn avatar_font(&self) -> Option<Arc<[u8]>> {
+        self.0.state.avatars.font.clone()
+    }
+
+    pub fn generated_avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
+        self.0.response_headers.push(("cache-control", "private, max-age=3888000".to_owned()));
+        super::Reply::with_body(utopia_http::StatusCode::OK, "image/png", data)
+    }
+
     pub fn avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
         // PHP appends this after the cache hook's miss headers.
         self.0.response_headers.push(("cache-control", "private, max-age=2592000".to_owned()));

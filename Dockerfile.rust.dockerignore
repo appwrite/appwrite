@@ -39,6 +39,7 @@
 !app/config/avatars/browsers
 !app/config/avatars/credit-cards
 !app/config/storage/logos
+!app/assets/fonts/inter-v8-latin-regular.ttf
 !app/assets/security/10k-common-passwords
 **/target
 !apps/task-stats-resources/Cargo.toml

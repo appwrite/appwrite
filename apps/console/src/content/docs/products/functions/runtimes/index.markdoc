@@ -148,7 +148,8 @@ Flutter and Static are for Sites. Every other runtime works for Functions and Si
 `java-21.0`
 `java-22`
 `java-25`
-* x86 / arm64 / armv7 / armv8
+`java-27`
+* x86 / arm64
 ---
 * {% icon icon="swift" size="l" /%}
 * [Swift](https://hub.docker.com/r/openruntimes/swift/tags)
@@ -277,6 +278,12 @@ Flutter and Static are for Sites. Every other runtime works for Functions and Si
 `php-8.3`
 `php-8.4`
 * x86 / arm64 / armv7 / armv8
+---
+* {% icon icon="java" size="l" /%}
+* [Java](https://hub.docker.com/r/openruntimes/java/tags)
+* `java-25`
+`java-27`
+* x86 / arm64
 ---
 * {% icon icon="ruby" size="l" /%}
 * [Ruby](https://hub.docker.com/r/openruntimes/ruby/tags)

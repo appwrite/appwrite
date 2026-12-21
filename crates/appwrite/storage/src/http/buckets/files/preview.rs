@@ -2,11 +2,10 @@
 //! `Modules/Storage/Http/Buckets/Files/Preview/Get.php`, with the response cache of the `api`
 //! group's init and shutdown hooks (`app/controllers/shared/api.php`).
 //!
-//! A cached preview is served whatever it was rendered with: the bytes are PHP's. A miss is
-//! rendered through `utopia_image::Canvas` (the library PHP's ext-utopia `Canvas` is built from),
-//! supporting resizes, automatic gravity (`_APP_AUTOGRAVITY_HOST`), borders, radius, opacity,
-//! rotation, background, file-type logos, and JPEG, PNG, GIF, WebP and AVIF output. Only AVIF/HEIC
-//! inputs and HEIC output (`libheif` is not linked) stay refused as unported ([`Unported`]).
+//! A cached preview is served directly. A miss is rendered through `utopia_image::Canvas` (the
+//! library PHP's ext-utopia `Canvas` is built from), supporting resizes, automatic gravity
+//! (`_APP_AUTOGRAVITY_HOST`), borders, radius, opacity, rotation, background, file-type logos,
+//! AVIF/HEIC decoding via `libheif`, and JPEG, PNG, GIF, WebP, AVIF and HEIC output.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -18,19 +17,17 @@ use utopia_database::datetime::Timestamp;
 use utopia_database::validator::authorization::Input;
 use utopia_database::{Document, PermissionType};
 use utopia_http::Response;
-use utopia_image::{Canvas, FocalPoint, Format, Gravity, Limits, OutputFormat, Transform};
+use utopia_image::{Canvas, FocalPoint, Gravity, Limits, OutputFormat, Transform};
 use utopia_validators::object::{HexColor, Range, Text, Type, WhiteList};
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Limit, Part, Route};
-use appwrite_core::unported::refuse;
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use super::contents;
 use crate::response_cache::{self, Store};
-use crate::unported::Unported;
 use crate::{FILES_READ, GROUPS, LABELS};
 
 const PATH: &str = "/v1/storage/buckets/:bucketId/files/:fileId/preview";
@@ -165,15 +162,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     action: action,
 );
 
-/// The preview: a cached one when there is one, else one rendered here or refused to PHP.
+/// The preview: a cached one when there is one, else rendered here.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let mut load = None;
     let served = serve(context, &mut load).await;
-    // A refused request goes to PHP, whose init hook loads (and counts) the entry again.
-    let refused = context.response_headers.iter().any(|(name, _)| *name == appwrite_core::unported::HEADER);
-    if let Some(result) = load
-        && !refused
-    {
+    if let Some(result) = load {
         context.state.telemetry.counter(LOADS, None, None).add(1, &[("result", result.into())]);
     }
     served
@@ -267,7 +260,8 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
         "gif" => OutputFormat::Gif,
         "webp" => OutputFormat::Webp,
         "avif" => OutputFormat::Avif,
-        _ => return Err(refuse(context, Unported::Codec)),
+        "heic" => OutputFormat::Heic,
+        _ => return Err(Error::new(ErrorType::StorageFileTypeUnsupported)),
     };
 
     let source = if let Some(relative) = logo_relative {
@@ -287,10 +281,6 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
         }
         contents::whole(context, device, &file, &file_path).await?
     };
-
-    if matches!(Format::detect(&source), Ok(Format::Avif | Format::Heic)) {
-        return Err(refuse(context, Unported::Codec));
-    }
 
     let canvas = match Canvas::decode(&source, limits()) {
         Ok(canvas) => canvas,

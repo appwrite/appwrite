@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
+qrcodegen.workspace = true
 utopia-async.workspace = true
 utopia-image.workspace = true
 serde_json.workspace = true

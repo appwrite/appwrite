@@ -416,17 +416,56 @@ async fn autogravity_detects_caches_and_validates() {
     cleanup(test);
 }
 
-/// What this port leaves to PHP: HEIC output (`libheif` is not linked), refused with
-/// `general_not_implemented` and its reason, nothing rendered or recorded.
+/// HEIC and AVIF inputs decode through `libheif`, and `output=heic` encodes directly when the
+/// host's `libheif` provides an HEVC encoder (or returns `storage_file_type_unsupported` when
+/// it does not) — never refusing as unported.
 #[utopia_async::test]
-async fn the_rest_is_refused_to_php() {
-    let (platform, db) = serving("previews-refused").await;
-    let answer = preview(&platform, "png", "output=heic", &[ADA]).await;
-    assert_eq!(answer.kind(), "general_not_implemented");
-    assert_eq!(answer.header("x-appwrite-unported-reason"), "previewCodec");
-    settle().await;
-    assert!(db.find("cache", Vec::new(), utopia_database::PermissionType::Read).await.unwrap().is_empty());
-    cleanup("previews-refused");
+async fn heic_and_avif_previews_render_through_libheif() {
+    let test = "previews-libheif";
+    let (platform, db) = serving(test).await;
+    let dir = directory(test);
+
+    let heic_bytes = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../packages/image/tests/resources/resize/100x100.heic"),
+    )
+    .unwrap();
+    put(&db, &dir, "heic", "photo.heic", "image/heic", &heic_bytes).await;
+
+    let from_heic = preview(&platform, "heic", "width=24&output=jpg", &[ADA]).await;
+    assert_eq!(from_heic.status, 200, "{}", String::from_utf8_lossy(&from_heic.body));
+    assert_eq!(from_heic.header("content-type"), "image/jpeg");
+    assert_eq!(from_heic.header("x-appwrite-unported-reason"), "");
+    assert_eq!(utopia_image::Canvas::dimensions(&from_heic.body).unwrap(), (24, 24));
+
+    let avif_bytes = utopia_image::Canvas::decode(&image(OutputFormat::Png), utopia_image::Limits::default())
+        .unwrap()
+        .encode(OutputFormat::Avif, Some(60))
+        .unwrap();
+    assert_eq!(utopia_image::Format::detect(&avif_bytes).unwrap(), utopia_image::Format::Avif);
+    put(&db, &dir, "avif-in", "photo.heic", "image/heic", &avif_bytes).await;
+
+    let from_avif = preview(&platform, "avif-in", "width=20&output=png", &[ADA]).await;
+    assert_eq!(from_avif.status, 200, "{}", String::from_utf8_lossy(&from_avif.body));
+    assert_eq!(from_avif.header("content-type"), "image/png");
+    assert_eq!(from_avif.header("x-appwrite-unported-reason"), "");
+    assert_eq!(utopia_image::Canvas::dimensions(&from_avif.body).unwrap(), (20, 15));
+
+    let to_heic = preview(&platform, "png", "width=16&output=heic", &[ADA]).await;
+    assert_eq!(to_heic.header("x-appwrite-unported-reason"), "");
+    let has_hevc_encoder = utopia_image::Canvas::blank(4, 4, "#000000", utopia_image::Limits::default())
+        .unwrap()
+        .encode(OutputFormat::Heic, None)
+        .is_ok();
+    if has_hevc_encoder {
+        assert_eq!(to_heic.status, 200, "{}", String::from_utf8_lossy(&to_heic.body));
+        assert_eq!(to_heic.header("content-type"), "image/heic");
+        assert_eq!(utopia_image::Format::detect(&to_heic.body).unwrap(), utopia_image::Format::Heic);
+    } else {
+        assert_eq!((to_heic.status, to_heic.kind().as_str()), (400, "storage_file_type_unsupported"));
+    }
+
+    cleanup(test);
 }
 
 /// PHP's own answers: invalid params, a damaged image and a missing file.

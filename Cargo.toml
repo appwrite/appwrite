@@ -86,6 +86,7 @@ appwrite-health = { path = "crates/appwrite/health" }
 appwrite-locale = { path = "crates/appwrite/locale" }
 appwrite-logging = { path = "crates/appwrite/logging" }
 appwrite-messaging = { path = "crates/appwrite/messaging" }
+appwrite-projects = { path = "crates/appwrite/projects" }
 appwrite-proxy = { path = "crates/appwrite/proxy" }
 appwrite-reviews = { path = "crates/appwrite/reviews" }
 appwrite-storage = { path = "crates/appwrite/storage" }
@@ -211,6 +212,7 @@ opentelemetry = { version = "0.33", default-features = false, features = ["metri
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
 futures-executor = { version = "0.3", default-features = false, features = ["std"] }
 png = "0.18"
+qrcodegen = "1.8"
 # #[derive(Config)] (utopia-config-derive). `full`: a validator in an attribute is any expression.
 proc-macro2 = "1"
 quote = "1"
