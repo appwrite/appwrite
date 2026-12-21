@@ -9,7 +9,7 @@ use Utopia\System\System;
 
 final class HTTPTest extends HealthBase
 {
-    public function testHTTPSuccess(): void
+    private function healthHeaders(): array
     {
         // Create the project on the normal endpoint before exercising the Health module directly.
         $projectId = $this->getProjectId();
@@ -21,12 +21,18 @@ final class HTTPTest extends HealthBase
             $this->client->addHeader('x-appwrite-fallback', '1');
         }
 
+        return ['x-appwrite-project' => $projectId];
+    }
+
+    public function testHTTPSuccess(): void
+    {
+        $headers = $this->healthHeaders();
+
         // The container probe calls the public version endpoint without a project.
         $version = $this->client->call(Client::METHOD_GET, '/health/version');
         $this->assertSame(200, $version['headers']['status-code']);
         $this->assertSame(['version' => APP_VERSION_STABLE], $version['body']);
 
-        $headers = ['x-appwrite-project' => $projectId];
         $guest = $this->client->call(Client::METHOD_GET, '/health', $headers);
         $this->assertSame(401, $guest['headers']['status-code']);
         $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
@@ -38,5 +44,21 @@ final class HTTPTest extends HealthBase
             'ping' => 0,
             'status' => 'pass',
         ], $response['body']);
+    }
+
+    public function testGetGeo(): void
+    {
+        $headers = $this->healthHeaders();
+        $guest = $this->client->call(Client::METHOD_GET, '/health/geo', $headers);
+        $this->assertSame(401, $guest['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
+
+        $response = $this->callGet('/health/geo');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(['name', 'ping', 'status'], array_keys($response['body']));
+        $this->assertSame('geo', $response['body']['name']);
+        $this->assertSame('pass', $response['body']['status']);
+        $this->assertIsInt($response['body']['ping']);
+        $this->assertGreaterThanOrEqual(0, $response['body']['ping']);
     }
 }
