@@ -336,10 +336,15 @@ Database::addFilter(
             return \json_encode(['data' => $data, 'method' => OpenSSL::CIPHER_AES_128_GCM, 'iv' => \bin2hex($iv), 'tag' => \bin2hex($tag ?? ''), 'version' => $version], JSON_UNESCAPED_SLASHES);
         }
 
-        $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
-        $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization());
-        $platform = $factory->platform(); // A platform row reads its key and owner on the caller's handle, as decode does
-        $platform = !$database->hasSharedTables() && $database->getNamespace() === $platform->getNamespace() && $database->getHostname() === $platform->getHostname() ? $database : $platform;
+        // One platform handle per caller handle, not per value
+        static $platforms = new \WeakMap();
+        $platform = $platforms[$database] ??= (function (): Database {
+            $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
+
+            return $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+        })();
+        // A platform row reads its key and owner on the caller's handle, whose transaction may hold the pool's only connection
+        $platform = \Appwrite\Encryption\Project\Owner::isPlatform($platform, $database) ? $database : $platform;
         $collection = $collection !== '' ? $collection : $document->getCollection();
         $project = \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document);
         $projectKeys = new Keys($platform, new Env());
