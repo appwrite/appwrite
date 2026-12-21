@@ -11,7 +11,6 @@
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
-use utopia_http::Method;
 
 /// The Databases module.
 pub struct Databases;
@@ -27,68 +26,8 @@ const ROWS_WRITE: &[&str] = &["rows.write", "documents.write"];
 const LABELS: Labels =
     Labels { resource_type: Some("databases"), read_ahead: Some(read_ahead::read_ahead), ..Labels::NONE };
 
-/// A Databases route: `METHOD "path"`, its SDK namespace, then its labels by name (`usage`:
-/// `usage.resource`).
-macro_rules! route {
-    (
-        $method:ident $path:literal,
-        namespace: $namespace:literal,
-        name: $name:literal,
-        sdk: $sdk:literal,
-        scopes: $scopes:expr,
-        usage: $usage:literal,
-        $(before_auth: $check:path,)?
-        action: $action:path
-    ) => {
-        appwrite_core::route! {
-            $crate::Method::$method, $path,
-            namespace: $namespace,
-            name: $name,
-            sdk: $sdk,
-            scopes: $scopes,
-            groups: $crate::GROUPS,
-            labels: $crate::Labels { usage_resource: $usage, $(before_auth: Some($check),)? ..$crate::LABELS },
-            action: $action,
-        }
-    };
-    // A write: its event (`None` for one the action sets), audit and rate limits, which a shadow
-    // process may run as a dry run (`appwrite_core::shadow`).
-    (
-        $method:ident $path:literal,
-        namespace: $namespace:literal,
-        name: $name:literal,
-        sdk: $sdk:literal,
-        scopes: $scopes:expr,
-        event: $event:expr,
-        audit: ($audit_event:literal, $audit_resource:literal),
-        abuse: $abuse:expr,
-        $(check_relationships: $api:expr,)?
-        usage: $usage:literal,
-        action: $action:path
-    ) => {
-        appwrite_core::route! {
-            $crate::Method::$method, $path,
-            namespace: $namespace,
-            name: $name,
-            sdk: $sdk,
-            scopes: $scopes,
-            event: $event,
-            audit: Some(appwrite_core::platform::Audit { event: $audit_event, resource: $audit_resource }),
-            groups: $crate::GROUPS,
-            labels: $crate::Labels {
-                usage_resource: $usage,
-                abuse: $abuse,
-                dry_run: true,
-                before_auth: Some($crate::write::before_auth),
-                $(before_abuse: Some(|context| Box::pin($crate::write::check_relationships(context, $api))),)?
-                ..$crate::LABELS
-            },
-            action: $action,
-        }
-    };
-}
-
 mod api;
+mod commit;
 mod http;
 pub mod list_cache;
 mod metadata;
@@ -858,6 +797,408 @@ mod tests {
                 "tablesDB",
                 "updateEnumColumn",
             ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/float",
+                "createFloatAttribute",
+                "databases",
+                "createFloatAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/float/:key",
+                "updateFloatAttribute",
+                "databases",
+                "updateFloatAttribute",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/integer",
+                "createIntegerAttribute",
+                "databases",
+                "createIntegerAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/integer/:key",
+                "updateIntegerAttribute",
+                "databases",
+                "updateIntegerAttribute",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/bigint",
+                "createBigIntAttribute",
+                "databases",
+                "createBigIntAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/bigint/:key",
+                "updateBigIntAttribute",
+                "databases",
+                "updateBigIntAttribute",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/float",
+                "createFloatColumn",
+                "tablesDB",
+                "createFloatColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/float/:key",
+                "updateFloatColumn",
+                "tablesDB",
+                "updateFloatColumn",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/integer",
+                "createIntegerColumn",
+                "tablesDB",
+                "createIntegerColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/integer/:key",
+                "updateIntegerColumn",
+                "tablesDB",
+                "updateIntegerColumn",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/bigint",
+                "createBigIntColumn",
+                "tablesDB",
+                "createBigIntColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/bigint/:key",
+                "updateBigIntColumn",
+                "tablesDB",
+                "updateBigIntColumn",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/string",
+                "createStringAttribute",
+                "databases",
+                "createStringAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/string/:key",
+                "updateStringAttribute",
+                "databases",
+                "updateStringAttribute",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/varchar",
+                "createVarcharAttribute",
+                "databases",
+                "createVarcharAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/varchar/:key",
+                "updateVarcharAttribute",
+                "databases",
+                "updateVarcharAttribute",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/text",
+                "createTextAttribute",
+                "databases",
+                "createTextAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/text/:key",
+                "updateTextAttribute",
+                "databases",
+                "updateTextAttribute",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/mediumtext",
+                "createMediumtextAttribute",
+                "databases",
+                "createMediumtextAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/mediumtext/:key",
+                "updateMediumtextAttribute",
+                "databases",
+                "updateMediumtextAttribute",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/longtext",
+                "createLongtextAttribute",
+                "databases",
+                "createLongtextAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/longtext/:key",
+                "updateLongtextAttribute",
+                "databases",
+                "updateLongtextAttribute",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/string",
+                "createStringColumn",
+                "tablesDB",
+                "createStringColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/string/:key",
+                "updateStringColumn",
+                "tablesDB",
+                "updateStringColumn",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/varchar",
+                "createVarcharColumn",
+                "tablesDB",
+                "createVarcharColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/varchar/:key",
+                "updateVarcharColumn",
+                "tablesDB",
+                "updateVarcharColumn",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/text",
+                "createTextColumn",
+                "tablesDB",
+                "createTextColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/text/:key",
+                "updateTextColumn",
+                "tablesDB",
+                "updateTextColumn",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext",
+                "createMediumtextColumn",
+                "tablesDB",
+                "createMediumtextColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext/:key",
+                "updateMediumtextColumn",
+                "tablesDB",
+                "updateMediumtextColumn",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/longtext",
+                "createLongtextColumn",
+                "tablesDB",
+                "createLongtextColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/longtext/:key",
+                "updateLongtextColumn",
+                "tablesDB",
+                "updateLongtextColumn",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/line",
+                "createLineAttribute",
+                "databases",
+                "createLineAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/line/:key",
+                "updateLineAttribute",
+                "databases",
+                "updateLineAttribute",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/point",
+                "createPointAttribute",
+                "databases",
+                "createPointAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/point/:key",
+                "updatePointAttribute",
+                "databases",
+                "updatePointAttribute",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/polygon",
+                "createPolygonAttribute",
+                "databases",
+                "createPolygonAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/polygon/:key",
+                "updatePolygonAttribute",
+                "databases",
+                "updatePolygonAttribute",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/line",
+                "createLineColumn",
+                "tablesDB",
+                "createLineColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/line/:key",
+                "updateLineColumn",
+                "tablesDB",
+                "updateLineColumn",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/point",
+                "createPointColumn",
+                "tablesDB",
+                "createPointColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/point/:key",
+                "updatePointColumn",
+                "tablesDB",
+                "updatePointColumn",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/polygon",
+                "createPolygonColumn",
+                "tablesDB",
+                "createPolygonColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/polygon/:key",
+                "updatePolygonColumn",
+                "tablesDB",
+                "updatePolygonColumn",
+            ),
+            (
+                "POST",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/relationship",
+                "createRelationshipAttribute",
+                "databases",
+                "createRelationshipAttribute",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/attributes/relationship/:key",
+                "updateRelationshipAttribute",
+                "databases",
+                "updateRelationshipAttribute",
+            ),
+            (
+                "POST",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/relationship",
+                "createRelationshipColumn",
+                "tablesDB",
+                "createRelationshipColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/tablesdb/:databaseId/tables/:tableId/columns/relationship/:key",
+                "updateRelationshipColumn",
+                "tablesDB",
+                "updateRelationshipColumn",
+            ),
+            (
+                "PATCH",
+                "/v1/databases/:databaseId/collections/:collectionId/documents",
+                "updateDocuments",
+                "databases",
+                "updateDocuments",
+            ),
+            (
+                "PUT",
+                "/v1/databases/:databaseId/collections/:collectionId/documents",
+                "upsertDocuments",
+                "databases",
+                "upsertDocuments",
+            ),
+            (
+                "DELETE",
+                "/v1/databases/:databaseId/collections/:collectionId/documents",
+                "deleteDocuments",
+                "databases",
+                "deleteDocuments",
+            ),
+            ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "updateRows", "tablesDB", "updateRows"),
+            ("PUT", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "upsertRows", "tablesDB", "upsertRows"),
+            ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "deleteRows", "tablesDB", "deleteRows"),
+            (
+                "GET",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId",
+                "getDocumentsDBDocument",
+                "documentsDB",
+                "getDocument",
+            ),
+            (
+                "GET",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents",
+                "listDocumentsDBDocuments",
+                "documentsDB",
+                "listDocuments",
+            ),
+            (
+                "POST",
+                "/v1/documentsdb/:databaseId/collections/:collectionId/documents/query",
+                "createDocumentsDBDocumentsQuery",
+                "documentsDB",
+                "createQuery",
+            ),
+            (
+                "GET",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId",
+                "getVectorsDBDocument",
+                "vectorsDB",
+                "getDocument",
+            ),
+            (
+                "GET",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents",
+                "listVectorsDBDocuments",
+                "vectorsDB",
+                "listDocuments",
+            ),
+            (
+                "POST",
+                "/v1/vectorsdb/:databaseId/collections/:collectionId/documents/query",
+                "createVectorsDBDocumentsQuery",
+                "vectorsDB",
+                "createQuery",
+            ),
         ];
         assert_eq!(routes, expected);
     }
@@ -880,7 +1221,9 @@ mod tests {
                 (write || post_query)
                     && (route.is_rust()
                         || transaction
+                        || (post_query && route.namespace() == "documentsDB")
                         || embeddings
+                        || route.scopes().contains(&"documents.write")
                         || route.scopes().iter().any(|scope| scope.ends_with(".documents.write"))),
                 "{}",
                 route.path()

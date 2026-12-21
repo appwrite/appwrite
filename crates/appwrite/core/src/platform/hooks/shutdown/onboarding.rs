@@ -202,17 +202,13 @@ mod onboarding_tests {
         assert!(Project::from(&row).onboarding.is_none());
     }
 
-    /// The stages match `app/config/onboarding.php`.
+    /// The stages match `app/config/onboarding.json`.
     #[test]
     fn stages_follow_the_php_config() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/onboarding.php");
-        let php = std::fs::read_to_string(path).expect("onboarding.php");
-        let keys: Vec<&str> = php
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.starts_with('\'') && l.contains("=> true,"))
-            .filter_map(|l| l[1..].split('\'').next())
-            .collect();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/onboarding.json");
+        let source = std::fs::read_to_string(path).expect("onboarding.json");
+        let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&source).unwrap();
+        let keys: Vec<&str> = map.iter().filter(|(_, v)| v.as_bool() == Some(true)).map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, super::ONBOARDING);
     }
 }

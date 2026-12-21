@@ -2467,10 +2467,8 @@ final class FunctionsCustomServerTest extends Scope
 
         $this->assertNotEmpty($matchingDeployment, "Deployment with ID {$deploymentId} not found");
 
-        if (!empty($matchingDeployment)) {
-            $deployment = reset($matchingDeployment);
-            $this->assertEquals($deploymentSize, $deployment['sourceSize']);
-        }
+        $deployment = reset($matchingDeployment);
+        $this->assertEquals($deploymentSize, $deployment['sourceSize']);
     }
 
     public function testGetDeployment(): void
@@ -2540,6 +2538,8 @@ final class FunctionsCustomServerTest extends Scope
                 'activate' => true,
             ]);
             $data = ['functionId' => $functionId, 'deploymentId' => $deploymentId];
+
+            $this->assertSyncExecutionStatus($functionId);
 
             /**
              * Test for SUCCESS

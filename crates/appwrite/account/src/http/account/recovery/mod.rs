@@ -41,7 +41,7 @@ pub(crate) async fn issue(
     let found = db.find_one("users", vec![Query::equal("email", [email])]).await?;
     let deliverable = !found.is_empty() && found.boolean("status") != Some(false);
     let (user_id, internal) = match deliverable {
-        true => (found.id().to_owned(), documents::internal_id(found.sequence_i64())),
+        true => (found.id().to_owned(), documents::internal_id(&found.sequence_text())),
         false => (unique_id(), Value::from(unique_id().as_str())),
     };
     let token = token_document(context, &user_id, internal, kind, hash, expire);
@@ -199,7 +199,7 @@ pub(crate) async fn reset(
                     .map_err(|e| utopia_database::Error::new(Kind::Exception, e.message.into_owned()))?;
                 claimed = true;
             }
-            crate::changes::delete_recovery_tokens(&db, user.sequence).await?;
+            crate::changes::delete_recovery_tokens(&db, &user.sequence).await?;
             if !guarded {
                 updates.put("emailVerification", Value::Bool(true));
             }

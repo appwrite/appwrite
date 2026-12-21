@@ -4182,7 +4182,7 @@ final class VideosCustomServerTest extends Scope
         $this->assertNotNull($embedded, 'Expected an auto-extracted caption after timeline');
         $this->assertEquals('ready', $embedded['status']);
         $this->assertEquals('eng', $embedded['language']);
-        $this->assertTrue(($embedded['fileId'] ?? '') === '' || ($embedded['fileId'] ?? null) === null);
+        $this->assertSame('', $embedded['fileId'] ?? '');
 
         // GET list: confirm the extracted track is registered on the video.
         $list = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/captions', $this->headers());
@@ -4334,7 +4334,7 @@ final class VideosCustomServerTest extends Scope
         foreach ($embedded as $caption) {
             $byCode[$caption['language']] = $caption;
             $this->assertEquals('ready', $caption['status']);
-            $this->assertTrue(($caption['fileId'] ?? '') === '' || ($caption['fileId'] ?? null) === null);
+            $this->assertSame('', $caption['fileId'] ?? '');
         }
 
         $this->assertArrayHasKey('eng', $byCode);

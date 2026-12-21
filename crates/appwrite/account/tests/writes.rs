@@ -393,7 +393,7 @@ async fn expired_project_and_account_keys_cannot_issue_jwts() {
         let row = stack.console.find_one(collection, vec![Query::equal("$id", [owner])]).await.unwrap();
         let fields = [
             ("resourceType", Value::from(collection)),
-            ("resourceInternalId", Value::from(row.sequence_i64().to_string().as_str())),
+            ("resourceInternalId", Value::from(row.sequence_text().as_str())),
             ("secret", Value::from(secret)),
             ("expire", Value::from("2020-01-01T00:00:00.000+00:00")),
         ];

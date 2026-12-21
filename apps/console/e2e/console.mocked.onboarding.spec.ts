@@ -341,14 +341,13 @@ test('a new account goes through onboarding and lands in its first project', asy
     .fill('best backend for a Next.js app with auth')
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // Step 3: both the role and what they build are required.
+  // Step 3: the role is required, and the only question.
   await expect(
     page.getByRole('heading', { name: 'Who are you building for?' }),
   ).toBeVisible()
+  await expect(page.getByText('What are you building?')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page.getByRole('radio', { name: 'A startup' }).click()
-  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
-  await page.getByRole('button', { name: 'Web app' }).click()
   await page.getByRole('button', { name: 'Continue' }).click()
 
   // Step 4: the first project, in the region closest to the visitor.
@@ -385,10 +384,10 @@ test('a new account goes through onboarding and lands in its first project', asy
     source: 'coding-agent',
     sourceDetail: 'best backend for a Next.js app with auth',
     role: 'startup',
-    building: ['web'],
     projectId: PROJECT_ID,
     path: 'agent',
   })
+  expect(api.onboarding()).not.toHaveProperty('building')
   // No reward was claimed twice along the way.
   expect(api.claims).toEqual(['github'])
 

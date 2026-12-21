@@ -34,12 +34,12 @@ impl Input for ProviderName {
 
 impl Parameter for ProviderName {
     fn description(&self, text: &str) -> String {
-        let providers: Vec<_> = config::PROVIDERS.iter().filter(|p| !p.mock).map(|p| p.key).collect();
+        let providers: Vec<_> = config::PROVIDERS.iter().filter(|p| !p.mock && !p.console).map(|p| p.key).collect();
         format!("{text}: {}.", providers.join(", "))
     }
 
     fn metadata(&self) -> Json {
-        let excluded: Vec<_> = config::PROVIDERS.iter().filter(|p| p.mock).map(|p| p.key).collect();
+        let excluded: Vec<_> = config::PROVIDERS.iter().filter(|p| p.mock || p.console).map(|p| p.key).collect();
         serde_json::json!({"validator":"WhiteList","values":config::keys(),"default":"","enum":{"name":"OAuthProvider","exclude":excluded}})
     }
 }

@@ -302,6 +302,7 @@ async fn collections(db: &Database) {
         Attribute::boolean("emailVerification"),
         Attribute::boolean("phoneVerification"),
         Attribute::boolean("mfa"),
+        Attribute::boolean("impersonator"),
         Attribute::datetime("accessedAt"),
         filtered("prefs", "json"),
         filtered("sessions", "subQuerySessions"),
@@ -312,20 +313,52 @@ async fn collections(db: &Database) {
     let sessions = vec![
         Attribute::string("userId", 64),
         Attribute::string("userInternalId", 64),
+        Attribute::string("deviceId", 64),
+        Attribute::string("deviceInternalId", 64),
         Attribute::string("provider", 64),
+        Attribute::string("providerUid", 2048),
         Attribute::string("secret", 512),
+        Attribute::string("userAgent", 16384),
+        Attribute::string("ip", 45),
+        Attribute::string("countryCode", 8),
+        Attribute::string("continentCode", 8),
+        Attribute::float("latitude"),
+        Attribute::float("longitude"),
+        Attribute::string("timeZone", 64),
+        Attribute::string("weatherCode", 64),
+        Attribute::string("postalCode", 64),
+        Attribute::string("autonomousSystemNumber", 64),
+        Attribute::string("autonomousSystemOrganization", 256),
+        Attribute::string("connectionType", 64),
+        Attribute::string("connectionUsageType", 64),
+        Attribute::string("connectionOrganization", 256),
+        Attribute::string("isp", 256),
+        Attribute::string("osCode", 256),
+        Attribute::string("osName", 256),
+        Attribute::string("osVersion", 256),
+        Attribute::string("clientType", 256),
+        Attribute::string("clientCode", 256),
+        Attribute::string("clientName", 256),
+        Attribute::string("clientVersion", 256),
+        Attribute::string("clientEngine", 256),
+        Attribute::string("clientEngineVersion", 256),
+        Attribute::string("deviceName", 256),
+        Attribute::string("deviceBrand", 256),
+        Attribute::string("deviceModel", 256),
         Attribute::string("factors", 64).array(true),
         Attribute::datetime("expire"),
     ];
     let authenticators =
         vec![Attribute::string("userInternalId", 64), Attribute::string("type", 64), Attribute::boolean("verified")];
     let teams = vec![
+        Attribute::string("labels", 64).array(true),
         Attribute::string("name", 128),
         Attribute::integer("total"),
         Attribute::string("search", 16384),
         filtered("prefs", "json"),
     ];
     let memberships = vec![
+        Attribute::string("secret", 256),
         Attribute::string("userId", 64),
         Attribute::string("userInternalId", 64),
         Attribute::string("teamId", 64),
@@ -382,7 +415,10 @@ async fn membership(db: &Database, id: &str, (user, user_sequence): (&str, &str)
         ("joined", Value::from("2026-01-02T00:00:00.000+00:00")),
         ("confirm", Value::Bool(true)),
     ];
-    db.create_document("memberships", document(id, &readers(&["any"]), &fields)).await.unwrap();
+    let mut permissions = readers(&["any"]);
+    permissions.push(format!(r#"update("team:{}/owner")"#, team.0));
+    permissions.push(format!(r#"delete("team:{}/owner")"#, team.0));
+    db.create_document("memberships", document(id, &permissions, &fields)).await.unwrap();
 }
 
 /// Seeds the databases, outside shadow mode. `auths` is project `p1`'s.
@@ -473,7 +509,10 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
 
     let crew =
         [("name", Value::from("Crew")), ("total", Value::from(4)), ("prefs", Value::from(r#"{"theme":"dark"}"#))];
-    let crew = db.create_document("teams", document("team1", &readers(&["team:team1"]), &crew)).await.unwrap();
+    let mut permissions = readers(&["team:team1"]);
+    permissions.push(r#"update("team:team1/owner")"#.to_owned());
+    permissions.push(r#"delete("team:team1/owner")"#.to_owned());
+    let crew = db.create_document("teams", document("team1", &permissions, &crew)).await.unwrap();
     let crew = crew.sequence().map(utopia_database::value::to_text).unwrap_or_default();
     let other = [("name", Value::from("Other")), ("total", Value::from(1))];
     let other = db.create_document("teams", document("team2", &readers(&["team:team2"]), &other)).await.unwrap();
@@ -487,6 +526,31 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
     membership(&db, "m5", ("u5", &eve), team1, &["member"]).await;
     membership(&db, "m4", ("u4", &dee), ("team2", other.as_str()), &["owner"]).await;
     (platform, db)
+}
+
+#[derive(Default)]
+pub struct VerifiedEmails(AtomicUsize);
+
+impl VerifiedEmails {
+    pub fn count(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl Hooks for VerifiedEmails {
+    fn email_verified<'a>(
+        &'a self,
+        project: &'a appwrite_core::database::Project,
+        user: &'a appwrite_core::database::documents::User,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async move {
+            assert_eq!(project.id, "p1");
+            assert_eq!(user.id, "u5");
+            assert_eq!(user.email_verification, Some(true));
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+    }
 }
 
 /// A platform serving the Teams module over `pools`, `cache` and a Redis at
@@ -508,8 +572,19 @@ pub async fn platform_with(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    platform_for_edition(pools, cache, redis_port, shadow, hooks, "self-hosted").await
+}
+
+pub async fn platform_for_edition(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    edition: &str,
+) -> Platform {
     let mut config = Config::from_env();
-    config.edition = "self-hosted".to_owned();
+    config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
@@ -562,6 +637,16 @@ impl Answer {
 
 /// `method target` in project `p1` (another one when `headers` names it).
 pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+    send_body(platform, method, target, headers, Bytes::new()).await
+}
+
+pub async fn send_body(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Bytes,
+) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -572,7 +657,7 @@ pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&
         all.push(("x-appwrite-project", "p1"));
     }
     all.extend_from_slice(headers);
-    let request = utopia_http::Request::new(method, target, all, Bytes::new());
+    let request = utopia_http::Request::new(method, target, all, body);
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
     let mut response_headers: HashMap<String, String> = HashMap::new();

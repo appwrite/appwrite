@@ -475,6 +475,10 @@ impl Adapter for Observed {
     fn locks_rows(&self) -> bool {
         self.inner.locks_rows()
     }
+
+    fn engine_name(&self) -> &'static str {
+        self.inner.engine_name()
+    }
     fn transaction_scope<'a>(
         &'a self,
         body: TransactionBody<'a>,

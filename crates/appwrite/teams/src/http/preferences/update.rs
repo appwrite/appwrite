@@ -1,13 +1,18 @@
-use appwrite_core::platform::Route;
-use appwrite_core::platform::params::Uid;
-use appwrite_core::{ok, param, params};
+use utopia_database::{Document, Value};
+use utopia_http::Response;
+
+use appwrite_core::platform::params::{Assoc, Uid};
+use appwrite_core::platform::{ActionContext, Audit, Route};
+use appwrite_core::response::PreferencesModel;
+use appwrite_core::{Error, ErrorType, Result, ok, params};
 
 use crate::WRITE;
-use crate::http::write::Field::Assoc;
+use crate::http::teams::get::team_or_404;
+use crate::http::write::update_team;
 
-params! { spec Params {
-    param!("teamId", Uid, "Team ID."),
-    param!("prefs", Assoc, "Prefs key-value JSON object."),
+params! { Params {
+    team_id: param!("teamId", Uid, "Team ID."),
+    prefs: param!("prefs", Assoc, "Prefs key-value JSON object."),
 } }
 
 pub const ROUTE: Route = route!(
@@ -21,5 +26,30 @@ pub const ROUTE: Route = route!(
     auth: &["Admin", "Session", "JWT"],
     params: Params,
     responses: &[ok!("preferences")],
-    serve: Php
+    event: "teams.[teamId].update.prefs",
+    audit: Audit { event: "team.update", resource: "team/{request.teamId}" },
+    serve: Rust(action)
 );
+
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        // The path ID takes precedence over any body field of the same name.
+        team_id,
+        prefs,
+    } = params;
+
+    let fields = match Value::from_json(&prefs) {
+        Value::Array(fields) | Value::Object(fields) => fields,
+        _ => return Err(Error::new(ErrorType::DocumentInvalidStructure)),
+    };
+    let prefs = Document::new(fields)
+        .map_err(|error| Error::with_message(ErrorType::DocumentInvalidStructure, error.message().to_owned()))?;
+    let team = team_or_404(context, &team_id).await?;
+
+    let mut changes = Document::default();
+    changes.put("prefs", Value::Array(prefs.array_copy()));
+
+    let updated = update_team(context, &team.id, changes).await?;
+
+    Ok(context.ok(&PreferencesModel::from(&updated.prefs)))
+}
