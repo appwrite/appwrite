@@ -1,4 +1,4 @@
-//! PHP-served Avatars SDK operations in service order.
+//! Avatars SDK operations in service order.
 use appwrite_core::platform::params::{Bool, Parameter, RequiredText, Text, Uid};
 use appwrite_core::platform::{Group, Labels, Limit, Part, Route};
 use appwrite_core::{param, params, route};
@@ -18,10 +18,6 @@ const PHOTO_WRITE: Labels =
 
 enum Field {
     Dimension(u16),
-    CreditCard,
-    Quality,
-    Browser,
-    Flag,
     Url,
     Size,
     Margin,
@@ -59,10 +55,6 @@ impl Parameter for Field {
     fn metadata(&self) -> Value {
         match self {
             Self::Dimension(size) => json!({"default":size,"validator":"Range","optional":true,"min":0,"max":2000}),
-            Self::CreditCard => json!({"default":"","validator":"AvatarCode","enum":{"name":"CreditCard"}}),
-            Self::Quality => json!({"default":-1,"validator":"Range","optional":true,"min":-1,"max":100}),
-            Self::Browser => json!({"default":"","validator":"AvatarCode","enum":{"name":"Browser"}}),
-            Self::Flag => json!({"default":"","validator":"AvatarCode","enum":{"name":"Flag"}}),
             Self::Url => json!({"default":"","validator":"InjectedPublicURL","injections":["publicURL"]}),
             Self::Size => json!({"default":400,"validator":"Range","optional":true,"min":1,"max":1000}),
             Self::Margin => json!({"default":1,"validator":"Range","optional":true,"min":0,"max":10}),

@@ -201,7 +201,7 @@ mod tests {
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`)) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -229,6 +229,7 @@ mod tests {
             "/v1/functions",
             "/v1/sites",
             "/v1/health",
+            "/v1/avatars",
             "/v1/locale",
             "/v1/proxy",
             "/v1/reviews",
@@ -274,6 +275,9 @@ mod tests {
         let routes = super::routes(super::runtime_modules().map(|(module, _)| module));
         for path in [
             "/v1/locale",
+            "/v1/avatars/flags/:code",
+            "/v1/avatars/browsers/:code",
+            "/v1/avatars/credit-cards/:code",
             "/v1/locale/codes",
             "/v1/locale/currencies",
             "/v1/locale/languages",

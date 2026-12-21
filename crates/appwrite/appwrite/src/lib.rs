@@ -5,6 +5,8 @@
 
 #[cfg(feature = "account")]
 pub use appwrite_account as account;
+#[cfg(feature = "avatars")]
+pub use appwrite_avatars as avatars;
 #[cfg(feature = "console")]
 pub use appwrite_console as console;
 #[cfg(feature = "core")]

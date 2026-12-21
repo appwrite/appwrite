@@ -140,6 +140,7 @@ name = "appwrite"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-avatars",
  "appwrite-console",
  "appwrite-core",
  "appwrite-databases",
@@ -213,6 +214,17 @@ dependencies = [
  "utopia-pools",
  "utopia-system",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-avatars"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde_json",
+ "utopia-async",
+ "utopia-http",
+ "utopia-image",
 ]
 
 [[package]]
@@ -443,6 +455,7 @@ name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-avatars",
  "appwrite-console",
  "appwrite-core",
  "appwrite-databases",
