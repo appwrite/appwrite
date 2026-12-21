@@ -37,6 +37,8 @@ final class OwnerTest extends TestCase
 
     private const string MASTER_KEY = '_APP_OPENSSL_KEY_V3';
 
+    private const string SCHEDULE_OWNERS = __DIR__ . '/../../../resources/encryption/schedule-owners.json';
+
     /**
      * Every encrypted attribute of the platform database, a row of its collection,
      * and the project that row belongs to, as `collection.attribute` with an optional
@@ -287,6 +289,33 @@ final class OwnerTest extends TestCase
         }
     }
 
+    /**
+     * The schedules cases Rust's get_project() runs too (tests/resources/encryption/schedule-owners.json).
+     */
+    public static function scheduleOwners(): \Iterator
+    {
+        $fixture = \json_decode((string) \file_get_contents(self::SCHEDULE_OWNERS), true);
+        foreach ($fixture['cases'] as $case) {
+            yield $case['name'] => [$case['document'], $case['owner']];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $schedule
+     */
+    #[DataProvider('scheduleOwners')]
+    public function testAScheduleBelongsToTheProjectRustNamesToo(array $schedule, ?string $owner): void
+    {
+        $platform = $this->factory()->platform();
+        $this->storedProject($platform, 'project42', '42');
+
+        if ($owner === null) {
+            $this->expectExceptionObject(new \RuntimeException("No owning project for encrypted values of collection 'schedules'."));
+        }
+
+        $this->assertSame($owner, Owner::getProject($platform, $platform, 'schedules', new Document($schedule)));
+    }
+
     public function testATransferOfAResourceOtherThanAProjectHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
@@ -400,7 +429,7 @@ final class OwnerTest extends TestCase
     /**
      * A project stored in the platform database, with the platform's `projects` and `projectKeys` collections.
      */
-    private function storedProject(Database $platform, string $id): Document
+    private function storedProject(Database $platform, string $id, ?string $sequence = null): Document
     {
         $platform->create();
         // CE's own schema, not the merged Config an extending image adds to
@@ -408,7 +437,12 @@ final class OwnerTest extends TestCase
         $platform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
         $platform->createCollection(Collection::create(id: 'projects'));
 
-        return $platform->getAuthorization()->skip(fn () => $platform->createDocument('projects', new Document(['$id' => $id])));
+        $project = new Document(['$id' => $id]);
+        if ($sequence !== null) {
+            $project->setAttribute('$sequence', $sequence);
+        }
+
+        return $platform->getAuthorization()->skip(fn () => $platform->createDocument('projects', $project));
     }
 
     private function project(): Document

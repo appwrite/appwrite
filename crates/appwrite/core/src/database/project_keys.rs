@@ -142,9 +142,9 @@ pub async fn encrypt(
                 .to_owned(),
         );
     }
-    let project = super::get_project(database, on_platform, collection, document);
+    let project = super::get_project(database, on_platform, collection, document).await?;
     if project.is_empty() {
-        return Err(format!("No owning project for encrypted attribute '{attribute}' of collection '{collection}'."));
+        return Err(format!("No owning project for encrypted values of collection '{collection}'."));
     }
     // A value is bound to its row: a write that did not carry the row's `$id` fails closed.
     let id = document.id();
@@ -274,9 +274,9 @@ pub async fn decrypt(
     let opened = (platform.open)().map_err(|e| format!("Project keys are not readable: {e}"))?;
     // A platform row reads its key on the caller's handle, which may hold the pool's only connection.
     let on_platform = super::is_platform(database, &opened).await;
-    let project = super::get_project(database, on_platform, collection, document);
+    let project = super::get_project(database, on_platform, collection, document).await?;
     if project.is_empty() {
-        return Err(format!("No owning project for encrypted attribute '{attribute}' of collection '{collection}'."));
+        return Err(format!("No owning project for encrypted values of collection '{collection}'."));
     }
     // A value is bound to its row: a read that did not carry the row's `$id` fails closed.
     let id = document.id();

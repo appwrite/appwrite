@@ -262,6 +262,31 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
         assert!(found.is_empty(), "nothing is stored when the key cannot be told");
     }
 
+    // A backup schedule names its project only by its ID: it writes with that project's key, and
+    // one whose project is gone writes nothing.
+    let mut schedules: Vec<Attribute> =
+        ["resourceType", "projectId", "projectInternalId"].into_iter().map(|key| Attribute::string(key, 64)).collect();
+    schedules.push(encrypted("data"));
+    collection(&platform, "schedules", schedules).await;
+    for (id, project_id) in [("backup", "alpha"), ("orphan", "gone")] {
+        let row = doc(&[
+            ("$id", Value::from(id)),
+            ("resourceType", Value::from("backup")),
+            ("projectId", Value::from(project_id)),
+            ("projectInternalId", Value::from("")),
+            ("data", Value::from("{\"retention\":7}")),
+        ]);
+        let written = platform.authorization().skip(platform.create_document("schedules", row)).await;
+        if id == "backup" {
+            written.unwrap();
+            assert_eq!(key_of(&stored(&platform, "schedules", id, "data").await), format!("{sequence}:1"));
+            assert_eq!(read(&platform, "schedules", id, "data").await, Ok(Value::from("{\"retention\":7}")));
+        } else {
+            let error = written.unwrap_err().to_string();
+            assert!(error.contains("No owning project for encrypted values of collection 'schedules'."), "{error}");
+        }
+    }
+
     // A dedicated database, its own tables in namespace '', keeps the server key (cloud#9223):
     // `Owner::isDedicated()`, and the legacy envelope, with no project key.
     let dedicated = database("").await;

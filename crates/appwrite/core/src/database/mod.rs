@@ -531,18 +531,44 @@ fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
 
 /// `Owner::getProject()`: the internal id of the project owning a row of `collection` read through
 /// `database`, told only by where the row lives; empty where PHP throws because it cannot be told.
-/// `platform` is whether `database` is the platform database ([`is_platform`]).
-pub(crate) fn get_project(database: &Database, platform: bool, collection: &str, document: &Document) -> String {
+/// `platform` is whether `database` is the platform database ([`is_platform`]). Fails only when a
+/// backup schedule's project cannot be read.
+pub(crate) async fn get_project(
+    database: &Database,
+    platform: bool,
+    collection: &str,
+    document: &Document,
+) -> std::result::Result<String, String> {
     if database.shared_tables() {
         let tenant = if database.tenant_per_document() { document.tenant() } else { Some(database.tenant()) };
-        return tenant.map(|tenant| to_text(&tenant)).unwrap_or_default();
+        return Ok(tenant.map(|tenant| to_text(&tenant)).unwrap_or_default());
     }
     let namespace = database.namespace();
     if platform {
-        return get_platform_project(collection, document);
+        let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
+        // Backup schedules name their project only by its ID
+        if collection == "schedules" && text("resourceType") == "backup" {
+            return get_project_sequence(database, &text("projectId")).await;
+        }
+        return Ok(get_platform_project(collection, document));
     }
     // A project with tables of its own is in namespace `_<project internal id>`.
-    namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default()
+    Ok(namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default())
+}
+
+/// `Owner::getProjectSequence()`: the internal id of the project `project_id`, read on the platform
+/// handle `platform` as PHP reads it (authorization skipped, through the document cache); empty
+/// when it names none or the project does not exist.
+async fn get_project_sequence(platform: &Database, project_id: &str) -> std::result::Result<String, String> {
+    if project_id.is_empty() {
+        return Ok(String::new());
+    }
+    let project = platform
+        .authorization()
+        .skip(platform.get_document("projects", project_id, Vec::new(), false))
+        .await
+        .map_err(|e| format!("Project {project_id} is not readable: {e}"))?;
+    Ok(project.sequence().map(to_text).unwrap_or_default())
 }
 
 /// Whether `database` is the platform database `platform`: no shared tables, the platform's
@@ -561,7 +587,16 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
         "users" | "tokens" | "authenticators" | "challenges" | "sessions" | "devices" | "identities"
         | "memberships" | "providers" => CONSOLE_PROJECT.to_owned(),
         "projects" => document.sequence().map(to_text).unwrap_or_default(),
-        "schedules" | "webhooks" | "installations" => text("projectInternalId"),
+        "schedules" => match text("resourceType").as_str() {
+            "function" | "execution" | "message" => text("projectInternalId"),
+            // An organization's monitor may have no project: its schedules are the console's
+            "monitor" | "escalation" => Some(text("projectInternalId"))
+                .filter(|project| !project.is_empty())
+                .unwrap_or_else(|| CONSOLE_PROJECT.to_owned()),
+            // Backup schedules ([`get_project`] looks theirs up) and unknown types have none
+            _ => String::new(),
+        },
+        "webhooks" | "installations" => text("projectInternalId"),
         // A project's key belongs to it; organization and account keys to the console.
         "keys" => match text("resourceType").as_str() {
             "projects" => text("resourceInternalId"),
@@ -593,6 +628,49 @@ mod tests {
         // Only a project's transfers are stored on the platform.
         assert_eq!(get_platform_project("transfers", &key("projects")), "42");
         assert_eq!(get_platform_project("transfers", &key("teams")), "");
+    }
+
+    /// The schedules cases PHP's `OwnerTest` runs too (`tests/resources/encryption/schedule-owners.json`):
+    /// the same owner, or none, which [`project_keys::decrypt`] refuses as PHP does.
+    #[test]
+    fn schedules_belong_to_the_project_php_names() {
+        filters::tests::serial(async {
+            let fixture: serde_json::Value =
+                serde_json::from_str(include_str!("../../../../../tests/resources/encryption/schedule-owners.json"))
+                    .unwrap();
+            // No statement timeout: SQLite has none.
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await;
+            let platform = databases.platform(Databases::unchecked()).unwrap();
+            platform.create(None).await.unwrap();
+            let projects = utopia_database::Collection::create(
+                "projects",
+                "projects",
+                Vec::new(),
+                Vec::new(),
+                None,
+                false,
+                utopia_database::Array::new(),
+            )
+            .unwrap();
+            platform.create_collection(projects).await.unwrap();
+            let document = |json: &serde_json::Value| {
+                let mut document = Document::default();
+                for (key, value) in json.as_object().unwrap() {
+                    document.put(key.as_str(), value.as_str().map_or(Value::Null, Value::from));
+                }
+                document
+            };
+            for project in fixture["projects"].as_array().unwrap() {
+                platform.authorization().skip(platform.create_document("projects", document(project))).await.unwrap();
+            }
+
+            for case in fixture["cases"].as_array().unwrap() {
+                let name = case["name"].as_str().unwrap();
+                let owner = get_project(&platform, true, "schedules", &document(&case["document"])).await;
+                assert_eq!(owner, Ok(case["owner"].as_str().unwrap_or_default().to_owned()), "{name}");
+            }
+        });
     }
 
     #[test]
