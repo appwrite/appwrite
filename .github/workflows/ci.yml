@@ -1763,10 +1763,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
           # `route reason` lines, each a refusal the suites are expected to reach: the Account
-          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported),
-          # and the Storage suite's remaining unported previews (appwrite_storage::unported):
-          # AVIF/HEIC input and HEIC output (`libheif` is not linked), and image-bomb.png's
-          # 60000x1, whose error PHP words with the declared size.
+          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported).
           # The filtered transaction suites also stage bulk upserts and numeric changes.
           # A commit that replays staged operations still goes to PHP; only rollback and an empty commit are served.
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
@@ -1785,7 +1782,6 @@ jobs:
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
-            /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \

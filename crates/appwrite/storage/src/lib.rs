@@ -9,8 +9,7 @@
 //! file's under file security, decides what is read; a download or view
 //! also takes a resource token (`?token=`) for the file.
 //!
-//! The preview serves cached previews and renders a resize; every other transformation is
-//! refused to PHP ([`unported`]). Bucket writes and push stay on PHP.
+//! All bucket, file, download, view and preview routes are served directly here.
 
 use appwrite_core::platform::{Group, Labels, Limit, Module, Part, Route};
 use utopia_http::Method;
@@ -80,7 +79,6 @@ mod mimes;
 mod model;
 mod read_ahead;
 mod response_cache;
-pub mod unported;
 
 pub use device::{Credentials, Settings, UPLOADS};
 pub use http::buckets::files::contents::{DIGEST_HEADER, DIGEST_REQUEST_HEADER, LENGTH_HEADER};
