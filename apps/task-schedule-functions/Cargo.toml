@@ -39,6 +39,7 @@ utopia-validators = { path = "../../crates/utopia/validators" }
 [dev-dependencies]
 time = { version = "0.3", features = ["macros"] }
 tokio = { version = "1", features = ["macros", "rt", "time"] }
+utopia-database = { path = "../../crates/utopia/database", default-features = false, features = ["memory"] }
 
 [profile.release]
 lto = "thin"
