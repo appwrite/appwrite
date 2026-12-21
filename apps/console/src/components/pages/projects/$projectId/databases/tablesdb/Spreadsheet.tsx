@@ -2,7 +2,11 @@ import { useEventCallback } from '@/hooks/use-event-callback'
 import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
-import { resolveRowSaveTarget } from '@/lib/database-row-save'
+import {
+  buildSparseRowUpdatePayload,
+  payloadForRowSave,
+  resolveRowSaveTarget,
+} from '@/lib/database-row-save'
 import {
   applyColumnResizeRailPosition,
   horizontalResizeDeltaPx,
@@ -1020,6 +1024,9 @@ function RowEditDrawer({
   const [formData, setFormData] = useState<
     Record<string, string | number | bigint | boolean | unknown[] | null>
   >({})
+  const initialFormDataRef = useRef<
+    Record<string, string | number | bigint | boolean | unknown[] | null>
+  >({})
   const [touchedFields, setTouchedFields] = useState<Set<string>>(new Set())
   const [customRowId, setCustomRowId] = useState<string | undefined>(undefined)
   const fieldRefs = useRef<
@@ -1118,6 +1125,7 @@ function RowEditDrawer({
         if (!colKey || colKey in initialData) continue
         initialData[colKey] = defaultFormValueForColumn(col)
       }
+      initialFormDataRef.current = initialData
       setFormData(initialData)
       setTouchedFields(new Set())
       fieldRefs.current = {}
@@ -1136,6 +1144,7 @@ function RowEditDrawer({
       })
       initialData['$createdAt'] = new Date().toISOString()
       initialData['$updatedAt'] = new Date().toISOString()
+      initialFormDataRef.current = initialData
       setFormData(initialData)
       setTouchedFields(new Set())
       fieldRefs.current = {}
@@ -1507,7 +1516,10 @@ function RowEditDrawer({
       delete payload.$sequence
       onSave(
         idToSaveInline,
-        payload as Record<string, string | number | bigint | boolean | unknown[] | null>,
+        payloadForRowSave(isCreateMode, payload, row?.data) as Record<
+          string,
+          string | number | bigint | boolean | unknown[] | null
+        >,
         customIdFromJson,
         permissionsInline,
       )
@@ -1588,21 +1600,35 @@ function RowEditDrawer({
       return
     }
 
-    if (
-      payload['$createdAt'] === null ||
-      payload['$createdAt'] === undefined ||
-      payload['$createdAt'] === ''
-    ) {
-      payload['$createdAt'] = now
+    if (isCreateMode) {
+      if (
+        payload['$createdAt'] === null ||
+        payload['$createdAt'] === undefined ||
+        payload['$createdAt'] === ''
+      ) {
+        payload['$createdAt'] = now
+      }
+      if (
+        payload['$updatedAt'] === null ||
+        payload['$updatedAt'] === undefined ||
+        payload['$updatedAt'] === ''
+      ) {
+        payload['$updatedAt'] = now
+      }
     }
-    if (
-      payload['$updatedAt'] === null ||
-      payload['$updatedAt'] === undefined ||
-      payload['$updatedAt'] === ''
-    ) {
-      payload['$updatedAt'] = now
-    }
-    onSave(idToSave, payload, customIdToSave, permissionsToSave)
+    onSave(
+      idToSave,
+      (isCreateMode
+        ? payload
+        : buildSparseRowUpdatePayload({
+            converted: payload,
+            current: formData,
+            initial: initialFormDataRef.current,
+            original: row?.data,
+          })) as typeof payload,
+      customIdToSave,
+      permissionsToSave,
+    )
     // Don't close drawer here - wait for mutation to complete
   }
 
