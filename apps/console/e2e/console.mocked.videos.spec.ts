@@ -2324,6 +2324,26 @@ test.describe('video DRM (mocked API)', () => {
     })
   })
 
+  test('marks protected playback in the hosted player too', async ({
+    page,
+  }) => {
+    await selectSelfHostedProfile(page)
+    await mockAppwriteApi(page, PROTECTED_VIDEO, [
+      protectedRendition(VideoOutput.Cmaf, 'cbcs'),
+    ])
+    const stream = await serveProtectedStream(page)
+    await page.goto(`/player/${VIDEO_ID}?project=${PROJECT_ID}`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expectProtectedPlayback(page)
+    await expect(
+      page.locator('[data-player-protection="org.w3.clearkey"]'),
+    ).toHaveAttribute('aria-label', 'Protected with Clear Key')
+    // A viewer of the hosted player streams as a visitor, without Console access.
+    expect(stream.licenses[0].url.searchParams.get('mode')).toBeNull()
+  })
+
   test('plays a protected DASH video with Clear Key', async ({ page }) => {
     await selectSelfHostedProfile(page)
     await mockAppwriteApi(page, PROTECTED_VIDEO, [

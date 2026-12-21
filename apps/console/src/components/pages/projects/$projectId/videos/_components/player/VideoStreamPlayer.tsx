@@ -496,10 +496,10 @@ export function VideoStreamPlayer({
   const { state, setLevel, setSubtitleTrack, setAudioTrack, clearEvents } =
     useStreamPlayer(videoRef, playerSource, reloadToken, streamAccess, jwt)
 
-  // The Console marks a protected stream in the player; viewers of an embed see
-  // the video alone. The source file is the clear original.
+  // The player marks a protected stream, in the Console and in every embed.
+  // The source file is the clear original.
   const playerProtection =
-    isProtected && !embed && output !== 'source'
+    isProtected && output !== 'source'
       ? {
           keySystem: state.drm?.keySystem ?? null,
           scheme: state.drm?.scheme ?? null,
