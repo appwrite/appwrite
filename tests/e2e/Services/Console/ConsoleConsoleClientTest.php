@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Console;
 
+use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Model\ConsoleVariables;
+use Swoole\Http\Response as SwooleResponse;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
@@ -49,7 +51,10 @@ final class ConsoleConsoleClientTest extends Scope
         $this->assertIsString($response['body']['_APP_DOMAINS_NAMESERVERS']);
         $this->assertIsString($response['body']['_APP_DB_ADAPTER']);
         $body = $response['body'];
-        $this->assertSame(\array_keys((new ConsoleVariables())->getRules()), \array_keys($body));
+        $model = Response::hasModel(Response::MODEL_CONSOLE_VARIABLES)
+            ? (new Response(new SwooleResponse()))->getModel(Response::MODEL_CONSOLE_VARIABLES)
+            : new ConsoleVariables();
+        $this->assertSame(\array_keys($model->getRules()), \array_keys($body));
         $this->assertIsString($body['_APP_USAGE_STATS']);
         $this->assertIsInt($body['maxIndexLength']);
         foreach ($body as $name => $value) {
