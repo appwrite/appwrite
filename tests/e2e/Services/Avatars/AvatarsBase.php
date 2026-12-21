@@ -507,23 +507,18 @@ trait AvatarsBase
     public function testGetQRMatrices(): void
     {
         $headers = $this->avatarReadHeaders();
-        $options = new QROptions(['addQuietzone' => true, 'quietzoneSize' => 0]);
-
-        $texts = ['123456789', 'HELLO WORLD', 'München', \str_repeat('a', 512)];
-        // PHP's getMatrix() rejects the single digit zero as empty.
-        if (isset($headers['x-appwrite-fallback'])) {
-            $texts[] = '0';
-        }
-
-        foreach ($texts as $text) {
-            $encoder = (new QRCode($options))->initDataInterface($text);
+        $qr = new QRCode(new QROptions());
+        $cases = [['0', 0], ['0', 4], ['123456789', 0], ['HELLO WORLD', 0], ['München', 0], [\str_repeat('a', 512), 0]];
+        foreach ($cases as [$text, $margin]) {
+            $encoder = $qr->initDataInterface($text);
             $matrix = $encoder->initMatrix((new MaskPatternTester($encoder))->getBestMaskPattern());
+            $matrix->setQuietZone($margin);
             // Five pixels per module lets us sample the centre after resizing.
             $side = $matrix->size() * 5;
             $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
                 'text' => $text,
                 'size' => $side,
-                'margin' => 0,
+                'margin' => $margin,
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
             $image = \imagecreatefromstring($response['body']);
