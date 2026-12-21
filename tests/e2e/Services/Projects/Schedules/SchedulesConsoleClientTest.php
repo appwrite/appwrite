@@ -51,6 +51,7 @@ final class SchedulesConsoleClientTest extends Scope
             'resourceType' => 'function',
             'resourceId' => $functionId,
             'schedule' => '0 0 * * *',
+            'data' => json_encode(['attempt' => 2, 'notify' => false]),
             'active' => true,
         ]);
 

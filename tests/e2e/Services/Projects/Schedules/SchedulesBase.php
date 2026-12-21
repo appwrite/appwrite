@@ -109,7 +109,7 @@ trait SchedulesBase
         $this->assertSame('function', $body['resourceType']);
         $this->assertSame('0 0 * * *', $body['schedule']);
         $this->assertSame(0, $body['interval']);
-        $this->assertSame([], $body['data']);
+        $this->assertSame(['attempt' => 2, 'notify' => false], $body['data']);
         $this->assertTrue($body['active']);
 
         $response = $this->client->call(Client::METHOD_GET, "/projects/$id/schedules/" . Id::unique(), $headers);
@@ -214,6 +214,14 @@ trait SchedulesBase
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertNotContains($data['scheduleId'], array_column($response['body']['schedules'], '$id'));
+
+        $response = $this->client->call(Client::METHOD_GET, "/projects/$id/schedules", $headers, [
+            'queries' => [Query::equal('resourceId', [$data['functionId']])->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $byId = array_column($response['body']['schedules'], null, '$id');
+        $this->assertArrayHasKey($data['scheduleId'], $byId);
+        $this->assertSame(['attempt' => 2, 'notify' => false], $byId[$data['scheduleId']]['data']);
 
         /** Filter by active status */
         $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
