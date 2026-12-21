@@ -44,8 +44,7 @@ final class ProjectKeysTest extends Scope
         if (System::getEnv('_APP_E2E_FRESH_INSTANCE', 'disabled') !== 'enabled') {
             $this->markTestSkipped('Requires a started instance that no migration has run on.');
         }
-        $this->getProject(true);
-
+        // No console write: once the release encrypts with project keys, the console cannot write before it has its key
         $key = $this->withFactory(fn ($factory) => $factory->platform()->getDocument('projectKeys', 'console-1'));
 
         $this->assertTrue($key->isEmpty(), 'The server created the console key at boot');
