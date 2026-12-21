@@ -437,9 +437,7 @@ fn envelope(file: &Document) -> Option<serde_json::Value> {
 }
 
 /// `Encryption::open()`: the file's own key, unwrapped from its metadata
-/// (`metadata.encryption`): `{"key": <base64>, "version": <master key version>}`, or
-/// `{"key": <base64>, "projectKey": <id>}`, which only opens in the project, bucket and file
-/// it was wrapped for.
+/// (`metadata.encryption`), as [`open_envelope`] opens it.
 async fn file_key(context: &Context, bucket: &Document, file: &Document) -> Result<Cipher> {
     let Some(envelope) = envelope(file) else {
         return Err(Error::with_message(
@@ -447,12 +445,25 @@ async fn file_key(context: &Context, bucket: &Document, file: &Document) -> Resu
             format!("File {} has no encryption key", file.id()),
         ));
     };
+    open_envelope(context, bucket, file.id(), &envelope).await
+}
+
+/// `Encryption::cipher()`: the key of file `file_id` of `bucket`, unwrapped from its
+/// `envelope`: `{"key": <base64>, "version": <master key version>}`, or
+/// `{"key": <base64>, "projectKey": <id>}`, which only opens in the project, bucket and file
+/// it was wrapped for.
+pub(crate) async fn open_envelope(
+    context: &Context,
+    bucket: &Document,
+    file_id: &str,
+    envelope: &serde_json::Value,
+) -> Result<Cipher> {
     // `isset($envelope['projectKey'])`.
     if envelope.get("projectKey").is_some_and(|key| !key.is_null()) {
         let fields = envelope.as_object().cloned().unwrap_or_default();
         let platform = context.platform_db()?;
         let key =
-            project_keys::file_key(&platform, &fields, &context.project.sequence, &sequence_text(bucket), file.id())
+            project_keys::file_key(&platform, &fields, &context.project.sequence, &sequence_text(bucket), file_id)
                 .await
                 .map_err(|message| Error::with_message(ErrorType::GeneralServerError, message))?;
         return Cipher::new(&key).map_err(storage_error);

@@ -476,7 +476,7 @@ async fn run_upload(
 
     let raw_bytes = utopia_async::fs::read(args.file_tmp_name).await.map_err(|e| Error::internal(e.to_string()))?;
     let upload_bytes = if let Some(envelope) = args.meta.get("encryption").filter(|v| !v.is_null()).cloned() {
-        let cipher = unwrap_encryption_envelope(context, &envelope)?;
+        let cipher = contents::open_envelope(context, bucket, args.file_id, &envelope).await?;
         encrypt_chunk(&cipher, &raw_bytes, args.chunk, *args.chunks, args.meta)?
     } else {
         raw_bytes
@@ -535,7 +535,7 @@ async fn run_upload(
         let info = storage.file_info(args.path).await.map_err(contents::storage_error)?;
 
         let mut cipher = match args.meta.get("encryption").filter(|v| !v.is_null()) {
-            Some(envelope) => Some(unwrap_encryption_envelope(context, envelope)?),
+            Some(envelope) => Some(contents::open_envelope(context, bucket, args.file_id, envelope).await?),
             None => None,
         };
 
@@ -688,7 +688,7 @@ async fn run_upload(
 
             if encrypt_now {
                 let envelope = create_encryption_envelope(context)?;
-                cipher = Some(unwrap_encryption_envelope(context, &envelope)?);
+                cipher = Some(contents::open_envelope(context, bucket, args.file_id, &envelope).await?);
                 args.meta.insert("encryption".to_owned(), envelope);
             }
 
@@ -904,27 +904,6 @@ fn create_encryption_envelope(context: &Context) -> Result<Json> {
         "key": php_std::encoding::base64_encode(&wrapped),
         "version": version,
     }))
-}
-
-fn unwrap_encryption_envelope(context: &Context, envelope: &Json) -> Result<Cipher> {
-    let text = |key: &str| match envelope.get(key) {
-        Some(Json::String(s)) => s.clone(),
-        Some(Json::Number(n)) => n.to_string(),
-        _ => String::new(),
-    };
-    let version = text("version");
-    let master = contents::master(context, &version);
-    let wrapped = php_std::encoding::base64_decode(text("key").as_bytes(), true);
-    if let Some(wrapped) = wrapped
-        && !master.is_empty()
-        && let Ok(cipher) = Cipher::unwrap(&wrapped, master.as_bytes())
-    {
-        return Ok(cipher);
-    }
-    Err(Error::with_message(
-        ErrorType::GeneralServerError,
-        format!("Unable to unwrap the file key. Please check _APP_OPENSSL_KEY_V{version} in .env file."),
-    ))
 }
 
 fn encrypt_chunk(
