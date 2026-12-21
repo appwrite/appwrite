@@ -1622,7 +1622,7 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Avatars \
             --filter 'testGetStaticAvatar|testGetInitialsRendering|testGetQR' --fail-on-skipped --fail-on-empty-test-suite
 
-      - name: Run project stage reads on Rust
+      - name: Run project reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
         run: |
@@ -1630,7 +1630,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
-            --filter 'testListStages' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testListStages|testGetSchedule|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run Console reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

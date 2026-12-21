@@ -255,39 +255,6 @@ final class SchedulesConsoleClientTest extends Scope
         $this->assertSame('general_argument_invalid', $response['body']['type']);
     }
 
-    public function testGetSchedule(): void
-    {
-        $data = $this->setupScheduleData();
-        $id = $data['projectId'];
-        $scheduleId = $data['scheduleId'];
-
-        /**
-         * Test for SUCCESS
-         */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules/'.$scheduleId, array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), []);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertNotEmpty($response['body']['$id']);
-        $this->assertEquals($scheduleId, $response['body']['$id']);
-        $this->assertEquals('function', $response['body']['resourceType']);
-        $this->assertEquals('0 0 * * *', $response['body']['schedule']);
-        $this->assertArrayHasKey('data', $response['body']);
-        $this->assertTrue($response['body']['active']);
-
-        /**
-         * Test for FAILURE
-         */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules/'.Id::unique(), array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), []);
-
-        $this->assertEquals(404, $response['headers']['status-code']);
-    }
-
     public function testListSchedules(): void
     {
         $data = $this->setupScheduleData();
@@ -371,54 +338,5 @@ final class SchedulesConsoleClientTest extends Scope
         ]);
 
         $this->assertEquals(400, $response['headers']['status-code']);
-    }
-
-    public function testScheduleProjectIsolation(): void
-    {
-        $data = $this->setupScheduleData();
-        $scheduleId = $data['scheduleId'];
-
-        // Create a second project
-        $team = $this->createTeamFixture(array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), [
-            'teamId' => Id::unique(),
-            'name' => 'Isolation Test Team',
-        ]);
-
-        $this->assertEquals(200, $team['headers']['status-code']);
-
-        $otherProject = $this->client->call(Client::METHOD_POST, '/projects', array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), [
-            'projectId' => Id::unique(),
-            'name' => 'Isolation Test Project',
-            'teamId' => $team['body']['$id'],
-            'region' => System::getEnv('_APP_REGION', 'default'),
-        ]);
-
-        $this->assertEquals(201, $otherProject['headers']['status-code']);
-        $otherProjectId = $otherProject['body']['$id'];
-
-        // Try to get the schedule from the other project
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$otherProjectId.'/schedules/'.$scheduleId, array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), []);
-
-        $this->assertEquals(404, $response['headers']['status-code']);
-
-        // List should not include schedules from other projects
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$otherProjectId.'/schedules', array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), []);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-
-        $scheduleIds = array_column($response['body']['schedules'], '$id');
-        $this->assertNotContains($scheduleId, $scheduleIds);
     }
 }
