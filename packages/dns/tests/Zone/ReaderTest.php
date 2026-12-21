@@ -47,10 +47,12 @@ final class ReaderTest extends TestCase
         $this->assertEqualsCanonicalizing([
             '*.example.com A 203.0.113.10',
             '*.example.com CAA 0 issue "letsencrypt.org"',
+            '*.example.com SRV sip.example.net',
             'www.example.com A 203.0.113.11',
         ], $this->read([$this->client([
             new Record('*.example.com', Record::TYPE_A, rdata: '203.0.113.10'),
             new Record('*.example.com', Record::TYPE_CAA, rdata: '0 issue "letsencrypt.org"'),
+            new Record('*.example.com', Record::TYPE_SRV, rdata: 'sip.example.net', priority: 1, weight: 2, port: 443),
             new Record('www.example.com', Record::TYPE_A, rdata: '203.0.113.11'),
         ])]));
     }

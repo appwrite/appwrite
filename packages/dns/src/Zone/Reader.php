@@ -72,7 +72,7 @@ final class Reader
         $this->clients = $this->fastest($zone);
 
         // A name nobody would create only answers when the zone has a wildcard
-        $wildcard = $this->ask($zone, 'utopia-' . bin2hex(random_bytes(8)), self::TYPES);
+        $wildcard = $this->ask($zone, 'utopia-' . bin2hex(random_bytes(8)), [...self::TYPES, Record::TYPE_SRV]);
 
         $names = [
             ...array_fill_keys(self::NAMES, self::TYPES),
