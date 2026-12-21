@@ -252,7 +252,6 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
     supportsOrganizationRoles: false,
     supportsProjectSpecificRoles: false,
     supportsCredits: false,
-    supportsAI: false,
     supportsDedicatedDatabases: true,
     supportsAI: false,
     databaseComputeCredit: 0,
