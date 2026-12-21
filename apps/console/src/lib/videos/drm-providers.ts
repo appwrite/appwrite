@@ -213,6 +213,10 @@ export function getVideoProviderFieldErrors(
         else if (!isBase64(certificate))
           errors.certificate =
             'Paste the certificate as base64, or upload the .cer file.'
+        else if (
+          !isX509Certificate(decodeBase64(certificate) ?? new Uint8Array())
+        )
+          errors.certificate = NOT_A_CERTIFICATE
       }
       if (!endpoint) errors.endpoint = 'Enter the URL of your key server.'
       else if (!isUrl(endpoint))
@@ -332,24 +336,112 @@ export function hasVideoProviderChanges(
 }
 
 /**
- * The base64 of a FairPlay certificate: the DER bytes of an uploaded `.cer`,
- * or a pasted PEM without its armour.
+ * Said of anything given as the FairPlay certificate that is not one. Appwrite
+ * serves the certificate to every device that plays a protected video, so a
+ * private key or provisioning data put there by mistake would be published.
+ */
+export const NOT_A_CERTIFICATE =
+  'This is not a certificate. Use the FairPlay certificate (.cer), never the private key: every device that plays a protected video fetches it.'
+
+/**
+ * The base64 of the FairPlay certificate in an uploaded file: the DER bytes of
+ * a `.cer`, or the `CERTIFICATE` block of a PEM file, whatever else the file
+ * holds. Throws `NOT_A_CERTIFICATE` for anything else, so a private key never
+ * reaches the form.
  */
 export async function readCertificateFile(file: Blob): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const text = new TextDecoder().decode(bytes)
-  if (text.includes('-----BEGIN')) return stripPemArmour(text)
+  const base64 = text.includes('-----BEGIN')
+    ? pemCertificate(text)
+    : encodeBase64(bytes)
+  const der = base64 === null ? null : decodeBase64(base64)
+  if (base64 === null || der === null || !isX509Certificate(der)) {
+    throw new Error(NOT_A_CERTIFICATE)
+  }
+  return base64
+}
+
+/** The base64 body of the first `CERTIFICATE` block of a PEM text, or null without one. */
+export function pemCertificate(text: string): string | null {
+  const begin = '-----BEGIN CERTIFICATE-----'
+  const start = text.indexOf(begin)
+  if (start === -1) return null
+  const end = text.indexOf('-----END CERTIFICATE-----', start)
+  if (end === -1) return null
+  return text
+    .slice(start + begin.length, end)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('')
+}
+
+function encodeBase64(bytes: Uint8Array): string {
   let binary = ''
   for (const byte of bytes) binary += String.fromCharCode(byte)
   return btoa(binary)
 }
 
-/** The base64 body of a PEM certificate, or the text unchanged when it is not PEM. */
-export function stripPemArmour(text: string): string {
-  if (!text.includes('-----BEGIN')) return text.trim()
-  return text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('-----'))
-    .join('')
+function decodeBase64(value: string): Uint8Array | null {
+  if (!isBase64(value)) return null
+  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0))
+}
+
+const DER_SEQUENCE = 0x30
+const DER_INTEGER = 0x02
+const DER_BIT_STRING = 0x03
+/** `[0]`, constructed: the version of a v2 or v3 certificate. */
+const DER_VERSION = 0xa0
+
+/** One DER element at `offset`: its tag, and where its content starts and ends. */
+function readDer(
+  bytes: Uint8Array,
+  offset: number,
+): { tag: number; start: number; end: number } | null {
+  if (offset + 2 > bytes.length) return null
+  const tag = bytes[offset]
+  let length = bytes[offset + 1]
+  let start = offset + 2
+  if (length & 0x80) {
+    const count = length & 0x7f
+    if (count === 0 || count > 4 || start + count > bytes.length) return null
+    length = 0
+    for (let index = 0; index < count; index++) {
+      length = length * 256 + bytes[start + index]
+    }
+    start += count
+  }
+  const end = start + length
+  return end <= bytes.length ? { tag, start, end } : null
+}
+
+/**
+ * Whether `der` has the shape of an X.509 certificate: one SEQUENCE of the
+ * signed part (a SEQUENCE opening with the version or the serial number), the
+ * signature algorithm (a SEQUENCE) and the signature (a BIT STRING). Private
+ * keys, public keys and provisioning data never have that shape. The API reads
+ * the certificate in full.
+ */
+export function isX509Certificate(der: Uint8Array): boolean {
+  const certificate = readDer(der, 0)
+  if (
+    !certificate ||
+    certificate.tag !== DER_SEQUENCE ||
+    certificate.end !== der.length
+  )
+    return false
+  const signed = readDer(der, certificate.start)
+  if (!signed || signed.tag !== DER_SEQUENCE) return false
+  const first = readDer(der, signed.start)
+  if (!first || (first.tag !== DER_VERSION && first.tag !== DER_INTEGER))
+    return false
+  const algorithm = readDer(der, signed.end)
+  if (!algorithm || algorithm.tag !== DER_SEQUENCE) return false
+  const signature = readDer(der, algorithm.end)
+  return (
+    signature !== null &&
+    signature.tag === DER_BIT_STRING &&
+    signature.end === certificate.end
+  )
 }

@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -2607,6 +2608,44 @@ test.describe('video DRM (mocked API)', () => {
     await expect(page.locator('[data-provider="widevine"]')).toContainText(
       'enabled',
     )
+  })
+
+  test('takes only a certificate as the FairPlay certificate, never a private key', async ({
+    page,
+  }) => {
+    await selectSelfHostedProfile(page)
+    await mockAppwriteApi(page)
+    const providers = await mockVideoProviders(page)
+    await open(page, '/providers', (page) =>
+      page.locator('[data-provider="fairplay"]'),
+    )
+
+    await page.locator('[data-provider="fairplay"]').click()
+    const upload = page.getByTestId('video-provider-certificate-file')
+    const field = page.getByLabel('Application certificate')
+    const refusal = page.getByText('This is not a certificate.')
+
+    // Every device fetches the certificate: a key picked by mistake never
+    // reaches the form, so it is neither shown nor sent.
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 1024 })
+    await upload.setInputFiles({
+      name: 'privatekey.pem',
+      mimeType: 'application/x-pem-file',
+      buffer: Buffer.from(
+        privateKey.export({ type: 'pkcs8', format: 'pem' }) as string,
+      ),
+    })
+    await expect(refusal).toBeVisible()
+    await expect(field).toHaveValue('')
+
+    await upload.setInputFiles({
+      name: 'fairplay.cer',
+      mimeType: 'application/pkix-cert',
+      buffer: fixture('fairplay.cer'),
+    })
+    await expect(field).toHaveValue(fixture('fairplay.cer').toString('base64'))
+    await expect(refusal).toHaveCount(0)
+    expect(providers.creates).toEqual([])
   })
 
   test('keeps the stored secrets when a provider is updated', async ({

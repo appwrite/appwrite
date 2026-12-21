@@ -1452,6 +1452,8 @@ export const jaVideosDictionary: Record<string, string> = {
     'このブラウザは保護された動画を再生できません',
   'This browser has none of the DRM systems this project licenses. Watch in another browser, or enable another provider.':
     'このブラウザは、このプロジェクトがライセンスを発行する DRM システムに対応していません。別のブラウザで視聴するか、別のプロバイダーを有効にしてください。',
+  'This is not a certificate. Use the FairPlay certificate (.cer), never the private key: every device that plays a protected video fetches it.':
+    'これは証明書ではありません。FairPlay 証明書 (.cer) を使用してください。秘密鍵は絶対に使用しないでください。保護された動画を再生するすべてのデバイスが証明書を取得します。',
   'This output has no encryption key yet. Licenses work once a rendition of this output is ready.':
     'この出力にはまだ暗号鍵がありません。この出力のレンディションの準備ができると、ライセンスを取得できるようになります。',
   'This project already has a provider of this type. Open it to update its settings.':

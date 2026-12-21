@@ -1,14 +1,47 @@
 import { describe, expect, test } from 'bun:test'
+import { generateKeyPairSync } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { Models } from '@appwrite.io/console'
 import {
   getVideoProviderFieldErrors,
   getVideoProviderForm,
   hasVideoProviderChanges,
   isVideoProviderEndpointChanged,
-  stripPemArmour,
+  isX509Certificate,
+  NOT_A_CERTIFICATE,
+  pemCertificate,
+  readCertificateFile,
   toVideoProviderParams,
   type VideoProviderForm,
 } from '@/lib/videos/drm-providers'
+
+/** A FairPlay application certificate, DER: self-signed for tests, its private key never kept. */
+const CERTIFICATE = new Uint8Array(
+  readFileSync(new URL('./fixtures/fairplay.cer', import.meta.url)),
+)
+const CERTIFICATE_BASE64 = Buffer.from(CERTIFICATE).toString('base64')
+const pem = (label: string, der: Uint8Array) =>
+  `-----BEGIN ${label}-----\n${(
+    Buffer.from(der)
+      .toString('base64')
+      .match(/.{1,64}/g) ?? []
+  ).join('\n')}\n-----END ${label}-----\n`
+
+/** Key files a person could pick by mistake: never certificates. */
+const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 })
+const ec = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+const PKCS8_KEY = new Uint8Array(
+  rsa.privateKey.export({ type: 'pkcs8', format: 'der' }),
+)
+const PKCS1_KEY = new Uint8Array(
+  rsa.privateKey.export({ type: 'pkcs1', format: 'der' }),
+)
+const SEC1_KEY = new Uint8Array(
+  ec.privateKey.export({ type: 'sec1', format: 'der' }),
+)
+const PUBLIC_KEY = new Uint8Array(
+  rsa.publicKey.export({ type: 'spki', format: 'der' }),
+)
 
 const SECRET =
   '1ae8ccd0e7985cc0b6203a55855a1034afc252980e970ca90e5202689f947ab9' // pragma: allowlist secret
@@ -185,7 +218,7 @@ describe('FairPlay provider form', () => {
   const fairplay = (patch: Partial<VideoProviderForm>) => ({
     ...getVideoProviderForm('fairplay'),
     endpoint: 'https://keys.example.com/fairplay',
-    certificate: btoa('certificate'),
+    certificate: CERTIFICATE_BASE64,
     secret: 'a'.repeat(32),
     ...patch,
   })
@@ -202,11 +235,63 @@ describe('FairPlay provider form', () => {
     expect(Object.keys(errors).sort()).toEqual(['certificate', 'secret'])
   })
 
-  test('reads a pasted PEM certificate as its base64 body', () => {
+  test('refuses a private key pasted as the certificate, which every device would fetch', () => {
+    for (const der of [PKCS8_KEY, PKCS1_KEY, SEC1_KEY]) {
+      expect(
+        getVideoProviderFieldErrors(
+          'fairplay',
+          fairplay({ certificate: Buffer.from(der).toString('base64') }),
+        ).certificate,
+      ).toBe(NOT_A_CERTIFICATE)
+    }
     expect(
-      stripPemArmour(
-        '-----BEGIN CERTIFICATE-----\nAAAA\nBBBB\n-----END CERTIFICATE-----\n',
-      ),
-    ).toBe('AAAABBBB')
+      getVideoProviderFieldErrors(
+        'fairplay',
+        fairplay({ certificate: btoa('certificate') }),
+      ).certificate,
+    ).toBe(NOT_A_CERTIFICATE)
+  })
+})
+
+describe('the FairPlay certificate', () => {
+  test('has the shape of an X.509 certificate', () => {
+    expect(isX509Certificate(CERTIFICATE)).toBe(true)
+  })
+
+  test('is never a key, nor a cut or padded certificate', () => {
+    for (const der of [PKCS8_KEY, PKCS1_KEY, SEC1_KEY, PUBLIC_KEY]) {
+      expect(isX509Certificate(der)).toBe(false)
+    }
+    expect(isX509Certificate(CERTIFICATE.slice(0, -1))).toBe(false)
+    expect(isX509Certificate(new Uint8Array([...CERTIFICATE, 0]))).toBe(false)
+    expect(isX509Certificate(new Uint8Array())).toBe(false)
+  })
+
+  test('reads an uploaded .cer file as its base64', async () => {
+    expect(await readCertificateFile(new Blob([CERTIFICATE]))).toBe(
+      CERTIFICATE_BASE64,
+    )
+  })
+
+  test('reads only the certificate of a PEM file, never a key beside it', async () => {
+    const bundle =
+      pem('PRIVATE KEY', PKCS8_KEY) + pem('CERTIFICATE', CERTIFICATE)
+    expect(await readCertificateFile(new Blob([bundle]))).toBe(
+      CERTIFICATE_BASE64,
+    )
+    expect(pemCertificate(bundle)).toBe(CERTIFICATE_BASE64)
+  })
+
+  test('refuses a key file, so its key never reaches the form', async () => {
+    await expect(
+      readCertificateFile(new Blob([pem('PRIVATE KEY', PKCS8_KEY)])),
+    ).rejects.toThrow(NOT_A_CERTIFICATE)
+    await expect(
+      readCertificateFile(new Blob([pem('RSA PRIVATE KEY', PKCS1_KEY)])),
+    ).rejects.toThrow(NOT_A_CERTIFICATE)
+    await expect(readCertificateFile(new Blob([PKCS8_KEY]))).rejects.toThrow(
+      NOT_A_CERTIFICATE,
+    )
+    expect(pemCertificate(pem('PRIVATE KEY', PKCS8_KEY))).toBeNull()
   })
 })

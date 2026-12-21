@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -8,6 +8,7 @@ import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import type { VideoProviderType } from '@/lib/videos/drm'
 import {
+  NOT_A_CERTIFICATE,
   PLAYREADY_PLACEHOLDERS,
   readCertificateFile,
   WIDEVINE_TEST_ENDPOINT,
@@ -333,11 +334,14 @@ function CertificateField({
 }) {
   const t = useT()
   const fileInput = useRef<HTMLInputElement>(null)
+  // An upload that is not a certificate never reaches the form: a private key
+  // picked by mistake is neither shown nor sent.
+  const [uploadError, setUploadError] = useState<string | null>(null)
   return (
     <Field
       id="video-provider-certificate"
       label={t('Application certificate')}
-      error={error}
+      error={uploadError ?? error}
       hint={hint}
       action={
         <>
@@ -361,7 +365,13 @@ function CertificateField({
             onChange={async (event) => {
               const file = event.target.files?.[0]
               event.target.value = ''
-              if (file) onChange(await readCertificateFile(file))
+              if (!file) return
+              try {
+                onChange(await readCertificateFile(file))
+                setUploadError(null)
+              } catch {
+                setUploadError(NOT_A_CERTIFICATE)
+              }
             }}
           />
         </>
@@ -370,15 +380,18 @@ function CertificateField({
       <Textarea
         id="video-provider-certificate"
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          setUploadError(null)
+          onChange(event.target.value)
+        }}
         placeholder={t(
           'Paste the certificate as base64, or upload the .cer file',
         )}
         className={cn(
           'min-h-20 font-mono text-[12px]',
-          error && 'border-destructive',
+          (uploadError ?? error) && 'border-destructive',
         )}
-        aria-invalid={error ? true : undefined}
+        aria-invalid={(uploadError ?? error) ? true : undefined}
         autoComplete="off"
         spellCheck={false}
         disabled={disabled}

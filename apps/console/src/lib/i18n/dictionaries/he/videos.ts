@@ -1417,6 +1417,8 @@ export const heVideosDictionary: Record<string, string> = {
     'הדפדפן הזה לא יכול לנגן סרטונים מוגנים',
   'This browser has none of the DRM systems this project licenses. Watch in another browser, or enable another provider.':
     'בדפדפן הזה אין אף אחת ממערכות ה-DRM שהפרויקט מנפיק להן רישיונות. צפו בדפדפן אחר, או הפעילו ספק אחר.',
+  'This is not a certificate. Use the FairPlay certificate (.cer), never the private key: every device that plays a protected video fetches it.':
+    'זו לא תעודה. השתמשו בתעודת ה-FairPlay (.cer), אף פעם לא במפתח הפרטי: כל מכשיר שמנגן סרטון מוגן מוריד אותה.',
   'This output has no encryption key yet. Licenses work once a rendition of this output is ready.':
     'לפלט הזה עדיין אין מפתח הצפנה. רישיונות יעבדו ברגע שגרסת קידוד של הפלט הזה תהיה מוכנה.',
   'This project already has a provider of this type. Open it to update its settings.':
