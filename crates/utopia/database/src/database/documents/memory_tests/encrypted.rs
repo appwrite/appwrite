@@ -29,7 +29,7 @@ struct Bound;
 
 #[async_trait]
 impl Filter for Bound {
-    async fn encode(&self, value: Value, document: &mut Document, _: &Database, _: &str, _: &str) -> Result<Value> {
+    async fn encode(&self, value: Value, document: &Document, _: &Database, _: &str, _: &str) -> Result<Value> {
         let project = document.get("project").map(to_text).unwrap_or_default();
         Ok(s(&format!("{}@{project}:{}", to_text(&value), document.id())))
     }

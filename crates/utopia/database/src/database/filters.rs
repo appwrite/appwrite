@@ -36,13 +36,10 @@ pub trait Filter: Send + Sync {
     /// The value to store for `value` of `attribute` of `collection` (`fn
     /// ($value, Document $document, Database $database, string $attribute,
     /// string $collection)`).
-    ///
-    /// `document` is the one being written: what the filter sets on it is
-    /// written with it, as a PHP filter's `$document->setAttribute()` is.
     async fn encode(
         &self,
         value: Value,
-        document: &mut Document,
+        document: &Document,
         database: &Database,
         attribute: &str,
         collection: &str,
@@ -240,7 +237,7 @@ impl Database {
                         continue;
                     }
                     for filter in &attribute.filters {
-                        node = self.encode_attribute(filter, node, &mut document, key, collection.id()).await?;
+                        node = self.encode_attribute(filter, node, &document, key, collection.id()).await?;
                     }
                     nodes.set(k, node);
                 }
@@ -665,7 +662,7 @@ impl Database {
         &self,
         name: &str,
         value: Value,
-        document: &mut Document,
+        document: &Document,
         attribute: &str,
         collection: &str,
     ) -> Result<Value> {
@@ -955,7 +952,7 @@ impl Filter for JsonFilter {
     async fn encode(
         &self,
         value: Value,
-        _: &mut Document,
+        _: &Document,
         _: &Database,
         _attribute: &str,
         _collection: &str,
@@ -1009,7 +1006,7 @@ impl Filter for DatetimeFilter {
     async fn encode(
         &self,
         value: Value,
-        _: &mut Document,
+        _: &Document,
         _: &Database,
         _attribute: &str,
         _collection: &str,
@@ -1049,7 +1046,7 @@ impl Filter for SpatialFilter {
     async fn encode(
         &self,
         value: Value,
-        _: &mut Document,
+        _: &Document,
         database: &Database,
         _attribute: &str,
         _collection: &str,
@@ -1099,7 +1096,7 @@ impl Filter for VectorFilter {
     async fn encode(
         &self,
         value: Value,
-        _: &mut Document,
+        _: &Document,
         _: &Database,
         _attribute: &str,
         _collection: &str,
@@ -1143,7 +1140,7 @@ impl Filter for ObjectFilter {
     async fn encode(
         &self,
         value: Value,
-        _: &mut Document,
+        _: &Document,
         _: &Database,
         _attribute: &str,
         _collection: &str,
