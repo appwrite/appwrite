@@ -423,6 +423,7 @@ pub fn validator_catalogs(config: &std::path::Path) -> io::Result<Map<String, Va
             .filter(|(_, entry)| match validator {
                 "Region" => entry["disabled"] != true,
                 "OptionalServices" => entry["optional"] == true,
+                "OAuthProviders" => entry["console"] != true,
                 _ => true,
             })
             .map(|(key, _)| Value::String(key))
@@ -506,7 +507,6 @@ fn validator_catalogs_preserve_config_order_and_filter_unavailable_choices() -> 
     }
     for file in [
         "frameworks.json",
-        "oAuthProviders.json",
         "protocols.json",
         "scopes/project.json",
         "auth-methods.json",
@@ -515,6 +515,7 @@ fn validator_catalogs_preserve_config_order_and_filter_unavailable_choices() -> 
     ] {
         fs::write(config.join(file), r#"{"z":{},"a":{}}"#)?;
     }
+    fs::write(config.join("oAuthProviders.json"), r#"{"z":{},"console":{"console":true},"a":{"console":false}}"#)?;
     for file in ["browsers.json", "credit-cards.json", "flags.json"] {
         fs::write(config.join("avatars").join(file), r#"{"z":{"name":"Zulu"},"a":{"name":"Alpha"}}"#)?;
     }
@@ -527,7 +528,7 @@ fn validator_catalogs_preserve_config_order_and_filter_unavailable_choices() -> 
     let result = validator_catalogs(&config);
     fs::remove_dir_all(config)?;
     let catalogs = result?;
-    for name in ["ProjectScopes", "Region", "OptionalServices", "ThumbnailFormat"] {
+    for name in ["ProjectScopes", "OAuthProviders", "Region", "OptionalServices", "ThumbnailFormat"] {
         assert_eq!(catalogs[name], json!(["z", "a"]), "{name}");
     }
     assert_eq!(catalogs["FunctionFramework"], json!(["", "z", "a"]));

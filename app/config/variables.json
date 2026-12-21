@@ -463,6 +463,24 @@
                 "filter": ""
             },
             {
+                "name": "_APP_CONSOLE_CHATGPT_APP_ID",
+                "description": "OpenAI OAuth client ID used for Sign in with ChatGPT on the Appwrite console. You receive it from OpenAI when your app is approved for Sign in with ChatGPT. This signs developers into the console project only and is not a project Auth OAuth2 provider.",
+                "introduction": "2.0.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_CONSOLE_CHATGPT_SECRET",
+                "description": "OpenAI OAuth client secret used for Sign in with ChatGPT on the Appwrite console. Store it with the matching _APP_CONSOLE_CHATGPT_APP_ID. This signs developers into the console project only and is not a project Auth OAuth2 provider.",
+                "introduction": "2.0.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
                 "name": "_APP_SYSTEM_EMAIL_NAME",
                 "description": "This is the sender name value that will appear on email messages sent to developers from the Appwrite console. The default value is: 'Appwrite'. You can use url encoded strings for spaces and special chars.",
                 "introduction": "0.7.0",
