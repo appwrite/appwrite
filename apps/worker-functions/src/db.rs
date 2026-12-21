@@ -360,10 +360,18 @@ impl Databases {
             }
         }
     }
+}
 
+pub(crate) trait ScheduleStore {
+    async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String>;
+    async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String>;
+    async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String>;
+}
+
+impl ScheduleStore for Databases {
     /// Atomically claims an active one-shot execution schedule (`SELECT ... FOR UPDATE`, sets
     /// `active = false`, commits, and decrypts `data`).
-    pub async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
+    async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
         let table = self.platform_table("schedules");
         match &self.platform {
             Backend::Mongo(db) => {
@@ -457,7 +465,7 @@ impl Databases {
     }
 
     /// Releases a schedule claim (`active = true`) when publishing the follow-up message fails.
-    pub async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String> {
+    async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String> {
         let table = self.platform_table("schedules");
         match &self.platform {
             Backend::Mongo(db) => {
@@ -499,7 +507,7 @@ impl Databases {
     }
 
     /// Deletes a claimed schedule row (and its `_perms` rows).
-    pub async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String> {
+    async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String> {
         let table = self.platform_table("schedules");
         let perms_table = self.platform_table("schedules_perms");
         match &self.platform {
@@ -536,7 +544,9 @@ impl Databases {
             }
         }
     }
+}
 
+impl Databases {
     fn resolve_project_shard<'a>(&'a self, project: &'a ProjectContext) -> Result<ProjectTarget<'a>, String> {
         let (pool_name, namespace, shared) =
             resolve_shard_target(&project.database, &project.sequence, &self.shared_tables, &self.migration_mapping)?;
@@ -1190,81 +1200,6 @@ fn mysql_bool_default(row: &MysqlRow, idx: usize, default: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use crate::enqueue_scheduled_execution;
-
-    async fn scheduled_execution() -> (Databases, Arc<Mutex<Option<PgClient>>>) {
-        let platform = Backend::connect(&std::env::var("POSTGRES_URL").unwrap()).await.unwrap();
-        let Backend::Postgres { client, .. } = &platform else { panic!("expected PostgreSQL") };
-        let client = Arc::clone(client);
-        // Keep the fixture private to the worker's connection.
-        let setup = r#"
-            CREATE TEMP TABLE test_schedules (
-                _uid text PRIMARY KEY, active boolean, data text, "resourceUpdatedAt" timestamp, "_updatedAt" timestamp
-            );
-            CREATE TEMP TABLE test_schedules_perms (_document text);
-            INSERT INTO test_schedules (_uid, active, data) VALUES ('sched-1', true, '{"functionId":"function"}');
-        "#;
-        client.lock().await.as_ref().unwrap().batch_execute(setup).await.unwrap();
-        let db = Databases {
-            platform,
-            platform_ns: "test".into(),
-            shards: HashMap::new(),
-            shared_tables: vec![],
-            migration_mapping: HashMap::new(),
-            keys: OpenSslKeys { versions: HashMap::new(), signing: String::new() },
-        };
-        (db, client)
-    }
-
-    #[tokio::test]
-    #[ignore = "needs PostgreSQL at POSTGRES_URL"]
-    async fn failed_publish_releases_schedule_for_redelivery() {
-        let (db, client) = scheduled_execution().await;
-        let project = ProjectContext::default();
-        let mut accepted = Vec::new();
-        let mut offline = true;
-        let mut publish = async |message: &Value| {
-            if std::mem::take(&mut offline) {
-                return Err("queue unavailable".to_owned());
-            }
-            accepted.push(message["execution"]["$id"].as_str().unwrap().to_owned());
-            Ok("queued".to_owned())
-        };
-
-        let first = enqueue_scheduled_execution(&db, &mut publish, Map::new(), &project, "exec-1", "sched-1", "").await;
-        assert_eq!(first.unwrap_err(), "queue unavailable");
-        let select = "SELECT active FROM test_schedules";
-        let row = client.lock().await.as_ref().unwrap().query_one(select, &[]).await.unwrap();
-        assert!(row.get::<_, bool>(0), "a refused publish must leave the schedule claimable");
-
-        enqueue_scheduled_execution(&db, &mut publish, Map::new(), &project, "exec-1", "sched-1", "").await.unwrap();
-        assert_eq!(accepted, ["exec-1"]);
-        assert!(client.lock().await.as_ref().unwrap().query_opt(select, &[]).await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    #[ignore = "needs PostgreSQL at POSTGRES_URL"]
-    async fn reports_both_publish_and_release_failures() {
-        let (db, client) = scheduled_execution().await;
-        // Allow the claim but reject the write that reactivates the schedule.
-        let constraint = "ALTER TABLE test_schedules ADD CHECK (NOT active) NOT VALID";
-        client.lock().await.as_ref().unwrap().batch_execute(constraint).await.unwrap();
-
-        let error = enqueue_scheduled_execution(
-            &db,
-            async |_| Err("queue unavailable".to_owned()),
-            Map::new(),
-            &ProjectContext::default(),
-            "exec-1",
-            "sched-1",
-            "",
-        )
-        .await
-        .unwrap_err();
-        assert!(error.contains("exec-1: queue unavailable"), "{error}");
-        assert!(error.contains("sched-1: release schedule:"), "{error}");
-    }
 
     #[test]
     fn decrypts_php_openssl_aes_128_gcm_envelope() {
