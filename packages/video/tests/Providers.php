@@ -28,6 +28,15 @@ abstract class Providers extends TestCase
         return new Protection($scheme, $key ?? Key::random(iv: $scheme === Protection::CBCS));
     }
 
+    /**
+     * A FairPlay application certificate, DER: self-signed for these tests,
+     * its private key never kept.
+     */
+    protected static function certificate(): string
+    {
+        return (string) \file_get_contents(__DIR__.'/resources/fairplay.cer');
+    }
+
     public function testNamesItselfWithALowercaseSlug(): void
     {
         $name = $this->provider()->getName();

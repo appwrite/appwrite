@@ -58,6 +58,10 @@ final class FairPlay extends DRM
             throw new Input('A FairPlay certificate is required');
         }
 
+        if (! self::isCertificate($certificate)) {
+            throw new Input('A FairPlay certificate is an X.509 certificate in DER, such as the fairplay.cer Apple issues. Never the private key: every device that plays a protected video fetches the certificate');
+        }
+
         $scheme = \strtolower((string) \parse_url($endpoint, PHP_URL_SCHEME));
 
         if ($scheme !== 'https' && $scheme !== 'http') {
@@ -67,6 +71,34 @@ final class FairPlay extends DRM
         if (\strlen($secret) < self::SECRET) {
             throw new Input('A FairPlay key server secret has at least '.self::SECRET.' characters');
         }
+    }
+
+    /**
+     * Whether `$der` is an X.509 certificate. The certificate is served to
+     * every device that asks for it, so a private key or provisioning data
+     * given in its place by mistake would be published: anything else is
+     * refused before it is used.
+     *
+     * @throws Unsupported Without the openssl extension, which reads it.
+     */
+    private static function isCertificate(string $der): bool
+    {
+        if (! \function_exists('openssl_x509_read')) {
+            throw new Unsupported('Checking a FairPlay certificate needs the openssl extension');
+        }
+
+        $pem = "-----BEGIN CERTIFICATE-----\n"
+            .\chunk_split(\base64_encode($der), 64, "\n")
+            ."-----END CERTIFICATE-----\n";
+
+        // openssl warns about what it cannot read; the answer is all that matters.
+        $certificate = @\openssl_x509_read($pem);
+
+        while (\openssl_error_string() !== false) {
+            // Leave no error behind for the next openssl call to report.
+        }
+
+        return $certificate !== false;
     }
 
     public function getName(): string

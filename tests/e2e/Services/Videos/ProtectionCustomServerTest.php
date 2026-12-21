@@ -100,11 +100,17 @@ final class ProtectionCustomServerTest extends Scope
     private function connectFairPlay(): string
     {
         return $this->connect('fairplay', [
-            'certificate' => \base64_encode('fairplay certificate'),
+            'certificate' => \base64_encode(self::fairPlayCertificate()),
             'endpoint' => self::SELF . '/fairplay/licenses',
             'secret' => self::FAIRPLAY_SECRET,
             'duration' => 3600,
         ]);
+    }
+
+    /** A FairPlay application certificate, DER: self-signed for tests, its private key never kept. */
+    private static function fairPlayCertificate(): string
+    {
+        return (string) \file_get_contents(__DIR__ . '/../../../resources/fairplay.cer');
     }
 
     private function protectedVideo(): string
@@ -500,7 +506,7 @@ final class ProtectionCustomServerTest extends Scope
         // An Apple device fetches the certificate first, and encrypts its request to it.
         $certificate = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/licenses/fairplay/certificate', $this->headers(), decode: false);
         $this->assertSame(200, $certificate['headers']['status-code']);
-        $this->assertSame('fairplay certificate', $certificate['body']);
+        $this->assertSame(self::fairPlayCertificate(), $certificate['body']);
 
         $licence = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/fairplay', \array_merge($this->headers(), [
             'content-type' => 'application/octet-stream',
