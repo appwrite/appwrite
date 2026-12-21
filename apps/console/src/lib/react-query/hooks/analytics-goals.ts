@@ -20,7 +20,11 @@ import {
   isAnalyticsFilterShapeSupported,
   type AnalyticsFilter,
 } from '@/lib/analytics/analytics-filters'
-import { analyticsRangeKey, type AnalyticsRange } from './analytics'
+import {
+  analyticsRangeKey,
+  withReadTimeout,
+  type AnalyticsRange,
+} from './analytics'
 import { DEFAULT_STALE_TIME, isClientQueryEnabled } from './constants'
 
 /** The API's per-request page cap; a property holds at most 1,000 goals. */
@@ -34,14 +38,17 @@ export async function fetchAnalyticsGoals(
 ) {
   const goals: Models.AnalyticsGoal[] = []
   for (;;) {
-    const response = await sdk.forProject(projectId).analytics.listGoals({
-      propertyId,
-      queries: [
-        Query.orderAsc('name'),
-        Query.limit(GOALS_PAGE_SIZE),
-        Query.offset(goals.length),
-      ],
-    })
+    const response = await withReadTimeout(
+      'goals',
+      sdk.forProject(projectId).analytics.listGoals({
+        propertyId,
+        queries: [
+          Query.orderAsc('name'),
+          Query.limit(GOALS_PAGE_SIZE),
+          Query.offset(goals.length),
+        ],
+      }),
+    )
     goals.push(...response.goals)
     if (
       response.goals.length < GOALS_PAGE_SIZE ||
@@ -92,16 +99,19 @@ export async function fetchAnalyticsConversions(
   },
   filters: readonly AnalyticsFilter[] = NO_FILTERS,
 ) {
-  const response = await sdk.forProject(projectId).analytics.listMetrics({
-    propertyId,
-    queries: analyticsFilterQueries(filters),
-    startAt: range.startAt,
-    endAt: range.endAt,
-    goalId: params.goalId,
-    dimensions: params.dimension ? [params.dimension] : undefined,
-    limit: params.limit,
-    propKey: params.propKey,
-  })
+  const response = await withReadTimeout(
+    'conversions',
+    sdk.forProject(projectId).analytics.listMetrics({
+      propertyId,
+      queries: analyticsFilterQueries(filters),
+      startAt: range.startAt,
+      endAt: range.endAt,
+      goalId: params.goalId,
+      dimensions: params.dimension ? [params.dimension] : undefined,
+      limit: params.limit,
+      propKey: params.propKey,
+    }),
+  )
   return response.metrics ?? []
 }
 

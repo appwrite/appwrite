@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Target } from 'lucide-react'
 import { AnalyticsDimension } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,7 @@ import {
   BreakdownMessage,
   BreakdownSkeleton,
 } from './BreakdownPanel'
+import { BreakdownDialog } from './BreakdownDialog'
 import { BreakdownRow } from './BreakdownRow'
 import {
   useAnalyticsFilters,
@@ -42,6 +43,7 @@ export function GoalsPanel({
   const t = useT()
   const { filters } = useAnalyticsFilters()
   const { goalId, selectGoal } = useAnalyticsGoal()
+  const [dialogOpen, setDialogOpen] = useState(false)
   const {
     goals,
     isLoading: goalsLoading,
@@ -83,7 +85,10 @@ export function GoalsPanel({
           </Button>
         }
       />
-      <BreakdownBody canShowMore={false} onShowMore={() => {}}>
+      <BreakdownBody
+        canShowMore={metrics.length > BREAKDOWN_COLLAPSED_ROWS}
+        onShowMore={() => setDialogOpen(true)}
+      >
         {error ? (
           <BreakdownMessage>
             {error instanceof Error
@@ -148,6 +153,25 @@ export function GoalsPanel({
           </div>
         )}
       </BreakdownBody>
+
+      {dialogOpen ? (
+        <BreakdownDialog
+          open
+          onOpenChange={setDialogOpen}
+          projectId={projectId}
+          propertyId={propertyId}
+          range={range}
+          title="Goals"
+          tabs={[
+            { id: 'goal', label: 'Goals', dimension: AnalyticsDimension.Goal },
+          ]}
+          onRowClick={(entry) => {
+            if (!entry.goalId) return
+            selectGoal(entry.goalId === goalId ? null : entry.goalId)
+            setDialogOpen(false)
+          }}
+        />
+      ) : null}
     </div>
   )
 }
