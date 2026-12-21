@@ -2,17 +2,24 @@
 
 use utopia_database::{Document, Value};
 use utopia_http::Response;
-use utopia_validators::object::{Text, WhiteList};
 
 use appwrite_core::auth::totp;
-use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
+use appwrite_core::params;
+use appwrite_core::platform::params::RequiredText;
+use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::mfa::TOTP;
 use crate::http::account::updated;
+use crate::http::inputs::AuthenticatorType;
 use crate::{ACCOUNT, audit};
 
 const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::UserId], 10, 3600).everyone()];
+
+params! { Params {
+    kind: param!("type", AuthenticatorType, "Type of authenticator."),
+    otp: param!("otp", RequiredText(256), "Valid verification token."),
+} }
 
 pub const ROUTE: Route = route!(
     PUT "/v1/account/mfa/authenticators/:type",
@@ -23,15 +30,23 @@ pub const ROUTE: Route = route!(
     audit: audit("user.update", "user/{response.$id}"),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Update authenticator (confirmation)",
+    description: "/docs/references/account/update-mfa-authenticator.md",
+    group: "mfa",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(200, "user")],
+    sdk_current: "updateMFAAuthenticator",
+    sdk_aliases: &[("updateMfaAuthenticator", "1.8.0")],
+    serve: Rust(action)
 );
 
 /// `PUT /v1/account/mfa/authenticators/:type`: a code of the new authenticator verifies it.
 /// The code is spent, and the session gains the factor.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let kind = context.required_str("type", &WhiteList::new(&[TOTP]))?;
-    let otp = context.required_str("otp", &Text::new(256))?;
-    let Some(user) = context.user.clone() else {
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let kind = params.kind;
+    let otp = params.otp;
+    let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserAuthenticatorNotFound));
     };
     let Some(authenticator) = user.authenticators.iter().find(|a| a.kind.as_deref() == Some(TOTP)) else {
@@ -42,7 +57,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
     // PHP's action takes a `Document $session`: without one it fails, here before the code is
     // spent.
-    let Some(session) = context.session.clone() else {
+    let Some(session) = context.session().cloned() else {
         return Err(Error::internal("The request has no session"));
     };
     let db = context.db()?;

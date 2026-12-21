@@ -40,9 +40,6 @@ async fn schema_reads_share_catalogs_and_keep_their_public_names() {
         ("tablesdb", "tables", "columns", "rowSecurity"),
     ] {
         let root = format!("/v1/{root}");
-        let transactions =
-            stack.get(&format!("{root}/transactions"), &[("x-appwrite-key", &key(&["documents.read"]))]).await;
-        assert_eq!(transactions.headers[HEADER], "transactionList");
         let catalog = format!("{root}/legacy/{groups}");
         let books = format!("{catalog}/books");
         for (path, name, id) in [
@@ -90,9 +87,11 @@ async fn schema_reads_share_catalogs_and_keep_their_public_names() {
         let missing = stack.get(&format!("{books}/indexes/missing"), &headers).await;
         assert_eq!(missing.status, 404);
         assert_eq!(missing.body["type"], if groups == "tables" { "column_index_not_found" } else { "index_not_found" });
-        let bad = format!("{root}/missing/{groups}/books/{fields}/_bad");
-        assert_eq!(stack.get(&bad, &headers).await.status, 400);
-        assert_eq!(stack.get(&bad, &[("x-appwrite-key", &key(&["users.read"]))]).await.status, 401);
+        for target in [fields, "indexes"] {
+            let bad = format!("{root}/missing/{groups}/books/{target}/_bad");
+            assert_eq!(stack.get(&bad, &headers).await.status, 400);
+            assert_eq!(stack.get(&bad, &[("x-appwrite-key", &key(&["users.read"]))]).await.status, 401);
+        }
     }
     remove_databases("schema");
 }

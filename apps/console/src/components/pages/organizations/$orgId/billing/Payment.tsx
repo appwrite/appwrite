@@ -34,7 +34,12 @@ export function PaymentModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={cn('sm:max-w-md p-0', elevatedForWizard && 'z-[9999]')}
+        className={cn(
+          // Stripe adds billing address fields once a card is entered, so cap
+          // the dialog to the viewport and scroll it.
+          'sm:max-w-md p-0 max-h-[calc(100dvh-2rem)] overflow-auto overscroll-contain',
+          elevatedForWizard && 'z-[9999]',
+        )}
         overlayClassName={elevatedForWizard ? 'z-[9999]' : undefined}
       >
         <DialogHeader className="px-6 pt-6 text-start">

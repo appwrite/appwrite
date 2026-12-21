@@ -1124,6 +1124,18 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         }
     }
 
+    fn locks_rows(&self) -> bool {
+        self.pin().is_some_and(|pinned| pinned.locks_rows())
+    }
+
+    /// The pinned connection's engine inside a transaction, else the last one lent, else `pool`.
+    fn engine_name(&self) -> &'static str {
+        if let Some(pinned) = self.pin() {
+            return pinned.engine_name();
+        }
+        lock(&self.last).as_ref().map_or("pool", |last| last.engine_name())
+    }
+
     fn spare_connections(&self) -> Option<Spare> {
         let pool = self.read_pool();
         let free = if self.pin().is_some() { 0 } else { pool.count() };
@@ -1307,6 +1319,19 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         delegate!(self, "updateDocument", |a| a.update_document(collection, id, document, skip_permissions).await)
     }
 
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        delegate!(self, "updateDocument", |a| a
+            .update_document_fields(collection, id, document, requested, skip_permissions)
+            .await)
+    }
+
     async fn update_documents(
         &self,
         collection: &Collection,
@@ -1365,7 +1390,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
-        let decides_write = options.for_permission != PermissionType::Read;
+        let decides_write = options.for_update || options.for_permission != PermissionType::Read;
         let _slot = self.slot("find").await?;
         delegate!(self, "find", write: decides_write, |a| a.find(collection, queries, options).await)
     }

@@ -16,8 +16,10 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\System\System;
 
+#[Group('mysqlWriteReadback')]
 final class WriteReadbackRustCustomServerTest extends Scope
 {
     use ConcurrentRowWrites;
@@ -119,6 +121,73 @@ final class WriteReadbackRustCustomServerTest extends Scope
         return [$php, $rust];
     }
 
+    public static function bulkActions(): \Iterator
+    {
+        yield 'delete' => ['bulkDelete'];
+        yield 'update' => ['bulkUpdate'];
+    }
+
+    #[DataProvider('bulkActions')]
+    public function testBulkCommitRechecksTheLockedRow(string $action): void
+    {
+        [$php, $rust] = $this->clients();
+        [$path, $table] = $this->fixture($php, 'tablesdb', 'tables', 'rows', 'row', true);
+        $database = explode('/', $path)[2];
+        $created = $php->call('POST', $path, $this->headers, ['rowId' => 'target', 'data' => ['label' => 'before']]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $started = $php->call('POST', '/tablesdb/transactions', $this->headers, ['ttl' => 120]);
+        $this->assertSame(201, $started['headers']['status-code']);
+        $transaction = '/tablesdb/transactions/' . $started['body']['$id'];
+        $base = ['databaseId' => $database, 'tableId' => 'records'];
+        $data = ['queries' => [Query::equal('$id', ['target'])->toString()]];
+        if ($action === 'bulkUpdate') {
+            $data['data'] = ['label' => 'edited'];
+        }
+        $staged = $php->call('POST', "$transaction/operations", $this->headers, [
+            'operations' => [
+                $base + ['action' => 'bulkCreate', 'data' => [['$id' => 'earlier', 'label' => 'staged']]],
+                $base + ['action' => $action, 'data' => $data],
+            ],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code']);
+
+        // Commit the competing write only once Rust is waiting for the same row.
+        $db = $this->writer();
+        $waiting = $db->prepare("SELECT COUNT(*) FROM information_schema.PROCESSLIST
+            WHERE ID <> CONNECTION_ID() AND LOCATE(?, INFO) > 0 AND INFO LIKE '%FOR UPDATE%'");
+        // A secondary-index lock can also block the earlier insert on MariaDB.
+        // Lock just the target's primary key so replay reaches the delete recheck.
+        $sequence = $this->sequence($db, $table, 'target');
+        $db->beginTransaction();
+        try {
+            $this->assertSame($sequence, $db->query("SELECT _id FROM $table WHERE _id = $sequence FOR UPDATE")->fetchColumn());
+            $deadline = microtime(true) + 10;
+            $request = ['PATCH', $transaction, $this->headers + ['x-appwrite-fallback' => '1'], ['commit' => true], $rust->getEndpoint()];
+            [$response] = $this->client->callConcurrently([$request], followRedirects: false, onProgress: function () use ($db, $waiting, $table, $sequence, $deadline): void {
+                if (!$db->inTransaction()) {
+                    return;
+                }
+                $waiting->execute([$table]);
+                if ($waiting->fetchColumn() > 0) {
+                    $this->assertSame(1, $db->exec("UPDATE $table SET label = 'newer', _updatedAt = UTC_TIMESTAMP(3) WHERE _id = $sequence"));
+                    $db->commit();
+                } elseif (microtime(true) >= $deadline) {
+                    $this->fail('The commit did not lock the bulk write target');
+                }
+            });
+            $this->assertFalse($db->inTransaction());
+        } finally {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+        }
+        $this->assertSame(409, $response['headers']['status-code']);
+        $this->assertSame('transaction_conflict', $response['body']['type']);
+        $failed = $php->call('GET', $transaction, $this->headers);
+        $this->assertSame('failed', $failed['body']['status']);
+        $this->assertSame(['target' => 'newer'], $db->query("SELECT _uid, label FROM $table")->fetchAll(PDO::FETCH_KEY_PAIR));
+    }
+
     #[DataProvider('apis')]
     public function testSingleWriteReadback(string $api, string $containers, string $items, string $kind, bool $security): void
     {
@@ -171,6 +240,16 @@ final class WriteReadbackRustCustomServerTest extends Scope
                 }
             }
             $this->compare($a, $b, $secrets, $permissions);
+            if ($method === 'PATCH') {
+                foreach ([[], $changed] as $grants) {
+                    foreach ([[$php, $left], [$rust, $right]] as [$client, $path]) {
+                        $result = $client->call('PATCH', $path . $suffix, $this->headers, ['permissions' => $grants]);
+                        $this->assertSame(200, $result['headers']['status-code']);
+                        $this->assertSame($grants, $result['body']['$permissions']);
+                    }
+                    $this->compare($a, $b, $secrets, $grants);
+                }
+            }
         }
     }
 
@@ -262,7 +341,8 @@ final class WriteReadbackRustCustomServerTest extends Scope
                     ['POST', $path, [$kind . 'Id' => 'new', 'data' => ['tags' => ['blue']]], 'relationshipWrite'],
                     ['PATCH', "$path/linked", ['data' => ['tags' => []]], 'relationshipWrite'],
                     ['DELETE', "$path/linked", ['project' => $headers['x-appwrite-project']], 'relationshipWrite'],
-                    ['PUT', "$path/linked", ['data' => ['label' => 'blocked']], 'writeShape'],
+                    ['PUT', "$path/linked", ['data' => ['tags' => ['blue']]], 'relationshipWrite'],
+                    ['PUT', "$path/new", ['data' => ['tags' => ['blue']]], 'relationshipWrite'],
                 ] as [$method, $url, $body, $reason]) {
                     $refused = $rust->call($method, $url, $headers, $body);
                     $this->assertSame($reason, $refused['headers']['x-appwrite-unported-reason'] ?? null, $method);

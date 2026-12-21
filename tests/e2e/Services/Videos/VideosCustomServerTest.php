@@ -318,6 +318,33 @@ final class VideosCustomServerTest extends Scope
         $this->assertNotContains('vp9', $ids);
     }
 
+    public function testListCodecsWithQueries(): void
+    {
+        $list = fn (array $queries) => $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->headers(), [
+            'queries' => \array_map(fn (Query $query) => $query->toString(), $queries),
+        ]);
+
+        // Test for SUCCESS
+        $match = $list([Query::equal('name', ['H.264'])]);
+        $this->assertEquals(200, $match['headers']['status-code']);
+        $this->assertEquals(['h264'], \array_column($match['body']['codecs'], '$id'));
+        $this->assertEquals(1, $match['body']['total']);
+
+        $none = $list([Query::equal('name', ['VP9'])]);
+        $this->assertEquals(200, $none['headers']['status-code']);
+        $this->assertCount(0, $none['body']['codecs']);
+        $this->assertEquals(0, $none['body']['total']);
+
+        $uncounted = $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->headers(), ['total' => false]);
+        $this->assertEquals(200, $uncounted['headers']['status-code']);
+        $this->assertEquals(0, $uncounted['body']['total']);
+        $this->assertCount(1, $uncounted['body']['codecs']);
+
+        // Test for FAILURE
+        $unknown = $list([Query::equal('enabled', [true])]);
+        $this->assertEquals(400, $unknown['headers']['status-code']);
+    }
+
     /**
      * The list returns every codec; one ladder is a Query.equal('codec', [...])
      * filter. Only h264 is enabled here, so no hevc or vp9 profile can exist.
@@ -4155,7 +4182,7 @@ final class VideosCustomServerTest extends Scope
         $this->assertNotNull($embedded, 'Expected an auto-extracted caption after timeline');
         $this->assertEquals('ready', $embedded['status']);
         $this->assertEquals('eng', $embedded['language']);
-        $this->assertTrue(($embedded['fileId'] ?? '') === '' || ($embedded['fileId'] ?? null) === null);
+        $this->assertSame('', $embedded['fileId'] ?? '');
 
         // GET list: confirm the extracted track is registered on the video.
         $list = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/captions', $this->headers());
@@ -4307,7 +4334,7 @@ final class VideosCustomServerTest extends Scope
         foreach ($embedded as $caption) {
             $byCode[$caption['language']] = $caption;
             $this->assertEquals('ready', $caption['status']);
-            $this->assertTrue(($caption['fileId'] ?? '') === '' || ($caption['fileId'] ?? null) === null);
+            $this->assertSame('', $caption['fileId'] ?? '');
         }
 
         $this->assertArrayHasKey('eng', $byCode);

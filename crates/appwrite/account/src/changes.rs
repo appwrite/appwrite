@@ -10,7 +10,7 @@ use utopia_validators::object::Validator;
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::{self, User};
 use appwrite_core::database::filters;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::validators::{PasswordDictionary, PasswordStrength, personal_data_ok};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -84,20 +84,20 @@ pub(crate) async fn check_current(user: &User, password: &str) -> Result<()> {
 /// account that adds an address): strength, dictionary, personal data and pwned. Returns
 /// `passwordPwned`, `None` when the policy did not look.
 pub(crate) async fn first_password_policies(
-    context: &Context,
+    context: &ActionContext<'_>,
     user: &User,
     password: &str,
     email: Option<&str>,
     phone: Option<&str>,
 ) -> Result<Option<bool>> {
-    let project = &context.project;
+    let project = context.project();
     let value = Json::String(password.to_owned());
     let strength = PasswordStrength::from_policy(project.auth("passwordStrength"), false);
     if !strength.is_valid(&value) {
         return Err(invalid_password(&strength.description()));
     }
     let dictionary = PasswordDictionary {
-        dictionary: &context.state.dictionary,
+        dictionary: context.password_dictionary(),
         enabled: project.auth_bool("passwordDictionary", false),
         allow_empty: false,
         deny_list: project.auth_strings("passwordDictionaryDenyList"),
@@ -123,10 +123,10 @@ pub(crate) async fn first_password_policies(
 
 /// `passwordPwned` as the project's policy decides it: `None` when the policy is off, and
 /// `USER_PASSWORD_PWNED` when the policy refuses pwned passwords.
-pub(crate) async fn pwned(context: &Context, password: &str) -> Result<Option<bool>> {
-    let policy = context.project.auth("passwordPwned").cloned().unwrap_or(Json::Null);
+pub(crate) async fn pwned(context: &ActionContext<'_>, password: &str) -> Result<Option<bool>> {
+    let policy = context.project().auth("passwordPwned").cloned().unwrap_or(Json::Null);
     let pwned = match policy.get("enabled").map(php_std::value::truthy).unwrap_or(true) {
-        true => Some(context.state.pwned.is_pwned(password).await?),
+        true => Some(context.is_pwned(password).await?),
         false => None,
     };
     if pwned == Some(true) && policy.get("users").map(php_std::value::truthy).unwrap_or(false) {
@@ -141,14 +141,14 @@ fn invalid_password(description: &str) -> Error {
 
 /// The attributes of a first password: its hash, history, pwned flag and algorithm.
 pub(crate) async fn first_password(
-    context: &Context,
+    context: &ActionContext<'_>,
     updates: &mut Document,
     password: &str,
     pwned: Option<bool>,
 ) -> Result<()> {
     let hash = proofs::hash_password(password.to_owned()).await?;
     let proof = proofs::proof();
-    let history = context.project.auth_int("passwordHistory", 0);
+    let history = context.project().auth_int("passwordHistory", 0);
     updates.put("password", Value::from(hash.as_str()));
     updates.put("passwordHistory", documents::strings(&if history > 0 { vec![hash.clone()] } else { Vec::new() }));
     updates.put("passwordPwned", pwned.map(Value::Bool).unwrap_or(Value::Null));
@@ -201,10 +201,10 @@ pub(crate) async fn change_address(
                 target.identifier = address.clone();
             }
             if locked.as_deref() != Some(address.as_str()) {
-                unchecked.skip(User::void_address_proofs(&db, user.sequence, channel)).await?;
+                unchecked.skip(User::void_address_proofs(&db, &user.sequence, channel)).await?;
             }
             if first_password {
-                unchecked.skip(delete_recovery_tokens(&db, user.sequence)).await?;
+                unchecked.skip(delete_recovery_tokens(&db, &user.sequence)).await?;
             }
             Ok(Ok(user))
         })
@@ -217,8 +217,8 @@ pub(crate) async fn change_address(
 }
 
 /// `User::deleteRecoveryTokens`: the account's pending recovery links and codes.
-pub(crate) async fn delete_recovery_tokens(db: &Database, sequence: i64) -> utopia_database::Result<()> {
-    if sequence == 0 {
+pub(crate) async fn delete_recovery_tokens(db: &Database, sequence: &str) -> utopia_database::Result<()> {
+    if sequence.is_empty() {
         return Ok(());
     }
     db.delete_documents(
@@ -236,7 +236,7 @@ pub(crate) async fn invalidate_authentication(db: &Database, user: &User, keep: 
     for session in user.sessions.iter().filter(|s| Some(s.id.as_str()) != keep) {
         db.delete_document("sessions", &session.id).await?;
     }
-    if user.sequence == 0 {
+    if user.sequence.is_empty() {
         return Ok(());
     }
     db.delete_documents(

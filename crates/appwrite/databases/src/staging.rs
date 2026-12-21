@@ -13,8 +13,7 @@ use utopia_database::value::{ArrayKey, KeyRef, Str};
 use utopia_database::{Array, Database, Document, Kind, Value};
 
 use appwrite_core::database::documents::sequence_text;
-use appwrite_core::platform::Context;
-use appwrite_core::unported::refuse;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::Api;
@@ -28,18 +27,18 @@ const MAX_OPERATIONS: i64 = 100;
 
 /// The transaction `id` as the caller may read it, empty when there is none: a key or privileged
 /// user reads any.
-pub(crate) async fn transaction(context: &Context, db: &Database, id: &str) -> Result<Document> {
+pub(crate) async fn transaction(context: &impl api::Caller, db: &Database, id: &str) -> Result<Document> {
     let read = db.get_document("transactions", id, Vec::new(), false);
     Ok(if api::trusted(context) { db.authorization().skip(read).await? } else { read.await? })
 }
 
 /// `getAttribute('status', '') === 'pending'`.
-fn pending(transaction: &Document) -> bool {
+pub(crate) fn pending(transaction: &Document) -> bool {
     matches!(transaction.get("status"), Some(Value::Str(status)) if status.as_bytes() == b"pending")
 }
 
 /// `new \DateTime() > new \DateTime($transaction->getAttribute('expiresAt', 'now'))`.
-fn expired(transaction: &Document) -> Result<bool> {
+pub(crate) fn expired(transaction: &Document) -> Result<bool> {
     let Some(Value::Str(expires)) = transaction.get("expiresAt") else { return Ok(false) };
     let parse = |text: &[u8]| {
         DateTime::new(text, None, &TzInfo::utc())
@@ -65,7 +64,7 @@ fn limit_exceeded(existing: i64, adding: usize, max: i64) -> Error {
 /// The checks of `transaction`, read as `id`, before `adding` operations are staged in it; the
 /// most operations it may hold. `settled` answers one that is not pending.
 pub(crate) fn check(
-    context: &Context,
+    context: &impl api::Caller,
     transaction: &Document,
     id: &str,
     adding: usize,
@@ -80,12 +79,7 @@ pub(crate) fn check(
     if expired(transaction)? {
         return Err(Error::new(ErrorType::TransactionExpired));
     }
-    let max = context
-        .state
-        .hooks
-        .plan(context)
-        .and_then(|plan| plan.get("databasesTransactionSize").and_then(serde_json::Value::as_i64))
-        .unwrap_or(MAX_OPERATIONS);
+    let max = context.transaction_limit().unwrap_or(MAX_OPERATIONS);
     if operations(transaction) + adding as i64 > max {
         return Err(limit_exceeded(operations(transaction), adding, max));
     }
@@ -94,8 +88,8 @@ pub(crate) fn check(
 
 /// `TransactionState::getDocument()` without queries: the document `id` as `known`, the
 /// operations staged so far, leave it, read with the caller's permissions; empty when missing.
-pub(crate) async fn document(
-    context: &mut Context,
+pub(crate) async fn staged_document(
+    context: &mut ActionContext<'_>,
     databases_db: &Database,
     known: &[Document],
     table: &str,
@@ -103,7 +97,7 @@ pub(crate) async fn document(
 ) -> Result<Document> {
     let staged = transaction::replay(known, table, id);
     if matches!(staged, Staged::Unported) {
-        return Err(refuse(context, Unported::Transaction));
+        return Err(context.refuse(Unported::Transaction));
     }
     let stored = if transaction::needs_stored(&staged) {
         databases_db.get_document(table, id, Vec::new(), false).await?
@@ -113,7 +107,7 @@ pub(crate) async fn document(
     match transaction::overlay(stored, staged) {
         Read::Found(document) => Ok(document),
         Read::Missing => Ok(Document::empty()),
-        Read::Unported => Err(refuse(context, Unported::Transaction)),
+        Read::Unported => Err(context.refuse(Unported::Transaction)),
     }
 }
 
@@ -161,15 +155,38 @@ pub(crate) fn log(
     log
 }
 
-/// `stage()`: `logs` added to the transaction `id`, whose state is checked again under a lock on
-/// it, so concurrent staging cannot pass the limit and a commit cannot claim the transaction
-/// between the checks and the write. Returns the transaction as updated.
+/// Single writes return their own document, so they need no transaction readback.
 pub(crate) async fn stage(
-    context: &Context,
+    context: &impl api::Caller,
     db: &Database,
     id: &str,
     logs: Vec<Document>,
     max: i64,
+) -> Result<()> {
+    stage_inner(context, db, id, logs, max, false).await.map(|_| ())
+}
+
+/// The operations endpoint returns the transaction itself.
+pub(crate) async fn stage_operations(
+    context: &impl api::Caller,
+    db: &Database,
+    id: &str,
+    logs: Vec<Document>,
+    max: i64,
+) -> Result<Document> {
+    stage_inner(context, db, id, logs, max, true).await
+}
+
+/// `stage()`: `logs` added to the transaction `id`, whose state is checked again under a lock on
+/// it, so concurrent staging cannot pass the limit and a commit cannot claim the transaction
+/// between the checks and the write.
+async fn stage_inner(
+    context: &impl api::Caller,
+    db: &Database,
+    id: &str,
+    logs: Vec<Document>,
+    max: i64,
+    read_back: bool,
 ) -> Result<Document> {
     let adding = logs.len();
     let (current, staged) = db
@@ -186,13 +203,16 @@ pub(crate) async fn stage(
                 let staged = db
                     .increase_document_attribute("transactions", id, "operations", Value::Int(adding as i64), None)
                     .await?;
+                // The increment returns the old $updatedAt. Read the stored response under the same lock.
+                let staged =
+                    if read_back { db.get_document("transactions", id, Vec::new(), true).await? } else { staged };
                 Ok((current, Some(staged)))
             }
         })
         .await?;
     // The increment purges the cache before COMMIT, so a concurrent read can cache the old count
     // again. A shadow cannot purge, and wrote nothing.
-    if !context.state.is_shadow() {
+    if !context.shadow() {
         db.purge_cached_document("transactions", id).await?;
     }
     if !pending(&current) {

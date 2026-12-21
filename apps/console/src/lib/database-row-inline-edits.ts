@@ -423,9 +423,11 @@ export function groupEditsIntoUpdateOperations(
     const first = rowEdits[0]
     const data: Record<string, unknown> = {}
     for (const edit of rowEdits) {
+      if (edit.columnKey.startsWith('$')) continue
       const serialized = serializeRowDataForApi({ [edit.columnKey]: edit.value })
       data[edit.columnKey] = serialized[edit.columnKey]
     }
+    if (Object.keys(data).length === 0) continue
     operations.push(
       usesCollectionDocumentIds(kind)
         ? {

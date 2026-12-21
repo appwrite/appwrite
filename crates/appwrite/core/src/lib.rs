@@ -30,7 +30,9 @@
 //! modules and implementing [`platform::Hooks`], without forking CE.
 
 pub mod auth;
+pub mod avatars;
 pub mod config;
+pub mod console;
 pub mod crypto;
 pub mod database;
 pub mod detector;
@@ -52,6 +54,7 @@ pub mod response;
 pub mod shadow;
 pub mod share;
 pub mod span;
+pub mod specification;
 pub mod telemetry;
 pub mod template;
 pub mod unported;
@@ -60,7 +63,7 @@ pub mod validators;
 pub use error::{CustomType, Error, ErrorType};
 
 /// Stable API version reported in error responses (`APP_VERSION_STABLE`).
-pub const VERSION: &str = "2.8.0";
+pub const VERSION: &str = "2.8.1";
 
 /// Result alias used across Appwrite crates.
 pub type Result<T, E = Error> = std::result::Result<T, E>;

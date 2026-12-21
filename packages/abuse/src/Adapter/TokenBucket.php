@@ -49,7 +49,7 @@ abstract readonly class TokenBucket extends Adapter
             return new Result(false, 0, 0, (int) $now);
         }
 
-        return $this->result($this->hit($this->key(), $now), $now, consumed: true);
+        return Result::bucket($this->tokens, $this->refillRate, $this->hit($this->key(), $now), $now, consumed: true);
     }
 
     #[\Override]
@@ -61,25 +61,12 @@ abstract readonly class TokenBucket extends Adapter
             return new Result(false, 0, 0, (int) $now);
         }
 
-        return $this->result($this->count($this->key(), $now), $now, consumed: false);
+        return Result::bucket($this->tokens, $this->refillRate, $this->count($this->key(), $now), $now, consumed: false);
     }
 
     #[\Override]
     final public function reset(): void
     {
         $this->clear($this->key());
-    }
-
-    private function result(float $available, float $now, bool $consumed): Result
-    {
-        $limited = $available < 1;
-        $balance = $consumed && !$limited ? $available - 1 : $available;
-
-        return new Result(
-            $limited,
-            $this->tokens,
-            \max(0, (int) \floor($available) - 1),
-            (int) \ceil($now + ($this->tokens - $balance) / $this->refillRate),
-        );
     }
 }

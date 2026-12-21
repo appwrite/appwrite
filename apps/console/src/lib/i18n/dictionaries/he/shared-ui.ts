@@ -53,6 +53,7 @@ export const heSharedUiDictionary: Record<string, string> = {
   close: 'סגירה',
   then: 'ואז',
   'already exists': 'כבר קיים',
+  'is defined more than once': 'מוגדר יותר מפעם אחת',
   'is longer than 8192 allowed characters': 'ארוך מ-8192 התווים המותרים',
   'to include more repos.': 'כדי לכלול repos נוספים.',
   'to unlock additional specifications.': 'כדי לפתוח מפרטים נוספים.',
@@ -521,6 +522,13 @@ export const heSharedUiDictionary: Record<string, string> = {
   Runtime: 'סביבת ריצה',
   'Same as saved filter': 'זהה לסינון השמור',
   'Same name as a project variable': 'שם זהה למשתנה פרויקט',
+  'Inherited from project': 'עוברים בירושה מהפרויקט',
+  'Override value': 'הגדרת ערך משלכם',
+  'Update project variable': 'עדכון משתנה הפרויקט',
+  Overridden: 'נדרס',
+  'Overrides project': 'גובר על הפרויקט',
+  'Used instead of the project variable with the same key. Delete it to use the project value again.':
+    'משמש במקום משתנה הפרויקט עם אותו מפתח. מחקו אותו כדי לחזור לערך של הפרויקט.',
   'Save current filters with a name:': 'שמירת הסינונים הנוכחיים עם שם:',
   'Save filter': 'שמירת סינון',
   'Save for later': 'שמירה לאחר כך',
@@ -1558,4 +1566,25 @@ export const heSharedUiDictionary: Record<string, string> = {
     '4: גם סימני פיסוק שרמות 1 עד 3 מתעלמות מהם',
   '5: identical, ties broken by code point':
     '5: זהות מלאה, הכרעה לפי נקודת קוד',
+  // 2027 roadmap feedback (header banner and form)
+  "We are planning Appwrite's 2027 roadmap. Tell us how Appwrite worked for you in 2026 and what should come next.":
+    'אנחנו מתכננים את מפת הדרכים של Appwrite ל-2027. ספרו לנו איך הייתה השנה שלכם עם Appwrite ב-2026 ומה כדאי שיגיע בהמשך.',
+  'Share feedback':
+    'שיתוף משוב',
+  '2027 roadmap feedback':
+    'משוב על מפת הדרכים ל-2027',
+  'Help shape the 2027 roadmap':
+    'עזרו לנו לעצב את מפת הדרכים ל-2027',
+  'Every question is optional, and candid answers help us most.':
+    'כל השאלות אופציונליות, ותשובות כנות עוזרות לנו יותר מכל.',
+  'What in Appwrite was most useful to you in 2026?':
+    'מה ב-Appwrite היה הכי שימושי עבורכם ב-2026?',
+  'What is missing, or harder than it should be?':
+    'מה חסר, או מסובך יותר ממה שצריך?',
+  'If we could build or fix one thing in 2027, what should it be?':
+    'אם נוכל לבנות או לתקן דבר אחד בלבד ב-2027, מה זה צריך להיות?',
+  'Your answers are sent to the Appwrite team with your account email.':
+    'התשובות נשלחות לצוות Appwrite יחד עם כתובת האימייל של החשבון שלכם.',
+  'Your answers have been sent to the Appwrite team.':
+    'התשובות שלכם נשלחו לצוות Appwrite.',
 }

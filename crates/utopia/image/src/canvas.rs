@@ -145,6 +145,13 @@ fn dimensions(data: &[u8], format: Format) -> Result<(u32, u32)> {
 }
 
 impl Canvas {
+    /// Reads the declared `(width, height)` of a JPEG, PNG, GIF, WebP, AVIF or HEIC file's
+    /// header without decoding pixels or enforcing [`Limits`].
+    pub fn dimensions(data: &[u8]) -> Result<(u32, u32)> {
+        let format = Format::detect(data)?;
+        dimensions(data, format)
+    }
+
     /// Reads the header of a JPEG, PNG, GIF, WebP, AVIF or HEIC file.
     ///
     /// Fails here, before any pixel is decoded, for a format that is not one of
