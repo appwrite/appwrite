@@ -48,7 +48,7 @@ These runtime versions have dates, listed in the order they're frozen. Each one 
 
 ## Versions without dates yet {% #not-scheduled %}
 
-The versions below, listed by runtime, don't have dates yet. Some are already past their end of life, some reach it soon, and some belong to languages that don't publish end-of-life dates. Their dates will be announced.
+The versions below, listed by runtime, don't have dates yet. Deprecated versions still run, but no longer receive runtime updates. Some are already past their end of life, some reach it soon, and some belong to languages that don't publish end-of-life dates. Their dates will be announced.
 
 {% partial file="runtimes-unscheduled.md" /%}
 

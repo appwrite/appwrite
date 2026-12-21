@@ -182,12 +182,19 @@ files.set(
 files.set(
   `${PREFIX}unscheduled.md`,
   table(
-    ['Runtime', 'Versions'],
+    ['Runtime', 'Deprecated', 'Other versions'],
     data.runtimes.flatMap((runtime) => {
-      const keys = runtime.versions
-        .filter((version) => !scheduled(runtime, version))
-        .map((version) => version.key.slice(runtime.id.length + 1))
-      return keys.length ? [[link(runtime), keys.join(', ')]] : []
+      const versions = runtime.versions.filter(
+        (version) => !scheduled(runtime, version),
+      )
+      const numbers = (deprecated: boolean) =>
+        versions
+          .filter((version) => !!version.deprecated === deprecated)
+          .map((version) => version.key.slice(runtime.id.length + 1))
+          .join(', ') || '—'
+      return versions.length
+        ? [[link(runtime), numbers(true), numbers(false)]]
+        : []
     }),
   ),
 )
