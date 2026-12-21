@@ -1502,17 +1502,17 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
-          writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
-          writes+='|ReadsRustCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Legacy|TablesDB)CustomServerTest::test(?:UpdateDocument|ManyToOneRelationship)$'
-          writes+='|ReadsRustCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
+          python3 tests/e2e/Support/Databases/test_atomic_counters.py -v
+          writes='(?:Databases|TablesDB)(?:ConsoleClient|CustomClient|CustomServer)Test::test(?!StagingExpandsAggregatePermissions|StageUpsertsAcrossBothApis).*(?:Upsert|Increment|Decrement)'
+          writes+='|DatabasesCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Databases|TablesDB)CustomServerTest::test(?:UpdateDocument|ManyToOneRelationship)$'
+          writes+='|DatabasesCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          transactions='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|ReadsRustCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
-          filter="/$writes|$transactions|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
+          transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          filter="/$writes|$transactions|(?:Databases|TablesDB)CustomServerTest::test($schema|$strings|$numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
@@ -1554,12 +1554,8 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HTTPTest.php \
-            /usr/src/code/tests/e2e/Services/Health/AntiVirusTest.php \
-            /usr/src/code/tests/e2e/Services/Health/CacheTest.php \
-            /usr/src/code/tests/e2e/Services/Health/PubSubTest.php \
-            /usr/src/code/tests/e2e/Services/Health/DBTest.php \
-            /usr/src/code/tests/e2e/Services/Health/TimeTest.php \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HealthCustomServerTest.php \
+            --filter '/::test(HTTPSuccess|GetUsage|AntiVirus|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess)$/' \
             --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run GraphQL Users reads on Rust
@@ -1568,7 +1564,7 @@ jobs:
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
+            appwrite vendor/bin/phpunit --group graphqlUsers /usr/src/code/tests/e2e/Services/GraphQL/GraphQLCustomServerTest.php
 
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1674,12 +1670,11 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
+            appwrite vendor/bin/phpunit --group rustSqlReadback --exclude-group arithmeticReadback --exclude-group relationshipReadback \
               ${{ matrix.engine != 'mariadb' && '--exclude-group mariadbRowLocks' || '' }} \
               ${{ matrix.engine == 'postgresql' && '--exclude-group mysqlWriteReadback' || '' }} \
               --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-rust-sql.xml \
-              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
-              /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
+              /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
           test -s tests/junit-rust-sql.xml
 
       # Both runtimes must serve lists cached by the other on every engine.
@@ -1690,9 +1685,8 @@ jobs:
           docker compose exec -T
           -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
           -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1
-          appwrite test tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
-          tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
-          tests/e2e/Services/SerializerRustCustomServerTest.php
+          appwrite test --group rustReads tests/e2e/Services/Databases/DatabasesCustomServerTest.php
+          tests/e2e/Services/Users/UsersCustomServerTest.php
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 
       - name: Upload the JUnit reports
@@ -1721,7 +1715,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
             appwrite vendor/bin/phpunit --group arithmeticReadback --fail-on-skipped --fail-on-empty-test-suite \
-              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
+              /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
           docker compose exec -T appwrite cat /tmp/arithmetic-receipts | sort > "$RUNNER_TEMP/expected"
           docker logs arithmetic-rust 2>&1 | awk '/database write receipt/ {
             gsub(/"/, "")
@@ -1738,7 +1732,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
             appwrite vendor/bin/phpunit --group relationshipReadback --fail-on-skipped --fail-on-empty-test-suite \
-              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
+              /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
 
       - name: Run the Messaging suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
