@@ -1986,7 +1986,7 @@ class Appwrite extends Destination
         }
         [$existing, $wanted] = $attributes;
 
-        $mutable = \array_diff(self::ATTRIBUTE_IMMUTABLE_FIELDS, ['filters']);
+        $mutable = \array_values(\array_diff(self::ATTRIBUTE_IMMUTABLE_FIELDS, ['filters']));
         if (!$this->immutableFieldsMatch($existingAttr, $existing, $resource, $wanted, $mutable)) {
             return false;
         }
@@ -2192,7 +2192,7 @@ class Appwrite extends Destination
     }
 
     /**
-     * @param array<string> $fields
+     * @param list<string> $fields
      */
     private function immutableFieldsMatch(
         UtopiaDocument $existing,
