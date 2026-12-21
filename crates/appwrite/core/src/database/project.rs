@@ -288,9 +288,7 @@ impl Project {
             ("google", "_APP_CONSOLE_GOOGLE_SECRET", "_APP_CONSOLE_GOOGLE_APP_ID"),
             ("chatgpt", "_APP_CONSOLE_CHATGPT_SECRET", "_APP_CONSOLE_CHATGPT_APP_ID"),
         ] {
-            let app_id = utopia_system::env_or(app, "").into_owned();
             let mut secret = utopia_system::env_or(secret, "").into_owned();
-            check_console_provider(provider, &app_id, &secret);
             if provider == "gitlab" && !secret.is_empty() {
                 let mut gitlab = Map::new();
                 gitlab.insert("clientSecret".into(), Value::String(secret));
@@ -305,7 +303,7 @@ impl Project {
             }
             oauth.insert(format!("{provider}Enabled"), Value::Bool(true));
             oauth.insert(format!("{provider}Secret"), Value::String(secret));
-            oauth.insert(format!("{provider}Appid"), Value::String(app_id));
+            oauth.insert(format!("{provider}Appid"), Value::String(utopia_system::env_or(app, "").into_owned()));
         }
         Self {
             id: Self::CONSOLE.into(),
@@ -542,13 +540,6 @@ pub fn map_platform_type(kind: &str) -> String {
 const L1_MAX_AGE: Duration = Duration::from_secs(30);
 const L1_MAX_ENTRIES: usize = 10_000;
 
-// The Console project is built once at startup. Never log credential values.
-fn check_console_provider(provider: &str, app_id: &str, secret: &str) {
-    if !app_id.is_empty() && secret.is_empty() {
-        tracing::error!(provider, "Console OAuth2 provider has an app ID but no secret");
-    }
-}
-
 /// In-process entry: generation seen, load time, project.
 type L1Entry = (String, Instant, Arc<Project>);
 
@@ -561,8 +552,22 @@ pub struct ProjectStore {
 
 impl ProjectStore {
     pub fn new(region: &str) -> Self {
+        Self::with_console(Project::console(region))
+    }
+
+    fn with_console(console: Project) -> Self {
+        // Check only at store startup. Unknown project requests also build a Console template.
+        if let Some(settings) = console.oauth_providers.as_object() {
+            for (name, value) in settings {
+                let Some(provider) = name.strip_suffix("Appid") else { continue };
+                let secret = settings.get(&format!("{provider}Secret")).and_then(Value::as_str);
+                if value.as_str().is_some_and(|id| !id.is_empty()) && secret.is_none_or(str::is_empty) {
+                    tracing::error!(provider, "Console OAuth2 provider has an app ID but no secret");
+                }
+            }
+        }
         let capacity = NonZeroUsize::new(L1_MAX_ENTRIES).unwrap_or(NonZeroUsize::MIN);
-        Self { l1: Mutex::new(LruCache::new(capacity)), console: Arc::new(Project::console(region)) }
+        Self { l1: Mutex::new(LruCache::new(capacity)), console: Arc::new(console) }
     }
 
     pub fn console(&self) -> Arc<Project> {
@@ -656,7 +661,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_incomplete_console_providers_log_an_error_without_credentials() {
+    fn incomplete_console_provider_logs_once_at_store_startup_without_credentials() {
         #[derive(Clone, Default)]
         struct Captured(Arc<Mutex<Vec<u8>>>);
 
@@ -675,9 +680,17 @@ mod tests {
         let writer = output.clone();
         let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
         tracing::subscriber::with_default(subscriber, || {
-            check_console_provider("github", "fixture-id", "");
-            check_console_provider("google", "fixture-id", "fixture-secret");
-            check_console_provider("gitlab", "", "");
+            let mut console = Project::console("default");
+            console.oauth_providers = serde_json::json!({
+                "githubAppid": "fixture-id", "githubSecret": "",
+                "googleAppid": "fixture-id", "googleSecret": "fixture-secret",
+                "gitlabAppid": "", "gitlabSecret": "",
+            });
+            let store = ProjectStore::with_console(console);
+            for _ in 0..2 {
+                let _ = store.console();
+                let _ = Project::empty();
+            }
         });
         let log = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
         assert_eq!(log.lines().count(), 1);

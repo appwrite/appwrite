@@ -313,6 +313,27 @@ async fn only_an_incomplete_console_provider_uses_the_php_fallback() {
     });
     let console = &[("x-appwrite-project", "console")];
     let path = "/v1/account/sessions/oauth2/github";
+    let standalone = platform_configured(
+        &stack.pools,
+        stack.cache.clone(),
+        support::fake_redis(Commands::default()),
+        None,
+        "cloud",
+        Arc::new(ConsoleProviders),
+        |config| config.fallback = None,
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let incomplete = get(&standalone, path, console).await;
+    assert_eq!(incomplete.status, 412);
+    assert!(incomplete.headers["content-type"].starts_with("text/html"));
+    assert!(incomplete.body.as_str().unwrap().contains("Please configure the provider app ID and app secret key"));
+    assert!(!incomplete.headers.contains_key("set-cookie"));
+
+    let sdk = get(&standalone, path, &[("x-appwrite-project", "console"), ("x-sdk-name", "Web")]).await;
+    assert_eq!(sdk.status, 412);
+    assert_eq!(sdk.body["type"], "project_provider_disabled");
+
     let project = get(&platform, path, &[]).await;
     assert_eq!(project.status, 412);
     assert!(project.body.to_string().contains("Please configure the provider app ID"));
