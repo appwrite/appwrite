@@ -2597,7 +2597,6 @@ dependencies = [
  "futures-util",
  "mongodb",
  "mysql_async",
- "redis",
  "rustls",
  "serde_json",
  "time",
@@ -3066,6 +3065,8 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "utopia-dsn",
+ "utopia-php-std",
  "utopia-telemetry",
 ]
 
