@@ -35,6 +35,9 @@
 !app/config/avatars/browsers.json
 !app/config/avatars/credit-cards.json
 !app/config/avatars/flags.json
+!app/config/avatars/flags
+!app/config/avatars/browsers
+!app/config/avatars/credit-cards
 !app/config/storage/logos
 !app/assets/security/10k-common-passwords
 **/target
