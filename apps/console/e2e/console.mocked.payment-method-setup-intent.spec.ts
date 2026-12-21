@@ -60,6 +60,7 @@ type MockState = {
   created: number
   renewed?: number
   renewStatus?: number
+  createStatus?: number
 }
 
 function corsHeaders(route: Route): Record<string, string> {
@@ -98,6 +99,15 @@ async function mockApis(page: Page, state: MockState) {
     const now = new Date().toISOString()
 
     if (method === 'POST' && path === '/account/payment-methods') {
+      if (state.createStatus === 403) {
+        return json(403, {
+          message:
+            'This resource is not available until the project is claimed.',
+          code: 403,
+          type: 'zero_resource_not_allowed',
+          version: '1.0',
+        })
+      }
       state.created += 1
       state.methods.push(CREATED)
       return json(201, CREATED)
@@ -352,6 +362,27 @@ test.describe('add payment method with an incomplete one on file (mocked API)', 
       dialog.getByRole('button', { name: 'Add', exact: true }),
     ).toBeDisabled()
     expect(state.renewed).toBe(1)
+    await expect(dialog.locator('[data-mocked-secret]')).toHaveCount(0)
+  })
+
+  test('an unclaimed Zero owner is told to claim the project', async ({
+    page,
+  }) => {
+    const state: MockState = {
+      methods: [],
+      deleted: [],
+      created: 0,
+      createStatus: 403,
+    }
+    await mockApis(page, state)
+    await mockStripe(page, 'requires_payment_method')
+
+    const dialog = await openAddPaymentMethod(page)
+
+    await expect(
+      dialog.getByText('Claim this project to add a payment method'),
+    ).toBeVisible()
+    expect(state.created).toBe(0)
     await expect(dialog.locator('[data-mocked-secret]')).toHaveCount(0)
   })
 })

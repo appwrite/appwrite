@@ -2799,7 +2799,7 @@ export function useUpdatePaymentMethodSetup() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       paymentMethodId,
       clientSecret,
     }: {
@@ -2817,18 +2817,35 @@ export function useUpdatePaymentMethodSetup() {
         setupRenewals.set(key, renewal)
         renewal.catch(() => setupRenewals.delete(key))
       }
-      return renewal
+      let renewed = await renewal
+      // A stale row may name a secret renewed more than once; resolve to the newest.
+      for (
+        let next = setupRenewals.get(
+          `${paymentMethodId}:${renewed.clientSecret}`,
+        );
+        next;
+        next = setupRenewals.get(`${paymentMethodId}:${renewed.clientSecret}`)
+      ) {
+        renewed = await next
+      }
+      return renewed
     },
     onSuccess: (renewed) => {
       queryClient.setQueryData(
         paymentMethodsQueryOptions().queryKey,
-        (data) =>
-          data && {
+        (data) => {
+          const methods = data?.paymentMethods ?? []
+          const cached = methods.some((method) => method.$id === renewed.$id)
+          return {
             ...data,
-            paymentMethods: data.paymentMethods.map((method) =>
-              method.$id === renewed.$id ? renewed : method,
-            ),
-          },
+            total: (data?.total ?? 0) + (cached ? 0 : 1),
+            paymentMethods: cached
+              ? methods.map((method) =>
+                  method.$id === renewed.$id ? renewed : method,
+                )
+              : [...methods, renewed],
+          }
+        },
       )
       queryClient.invalidateQueries({
         queryKey: ['payment-methods', 'account'],

@@ -50,6 +50,8 @@ import type { Models } from '@appwrite.io/console'
 import { maskCardNumber } from './utils'
 import { translate, useT } from '@/lib/i18n/translate'
 import { captureExceptionWithContext } from '@/components/global/providers/SentryContext'
+import { useQuery } from '@tanstack/react-query'
+import { consoleAccountQueryOptions } from '@/lib/react-query/hooks/console-account'
 
 export interface PaymentMethodFormProps {
   /** Whether the enclosing surface (dialog or inline panel) is visible.
@@ -252,12 +254,15 @@ export function PaymentMethodForm({
       : undefined
   const hasStripePublicKey = !!stripePublishableKey
 
+  const { data: account } = useQuery(consoleAccountQueryOptions())
   const showError = useEventCallback((err: unknown, fallback: string) => {
     const type = err instanceof AppwriteException ? err.type : undefined
-    // On these account-owned routes a forbidden error can only come from the
-    // console email verification gate.
+    // The verification gate answers general_access_forbidden until the API
+    // names it; org default/backup calls can also be forbidden for verified users.
     const unverified =
-      type === 'user_email_not_verified' || type === 'general_access_forbidden'
+      type === 'user_email_not_verified' ||
+      (type === 'general_access_forbidden' &&
+        account?.emailVerification === false)
     setEmailUnverified(unverified)
     if (unverified) {
       setError(t('Verify your email address before adding a payment method.'))
@@ -375,7 +380,11 @@ export function PaymentMethodForm({
 
         // A declined intent stays confirmable, so Stripe would take any number
         // of cards on it without another request to our API. Mint a new one.
-        if (existingIntent?.last_setup_error) {
+        // A requires_action one would authenticate the old card, not a new one.
+        if (
+          existingIntent?.last_setup_error ||
+          existingIntent?.status === 'requires_action'
+        ) {
           const renewed = await updatePaymentMethodSetup({
             paymentMethodId: paymentMethod.$id,
             clientSecret: secret,
@@ -681,6 +690,8 @@ export function PaymentMethodForm({
         }
 
         if (!finalIntent || finalIntent.status !== 'succeeded') {
+          // Still in flight: the next submit retrieves its outcome.
+          if (finalIntent?.status === 'processing') renewIntent = false
           throw new StripePaymentError(
             finalIntent?.last_setup_error?.message ??
               (finalIntent?.status === 'requires_payment_method'
