@@ -25,8 +25,11 @@ use utopia_telemetry::{Counter, NoTelemetry, Telemetry};
 pub(super) async fn check_pubsub_health(pubsub: Option<ConnectionManager>) -> crate::Result<()> {
     // Cloud's disabled PubSub adapter acknowledges ping without a connection.
     let Some(mut connection) = pubsub else { return Ok(()) };
-    let reply = utopia_cache::redis::cmd("PING").query_async::<String>(&mut connection).await;
-    if matches!(reply.as_deref(), Ok("PONG")) {
+    // The Redis response timeout starts after the manager finishes reconnecting.
+    // Bound the whole health check to PHP's default Redis timeout.
+    let ping = utopia_cache::redis::cmd("PING");
+    let reply = utopia_async::timeout(Duration::from_secs(3), ping.query_async::<String>(&mut connection)).await;
+    if matches!(reply, Ok(Ok(value)) if value == "PONG") {
         return Ok(());
     }
     Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Pubsub failure on: pubsub"))
@@ -1133,12 +1136,16 @@ mod tests {
         assert_eq!(cache.len(), 3, "the cache's three connections: {cache:?}");
         assert!(!cache.contains(&publisher[0]), "the cache stays off pub/sub's connection");
 
-        for reply in [b"+UNEXPECTED\r\n".as_slice(), b"-ERR private adapter detail\r\n"] {
+        // An empty reply leaves the socket open without answering PING.
+        for reply in [b"+UNEXPECTED\r\n".as_slice(), b"-ERR private adapter detail\r\n", b""] {
             let failed = Received::default();
             let port = tagging_redis_with_ping(0, failed.clone(), reply);
             let client = redis_client(&local("_APP_CONNECTIONS_PUBSUB", port).url()).unwrap();
             let connection = ConnectionManager::new(client).await.unwrap();
-            let error = check_pubsub_health(Some(connection)).await.unwrap_err();
+            let error = utopia_async::timeout(Duration::from_secs(5), check_pubsub_health(Some(connection)))
+                .await
+                .expect("PubSub health must finish even when Redis does not reply")
+                .unwrap_err();
             assert_eq!(error.status(), 500);
             assert_eq!(error.message, "Pubsub failure on: pubsub");
             assert_eq!(error.public_message(), "Server Error");
