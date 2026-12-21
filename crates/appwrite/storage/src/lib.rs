@@ -73,12 +73,14 @@ macro_rules! route {
 
 mod contract;
 mod device;
+mod encryption;
 mod formats;
 mod http;
 mod mimes;
 mod model;
 mod read_ahead;
 mod response_cache;
+mod schema;
 
 pub use device::{Credentials, Settings, UPLOADS};
 pub use http::buckets::files::contents::{DIGEST_HEADER, DIGEST_REQUEST_HEADER, LENGTH_HEADER};

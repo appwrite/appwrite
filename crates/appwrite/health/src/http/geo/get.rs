@@ -25,5 +25,5 @@ async fn action(ctx: &mut ActionContext<'_>, _: Params) -> Result<Reply> {
     }
     let ping = (start.elapsed().as_secs_f64() * 1000.0).round() as u64;
 
-    Ok(ctx.ok(&HealthStatus { name: "geo", ping, status: "pass" }))
+    Ok(ctx.ok(&HealthStatus { name: "geo".into(), ping, status: "pass" }))
 }

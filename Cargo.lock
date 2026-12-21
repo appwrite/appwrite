@@ -6095,6 +6095,7 @@ dependencies = [
  "tracing",
  "utopia-async",
  "utopia-cache",
+ "utopia-dsn",
  "utopia-mongo",
  "utopia-php-std",
  "utopia-pools",

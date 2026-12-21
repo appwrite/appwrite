@@ -55,21 +55,13 @@ pub struct ResolverContext<'a> {
     pub platform_namespace: &'a str,
     /// Resolved console database DSN.
     pub console_dsn: &'a str,
-    #[cfg(feature = "mysql")]
     store: &'a PlatformScheduleStore,
 }
 
 impl<'a> ResolverContext<'a> {
-    /// Returns the shared MySQL connection pool when the console DB is MySQL/MariaDB.
-    #[cfg(feature = "mysql")]
-    pub fn mysql_pool(&self) -> Option<&'a mysql_async::Pool> {
-        self.store.mysql_pool()
-    }
-
-    /// Returns the MySQL database name when the console DB is MySQL/MariaDB.
-    #[cfg(feature = "mysql")]
-    pub fn mysql_database(&self) -> Option<&'a str> {
-        self.store.mysql_database()
+    /// Returns the shared platform [`utopia_database::Database`] handle.
+    pub fn database(&self) -> &'a utopia_database::Database {
+        self.store.database()
     }
 }
 
@@ -154,7 +146,6 @@ where
             config: &config,
             platform_namespace: &namespace,
             console_dsn: &console_dsn,
-            #[cfg(feature = "mysql")]
             store: &store,
         };
         let resolver = match build_resolver(&resolver_ctx) {
