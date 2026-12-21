@@ -686,7 +686,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
             $update->execute([$unpadded]);
             $stored = $sql->query("SELECT secret FROM $table WHERE _uid = 'r10'")->fetchColumn();
             $this->assertSame($unpadded, $stored);
-            $matches = $expected === $this->plaintext($stored, $table);
+            $matches = $expected === $this->plaintext($stored, $table, 'r10');
             $this->assertTrue($matches, "$table/r10 unpadded fixture");
         }
 
@@ -697,7 +697,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
         foreach ([$a, $b] as $table) {
             $row = $db->query("SELECT label, secret FROM $table WHERE _uid = 'r10'")->fetch();
             $this->assertSame('changed', $row['label']);
-            $matches = $expected === $this->plaintext($row['secret'], $table);
+            $matches = $expected === $this->plaintext($row['secret'], $table, 'r10');
             $this->assertTrue($matches, "$table/r10 plaintext changed");
         }
     }
@@ -747,8 +747,9 @@ final class WriteReadbackRustCustomServerTest extends Scope
 
     /**
      * @param string $table the row's table, `_{projectInternalId}_{collection}`, which a project-key value is bound to
+     * @param string $id the row's `$id`, which a project-key value is bound to as well
      */
-    private function plaintext(?string $value, string $table): ?string
+    private function plaintext(?string $value, string $table, string $id): ?string
     {
         // PHP stores an empty value as it is, unencrypted
         if ($value === null || $value === '') {
@@ -758,7 +759,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
         // PHP writes with the project's key; the Rust API still writes with the server key
         if (array_key_exists('key', $box)) {
             [$project, $collection] = explode('_', substr($table, 1), 2);
-            return (new Cipher(new Keys($this->platform(), new Env())))->decrypt($box, $project, $collection, 'secret');
+            return (new Cipher(new Keys($this->platform(), new Env())))->decrypt($box, $project, $collection, 'secret', $id);
         }
         $this->assertSame(OpenSSL::CIPHER_AES_128_GCM, $box['method']);
         $plain = OpenSSL::decrypt($box['data'], $box['method'], EncryptionKey::get((string) $box['version']), 0, hex2bin($box['iv']), hex2bin($box['tag']));
@@ -800,7 +801,7 @@ final class WriteReadbackRustCustomServerTest extends Scope
                     $this->assertTrue($matches, "$table/$id large column bytes");
                 }
                 // Keep plaintext out of assertion diffs, including the negative control.
-                $matches = $secrets[$id] === $this->plaintext($row['secret'], $table);
+                $matches = $secrets[$id] === $this->plaintext($row['secret'], $table, $id);
                 $this->assertTrue($matches, "$table/$id secret");
                 unset($rows[$index]['secret']);
                 $stored = json_decode($row['_permissions'], true, flags: JSON_THROW_ON_ERROR);
