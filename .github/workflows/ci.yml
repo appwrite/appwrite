@@ -1865,7 +1865,9 @@ jobs:
           # A commit that replays staged operations still goes to PHP; only rollback and an empty commit are served.
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           # Bulk document and row creates share the single-create paths and still go to PHP.
+          # The initials fallback test requests a glyph absent from the bundled Latin font.
           EXPECTED: |-
+            /v1/avatars/initials avatar-unsupported-glyph
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk

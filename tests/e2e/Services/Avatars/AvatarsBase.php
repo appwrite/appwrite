@@ -82,7 +82,7 @@ trait AvatarsBase
         if (isset($headers['x-appwrite-fallback'])) {
             $refused = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
             $this->assertSame(405, $refused['headers']['status-code']);
-            $this->assertSame('avatar-unavailable', $refused['headers']['x-appwrite-unported-reason'] ?? null);
+            $this->assertSame('avatar-unsupported-glyph', $refused['headers']['x-appwrite-unported-reason'] ?? null);
             unset($headers['x-appwrite-fallback']);
         }
 

@@ -1,6 +1,7 @@
 use appwrite_core::Result;
 use appwrite_core::avatars::Unavailable;
 use appwrite_core::platform::{ActionContext, Reply};
+use appwrite_core::unported::Reason;
 use std::path::PathBuf;
 use utopia_image::{Canvas, Limits, OutputFormat, Transform};
 
@@ -25,18 +26,40 @@ pub(crate) async fn png(
     Ok(ctx.avatar_png(bytes))
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum InitialsError {
+    UnsupportedGlyph,
+    Unavailable,
+}
+
+impl Reason for InitialsError {
+    fn name(self) -> &'static str {
+        match self {
+            Self::UnsupportedGlyph => "avatar-unsupported-glyph",
+            Self::Unavailable => Unavailable.name(),
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::UnsupportedGlyph => "The initial needs transliteration.",
+            Self::Unavailable => Unavailable.message(),
+        }
+    }
+}
+
 pub(crate) async fn initials(
     text: String,
     font: std::sync::Arc<[u8]>,
     width: u32,
     height: u32,
     background: String,
-) -> Option<Vec<u8>> {
+) -> std::result::Result<Vec<u8>, InitialsError> {
     utopia_async::spawn_blocking(move || {
         // PHP uses ICU transliteration for missing glyphs. Let it handle those names.
         for letter in text.chars() {
-            if !utopia_image::has_glyph(&font, letter).ok()? {
-                return None;
+            if !utopia_image::has_glyph(&font, letter).map_err(|_| InitialsError::Unavailable)? {
+                return Err(InitialsError::UnsupportedGlyph);
             }
         }
         let width = if width == 0 { 500 } else { width };
@@ -51,13 +74,10 @@ pub(crate) async fn initials(
             y: f64::from(height) / 2.0 + size / 3.0,
         };
         Canvas::blank(width, height, &background, Limits::default())
-            .ok()?
-            .draw(drawing)
-            .ok()?
-            .encode(OutputFormat::Png, None)
-            .ok()
+            .and_then(|canvas| canvas.draw(drawing))
+            .and_then(|canvas| canvas.encode(OutputFormat::Png, None))
+            .map_err(|_| InitialsError::Unavailable)
     })
     .await
-    .ok()
-    .flatten()
+    .map_err(|_| InitialsError::Unavailable)?
 }

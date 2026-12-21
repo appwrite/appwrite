@@ -49,7 +49,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let image = render::initials(letters, font, width, height, background).await;
 
     match image {
-        Some(bytes) => Ok(ctx.initials_png(bytes)),
-        None => Err(ctx.refuse(Unavailable)),
+        Ok(bytes) => Ok(ctx.initials_png(bytes)),
+        Err(reason) => Err(ctx.refuse(reason)),
     }
 }
