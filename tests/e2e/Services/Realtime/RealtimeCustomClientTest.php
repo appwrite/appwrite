@@ -8155,7 +8155,7 @@ final class RealtimeCustomClientTest extends Scope
     ): WebSocketClient {
         return $this->realtimeTransport === 'message'
             ? $this->getSubscribeMessageWebsocket($channels, $headers, $projectId, $queries, $timeout)
-            : $this->getQueryWebsocket($channels, $headers, $projectId, $queries, $timeout);
+            : $this->getWebsocket($channels, $headers, $projectId, $queries, $timeout);
     }
 
     private function assertConnectionStatusIfSupported($client): ?array
@@ -11304,7 +11304,7 @@ final class RealtimeCustomClientTest extends Scope
     }
 
     /**
-     * Same signature as `RealtimeBase::getSubscribeMessageWebsocket()`, but:
+     * Same signature as `RealtimeBase::getWebsocket()`, but:
      * - never sends queries in the URL (avoids URL length limits)
      * - once connected, sends channel/query data using a `type: "subscribe"` message
      */
