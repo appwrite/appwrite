@@ -392,30 +392,7 @@
         "$id": "schedules",
         "name": "schedules",
         "owner": {
-            "by": "resourceType",
-            "cases": {
-                "function": {
-                    "attribute": "projectInternalId"
-                },
-                "execution": {
-                    "attribute": "projectInternalId"
-                },
-                "message": {
-                    "attribute": "projectInternalId"
-                },
-                "monitor": {
-                    "attribute": "projectInternalId",
-                    "default": {
-                        "project": "console"
-                    }
-                },
-                "escalation": {
-                    "attribute": "projectInternalId",
-                    "default": {
-                        "project": "console"
-                    }
-                }
-            }
+            "attribute": "projectInternalId"
         },
         "attributes": [
             {
