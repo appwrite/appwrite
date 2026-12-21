@@ -6,6 +6,7 @@ pub mod jwt;
 pub mod otp_token;
 pub mod proofs;
 pub mod roles;
+pub mod session;
 pub mod totp;
 
 use serde_json::Value;
@@ -58,6 +59,10 @@ pub struct ApiKey {
     pub team_id: String,
     pub expired: bool,
     pub disabled_metrics: Vec<String>,
+    /// The function or site an ephemeral key was minted for, or empty. It
+    /// tells who is calling and grants nothing.
+    pub function_id: String,
+    pub site_id: String,
     /// The matching stored project key (standard keys).
     pub stored: Option<Key>,
 }
@@ -84,6 +89,8 @@ impl ApiKey {
             team_id,
             expired: stored.expire.is_some_and(|e| e < Timestamp::now()),
             disabled_metrics: Vec::new(),
+            function_id: String::new(),
+            site_id: String::new(),
             stored: Some(stored.clone()),
         }
     }
@@ -159,6 +166,8 @@ impl ApiKey {
                     team_id: String::new(),
                     expired: false,
                     disabled_metrics,
+                    function_id: claim_str("functionId"),
+                    site_id: claim_str("siteId"),
                     stored: None,
                 })
             }
@@ -182,6 +191,8 @@ impl ApiKey {
                     team_id: String::new(),
                     expired,
                     disabled_metrics: Vec::new(),
+                    function_id: String::new(),
+                    site_id: String::new(),
                     stored: Some(stored.clone()),
                 })
             }
@@ -227,6 +238,16 @@ pub fn token_verify(secret: &str, hash: &str) -> bool {
 pub fn backup_codes() -> crate::Result<Vec<String>> {
     let token = utopia_auth::proofs::Token::new(10).map_err(|e| crate::Error::internal(e.to_string()))?;
     Ok((0..6).map(|_| token.token()).collect())
+}
+
+/// Execution creation already authenticated the caller. As in Executions/Create.php,
+/// the last session matching the stored proof supplies the JWT session ID.
+pub fn execution_session(sessions: &Sessions, secret: &str) -> Option<Session> {
+    if secret.is_empty() {
+        return None;
+    }
+    let hashed = proofs::token_hash(secret).ok()?;
+    sessions.matching(|s| s.secret().is_some_and(|stored| utopia_auth::hash_equals(stored, hashed.as_bytes()))).last()
 }
 
 /// `User::sessionVerify($secret, $proofForToken, $invalidatedAt)`:
@@ -344,6 +365,21 @@ mod tests {
         // With the project check off, it is not checked either.
         let unchecked = json!({"projectId": "p1", "teamInternalId": 4, "projectCheckDisabled": true});
         assert!(decode(&ephemeral(unchecked)).is_some());
+    }
+
+    #[test]
+    fn names_the_function_or_site_an_ephemeral_key_was_minted_for() {
+        let function = decode(&ephemeral(json!({"projectId": "p1", "functionId": "fn1"}))).expect("function key");
+        assert_eq!((function.function_id.as_str(), function.site_id.as_str()), ("fn1", ""));
+
+        let site = decode(&ephemeral(json!({"projectId": "p1", "siteId": "site1"}))).expect("site key");
+        assert_eq!((site.function_id.as_str(), site.site_id.as_str()), ("", "site1"));
+
+        // Keys minted for neither, or before the claim, name none and have the same scopes.
+        let neither = decode(&ephemeral(json!({"projectId": "p1"}))).expect("plain key");
+        assert_eq!((neither.function_id.as_str(), neither.site_id.as_str()), ("", ""));
+        assert_eq!(function.scopes, neither.scopes);
+        assert_eq!(site.scopes, neither.scopes);
     }
 
     /// A session with secret `secret`, created at `created`, expiring in 2099.

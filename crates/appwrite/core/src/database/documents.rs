@@ -4,13 +4,14 @@
 //! filters already applied (encrypted attributes decrypted, JSON decoded,
 //! dates in the API format, sub-queries resolved).
 
+use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use lru::LruCache;
 use serde_json::Value as Json;
 use utopia_database::datetime::Timestamp;
-use utopia_database::value::{Array, as_document, to_long, to_text};
+use utopia_database::value::{Array, as_document, list, to_text};
 use utopia_database::{Database, Document, Value};
 
 use crate::{Error, Result};
@@ -33,8 +34,9 @@ pub trait Attributes {
     fn json(&self, key: &str) -> Option<Json>;
     /// The nested documents of an attribute (sub-queries).
     fn nested(&self, key: &str) -> Vec<&Document>;
-    /// `$sequence` as an integer.
-    fn sequence_i64(&self) -> i64;
+    /// `$sequence` as text, empty when there is none. A sequence is an opaque key: an integer
+    /// on the SQL adapters, a UUID on MongoDB.
+    fn sequence_text(&self) -> String;
 }
 
 impl Attributes for Document {
@@ -77,8 +79,25 @@ impl Attributes for Document {
         }
     }
 
-    fn sequence_i64(&self) -> i64 {
-        self.sequence().map(to_long).unwrap_or(0)
+    fn sequence_text(&self) -> String {
+        sequence_text(self)
+    }
+}
+
+/// Keep the database values for edits. The string view is only for reading.
+pub(crate) fn entries(document: &Document, key: &str) -> Vec<Value> {
+    match document.get(key) {
+        Some(Value::Array(items)) => items.values().cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// PHP arrays keep their numeric entries when a named field is added.
+pub(crate) fn json_fields(document: &Document, key: &str) -> Option<serde_json::Map<String, Json>> {
+    match document.json(key)? {
+        Json::Object(fields) => Some(fields),
+        Json::Array(items) => Some(items.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect()),
+        _ => None,
     }
 }
 
@@ -86,7 +105,7 @@ impl Attributes for Document {
 #[derive(Debug, Clone, Default)]
 pub struct User {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
     pub permissions: Vec<String>,
@@ -95,7 +114,7 @@ pub struct User {
     pub phone: Option<String>,
     pub status: Option<bool>,
     pub labels: Vec<String>,
-    pub password_history: Vec<String>,
+    pub password_history: Vec<Value>,
     pub password: Option<String>,
     pub hash: Option<String>,
     pub hash_options: Option<Json>,
@@ -127,7 +146,7 @@ impl From<&Document> for User {
     fn from(d: &Document) -> Self {
         Self {
             id: d.id().to_owned(),
-            sequence: d.sequence_i64(),
+            sequence: d.sequence_text(),
             created_at: d.datetime("$createdAt"),
             updated_at: d.datetime("$updatedAt"),
             permissions: d.permissions().unwrap_or_default(),
@@ -136,7 +155,7 @@ impl From<&Document> for User {
             phone: d.string("phone"),
             status: d.boolean("status"),
             labels: d.strings("labels"),
-            password_history: d.strings("passwordHistory"),
+            password_history: entries(d, "passwordHistory"),
             password: d.string("password"),
             hash: d.string("hash"),
             hash_options: d.json("hashOptions"),
@@ -166,10 +185,69 @@ impl From<&Document> for User {
 }
 
 impl User {
+    /// Fields consumed by the user deletion event.
+    pub fn delete_payload(&self) -> Json {
+        serde_json::json!({
+            "$id": self.id,
+            "$sequence": self.sequence.to_string(),
+            "$collection": "users",
+            "$permissions": self.permissions,
+            "email": self.email,
+            "phone": self.phone,
+            "name": self.name,
+        })
+    }
+
+    /// Load the targets for one authorized page together, without per-user limits.
+    pub fn page_targets(users: &[Self]) -> Vec<utopia_database::Query> {
+        let sequences: Vec<_> = users.iter().map(|user| user.sequence.to_string()).collect();
+        vec![
+            utopia_database::Query::equal("userInternalId", sequences.as_slice()),
+            utopia_database::Query::limit(i64::MAX),
+        ]
+    }
+
+    /// Match each target to its user by internal sequence.
+    pub fn attach_targets(users: &mut [Self], targets: Vec<Target>) {
+        let mut positions = HashMap::with_capacity(users.len());
+        for user in users {
+            positions.entry(user.sequence.to_string()).or_insert(user);
+        }
+        for target in targets {
+            if let Some(user) = positions.get_mut(&target.user_internal_id) {
+                user.targets.push(target);
+            }
+        }
+    }
+
+    /// Resolve a target only among the targets loaded for this user.
+    pub fn target(&self, id: &str) -> Option<&Target> {
+        self.targets.iter().find(|target| target.id == id)
+    }
+
+    /// Keep a target list scoped to its user even with caller-supplied filters.
+    pub fn target_filter(&self) -> utopia_database::Query {
+        utopia_database::Query::equal("userId", [self.id.as_str()])
+    }
+
+    /// The strings used by the password reuse check.
+    pub fn history_strings(&self) -> Vec<String> {
+        self.password_history.iter().filter(|v| matches!(v, Value::Str(_))).map(to_text).collect()
+    }
+
+    /// Apply the history limit to the stored entries, including any non-strings.
+    pub fn update_history(&self, updates: &mut Document, hash: &str, limit: i64) {
+        if limit > 0 {
+            let start = self.password_history.len().saturating_sub(limit as usize - 1);
+            let kept = self.password_history[start..].iter().cloned();
+            updates.put("passwordHistory", list(kept.chain([Value::from(hash)])));
+        }
+    }
+
     /// The user in queue messages (PHP's `UserContext::toArray()`): its
     /// main fields, the empty ones left out (`[]` when all are).
     pub fn message_payload(&self) -> Json {
-        let sequence = if self.sequence == 0 { String::new() } else { self.sequence.to_string() };
+        let sequence = if self.sequence.is_empty() { String::new() } else { self.sequence.to_string() };
         let fields = [
             ("$id", self.id.as_str()),
             ("$sequence", sequence.as_str()),
@@ -194,12 +272,23 @@ impl User {
     /// second factor (a verified address or a verified first TOTP
     /// authenticator), else 1.
     pub fn minimum_factors(&self) -> usize {
-        let totp = self
-            .authenticators
-            .iter()
-            .find(|a| a.kind.as_deref() == Some("totp"))
-            .is_some_and(|a| a.verified == Some(true));
-        if self.mfa == Some(true) && (self.verified() || totp) { 2 } else { 1 }
+        if self.mfa == Some(true) && (self.verified() || self.has_verified_totp()) { 2 } else { 1 }
+    }
+
+    /// The first TOTP authenticator is the newest one.
+    fn has_verified_totp(&self) -> bool {
+        self.authenticators.iter().find(|a| a.kind.as_deref() == Some("totp")).is_some_and(|a| a.verified == Some(true))
+    }
+
+    /// The member's `mfa`, as the membership shows it: on, and with a second
+    /// factor to enforce (a verified TOTP authenticator, a verified email or a
+    /// verified phone).
+    pub fn membership_mfa(&self) -> bool {
+        let filled = |value: &Option<String>| value.as_deref().is_some_and(|v| !v.is_empty() && v != "0");
+        self.mfa == Some(true)
+            && (self.has_verified_totp()
+                || (filled(&self.email) && self.email_verification == Some(true))
+                || (filled(&self.phone) && self.phone_verification == Some(true)))
     }
 
     /// `User::getRoles()` for a session user.
@@ -452,6 +541,18 @@ impl From<&Document> for Session {
 pub const MFA_RECENT: i64 = 1800;
 
 impl Session {
+    /// Append newly verified factors without rebuilding the stored list from the response model.
+    pub fn with_factors(&self, additions: &[&str]) -> Value {
+        let mut factors = entries(&self.document, "factors");
+        for &factor in additions {
+            let value = Value::from(factor);
+            if !factors.contains(&value) {
+                factors.push(value);
+            }
+        }
+        list(factors)
+    }
+
     /// `User::sessionChallengeRecent()`: an MFA challenge completed on this
     /// session within `MFA_RECENT_DURATION`.
     pub fn challenge_recent(&self) -> bool {
@@ -475,6 +576,12 @@ pub struct Device {
     pub cookie: String,
     /// The document as stored.
     pub document: Document,
+}
+
+impl Device {
+    pub fn matches_id(&self, id: Option<&str>) -> bool {
+        id == Some("current") || id == Some(self.id.as_str())
+    }
 }
 
 impl From<&Document> for Device {
@@ -522,7 +629,7 @@ impl From<&Document> for Token {
 #[derive(Debug, Clone, Default)]
 pub struct Target {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
     pub user_id: String,
@@ -534,11 +641,25 @@ pub struct Target {
     pub expired: Option<bool>,
 }
 
+impl Target {
+    /// Fields consumed by the target deletion event.
+    pub fn delete_payload(&self) -> serde_json::Value {
+        serde_json::json!({
+            "$id": self.id,
+            "$sequence": self.sequence.to_string(),
+            "$collection": "targets",
+            "providerType": self.provider_type,
+            "userId": self.user_id,
+            "identifier": self.identifier,
+        })
+    }
+}
+
 impl From<&Document> for Target {
     fn from(d: &Document) -> Self {
         Self {
             id: d.id().to_owned(),
-            sequence: d.sequence_i64(),
+            sequence: d.sequence_text(),
             created_at: d.datetime("$createdAt"),
             updated_at: d.datetime("$updatedAt"),
             user_id: d.string_or_empty("userId"),
@@ -566,6 +687,12 @@ pub struct Identity {
     pub provider_access_token_expiry: Option<Timestamp>,
     pub provider_refresh_token: Option<String>,
     pub provider_id_token: Option<String>,
+}
+
+impl Identity {
+    pub fn for_user(user: &User) -> utopia_database::Query {
+        utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])
+    }
 }
 
 impl From<&Document> for Identity {
@@ -603,6 +730,45 @@ pub struct Membership {
     pub secret: Option<String>,
 }
 
+impl Membership {
+    pub fn is_confirmed_owner(&self) -> bool {
+        self.confirm == Some(true) && self.roles.iter().any(|role| role == "owner")
+    }
+
+    /// The caller holds the team lock while checking the remaining owners.
+    pub fn confirmed_owners(team: &Team) -> Vec<utopia_database::Query> {
+        vec![
+            Self::for_team(team),
+            utopia_database::Query::equal("confirm", [true]),
+            utopia_database::Query::contains_any("roles", ["owner"]),
+        ]
+    }
+
+    pub fn for_user(user: &User) -> utopia_database::Query {
+        utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])
+    }
+
+    /// Memberships link to teams by internal sequence.
+    pub fn belongs_to(&self, team: &Team) -> bool {
+        self.team_internal_id == team.sequence
+    }
+
+    pub fn for_team(team: &Team) -> utopia_database::Query {
+        utopia_database::Query::equal("teamInternalId", [team.sequence.to_string()])
+    }
+
+    /// The member can see their own profile regardless of project privacy settings.
+    pub fn is_member(&self, user: &User) -> bool {
+        self.user_internal_id == user.sequence
+    }
+
+    /// `!empty($membership->getAttribute('userId'))`: a membership left without
+    /// its user is neither listed nor found.
+    pub fn names_user(&self) -> bool {
+        !self.user_id.is_empty() && self.user_id != "0"
+    }
+}
+
 impl From<&Document> for Membership {
     fn from(d: &Document) -> Self {
         Self {
@@ -626,7 +792,7 @@ impl From<&Document> for Membership {
 #[derive(Debug, Clone, Default)]
 pub struct Team {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
     pub name: Option<String>,
@@ -644,7 +810,7 @@ impl From<&Document> for Team {
     fn from(d: &Document) -> Self {
         Self {
             id: d.id().to_owned(),
-            sequence: d.sequence_i64(),
+            sequence: d.sequence_text(),
             created_at: d.datetime("$createdAt"),
             updated_at: d.datetime("$updatedAt"),
             name: d.string("name"),
@@ -665,6 +831,13 @@ pub struct Challenge {
     pub kind: Option<String>,
     pub code: Option<String>,
     pub expire: Option<Timestamp>,
+}
+
+impl Challenge {
+    /// A custom challenge belongs to its recipient through the expiration instant.
+    pub fn is_current_for(&self, user: &User, now: Timestamp) -> bool {
+        self.user_id == user.id && self.kind.as_deref() == Some("custom") && self.expire.is_some_and(|end| end >= now)
+    }
 }
 
 impl From<&Document> for Challenge {
@@ -693,6 +866,24 @@ pub struct Authenticator {
     pub accessed_at: Option<Timestamp>,
 }
 
+impl Authenticator {
+    const PASSKEY: &'static str = "passkey";
+
+    /// The cursor must be a passkey of this user. Verification filters the page.
+    pub fn is_passkey_of(&self, user: &User) -> bool {
+        self.kind.as_deref() == Some(Self::PASSKEY) && self.user_internal_id == user.sequence
+    }
+
+    pub fn verified_passkeys(user: &User) -> [utopia_database::Query; 3] {
+        use utopia_database::Query;
+        [
+            Query::equal("userInternalId", [user.sequence.to_string()]),
+            Query::equal("type", [Self::PASSKEY]),
+            Query::equal("verified", [true]),
+        ]
+    }
+}
+
 impl From<&Document> for Authenticator {
     fn from(d: &Document) -> Self {
         Self {
@@ -712,13 +903,13 @@ impl From<&Document> for Authenticator {
 #[derive(Debug, Clone, Default)]
 pub struct Provider {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub kind: String,
 }
 
 impl From<&Document> for Provider {
     fn from(d: &Document) -> Self {
-        Self { id: d.id().to_owned(), sequence: d.sequence_i64(), kind: d.string_or_empty("type") }
+        Self { id: d.id().to_owned(), sequence: d.sequence_text(), kind: d.string_or_empty("type") }
     }
 }
 
@@ -796,6 +987,15 @@ pub(crate) fn typed_user_kept(document: &Document) -> bool {
     typed.get(&key).is_some_and(|(source, _)| source.is(document.as_array()))
 }
 
+/// Read a collection as typed documents under the caller's permissions.
+pub async fn find<T: for<'a> From<&'a Document>>(
+    db: &Database,
+    collection: &str,
+    queries: Vec<utopia_database::Query>,
+) -> Result<Vec<T>> {
+    Ok(all(&db.find(collection, queries, utopia_database::PermissionType::Read).await?))
+}
+
 /// The values of a list as documents' typed views.
 pub fn all<T: for<'a> From<&'a Document>>(documents: &[Document]) -> Vec<T> {
     documents.iter().map(T::from).collect()
@@ -813,8 +1013,8 @@ pub fn strings(values: &[String]) -> Value {
 
 /// `$value` for a sequence-valued attribute (`userInternalId`, ...): PHP
 /// stores internal ids as strings.
-pub fn internal_id(sequence: i64) -> Value {
-    Value::from(sequence.to_string().as_str())
+pub fn internal_id(sequence: &str) -> Value {
+    Value::from(sequence)
 }
 
 /// A document value as a query value (`null` when absent), for the
@@ -854,7 +1054,7 @@ impl User {
     /// the proven address: `email` (`MESSAGE_TYPE_EMAIL`) or `sms`.
     pub async fn revoke_credentials(&mut self, db: &Database, console: bool, proven: &str) -> Result<()> {
         let user = self;
-        if user.sequence == 0 || user.status == Some(false) {
+        if user.sequence.is_empty() || user.status == Some(false) {
             return Ok(());
         }
         let sms = proven == "sms";
@@ -963,11 +1163,11 @@ impl User {
     /// pending invites, sent to the old address, can no longer prove the new
     /// one (their secret is voided). Run under the user's row lock, when the
     /// locked address differs from the new one.
-    pub async fn void_address_proofs(db: &Database, sequence: i64, channel: &str) -> utopia_database::Result<()> {
-        if sequence == 0 {
+    pub async fn void_address_proofs(db: &Database, sequence: &str, channel: &str) -> utopia_database::Result<()> {
+        if sequence.is_empty() {
             return Ok(());
         }
-        let sequence = sequence.to_string();
+        let sequence = sequence.to_owned();
         // `TOKEN_TYPE_*`: recovery, recovery OTP, verification, verification
         // OTP, magic URL and email OTP; or phone.
         let tokens: &[i64] = if channel == "phone" { &[6] } else { &[3, 11, 2, 10, 5, 9] };
@@ -1011,6 +1211,84 @@ impl User {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_edits_preserve_the_original_entries() {
+        let binary = Value::Str(utopia_database::value::Str::copy_from(b"x\xff"));
+        let mut row = Document::default();
+        row.put("passwordHistory", list(["old".into(), Value::Int(7), binary.clone()]));
+        let user = User::from(&row);
+        let mut updates = Document::default();
+        user.update_history(&mut updates, "new", 0);
+        assert!(!updates.has("passwordHistory"));
+        user.update_history(&mut updates, "new", 3);
+        assert_eq!(updates.get("passwordHistory"), Some(&list([Value::Int(7), binary, "new".into()])));
+        user.update_history(&mut updates, "new", 1);
+        assert_eq!(updates.get("passwordHistory"), Some(&list(["new".into()])));
+
+        row.put("factors", list([Value::Int(7), "email".into()]));
+        let session = Session::from(&row);
+        assert_eq!(session.with_factors(&["email", "phone"]), list([Value::Int(7), "email".into(), "phone".into()]));
+    }
+
+    /// PHP's updateDocument skips unchanged lists but validates every entry after an edit.
+    #[utopia_async::test]
+    async fn edited_string_lists_reject_integers_without_losing_the_stored_entries() {
+        use crate::database::{Databases, project::Key};
+        use utopia_database::{Attribute, Collection, Kind};
+
+        let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+        let db = Database::new(Arc::new(utopia_database::adapter::memory::Memory::new()), cache);
+        db.set_authorization(Databases::unchecked());
+        db.set_database("appwrite").set_namespace("lists");
+        db.create(None).await.unwrap();
+        for (collection, field, size) in
+            [("users", "passwordHistory", 16384), ("sessions", "factors", 256), ("keys", "sdks", 255)]
+        {
+            let attribute = Attribute::string(field, size).array(true).required(field == "sdks");
+            db.create_collection(
+                Collection::create(collection, collection, vec![attribute], vec![], None, false, Default::default())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            for (id, first) in [("mixed", Value::Int(7)), ("strings", Value::from("7"))] {
+                let original = list([first.clone(), "old".into()]);
+                let mut row = Document::default();
+                row.put("$id", id.into()).put(field, original.clone());
+                // Only the seed bypasses validation, to simulate a legacy row.
+                db.skip_validation(db.create_document(collection, row)).await.unwrap();
+                let mut updates = Document::default();
+                updates.put(field, original.clone());
+                let stored = db.update_document(collection, id, updates).await.unwrap();
+                assert_eq!(stored.get(field), Some(&original));
+
+                let mut edit = Document::default();
+                match field {
+                    "passwordHistory" => User::from(&stored).update_history(&mut edit, "new", 3),
+                    "factors" => {
+                        edit.put(field, Session::from(&stored).with_factors(&["new"]));
+                    }
+                    "sdks" => {
+                        edit.put(field, Key::from(&stored).with_new_sdk("new").unwrap());
+                    }
+                    _ => unreachable!(),
+                }
+                let result = db.update_document(collection, id, edit).await;
+                let expected = if id == "mixed" {
+                    let error = result.unwrap_err();
+                    assert_eq!(error.kind(), Kind::Structure);
+                    assert!(error.message().contains(&format!("{field}['0']")), "{error}");
+                    original
+                } else {
+                    result.unwrap();
+                    list([first, "old".into(), "new".into()])
+                };
+                let saved = db.get_document(collection, id, vec![], false).await.unwrap();
+                assert_eq!(saved.get(field), Some(&expected), "{field} {id}");
+            }
+        }
+    }
 
     fn totp(verified: bool) -> Authenticator {
         Authenticator { kind: Some("totp".to_owned()), verified: Some(verified), ..Authenticator::default() }

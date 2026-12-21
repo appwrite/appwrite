@@ -1,49 +1,90 @@
 //! `PATCH /v1/databases/:databaseId/collections/:collectionId/documents/:documentId`:
 //! `Modules/Databases/Http/Databases/Collections/Documents/Update.php`, which TablesDB's
-//! `updateRow` extends ([`update`]).
+//! `updateRow` extends ([`save`]).
 
-use std::sync::Arc;
-
+use crate::api;
+use crate::http::database_fields::{DocumentData, DocumentPermissions};
+use crate::http::databases::collections::documents::get::TransactionId;
+use crate::metadata::{Graph, Metadata};
+use crate::model;
+use crate::staging;
+use crate::unported::Unported;
+use crate::write::{self, Catalog, Refusals};
+use crate::write::{WRITE_LIMITS, WriteDatabaseId};
+use crate::{Api, DOCUMENTS_WRITE, GROUPS, LABELS};
+use appwrite_core::Error;
+use appwrite_core::platform::params::ProjectUid;
+use appwrite_core::platform::params::SdkOptions;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
 use serde_json::Value as Json;
+use std::sync::Arc;
 use utopia_database::database::Hook;
 use utopia_database::value::list;
 use utopia_database::{Database, Document, Permission, Role, Value};
-use utopia_http::Response;
-use utopia_validators::object::Nullable;
-use utopia_validators::object::json::Object;
+use utopia_http::{Method, Response};
 
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::unported::refuse;
-use appwrite_core::{Error, Result};
+params! { Params {
+    database_id: param!("databaseId", WriteDatabaseId, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID."),
+    document_id: param!("documentId", ProjectUid, "Document ID."),
+    data: param!("data", DocumentData(r#"{"username":"walter.obrien","email":"walter.obrien@example.com","fullName":"Walter O'Brien","age":33,"isAdmin":false}"#), "Document data as JSON object. Include only attribute and value pairs to be updated."),
+    permissions: param!("permissions", DocumentPermissions, "An array of permissions strings. By default, the current permissions are inherited. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    transaction_id: param!("transactionId", TransactionId, "Transaction ID for staging the operation."),
+} }
 
-use crate::api;
-use crate::metadata::{Graph, Metadata};
-use crate::unported::Unported;
-use crate::write::{self, Catalog, Refusals, WRITE_LIMITS};
-use crate::{Api, DOCUMENTS_WRITE, model};
-
-pub const ROUTE: Route = route!(
-    PATCH "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::PATCH, "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
     namespace: "databases",
     name: "updateDocument",
     sdk: "updateDocument",
     scopes: DOCUMENTS_WRITE,
     event: Some("databases.[databaseId].collections.[collectionId].documents.[documentId].update"),
-    audit: ("document.update", "database/{request.databaseId}/collection/{request.collectionId}/document/{response.$id}"),
-    abuse: WRITE_LIMITS,
-    usage: "database/{request.databaseId}/collection/{request.collectionId}/document/{response.$id}",
-    action: action
+    audit: Some(Audit { event: "document.update", resource: "database/{request.databaseId}/collection/{request.collectionId}/document/{response.$id}" }),
+    groups: GROUPS,
+    labels: Labels {
+        usage_resource: "database/{request.databaseId}/collection/{request.collectionId}/document/{response.$id}",
+        abuse: WRITE_LIMITS,
+        dry_run: true,
+        before_auth: Some(crate::write::before_auth),
+        before_abuse: Some(|context| Box::pin(crate::write::check_relationships(context, Api::Collections))),
+        ..LABELS
+    },
+    summary: "Update document",
+    description: "/docs/references/databases/update-document.md",
+    group: "documents",
+    auth: &["Admin", "Session", "Key", "JWT"],
+    content_type: "application/json",
+    params: Params,
+    responses: &[(200, "document")],
+    request_examples: serde_json::json!({
+        "update": {
+            "summary": "Update document data",
+            "value": {
+                "data": {
+                    "username": "walter.obrien"
+                }
+            }
+        }
+    }),
+    sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.updateRow" },
+    serve: Rust(action),
 );
 
-/// `PATCH /v1/databases/:databaseId/collections/:collectionId/documents/:documentId`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    update(context, Api::Collections).await
-}
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        database_id,
+        collection_id,
+        document_id,
+        data,
+        permissions,
+        // A staged change is visible through its transaction.
+        transaction_id,
+    } = params;
 
-/// `Documents\Update::action()`: the document `documentId` (`rowId`) updated with `data` and,
-/// when given, `permissions`.
-pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> {
-    save(context, api, Operation::Update).await
+    let mutation = Mutation { database_id, collection_id, document_id, data, permissions, transaction_id };
+
+    save(context, Api::Collections, Operation::Update, mutation).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,28 +93,26 @@ pub(crate) enum Operation {
     Upsert,
 }
 
-pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) -> Result<Response> {
-    write::transaction_param(context)?;
+pub(crate) struct Mutation {
+    pub database_id: String,
+    pub collection_id: String,
+    pub document_id: String,
+    pub data: Json,
+    pub permissions: Option<Vec<String>>,
+    pub transaction_id: Option<String>,
+}
+
+pub(crate) async fn save(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    operation: Operation,
+    mutation: Mutation,
+) -> Result<Response> {
+    let Mutation { database_id, collection_id, document_id, data, permissions, transaction_id } = mutation;
     let db = context.db()?;
-    let uid = api::uid(&db);
-    let database_id = context.required_str("databaseId", &uid)?;
-    let collection_id = context.required_str(api.group_param(), &uid)?;
-    let document_id = match (operation, api) {
-        (Operation::Upsert, Api::Collections) => {
-            context.required_str(api.resource_param(), &write::CustomId(db.max_uid_length()))?
-        }
-        _ => context.required_str(api.resource_param(), &uid)?,
-    };
-    let data = context.optional("data", Json::Array(Vec::new()), &Object::default())?;
-    let permissions = context.optional("permissions", Json::Null, &Nullable(write::PermissionsParam::new()))?;
-    let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
-    let timestamp = write::request_timestamp(context)?;
+    let timestamp = write::parse_timestamp(context.write_timestamp_header())?;
 
     let mut data = write::data(&data);
-    let permissions: Option<Vec<String>> = match &permissions {
-        Json::Array(items) => Some(items.iter().filter_map(Json::as_str).map(str::to_owned).collect()),
-        _ => None,
-    };
     if data.is_empty() && permissions.is_none() {
         return Err(Error::new(match api {
             Api::Collections => appwrite_core::ErrorType::DocumentMissingPayload,
@@ -81,51 +120,62 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
         }));
     }
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
-    if !transaction_id.is_null() {
-        return Err(refuse(context, Unported::Transaction));
+    let parents = write::checked_parents(context, api, &db, &database_id, &collection_id).await?;
+    if transaction_id.is_some() && (operation == Operation::Upsert || parents.has_relationships()) {
+        return Err(context.refuse(Unported::Transaction));
     }
     let relationship_keys = write::sensitive(&parents.collection);
-    write::parse_operators(&mut data, &relationship_keys)?;
+    if transaction_id.is_none() {
+        write::parse_operators(&mut data, &relationship_keys)?;
+    }
 
-    let Some(databases_db) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let databases_db = write::open_write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;
 
     if operation == Operation::Upsert && databases_db.adapter().upserts().is_none() {
-        return Err(refuse(context, Unported::UpsertAdapter));
+        return Err(context.refuse(Unported::UpsertAdapter));
     }
 
     // Only PATCH requires an existing document. PUT reads it only to inherit permissions.
     let caller_provided = permissions.is_some();
-    let mut document = Document::default();
-    if operation == Operation::Update || !caller_provided {
+    let mut transaction = Document::empty();
+    let document = if let Some(transaction_id) = &transaction_id {
+        transaction = staging::transaction(context, &db, transaction_id).await?;
+        let known = staging::known(&db, &transaction).await?;
+        staging::staged_document(context, &databases_db, &known, &parents.table, &document_id).await?
+    } else if operation == Operation::Update || !caller_provided {
         let read = databases_db.get_document(&parents.table, &document_id, Vec::new(), false);
-        document = databases_db.authorization().skip(databases_db.skip_relationships(read)).await?;
-        if operation == Operation::Update && document.is_empty() {
-            return Err(api.not_found(&document_id));
-        }
+        databases_db.authorization().skip(databases_db.skip_relationships(read)).await?
+    } else {
+        Document::default()
+    };
+    if operation == Operation::Update && document.is_empty() {
+        return Err(api.not_found(&document_id));
     }
+    // An existing document whose permissions were not sent keeps the ones its locked row holds.
     let permissions = match write::permissions(context, permissions)? {
-        Some(permissions) => permissions,
-        None if document.is_empty() => context
-            .roles_user()
-            .filter(|user| !user.id.is_empty() && user.id != "0")
-            .map(|user| {
-                let role = Role::user(&user.id, "");
-                vec![Permission::read(&role), Permission::update(&role), Permission::delete(&role)]
-            })
-            .unwrap_or_default(),
-        None => document.permissions().unwrap_or_default(),
+        Some(permissions) => Some(permissions),
+        None if document.is_empty() => Some(
+            context
+                .roles_user()
+                .filter(|user| !user.id.is_empty() && user.id != "0")
+                .map(|user| {
+                    let role = Role::user(&user.id, "");
+                    vec![Permission::read(&role), Permission::update(&role), Permission::delete(&role)]
+                })
+                .unwrap_or_default(),
+        ),
+        None => None,
     };
 
     let privileged = api::trusted(context);
     data.set(key("$id"), Value::from(document_id.as_str()));
-    data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
+    data.remove(&key("$permissions"));
+    if let Some(permissions) = &permissions {
+        data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
+    }
     let mut catalog = Catalog::new(&db, &parents);
     write::prepare(api, &mut data, parents.collection.clone(), &mut catalog, privileged).await?;
     write::remove_readonly(api, &mut data, privileged);
@@ -135,6 +185,24 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
     let database_sequence = parents.database_sequence();
     context.resource_metric(write::METRIC_WRITES, writes.max(1), "database", parents.database.id(), &database_sequence);
 
+    if let Some(transaction_id) = &transaction_id {
+        let not_ready = || Error::new(appwrite_core::ErrorType::TransactionNotReady);
+        let max = staging::check(context, &transaction, transaction_id, 1, not_ready)?;
+        if !privileged {
+            databases_db
+                .authorize_update(&parents.table, &document, &new_document, None)
+                .await
+                .map_err(|error| staging::refused(error, api, &collection_id))?;
+        }
+        let log = staging::log(&parents, &transaction, Some(&document_id), "update", data.clone());
+        staging::stage(context, &db, transaction_id, vec![log], max).await?;
+        let parts = [&document.array_copy(), &data];
+        let answer = staging::answer(api, &document_id, &collection_id, &database_id, &parts);
+        // `$queueForEvents->reset()`.
+        context.events().event = Some(String::new());
+        return model::render_document(context.render(), api, answer);
+    }
+
     write::validate_timestamps(api, &data, &databases_db)?;
 
     let purge = caller_provided && parents.collection.get("documentSecurity").is_some_and(Value::truthy);
@@ -142,29 +210,75 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
     if let Some(lists) = &lists {
         write::purge_before(lists).await?;
     }
-    let updated = match operation {
+    let mutation = async {
+        match operation {
+            Operation::Update => {
+                databases_db
+                    .with_request_timestamp(
+                        timestamp,
+                        databases_db.with_preserve_dates(
+                            true,
+                            databases_db.update_document(&parents.table, document.id(), new_document),
+                        ),
+                    )
+                    .await
+            }
+            Operation::Upsert => {
+                let write_one = || upsert(&databases_db, &parents.table, new_document.clone());
+                databases_db
+                    .with_preserve_dates(true, async {
+                        if parents.has_relationships() {
+                            databases_db.with_transaction(write_one).await
+                        } else {
+                            write_one().await
+                        }
+                    })
+                    .await
+            }
+        }
+    };
+    // Keep the nested relationship transaction off the stack through the receipt scopes.
+    let mutation = Box::pin(mutation);
+    let (updated, readback) = match operation {
         Operation::Update => {
-            databases_db
-                .with_request_timestamp(
-                    timestamp,
-                    databases_db.with_preserve_dates(
-                        true,
-                        databases_db.update_document(&parents.table, document.id(), new_document),
-                    ),
-                )
-                .await
+            let commit = crate::readback::Commit::default();
+            let slot = crate::readback::sample(context);
+            let write = crate::receipt::record_with_commit(
+                context,
+                &parents,
+                &databases_db,
+                mutation,
+                |doc| Some(doc),
+                None,
+                commit.observer(context, slot.is_ok()),
+            );
+            let (result, snapshot) = if slot.is_ok() {
+                let capture = utopia_database::database::readback::capture_update(write);
+                crate::readback::capture_nested(context.extension(), &parents.table, capture).await
+            } else {
+                (write.await, None)
+            };
+            (result, Some((commit, slot, snapshot)))
         }
         Operation::Upsert => {
-            let write_one = || upsert(&databases_db, &parents.table, new_document.clone());
-            databases_db
-                .with_preserve_dates(true, async {
-                    if parents.has_relationships() {
-                        databases_db.with_transaction(write_one).await
-                    } else {
-                        write_one().await
-                    }
-                })
-                .await
+            // The upsert writes the whole document, so it reads back as a create does.
+            let commit = crate::readback::Commit::default();
+            let slot = crate::readback::sample(context);
+            let write = crate::receipt::record_with_commit(
+                context,
+                &parents,
+                &databases_db,
+                mutation,
+                |doc| Some(doc),
+                None,
+                commit.observer(context, slot.is_ok()),
+            );
+            let (result, snapshot) = if slot.is_ok() {
+                utopia_database::database::readback::capture(write).await
+            } else {
+                (write.await, None)
+            };
+            (result, Some((commit, slot, snapshot)))
         }
     };
     if let Some(lists) = &lists {
@@ -191,10 +305,14 @@ pub(crate) async fn save(context: &mut Context, api: Api, operation: Operation) 
         updated
     };
     let updated_id = updated.id().to_owned();
-    context.events.payload = Some(model::payload(api, updated.clone()));
-    context.events.sensitive = relationship_keys;
-    write::event(context, &parents, &database_id, &updated_id);
-    Ok(model::document(context, api, updated))
+    let (mut response, payload) = model::render_written(context.render(), api, updated)?;
+    if let Some((commit, slot, snapshot)) = readback {
+        commit.schedule(&mut response, slot, snapshot.filter(|row| row.is_target(&parents.table, &updated_id)));
+    }
+    context.events().payload = Some(payload);
+    context.events().sensitive = relationship_keys;
+    write::publish_event(context, &parents, &database_id, &updated_id);
+    Ok(response)
 }
 
 fn key(name: &str) -> php_std::types::ArrayKey {

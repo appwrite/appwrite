@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use appwrite_core::platform::Context;
-use appwrite_core::unported::refuse;
+use crate::http::database_fields::Field;
+use appwrite_core::platform::params::{Input, Parameter};
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 use php_std::value::Number;
 use serde_json::Value as Json;
@@ -15,8 +16,7 @@ use utopia_http::Response;
 use utopia_validators::object::{Nullable, Numeric};
 
 use crate::metadata::{Graph, Metadata};
-use crate::unported::Unported;
-use crate::{Api, api, model, write};
+use crate::{Api, model, staging, write};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Change {
@@ -80,39 +80,137 @@ fn number(value: &Json) -> Value {
     }
 }
 
-pub(crate) async fn change(context: &mut Context, api: Api, change: Change) -> Result<Response> {
-    write::transaction_param(context)?;
+pub struct ProjectKey;
+
+impl Parameter for ProjectKey {
+    fn metadata(&self) -> Json {
+        Field::ProjectKey.metadata()
+    }
+}
+
+impl Input for ProjectKey {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.db()?;
+        context.required_str(name, &Key::new(false, db.max_uid_length()))
+    }
+}
+
+pub struct Delta;
+
+impl Parameter for Delta {
+    fn metadata(&self) -> Json {
+        Field::AttributeValue.metadata()
+    }
+}
+
+impl Input for Delta {
+    type Output = Value;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Value> {
+        Ok(number(&context.optional(name, Json::from(1), &Numeric)?))
+    }
+}
+
+pub struct Bound(pub &'static str);
+
+impl Parameter for Bound {
+    fn metadata(&self) -> Json {
+        let mut field = Field::AttributeBound(self.0).metadata();
+        field["nullable"] = Json::Bool(true);
+        field
+    }
+}
+
+impl Input for Bound {
+    type Output = Option<Value>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let value = context.optional(name, Json::Null, &Nullable(Numeric))?;
+        Ok((!value.is_null()).then(|| number(&value)))
+    }
+}
+
+pub(crate) struct Mutation {
+    pub database_id: String,
+    pub collection_id: String,
+    pub document_id: String,
+    pub key: String,
+    pub value: Value,
+    pub bound: Option<Value>,
+    pub transaction_id: Option<String>,
+}
+
+pub(crate) async fn change(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    change: Change,
+    mutation: Mutation,
+) -> Result<Response> {
+    let Mutation { database_id, collection_id, document_id, key, value, bound, transaction_id } = mutation;
     let db = context.db()?;
-    let uid = api::uid(&db);
-    let database_id = context.required_str("databaseId", &uid)?;
-    let collection_id = context.required_str(api.group_param(), &uid)?;
-    let document_id = context.required_str(api.resource_param(), &uid)?;
     let (param, label) = match api {
         Api::Collections => ("attribute", "Attribute"),
         Api::Tables => ("column", "Column"),
     };
-    let key = context.required_str(param, &Key::new(false, db.max_uid_length()))?;
-    let value = number(&context.optional("value", Json::from(1), &Numeric)?);
-    let bound = context.optional(change.bound(), Json::Null, &Nullable(Numeric))?;
-    let bound = (!bound.is_null()).then(|| number(&bound));
-    let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
+    let parents = write::checked_parents(context, api, &db, &database_id, &collection_id).await?;
+    if let Some(id) = &transaction_id {
+        let transaction = staging::transaction(context, &db, id).await?;
+        // Numeric actions use the same error for a missing and a settled transaction.
+        let invalid = || Error::with_message(ErrorType::GeneralBadRequest, "Invalid or non\u{2011}pending transaction");
+        if transaction.is_empty() {
+            return Err(invalid());
+        }
+        let max = staging::check(context, &transaction, id, 1, invalid)?;
+        let action = match change {
+            Change::Increment => "increment",
+            Change::Decrement => "decrement",
+        };
+        let mut data = Document::default();
+        data.put(param, Value::from(key.as_str()));
+        data.put("value", value.clone());
+        data.put(change.bound(), bound.unwrap_or(Value::Null));
+        let log = staging::log(&parents, &transaction, Some(&document_id), action, data.into_array());
+        staging::stage(context, &db, id, vec![log], max).await?;
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
-    if !transaction_id.is_null() {
-        return Err(refuse(context, Unported::Transaction));
+        // PHP returns the requested delta. The row changes and publishes its event at commit.
+        context.events().event = Some(String::new());
+        let mut answer = staging::answer(api, &document_id, &collection_id, &database_id, &[]);
+        answer.put(key.as_str(), value);
+        return model::render_document(context.render(), api, answer);
     }
-    let Some(store) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let store = write::open_write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     store.add_hook(Hook::decorator(Arc::new(Metadata::new(&database_id, api.context_attribute(), graph))))?;
 
     let table = &parents.table;
     let nonpositive = value.to_double() <= 0.0;
-    let result = match change {
-        Change::Increment => store.increase_document_attribute(table, &document_id, &key, value, bound.clone()).await,
-        Change::Decrement => store.decrease_document_attribute(table, &document_id, &key, value, bound.clone()).await,
+    let mutation = async {
+        match change {
+            Change::Increment => {
+                store.increase_document_attribute(table, &document_id, &key, value, bound.clone()).await
+            }
+            Change::Decrement => {
+                store.decrease_document_attribute(table, &document_id, &key, value, bound.clone()).await
+            }
+        }
+    };
+    let commit = crate::readback::Commit::default();
+    let slot = crate::readback::sample(context);
+    let write = crate::receipt::record_with_commit(
+        context,
+        &parents,
+        &store,
+        mutation,
+        |doc| Some(doc),
+        None,
+        commit.observer(context, slot.is_ok()),
+    );
+    let (result, snapshot) = if slot.is_ok() {
+        utopia_database::database::readback::capture_update(write).await
+    } else {
+        (write.await, None)
     };
     let pick = |document, row| if api == Api::Collections { document } else { row };
     let mut document = match result {
@@ -155,8 +253,10 @@ pub(crate) async fn change(context: &mut Context, api: Api, change: Change) -> R
     document.put("$databaseId", Value::from(parents.database.id()));
     document.put(api.context_attribute(), Value::from(collection_id.as_str()));
     context.resource_metric(write::METRIC_WRITES, 1, "database", parents.database.id(), &parents.database_sequence());
-    context.events.payload = Some(model::payload(api, document.clone()));
-    context.events.sensitive = write::sensitive(&parents.collection);
-    write::event(context, &parents, &database_id, &document_id);
-    Ok(model::document(context, api, document))
+    let (mut response, payload) = model::render_written(context.render(), api, document)?;
+    commit.schedule(&mut response, slot, snapshot.filter(|row| row.is_target(&parents.table, &document_id)));
+    context.events().payload = Some(payload);
+    context.events().sensitive = write::sensitive(&parents.collection);
+    write::publish_event(context, &parents, &database_id, &document_id);
+    Ok(response)
 }

@@ -4,7 +4,7 @@
 
 use appwrite_core::database::documents::sequence_text;
 use appwrite_core::database::filters::lacks_format_options;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 use utopia_database::validator::uid::Uid;
 use utopia_database::{Database, Document, Value};
@@ -21,7 +21,7 @@ pub enum Api {
 
 /// `DATABASE_TYPE_LEGACY` and `DATABASE_TYPE_TABLESDB`: the database types both APIs serve
 /// (`getAllowedDatabaseTypes()`).
-const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
+pub(crate) const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
 
 /// `METRIC_DATABASES_OPERATIONS_READS`, which both APIs record (`getDatabasesOperationReadMetric()`).
 pub(crate) const METRIC_READS: &str = "databases.operations.reads";
@@ -32,6 +32,14 @@ impl Api {
         match self {
             Api::Collections => "collection",
             Api::Tables => "table",
+        }
+    }
+
+    /// `getDatabaseType()`: the type the API creates.
+    pub fn database_type(self) -> &'static str {
+        match self {
+            Api::Collections => "legacy",
+            Api::Tables => "tablesdb",
         }
     }
 
@@ -102,6 +110,7 @@ pub(crate) fn uid(db: &Database) -> Uid {
 /// The database and the collection a read names, as every document read finds them: the
 /// database of a type the API serves, enabled unless the caller is a key or privileged, and its
 /// collection, enabled on the same terms.
+#[derive(Clone)]
 pub(crate) struct Parents {
     pub database: Document,
     pub collection: Document,
@@ -123,16 +132,62 @@ impl Parents {
     }
 }
 
+/// Database access shared by request hooks and typed actions. These helpers
+/// must see the same caller and plan without reading request parameters.
+pub(crate) trait Caller {
+    fn project_id(&self) -> &str;
+    fn trusted(&self) -> bool;
+    fn shadow(&self) -> bool;
+    fn authorization(&self) -> &utopia_database::Authorization;
+    fn transaction_limit(&self) -> Option<i64>;
+}
+
+impl Caller for Context {
+    fn project_id(&self) -> &str {
+        &self.project.id
+    }
+    fn trusted(&self) -> bool {
+        self.is_key() || self.is_privileged()
+    }
+    fn shadow(&self) -> bool {
+        self.state.is_shadow()
+    }
+    fn authorization(&self) -> &utopia_database::Authorization {
+        &self.authorization
+    }
+    fn transaction_limit(&self) -> Option<i64> {
+        self.transaction_size_limit()
+    }
+}
+
+impl Caller for ActionContext<'_> {
+    fn project_id(&self) -> &str {
+        &self.project().id
+    }
+    fn trusted(&self) -> bool {
+        self.is_key() || self.is_privileged()
+    }
+    fn shadow(&self) -> bool {
+        self.is_shadow()
+    }
+    fn authorization(&self) -> &utopia_database::Authorization {
+        self.authorization()
+    }
+    fn transaction_limit(&self) -> Option<i64> {
+        self.transaction_size_limit()
+    }
+}
+
 /// The database named `database_id` (`getDocument('databases', $databaseId)` without
 /// authorization), refused as not found when it is missing, of a type the API does not serve
 /// (`isDatabaseTypeMismatch()`) or disabled for a caller that is neither a key nor privileged.
-pub(crate) async fn database(context: &Context, db: &Database, database_id: &str) -> Result<Document> {
+pub(crate) async fn database(context: &impl Caller, db: &Database, database_id: &str) -> Result<Document> {
     let database = db.authorization().skip(db.get_document("databases", database_id, Vec::new(), false)).await?;
     let mismatch = !matches!(database.get("type"), Some(Value::Str(kind)) if ALLOWED_TYPES.iter().any(|t| kind.as_bytes() == t.as_bytes()));
     if database.is_empty() || mismatch || (!enabled(&database) && !trusted(context)) {
         return Err(Error::with_params(ErrorType::DatabaseNotFound, &[database_id]));
     }
-    appwrite_core::platform::remember(&context.project.id, "databases", &database);
+    appwrite_core::platform::remember(context.project_id(), "databases", &database);
     Ok(database)
 }
 
@@ -140,18 +195,31 @@ pub(crate) async fn database(context: &Context, db: &Database, database_id: &str
 /// without authorization), refused as not found when it is missing or disabled for a caller
 /// that is neither a key nor privileged.
 pub(crate) async fn collection(
-    context: &Context,
+    context: &impl Caller,
     api: Api,
     db: &Database,
     database: Document,
     collection_id: &str,
 ) -> Result<Parents> {
+    load_collection(context, api, db, database, collection_id, true).await
+}
+
+/// Before rate limiting a decline must not purge a cached schema.
+pub(crate) async fn load_collection(
+    context: &impl Caller,
+    api: Api,
+    db: &Database,
+    database: Document,
+    collection_id: &str,
+    repair: bool,
+) -> Result<Parents> {
     let catalog = format!("database_{}", sequence_text(&database));
     let mut collection = db.authorization().skip(db.get_document(&catalog, collection_id, Vec::new(), false)).await?;
     // A collection Rust cached before `subQueryAttributes` set `elements`, `min` and `max` is
     // read again, so PHP is not served it from the cache. A shadow cannot purge, so leaves it.
-    if lacks_format_options(&collection)
-        && !context.state.is_shadow()
+    if repair
+        && lacks_format_options(&collection)
+        && !context.shadow()
         && db.purge_cached_document(&catalog, collection_id).await.is_ok()
     {
         collection = db.authorization().skip(db.get_document(&catalog, collection_id, Vec::new(), false)).await?;
@@ -159,7 +227,7 @@ pub(crate) async fn collection(
     if collection.is_empty() || (!enabled(&collection) && !trusted(context)) {
         return Err(api.parent_not_found(collection_id));
     }
-    appwrite_core::platform::remember(&context.project.id, &catalog, &collection);
+    appwrite_core::platform::remember(context.project_id(), &catalog, &collection);
     let table = format!("{catalog}_collection_{}", sequence_text(&collection));
     Ok(Parents { database, collection, table })
 }
@@ -170,6 +238,6 @@ fn enabled(document: &Document) -> bool {
 }
 
 /// `$user->isKey($roles) || $user->isPrivileged($roles)`.
-pub(crate) fn trusted(context: &Context) -> bool {
-    context.is_key() || context.is_privileged()
+pub(crate) fn trusted(context: &impl Caller) -> bool {
+    context.trusted()
 }

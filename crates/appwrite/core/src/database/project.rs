@@ -18,34 +18,44 @@ use serde_json::{Map, Value};
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, PermissionType};
 
-use super::documents::Attributes;
+use super::documents::{Attributes, entries, json_fields};
 use crate::Result;
 
 /// A project API key (`keys` with `resourceType = projects`).
 #[derive(Debug, Clone)]
 pub struct Key {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub name: String,
     pub scopes: Vec<String>,
     /// Decrypted secret (`standard_<hex>`).
     pub secret: String,
     pub expire: Option<Timestamp>,
     pub accessed_at: Option<Timestamp>,
-    pub sdks: Vec<String>,
+    pub sdks: Vec<utopia_database::Value>,
+}
+
+impl Key {
+    pub(crate) fn with_new_sdk(&self, sdk: &str) -> Option<utopia_database::Value> {
+        let sdk = utopia_database::Value::from(sdk);
+        if self.sdks.contains(&sdk) {
+            return None;
+        }
+        Some(utopia_database::value::list(self.sdks.iter().cloned().chain([sdk])))
+    }
 }
 
 impl From<&Document> for Key {
     fn from(k: &Document) -> Self {
         Key {
             id: k.id().to_owned(),
-            sequence: k.sequence_i64(),
+            sequence: k.sequence_text(),
             name: k.string_or_empty("name"),
             scopes: k.strings("scopes"),
             secret: k.string_or_empty("secret"),
             expire: k.datetime("expire"),
             accessed_at: k.datetime("accessedAt"),
-            sdks: k.strings("sdks"),
+            sdks: entries(k, "sdks"),
         }
     }
 }
@@ -105,7 +115,7 @@ pub struct Project {
     pub services: Value,
     pub apis: Value,
     pub auths: Value,
-    pub onboarding: Value,
+    pub onboarding: Option<Map<String, Value>>,
     pub keys: Vec<Key>,
     pub platforms: Vec<Platform>,
     pub webhooks: Vec<Webhook>,
@@ -134,8 +144,14 @@ impl Project {
         self.id == Self::CONSOLE
     }
 
-    pub fn sequence_i64(&self) -> i64 {
-        self.sequence.parse().unwrap_or(0)
+    /// The tenant of the project's rows under shared tables: its sequence, as the adapter
+    /// stores one (an integer on the SQL adapters, the UUID itself on MongoDB).
+    pub fn tenant(&self) -> utopia_database::Value {
+        match self.sequence.parse::<i64>() {
+            Ok(sequence) => utopia_database::Value::Int(sequence),
+            Err(_) if self.sequence.is_empty() => utopia_database::Value::Int(0),
+            Err(_) => utopia_database::Value::from(self.sequence.as_str()),
+        }
     }
 
     /// The console project (`app/config/console.php`).
@@ -188,6 +204,7 @@ impl Project {
             ("gitlab", "_APP_CONSOLE_GITLAB_SECRET", "_APP_CONSOLE_GITLAB_APP_ID"),
             ("bitbucket", "_APP_CONSOLE_BITBUCKET_SECRET", "_APP_CONSOLE_BITBUCKET_APP_ID"),
             ("google", "_APP_CONSOLE_GOOGLE_SECRET", "_APP_CONSOLE_GOOGLE_APP_ID"),
+            ("chatgpt", "_APP_CONSOLE_CHATGPT_SECRET", "_APP_CONSOLE_CHATGPT_APP_ID"),
         ] {
             let mut secret = utopia_system::env_or(secret, "").into_owned();
             if provider == "gitlab" && !secret.is_empty() {
@@ -221,7 +238,7 @@ impl Project {
             services: Value::Array(Vec::new()),
             apis: Value::Array(Vec::new()),
             auths: Value::Object(auths),
-            onboarding: Value::Array(Vec::new()),
+            onboarding: Some(Map::new()),
             keys: Vec::new(),
             platforms: vec![Platform {
                 kind: "web".into(),
@@ -365,7 +382,10 @@ impl From<&Document> for Project {
             services: json_or_empty("services"),
             apis: json_or_empty("apis"),
             auths: json_or_empty("auths"),
-            onboarding: json_or_empty("onboarding"),
+            onboarding: match d.get("onboarding") {
+                None => Some(Map::new()),
+                Some(_) => json_fields(d, "onboarding"),
+            },
             keys: d.nested("keys").into_iter().map(Key::from).collect(),
             platforms: d
                 .nested("platforms")
@@ -394,26 +414,12 @@ impl From<&Document> for Project {
     }
 }
 
-/// `Utopia\Domains\Validator\RegistrableDomain::isValid()`: a lowercase domain name, not an
-/// IP address, under a known public suffix without being one.
-fn registrable_domain(value: &str) -> bool {
-    use utopia_validators::object::Validator as _;
-    if php_std::string::strtolower(value.as_bytes()).as_ref() != value.as_bytes() {
-        return false;
-    }
-    let valid = utopia_validators::object::Domain::default().is_valid(&Value::String(value.to_owned()));
-    if !valid || utopia_validators::ip_str(value.as_bytes(), utopia_validators::IpType::All) {
-        return false;
-    }
-    utopia_domains::Domain::new(value).is_ok_and(|domain| domain.is_known() && domain.suffix() != value)
-}
-
 /// `Appwrite\Auth\Passkey\Console::getAuths($url, $origins)`: whether the
 /// console signs in with passkeys, its relying party ID and its origins.
 fn console_passkeys(url: &str, origins: &str) -> (bool, String, Vec<String>) {
     let rp_id = crate::network::url_host(url).unwrap_or_default();
     let mut normalized: Vec<String> = Vec::new();
-    let valid = rp_id == "localhost" || registrable_domain(&rp_id);
+    let valid = rp_id == "localhost" || utopia_domains::validator::registrable_domain(&rp_id);
     if valid {
         let origin = utopia_auth::passkeys::Origin::new(rp_id.clone());
         for candidate in std::iter::once(url).chain(origins.split(',')) {
@@ -590,6 +596,8 @@ mod tests {
         key.put("$id", "key".into());
         key.put("$sequence", "7".into());
         key.put("secret", "standard_00".into());
+        let sdks = vec![utopia_database::Value::Int(7), "php".into()];
+        key.put("sdks", utopia_database::value::list(sdks.clone()));
         key.put("scopes", utopia_database::value::list(["users.read".into()]));
         let mut platform = Document::default();
         platform.put("type", "flutter-ios".into());
@@ -604,7 +612,12 @@ mod tests {
         project.put("status", "paused".into());
         let p = Project::from(&project);
         assert_eq!(p.sequence, "42");
-        assert_eq!(p.keys[0].sequence, 7);
+        assert_eq!(p.keys[0].sequence, "7");
+        assert!(p.keys[0].with_new_sdk("php").is_none());
+        assert_eq!(
+            p.keys[0].with_new_sdk("rust"),
+            Some(utopia_database::value::list(sdks.into_iter().chain(["rust".into()])))
+        );
         assert_eq!(p.keys[0].scopes, vec!["users.read"]);
         assert_eq!(p.platforms[0].kind, "flutter-ios");
         assert_eq!(p.created_at, Timestamp::parse("2025-03-04 10:11:12.345"));

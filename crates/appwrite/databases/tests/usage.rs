@@ -125,5 +125,20 @@ async fn an_edition_reads_the_usage_resource() {
             assert!(metrics.iter().all(|m| m[3] == legacy), "{target}: {metrics:?}");
         }
     }
+    // A write can include body fields with the same names as path parameters.
+    let key = key(&["documents.read", "documents.write"]);
+    let body = serde_json::json!({"databaseId": "other", "collectionId": "other", "data": {"title": "Changed"}});
+    let answer = support::send_json(
+        &stack.platform,
+        "PATCH",
+        "/v1/databases/legacy/collections/books/documents/b1",
+        &[("x-appwrite-key", &key)],
+        Some(&body),
+    )
+    .await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    let written = metrics(&stack).await;
+    assert!(!written.is_empty());
+    assert!(written.iter().all(|metric| metric[4] == "database/legacy/collection/books/document/b1"));
     remove_databases("usage-edition");
 }

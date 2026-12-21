@@ -179,3 +179,11 @@ var_dump((new Name(Record::TYPE_A))->isValid('_dmarc.example.com'));   // bool(f
 var_dump((new CAA())->isValid('0 issue "letsencrypt.org"'));            // bool(true)
 var_dump((new CAA())->isValid('256 issue "letsencrypt.org"'));          // bool(false)
 ```
+
+## Retry an unanswered UDP query
+
+`Client::new` and `validator::Dns::new` send each UDP query once by default.
+Use `.with_udp_retry(true)` to allow a second attempt if the first receive
+times out or fails. The client sends the same packet on the same socket and
+starts a fresh receive timeout. A reply ends the wait, even for NXDOMAIN.
+TCP and the fallback to TCP on truncation are unchanged.

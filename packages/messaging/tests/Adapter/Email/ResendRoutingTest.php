@@ -15,7 +15,7 @@ final class ResendRoutingTest extends TestCase
     public function testWithoutAttachmentsUsesBatchEndpoint(): void
     {
         $stub = new ResendStub('test-key');
-        $stub->stubResponses[] = ['statusCode' => 200, 'response' => []];
+        $stub->stubResponses[] = ['statusCode' => 200, 'response' => ['data' => [['id' => 'one'], ['id' => 'two']]]];
 
         $message = new Email(
             to: [['email' => 'a@example.com'], ['email' => 'b@example.com']],
@@ -32,6 +32,68 @@ final class ResendRoutingTest extends TestCase
         $this->assertCount(2, $stub->capturedRequests[0]['body']);
         $this->assertArrayNotHasKey('attachments', $stub->capturedRequests[0]['body'][0]);
         $this->assertEquals(2, $response['deliveredTo']);
+    }
+
+    public function testBatchOnlyCountsConfirmedRecipients(): void
+    {
+        $message = new Email(
+            to: ['a@example.com', 'b@example.com', 'c@example.com'],
+            subject: 'Subject',
+            content: 'Body',
+            fromName: 'Sender',
+            fromEmail: 'from@example.com',
+        );
+
+        $one = ['id' => 'one'];
+        $three = ['id' => 'three'];
+        $error = ['index' => 1, 'message' => 'Invalid recipient'];
+        foreach ([
+            [[], ['failure', 'failure', 'failure']],
+            [['data' => [$one]], ['success', 'failure', 'failure']],
+            [['data' => [$one, [], $three]], ['success', 'failure', 'success']],
+            [['data' => [$one, $three], 'errors' => [$error]], ['success', 'failure', 'success']],
+            [['data' => [$one], 'errors' => [$error]], ['success', 'failure', 'failure']],
+            [['data' => [$one], 'errors' => [$error, $error]], ['failure', 'failure', 'failure']],
+            [['data' => [$one], 'errors' => null], ['failure', 'failure', 'failure']],
+            [['data' => [$one], 'errors' => [['index' => 3]]], ['failure', 'failure', 'failure']],
+            [['data' => [['id' => ' '], ['id' => 42], $three]], ['failure', 'failure', 'success']],
+            [['data' => [$one, $one, $one, $one]], ['failure', 'failure', 'failure']],
+        ] as [$reply, $expected]) {
+            $stub = new ResendStub('test-key');
+            $stub->stubResponses[] = ['statusCode' => 200, 'response' => $reply];
+            $response = $stub->send($message);
+
+            $this->assertCount(1, $stub->capturedRequests);
+            $this->assertSame($expected, array_column($response['results'], 'status'));
+            $this->assertSame(count(array_keys($expected, 'success', true)), $response['deliveredTo']);
+        }
+    }
+
+    public function testOnlyIndexedRefusalsCarryRetryHints(): void
+    {
+        $stub = new ResendStub('test-key');
+        $stub->stubResponses[] = ['statusCode' => 200, 'response' => [
+            'errors' => [
+                ['index' => 0, 'message' => 'Rate limit for private account'],
+                ['index' => 1, 'message' => 'Invalid private address'],
+            ],
+            'message' => 'Timeout',
+        ]];
+        $response = $stub->send(new Email(
+            to: ['a@example.com', 'b@example.com', 'c@example.com'],
+            subject: 'Subject',
+            content: 'Body',
+            fromName: 'Sender',
+            fromEmail: 'from@example.com',
+        ));
+
+        $this->assertCount(1, $stub->capturedRequests);
+        $this->assertSame(0, $response['deliveredTo']);
+        $this->assertSame([
+            'Resend temporarily refused recipient',
+            'Resend rejected recipient',
+            'Resend delivery unconfirmed',
+        ], array_column($response['results'], 'error'));
     }
 
     public function testWithAttachmentsUsesSingleEndpointPerRecipient(): void

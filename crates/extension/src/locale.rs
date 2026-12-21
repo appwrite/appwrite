@@ -307,16 +307,12 @@ fn replace(text: &[u8], search: &[u8], value: &[u8], out: &mut Vec<u8>) -> bool 
 /// search and one per replacement).
 fn fill(retval: &mut Zval, text: &[u8], placeholders: &ZendHashTable) -> bool {
     thread_local! {
-        static BUFFERS: RefCell<(Vec<u8>, Vec<u8>)> = const { RefCell::new((Vec::new(), Vec::new())) };
+        static BUFFERS: Cell<(Vec<u8>, Vec<u8>)> = const { Cell::new((Vec::new(), Vec::new())) };
     }
     BUFFERS.with(|buffers| {
         // A cast that calls back into `getText()` fills with buffers of its own.
-        let mut own = (Vec::new(), Vec::new());
-        let mut shared = buffers.try_borrow_mut().ok();
-        let (current, next) = match shared.as_deref_mut() {
-            Some((current, next)) => (current, next),
-            None => (&mut own.0, &mut own.1),
-        };
+        let mut pair = buffers.take();
+        let (current, next) = &mut pair;
         // Whether the text has moved into `current`.
         let mut moved = false;
         for (key, value) in engine::keyed_values(placeholders) {
@@ -329,9 +325,8 @@ fn fill(retval: &mut Zval, text: &[u8], placeholders: &ZendHashTable) -> bool {
         }
         retval.set_zend_string(ZendStr::new(if moved { &current[..] } else { text }, false));
         // Buffers grown by a long text are not kept.
-        if current.capacity() > 16384 || next.capacity() > 16384 {
-            *current = Vec::new();
-            *next = Vec::new();
+        if current.capacity() <= 16384 && next.capacity() <= 16384 {
+            buffers.set(pair);
         }
         true
     })

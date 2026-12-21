@@ -5,11 +5,11 @@ use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Query, Value};
 use utopia_http::Response;
 
-use appwrite_core::auth::device;
 use appwrite_core::database::documents::Session;
-use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
+use appwrite_core::params;
+use appwrite_core::platform::params::CurrentUid;
+use appwrite_core::platform::{ActionContext, Labels, Limit, Part, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
-use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::sessions::oauth2::{app_id, app_secret, decrypt_secret, secret_text};
@@ -20,6 +20,10 @@ use crate::{ACCOUNT, audit, base};
 /// 10 extensions per IP in `Limit::attempts()`'s default hour.
 const LIMITS: &[Limit] = &[Limit::attempts(&[Part::Url, Part::Ip], 10, 3600)];
 
+params! { Params {
+    session_id: param!("sessionId", CurrentUid, "Session ID. Use the string 'current' to update the current device session."),
+} }
+
 pub const ROUTE: Route = route!(
     PATCH "/v1/account/sessions/:sessionId",
     name: "updateSession",
@@ -29,7 +33,13 @@ pub const ROUTE: Route = route!(
     audit: audit("session.update", "user/{response.userId}"),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
     dry_run: true,
-    action: action
+    summary: "Update session",
+    description: "/docs/references/account/update-session.md",
+    group: "sessions",
+    auth: &["Admin", "Session", "JWT"],
+    params: Params,
+    responses: &[(200, "session")],
+    serve: Rust(action)
 );
 
 /// `PATCH /v1/account/sessions/:sessionId`: a session of the caller's (`current` being the one
@@ -37,13 +47,13 @@ pub const ROUTE: Route = route!(
 /// issued with a refresh token has the provider's tokens refreshed too, and the identity's photo
 /// with them. The device holding it lives as long, and its cookie is issued again when this
 /// browser holds it.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let session_id = match context.optional_str("sessionId", "current", &uid())? {
-        Some(id) if id == "current" => context.session.as_ref().map(|current| current.id.clone()),
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let session_id = match params.session_id {
+        Some(id) if id == "current" => context.session().map(|current| current.id.clone()),
         id => id,
     };
     let device = context.auth_device().await?;
-    let Some(user) = context.user.clone() else {
+    let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserSessionNotFound));
     };
     let Some(session) = user.sessions.iter().find(|session| Some(&session.id) == session_id.as_ref()) else {
@@ -61,10 +71,10 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::new(ErrorType::ProjectProviderUnsupported));
     }
     if refreshes {
-        let app_id = app_id(context, &provider);
-        let secret = secret_text(&decrypt_secret(&app_secret(context, &provider)))?;
+        let app_id = app_id(context.project(), &provider);
+        let secret = secret_text(&decrypt_secret(&app_secret(context.project(), &provider)))?;
         let Some(mut adapter) = oauth2::adapter(&provider, &app_id, &secret, "", Map::new(), &[]) else {
-            return Err(appwrite_core::unported::refuse(context, Unported::OAuth2Provider));
+            return Err(context.refuse(Unported::OAuth2Provider));
         };
         // A dry run does not reach the provider: a refresh can rotate the refresh token it would
         // not store.
@@ -79,7 +89,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     db.purge_cached_document("users", &user.id).await?;
 
     // The account switching device holding the session lives as long as its newest session.
-    let device = device::extend(context, &stored, device.as_ref()).await?;
+    let device = context.extend_device(&stored, device.as_ref()).await?;
 
     let typed = Session::from(&stored);
     let model = SessionModel {
@@ -89,14 +99,14 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         current: false,
         secret: None,
         render: context.render(),
-        attributes: context.state.hooks.session_attributes(context),
+        attributes: context.session_attributes(),
     };
     let mut response = context.ok(&model);
     context.event_param("userId", user.id.clone());
     context.event_param("sessionId", typed.id.clone());
     context.event_payload_sensitive(&model, SESSION_SENSITIVE);
     if let Some(device) = device {
-        device::refresh_cookie(context, &mut response, &device);
+        context.refresh_device_cookie(&mut response, &device);
     }
     Ok(response)
 }
@@ -104,7 +114,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 /// The provider's tokens refreshed with `refresh_token` into `stored`, and the identity's photo
 /// with them.
 async fn refresh(
-    context: &mut Context,
+    context: &mut ActionContext<'_>,
     adapter: &mut dyn Provider,
     session: &Session,
     refresh_token: &str,
