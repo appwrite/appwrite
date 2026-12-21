@@ -22,6 +22,45 @@ use crate::validator::structure::Structure;
 use crate::value::{Ext, Str, Value};
 
 impl Database {
+    /// Unmodified attributes whose decode filters were turned off during this update's internal
+    /// read (`!is_filtering()` or listed in `filter_exclusions()`).
+    ///
+    /// Returns `(skip_encode, restore_stored)`:
+    /// - `skip_encode`: every unmodified attribute with at least one skipped filter, so `encode`
+    ///   does not corrupt raw values or fail on unregistered filters.
+    /// - `restore_stored`: the subset with *partial* exclusions (some filters decoded `old` while
+    ///   others were skipped), which `keep_undecoded` restores from storage so a partially decoded
+    ///   value (such as decrypted plaintext under `skip_filters(["json"])`) is never persisted.
+    fn skipped_unmodified(&self, collection: &Collection, requested: &Document) -> Result<(Vec<String>, Vec<String>)> {
+        let filtering = self.is_filtering();
+        let excluded = self.filter_exclusions();
+        if filtering && excluded.as_ref().is_none_or(|e| e.is_empty()) {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mut skip_encode = Vec::new();
+        let mut restore_stored = Vec::new();
+        for attribute in collection.attributes()? {
+            if attribute.filters.is_empty() || requested.has(&attribute.key) {
+                continue;
+            }
+            if !filtering {
+                skip_encode.push(attribute.key.clone());
+                continue;
+            }
+            if let Some(off) = excluded.as_ref() {
+                let any_skipped = attribute.filters.iter().any(|f| off.iter().any(|(n, _)| n == f));
+                if any_skipped {
+                    skip_encode.push(attribute.key.clone());
+                    let all_skipped = attribute.filters.iter().all(|f| off.iter().any(|(n, _)| n == f));
+                    if !all_skipped {
+                        restore_stored.push(attribute.key.clone());
+                    }
+                }
+            }
+        }
+        Ok((skip_encode, restore_stored))
+    }
+
     /// Sets the attributes `keys` ([`undecoded`]) of the encoded `document` to what the stored row
     /// of `old` holds: encoding a value that did not decode would lose what is stored. A key whose
     /// stored value is null or absent is left as encoded.
@@ -219,8 +258,14 @@ impl Database {
                             }
                         }
 
-                        let undecoded = undecoded(collection, &old, &document)?;
-                        let mut document = self.encode(collection, document, true).await?;
+                        let (skipped, restore_stored) = self.skipped_unmodified(collection, &requested)?;
+                        let mut undecoded = undecoded(collection, &old, &document)?;
+                        for key in restore_stored {
+                            if !undecoded.contains(&key) {
+                                undecoded.push(key);
+                            }
+                        }
+                        let mut document = self.encode_skipping(collection, document, true, &skipped).await?;
                         self.keep_undecoded(collection, &old, &mut document, &undecoded).await?;
 
                         if self.is_validating() {
