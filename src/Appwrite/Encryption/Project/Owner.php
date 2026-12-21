@@ -48,7 +48,7 @@ final class Owner
             $database->getNamespace() === $dbForPlatform->getNamespace()
             && $database->getHostname() === $dbForPlatform->getHostname()
         ) {
-            $project = self::getPlatformProject($collection, $document);
+            $project = self::getPlatformProject($dbForPlatform, $collection, $document);
         } elseif (\str_starts_with($database->getNamespace(), '_')) {
             // A project with tables of its own is in namespace `_<project internal id>`
             $project = \substr($database->getNamespace(), 1);
@@ -67,7 +67,7 @@ final class Owner
      * The project a row of a platform collection with encrypted attributes belongs to.
      * A new encrypted platform collection needs its rule here (cloud#9185 moves these next to the schema).
      */
-    private static function getPlatformProject(string $collection, Document $document): string
+    private static function getPlatformProject(Database $dbForPlatform, string $collection, Document $document): string
     {
         return match ($collection) {
             // The console's own users, and what signs them in
@@ -78,6 +78,8 @@ final class Owner
                 SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE => (string) $document->getAttribute('projectInternalId', ''),
                 // An organization's monitor may have no project; its schedules are the console's
                 SCHEDULE_RESOURCE_TYPE_MONITOR, SCHEDULE_RESOURCE_TYPE_ESCALATION => (string) ($document->getAttribute('projectInternalId') ?: self::CONSOLE_PROJECT),
+                // Cloud's backup schedules name their project only by its ID
+                'backup' => self::getProjectSequence($dbForPlatform, (string) $document->getAttribute('projectId', '')),
                 default => '',
             },
             // A project's key belongs to it; organization and account keys to the console
@@ -92,5 +94,19 @@ final class Owner
                 : '',
             default => '',
         };
+    }
+
+    /**
+     * Internal id of the project with this ID, read through the document cache; '' when there is none.
+     */
+    private static function getProjectSequence(Database $dbForPlatform, string $projectId): string
+    {
+        if ($projectId === '') {
+            return '';
+        }
+
+        $project = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->getDocument('projects', $projectId));
+
+        return (string) ($project->getSequence() ?? '');
     }
 }
