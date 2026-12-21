@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Functions;
 
 use Appwrite\Auth\Key;
-use Appwrite\Bus\Events\ExecutionScheduled;
+use Appwrite\Bus\Events\ExecutionCompleted;
+use Appwrite\Bus\Listeners\Log;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Event;
-use Appwrite\Event\Message\Execution;
-use Appwrite\Event\Message\Func as Job;
 use Appwrite\Event\Publisher\Delete;
+use Appwrite\Event\Publisher\Execution;
 use Appwrite\Event\Publisher\Func;
 use Appwrite\Extend\Exception;
 use Appwrite\Geo\Geo;
@@ -25,6 +25,7 @@ use Appwrite\Utopia\Response;
 use Executor\Executor;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
@@ -44,6 +45,8 @@ use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 use Utopia\Http\Adapter\Swoole\Request;
+use Utopia\Queue\Publisher\Synchronous;
+use Utopia\Queue\Queue;
 use Utopia\System\System;
 
 final class FunctionsCustomServerTest extends Scope
@@ -5277,71 +5280,113 @@ final class FunctionsCustomServerTest extends Scope
         }
     }
 
-    public function testImmediateJobAndWaitingSnapshot(): void
+    #[TestWith(['accepted'])]
+    #[TestWith(['accepted', 'refused'])]
+    #[TestWith(['accepted', 'uncertain'])]
+    #[TestWith(['accepted', 'accepted', 'accepted', 0])]
+    #[TestWith(['accepted', 'accepted', 'refused'])]
+    #[TestWith(['accepted', 'accepted', 'uncertain'])]
+    // Both follow-up queues can fail during the same broker outage.
+    #[TestWith(['accepted', 'refused', 'refused'])]
+    #[TestWith(['accepted', 'uncertain', 'uncertain'])]
+    #[TestWith(['accepted', 'refused', 'uncertain'])]
+    #[TestWith(['accepted', 'uncertain', 'refused'])]
+    #[TestWith(['refused'])]
+    #[TestWith(['uncertain'])]
+    public function testImmediateJobAndWaitingSnapshot(string $outcome, string $history = 'accepted', string $retention = 'accepted', int $retentionCount = 1): void
     {
         $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/../../Support/Functions/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
-        $project = new Document($fixture['project'] + ['$permissions' => ['read("any")']]);
-        $function = new Document($fixture['function']);
-        $deployment = new Document($fixture['deployment']);
-        $authorization = new Authorization();
-        $authorization->addRole('any');
-        $database = $this->createStub(Database::class);
-        $database->method('getDocument')->willReturn($function, $deployment);
-        $request = $this->createStub(Request::class);
-        $request->method('getIP')->willReturn('0.0.0.0');
-        $geo = $this->createStub(Geo::class);
-        $geo->method('get')->willReturn(new GeoRecord(['countryCode' => '--', 'continentCode' => '--']));
         $response = $this->createMock(Response::class);
-        $response->expects($this->once())->method('setStatusCode')->with(202);
-        $response->expects($this->once())->method('dynamic')->with($this->isInstanceOf(Document::class), Response::MODEL_EXECUTION);
         $executor = $this->createMock(Executor::class);
         $executor->expects($this->never())->method('createExecution');
-        $publisher = $this->createMock(Func::class);
+        $queue = new Queue('functions');
+        $broker = $this->createMock(Synchronous::class);
+        $publisher = new Func($broker, $queue);
+        $publish = $broker->expects($this->once())->method('publish')->with($this->identicalTo($queue), $this->isArray());
+        $broker->expects($this->never())->method('publishMany');
+        $logs = $this->createMock(Synchronous::class);
+        $logs->expects($this->never())->method('publishMany');
+        $executions = new Execution($logs, new Queue('executions'));
+        $bus = (new Bus())
+            ->subscribe(new Log())
+            ->setResolver(static fn (string $name) => match ($name) {
+                'publisherForExecutions' => $executions,
+                default => throw new \LogicException('Unexpected listener dependency'),
+            });
+        $snapshot = null;
+        $published = [];
+        $expectCleanup = ENABLE_EXECUTIONS_LIMIT_ON_ROUTE && $retentionCount > 0;
+        $cleanup = null;
+        $cleanupBroker = $this->createMock(Synchronous::class);
+        $cleanupBroker->expects($this->never())->method('publishMany');
+        $deletes = new Delete($cleanupBroker, new Queue('deletes'));
         $job = null;
-        $publisher->expects($this->once())->method('enqueue')->willReturnCallback(static function (Job $message) use (&$job): bool {
-            $platform = Config::getParam('platform');
-            try {
-                Config::setParam('platform', ['apiHostname' => 'localhost']);
-                $job = $message->toArray();
-            } finally {
-                Config::setParam('platform', $platform);
+        $waiting = null;
+        if ($outcome === 'accepted') {
+            $response->expects($this->once())->method('setStatusCode')->with(202);
+            $response->expects($this->once())->method('dynamic')
+                ->with($this->callback(static function (Document $document) use (&$waiting): bool {
+                    $waiting = $document->getArrayCopy();
+                    return true;
+                }), Response::MODEL_EXECUTION);
+            $publish->willReturnCallback(static function (Queue $queue, array $payload) use (&$job, &$published): bool {
+                $published[] = $queue->name;
+                $job = $payload;
+                return true;
+            });
+            // A failed history write cannot undo an accepted invocation.
+            $logs->expects($this->once())->method('publish')->willReturnCallback(static function (Queue $queue, array $payload) use (&$snapshot, &$published, $history): bool {
+                $published[] = $queue->name;
+                $snapshot = $payload;
+                return match ($history) {
+                    'accepted' => true,
+                    'refused' => false,
+                    'uncertain' => throw new \RuntimeException('Snapshot acknowledgement lost'),
+                    default => throw new \LogicException('Unexpected history outcome'),
+                };
+            });
+            $cleanupBroker->expects($expectCleanup ? $this->once() : $this->never())
+                ->method('publish')->willReturnCallback(static function (Queue $queue, array $payload) use (&$cleanup, &$published, $retention): bool {
+                    $published[] = $queue->name;
+                    $cleanup = $payload;
+                    return match ($retention) {
+                        'accepted' => true,
+                        'refused' => false,
+                        'uncertain' => throw new \RuntimeException('Cleanup acknowledgement lost'),
+                        default => throw new \LogicException('Unexpected cleanup outcome'),
+                    };
+                });
+        } else {
+            $response->expects($this->never())->method('setStatusCode');
+            $response->expects($this->never())->method('dynamic');
+            $logs->expects($this->never())->method('publish');
+            $cleanupBroker->expects($this->never())->method('publish');
+            if ($outcome === 'refused') {
+                $publish->willReturn(false);
+                $this->expectException(Exception::class);
+                $this->expectExceptionCode(500);
+                $this->expectExceptionMessage('Could not enqueue function execution');
+            } else {
+                $publish->willThrowException(new \RuntimeException('Acknowledgement lost'));
+                $this->expectException(\RuntimeException::class);
+                $this->expectExceptionMessage('Acknowledgement lost');
             }
-            return true;
-        });
-        $bus = $this->createMock(Bus::class);
-        $bus->expects($this->once())->method('dispatch')->willReturnCallback(function (ExecutionScheduled $event) use (&$job): void {
-            $snapshot = new Execution(new Document($event->project), new Document($event->execution));
-            $this->assertSame($job['project'], $snapshot->toArray()['project']);
-            $this->assertSame($job['execution'], $event->execution);
-        });
+        }
 
-        (new Create())->action(
-            'fn1',
-            '0',
-            true,
-            '/test?q=x',
-            'PATCH',
-            ['Content-Type' => 'text/plain', 'X-Test' => 'private', 'agent' => false, 'empty' => null],
-            null,
-            $response,
-            $request,
-            $project,
-            $database,
-            $database,
-            new User(),
-            $this->createStub(Event::class),
-            $publisher,
-            $geo,
-            $this->createStub(Store::class),
-            new Token(),
-            $executor,
-            [],
-            $authorization,
-            $this->createStub(Delete::class),
-            0,
-            $bus
-        );
+        $project = $this->runExecution($fixture, true, $response, $publisher, $executor, $deletes, $retentionCount, $bus);
         $this->assertIsArray($job);
+        $this->assertIsArray($waiting);
+        $this->assertSame('waiting', $waiting['status']);
+        $this->assertSame($job['execution']['$id'], $waiting['$id']);
+        // Assert outside the listener because the bus catches listener failures.
+        $this->assertSame($expectCleanup ? ['functions', 'executions', 'deletes'] : ['functions', 'executions'], $published);
+        if ($expectCleanup) {
+            $this->assertSame($job['project'], $cleanup['project']);
+            $this->assertSame('executionsLimit', $cleanup['type']);
+            $this->assertSame('functions', $cleanup['resourceType']);
+            $this->assertSame((string) $fixture['function']['$sequence'], $cleanup['resource']);
+        }
+        $this->assertSame(['project' => $job['project'], 'execution' => $job['execution']], $snapshot);
         $this->assertSame($job['execution']['$id'], $job['headers']['x-appwrite-execution-id']);
         $job['execution']['$id'] = $job['headers']['x-appwrite-execution-id'] = 'execution';
         $job['execution']['$createdAt'] = $job['execution']['$updatedAt'] = '2026-01-01 00:00:00.000';
@@ -5351,6 +5396,106 @@ final class FunctionsCustomServerTest extends Scope
         $job['headers']['x-appwrite-key'] = 'ephemeral_test';
         $encoded = \json_decode(\json_encode($job, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame(self::ordered($fixture), self::ordered($encoded));
+    }
+
+    #[TestWith([200, 'completed', 'refused'])]
+    #[TestWith([200, 'completed', 'uncertain'])]
+    #[TestWith([503, 'failed', 'refused'])]
+    #[TestWith([503, 'failed', 'uncertain'])]
+    public function testSyncCleanupFailurePreservesTheExecutorResult(int $status, string $state, string $retention): void
+    {
+        $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/../../Support/Functions/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
+        $publisher = $this->createMock(Func::class);
+        $publisher->expects($this->never())->method('enqueue');
+        $executor = $this->createMock(Executor::class);
+        $executor->expects($this->once())->method('createExecution')->willReturn([
+            'statusCode' => $status,
+            'body' => 'result',
+            'headers' => [],
+        ]);
+        $deletes = $this->createMock(Delete::class);
+        $cleanup = $deletes->expects(ENABLE_EXECUTIONS_LIMIT_ON_ROUTE ? $this->once() : $this->never())
+            ->method('enqueue');
+        if ($retention === 'refused') {
+            $cleanup->willReturn(false);
+        } else {
+            $cleanup->willThrowException(new \RuntimeException('Cleanup acknowledgement lost'));
+        }
+        $response = $this->createMock(Response::class);
+        $response->expects($this->once())->method('setStatusCode')->with(201)->willReturnSelf();
+        $response->expects($this->once())->method('dynamic')->with(
+            $this->callback(function (Document $execution) use ($state, $status): bool {
+                $this->assertSame($state, $execution->getAttribute('status'));
+                $this->assertSame($status, $execution->getAttribute('responseStatusCode'));
+                $this->assertSame('result', $execution->getAttribute('responseBody'));
+
+                return true;
+            }),
+            Response::MODEL_EXECUTION
+        );
+
+        $bus = $this->createMock(Bus::class);
+        $bus->expects($this->once())->method('dispatch')->with($this->isInstanceOf(ExecutionCompleted::class));
+        $this->runExecution($fixture, false, $response, $publisher, $executor, $deletes, 1, $bus);
+    }
+
+    /** @param array<string, mixed> $fixture */
+    private function runExecution(
+        array $fixture,
+        bool $async,
+        Response $response,
+        Func $publisher,
+        Executor $executor,
+        Delete $deletes,
+        int $retentionCount,
+        Bus $bus,
+    ): Document {
+        $project = new Document($fixture['project'] + ['$permissions' => ['read("any")']]);
+        $function = new Document($fixture['function']);
+        $deployment = new Document($fixture['deployment']);
+        $authorization = new Authorization();
+        $authorization->addRole('any');
+        $database = $this->createStub(Database::class);
+        $database->method('getDocument')->willReturn($function, $deployment);
+        $request = $this->createStub(Request::class);
+        $request->method('getHeaderLine')->willReturn('application/json');
+        $request->method('getIP')->willReturn('0.0.0.0');
+        $geo = $this->createStub(Geo::class);
+        $geo->method('get')->willReturn(new GeoRecord(['countryCode' => '--', 'continentCode' => '--']));
+        $platform = Config::getParam('platform');
+        try {
+            Config::setParam('platform', ['apiHostname' => 'localhost']);
+            (new Create())->action(
+                'fn1',
+                '0',
+                $async,
+                '/test?q=x',
+                'PATCH',
+                ['Content-Type' => 'text/plain', 'X-Test' => 'private', 'agent' => false, 'empty' => null],
+                null,
+                $response,
+                $request,
+                $project,
+                $database,
+                $database,
+                new User(),
+                $this->createStub(Event::class),
+                $publisher,
+                $geo,
+                $this->createStub(Store::class),
+                new Token(),
+                $executor,
+                ['apiHostname' => 'localhost'],
+                $authorization,
+                $deletes,
+                $retentionCount,
+                $bus
+            );
+        } finally {
+            Config::setParam('platform', $platform);
+        }
+
+        return $project;
     }
 
     private static function ordered(mixed $value): mixed

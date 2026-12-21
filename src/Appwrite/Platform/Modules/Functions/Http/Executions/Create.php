@@ -44,6 +44,7 @@ use Utopia\Http\Adapter\Swoole\Request;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Span\Span;
 use Utopia\System\System;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\JSON\ObjectValidator as JSONObject;
@@ -314,7 +315,7 @@ class Create extends Base
 
         if ($async) {
             if (is_null($scheduledAt)) {
-                $publisherForFunctions->enqueue(new FunctionMessage(
+                $published = $publisherForFunctions->enqueue(new FunctionMessage(
                     project: $project,
                     user: $user,
                     function: $function,
@@ -328,6 +329,11 @@ class Create extends Base
                     headers: $headers,
                     method: $method,
                 ));
+                // A missing acknowledgement can still mean the job reached the broker.
+                // Never retry it here or publish a waiting snapshot on refusal.
+                if ($published === false) {
+                    throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Could not enqueue function execution');
+                }
             } else {
                 // The worker re-mints every reserved header when the schedule fires, so the ephemeral API key and
                 // user JWT must not sit in the client-readable schedule. Keep the client IP, the one it reads back.
@@ -372,12 +378,17 @@ class Create extends Base
             ));
 
             if ($executionsRetentionCount > 0 && ENABLE_EXECUTIONS_LIMIT_ON_ROUTE) {
-                $publisherForDeletes->enqueue(new DeleteMessage(
+                $cleanup = new DeleteMessage(
                     project: $project,
                     type: DELETE_TYPE_EXECUTIONS_LIMIT,
                     resource: (string) $function->getSequence(),
                     resourceType: RESOURCE_TYPE_FUNCTIONS,
-                ));
+                );
+                if ($scheduledAt !== null) {
+                    $publisherForDeletes->enqueue($cleanup);
+                } else {
+                    $this->publishRetention($publisherForDeletes, $cleanup);
+                }
             }
 
             $response->setStatusCode(Response::STATUS_CODE_ACCEPTED);
@@ -554,7 +565,7 @@ class Create extends Base
         }
 
         if ($executionsRetentionCount > 0 && ENABLE_EXECUTIONS_LIMIT_ON_ROUTE) {
-            $publisherForDeletes->enqueue(new DeleteMessage(
+            $this->publishRetention($publisherForDeletes, new DeleteMessage(
                 project: $project,
                 type: DELETE_TYPE_EXECUTIONS_LIMIT,
                 resource: (string) $function->getSequence(),
@@ -567,4 +578,17 @@ class Create extends Base
             ->dynamic($execution, Response::MODEL_EXECUTION);
     }
 
+    // After acceptance or execution, a cleanup failure must not encourage
+    // the caller to submit the same invocation again.
+    private function publishRetention(DeletePublisher $publisher, DeleteMessage $cleanup): void
+    {
+        try {
+            $queued = $publisher->enqueue($cleanup);
+        } catch (\Throwable) {
+            $queued = false;
+        }
+        if ($queued === false) {
+            Span::add('execution.retention.publish_failed', true);
+        }
+    }
 }
