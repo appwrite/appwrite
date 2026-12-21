@@ -9,6 +9,7 @@ services:
         VERSION: dev
     image: appwrite-dev
     volumes:
+      - appwrite-console-features:/run/appwrite-console:rw
       - /var/run/docker.sock:/var/run/docker.sock
       - ./docker-compose.yml:/usr/src/code/docker-compose.yml
       - ./.env:/usr/src/code/.env
@@ -719,6 +720,16 @@ services:
       context: .
       dockerfile: Dockerfile.rust
     image: appwrite-rust-dev
+    environment:
+      - _APP_DOMAIN_TARGET_CNAME
+      - _APP_DOMAIN_TARGET_A
+      - _APP_DOMAIN_TARGET_AAAA
+      - _APP_DOMAIN_TARGET_CAA
+      - _APP_DOMAINS_NAMESERVERS
+      - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_COMPUTE_SIZE_LIMIT
+    volumes:
+      - appwrite-console-features:/run/appwrite-console:ro
     ports:
       - 9530:80
     labels:
@@ -738,6 +749,7 @@ services:
         || PathPrefix(`/v1/proxy`)
         || PathPrefix(`/v1/reviews`)
         || PathPrefix(`/v1/console/scopes/`)
+        || Path(`/v1/console/variables`)
         || PathPrefix(`/v1/storage`)
         )
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
@@ -820,5 +832,6 @@ networks:
           ip_range: 203.0.0.128/25
           gateway: 203.0.0.254
 volumes:
+  appwrite-console-features:
   appwrite-mysql:
   appwrite-gitea: null

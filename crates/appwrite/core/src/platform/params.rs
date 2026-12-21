@@ -364,6 +364,10 @@ impl<'a> ActionContext<'a> {
         self.0.state.organization_scopes.as_deref()
     }
 
+    pub fn console_variables(&self) -> Option<&crate::console::variables::Settings> {
+        self.0.state.console_variables.as_ref()
+    }
+
     pub fn project_scopes(&self) -> Option<&[crate::console::Scope]> {
         self.0.state.project_scopes.as_deref()
     }

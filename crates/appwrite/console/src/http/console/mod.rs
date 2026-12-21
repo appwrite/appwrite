@@ -31,7 +31,6 @@ impl Parameter for Field {
     }
 }
 
-params! { spec Variables {} }
 params! { spec Template {
     param!("templateId", Field::Template, "Email template type. Can be one of: verification, magicSession, recovery, invitation, mfaChallenge, sessionAlert, otpSession, otpVerification, otpRecovery"),
     param!("locale", Field::Locale, "Template locale. If left empty, the fallback locale (en) will be used."),

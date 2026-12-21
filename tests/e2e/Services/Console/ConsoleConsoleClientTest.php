@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Console;
 
+use Appwrite\Utopia\Response\Model\ConsoleVariables;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\System\System;
 
 final class ConsoleConsoleClientTest extends Scope
 {
@@ -22,10 +25,12 @@ final class ConsoleConsoleClientTest extends Scope
         /**
          * Test for SUCCESS
          */
-        $response = $this->client->call(Client::METHOD_GET, '/console/variables', array_merge([
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
+        ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
+        $response = $this->client->call(Client::METHOD_GET, '/console/variables', $headers);
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertIsString($response['body']['_APP_DOMAIN_TARGET_CNAME']);
@@ -43,14 +48,45 @@ final class ConsoleConsoleClientTest extends Scope
         $this->assertIsString($response['body']['_APP_OPTIONS_FORCE_HTTPS']);
         $this->assertIsString($response['body']['_APP_DOMAINS_NAMESERVERS']);
         $this->assertIsString($response['body']['_APP_DB_ADAPTER']);
+        $body = $response['body'];
+        $this->assertSame(\array_keys((new ConsoleVariables())->getRules()), \array_keys($body));
+        $this->assertIsString($body['_APP_USAGE_STATS']);
+        $this->assertIsInt($body['maxIndexLength']);
+        foreach ($body as $name => $value) {
+            if (\str_starts_with($name, 'supportFor')) {
+                $this->assertIsBool($value, $name);
+            }
+        }
+
+        $providers = $body['_APP_VCS_PROVIDERS'];
+        $this->assertIsList($providers);
+        $expected = [];
+        foreach (Config::getParam('vcs') as $provider => $definition) {
+            foreach ($definition['variables'] ?? [] as $variable) {
+                if (($variable['required'] ?? false) && empty(System::getEnv($variable['envVariable'], ''))) {
+                    continue 2;
+                }
+            }
+            $expected[] = $provider;
+        }
+        $this->assertSame($expected, $providers);
+        $this->assertSame(System::getEnv('_APP_REVIEWS_SECRET', '') !== '', $body['_APP_REVIEWS_ENABLED']);
+        $this->assertSame($providers !== [], $body['_APP_VCS_ENABLED']);
+        foreach (['_APP_VCS_PROVIDERS_WITH_REPOSITORY_CREATION', '_APP_VCS_PROVIDERS_WITH_PUBLIC_REPOSITORIES'] as $name) {
+            $subset = $body[$name];
+            $this->assertIsList($subset);
+            $this->assertSame(\array_values(\array_intersect($providers, $subset)), $subset);
+        }
     }
 
     public function testGetVariablesSpatialSupport(): void
     {
-        $response = $this->client->call(Client::METHOD_GET, '/console/variables', array_merge([
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
+        ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
+        $response = $this->client->call(Client::METHOD_GET, '/console/variables', $headers);
 
         $this->assertSame(200, $response['headers']['status-code']);
 
