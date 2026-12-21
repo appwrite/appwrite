@@ -37,13 +37,16 @@ final class ProjectKeysTest extends Scope
         $this->assertSame('active', $keys[0]->getAttribute('status'));
     }
 
-    public function testBootCreatesNoConsoleKey(): void
+    public function testMigrationGivesTheConsoleItsFirstKey(): void
     {
-        // A running stack that no migration has run on: starting the server wrote no key for the console
+        // CI runs the migration once the stack is up, as an upgrade does
         $this->getProject(true);
 
         $key = $this->withFactory(fn ($factory) => $factory->platform()->getDocument('projectKeys', 'console-1'));
 
-        $this->assertTrue($key->isEmpty(), 'The server created the console key at boot');
+        $this->assertFalse($key->isEmpty(), 'The console has no key version 1 after the migration');
+        $this->assertSame(1, $key->getAttribute('version'));
+        $this->assertSame('console', $key->getAttribute('projectId'));
+        $this->assertSame('active', $key->getAttribute('status'));
     }
 }
