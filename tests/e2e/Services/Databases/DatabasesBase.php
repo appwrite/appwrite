@@ -5047,7 +5047,31 @@ trait DatabasesBase
 
         $deleted = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $containerId, '', 'shop'), $headers);
 
-        $this->assertEquals(409, $deleted['headers']['status-code']);
+        // The worker can finish the unique index between the POST and DELETE.
+        $status = $deleted['headers']['status-code'];
+        $this->assertContains($status, [204, 409]);
+        if ($status === 409) {
+            $this->assertSame($this->isTablesAPI() ? Exception::COLUMN_INDEX_DEPENDENCY : Exception::INDEX_DEPENDENCY, $deleted['body']['type']);
+        }
+
+        $this->assertEventually(function () use ($databaseId, $containerId, $headers, $status) {
+            $container = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
+            $this->assertSame(200, $container['headers']['status-code']);
+            $columns = \array_column($container['body'][$this->getSchemaResource()], 'status', 'key');
+            $this->assertSame('available', $columns['email'] ?? null);
+
+            $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId, 'emailShop'), $headers);
+            if ($status === 204) {
+                $this->assertArrayNotHasKey('shop', $columns);
+                $this->assertSame(404, $index['headers']['status-code']);
+                return;
+            }
+
+            $this->assertSame('available', $columns['shop'] ?? null);
+            $this->assertSame(200, $index['headers']['status-code']);
+            $this->assertSame('available', $index['body']['status']);
+            $this->assertSame(['email', 'shop'], $index['body'][$this->getIndexAttributesParam()]);
+        }, 60000, 500);
 
         $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
     }
