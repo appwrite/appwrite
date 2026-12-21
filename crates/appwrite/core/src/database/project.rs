@@ -288,7 +288,9 @@ impl Project {
             ("google", "_APP_CONSOLE_GOOGLE_SECRET", "_APP_CONSOLE_GOOGLE_APP_ID"),
             ("chatgpt", "_APP_CONSOLE_CHATGPT_SECRET", "_APP_CONSOLE_CHATGPT_APP_ID"),
         ] {
+            let app_id = utopia_system::env_or(app, "").into_owned();
             let mut secret = utopia_system::env_or(secret, "").into_owned();
+            check_console_provider(provider, &app_id, &secret);
             if provider == "gitlab" && !secret.is_empty() {
                 let mut gitlab = Map::new();
                 gitlab.insert("clientSecret".into(), Value::String(secret));
@@ -303,7 +305,7 @@ impl Project {
             }
             oauth.insert(format!("{provider}Enabled"), Value::Bool(true));
             oauth.insert(format!("{provider}Secret"), Value::String(secret));
-            oauth.insert(format!("{provider}Appid"), Value::String(utopia_system::env_or(app, "").into_owned()));
+            oauth.insert(format!("{provider}Appid"), Value::String(app_id));
         }
         Self {
             id: Self::CONSOLE.into(),
@@ -540,6 +542,13 @@ pub fn map_platform_type(kind: &str) -> String {
 const L1_MAX_AGE: Duration = Duration::from_secs(30);
 const L1_MAX_ENTRIES: usize = 10_000;
 
+// The Console project is built once at startup. Never log credential values.
+fn check_console_provider(provider: &str, app_id: &str, secret: &str) {
+    if !app_id.is_empty() && secret.is_empty() {
+        tracing::error!(provider, "Console OAuth2 provider has an app ID but no secret");
+    }
+}
+
 /// In-process entry: generation seen, load time, project.
 type L1Entry = (String, Instant, Arc<Project>);
 
@@ -645,6 +654,36 @@ fn expire(l1: &mut LruCache<String, L1Entry>, now: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_incomplete_console_providers_log_an_error_without_credentials() {
+        #[derive(Clone, Default)]
+        struct Captured(Arc<Mutex<Vec<u8>>>);
+
+        impl std::io::Write for Captured {
+            fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buffer);
+                Ok(buffer.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let output = Captured::default();
+        let writer = output.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        tracing::subscriber::with_default(subscriber, || {
+            check_console_provider("github", "fixture-id", "");
+            check_console_provider("google", "fixture-id", "fixture-secret");
+            check_console_provider("gitlab", "", "");
+        });
+        let log = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(log.lines().count(), 1);
+        assert!(log.contains("ERROR") && log.contains("github"));
+        assert!(!log.contains("fixture"));
+    }
 
     #[test]
     fn the_l1_drops_entries_past_their_max_age() {
