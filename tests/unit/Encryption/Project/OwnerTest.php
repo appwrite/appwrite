@@ -85,6 +85,8 @@ final class OwnerTest extends TestCase
     /** @var array<string, string|false> */
     private array $environment = [];
 
+    private Group $pools;
+
     protected function setUp(): void
     {
         foreach (self::VARIABLES as $name) {
@@ -310,6 +312,25 @@ final class OwnerTest extends TestCase
         $this->assertSame(Owner::CONSOLE_PROJECT, $this->owner($this->factory()->platform(), $collection, new Document(['teamInternalId' => '3', 'projectInternalId' => '42'])));
     }
 
+    /**
+     * Owner runs inside the caller's transaction, which may hold its pool's only connection, so it borrows none:
+     * a borrow from these pools of one, each holding its connection, fails at once.
+     */
+    public function testOwnerBorrowsNoConnection(): void
+    {
+        $factory = $this->factory(timeout: 0.0);
+        $shared = $factory->setup(self::HOST)->setTenant(42);
+
+        $this->pools->get('console')->use(fn () => $this->pools->get(self::HOST)->use(function () use ($factory, $shared): void {
+            // A fresh platform handle, as a filter builds, for a row on the caller's platform handle
+            $this->assertSame('42', Owner::getProject($factory->platform(), $factory->platform(), 'webhooks', new Document(['projectInternalId' => '42'])));
+            $this->assertSame(self::PROJECT_INTERNAL_ID, Owner::getProject($factory->platform(), $factory->project($this->project()), 'webhooks', new Document()));
+            $this->assertSame('42', Owner::getProject($factory->platform(), $shared, 'webhooks', new Document()));
+            $this->assertTrue(Owner::isPlatform($factory->platform(), $factory->platform()));
+            $this->assertFalse(Owner::isPlatform($factory->platform(), $factory->project($this->project())));
+        }));
+    }
+
     public function testAPlatformCollectionWithoutAnOwnerHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
@@ -350,16 +371,16 @@ final class OwnerTest extends TestCase
         return Owner::getProject($this->factory()->platform(), $database, $collection, $document);
     }
 
-    private function factory(): Factory
+    private function factory(float $timeout = 1.0): Factory
     {
-        $pools = new Group();
+        $this->pools = new Group();
 
         foreach (['console', self::HOST] as $name) {
             $connection = (new ConnectedMemory())->setHostname($name);
-            $pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, 1.0));
+            $this->pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, $timeout));
         }
 
-        return new Factory($pools, new Cache(new MemoryCache()), new Authorization());
+        return new Factory($this->pools, new Cache(new MemoryCache()), new Authorization());
     }
 
     /**
