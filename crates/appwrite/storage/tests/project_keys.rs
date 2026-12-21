@@ -1,8 +1,8 @@
 //! A file whose key is wrapped by its project's key (`metadata.encryption` is
-//! `{key, projectKey}`), served from the vector PHP wrote
+//! `{key, projectKey}`), from the vector PHP wrote
 //! (`tests/resources/encryption/file-key-vectors.json`): download, view, a range and a preview
-//! open it, and a key read anywhere but the file it was wrapped for does not. PHP's reader is
-//! `Appwrite\Storage\Encryption::unwrap()`.
+//! open it, a chunked upload resumes under it, and a key read anywhere but the file it was
+//! wrapped for does not open. PHP's reader is `Appwrite\Storage\Encryption::unwrap()`.
 //!
 //! On its own in this file: `_APP_OPENSSL_KEY_V3`, which wraps the project key, is read from
 //! the environment once per process.
@@ -12,9 +12,14 @@ mod support;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::Platform;
 use serde_json::Value as Json;
-use support::{ADA, Commands, Raw, document, fake_redis, platform, pools, raw, remove_databases, seed};
+use support::{
+    ADA, Commands, Raw, document, fake_redis, key, platform, platform_cloud, pools, raw, remove_databases, seed,
+    send_multipart,
+};
+use utopia_database::value::list;
 use utopia_database::{Attribute, Collection, Database, Document, Value};
 use utopia_image::{Canvas, Limits, OutputFormat};
 use utopia_storage::Cipher;
@@ -163,4 +168,95 @@ async fn a_project_key_envelope_copied_to_another_file_does_not_open() {
         assert_eq!(body["type"], "general_server_error", "{action}");
     }
     cleanup("project-key-copied");
+}
+
+/// `Files/Create.php`'s chunk size: every chunk but the last.
+const CHUNK: usize = 5 * 1024 * 1024;
+
+/// A chunked upload whose first chunk was stored under the vector's envelope, as a writer that
+/// wraps file keys with the project key leaves it, resumes: the next chunk is encrypted with the
+/// file key the envelope opens to, and the joined file reads back whole.
+#[utopia_async::test]
+async fn a_chunked_upload_resumes_under_a_project_key_envelope() {
+    let test = "project-key-resumed";
+    let fixture = fixture();
+    // SAFETY: set before anything in this process reads them.
+    unsafe {
+        std::env::set_var(text(&fixture["masterKey"], "variable"), text(&fixture["masterKey"], "value"));
+        std::env::set_var("_APP_RUST_STORAGE_UPLOADS", directory(&format!("{test}-uploads")));
+        std::env::set_var("_APP_STORAGE_LIMIT", "5368709120");
+    }
+    let pools = pools(test).await;
+    let (platform_db, db) = seed(&pools).await;
+    project_keys(&platform_db, &fixture).await;
+    let mut bucket = Document::empty();
+    bucket.put("allowedFileExtensions", list(std::iter::empty::<Value>()));
+    bucket.put("encryption", Value::Bool(true));
+    bucket.put("compression", Value::from("none"));
+    db.update_document("buckets", "public", bucket).await.unwrap();
+    let app = platform_cloud(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default())).await;
+    let write = key(&["files.write"]);
+    let read = key(&["files.read"]);
+
+    let vector = &fixture["vectors"][0];
+    let id = text(vector, "fileId");
+    let first = vec![b'A'; CHUNK];
+    let last = b"the last chunk".to_vec();
+    let total = first.len() + last.len();
+    let range = format!("bytes 0-{}/{total}", CHUNK - 1);
+    let part = send_multipart(
+        &app,
+        FILES,
+        &[("x-appwrite-key", &write), ("content-range", &range)],
+        &[("fileId", &id)],
+        Some(("file", "photo.bin", "application/octet-stream", &first)),
+    )
+    .await;
+    assert_eq!(part.status, 201, "{:?}", part.body);
+
+    // The first chunk as stored under the vector's envelope: its part sealed with the file key.
+    let file = db.get_document("bucket_1", &id, Vec::new(), false).await.unwrap();
+    let path = PathBuf::from(file.string_or_empty("path"));
+    let parts = path.parent().unwrap().join(format!("tmp_{}", path.file_name().unwrap().to_str().unwrap()));
+    let stored = std::fs::read_dir(&parts).unwrap().map(|entry| entry.unwrap().path()).collect::<Vec<_>>();
+    assert_eq!(stored.len(), 1, "{stored:?}");
+    let file_key = Cipher::new(&hex::decode(text(vector, "fileKey")).unwrap()).unwrap();
+    std::fs::write(&stored[0], file_key.encrypt(&first, 0, false).unwrap()).unwrap();
+    let mut metadata: Json = match file.json("metadata") {
+        Some(Json::String(text)) => serde_json::from_str(&text).unwrap(),
+        Some(json) => json,
+        None => Json::Null,
+    };
+    metadata["encryption"] = vector["envelope"].clone();
+    let mut patch = Document::empty();
+    patch.put("metadata", Value::from(metadata.to_string().as_str()));
+    db.update_document("bucket_1", &id, patch).await.unwrap();
+
+    let range = format!("bytes {CHUNK}-{}/{total}", total - 1);
+    let done = send_multipart(
+        &app,
+        FILES,
+        &[("x-appwrite-key", &write), ("content-range", &range), ("x-appwrite-id", &id)],
+        &[("fileId", "unique()")],
+        Some(("file", "photo.bin", "application/octet-stream", &last)),
+    )
+    .await;
+    assert_eq!(done.status, 201, "{:?}", done.body);
+    assert_eq!(done.body["chunksUploaded"], 2);
+
+    let downloaded = raw(&app, "GET", &format!("{FILES}/{id}/download"), &[("x-appwrite-key", &read)]).await;
+    assert_eq!(downloaded.status, 200);
+    assert_eq!(downloaded.body.len(), total);
+    assert!(downloaded.body[..CHUNK] == first[..] && downloaded.body[CHUNK..] == last[..]);
+    // The envelope is kept as it was: the file key stays wrapped by the project key.
+    let file = db.get_document("bucket_1", &id, Vec::new(), false).await.unwrap();
+    let metadata: Json = match file.json("metadata") {
+        Some(Json::String(text)) => serde_json::from_str(&text).unwrap(),
+        Some(json) => json,
+        None => Json::Null,
+    };
+    assert_eq!(metadata["encryption"], vector["envelope"]);
+
+    remove_databases(test);
+    let _ = std::fs::remove_dir_all(directory(&format!("{test}-uploads")));
 }
