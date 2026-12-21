@@ -148,6 +148,7 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
  "appwrite-sites",
@@ -421,6 +422,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-projects"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+]
+
+[[package]]
 name = "appwrite-proxy"
 version = "0.1.0"
 dependencies = [
@@ -464,6 +476,7 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
  "appwrite-sites",
