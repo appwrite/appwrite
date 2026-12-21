@@ -1,10 +1,13 @@
-//! HTTP and embedded Geo health status and the public version probe used by the container healthcheck.
+//! Scoped service health checks and the public version probe.
 #![forbid(unsafe_code)]
 
 mod probe;
 
 mod http {
     pub mod get;
+    pub mod db {
+        pub mod get;
+    }
     pub mod geo {
         pub mod get;
     }
@@ -23,7 +26,7 @@ pub use probe::probe;
 
 #[derive(Serialize)]
 struct HealthStatus {
-    name: &'static str,
+    name: String,
     ping: u64,
     status: &'static str,
 }
@@ -37,6 +40,12 @@ impl Module for Health {
     }
 
     fn routes(&self) -> Vec<Route> {
-        vec![http::get::ROUTE, http::geo::get::ROUTE, http::time::get::ROUTE, http::version::get::ROUTE]
+        vec![
+            http::get::ROUTE,
+            http::db::get::ROUTE,
+            http::geo::get::ROUTE,
+            http::time::get::ROUTE,
+            http::version::get::ROUTE,
+        ]
     }
 }

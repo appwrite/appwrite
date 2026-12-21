@@ -134,6 +134,26 @@ impl<'a> ActionContext<'a> {
         self.0.platform_db()
     }
 
+    /// Health checks expose pool aliases only, in configuration order.
+    pub fn database_health_pools(&self) -> Vec<String> {
+        let mut names = vec![String::from("console")];
+        for database in &self.0.state.config.databases {
+            let name = format!("database_{}", database.name);
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
+    /// Keep connection details and driver errors out of health responses.
+    pub async fn ping_database_pool(&self, name: &str) -> bool {
+        let Some((_, pool)) = self.0.state.databases.pools().find(|(key, _)| key.as_str() == name) else {
+            return false;
+        };
+        pool.ping().await
+    }
+
     /// Mark the request immediately before its first side effect so PHP cannot
     /// replay it, even if the operation later fails. See [`Context::commit`].
     pub fn commit(&mut self) {
