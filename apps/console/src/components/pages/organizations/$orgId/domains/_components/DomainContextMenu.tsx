@@ -23,7 +23,10 @@ import {
   Square,
   Trash2,
 } from 'lucide-react'
-import { fetchDomain, useDeleteOrganizationDomain } from '@/lib/react-query/hooks'
+import {
+  fetchDomain,
+  useDeleteOrganizationDomain,
+} from '@/lib/react-query/hooks'
 import {
   buildConsoleUrl,
   copyResourceAsJson,
@@ -137,7 +140,9 @@ export function DomainContextMenu({
           </ContextMenuItem>
           <ContextMenuItem onSelect={handleRetryVerificationClick}>
             <ContextMenuIcon icon={RefreshCw} />
-            {isVerified ? t('Check nameservers') : t('Retry verification')}
+            {isVerified || domain.transferStatus === 'completed'
+              ? t('Check nameservers')
+              : t('Retry verification')}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuSub>

@@ -30,13 +30,20 @@ const COLUMN_CLASSNAMES = {
   added: 'hidden w-28 shrink-0 text-end @[720px]:block',
 } as const
 
-type DomainState = 'transfer' | 'unverified' | 'overdue' | 'active' | 'pending'
+type DomainState =
+  | 'transfer'
+  | 'unverified'
+  | 'overdue'
+  | 'active'
+  | 'external'
+  | 'pending'
 
 function domainState(domain: Models.Domain, now: number): DomainState {
   if (isDomainTransferInProgress(domain)) return 'transfer'
   const verification = getRegistrantVerification(domain, now)
   if (verification) return verification.overdue ? 'overdue' : 'unverified'
-  return domain.nameservers?.toLowerCase() === 'appwrite' ? 'active' : 'pending'
+  if (domain.nameservers?.toLowerCase() === 'appwrite') return 'active'
+  return domain.transferStatus === 'completed' ? 'external' : 'pending'
 }
 
 const STATE_DOT_CLASSNAMES: Record<DomainState, string> = {
@@ -44,6 +51,7 @@ const STATE_DOT_CLASSNAMES: Record<DomainState, string> = {
   unverified: 'bg-amber-500',
   overdue: 'bg-red-500',
   active: 'bg-emerald-500',
+  external: 'bg-muted-foreground',
   pending: 'bg-amber-500',
 }
 
@@ -100,7 +108,9 @@ function DomainRow({
           ? t('Registrant verification overdue')
           : state === 'active'
             ? t('DNS managed by Appwrite')
-            : t('Nameservers not pointed to Appwrite')
+            : state === 'external'
+              ? t('External DNS')
+              : t('Nameservers not pointed to Appwrite')
   const registeredWithAppwrite = domain.registrar?.toLowerCase() === 'appwrite'
 
   return (

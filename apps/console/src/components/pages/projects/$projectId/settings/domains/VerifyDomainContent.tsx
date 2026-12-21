@@ -1,3 +1,4 @@
+import { DnsReview } from '@/components/pages/organizations/$orgId/domains/_components/DnsReview'
 import { Fragment, useState, useMemo, type ReactNode } from 'react'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
@@ -1592,6 +1593,9 @@ export function VerifyDomainContent({
 
   return (
     <div className={compact ? 'space-y-4' : 'space-y-6'}>
+      {isCloud && ['api', 'deployment'].includes(rule.type) && (
+        <DnsReview key={rule.$id} domain={rule.domain} ruleId={rule.$id} />
+      )}
       <DomainVerificationAlert error={shownError} />
       {rule.status === 'verifying' && !dnsSetUp && (
         <Alert variant="default" className="border-blue-500/30 bg-blue-500/5">

@@ -60,7 +60,7 @@ Subdomains such as `www`, `api`, `app`, or `staging` follow the same pattern for
 2. Click **Add domain** (or **Create domain**) and enter the full subdomain (for example `api.example.com`).
 3. Complete any product-specific options (Sites: [domain rule type](#sites); Functions and API: route to the active deployment or API).
 4. Copy the **CNAME** record (and **CAA** if listed) from the verification screen.
-5. Add those records at your DNS provider, or on the organization domain **Records** tab if the zone is on Appwrite.
+5. For external DNS, add the records at your provider. For Appwrite DNS, select **Review connection**. Check any records marked for removal and save their values before you approve the changes. Select **Apply routing** to update just this hostname.
 6. Return to the Console and click **Verify**. Wait until **Verification status** and **Certificate status** are both successful.
 
 DNS propagation can take up to 48 hours. Retry verification after records are live.
@@ -73,8 +73,9 @@ For `example.com` (no subdomain prefix), choose one approach:
 
 1. Verify the apex in **Organization** > **Domains** (register, transfer, or [external](/docs/products/domains/external)).
 2. Add the product hostname `example.com` on the Site, Function, or API as in the subdomain flow.
-3. If the zone is not already on Appwrite nameservers, set NS records at your registrar to `ns1.appwrite.zone` and `ns2.appwrite.zone`.
-4. Recreate non-Appwrite records (MX for email, TXT for verification, and so on) on the organization **Records** tab before cutting over production traffic.
+3. Prepare the zone first. Copy mail records, verification records, and any child delegations. Check the [migration steps](/docs/products/domains/transfer#keep-dns-working) before changing providers.
+4. If the zone is not already on Appwrite nameservers, set NS records at your registrar to `ns1.appwrite.zone` and `ns2.appwrite.zone`.
+5. Review the hostname’s routing, approve any replacements, and verify the connection.
 
 See [Sites domains](/docs/products/sites/domains#add-an-apex-domain-with-ns-records) for why Appwrite uses NS delegation instead of fixed A records on apex.
 

@@ -1,3 +1,4 @@
+import { stageZone } from '@/lib/domains/dns-plan'
 /**
  * Proxy domain utilities for Add domain flows (API, Functions, Sites)
  */
@@ -460,10 +461,7 @@ export async function ensureApexDomainInOrganization(
   }
 
   try {
-    await sdk.forConsole.domains.create({
-      teamId,
-      domain: apex,
-    })
+    await stageZone(teamId, apex)
   } catch (err: unknown) {
     const e = err as { type?: string; message?: string }
     if (

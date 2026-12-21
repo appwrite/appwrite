@@ -1,3 +1,4 @@
+import { postDomain, type DnsChoice } from '@/lib/domains/dns-plan'
 /**
  * React Query hooks for Organization Domains
  *
@@ -274,12 +275,11 @@ export async function createDomainTransferIn(params: {
   organizationId: string
   authCode: string
   paymentMethodId: string
+  dnsChoice: DnsChoice
 }) {
-  return await sdk.forConsole.domains.createTransferIn({
+  return postDomain<Models.DomainPurchase>('/transfers/in', {
+    ...params,
     domain: params.domain.toLowerCase(),
-    organizationId: params.organizationId,
-    authCode: params.authCode,
-    paymentMethodId: params.paymentMethodId,
   })
 }
 

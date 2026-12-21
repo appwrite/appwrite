@@ -29,9 +29,18 @@ Use transfer in when you want Appwrite to become the registrar for a domain you 
 2. Click **Transfer domain**.
 3. Enter the full domain name (for example `example.com`).
 4. Enter the authorization code from your current registrar.
-5. Select a payment method and review the transfer fee shown in the summary.
+5. Choose **Keep my provider** or **Move DNS to Appwrite**. Confirm that DNS will stay active before starting the transfer.
+6. Select a payment method and review the transfer fee shown in the summary.
 
 Transfer pricing follows the same period rules as registration (for example `.ai` may require a two-year quote). Renewal pricing for after the transfer may appear in the summary when available.
+
+## Keep DNS working
+
+Ask your current provider whether it will keep serving DNS after you transfer. If it will stop, prepare replacement DNS before submitting the transfer.
+
+To move DNS to Appwrite, choose **Prepare zone** and import a zone file from your provider. Compare the staged records with your original zone, including email, verification records, and child delegations. DNS lookups cannot discover every record. Select **Check delegation and DNSSEC**. Resolve differences and coordinate any changes to the parent DS record with your registrar.
+
+After the checks pass, enter the displayed nameservers at your current registrar. Keep the old DNS service running during propagation. Check delegation again and verify website and mail delivery before paying.
 
 ## Payment and confirmation
 
@@ -61,7 +70,9 @@ While a transfer is pending, the Console may show:
 Domain transfers usually take 5 to 7 days. ICANN allows the previous registrar up to 5 days to release the domain. Some TLDs (for example `.com` and `.net`) may need an extra 1 to 2 days to finalize.
 {% /info %}
 
-When the transfer completes, the domain behaves like any [Appwrite-registered](/docs/products/domains/register) name: Appwrite is shown as registrar, auto-renewal is available, and DNS is managed in the Console.
+When the transfer completes, Appwrite manages registration and renewal. The transfer keeps your nameservers and existing DNS records. You can move DNS later from the domain’s **Records** tab.
+
+To route a hostname to a Site, Function, or API, [connect the hostname](/docs/products/domains/connect) from that product. For Appwrite DNS, review the records that will change before applying routing. For external DNS, follow the instructions at your provider. Then verify the hostname to check certificate issuance.
 
 # Transfer out {% #transfer-out %}
 

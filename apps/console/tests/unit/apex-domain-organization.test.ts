@@ -20,8 +20,19 @@ describe('ensureApexDomainInOrganization', () => {
     const created: string[] = []
     const domains = {
       list: async () => ({ domains: [] }),
-      create: async ({ domain }: { domain: string }) => {
-        created.push(domain)
+      client: {
+        config: { endpoint: 'https://cloud.appwrite.io/v1' },
+        call: async (
+          method: string,
+          url: URL,
+          _headers: unknown,
+          body: { domain: string; dnsOnly: boolean },
+        ) => {
+          expect(method).toBe('post')
+          expect(url.pathname).toBe('/v1/domains')
+          expect(body.dnsOnly).toBe(true)
+          created.push(body.domain)
+        },
       },
     }
     const console = {

@@ -1,3 +1,4 @@
+import { DnsReview } from '../_components/DnsReview'
 import { useState, useMemo, useEffect, Fragment } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { createDomainTransferOut } from '@/lib/react-query/hooks/domains'
@@ -329,7 +330,9 @@ export function View({ initialData }: ViewProps = {}) {
       isVerified,
       className: isVerified
         ? 'text-green-600 dark:text-green-500'
-        : 'text-yellow-600 dark:text-yellow-500',
+        : domain.transferStatus === 'completed'
+          ? 'text-muted-foreground'
+          : 'text-yellow-600 dark:text-yellow-500',
     }
   }, [domain])
   const now = useNow(60_000)
@@ -934,7 +937,8 @@ export function View({ initialData }: ViewProps = {}) {
                 domainId={domain?.$id ?? ''}
                 verification={registrantVerification}
               />
-            ) : activeTab === 'records' &&
+            ) : effectiveTransferStatus !== 'completed' &&
+              activeTab === 'records' &&
               verificationStatus &&
               !verificationStatus.isVerified ? (
               <div className="border-b border-border bg-amber-500/5">
@@ -977,6 +981,23 @@ export function View({ initialData }: ViewProps = {}) {
         <div className="mx-auto w-full max-w-7xl flex-1 px-4 pt-4 pb-4 sm:px-6 sm:pb-6">
           {activeTab === 'records' ? (
             <>
+              {domain &&
+                !transferInProgress &&
+                effectiveTransferStatus === 'completed' &&
+                domain.nameservers?.toLowerCase() !== 'appwrite' && (
+                  <div className="mb-4 space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      {t(
+                        'Your transfer is complete. Keep your current DNS provider or review a move to Appwrite. Only change nameservers after you have checked all records.',
+                      )}
+                    </p>
+                    <DnsReview
+                      key={domain.$id}
+                      domain={domain.domain}
+                      domainId={domain.$id}
+                    />
+                  </div>
+                )}
               {/* Domain Metadata Card */}
               {domain && (
                 <div className="mb-4 rounded-lg border border-border bg-card/50">

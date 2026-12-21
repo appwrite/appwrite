@@ -1,3 +1,6 @@
+import { TransferDnsChoice } from './DnsReview'
+import type { DnsChoice } from '@/lib/domains/dns-plan'
+import { isPendingDomainTransferStatus } from '@/lib/domains/transfer-status'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -79,11 +82,19 @@ export function TransferDomainInWizard({
     ),
     enabled: !!orgId && !!apexDomain,
   })
+  const existing = existingDomainQuery.data?.domains.find(
+    (d) => d.domain === normalizedDomain,
+  )
   const isAlreadyInOrganization =
-    !!apexDomain &&
-    !!existingDomainQuery.data?.domains.some(
-      (domain) => domain.domain === apexDomain,
-    )
+    existing?.registrar === 'appwrite' ||
+    isPendingDomainTransferStatus(existing?.transferStatus)
+  const atLimit = isDomainLimitReached && !existing
+  const [approval, setApproval] = useState<{
+    domain: string
+    choice: DnsChoice
+  } | null>(null)
+  const dnsChoice =
+    approval?.domain === normalizedDomain ? approval.choice : null
   // The list keeps the previous domain's result while the new one loads.
   const isCheckingOrganization =
     !!apexDomain &&
@@ -196,7 +207,9 @@ export function TransferDomainInWizard({
   const transferMutation = useMutation({
     mutationFn: async () => {
       if (!orgId) throw new Error(t('Organization is required'))
-      if (isDomainLimitReached) {
+      if (!dnsChoice)
+        throw new Error(t('Review DNS hosting before starting the transfer.'))
+      if (atLimit) {
         throw new Error(
           `${t('Your current plan includes up to')} ${domainsLimit} ${t('domains')}.`,
         )
@@ -219,6 +232,7 @@ export function TransferDomainInWizard({
         domain,
         organizationId: orgId,
         authCode: authCode.trim(),
+        dnsChoice,
         paymentMethodId,
       })
 
@@ -237,9 +251,7 @@ export function TransferDomainInWizard({
         organizationId: orgId,
       })
       if (finalized.status !== DomainPurchaseStatus.Succeeded) {
-        throw new Error(
-          t('Transfer could not be completed. Please try again.'),
-        )
+        throw new Error(t('Transfer could not be completed. Please try again.'))
       }
       return { kind: 'done' as const, domainId: finalized.domainId }
     },
@@ -265,7 +277,10 @@ export function TransferDomainInWizard({
 
   const canStartTransfer =
     !transferMutation.isPending &&
-    !isDomainLimitReached &&
+    !atLimit &&
+    !!dnsChoice &&
+    !isCheckingOrganization &&
+    !existingDomainQuery.isError &&
     hasTransferQuote &&
     completedPaymentMethods.length > 0 &&
     !!paymentMethodId &&
@@ -332,10 +347,14 @@ export function TransferDomainInWizard({
               'Request a transfer into this organization using the authorization code from your current registrar. Registry fees are shown in the summary as you type the domain name.',
             )}
           </p>
-          {isDomainLimitReached ? (
+          {atLimit ? (
             <p className="mt-2 text-[12px] text-amber-600 dark:text-amber-400">
               {t('Your current plan includes up to')} {domainsLimit}{' '}
-              {t('domains')}. <UpgradePlanLink orgId={orgId} analytics="transfer-domain-upgrade" />{' '}
+              {t('domains')}.{' '}
+              <UpgradePlanLink
+                orgId={orgId}
+                analytics="transfer-domain-upgrade"
+              />{' '}
               {t('to transfer another domain.')}
             </p>
           ) : null}
@@ -359,7 +378,10 @@ export function TransferDomainInWizard({
               <Input
                 id="td-domain"
                 value={domainInput}
-                onChange={(e) => setDomainInput(e.target.value)}
+                onChange={(e) => {
+                  setApproval(null)
+                  setDomainInput(e.target.value)
+                }}
                 placeholder="example.com"
                 className="h-9 text-[13px] font-mono"
                 aria-invalid={
@@ -417,6 +439,31 @@ export function TransferDomainInWizard({
             </div>
           </div>
         </div>
+
+        {isDomainValid &&
+          normalizedDomain === apexDomain &&
+          !isAlreadyInOrganization &&
+          !isCheckingOrganization &&
+          !existingDomainQuery.isError && (
+            <TransferDnsChoice
+              key={normalizedDomain}
+              domain={normalizedDomain}
+              domainId={existing?.$id}
+              teamId={orgId}
+              onChange={(choice) =>
+                setApproval(
+                  choice ? { domain: normalizedDomain, choice } : null,
+                )
+              }
+            />
+          )}
+        {existingDomainQuery.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {t(
+              'Could not check the existing domain. Refresh before continuing.',
+            )}
+          </p>
+        )}
 
         <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
           <div className="px-6 py-4">

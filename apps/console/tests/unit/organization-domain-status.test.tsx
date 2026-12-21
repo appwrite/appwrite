@@ -130,6 +130,85 @@ afterAll(async () => {
   await GlobalRegistrator.unregister()
 })
 
+const { TransferDnsChoice, DnsReview } = await import(
+  join(
+    consoleRoot,
+    'src/components/pages/organizations/$orgId/domains/_components/DnsReview.tsx',
+  )
+)
+
+describe('transfer and routing review', () => {
+  test('keeps external DNS as a valid completed state', () => {
+    const view = renderView('', null, {
+      registrar: 'appwrite',
+      transferStatus: 'completed',
+    })
+    expect(view.getByText('Review DNS migration')).toBeTruthy()
+    expect(view.queryByText('Retry Verification')).toBeNull()
+  })
+  test('changing DNS provider clears the previous approval', () => {
+    const onChange = mock(() => {})
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TransferDnsChoice
+          domain="example.com"
+          domainId="domain1"
+          onChange={onChange}
+        />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(view.getByRole('checkbox'))
+    expect(onChange).toHaveBeenLastCalledWith('keep')
+    fireEvent.click(view.getByText('Move DNS to Appwrite'))
+    expect(onChange).toHaveBeenLastCalledWith(null)
+    expect(view.queryByRole('checkbox')).toBeNull()
+  })
+  test('only submits an approved revision and discards a stale plan', async () => {
+    const call = spyOn(sdk.forConsole.domains.client, 'call')
+      .mockResolvedValueOnce({
+        state: 'review',
+        revision: 'revision1',
+        servers: [],
+        observed: [],
+        rows: [
+          {
+            change: 'remove',
+            name: 'api',
+            type: 'A',
+            value: '192.0.2.10',
+            ttl: 300,
+            target: 'custom',
+          },
+        ],
+      })
+      .mockRejectedValueOnce(new Error('Review again'))
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DnsReview domain="api.example.com" domainId="domain1" ruleId="rule1" />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(view.getByText('Review connection'))
+    await waitFor(() => expect(view.getByText('192.0.2.10')).toBeTruthy())
+    const button = view.getByRole('button', {
+      name: 'Apply routing',
+    }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    fireEvent.click(view.getByRole('checkbox'))
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(view.getByRole('alert').textContent).toBe('Review again'),
+    )
+    expect(call.mock.calls[1][3]).toEqual({
+      domainId: 'domain1',
+      mode: 'connect',
+      ruleId: 'rule1',
+      revision: 'revision1',
+    })
+    expect(view.queryByText('Apply routing')).toBeNull()
+    call.mockRestore()
+  })
+})
+
 describe('organization domain nameservers', () => {
   test('shows Appwrite nameservers without a Status', () => {
     const view = renderView('Appwrite')
