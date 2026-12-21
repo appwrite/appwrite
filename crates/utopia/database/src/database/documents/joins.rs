@@ -610,8 +610,9 @@ pub(crate) fn selected_attributes(selects: &[Query]) -> Vec<String> {
 /// The column a grouped or distinct read returns one `$id` of each row's
 /// documents under, for each collection of the read whose groups or
 /// selections name an attribute with the `encrypt` filter: `__id` for the
-/// collection read, `__id_<alias>` for a join, by join alias, `""` for the
-/// collection read. An encrypted value is bound to the document it is stored
+/// collection read, `__id_<n>` for a join, `n` its 0-based position among the
+/// read's joins, so any legal alias gives a valid, bounded column. Keyed by
+/// join alias, `""` for the collection read. An encrypted value is bound to the document it is stored
 /// in, so it decodes only with that document's `$id` (`encryptedRowIds()`).
 pub(crate) fn encrypted_row_ids(
     collection: &Collection,
@@ -627,7 +628,10 @@ pub(crate) fn encrypted_row_ids(
 
     let mut ids: Vec<(String, String)> = Vec::new();
     let mut add = |alias: &str| {
-        let column = if alias.is_empty() { ROW_ID.to_owned() } else { format!("{ROW_ID}_{alias}") };
+        let column = match joined.iter().position(|(a, _)| a == alias) {
+            Some(position) if !alias.is_empty() => format!("{ROW_ID}_{position}"),
+            _ => ROW_ID.to_owned(),
+        };
         match ids.iter_mut().find(|(a, _)| a == alias) {
             Some(entry) => entry.1 = column,
             None => ids.push((alias.to_owned(), column)),

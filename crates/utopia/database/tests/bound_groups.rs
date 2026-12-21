@@ -203,7 +203,8 @@ async fn groups_of_a_join_under_any_legal_alias_decode_in_their_row() {
         let queries = vec![join, Query::select(["name", group.as_str()]), Query::distinct()];
         let mut rows = found(&reader, queries).await;
         rows.sort();
-        let secrets: Vec<String> = rows.iter().map(|row| row.iter().find(|(k, _)| *k == group).unwrap().1.clone()).collect();
+        let secrets: Vec<String> =
+            rows.iter().map(|row| row.iter().find(|(k, _)| *k == group).unwrap().1.clone()).collect();
         assert_eq!(secrets, ["one", "two"], "{alias}");
     }
 }

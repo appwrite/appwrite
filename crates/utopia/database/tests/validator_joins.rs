@@ -409,7 +409,7 @@ mod join_condition_columns {
     }
 
     /// cloud#9211: the hidden row ids a read of an encrypted attribute reads are named
-    /// `__id` and `__id_<alias>`, so no aggregate may take those names.
+    /// `__id` and `__id_<n>`, so no aggregate may take those names.
     #[test]
     fn aggregate_alias_cannot_take_a_hidden_row_id_name() {
         let v = documents(false);
