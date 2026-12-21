@@ -19,8 +19,8 @@ use utopia_query::{CursorDirection, Method, OrderDirection, Value as QValue};
 
 use super::super::{BoxFuture, BoxStream, Database, METADATA, internal_attributes, warning};
 use super::joins::{
-    Joined, assert_join_count, assert_max, batch_size, encrypted_row_ids, joined, joined_by_alias,
-    outer_join_id_selections, selected_attributes, with_join_authorization,
+    Joined, assert_join_count, assert_max, assert_row_ids_readable, batch_size, encrypted_row_ids, joined,
+    joined_by_alias, outer_join_id_selections, selected_attributes, with_join_authorization,
 };
 use crate::adapter::Find;
 use crate::aggregation::Aggregation;
@@ -294,12 +294,19 @@ impl Database {
 
         // An encrypted value decodes only with the $id of its document, which a group or a distinct row does not
         // carry: the read adds one of each row's ids. A distinct read becomes a read grouped by its selections.
-        let selected = selected_attributes(&selects);
+        let mut selected = selected_attributes(&selects);
         let row_ids = if is_aggregation {
             let groups: Vec<String> = group_by.iter().map(|g| to_text(&crate::value::from_query(g))).collect();
-            encrypted_row_ids(collection, &groups, &by_alias)
+            let row_ids = encrypted_row_ids(collection, &groups, &by_alias);
+            assert_row_ids_readable(&groups, &row_ids)?;
+            row_ids
         } else if distinct {
-            encrypted_row_ids(collection, &selected, &by_alias)
+            let mut row_ids = encrypted_row_ids(collection, &selected, &by_alias);
+            // A wildcard selects the `$id` of what it covers, `*` of every collection the read covers
+            let all = selected.iter().any(|s| s == "*");
+            row_ids.retain(|(alias, _)| !all && (alias.is_empty() || !selected.contains(&format!("{alias}.*"))));
+            assert_row_ids_readable(&selected, &row_ids)?;
+            row_ids
         } else {
             Vec::new()
         };
@@ -327,8 +334,20 @@ impl Database {
                 // The relationship queries go after the others, and come
                 // back out once their related documents' queries are read.
                 let count = queries.len();
+                // A grouped read has no selects for the hook to rewrite: it rewrites copies, a related document's
+                // path to the key the row holds, and the read is grouped by those, the related documents populated
+                // after.
+                if grouped {
+                    queries.extend(selects.iter().cloned());
+                }
                 queries.extend(relationship_queries);
                 let nested = h.process_queries(&relationships, &mut queries)?;
+                if grouped && !nested.is_empty() {
+                    selected = selected_attributes(&queries[count..count + selects.len()]);
+                    for query in queries[..count].iter_mut().filter(|q| q.method() == Method::GroupBy) {
+                        *query = Query::group_by(selected.clone());
+                    }
+                }
                 queries.truncate(count);
                 nested
             }
@@ -476,7 +495,22 @@ impl Database {
                 Aggregation::from(self, collection, &by_alias, &[Query::group_by(selected.clone())], &row_ids);
             let mut nodes = Vec::with_capacity(results.len());
             for row in results {
-                nodes.push(self.new_document(collection.id(), aggregation.decode(row.array_copy()).await?)?);
+                let mut node = self.new_document(collection.id(), aggregation.decode(row.array_copy()).await?)?;
+                // As the ordinary read names it, so the row can page the read as its cursor
+                if !node.is_empty() {
+                    node.put(document::COLLECTION, Value::Str(Str::from(collection.id())));
+                }
+                nodes.push(node);
+            }
+            if let Some(hook) = &hook
+                && !nodes.is_empty()
+                && !nested.is_empty()
+                && !hook.is_in_batch_population()
+                && hook.is_enabled()
+            {
+                nodes = self
+                    .silent(hook.populate_selected(nodes, collection, hook.fetch_depth(), nested, Some(true)))
+                    .await?;
             }
             let results = self.decorate_documents(Event::DocumentFind, collection, nodes).await?;
             self.trigger(Event::DocumentFind, || Domain::DocumentFound {

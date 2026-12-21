@@ -667,6 +667,29 @@ pub(crate) fn encrypted_row_ids(
     ids
 }
 
+/// A read that carries hidden `$id` columns is grouped by its groups or
+/// selections: none may be a wildcard, which cannot be grouped by, nor an
+/// attribute named as one of the hidden columns, whose value would be taken
+/// for it (`assertRowIdsReadable()`).
+pub(crate) fn assert_row_ids_readable(attributes: &[String], row_ids: &[(String, String)]) -> crate::Result<()> {
+    if row_ids.is_empty() {
+        return Ok(());
+    }
+    for attribute in attributes {
+        if attribute == "*" || attribute.ends_with(".*") {
+            return Err(crate::Error::query(
+                "A distinct read of an encrypted attribute is grouped by its selections, so it cannot also select a wildcard: select the attributes, or `$id`",
+            ));
+        }
+        if row_ids.iter().any(|(_, column)| column == attribute) {
+            return Err(crate::Error::query(format!(
+                "Attribute '{attribute}' is named as the hidden $id column an encrypted group decodes with, so it cannot be grouped or selected with one"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The `alias.$id` of each join whose attributes a select names without its
 /// `$id` or `alias.*`, when an outer join can leave a joined row unmatched,
 /// or when the select names an encrypted attribute of the join: the joined
