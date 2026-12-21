@@ -5,6 +5,7 @@ mod databases;
 pub use databases::{ObserveWrite, WriteObservation};
 mod executions;
 mod static_list;
+mod usage;
 
 pub use static_list::StaticList;
 

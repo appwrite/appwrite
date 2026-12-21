@@ -304,6 +304,7 @@ mod tests {
             "/v1/health/db",
             "/v1/health/geo",
             "/v1/health/time",
+            "/v1/health/usage",
             "/v1/functions/:functionId/executions",
             "/v1/reviews",
             "/v1/reviews/:reviewId",

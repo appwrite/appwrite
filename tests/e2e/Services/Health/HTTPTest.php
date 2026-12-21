@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Health;
 
 use Tests\E2E\Client;
+use Utopia\System\System;
 
 final class HTTPTest extends HealthBase
 {
@@ -44,5 +45,24 @@ final class HTTPTest extends HealthBase
         $this->assertSame('pass', $response['body']['status']);
         $this->assertIsInt($response['body']['ping']);
         $this->assertGreaterThanOrEqual(0, $response['body']['ping']);
+    }
+
+    public function testGetUsage(): void
+    {
+        $headers = $this->healthHeaders();
+        $guest = $this->client->call(Client::METHOD_GET, '/health/usage', $headers);
+        $this->assertSame(401, $guest['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
+
+        // The API can start before the usage schema is ready.
+        $this->assertEventually(function () {
+            $response = $this->callGet('/health/usage');
+            $this->assertSame(200, $response['headers']['status-code']);
+            $name = System::getEnv('_APP_USAGE_STATS', 'enabled') === 'disabled'
+                ? 'Usage.ClickHouse (disabled)'
+                : 'Usage.ClickHouse';
+            $this->assertSame(1, $response['body']['total']);
+            $this->assertSame([['name' => $name, 'ping' => 0, 'status' => 'pass']], $response['body']['statuses']);
+        }, 60_000, 500);
     }
 }
