@@ -644,7 +644,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Release policy",
     "description": "Understand how Appwrite releases and versions its platforms and APIs.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 8
   },
   {
     "slug": "apis/response-codes",
