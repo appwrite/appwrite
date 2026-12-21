@@ -6,6 +6,7 @@ require_once __DIR__ . '/init/span.php';
 $setRequestContext = require __DIR__ . '/init/resources/request.php';
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Platform\Modules\Console\Http\OAuth2Providers\XList as OAuth2Providers;
 use Appwrite\Platform\Retired;
 use Appwrite\SMTP\Secure;
 use Appwrite\Utopia\Request;
@@ -68,8 +69,11 @@ $totalWorkers = intval(System::getEnv('_APP_CPU_NUM', swoole_cpu_num())) * intva
 
 // Development Compose mounts this directory read-only in Rust. Never reuse a previous boot's flags.
 $consoleFeatures = '/run/appwrite-console/features.json';
-if (\is_file($consoleFeatures)) {
-    \unlink($consoleFeatures);
+$consoleProviders = '/run/appwrite-console/oauth2-providers.json';
+foreach ([$consoleFeatures, $consoleProviders] as $file) {
+    if (\is_file($file)) {
+        \unlink($file);
+    }
 }
 
 if (\is_file(APP_READINESS_MARKER)) {
@@ -191,11 +195,11 @@ function createDatabase(Container $resources, string $resourceKey, string $dbNam
     Span::current()?->finish();
 }
 
-$http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorkers, $container, $consoleFeatures) {
+$http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorkers, $container, $consoleFeatures, $consoleProviders) {
     /** @var \Utopia\Pools\Group $pools */
     $pools = $container->get('pools');
 
-    go(function () use ($container, $pools, $consoleFeatures) {
+    go(function () use ($container, $pools, $consoleFeatures, $consoleProviders) {
 
         /** @var array $collections */
         $collections = Config::getParam('collections', []);
@@ -360,6 +364,16 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
             } catch (\Throwable) {
                 // A missing file leaves Console variables on PHP.
                 Console::warning('Console integration status unavailable for Rust.');
+            }
+
+            try {
+                $catalog = \json_encode(OAuth2Providers::catalog(), JSON_THROW_ON_ERROR);
+                $temporary = $consoleProviders . '.tmp';
+                if (\file_put_contents($temporary, $catalog) === \strlen($catalog)) {
+                    \rename($temporary, $consoleProviders);
+                }
+            } catch (\Throwable) {
+                Console::warning('Console OAuth2 catalog unavailable for Rust.');
             }
         }
 
