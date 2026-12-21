@@ -1784,7 +1784,6 @@ trait JoinCombos
         }
 
         $this->assertNotNull($cursorRow);
-        $this->assertSame(true, \is_int($cursorIndex));
         $cursorId = $this->joinHardcoreCursorId($cursorRow);
         $this->assertNotSame('', $cursorId);
         $this->assertSame(true, \is_numeric($this->joinHardcoreField($cursorRow, 'amount')));

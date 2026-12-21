@@ -72,7 +72,7 @@ pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<
     let token = crate::base::token_document(
         context,
         &user.id,
-        documents::internal_id(user.sequence),
+        documents::internal_id(&user.sequence),
         proofs::TOKEN_TYPE_PHONE,
         &proofs::token_hash(&secret)?,
         expire.into(),

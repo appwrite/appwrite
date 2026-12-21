@@ -3630,8 +3630,6 @@ export type OnboardingPrefs = {
   /** Optional prompt or "Other" text for the source. */
   sourceDetail: string | null
   role: string | null
-  /** What the account is building (several allowed). */
-  building: string[]
   /** Project picked or created during the flow. */
   projectId: string | null
   /** `agent` or `sdk`. */
@@ -3649,7 +3647,6 @@ export const EMPTY_ONBOARDING_PREFS: OnboardingPrefs = {
   source: null,
   sourceDetail: null,
   role: null,
-  building: [],
   projectId: null,
   path: null,
   sdk: null,
@@ -3691,7 +3688,6 @@ export function parseOnboardingPrefs(
         ? detail.slice(0, ONBOARDING_DETAIL_MAX_LENGTH)
         : null,
       role: parseOptionalString(parsed.role),
-      building: parseStringList(parsed.building),
       projectId: parseOptionalString(parsed.projectId),
       path: parseOptionalString(parsed.path),
       sdk: parseOptionalString(parsed.sdk),

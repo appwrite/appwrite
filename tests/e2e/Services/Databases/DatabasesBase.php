@@ -2490,6 +2490,90 @@ trait DatabasesBase
     }
 
     /**
+     * An encrypted value is bound to its row's `$id` (cloud#9211): groupBy and distinct
+     * over an encrypted string decode each value under the row it came from, and an
+     * aggregate computed from ciphertext (min/max/sum/avg) is refused. count still counts.
+     */
+    public function testEncryptedStringGroupsDistinctAndAggregates(): void
+    {
+        if (!$this->getSupportForAttributes() || !$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support attributes or aggregation queries');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Encrypted Aggregates',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+            ],
+            $this->getSchemaResource() => [
+                ['key' => 'secret', 'type' => ColumnType::String->value, 'size' => APP_DATABASE_ENCRYPT_SIZE_MIN, 'filters' => ['encrypt']],
+            ],
+        ]);
+        $this->assertSame(201, $container['headers']['status-code']);
+        $containerId = $container['body']['$id'];
+
+        foreach (['alpha', 'beta'] as $secret) {
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $headers, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['secret' => $secret],
+            ]);
+            $this->assertSame(201, $record['headers']['status-code']);
+        }
+
+        $list = fn (array $queries): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $containerId), $headers, [
+            'queries' => \array_map(fn (Query $query): string => $query->toString(), $queries),
+        ]);
+
+        // Test for SUCCESS
+        $grouped = $list([Query::groupBy(['secret']), Query::count('*', 'total')]);
+        $this->assertSame(200, $grouped['headers']['status-code'], \json_encode($grouped['body']));
+        $rows = $grouped['body'][$this->getRecordResource()];
+        $secrets = \array_column($rows, 'secret');
+        \sort($secrets);
+        $this->assertSame(['alpha', 'beta'], $secrets);
+        foreach ($rows as $row) {
+            $this->assertSame(['secret', 'total'], \array_values(\array_intersect(['$id', '__id', 'secret', 'total'], \array_keys($row))));
+        }
+
+        $distinct = $list([Query::select(['secret']), Query::distinct()]);
+        $this->assertSame(200, $distinct['headers']['status-code'], \json_encode($distinct['body']));
+        $rows = $distinct['body'][$this->getRecordResource()];
+        $secrets = \array_column($rows, 'secret');
+        \sort($secrets);
+        $this->assertSame(['alpha', 'beta'], $secrets);
+        foreach ($rows as $row) {
+            $this->assertSame(['secret'], \array_keys($row));
+        }
+
+        $counted = $list([Query::count('secret', 'secrets')]);
+        $this->assertSame(200, $counted['headers']['status-code'], \json_encode($counted['body']));
+        $this->assertEquals(2, $counted['body'][$this->getRecordResource()][0]['secrets']);
+
+        // Test for FAILURE
+        $aggregates = [
+            'min' => Query::min('secret', 'value'),
+            'max' => Query::max('secret', 'value'),
+            'sum' => Query::sum('secret', 'value'),
+            'avg' => Query::avg('secret', 'value'),
+        ];
+        foreach ($aggregates as $method => $aggregate) {
+            $refused = $list([$aggregate]);
+            $this->assertSame(400, $refused['headers']['status-code'], $method);
+            $this->assertSame('general_query_invalid', $refused['body']['type']);
+            $this->assertStringContainsString('Cannot aggregate encrypted attribute: secret', $refused['body']['message']);
+        }
+    }
+
+    /**
      * A bigint carries one stored type whichever path created it, so it is
      * updatable and listed by a type filter from either one.
      */
@@ -11066,6 +11150,85 @@ trait DatabasesBase
         $this->assertEquals('album1', $artist['body']['albums'][0]['$id']);
         $this->assertEquals('Album 1', $artist['body']['albums'][0]['name']);
         $this->assertEquals($permissions, $artist['body']['albums'][0]['$permissions']);
+
+        // Assign a separate one-way link by ID and verify it on a fresh read.
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $albumsId = $albums['body']['$id'];
+        $artistsId = $artists['body']['$id'];
+        $link = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $albumsId) . '/relationship', $headers, [
+            $this->getRelatedIdParam() => $artistsId,
+            'type' => RelationshipType::ManyToOne->value,
+            'twoWay' => false,
+            'key' => 'producer',
+            'twoWayKey' => 'productions',
+        ]);
+        $this->assertSame(202, $link['headers']['status-code']);
+        $this->waitForAttribute($databaseId, $albumsId, 'producer');
+
+        $url = $this->getRecordUrl($databaseId, $albumsId, 'album1');
+        $artistId = $artist['body']['$id'];
+        $updated = $this->client->call(Client::METHOD_PATCH, $url, $headers, [
+            'data' => ['producer' => $artistId],
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame($artistId, $updated['body']['producer']['$id']);
+        $stored = $this->client->call(Client::METHOD_GET, $url, $headers, [
+            'queries' => [Query::select(['*', 'producer.$id', 'artist.$id'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($artistId, $stored['body']['producer']['$id']);
+        $this->assertSame($artistId, $stored['body']['artist']['$id']);
+
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $albumsId), $headers, [
+            $this->getRecordIdParam() => 'album2',
+            'data' => ['name' => 'Album 2', 'producer' => $artistId],
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame($artistId, $created['body']['producer']['$id']);
+        $stored = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $albumsId, 'album2'), $headers, [
+            'queries' => [Query::select(['*', 'producer.$id'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame('Album 2', $stored['body']['name']);
+        $this->assertSame($artistId, $stored['body']['producer']['$id']);
+
+        $nested = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $albumsId), $headers, [
+            $this->getRecordIdParam() => 'album3',
+            'data' => ['name' => 'Album 3', 'producer' => ['name' => 'Producer 1']],
+        ]);
+        $this->assertSame(201, $nested['headers']['status-code']);
+        $producerId = $nested['body']['producer']['$id'];
+        $this->assertNotEmpty($producerId);
+        $producerUrl = $this->getRecordUrl($databaseId, $artistsId, $producerId);
+        $producer = $this->client->call(Client::METHOD_GET, $producerUrl, $headers);
+        $this->assertSame(200, $producer['headers']['status-code']);
+        $this->assertSame('Producer 1', $producer['body']['name']);
+
+        $albumUrl = $this->getRecordUrl($databaseId, $albumsId, 'album3');
+        $edited = $this->client->call(Client::METHOD_PATCH, $albumUrl, $headers, [
+            'data' => ['producer' => ['$id' => $producerId, 'name' => 'Producer 2']],
+        ]);
+        $this->assertSame(200, $edited['headers']['status-code']);
+        $this->assertSame($producerId, $edited['body']['producer']['$id']);
+        $producer = $this->client->call(Client::METHOD_GET, $producerUrl, $headers);
+        $this->assertSame(200, $producer['headers']['status-code']);
+        $this->assertSame('Producer 2', $producer['body']['name']);
+
+        $replacement = Id::unique();
+        $linked = $this->client->call(Client::METHOD_PATCH, $albumUrl, $headers, [
+            'data' => ['producer' => ['$id' => $replacement, 'name' => 'Producer 3']],
+        ]);
+        $this->assertSame(200, $linked['headers']['status-code']);
+        $stored = $this->client->call(Client::METHOD_GET, $albumUrl, $headers, [
+            'queries' => [Query::select(['*', 'producer.$id', 'producer.name'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($replacement, $stored['body']['producer']['$id']);
+        $this->assertSame('Producer 3', $stored['body']['producer']['name']);
     }
 
     public function testManyToManyRelationship(): void
@@ -12634,6 +12797,14 @@ trait DatabasesBase
         $this->assertSame(200, $ontoMin['headers']['status-code'], $ontoMin['body']['message'] ?? '');
         $this->assertSame(3, $ontoMin['body']['count'], 'a decrement of 0.5 subtracts 1 down to the ceiled min');
         $this->assertSame(3, $count());
+
+        $ontoMax = $this->client->call(Client::METHOD_PATCH, $url . '/count/increment', $headers, [
+            'value' => 1.5,
+            'max' => 5.9,
+        ]);
+        $this->assertSame(200, $ontoMax['headers']['status-code']);
+        $this->assertSame(5, $ontoMax['body']['count']);
+        $this->assertSame(5, $this->client->call(Client::METHOD_GET, $url, $headers)['body']['count']);
 
         $zero = $this->client->call(Client::METHOD_PATCH, $url . '/count/increment', $headers, [
             'value' => 0,

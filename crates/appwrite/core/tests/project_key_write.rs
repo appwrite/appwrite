@@ -86,9 +86,9 @@ async fn write(database: &Database, collection: &str, id: &str, attribute: &str,
         .map_err(|e| e.to_string())
 }
 
-/// What the key backfill (`Keys::backfill()`) does for a project made before project keys: creates its key
+/// What the V25 migration does for a project made before project keys: creates its key
 /// version 1 and records it on its row.
-async fn backfill(platform: &Database, id: &str, sequence: &str) {
+async fn migrate(platform: &Database, id: &str, sequence: &str) {
     project_keys::create(platform, sequence, id, 1).await.unwrap();
     let mut version = Document::default();
     version.put("encryptionKeyVersion", Value::Int(1));
@@ -171,7 +171,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let alpha = database(&format!("_{sequence}")).await;
     collection(&alpha, "secrets", vec![encrypted("secret")]).await;
 
-    // Writing never creates a key: until the backfill gives it one, its encrypted writes are
+    // Writing never creates a key: until the V25 migration gives it one, its encrypted writes are
     // refused, and nothing is stored or recorded.
     let refused = write(&alpha, "secrets", "one", "secret", "plain text").await;
     assert!(
@@ -190,8 +190,8 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(recorded.get("encryptionKeyVersion").map(to_text).as_deref(), Some("0"));
     assert_eq!(read(&alpha, "secrets", "one", "secret").await, Ok(Value::Null), "nothing is stored");
 
-    // Backfilled, it writes with key version 1.
-    backfill(&platform, "alpha", &sequence).await;
+    // Migrated, it writes with key version 1.
+    migrate(&platform, "alpha", &sequence).await;
     write(&alpha, "secrets", "one", "secret", "plain text").await.unwrap();
     assert_eq!(key_of(&stored(&alpha, "secrets", "one", "secret").await), format!("{sequence}:1"));
     assert_eq!(read(&alpha, "secrets", "one", "secret").await, Ok(Value::from("plain text")));
@@ -202,12 +202,18 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let fields: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(fields, ["data", "iv", "tag", "key"]);
 
+    // A value is bound to its row's $id: copied to another row of the same project, it does not read.
+    let copied = stored(&alpha, "secrets", "two", "secret").await;
+    insert(&alpha, "secrets", doc(&[("$id", Value::from("moved")), ("secret", Value::from(copied.as_str()))])).await;
+    let moved = read(&alpha, "secrets", "moved", "secret").await;
+    assert!(moved.as_ref().is_err_and(|e| e.contains("does not decrypt")), "{moved:?}");
+
     // A value copied to another project does not read there.
     let beta_project =
         insert(&platform, "projects", doc(&[("$id", Value::from("beta")), ("encryptionKeyVersion", Value::Int(0))]))
             .await;
     let beta_sequence = beta_project.sequence().map(to_text).unwrap();
-    backfill(&platform, "beta", &beta_sequence).await;
+    migrate(&platform, "beta", &beta_sequence).await;
     let beta = database(&format!("_{beta_sequence}")).await;
     collection(&beta, "secrets", vec![encrypted("secret")]).await;
     let copied = stored(&alpha, "secrets", "one", "secret").await;
@@ -265,7 +271,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(created.get("smtp"), Some(&Value::Array(Default::default())));
 
     // A project made before project keys cannot write an encrypted value of its own row either,
-    // until the backfill: the version is read from its stored row, never from the one written.
+    // until the V25 migration: the version is read from its stored row, never from the one written.
     let delta =
         insert(&platform, "projects", doc(&[("$id", Value::from("delta")), ("encryptionKeyVersion", Value::Int(0))]))
             .await;
@@ -276,7 +282,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
         .skip(platform.update_document("projects", "delta", doc(&[("smtp", smtp.clone())])))
         .await;
     assert!(own.is_err());
-    backfill(&platform, "delta", &delta_sequence).await;
+    migrate(&platform, "delta", &delta_sequence).await;
     platform
         .authorization()
         .skip(platform.update_document("projects", "delta", doc(&[("smtp", smtp.clone())])))
@@ -300,7 +306,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let zeta_sequence = zeta.sequence().map(to_text).unwrap();
     let zeta = database(&format!("_{zeta_sequence}")).await;
     collection(&zeta, "secrets", vec![encrypted("secret")]).await;
-    backfill(&platform, "zeta", &zeta_sequence).await;
+    migrate(&platform, "zeta", &zeta_sequence).await;
     zeta.set_metadata(project_keys::SEQUENCE, Value::from(zeta_sequence.as_str()));
     zeta.set_metadata(project_keys::VERSION, Value::Int(1));
     platform.authorization().skip(platform.delete_document("projects", "zeta")).await.unwrap();

@@ -101,7 +101,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         let db = db.clone();
         let unchecked = unchecked.clone();
         let id = user.id.clone();
-        let sequence = user.sequence;
+        let sequence = user.sequence.clone();
         let updates = updates.clone();
         let old_password = old_password.clone();
         let verified = user.password.clone().unwrap_or_default();
@@ -109,7 +109,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             if let Err(refused) = lock_user(&db, &id, &old_password, &verified).await? {
                 return Ok(Err(refused));
             }
-            unchecked.skip(delete_recovery_tokens(&db, sequence)).await?;
+            unchecked.skip(delete_recovery_tokens(&db, &sequence)).await?;
             db.update_document("users", &id, updates).await.map(Ok)
         })
     }))

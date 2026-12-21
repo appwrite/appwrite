@@ -27,15 +27,16 @@ import { useAnalytics } from '@/hooks/use-analytics'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   AI_CONNECT_API_KEY_SCOPES,
-  AI_CONNECT_DEFAULT_MODEL,
   AI_CONNECT_ENTRIES,
+  AI_CONNECT_MODEL_PLACEHOLDER,
   buildAIConnectPrompt,
   getAIConnectDefaultPackageManager,
   getAIConnectEntries,
+  getAIConnectModels,
   getAISDKFiles,
   getAIOpenAICompatibleBaseUrl,
 } from '@/lib/ai/connect-snippets'
-import { AI_PARAM_LIMITS } from '@/lib/ai/generations'
+import { AI_PARAM_LIMITS, modelTypeQuery } from '@/lib/ai/generations'
 import { analyticsAttrs, ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
 import { getApiEndpoint } from '@/lib/appwrite/sdk'
 import { canCreateKey, canSeeAIProviders } from '@/lib/console-access-checks'
@@ -51,6 +52,9 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 /** Models offered as suggestions. The input takes any model, so this is not a limit. */
 const MODEL_SUGGESTIONS_LIMIT = 100
+
+/** The samples make text: only text models are suggested. */
+const TEXT_MODELS = { filterQueries: [modelTypeQuery('text')] }
 
 const SELECTOR_LABEL_CLASS =
   'text-[12px] font-medium text-muted-foreground uppercase tracking-wider block mb-2'
@@ -149,19 +153,33 @@ export function AIConnectSection({
     MODEL_SUGGESTIONS_LIMIT,
     undefined,
     canSeeAIProviders(access, features),
+    TEXT_MODELS,
   )
-  const modelSuggestions = useMemo(
-    () => models.map((model) => joinModel(APPWRITE_PROVIDER_ID, model.$id)),
-    [models],
-  )
-  const defaultModel = modelSuggestions[0] ?? AI_CONNECT_DEFAULT_MODEL
-  const modelInput = typedModel ?? defaultModel
-  // An emptied input keeps the snippets valid with the default model.
-  const model = modelInput.trim() || defaultModel
-
   const entry =
     AI_CONNECT_ENTRIES.find((item) => item.id === entryId) ??
     AI_CONNECT_ENTRIES[0]
+
+  const appwriteModels = useMemo(
+    () =>
+      models.map((model) => ({
+        id: joinModel(APPWRITE_PROVIDER_ID, model.$id),
+        supportedParameters: model.supportedParameters,
+        contextTokens: model.contextTokens,
+      })),
+    [models],
+  )
+  // A tool that sends tools is offered the models that take them.
+  const modelSuggestions = useMemo(
+    () => getAIConnectModels(appwriteModels, entry).map((model) => model.id),
+    [appwriteModels, entry],
+  )
+  const defaultModel = modelSuggestions[0] ?? AI_CONNECT_MODEL_PLACEHOLDER
+  const modelInput = typedModel ?? defaultModel
+  // An emptied input keeps the snippets valid with the default model.
+  const model = modelInput.trim() || defaultModel
+  const contextTokens = appwriteModels.find(
+    (item) => item.id === model,
+  )?.contextTokens
 
   const endpoint = useMemo(
     () => getApiEndpoint(project?.region),
@@ -192,8 +210,8 @@ export function AIConnectSection({
     () =>
       sdkSample
         ? getAISDKFiles(sdkSample)
-        : entry.files({ endpoint, projectId, baseUrl, model }),
-    [sdkSample, entry, endpoint, projectId, baseUrl, model],
+        : entry.files({ endpoint, projectId, baseUrl, model, contextTokens }),
+    [sdkSample, entry, endpoint, projectId, baseUrl, model, contextTokens],
   )
   const codeFileTabs = useMemo(
     () =>
@@ -232,6 +250,7 @@ export function AIConnectSection({
         languageId: sdkSample?.id,
         packageManagerId,
         model,
+        contextTokens,
       }),
     [
       projectId,
@@ -241,6 +260,7 @@ export function AIConnectSection({
       sdkSample?.id,
       packageManagerId,
       model,
+      contextTokens,
     ],
   )
 

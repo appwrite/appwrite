@@ -1,0 +1,34 @@
+{
+    "express": {
+        "key": "express",
+        "name": "Express",
+        "runtimes": "NODE",
+        "entrypoint": "server.js",
+        "installCommand": "npm install",
+        "startCommand": "bash helpers/express/server.sh"
+    },
+    "nestjs": {
+        "key": "nestjs",
+        "name": "NestJS",
+        "runtimes": "NODE",
+        "entrypoint": "dist/main.js",
+        "installCommand": "npm install && npm run build",
+        "startCommand": "bash helpers/express/server.sh"
+    },
+    "flask": {
+        "key": "flask",
+        "name": "Flask",
+        "runtimes": "PYTHON",
+        "entrypoint": "app.py",
+        "installCommand": "pip install -r requirements.txt",
+        "startCommand": "bash helpers/flask/server.sh"
+    },
+    "django": {
+        "key": "django",
+        "name": "Django",
+        "runtimes": "PYTHON",
+        "entrypoint": "manage.py",
+        "installCommand": "pip install -r requirements.txt",
+        "startCommand": "bash helpers/django/server.sh"
+    }
+}

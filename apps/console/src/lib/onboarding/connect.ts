@@ -28,8 +28,6 @@ export type OnboardingFirstPrompt = {
   analytics: string
   /** What Appwrite Videos adds, once it is available. */
   videos?: string
-  /** "What are you building?" answers this idea fits, to open on it. */
-  building: string[]
 }
 
 /**
@@ -46,7 +44,6 @@ export const ONBOARDING_FIRST_PROMPTS: OnboardingFirstPrompt[] = [
     template:
       'Build a team task board {platform} in my Appwrite project "{projectName}", using only Appwrite for the backend: Appwrite Auth for email sign-up and login, Appwrite Teams to invite teammates, an Appwrite Databases table for tasks with To do, Doing, and Done columns, Appwrite Realtime so changes show up for everyone instantly, Appwrite Storage for file attachments, and an Appwrite Function that runs every night to archive tasks finished more than a week ago.{analytics} {launch}',
     analytics: 'Track visits, sign-ups, and new tasks with Appwrite Analytics.',
-    building: ['internal', 'saas', 'web'],
   },
   {
     id: 'photo-feed',
@@ -56,7 +53,6 @@ export const ONBOARDING_FIRST_PROMPTS: OnboardingFirstPrompt[] = [
     analytics:
       'Track visits, sign-ups, posts, and likes with Appwrite Analytics.',
     videos: 'Let people post short videos too, streamed with Appwrite Videos.',
-    building: ['social', 'mobile'],
   },
   {
     id: 'team-chat',
@@ -65,7 +61,6 @@ export const ONBOARDING_FIRST_PROMPTS: OnboardingFirstPrompt[] = [
       'Build a team chat app {platform} in my Appwrite project "{projectName}", using only Appwrite for the backend: Appwrite Auth for email sign-up and login, Appwrite Databases tables for channels and messages, Appwrite Realtime so messages arrive instantly, Appwrite Presences to show who is online and who is typing, Appwrite Storage for image attachments, and an Appwrite Function that posts a welcome message when someone joins a channel.{analytics} {launch}',
     analytics:
       'Track visits, sign-ups, and messages sent with Appwrite Analytics.',
-    building: [],
   },
   {
     id: 'file-sharing',
@@ -74,7 +69,6 @@ export const ONBOARDING_FIRST_PROMPTS: OnboardingFirstPrompt[] = [
       'Build a file sharing app {platform} in my Appwrite project "{projectName}", using only Appwrite for the backend: Appwrite Auth for email sign-up and login, Appwrite Storage for uploads with file previews, Appwrite Databases tables for folders and shares, share links that expire using Appwrite Storage file tokens, and an Appwrite Function that runs every night to remove expired shares.{analytics} {launch}',
     analytics:
       'Track visits, sign-ups, uploads, and shares with Appwrite Analytics.',
-    building: ['backend'],
   },
   {
     id: 'blog',
@@ -84,7 +78,6 @@ export const ONBOARDING_FIRST_PROMPTS: OnboardingFirstPrompt[] = [
     serverRendered: true,
     analytics:
       'Track visits, post reads, and sign-ups with Appwrite Analytics.',
-    building: ['website'],
   },
   {
     id: 'listings',
@@ -93,7 +86,6 @@ export const ONBOARDING_FIRST_PROMPTS: OnboardingFirstPrompt[] = [
       'Build a listings marketplace {platform} in my Appwrite project "{projectName}", using only Appwrite for the backend: an Appwrite Databases table for listings with search and filters by price and location, Appwrite Storage for listing photos with resized previews, Appwrite Auth so people can sign up and save favorites, and an Appwrite Function that seeds 20 sample listings so the app is not empty.{analytics} {launch}',
     analytics:
       'Track visits, listing views, and favorites with Appwrite Analytics.',
-    building: ['ecommerce'],
   },
 ]
 
@@ -233,20 +225,4 @@ export function getOnboardingPromptLaunch(
   return prompt.serverRendered
     ? ONBOARDING_PROMPT_LAUNCH.serverRendered
     : ONBOARDING_PROMPT_LAUNCH.web
-}
-
-/**
- * The idea to open on: the first one that fits what they said they build,
- * in the order they picked, else the first idea.
- */
-export function pickOnboardingFirstPrompt(
-  building: readonly string[],
-): OnboardingFirstPrompt {
-  for (const answer of building) {
-    const match = ONBOARDING_FIRST_PROMPTS.find((prompt) =>
-      prompt.building.includes(answer),
-    )
-    if (match) return match
-  }
-  return ONBOARDING_FIRST_PROMPTS[0]!
 }

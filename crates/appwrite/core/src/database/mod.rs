@@ -413,7 +413,7 @@ impl Databases {
             database
                 .set_shared_tables(true)
                 .set_global_collections(&collections::project_global_collections())
-                .set_tenant(Value::Int(project.sequence_i64()));
+                .set_tenant(project.tenant());
             database.set_namespace(&namespace);
         } else {
             database.set_shared_tables(false).set_tenant(Value::Null);
@@ -1252,7 +1252,7 @@ mod tests {
                 [
                     "default-cache-console:appwrite:_console::collection:projects",
                     "default-cache-console:appwrite:_console::collection:projects:p1",
-                    "default-cache-console:appwrite:_console::collection:projects:p1:44c26b4feb906b9d95bf3649c7e73eab",
+                    "default-cache-console:appwrite:_console::collection:projects:p1:1fbe2aa6e075c85dc616a2468dfb3434",
                 ]
             );
             assert_eq!(
@@ -1260,13 +1260,13 @@ mod tests {
                 [
                     "default-cache-database_db_main:appwrite:_7::collection:users",
                     "default-cache-database_db_main:appwrite:_7::collection:users:u1",
-                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:44c26b4feb906b9d95bf3649c7e73eab",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:1fbe2aa6e075c85dc616a2468dfb3434",
                 ]
             );
             let selects = ["name".to_owned(), "$id".to_owned()];
             assert_eq!(
                 db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:5034416bf93e7be898db95f06768d676"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:9b77aa0226510ca323ec925e01c2bdd5"
             );
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
@@ -1279,7 +1279,7 @@ mod tests {
                 db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
             assert_eq!(
                 hash,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:44c26b4feb906b9d95bf3649c7e73eab"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:1fbe2aa6e075c85dc616a2468dfb3434"
             );
         });
     }

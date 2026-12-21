@@ -44,10 +44,10 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let email = params.email.to_lowercase();
     let user = base::load_for_change(&db, &params.user_id, &[]).await?;
     if !email.is_empty() {
-        if base::identity_email_taken(&db, &email, Some(user.sequence)).await? {
+        if base::identity_email_taken(&db, &email, Some(&user.sequence)).await? {
             return Err(Error::new(ErrorType::UserEmailAlreadyExists));
         }
-        if base::target_by_identifier(&db, &email, Some(user.sequence)).await?.is_some() {
+        if base::target_by_identifier(&db, &email, Some(&user.sequence)).await?.is_some() {
             return Err(Error::new(ErrorType::UserTargetAlreadyExists));
         }
     }
@@ -99,7 +99,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
                 None => {}
             }
             if locked_email.as_deref() != Some(email.as_str()) {
-                User::void_address_proofs(&db, user.sequence, "email").await?;
+                User::void_address_proofs(&db, &user.sequence, "email").await?;
             }
             Ok(Some(user))
         })
