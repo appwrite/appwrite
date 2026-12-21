@@ -63,6 +63,7 @@ fn unavailable() -> Error {
     Error::with_message(ErrorType::GeneralServerError, "Antivirus is not available")
 }
 
+// A server that closes without replying is reachable but failing, as in PHP: an empty version and `fail`.
 async fn probe(host: &str, port: u16) -> io::Result<HealthAntivirus> {
     let version = command(host, port, b"VERSION").await?;
     let status = if command(host, port, b"PING").await? == "PONG" { "pass" } else { "fail" };
