@@ -50,14 +50,15 @@ final readonly class Encryption
     }
 
     /**
-     * A new key for the file, wrapped with the project's current key, as stored in file metadata.
-     * The console has no project key, so its files' keys are wrapped with `_APP_OPENSSL_KEY_V*`.
+     * A new key for the file, as stored in file metadata: wrapped with `_APP_OPENSSL_KEY_V*`, or with the
+     * project's current key when `$projectKey` is set. The console has no project key and always gets the former.
+     * Rust does not serve files whose key a project key wraps yet (cloud#9305), so no caller sets it yet.
      *
      * @return array{key: string, projectKey: string}|array{key: string, version: string}
      */
-    public static function create(Keys $projectKeys, Document $project, Document $bucket, string $fileId): array
+    public static function create(Keys $projectKeys, Document $project, Document $bucket, string $fileId, bool $projectKey = false): array
     {
-        if ($project->getId() === 'console') {
+        if (!$projectKey || $project->getId() === 'console') {
             $master = EncryptionKey::current();
             if ($master === '') {
                 throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Encryption key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');

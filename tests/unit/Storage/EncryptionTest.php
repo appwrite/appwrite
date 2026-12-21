@@ -104,7 +104,7 @@ final class EncryptionTest extends TestCase
         $project = $this->keyedProject('7');
         $bucket = $this->bucket('3');
 
-        $envelope = Encryption::create($this->projectKeys, $project, $bucket, 'photo');
+        $envelope = Encryption::create($this->projectKeys, $project, $bucket, 'photo', projectKey: true);
 
         $this->assertSame(['key', 'projectKey'], \array_keys($envelope));
         $this->assertSame('7:1', $envelope['projectKey']);
@@ -120,7 +120,7 @@ final class EncryptionTest extends TestCase
         $project = $this->project('7');
 
         try {
-            Encryption::create($this->projectKeys, $project, $this->bucket('3'), 'photo');
+            Encryption::create($this->projectKeys, $project, $this->bucket('3'), 'photo', projectKey: true);
             $this->fail('A file key was made for a project without a key');
         } catch (Exception $error) {
             $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
@@ -129,11 +129,21 @@ final class EncryptionTest extends TestCase
         $this->assertTrue($this->row('7-1')->isEmpty(), 'A write creates no project key');
     }
 
+    public function testANewKeyKeepsTheServerKeyUntilRustServesProjectKeyFiles(): void
+    {
+        $project = $this->keyedProject('7');
+
+        $envelope = Encryption::create($this->projectKeys, $project, $this->bucket('3'), 'photo');
+
+        $this->assertSame(['key', 'version'], \array_keys($envelope));
+        $this->assertSame('1', $envelope['version']);
+    }
+
     public function testTheConsoleKeepsTheServerKey(): void
     {
         $console = new Document(['$id' => 'console', '$sequence' => 'console']);
 
-        $envelope = Encryption::create($this->projectKeys, $console, $this->bucket('1'), 'photo');
+        $envelope = Encryption::create($this->projectKeys, $console, $this->bucket('1'), 'photo', projectKey: true);
 
         $this->assertSame(['key', 'version'], \array_keys($envelope));
         $this->assertSame('1', $envelope['version']);
