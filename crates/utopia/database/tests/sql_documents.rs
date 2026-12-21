@@ -3099,17 +3099,46 @@ async fn mysql_patch_grants_readback() {
     }
     assert!(verdicts.contains(&Verdict::Changed) && verdicts.contains(&Verdict::Match));
 
-    // A data-only PATCH reports pre-existing disagreement even with no competing writer.
-    let sql = "DELETE FROM bdocs_patch_grants.ns_books_perms WHERE _tenant = 1 AND _document = 'one'";
-    assert_eq!(db.adapter().raw_query().unwrap().raw_mutation(sql, Default::default()).await.unwrap(), 1);
-    let patch = doc(vec![("title", s("second"))]);
+    // Compare against the locked inline list. Only a change to that list runs
+    // the hook that reconciles physical grants, even for an explicit list.
+    let missing = "DELETE FROM bdocs_patch_grants.ns_books_perms \
+                   WHERE _tenant = 1 AND _document = 'one' AND _permission = 'user:x'";
+    let extra = "INSERT INTO bdocs_patch_grants.ns_books_perms (_tenant, _document, _type, _permission) \
+                 VALUES (1, 'one', 'delete', 'user:y')";
+    let sql = db.adapter().raw_query().unwrap();
+    for fault in [missing, extra] {
+        for target in [&[PLAIN, r#"update("user:x")"#][..], &[]] {
+            db.update_document("books", "one", replace(&[PLAIN, VERIFIED])).await.unwrap();
+            assert_eq!(sql.raw_mutation(fault, Default::default()).await.unwrap(), 1);
+            for patch in [
+                doc(vec![("title", s("data only"))]),
+                replace(&[PLAIN, VERIFIED]),
+                replace(&[VERIFIED, PLAIN]),
+                doc(vec![("title", s("both")), ("$permissions", strings(&[PLAIN, VERIFIED]))]),
+            ] {
+                let (response, snapshot) = capture_update(db.update_document("books", "one", patch)).await;
+                response.unwrap();
+                let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+                assert_eq!(verdict, Verdict::Mismatch);
+                let detail = detail.unwrap();
+                assert_eq!(detail.fields(), &[("grant_rows", "$permissions".into())]);
+                assert!(!detail.changed().await.unwrap());
+            }
+            let (response, snapshot) = capture_update(db.update_document("books", "one", replace(target))).await;
+            assert_eq!(response.unwrap().permissions().unwrap(), target);
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Match);
+        }
+    }
+
+    // An explicit empty list also skips reconciliation if already empty.
+    assert_eq!(sql.raw_mutation(extra, Default::default()).await.unwrap(), 1);
+    let mut patch = replace(&[]);
+    patch.put("title", s("already empty"));
     let (response, snapshot) = capture_update(db.update_document("books", "one", patch)).await;
     response.unwrap();
     let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
     assert_eq!(verdict, Verdict::Mismatch);
-    let detail = detail.unwrap();
-    assert_eq!(detail.fields(), &[("grant_rows", "$permissions".into())]);
-    assert!(!detail.changed().await.unwrap());
+    assert_eq!(detail.unwrap().fields(), &[("grant_rows", "$permissions".into())]);
 
     db.set_tenant(Value::Int(2));
     let patch = doc(vec![("title", s("independent"))]);
