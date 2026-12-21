@@ -313,7 +313,6 @@ test.describe('add payment method with an incomplete one on file (mocked API)', 
     await expect(
       dialog.locator(`[data-mocked-secret="${DEAD_SECRET}"]`),
     ).toBeAttached()
-    await dialog.getByLabel('Cardholder name').fill('Ola Owner')
     const add = dialog.getByRole('button', { name: 'Add', exact: true })
 
     await add.click()
@@ -357,7 +356,6 @@ test.describe('add payment method with an incomplete one on file (mocked API)', 
         'Too many attempts to add a card. Please try again later.',
       ),
     ).toBeVisible()
-    await dialog.getByLabel('Cardholder name').fill('Ola Owner')
     await expect(
       dialog.getByRole('button', { name: 'Add', exact: true }),
     ).toBeDisabled()
