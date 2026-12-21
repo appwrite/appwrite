@@ -388,7 +388,7 @@ impl<'a> ActionContext<'a> {
         self.0.state.avatars.font.clone()
     }
 
-    pub fn initials_png(&mut self, data: Vec<u8>) -> super::Reply {
+    pub fn generated_avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
         self.0.response_headers.push(("cache-control", "private, max-age=3888000".to_owned()));
         super::Reply::with_body(utopia_http::StatusCode::OK, "image/png", data)
     }

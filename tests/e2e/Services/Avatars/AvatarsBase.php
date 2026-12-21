@@ -503,18 +503,19 @@ trait AvatarsBase
 
     public function testGetQR(): array
     {
+        $headers = $this->avatarReadHeaders();
         /**
          * Test for SUCCESS
          */
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals('image/png', $response['headers']['content-type']);
         $this->assertNotEmpty($response['body']);
+        $this->assertSame('private, max-age=3888000', $response['headers']['cache-control']);
+        $this->assertArrayNotHasKey('content-disposition', $response['headers']);
 
         $image = \getimagesizefromstring($response['body']);
         $this->assertSame(400, $image[0]);
@@ -522,9 +523,7 @@ trait AvatarsBase
         $this->assertSame('image/png', $image['mime']);
         $this->assertSamePixels(__DIR__ . '/../../../resources/qr/qr-default.png', $response['body']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 200,
         ]);
@@ -539,9 +538,7 @@ trait AvatarsBase
         $this->assertSame('image/png', $image['mime']);
         $this->assertSamePixels(__DIR__ . '/../../../resources/qr/qr-size-200.png', $response['body']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 200,
             'margin' => 10,
@@ -557,9 +554,7 @@ trait AvatarsBase
         $this->assertSame('image/png', $image['mime']);
         $this->assertSamePixels(__DIR__ . '/../../../resources/qr/qr-size-200-margin-10.png', $response['body']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 200,
             'margin' => 10,
@@ -580,9 +575,7 @@ trait AvatarsBase
         /**
          * Test for FAILURE
          */
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 1001,
             'margin' => 10,
@@ -591,9 +584,7 @@ trait AvatarsBase
 
         $this->assertEquals(400, $response['headers']['status-code']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 400,
             'margin' => 11,
@@ -602,9 +593,7 @@ trait AvatarsBase
 
         $this->assertEquals(400, $response['headers']['status-code']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', [
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], [
+        $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
             'text' => 'url:https://appwrite.io/',
             'size' => 400,
             'margin' => 10,

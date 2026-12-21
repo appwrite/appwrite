@@ -211,6 +211,7 @@ opentelemetry = { version = "0.33", default-features = false, features = ["metri
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
 futures-executor = { version = "0.3", default-features = false, features = ["std"] }
 png = "0.18"
+qrcodegen = "1.8"
 # #[derive(Config)] (utopia-config-derive). `full`: a validator in an attribute is any expression.
 proc-macro2 = "1"
 quote = "1"

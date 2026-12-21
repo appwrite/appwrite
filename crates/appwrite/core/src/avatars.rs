@@ -113,19 +113,19 @@ impl Input for Code {
     }
 }
 
-pub struct Dimension(pub u32);
+pub struct AvatarRange(pub u32, pub i64, pub i64);
 
-impl Parameter for Dimension {
+impl Parameter for AvatarRange {
     fn metadata(&self) -> Value {
-        json!({"default":self.0,"validator":"Range","optional":true,"min":0,"max":2000})
+        json!({"default":self.0,"validator":"Range","optional":true,"min":self.1,"max":self.2})
     }
 }
 
-impl Input for Dimension {
+impl Input for AvatarRange {
     type Output = u32;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<u32> {
-        let value = context.optional(name, self.0.into(), &Range::new(0, 2000))?;
+        let value = context.optional(name, self.0.into(), &Range::new(self.1, self.2))?;
         Ok(Range::value(&value).unwrap_or_default() as u32)
     }
 }
