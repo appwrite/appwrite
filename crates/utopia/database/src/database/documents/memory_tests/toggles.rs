@@ -573,20 +573,22 @@ fn cursor_pagination_with_filtering_off_and_exclusions_skips_disabled_filters() 
         assert_eq!(page2_ex.iter().map(Document::id).collect::<Vec<_>>(), vec!["n3"]);
 
         // Partial filter exclusion on the writer handle ("json" skipped, "cipher" active) when
-        // ordering by a filtered attribute itself must still match the stored cursor value.
+        // ordering by the filtered attribute itself: `encode_cursor` re-runs only the active
+        // "cipher" filter so the cursor matches the stored value.
         let only_json = Some(&["json"][..]);
         let page1_part = Box::pin(writer.skip_filters(
             only_json,
-            writer.find(NOTES, vec![Query::order_asc("$sequence", None), Query::limit(2)], PermissionType::Read),
+            writer.find(NOTES, vec![Query::order_asc("secret", None), Query::limit(2)], PermissionType::Read),
         ))
         .await
         .unwrap();
+        assert_eq!(page1_part.iter().map(Document::id).collect::<Vec<_>>(), vec!["n1", "n2"]);
         let page2_part = Box::pin(writer.skip_filters(
             only_json,
             writer.find(
                 NOTES,
                 vec![
-                    Query::order_asc("$sequence", None),
+                    Query::order_asc("secret", None),
                     Query::limit(2),
                     Query::cursor_after(page1_part.last().unwrap()),
                 ],
