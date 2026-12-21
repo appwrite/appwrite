@@ -5,6 +5,9 @@ mod probe;
 
 mod http {
     pub mod get;
+    pub mod cache {
+        pub mod get;
+    }
     pub mod db {
         pub mod get;
     }
@@ -31,6 +34,12 @@ struct HealthStatus {
     status: &'static str,
 }
 
+#[derive(Serialize)]
+struct HealthStatusList {
+    total: usize,
+    statuses: Vec<HealthStatus>,
+}
+
 /// The Health module.
 pub struct Health;
 
@@ -42,6 +51,7 @@ impl Module for Health {
     fn routes(&self) -> Vec<Route> {
         vec![
             http::get::ROUTE,
+            http::cache::get::ROUTE,
             http::db::get::ROUTE,
             http::geo::get::ROUTE,
             http::time::get::ROUTE,

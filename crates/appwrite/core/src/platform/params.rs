@@ -134,6 +134,11 @@ impl<'a> ActionContext<'a> {
         self.0.platform_db()
     }
 
+    /// Ping the configured cache without exposing adapter errors.
+    pub async fn cache_healthy(&self) -> bool {
+        self.0.state.cache.ping().await.unwrap_or(false)
+    }
+
     /// Database health exposes pool aliases and elapsed milliseconds in configuration order.
     pub async fn database_health(&self) -> Result<Vec<(String, u64)>> {
         let pools = crate::config::database_health_pools(&self.0.state.config.databases);
