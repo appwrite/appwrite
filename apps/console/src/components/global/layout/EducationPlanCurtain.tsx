@@ -12,7 +12,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { pricingPlans } from '@/lib/pricing/plans'
+import { getPricingPlanPrice, pricingPlans } from '@/lib/pricing/plans'
+import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import {
   getProPlanBadgeLabelForPlans,
   startPricingPlan,
@@ -315,6 +316,9 @@ export function EducationPlanCurtainView({
                   )
                   const marketing = marketingPlanForCanonical(canonical)
                   const price = plan.price ?? 0
+                  // Console SDK releases before multi-currency do not type it.
+                  const currency =
+                    (plan as { currency?: string }).currency || 'USD'
                   const highlights =
                     canonical === 'pro'
                       ? [
@@ -374,11 +378,12 @@ export function EducationPlanCurtainView({
                               </span>
                             ) : null}
                             <span className="text-[32px] font-normal leading-none tracking-tight text-foreground">
-                              {marketing
-                                ? marketing.price
-                                : price > 0
-                                  ? `$${Number.isInteger(price) ? price : price.toFixed(2)}`
-                                  : '$0'}
+                              {/* The pricing cards list USD; other currencies show the plan's own price. */}
+                              {marketing && currency === 'USD'
+                                ? getPricingPlanPrice(marketing)
+                                : formatCurrency(price, currency, {
+                                    trimWholeAmounts: true,
+                                  })}
                             </span>
                             {marketing?.priceSuffix ? (
                               <span className="text-[14px] text-muted-foreground">

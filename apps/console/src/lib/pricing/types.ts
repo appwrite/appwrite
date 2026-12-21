@@ -24,7 +24,10 @@ export type ComparisonTable = {
 export type PricingPlan = {
   id: PlanId
   name: string
-  price: string
+  /** Shown in place of a price when the plan has none ("Custom"). */
+  price?: string
+  /** Monthly price by currency code; a currency missing here is not offered. */
+  prices?: Readonly<Partial<Record<string, number>>>
   pricePrefix?: string
   priceSuffix?: string
   description: string

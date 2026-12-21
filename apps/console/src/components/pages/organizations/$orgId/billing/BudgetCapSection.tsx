@@ -4,7 +4,11 @@ import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { formatCurrency } from './utils'
+import {
+  formatCurrency,
+  getCurrencySymbol,
+  getOrganizationCurrency,
+} from './utils'
 import {
   useOrganizationById,
   useOrganizationPlan,
@@ -53,6 +57,7 @@ export function BudgetCapSection({ orgId }: BudgetCapSectionProps) {
 
   // Only null is unlimited: the API enforces a budget of 0 as a $0 cap.
   const enabled = organization?.billingBudget != null
+  const currency = getOrganizationCurrency(organization)
   const budgetLimitReached = isBudgetLimitReached(organization)
   const isLoading =
     (orgLoading && !organization) || (planLoading && !plan)
@@ -205,12 +210,12 @@ export function BudgetCapSection({ orgId }: BudgetCapSectionProps) {
         {enabled && (
           <div className="mt-4 ps-14">
             <label className="text-[12px] text-muted-foreground">
-              {t('Budget cap (USD)')}
+              {t('Budget cap')} ({currency})
             </label>
             <div className="mt-1.5 flex items-center gap-2">
               <div className="relative">
                 <span className="absolute start-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground">
-                  $
+                  {getCurrencySymbol(currency)}
                 </span>
                 <Input
                   value={budget}
@@ -228,7 +233,7 @@ export function BudgetCapSection({ orgId }: BudgetCapSectionProps) {
           <Info className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
           <p className="text-[12px] text-muted-foreground">
             {enabled
-              ? `${t('When your additional usage spending (beyond plan limits) reaches')} ${formatCurrency(parseFloat(budget) || 0)}${t(', all billable services will be paused until the next billing cycle or until you increase your limit.')}`
+              ? `${t('When your additional usage spending (beyond plan limits) reaches')} ${formatCurrency(parseFloat(budget) || 0, currency)}${t(', all billable services will be paused until the next billing cycle or until you increase your limit.')}`
               : t('Enable budget cap to prevent unexpected charges from additional usage beyond your plan limits. Your services will automatically pause when the spending limit is reached.')}
           </p>
         </div>

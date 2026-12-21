@@ -46,7 +46,13 @@ interface EnvironmentsUpgradeProps {
   onOpenChange: (open: boolean) => void
   orgId: string
   /** The plan that offers environments: what the upgrade leads to. */
-  plan: { $id: string; name: string; price: number; environments: number }
+  plan: {
+    $id: string
+    name: string
+    price: number
+    currency?: string
+    environments: number
+  }
   /** The example picked in the switcher, drawn as created. */
   example: ProjectEnvironmentExample['id']
 }
@@ -108,7 +114,7 @@ export function EnvironmentsUpgrade({
           <p className="text-[12px] text-muted-foreground">
             <span className="font-medium text-foreground">{plan.name}</span>
             {' · '}
-            {formatCurrency(plan.price)} {t('per month')}
+            {formatCurrency(plan.price, plan.currency || 'USD')} {t('per month')}
           </p>
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
             <Button variant="outline" asChild>

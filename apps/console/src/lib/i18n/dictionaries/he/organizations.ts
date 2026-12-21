@@ -228,7 +228,6 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Browse files': 'עיון בקבצים',
   Buckets: 'באקטים',
   'Budget cap': 'תקרת תקציב',
-  'Budget cap (USD)': 'תקרת תקציב (USD)',
   'Budget cap applies only to additional usage beyond your plan limits':
     'תקרת התקציב חלה רק על שימוש נוסף מעבר למגבלות התוכנית שלכם',
   'Budget cap disabled': 'תקרת התקציב הושבתה',

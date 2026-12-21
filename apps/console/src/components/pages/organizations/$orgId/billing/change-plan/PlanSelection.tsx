@@ -27,6 +27,7 @@ import {
   getUpgradePlanSelectAnalyticsAction,
 } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
+import { formatCurrency } from '../utils'
 
 const ENTERPRISE_INTRO =
   'Custom plans for teams that need negotiated limits, compliance, premium support, and tailored billing.'
@@ -74,6 +75,7 @@ type PlanRecord = {
   name?: string
   order?: number
   price?: number
+  currency?: string
   /** The API returns `desc`; `description` is the older field name. */
   desc?: string
   description?: string
@@ -304,6 +306,7 @@ export function PlanSelection({
             const disabled = isDisabled(planTier)
             const isCurrent = isCurrentPlan(planTier)
             const price = planData?.price || 0
+            const currency = planData?.currency || 'USD'
             const description = planData?.desc || planData?.description
             const planDescription = hasFreePlanConflict(planTier)
               ? t(FREE_PLAN_CONFLICT_DESCRIPTION)
@@ -395,9 +398,11 @@ export function PlanSelection({
 
                     <div className="text-[13px] font-medium text-foreground">
                       {price > 0 ? (
-                        <span>${price.toFixed(2)} {t('per month')}</span>
+                        <span>
+                          {formatCurrency(price, currency)} {t('per month')}
+                        </span>
                       ) : (
-                        <span>$0.00</span>
+                        <span>{formatCurrency(0, currency)}</span>
                       )}
                     </div>
                   </div>

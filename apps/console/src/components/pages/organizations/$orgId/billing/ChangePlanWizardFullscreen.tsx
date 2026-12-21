@@ -100,6 +100,11 @@ import {
   getUnresolvableResources,
   type PlanChangeLimits,
 } from '@/lib/billing/plan-change-compliance'
+import {
+  getPlanAddonCurrency,
+  getPlanAddonPrice,
+} from '@/lib/billing/plan-addon-charge'
+import { formatCurrency } from './utils'
 import { fetchOrganizationDomains } from '@/lib/react-query/hooks/domains'
 import { fetchOrganizationMemberships } from '@/lib/react-query/hooks/teams'
 import { ValidateCreditModal } from './change-plan/ValidateCredit'
@@ -860,15 +865,7 @@ export function ChangePlanWizardFullscreen() {
   }, [billingPlans, selectedPlan])
   const targetPlanInfo = targetBillingPlan as Record<string, unknown> | null
 
-  const extraSeatPrice =
-    typeof targetPlanInfo?.addons === 'object' &&
-    targetPlanInfo.addons !== null &&
-    'seats' in targetPlanInfo.addons &&
-    typeof targetPlanInfo.addons.seats === 'object' &&
-    targetPlanInfo.addons.seats !== null &&
-    'price' in targetPlanInfo.addons.seats
-      ? targetPlanInfo.addons.seats.price
-      : undefined
+  const extraSeatPrice = getPlanAddonPrice(targetBillingPlan, 'seats')
   const needsDowngradeValidation =
     isDowngrade && !!selectedPlan && orgToDelete?.$id !== orgId
   const shouldCollectDowngradeFeedback = isDowngrade && selectedPlanIsFree
@@ -2126,7 +2123,7 @@ export function ChangePlanWizardFullscreen() {
               </AlertTitle>
               <AlertDescription className="mt-2">
                 {extraSeatPrice
-                  ? `${t('You will be charged')} $${extraSeatPrice} ${t('per month for each organization member beyond the plan limit.')}`
+                  ? `${t('You will be charged')} ${formatCurrency(extraSeatPrice, getPlanAddonCurrency(targetBillingPlan, 'seats'), { trimWholeAmounts: true })} ${t('per month for each organization member beyond the plan limit.')}`
                   : t(
                       'You will be charged for each organization member beyond the plan limit.',
                     )}

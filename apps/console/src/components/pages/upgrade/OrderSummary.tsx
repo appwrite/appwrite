@@ -8,7 +8,10 @@ import { Switch } from '@/components/ui/switch'
 import { WarningAlert } from '@/components/global/shared/WarningAlert'
 import { CouponExpirationNotice } from '@/components/pages/organizations/$orgId/billing/CouponExpirationNotice'
 import { getCouponErrorMessage } from '@/components/pages/organizations/$orgId/billing/change-plan/ValidateCredit'
-import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
+import {
+  formatCurrency,
+  getCurrencySymbol,
+} from '@/components/pages/organizations/$orgId/billing/utils'
 import { BusinessPurchase } from '@/components/pages/upgrade/BusinessPurchase'
 import { fetchCouponAccount } from '@/lib/react-query/hooks'
 import {
@@ -37,9 +40,10 @@ export type CheckoutTotals = {
 export function getCheckoutTotals(
   estimation: unknown,
   planPrice: number,
+  planCurrency: string,
 ): CheckoutTotals {
   if (!estimation) {
-    return { dueToday: null, monthly: planPrice, currency: 'USD' }
+    return { dueToday: null, monthly: planPrice, currency: planCurrency }
   }
   const data = normalizeEstimationPayload(estimation)
   // Every item recurs: the plan, extra seats and projects, add-ons.
@@ -53,7 +57,7 @@ export function getCheckoutTotals(
       typeof data.recurringCharge === 'number' && data.recurringCharge > 0
         ? data.recurringCharge
         : Math.max(itemsTotal, planPrice),
-    currency: data.currency ?? 'USD',
+    currency: data.currency ?? planCurrency,
   }
 }
 
@@ -70,6 +74,7 @@ export function OrderSummary({
   onNameChange,
   planName,
   planPrice,
+  planCurrency,
   estimation,
   estimationLoading,
   estimationError,
@@ -95,6 +100,7 @@ export function OrderSummary({
   onNameChange: (name: string) => void
   planName: string
   planPrice: number
+  planCurrency: string
   estimation: unknown
   estimationLoading: boolean
   estimationError: unknown
@@ -116,8 +122,8 @@ export function OrderSummary({
 }) {
   const t = useT()
   const data = estimation ? normalizeEstimationPayload(estimation) : null
-  const currency = data?.currency ?? 'USD'
-  const totals = getCheckoutTotals(estimation, planPrice)
+  const currency = data?.currency ?? planCurrency
+  const totals = getCheckoutTotals(estimation, planPrice, planCurrency)
   // The API lists the plan itself first ("Pro plan"); its row is above.
   const planLine = `${planName} plan`.toLowerCase()
   const items = (data?.items ?? [])
@@ -272,6 +278,7 @@ export function OrderSummary({
           />
           <BudgetCap
             value={budget}
+            currency={currency}
             onChange={onBudgetChange}
             disabled={disabled}
           />
@@ -481,10 +488,12 @@ function CouponRow({
 
 function BudgetCap({
   value,
+  currency,
   onChange,
   disabled,
 }: {
   value: number | undefined
+  currency: string
   onChange: (budget: number | undefined) => void
   disabled: boolean
 }) {
@@ -522,7 +531,7 @@ function BudgetCap({
       {enabled ? (
         <div className="relative max-w-[10rem]">
           <span className="absolute start-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground">
-            $
+            {getCurrencySymbol(currency)}
           </span>
           <Input
             aria-label={t('Monthly budget cap')}

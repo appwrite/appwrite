@@ -10,6 +10,7 @@ import {
 import { useT } from '@/lib/i18n/translate'
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
 import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
+import { getPricingPlanPrice } from '@/lib/pricing/plans'
 import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
 import type { ComparisonCell, ComparisonLinkCell, PlanId, PricingPlan } from '@/lib/pricing/types'
 import { cn } from '@/lib/utils'
@@ -218,7 +219,7 @@ export function PricingPlanCard({
                   : 'text-[36px] sm:text-[40px]',
               )}
             >
-              {t(plan.price)}
+              {t(getPricingPlanPrice(plan))}
             </span>
             {plan.priceSuffix ? (
               <span
