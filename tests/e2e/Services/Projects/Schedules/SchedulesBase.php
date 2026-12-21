@@ -4,6 +4,7 @@ namespace Tests\E2E\Services\Projects\Schedules;
 
 use Tests\E2E\Client;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 use Utopia\System\System;
 
 trait SchedulesBase
@@ -72,11 +73,8 @@ trait SchedulesBase
         return self::$cachedScheduleProjectData;
     }
 
-    public function testGetSchedule(): void
+    private function scheduleReadHeaders(): array
     {
-        $data = $this->setupScheduleData();
-        $id = $data['projectId'];
-        $scheduleId = $data['scheduleId'];
         $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
@@ -87,6 +85,16 @@ trait SchedulesBase
             $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
             $headers['x-appwrite-fallback'] = '1';
         }
+
+        return $headers;
+    }
+
+    public function testGetSchedule(): void
+    {
+        $data = $this->setupScheduleData();
+        $id = $data['projectId'];
+        $scheduleId = $data['scheduleId'];
+        $headers = $this->scheduleReadHeaders();
 
         $response = $this->client->call(Client::METHOD_GET, "/projects/$id/schedules/$scheduleId", $headers);
         $this->assertSame(200, $response['headers']['status-code']);
@@ -142,34 +150,98 @@ trait SchedulesBase
         $this->assertEquals(201, $otherProject['headers']['status-code']);
         $otherProjectId = $otherProject['body']['$id'];
 
-        $headers = array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders());
-        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
-        if ($rust !== '') {
-            $this->client->setEndpoint($rust);
-            $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
-            $headers['x-appwrite-fallback'] = '1';
-        }
+        $headers = $this->scheduleReadHeaders();
 
         $response = $this->client->call(Client::METHOD_GET, "/projects/$otherProjectId/schedules/$scheduleId", $headers);
         $this->assertSame(404, $response['headers']['status-code']);
         $this->assertSame('schedule_not_found', $response['body']['type']);
 
-        if ($rust !== '') {
-            $this->client->setEndpoint($this->endpoint);
+        $path = "/projects/$otherProjectId/schedules";
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertNotContains($scheduleId, array_column($response['body']['schedules'], '$id'));
+
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [Query::cursorAfter($scheduleId)->toString()],
+        ]);
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $response['body']['type']);
+    }
+
+    public function testListSchedules(): void
+    {
+        $data = $this->setupScheduleData();
+        $id = $data['projectId'];
+        $headers = $this->scheduleReadHeaders();
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, []);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertIsArray($response['body']['schedules']);
+        $this->assertGreaterThanOrEqual(1, $response['body']['total']);
+        $this->assertGreaterThanOrEqual(1, \count($response['body']['schedules']));
+
+        // Verify schedule structure
+        $schedule = $response['body']['schedules'][0];
+        $this->assertArrayHasKey('$id', $schedule);
+        $this->assertArrayHasKey('$createdAt', $schedule);
+        $this->assertArrayHasKey('$updatedAt', $schedule);
+        $this->assertArrayHasKey('resourceType', $schedule);
+        $this->assertArrayHasKey('resourceId', $schedule);
+        $this->assertArrayHasKey('projectId', $schedule);
+        $this->assertArrayHasKey('schedule', $schedule);
+        $this->assertArrayHasKey('data', $schedule);
+        $this->assertArrayHasKey('active', $schedule);
+        $this->assertArrayHasKey('region', $schedule);
+
+        /** Filter by resourceType */
+        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
+            'queries' => [Query::equal('resourceType', ['function'])->toString()],
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertGreaterThanOrEqual(1, $response['body']['total']);
+
+        foreach ($response['body']['schedules'] as $schedule) {
+            $this->assertEquals('function', $schedule['resourceType']);
         }
 
-        // List should not include schedules from other projects
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$otherProjectId.'/schedules', array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), []);
+        $response = $this->client->call(Client::METHOD_GET, "/projects/$id/schedules", $headers, [
+            'queries' => [Query::cursorAfter($data['scheduleId'])->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertNotContains($data['scheduleId'], array_column($response['body']['schedules'], '$id'));
+
+        /** Filter by active status */
+        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
+            'queries' => [Query::equal('active', [true])->toString()],
+        ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
 
-        $scheduleIds = array_column($response['body']['schedules'], '$id');
-        $this->assertNotContains($scheduleId, $scheduleIds);
+        foreach ($response['body']['schedules'] as $schedule) {
+            $this->assertTrue($schedule['active']);
+        }
+
+        /** List with total disabled */
+        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
+            'total' => false,
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertIsArray($response['body']['schedules']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', $headers, [
+            'queries' => [Query::equal('nonexistent', ['value'])->toString()],
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
     }
 }

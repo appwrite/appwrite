@@ -9,7 +9,6 @@ use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
 use Utopia\Database\Id;
-use Utopia\Database\Query;
 use Utopia\System\System;
 
 final class SchedulesConsoleClientTest extends Scope
@@ -253,90 +252,5 @@ final class SchedulesConsoleClientTest extends Scope
         ]);
         $this->assertSame(400, $response['headers']['status-code']);
         $this->assertSame('general_argument_invalid', $response['body']['type']);
-    }
-
-    public function testListSchedules(): void
-    {
-        $data = $this->setupScheduleData();
-        $id = $data['projectId'];
-
-        /**
-         * Test for SUCCESS
-         */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), []);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertIsArray($response['body']['schedules']);
-        $this->assertGreaterThanOrEqual(1, $response['body']['total']);
-        $this->assertGreaterThanOrEqual(1, \count($response['body']['schedules']));
-
-        // Verify schedule structure
-        $schedule = $response['body']['schedules'][0];
-        $this->assertArrayHasKey('$id', $schedule);
-        $this->assertArrayHasKey('$createdAt', $schedule);
-        $this->assertArrayHasKey('$updatedAt', $schedule);
-        $this->assertArrayHasKey('resourceType', $schedule);
-        $this->assertArrayHasKey('resourceId', $schedule);
-        $this->assertArrayHasKey('projectId', $schedule);
-        $this->assertArrayHasKey('schedule', $schedule);
-        $this->assertArrayHasKey('data', $schedule);
-        $this->assertArrayHasKey('active', $schedule);
-        $this->assertArrayHasKey('region', $schedule);
-
-        /** Filter by resourceType */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), [
-            'queries' => [Query::equal('resourceType', ['function'])->toString()],
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertGreaterThanOrEqual(1, $response['body']['total']);
-
-        foreach ($response['body']['schedules'] as $schedule) {
-            $this->assertEquals('function', $schedule['resourceType']);
-        }
-
-        /** Filter by active status */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), [
-            'queries' => [Query::equal('active', [true])->toString()],
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-
-        foreach ($response['body']['schedules'] as $schedule) {
-            $this->assertTrue($schedule['active']);
-        }
-
-        /** List with total disabled */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), [
-            'total' => false,
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertEquals(0, $response['body']['total']);
-        $this->assertIsArray($response['body']['schedules']);
-
-        /**
-         * Test for FAILURE
-         */
-        $response = $this->client->call(Client::METHOD_GET, '/projects/'.$id.'/schedules', array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), [
-            'queries' => [Query::equal('nonexistent', ['value'])->toString()],
-        ]);
-
-        $this->assertEquals(400, $response['headers']['status-code']);
     }
 }

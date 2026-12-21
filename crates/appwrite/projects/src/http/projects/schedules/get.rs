@@ -1,5 +1,5 @@
 use crate::http::projects::GROUPS;
-use crate::model::Schedule;
+use crate::model::{Schedule, ScheduleOwner};
 use appwrite_core::platform::params::Uid;
 use appwrite_core::platform::{ActionContext, Labels, Reply, Route};
 use appwrite_core::{Error, ErrorType, Result, ok, params, route};
@@ -35,7 +35,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     }
 
     let row = db.get_document("schedules", &schedule_id, Vec::new(), false).await?;
-    if row.is_empty() || !Schedule::belongs_to(&row, &project) {
+    if row.is_empty() || !ScheduleOwner::from(&row).matches(&project) {
         return Err(Error::new(ErrorType::ScheduleNotFound));
     }
 

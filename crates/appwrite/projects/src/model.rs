@@ -70,17 +70,32 @@ pub(crate) struct Schedule {
     region: String,
 }
 
-impl Schedule {
-    pub(crate) fn belongs_to(row: &Document, project: &Document) -> bool {
-        if row.string("projectId").as_deref() != Some(project.id()) {
-            return false;
-        }
+#[derive(Serialize)]
+pub(crate) struct ScheduleList {
+    pub total: i64,
+    pub schedules: Vec<Schedule>,
+}
+
+pub(crate) struct ScheduleOwner {
+    id: String,
+    sequence: Option<String>,
+}
+
+impl From<&Document> for ScheduleOwner {
+    fn from(row: &Document) -> Self {
+        let sequence = match row.get("projectInternalId") {
+            None | Some(Attribute::Null) => None,
+            Some(Attribute::Str(id)) if id.as_bytes().is_empty() => None,
+            Some(id) => Some(to_text(id)),
+        };
+        Self { id: row.string_or_empty("projectId"), sequence }
+    }
+}
+
+impl ScheduleOwner {
+    pub(crate) fn matches(&self, project: &Document) -> bool {
         // Older schedules predate the internal project identifier.
-        match row.get("projectInternalId") {
-            None | Some(Attribute::Null) => true,
-            Some(Attribute::Str(id)) if id.as_bytes().is_empty() => true,
-            Some(id) => to_text(id) == project.sequence_text(),
-        }
+        self.id == project.id() && self.sequence.as_ref().is_none_or(|id| *id == project.sequence_text())
     }
 }
 
