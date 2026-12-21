@@ -21,6 +21,8 @@ pub use appwrite_health as health;
 pub use appwrite_locale as locale;
 #[cfg(feature = "messaging")]
 pub use appwrite_messaging as messaging;
+#[cfg(feature = "projects")]
+pub use appwrite_projects as projects;
 #[cfg(feature = "proxy")]
 pub use appwrite_proxy as proxy;
 #[cfg(feature = "reviews")]

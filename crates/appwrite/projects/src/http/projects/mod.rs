@@ -1,11 +1,9 @@
-//! Team transfer, schedules and stages remain PHP-served.
-use appwrite_core::platform::params::{Bool, Parameter, RequiredText, Uid};
+//! Project stages, schedules and team transfer declarations.
+use appwrite_core::platform::params::{Parameter, RequiredText, Uid};
 use appwrite_core::platform::{Group, Labels, Route};
 use appwrite_core::{param, params, route};
 use serde_json::{Value, json};
 use utopia_http::Method;
-
-use crate::http::StaticQueries;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Projects];
 
