@@ -258,6 +258,20 @@ final class OwnerTest extends TestCase
         $this->assertSame('policy', $cipher->decrypt($stored, $owner, 'schedules', 'data'));
     }
 
+    public function testABackupScheduleInTheCallersTransactionReadsOnItsConnection(): void
+    {
+        $factory = $this->factory(timeout: 0.0);
+        $platform = $factory->platform();
+        $project = $this->storedProject($platform, 'project42');
+        $schedule = new Document(['resourceType' => 'backup', 'projectId' => 'project42', 'projectInternalId' => '']);
+        $platform->purgeCachedDocument('projects', 'project42');
+
+        // The transaction holds the platform pool's only connection: a borrow would fail at once
+        $owner = $platform->withTransaction(fn () => Owner::getProject($factory->platform(), $platform, 'schedules', $schedule));
+
+        $this->assertSame($project->getSequence(), $owner);
+    }
+
     public function testABackupScheduleOfAMissingProjectHasNoProject(): void
     {
         $platform = $this->factory()->platform();
