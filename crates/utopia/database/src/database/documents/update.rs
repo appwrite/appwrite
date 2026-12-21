@@ -163,6 +163,7 @@ impl Database {
                             ))))
                             .await?
                             .0;
+                        let pre = super::super::readback::take_grants(collection.id(), id);
                         if old.is_empty() {
                             return Ok((Document::empty(), false));
                         }
@@ -297,7 +298,7 @@ impl Database {
                             .await?;
 
                         let mut document = self.cast_after_document(collection, document)?;
-                        super::super::readback::observe_update(self, collection, &old, &requested);
+                        super::super::readback::observe_update(self, collection, &old, &requested, pre);
                         self.observe_written(collection.id(), &old);
                         self.join(Event::DocumentUpdate, || Domain::DocumentUpdated {
                             collection: collection.id().to_owned(),
