@@ -185,3 +185,25 @@ async fn a_bound_attribute_selected_through_an_inner_join_decodes_in_its_row() {
     assert_eq!(secrets, ["one", "two"]);
     assert!(rows.iter().all(|row| row.iter().all(|(k, _)| k != "note.$id")), "{rows:?}");
 }
+
+/// Hansi on #17511: a join alias may hold a hyphen and take 63 characters, and its hidden row id
+/// still reads.
+#[utopia_async::test]
+async fn groups_of_a_join_under_any_legal_alias_decode_in_their_row() {
+    let (reader, _writer) = databases().await;
+    for alias in ["note-items".to_owned(), "n".repeat(63)] {
+        let join = Query::join("notes", alias.as_str(), vec![Query::on("$id", "customerId", "=")]).unwrap();
+        let group = format!("{alias}.secret");
+        let queries = vec![join.clone(), Query::group_by([group.as_str()]), Query::count("*", "total")];
+        let mut rows = reader.aggregate("customers", queries).await.unwrap();
+        rows.sort_by_key(|row| text(row, &group));
+        let groups: Vec<String> = rows.iter().map(|row| text(row, &group)).collect();
+        assert_eq!(groups, ["one", "two"], "{alias}");
+
+        let queries = vec![join, Query::select(["name", group.as_str()]), Query::distinct()];
+        let mut rows = found(&reader, queries).await;
+        rows.sort();
+        let secrets: Vec<String> = rows.iter().map(|row| row.iter().find(|(k, _)| *k == group).unwrap().1.clone()).collect();
+        assert_eq!(secrets, ["one", "two"], "{alias}");
+    }
+}

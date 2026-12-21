@@ -115,10 +115,10 @@ async fn reads_of_an_encrypted_attribute_run_the_statements_php_runs() {
             "SELECT COUNT(*) AS `total`, MIN(`_uid`) AS `__id`, `secret` FROM {table} AS `table_main` GROUP BY `secret` LIMIT ? OFFSET ?"
         ),
         format!(
-            "SELECT COUNT(*) AS `total`, MIN(`j`.`_uid`) AS `__id_j`, `table_main`.`label`, `j`.`secret` FROM {table} AS `table_main` JOIN {table} AS `j` {on} GROUP BY `table_main`.`label`, `j`.`secret` LIMIT ? OFFSET ?"
+            "SELECT COUNT(*) AS `total`, MIN(`j`.`_uid`) AS `__id_0`, `table_main`.`label`, `j`.`secret` FROM {table} AS `table_main` JOIN {table} AS `j` {on} GROUP BY `table_main`.`label`, `j`.`secret` LIMIT ? OFFSET ?"
         ),
         format!(
-            "SELECT COUNT(*) AS `total`, MIN(`foj_rows`.`$foj_col_1`) AS `__id_j`, `foj_rows`.`$foj_col_0` FROM (SELECT `j`.`secret` AS `$foj_col_0`, `j`.`_uid` AS `$foj_col_1` FROM {table} AS `table_main` LEFT JOIN {table} AS `j` {on} UNION ALL SELECT `j`.`secret` AS `$foj_col_0`, `j`.`_uid` AS `$foj_col_1` FROM {table} AS `table_main` RIGHT JOIN {table} AS `j` {on} WHERE `table_main`.`_uid` IS NULL AND `j`.`_uid` IS NOT NULL) AS `foj_rows` GROUP BY `foj_rows`.`$foj_col_0` LIMIT ? OFFSET ?"
+            "SELECT COUNT(*) AS `total`, MIN(`foj_rows`.`$foj_col_1`) AS `__id_0`, `foj_rows`.`$foj_col_0` FROM (SELECT `j`.`secret` AS `$foj_col_0`, `j`.`_uid` AS `$foj_col_1` FROM {table} AS `table_main` LEFT JOIN {table} AS `j` {on} UNION ALL SELECT `j`.`secret` AS `$foj_col_0`, `j`.`_uid` AS `$foj_col_1` FROM {table} AS `table_main` RIGHT JOIN {table} AS `j` {on} WHERE `table_main`.`_uid` IS NULL AND `j`.`_uid` IS NOT NULL) AS `foj_rows` GROUP BY `foj_rows`.`$foj_col_0` LIMIT ? OFFSET ?"
         ),
         format!(
             "SELECT MIN(`_uid`) AS `__id`, `label`, `secret` FROM {table} AS `table_main` GROUP BY `label`, `secret` ORDER BY `label` ASC LIMIT ? OFFSET ?"
@@ -127,7 +127,7 @@ async fn reads_of_an_encrypted_attribute_run_the_statements_php_runs() {
             "SELECT MIN(`_uid`) AS `__id`, `_uid`, `secret` FROM {table} AS `table_main` GROUP BY `_uid`, `secret` LIMIT ? OFFSET ?"
         ),
         format!(
-            "SELECT MIN(`j`.`_uid`) AS `__id_j`, `table_main`.`label`, `j`.`secret` FROM {table} AS `table_main` JOIN {table} AS `j` {on} GROUP BY `table_main`.`label`, `j`.`secret` LIMIT ? OFFSET ?"
+            "SELECT MIN(`j`.`_uid`) AS `__id_0`, `table_main`.`label`, `j`.`secret` FROM {table} AS `table_main` JOIN {table} AS `j` {on} GROUP BY `table_main`.`label`, `j`.`secret` LIMIT ? OFFSET ?"
         ),
         format!(
             "SELECT `table_main`.`label`, `table_main`.`_uid`, `table_main`.`_id`, `table_main`.`_permissions`, `table_main`.`_createdAt`, `table_main`.`_updatedAt`, `j`.`secret` AS `j.secret`, `j`.`_uid` AS `j._uid` FROM {table} AS `table_main` JOIN {table} AS `j` {on} ORDER BY `table_main`.`_id` ASC LIMIT ? OFFSET ?"
