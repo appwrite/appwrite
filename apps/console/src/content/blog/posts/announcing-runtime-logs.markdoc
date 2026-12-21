@@ -12,9 +12,9 @@ faqs:
   - question: "What are runtime logs in Appwrite?"
     answer: "Runtime logs are the lines your Appwrite Functions, Sites, and dedicated databases write to stdout and stderr. Appwrite keeps them for each deployment of a function or site, and for each database. You can read them in the **Logs** tab of a function or site, on the project **Logs** page under **Observe**, or with the API. See [runtime logs](/docs/products/functions/logs)."
   - question: "How are runtime logs different from execution logs?"
-    answer: "Execution logs belong to one execution and hold the `context.log()` and `context.error()` output of that run. Runtime logs belong to a deployment and hold everything it writes to stdout and stderr across all executions, including output from logging libraries that write straight to stdout. On December 25, 2026, executions stop storing output, so runtime logs become the place to read it. See [runtime logs and execution logs](/docs/products/functions/logs#execution-logs)."
+    answer: "Execution logs belong to one execution and hold the `context.log()` and `context.error()` output of that run. Runtime logs belong to a deployment and hold everything it writes to stdout and stderr across all executions, including output from logging libraries that write straight to stdout. On December 28, 2026, executions stop storing output, so runtime logs become the place to read it. See [runtime logs and execution logs](/docs/products/functions/logs#execution-logs)."
   - question: "What happens to execution logs and site request logs?"
-    answer: "On December 25, 2026, function executions stop storing their `context.log()` and `context.error()` output, and site requests stop storing their `console` output. Executions and requests keep their other details, such as status and duration. Read your code's output in runtime logs from then on, and switch any code that reads the `logs` or `errors` field of an execution to the [Logs API](/docs/products/functions/logs#api)."
+    answer: "On December 28, 2026, function executions stop storing their `context.log()` and `context.error()` output, and site requests stop storing their `console` output. Executions and requests keep their other details, such as status and duration. Read your code's output in runtime logs from then on, and switch any code that reads the `logs` or `errors` field of an execution to the [Logs API](/docs/products/functions/logs#api)."
   - question: "How long does Appwrite keep runtime logs?"
     answer: "It depends on your organization's plan. Runtime logs are kept for 1 day on Free, 7 days on Start and Pro, and 7 days by default on Enterprise. To keep logs longer, download them as a `.log` file, or read them with the API and store them yourself. See [retention](/docs/products/functions/logs#retention)."
   - question: "Do I need to change my code to get log levels in Appwrite runtime logs?"
@@ -67,7 +67,7 @@ Until now, your code's output was stored with each request when logging was turn
 
 Runtime logs also capture output that execution logs never showed. Loggers such as pino write straight to stdout instead of going through `context.log()`, so their lines didn't appear in an execution's logs. They appear in runtime logs.
 
-{% info title="Executions and site requests stop storing output on December 25, 2026" %}
+{% info title="Executions and site requests stop storing output on December 28, 2026" %}
 [Executions](/docs/products/functions/executions) keep their status, trigger, and duration, and site requests keep their status code, path, duration, and headers. From then on, read your code's output in runtime logs. If your code reads the `logs` or `errors` field of an execution, switch it to the [Logs API](/docs/products/functions/logs#api).
 {% /info %}
 
