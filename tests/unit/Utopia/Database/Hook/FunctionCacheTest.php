@@ -163,6 +163,8 @@ final class FunctionCacheTest extends TestCase
     public function testAFailedCacheOperationStillReturnsTheEvents(string $operation): void
     {
         $cache = new class ($operation) extends MemoryCache {
+            public int $failures = 0;
+
             public function __construct(private readonly string $failing)
             {
             }
@@ -184,6 +186,7 @@ final class FunctionCacheTest extends TestCase
             private function fail(string $operation, string $key): void
             {
                 if ($operation === $this->failing && \str_ends_with($key, ':functions:events')) {
+                    $this->failures++;
                     throw new \RuntimeException('Redis went away');
                 }
             }
@@ -192,6 +195,7 @@ final class FunctionCacheTest extends TestCase
         $this->addFunction(['users.*.create']);
 
         $this->assertSame(['users.*.create' => true], (new EventProcessor())->getFunctionsEvents($this->project, $this->database));
+        $this->assertSame(1, $cache->failures);
     }
 
     public static function cacheOperations(): \Iterator
