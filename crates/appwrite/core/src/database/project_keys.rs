@@ -226,6 +226,11 @@ async fn current(platform: &Database, project: &str) -> Result<u64, String> {
 /// `Project\Keys::create()`, unless the version exists already: a version is never replaced.
 /// What project creation and the V25 migration run; never run by a write.
 pub async fn create(platform: &Database, project: &str, project_id: &str, version: u64) -> Result<(), String> {
+    // 0 means the project has no key; the stored `version` is an `i64`.
+    let stored = i64::try_from(version)
+        .ok()
+        .filter(|version| *version >= 1)
+        .ok_or_else(|| "Project key versions start at 1.".to_owned())?;
     let key = Zeroizing::new(
         <[u8; 32]>::try_from(utopia_auth::random_bytes(32).as_slice()).map_err(|_| "Key is not 32 bytes.")?,
     );
@@ -237,7 +242,7 @@ pub async fn create(platform: &Database, project: &str, project_id: &str, versio
     row.put("$id", text(&format!("{project}-{version}")));
     row.put("projectInternalId", text(project));
     row.put("projectId", text(project_id));
-    row.put("version", utopia_database::Value::Int(version as i64));
+    row.put("version", utopia_database::Value::Int(stored));
     row.put("wrappedKey", text(&wrapped));
     row.put("wrapper", text(ENV_WRAPPER));
     row.put("wrapperVersion", text(wrapper_version));

@@ -159,6 +159,11 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
         "{refused:?}"
     );
     project_keys::create(&platform, "console", "console", 1).await.unwrap();
+    // Versions start at 1 and fit the stored integer, as `Keys::create()` refuses otherwise.
+    for version in [0, u64::MAX] {
+        let refused = project_keys::create(&platform, "console", "console", version).await;
+        assert!(refused.as_ref().is_err_and(|e| e.contains("Project key versions start at 1")), "{refused:?}");
+    }
 
     // A project made before project keys: version 0.
     let project = insert(
