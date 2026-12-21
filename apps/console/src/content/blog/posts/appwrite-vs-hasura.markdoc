@@ -108,7 +108,7 @@ Appwrite gives you the right database for each job, inside the same project:
 
 If you like Hasura because you want to work with PostgreSQL, Appwrite managed PostgreSQL gives you the raw engine, connected with `psql` or any driver, without running the database yourself.
 
-# Authentication: built into Appwrite, external in Hasura
+# Authentication
 
 This is the biggest practical gap. Hasura's DDN docs state that "Hasura is agnostic about how you authenticate users," and the [v2 docs](https://hasura.io/docs/2.0/auth/authentication/index/) say "actual authentication is handled outside Hasura." You connect an auth service that issues JWTs or answers a webhook.
 
@@ -163,7 +163,7 @@ Hasura's AI story is PromptQL, a separate product from GraphQL Engine and DDN. A
 - An official [MCP server](/docs/tooling/ai/mcp-servers) so AI agents can work with your Appwrite project
 - [Appwrite Zero](/zero), which gives a coding agent a real Appwrite Cloud project without signup
 
-# Pricing: one platform or a stack of services
+# Pricing
 
 | | Appwrite | Hasura |
 | --- | --- | --- |
@@ -203,7 +203,7 @@ Hasura can fit teams that already run large databases, have auth, storage, and h
 
 Test auth, permissions, and data access before switching production traffic.
 
-# The verdict: Appwrite is the complete backend
+# The verdict
 
 Hasura is a capable GraphQL layer, but it is only one piece of a backend. Appwrite gives you the whole backend in one open-source platform, with GraphQL included.
 
