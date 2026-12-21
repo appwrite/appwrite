@@ -17,8 +17,8 @@ use utopia_telemetry::{Kind, MemoryTelemetry};
 #[utopia_async::test]
 async fn live_creates_and_updates_check_the_writer_after_send() {
     support::set_encryption_key();
-    check_http("readback-http", "cloud", 1.0, 9).await;
-    check_http("readback-off", "cloud", 0.0, 9).await;
+    check_http("readback-http", "cloud", 1.0, 10).await;
+    check_http("readback-off", "cloud", 0.0, 10).await;
     check_http("readback-ce", "self-hosted", 1.0, 0).await;
 }
 
@@ -57,6 +57,10 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     .await;
     let fields = [("text", Value::from("old")), ("secret", Value::from("sealed"))];
     seeded.db.create_document(&vaults, support::document("v", &["any"], &fields)).await.unwrap();
+    let prior = support::document("prior", &["user:grant-marker"], &[("name", Value::from("Before"))]);
+    seeded.db.create_document(&seeded.people, prior).await.unwrap();
+    let loss = format!("DELETE FROM {}_{}_perms WHERE _document = 'prior'", seeded.db.namespace(), seeded.people);
+    assert_eq!(seeded.db.adapter().raw_query().unwrap().raw_mutation(&loss, Default::default()).await.unwrap(), 1);
     // Change just the stored value after the insert, preserving the version.
     let probe = expected > 0 && rate == 1.0;
     let log = ReadbackLog::default();
@@ -112,6 +116,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
         ),
         ("POST", "/v1/tablesdb/tables/tables/people/rows", json!({"rowId":"next","data":{"name":"Second"}})),
         ("POST", "/v1/tablesdb/tables/tables/people/rows", json!({"rowId":"another","data":{"name":"Third"}})),
+        ("PATCH", "/v1/tablesdb/tables/tables/people/rows/prior", json!({"data":{"name":"After"}})),
         ("PATCH", "/v1/tablesdb/tables/tables/people/rows/r1", json!({"permissions":["read(\"any\")"]})),
         (
             "PATCH",
@@ -192,16 +197,21 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
         utopia_async::timeout(Duration::from_secs(5), async {
             loop {
                 let output = log.0.lock().unwrap().clone();
-                if let Some(line) = String::from_utf8_lossy(&output)
-                    .lines()
-                    .find(|line| line.contains("database create readback") && line.contains("mismatch"))
+                let logs = String::from_utf8_lossy(&output);
+                if let Some(line) =
+                    logs.lines().find(|line| line.contains("database create readback") && line.contains("mismatch"))
                 {
                     assert!(started.elapsed() >= Duration::from_millis(50));
                     assert!(line.contains("attribute") && line.contains("name") && line.contains("unchanged"));
                     // The line names the engine and says no row was read first for an insert.
                     assert!(line.contains(r#"adapter="sqlite""#) && line.contains(r#"row_lock="none""#), "{line}");
                     assert!(!line.contains("Third") && !line.contains("stored-marker") && !line.contains("another"));
-                    break;
+                    if let Some(drift) = logs.lines().find(|line| line.contains("drift-preserved")) {
+                        assert!(drift.contains("updateRow") && drift.contains(r#"pre="drift""#));
+                        assert!(drift.contains("grant_rows") && drift.contains("unchanged"));
+                        assert!(!drift.contains("grant-marker") && !drift.contains("prior"));
+                        break;
+                    }
                 }
                 utopia_async::sleep(Duration::from_millis(5)).await;
             }
@@ -214,6 +224,9 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     if probe {
         let output = log.0.lock().unwrap();
         let logs = String::from_utf8_lossy(&output);
+        assert!(logs.lines().any(|line| line.contains("updateRow")
+            && line.contains(r#"pre="coherent""#)
+            && line.contains(r#"word="match""#)));
         for route in ["incrementDocumentAttribute", "decrementRowColumn"] {
             assert!(logs.lines().any(|line| line.contains(route) && line.contains("database update readback")));
         }
@@ -227,7 +240,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             ("createDocument", 1),
             ("createRow", 2),
             ("updateDocument", 1),
-            ("updateRow", 1),
+            ("updateRow", 2),
             ("upsertRow", 2),
             ("incrementDocumentAttribute", 1),
             ("decrementRowColumn", 1),
@@ -236,7 +249,13 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             assert_eq!(eligible().iter().filter(|p| p.attributes == labels).count(), count);
             let mismatches = usize::from(probe && operation == "createRow");
             assert_eq!(count_outcomes(&telemetry, operation, "mismatch", "none"), mismatches);
-            assert_eq!(count_outcomes(&telemetry, operation, word, reason), count - mismatches, "{operation} {word}");
+            let preserved = usize::from(probe && operation == "updateRow");
+            assert_eq!(count_outcomes(&telemetry, operation, "drift-preserved", "none"), preserved);
+            assert_eq!(
+                count_outcomes(&telemetry, operation, word, reason),
+                count - mismatches - preserved,
+                "{operation} {word}"
+            );
         }
         if rate == 1.0 {
             // A missing encrypted column in both response and storage must not

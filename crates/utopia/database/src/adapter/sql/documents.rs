@@ -528,7 +528,8 @@ impl Sql {
             let uid = self.quote(storage::UID);
             // Include the access grants in the same writer snapshot as the inline permissions.
             let projection;
-            let fields = if database::readback::WRITER_READBACK.try_with(|patch| *patch).unwrap_or(false) {
+            let pre = for_update && database::readback::project_grants(collection.id(), id) && self.locks_rows();
+            let fields = if pre || database::readback::WRITER_READBACK.try_with(|patch| *patch).unwrap_or(false) {
                 let grants = self.table(&storage::permissions_table(&name));
                 let aggregate = match self.engine {
                     Engine::Postgres => "json_agg(json_build_array(p._type, p._permission))::text",
@@ -537,8 +538,12 @@ impl Sql {
                 };
                 let tenant =
                     if self.shared_tables() { format!(" AND p._tenant = {alias}._tenant") } else { String::new() };
+                // MySQL locking reads do not propagate to subqueries. Avoid a
+                // stale consistent read after waiting for the owner row.
+                let lock =
+                    if pre && matches!(self.engine, Engine::MySql | Engine::MariaDb) { " FOR UPDATE" } else { "" };
                 projection = format!(
-                    "*, (SELECT {aggregate} FROM {grants} AS p WHERE p._document = {alias}.{uid}{tenant}) AS {}",
+                    "*, (SELECT {aggregate} FROM {grants} AS p WHERE p._document = {alias}.{uid}{tenant}{lock}) AS {}",
                     self.quote("$readbackGrants")
                 );
                 &projection
@@ -579,7 +584,11 @@ impl Sql {
                 return Ok(Document::empty());
             };
             self.remap_row(&mut row);
-            return Document::from_row(row);
+            let mut document = Document::from_row(row)?;
+            if pre {
+                database::readback::observe_locked_grants(&mut document);
+            }
+            return Ok(document);
         }
 
         let rows = if joins {
