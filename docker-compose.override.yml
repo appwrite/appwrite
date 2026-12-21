@@ -721,6 +721,7 @@ services:
       dockerfile: Dockerfile.rust
     image: appwrite-rust-dev
     environment:
+      - _APP_CUSTOM_DOMAIN_DENY_LIST
       - _APP_DOMAIN_TARGET_CNAME
       - _APP_DOMAIN_TARGET_A
       - _APP_DOMAIN_TARGET_AAAA
@@ -752,6 +753,7 @@ services:
         || Path(`/v1/console/variables`)
         || Path(`/v1/console/oauth2-providers`)
         || PathPrefix(`/v1/console/templates/email/`)
+        || Path(`/v1/console/resources`)
         || PathPrefix(`/v1/storage`)
         )
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)

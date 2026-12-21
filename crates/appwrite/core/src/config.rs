@@ -398,6 +398,8 @@ pub struct Config {
     /// The domains Appwrite owns (`_APP_DOMAIN_FUNCTIONS_FALLBACK`,
     /// `_APP_DOMAIN_FUNCTIONS`, `_APP_DOMAIN_SITES`, each a list).
     pub appwrite_domains: Vec<String>,
+    /// Console resource checks exclude the router-only fallback domains.
+    pub rule_domains: crate::console::resources::RuleDomains,
     /// `_APP_DOMAIN_FUNCTIONS_FALLBACK`, a list: the router serves only one level below each.
     pub functions_fallback_domains: Vec<String>,
     /// `_APP_OPTIONS_ROUTER_PROTECTION=enabled`: a host that is neither the platform's nor a
@@ -625,6 +627,11 @@ impl Config {
                 .iter()
                 .flat_map(|name| domain_list(&env_or(name, "")))
                 .collect(),
+            rule_domains: crate::console::resources::RuleDomains::new(
+                domain_list(&env_or("_APP_DOMAIN_SITES", "")),
+                domain_list(&env_or("_APP_DOMAIN_FUNCTIONS", "")),
+                &env_or("_APP_CUSTOM_DOMAIN_DENY_LIST", ""),
+            ),
             functions_fallback_domains: domain_list(&env_or("_APP_DOMAIN_FUNCTIONS_FALLBACK", "")),
             router_protection: env_or("_APP_OPTIONS_ROUTER_PROTECTION", "disabled") == "enabled",
             executions_dsn: executions_dsn(),
