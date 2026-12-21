@@ -10,6 +10,7 @@ use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Database\HostlessFactory;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
@@ -56,6 +57,10 @@ final class CipherTest extends TestCase
     /** @var array<string, true> Test collections created so far, by database handle */
     private array $collections = [];
 
+    private Group $pools;
+
+    private Cache $cache;
+
     protected function setUp(): void
     {
         // Migrations (V23 and others) replace the subquery filters for the process: read with the app's own
@@ -75,6 +80,8 @@ final class CipherTest extends TestCase
             $pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, 1.0));
         }
         $cache = new Cache(new MemoryCache());
+        $this->pools = $pools;
+        $this->cache = $cache;
 
         // The filter builds its platform database from the registry, as every process does
         $register = new Registry();
@@ -489,6 +496,26 @@ final class CipherTest extends TestCase
         $hook = $this->dbForPlatform->getAuthorization()->skip(fn () => $write($this->dbForPlatform));
 
         $this->assertSame('hook secret', $hook->getAttribute('httpPass'));
+    }
+
+    /**
+     * The platform pool holds one connection, which the transaction holds. Its adapters, as Cloud's, do not know
+     * their host, so asking a fresh platform handle for it would wait on that connection and time out.
+     */
+    public function testAPlatformRowEncodedInsideATransactionBorrowsNoOtherConnection(): void
+    {
+        $collections = (include __DIR__ . '/../../../../app/config/collections.php')['console'];
+        foreach (['projects', 'webhooks'] as $id) {
+            $this->dbForPlatform->createCollection(Collection::create(id: $id, attributes: $collections[$id]['attributes'], indexes: $collections[$id]['indexes']));
+        }
+        $this->storeRaw('projects', 'project42', ['$sequence' => '42', 'encryptionKeyVersion' => 1]);
+        $GLOBALS['register']->set('databaseFactory', fn () => fn (Group $pools, Cache $cache, Authorization $authorization): Factory => new HostlessFactory($pools, $cache, $authorization));
+        $platform = new HostlessFactory($this->pools, $this->cache, new Authorization())->platform();
+        $webhooks = $platform->getCollection('webhooks');
+
+        $encoded = $platform->withTransaction(fn () => $platform->encode($webhooks, new Document(['$id' => 'hook', 'projectInternalId' => '42', 'projectId' => 'project42', 'name' => 'Hook', 'httpPass' => 'hook secret'])));
+
+        $this->assertSame('42:1', \json_decode((string) $encoded->getAttribute('httpPass'), true)['key']);
     }
 
     /**
