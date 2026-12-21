@@ -1549,7 +1549,7 @@ jobs:
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/storage/buckets/unknown/files/unknown/preview \
-            /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
+            /v1/console/resources /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
             /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
             /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets; do
@@ -1722,7 +1722,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Console \
-            --filter 'testGetDefaultEmailTemplate|testGetVariables|testListOAuth2Provider|testListScopePages|testListKeyScopes|testListOrganizationScopes' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testGetConsoleResource|testGetDefaultEmailTemplate|testGetVariables|testListOAuth2Provider|testListScopePages|testListKeyScopes|testListOrganizationScopes' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

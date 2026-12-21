@@ -26,6 +26,36 @@ trait ConsoleBase
         return $headers;
     }
 
+    public function testGetConsoleResource(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = $this->consoleReadHeaders(\array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()));
+        $path = '/console/resources';
+        $domain = \uniqid('available-') . '.example.com';
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers, ['type' => 'rules', 'value' => $domain]);
+
+        if ($projectId !== 'console') {
+            $this->assertSame(401, $response['headers']['status-code']);
+            return;
+        }
+
+        $this->assertSame(204, $response['headers']['status-code']);
+        foreach ([
+            ['type' => 'rules', 'value' => 'https://example.com'],
+            ['type' => 'rules', 'value' => \str_repeat('a', 257)],
+            ['type' => 'unknown', 'value' => $domain],
+            ['type' => 'rules'],
+            ['value' => $domain],
+        ] as $params) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+        }
+    }
+
     public function testListScopePages(): void
     {
         $headers = [

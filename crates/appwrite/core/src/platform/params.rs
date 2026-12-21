@@ -372,6 +372,18 @@ impl<'a> ActionContext<'a> {
         crate::console::email::render(&self.0.state, template_id, locale).await
     }
 
+    pub async fn check_rule_domain(&self, domain: &str) -> Result<()> {
+        let state = &self.0.state;
+        state.config.rule_domains.validate(domain, &state.platform_hostnames())?;
+        let db = self.platform_db()?;
+        // A domain is unique across all projects. Only disclose whether it is taken.
+        let rule = db.authorization().skip(db.find_one("rules", vec![Query::equal("domain", [domain])])).await?;
+        if !rule.is_empty() {
+            return Err(crate::Error::new(crate::ErrorType::ResourceAlreadyExists));
+        }
+        Ok(())
+    }
+
     pub fn console_variables(&self) -> Option<&crate::console::variables::Settings> {
         self.0.state.console_variables.as_ref()
     }
