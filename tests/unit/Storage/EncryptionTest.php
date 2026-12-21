@@ -187,6 +187,18 @@ final class EncryptionTest extends TestCase
         $this->assertDoesNotUnwrap($envelope + ['version' => '1'], $project, $bucket, 'photo');
     }
 
+    public function testAnEnvelopeWithAnyProjectKeyFieldNeverFallsBackToTheMasterKey(): void
+    {
+        $project = $this->project('7');
+        $legacy = ['key' => \base64_encode(Cipher::generate()->wrap('first-key')), 'version' => '1'];
+
+        // As Rust does: a projectKey field, whatever its value, is a project envelope
+        foreach ([null, '', 7, ['7', '1']] as $projectKey) {
+            $this->assertDoesNotUnwrap(['key' => $legacy['key'], 'projectKey' => $projectKey], $project, $this->bucket('3'), 'photo');
+            $this->assertDoesNotUnwrap($legacy + ['projectKey' => $projectKey], $project, $this->bucket('3'), 'photo');
+        }
+    }
+
     public function testRangesAndStreamsReadNewFilesSegmentBySegment(): void
     {
         $project = $this->project('7');
@@ -208,7 +220,7 @@ final class EncryptionTest extends TestCase
     }
 
     /**
-     * @param array<string, string> $envelope
+     * @param array<string, mixed> $envelope
      */
     private function assertDoesNotUnwrap(array $envelope, Document $project, Document $bucket, string $fileId): void
     {
