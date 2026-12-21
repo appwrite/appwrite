@@ -160,7 +160,7 @@ Appwrite includes these services in one project:
 - **[Sites](/docs/products/sites)** for hosting your frontend next to your backend
 - **[Webhooks](/docs/apis/webhooks)** for sending events to other services
 
-# Appwrite vs InstantDB: pricing
+# Pricing
 
 | | Appwrite | InstantDB |
 | --- | --- | --- |
@@ -202,7 +202,7 @@ Moving an InstantDB app to Appwrite takes seven steps:
 
 Test authentication, relationships, permissions, and realtime behavior before you switch production traffic.
 
-# Appwrite vs InstantDB: the verdict
+# The verdict
 
 InstantDB made realtime apps simple to build, and its open-source code is still available. With Instant Cloud closing, Appwrite gives teams a managed path forward with realtime, presence, and a complete backend in one platform.
 
@@ -211,8 +211,7 @@ InstantDB made realtime apps simple to build, and its open-source code is still 
 | **Appwrite** | A complete, managed backend with realtime, functions, messaging, and hosting that scales from prototype to production |
 | **Self-hosted InstantDB** | To keep InstantDB's client-side query model and run the infrastructure yourself |
 
-[Start building on Appwrite Cloud](https://cloud.appwrite.io) for free, or compare more options:
-
+- [Start building on Appwrite Cloud](https://cloud.appwrite.io)
 - [Appwrite vs PocketBase: key differences](/blog/post/appwrite-vs-pocketbase)
 - [Appwrite vs Firebase: an open source alternative](/blog/post/open-source-firebase-alternative)
 - [Appwrite vs Supabase: a comparison of backend platforms](/blog/post/appwrite-compared-to-supabase)
