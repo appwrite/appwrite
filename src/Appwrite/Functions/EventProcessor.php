@@ -45,7 +45,13 @@ class EventProcessor
         );
 
         $ttl = 3600; // 1 hour cache TTL
-        $cachedFunctionEvents = $dbForProject->getCache()->load($cacheKey, $ttl);
+        try {
+            $cachedFunctionEvents = $dbForProject->getCache()->load($cacheKey, $ttl);
+        } catch (\Throwable $th) {
+            // Read as a miss: the functions themselves can still be scanned.
+            Span::add('functions.events.cache.error', $th::class);
+            $cachedFunctionEvents = false;
+        }
 
         if ($cachedFunctionEvents !== false) {
             $decoded = \json_decode($cachedFunctionEvents, true);
@@ -80,7 +86,11 @@ class EventProcessor
         }
 
         $uniqueEvents = $this->getEventMap($events);
-        $dbForProject->getCache()->save($cacheKey, \json_encode($uniqueEvents));
+        try {
+            $dbForProject->getCache()->save($cacheKey, \json_encode($uniqueEvents));
+        } catch (\Throwable $th) {
+            Span::add('functions.events.cache.error', $th::class);
+        }
 
         return $uniqueEvents;
     }

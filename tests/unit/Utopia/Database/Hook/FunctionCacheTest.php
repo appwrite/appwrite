@@ -159,6 +159,47 @@ final class FunctionCacheTest extends TestCase
         $this->assertSame(['users.*.create' => true], $processor->getFunctionsEvents($this->project, $database));
     }
 
+    #[DataProvider('cacheOperations')]
+    public function testAFailedCacheOperationStillReturnsTheEvents(string $operation): void
+    {
+        $cache = new class ($operation) extends MemoryCache {
+            public function __construct(private readonly string $failing)
+            {
+            }
+
+            public function load(string $key, int $ttl, string $hash = ''): mixed
+            {
+                $this->fail('load', $key);
+
+                return parent::load($key, $ttl, $hash);
+            }
+
+            public function save(string $key, array|string $data, string $hash = '', int $ttl = 0): bool|string|array
+            {
+                $this->fail('save', $key);
+
+                return parent::save($key, $data, $hash, $ttl);
+            }
+
+            private function fail(string $operation, string $key): void
+            {
+                if ($operation === $this->failing && \str_ends_with($key, ':functions:events')) {
+                    throw new \RuntimeException('Redis went away');
+                }
+            }
+        };
+        $this->database->setCache(new Cache($cache));
+        $this->addFunction(['users.*.create']);
+
+        $this->assertSame(['users.*.create' => true], (new EventProcessor())->getFunctionsEvents($this->project, $this->database));
+    }
+
+    public static function cacheOperations(): \Iterator
+    {
+        yield 'load' => ['load'];
+        yield 'save' => ['save'];
+    }
+
     public static function handledEvents(): \Iterator
     {
         yield 'create' => [Event::DocumentCreate, true];
