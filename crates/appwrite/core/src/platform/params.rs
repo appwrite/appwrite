@@ -134,13 +134,10 @@ impl<'a> ActionContext<'a> {
         self.0.platform_db()
     }
 
-    /// Health checks expose pool aliases only, in configuration order.
-    pub fn database_health_pools(&self) -> Vec<String> {
-        crate::config::database_health_pools(&self.0.state.config.databases)
-    }
-
-    pub async fn ping_database_pool(&self, name: &str) -> bool {
-        self.0.state.databases.ping_pool(name).await
+    /// Database health exposes pool aliases and elapsed milliseconds in configuration order.
+    pub async fn database_health(&self) -> Result<Vec<(String, u64)>> {
+        let pools = crate::config::database_health_pools(&self.0.state.config.databases);
+        self.0.state.databases.health(pools).await
     }
 
     /// Mark the request immediately before its first side effect so PHP cannot
