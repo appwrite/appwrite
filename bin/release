@@ -28,11 +28,12 @@ final class Release
     private const string COMPOSE = 'docker-compose.yml';
     private const string MIGRATION = 'src/Appwrite/Migration/Migration.php';
     private const array READMES = ['README.md', 'README-CN.md'];
-    private const string VARIABLES = 'app/config/variables.php';
+    private const string VARIABLES = 'app/config/variables.json';
+    private const string VARIABLES_LEGACY = 'app/config/variables.php';
 
     /**
      * Compose variables that are deliberately not user-configurable, so they have
-     * no definition in app/config/variables.php.
+     * no definition in app/config/variables.json.
      */
     private const array INTERNAL = [
         '_APP_MQTT_WS_PORT', // broker's internal listener; Traefik routes to it by number
@@ -559,13 +560,30 @@ final class Release
     }
 
     /**
-     * Variables defined in app/config/variables.php, mapped to their introduction.
+     * Variables defined in app/config/variables.json (or legacy variables.php on older tags),
+     * mapped to their introduction.
      *
      * @return array<string, string>
      */
     private function definitions(?string $commit = null): array
     {
-        $content = $this->read(self::VARIABLES, $commit);
+        $useJson = $commit === null
+            ? is_file(self::VARIABLES)
+            : $this->existsInCommit(self::VARIABLES, $commit);
+
+        if ($useJson) {
+            $categories = json_decode($this->read(self::VARIABLES, $commit), true, 512, JSON_THROW_ON_ERROR);
+            $definitions = [];
+            foreach ($categories as $category) {
+                foreach ($category['variables'] ?? [] as $variable) {
+                    $definitions[$variable['name']] = $variable['introduction'] ?? '';
+                }
+            }
+
+            return $definitions;
+        }
+
+        $content = $this->read(self::VARIABLES_LEGACY, $commit);
         $definitions = [];
         $position = 0;
         while (($position = strpos($content, "'name' => '", $position)) !== false) {
@@ -579,6 +597,15 @@ final class Release
         }
 
         return $definitions;
+    }
+
+    private function existsInCommit(string $path, string $commit): bool
+    {
+        $output = [];
+        $status = 0;
+        exec('git cat-file -e ' . escapeshellarg("{$commit}:{$path}") . ' 2>/dev/null', $output, $status);
+
+        return $status === 0;
     }
 
     /**

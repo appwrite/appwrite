@@ -522,6 +522,13 @@ export const heSharedUiDictionary: Record<string, string> = {
   Runtime: 'סביבת ריצה',
   'Same as saved filter': 'זהה לסינון השמור',
   'Same name as a project variable': 'שם זהה למשתנה פרויקט',
+  'Inherited from project': 'עוברים בירושה מהפרויקט',
+  'Override value': 'הגדרת ערך משלכם',
+  'Update project variable': 'עדכון משתנה הפרויקט',
+  Overridden: 'נדרס',
+  'Overrides project': 'גובר על הפרויקט',
+  'Used instead of the project variable with the same key. Delete it to use the project value again.':
+    'משמש במקום משתנה הפרויקט עם אותו מפתח. מחקו אותו כדי לחזור לערך של הפרויקט.',
   'Save current filters with a name:': 'שמירת הסינונים הנוכחיים עם שם:',
   'Save filter': 'שמירת סינון',
   'Save for later': 'שמירה לאחר כך',

@@ -21,11 +21,93 @@ use utopia_database::{Database, Document, PermissionType};
 use super::documents::{Attributes, entries, json_fields};
 use crate::Result;
 
+/// The onboarding stages (`app/config/onboarding.json`).
+pub const ONBOARDING: &[&str] = &[
+    "project.createWebPlatform",
+    "project.createAndroidPlatform",
+    "project.createApplePlatform",
+    "project.createWindowsPlatform",
+    "project.createLinuxPlatform",
+    "project.createKey",
+    "organization.createProjectKey",
+    "cli.install",
+    "mcp.install",
+    "app.request",
+    "users.create",
+    "account.create",
+    "account.createAnonymousSession",
+    "teams.create",
+    "tablesDB.create",
+    "tablesDB.createTable",
+    "tablesDB.createRow",
+    "documentsDB.create",
+    "documentsDB.createCollection",
+    "documentsDB.createDocument",
+    "vectorsDB.create",
+    "vectorsDB.createCollection",
+    "vectorsDB.createDocument",
+    "databases.create",
+    "databases.createCollection",
+    "databases.createDocument",
+    "mysql.create",
+    "postgresql.create",
+    "mongo.create",
+    "storage.createBucket",
+    "storage.createFile",
+    "functions.create",
+    "functions.createDeployment",
+    "functions.createTemplateDeployment",
+    "functions.createVcsDeployment",
+    "functions.updateFunctionDeployment",
+    "messaging.createTopic",
+    "messaging.createMailgunProvider",
+    "messaging.createSendgridProvider",
+    "messaging.createSesProvider",
+    "messaging.createResendProvider",
+    "messaging.createSmtpProvider",
+    "messaging.createSMTPProvider",
+    "messaging.createBirdEmailProvider",
+    "messaging.createMsg91Provider",
+    "messaging.createTelesignProvider",
+    "messaging.createTextmagicProvider",
+    "messaging.createTelnyxProvider",
+    "messaging.createTwilioProvider",
+    "messaging.createVonageProvider",
+    "messaging.createBirdSMSProvider",
+    "messaging.createFcmProvider",
+    "messaging.createFCMProvider",
+    "messaging.createApnsProvider",
+    "messaging.createAPNSProvider",
+    "sites.create",
+    "sites.createDeployment",
+    "sites.createTemplateDeployment",
+    "sites.createVcsDeployment",
+    "sites.updateSiteDeployment",
+    "videos.create",
+    "project.createVideoProfile",
+    "videos.createRendition",
+    "videos.createCaption",
+    "videos.getTimeline",
+    "videos.getHlsManifest",
+    "videos.getDashManifest",
+    "videos.getCmafHlsManifest",
+    "videos.getCmafDashManifest",
+    "analytics.createProperty",
+    "analytics.createEvent",
+    "monitors.createHttpMonitor",
+    "monitors.createDnsMonitor",
+    "monitors.createTcpMonitor",
+    "monitors.createSmtpMonitor",
+    "monitors.createUsageMonitor",
+    "reviews.createRepository",
+    "reviews.updateInstallation",
+];
+
 /// A project API key (`keys` with `resourceType = projects`).
 #[derive(Debug, Clone)]
 pub struct Key {
     pub id: String,
-    pub sequence: i64,
+    pub sequence: String,
     pub name: String,
     pub scopes: Vec<String>,
     /// Decrypted secret (`standard_<hex>`).
@@ -49,7 +131,7 @@ impl From<&Document> for Key {
     fn from(k: &Document) -> Self {
         Key {
             id: k.id().to_owned(),
-            sequence: k.sequence_i64(),
+            sequence: k.sequence_text(),
             name: k.string_or_empty("name"),
             scopes: k.strings("scopes"),
             secret: k.string_or_empty("secret"),
@@ -144,8 +226,14 @@ impl Project {
         self.id == Self::CONSOLE
     }
 
-    pub fn sequence_i64(&self) -> i64 {
-        self.sequence.parse().unwrap_or(0)
+    /// The tenant of the project's rows under shared tables: its sequence, as the adapter
+    /// stores one (an integer on the SQL adapters, the UUID itself on MongoDB).
+    pub fn tenant(&self) -> utopia_database::Value {
+        match self.sequence.parse::<i64>() {
+            Ok(sequence) => utopia_database::Value::Int(sequence),
+            Err(_) if self.sequence.is_empty() => utopia_database::Value::Int(0),
+            Err(_) => utopia_database::Value::from(self.sequence.as_str()),
+        }
     }
 
     /// The console project (`app/config/console.php`).
@@ -198,6 +286,7 @@ impl Project {
             ("gitlab", "_APP_CONSOLE_GITLAB_SECRET", "_APP_CONSOLE_GITLAB_APP_ID"),
             ("bitbucket", "_APP_CONSOLE_BITBUCKET_SECRET", "_APP_CONSOLE_BITBUCKET_APP_ID"),
             ("google", "_APP_CONSOLE_GOOGLE_SECRET", "_APP_CONSOLE_GOOGLE_APP_ID"),
+            ("chatgpt", "_APP_CONSOLE_CHATGPT_SECRET", "_APP_CONSOLE_CHATGPT_APP_ID"),
         ] {
             let mut secret = utopia_system::env_or(secret, "").into_owned();
             if provider == "gitlab" && !secret.is_empty() {
@@ -605,7 +694,7 @@ mod tests {
         project.put("status", "paused".into());
         let p = Project::from(&project);
         assert_eq!(p.sequence, "42");
-        assert_eq!(p.keys[0].sequence, 7);
+        assert_eq!(p.keys[0].sequence, "7");
         assert!(p.keys[0].with_new_sdk("php").is_none());
         assert_eq!(
             p.keys[0].with_new_sdk("rust"),

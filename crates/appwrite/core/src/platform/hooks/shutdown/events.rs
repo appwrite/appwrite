@@ -23,8 +23,8 @@ impl Job {
         let member = serde_json::from_slice::<Value>(&self.payload)
             .ok()
             .and_then(|p| p.get("userId").and_then(Value::as_str).map(str::to_owned));
-        let target = match &self.database {
-            Some(database) => {
+        let target = match (&self.database, &self.bucket) {
+            (Some(database), _) => {
                 // `fromPayload()` reads the payload as rendered, before the sensitive keys go.
                 let payload = serde_json::from_slice::<Value>(&self.payload).unwrap_or(Value::Null);
                 event::database_realtime_target(
@@ -35,11 +35,15 @@ impl Job {
                     database.document_security,
                 )
             }
-            None if first.starts_with("functions.") => {
+            (None, Some(bucket)) => {
+                let payload = serde_json::from_slice::<Value>(&self.payload).unwrap_or(Value::Null);
+                event::bucket_realtime_target(first, &payload, &bucket.read, bucket.file_security)
+            }
+            (None, None) if first.starts_with("functions.") => {
                 let payload = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
                 event::execution_realtime_target(first, &self.project.id, &payload)
             }
-            None => event::realtime_target(first, member.as_deref()),
+            (None, None) => event::realtime_target(first, member.as_deref()),
         };
         let Some(target) = target else { return };
         let Some(message) = event::realtime_message(&self.project.id, &target, user_id, events, payload) else {

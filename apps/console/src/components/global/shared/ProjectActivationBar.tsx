@@ -53,7 +53,6 @@ import {
 import { accountConsentsQueryOptions } from '@/lib/react-query/hooks/account-applications'
 import { registerConsoleRealtimeListener } from '@/lib/realtime/console-hub'
 import { PROJECT_CHANNELS } from '@/lib/realtime/constants'
-import { parseOnboardingPrefs, type UserPrefs } from '@/lib/user-prefs-keys'
 import { cn } from '@/lib/utils'
 
 /**
@@ -301,24 +300,14 @@ export function ProjectActivationBar({
   const requestCreditsOffered =
     rewards.eligible && !rewards.claimed.includes('api')
 
-  // `useAuth` types the account loosely; only a signed-in user has prefs.
-  const accountPrefs =
-    account && typeof account === 'object' && 'prefs' in account
-      ? (account.prefs as UserPrefs | undefined)
-      : undefined
-  const building = useMemo(
-    () => parseOnboardingPrefs(accountPrefs).building,
-    [accountPrefs],
-  )
   const firstPrompt = useMemo(
     () =>
       buildProjectFirstPrompt({
         projectName: cachedProject?.name || t('My first project'),
-        building,
         analytics: features.analytics,
         translate: t,
       }),
-    [building, cachedProject?.name, features.analytics, t],
+    [cachedProject?.name, features.analytics, t],
   )
 
   if (!eligible) return null

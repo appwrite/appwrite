@@ -17,8 +17,8 @@ use utopia_telemetry::{Kind, MemoryTelemetry};
 #[utopia_async::test]
 async fn live_creates_and_updates_check_the_writer_after_send() {
     support::set_encryption_key();
-    check_http("readback-http", "cloud", 1.0, 5).await;
-    check_http("readback-off", "cloud", 0.0, 5).await;
+    check_http("readback-http", "cloud", 1.0, 9).await;
+    check_http("readback-off", "cloud", 0.0, 9).await;
     check_http("readback-ce", "self-hosted", 1.0, 0).await;
 }
 
@@ -82,6 +82,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
         Arc::new(DefaultHooks),
         |config| {
             config.create_readback_rate = rate;
+            config.openssl_key_v1 = support::OPENSSL_KEY.to_owned();
             // Force the burst through one active reader.
             config.db_pool_size = 2;
         },
@@ -117,6 +118,15 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             "/v1/databases/legacy/collections/vaults/documents/v",
             json!({"data":{"text":"new","ratio":42,"weights":[-2,0.5]},"permissions":[]}),
         ),
+        ("PATCH", "/v1/databases/legacy/collections/books/documents/b1/pages/increment", json!({"max":413})),
+        ("PATCH", "/v1/tablesdb/legacy/tables/books/rows/b2/pages/decrement", json!({"min":473})),
+        // An upsert reads back whether it creates the row or replaces one whose own readback is done.
+        ("PUT", "/v1/tablesdb/tables/tables/people/rows/fresh", json!({"data":{"name":"Fourth"}})),
+        (
+            "PUT",
+            "/v1/tablesdb/tables/tables/people/rows/next",
+            json!({"data":{"name":"Fifth"},"permissions":["read(\"any\")"]}),
+        ),
     ] {
         if expected > 0 && method == "PATCH" {
             utopia_async::timeout(Duration::from_secs(5), async {
@@ -144,7 +154,12 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             if expected > 0 {
                 // MemoryTelemetry retains only the last per-request receipt counter.
                 let receipts = telemetry.points(Kind::Counter, "databases.writes.committed").unwrap();
-                let route = if path.ends_with("/v") { "updateDocument" } else { "updateRow" };
+                let route = match path.rsplit('/').next().unwrap() {
+                    "increment" => "incrementDocumentAttribute",
+                    "decrement" => "decrementRowColumn",
+                    "v" => "updateDocument",
+                    _ => "updateRow",
+                };
                 assert_eq!(receipts.len(), 1);
                 assert_eq!(receipts[0].attributes, vec![("operation".into(), route.into())]);
             }
@@ -153,6 +168,12 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 assert!(body.contains(r#""ratio":42,"#) || body.contains(r#""ratio":42}"#));
                 assert!(body.contains(r#""secret":"sealed""#) && body.contains(r#""$permissions":[]"#));
             }
+        } else if method == "PUT" {
+            let created = path.ends_with("/fresh");
+            // PHP answers 200 on both paths.
+            assert!(answer.starts_with(b"HTTP/1.1 200"), "{path}");
+            let body = String::from_utf8_lossy(&answer);
+            assert!(body.contains(if created { r#""name":"Fourth""# } else { r#""name":"Fifth""# }), "{path}");
         } else {
             assert!(answer.starts_with(b"HTTP/1.1 201"));
         }
@@ -177,6 +198,8 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 {
                     assert!(started.elapsed() >= Duration::from_millis(50));
                     assert!(line.contains("attribute") && line.contains("name") && line.contains("unchanged"));
+                    // The line names the engine and says no row was read first for an insert.
+                    assert!(line.contains(r#"adapter="sqlite""#) && line.contains(r#"row_lock="none""#), "{line}");
                     assert!(!line.contains("Third") && !line.contains("stored-marker") && !line.contains("another"));
                     break;
                 }
@@ -188,12 +211,27 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     }
     stop.send(()).unwrap();
     server.await.unwrap().unwrap();
+    if probe {
+        let output = log.0.lock().unwrap();
+        let logs = String::from_utf8_lossy(&output);
+        for route in ["incrementDocumentAttribute", "decrementRowColumn"] {
+            assert!(logs.lines().any(|line| line.contains(route) && line.contains("database update readback")));
+        }
+    }
     assert_eq!(points().len(), expected);
     let eligible = || telemetry.points(Kind::Counter, "databases.creates.eligible").unwrap_or_default();
     assert_eq!(eligible().len(), expected);
     if expected > 0 {
         let (word, reason) = if rate == 0.0 { ("skipped", "sampling") } else { ("match", "none") };
-        for (operation, count) in [("createDocument", 1), ("createRow", 2), ("updateDocument", 1), ("updateRow", 1)] {
+        for (operation, count) in [
+            ("createDocument", 1),
+            ("createRow", 2),
+            ("updateDocument", 1),
+            ("updateRow", 1),
+            ("upsertRow", 2),
+            ("incrementDocumentAttribute", 1),
+            ("decrementRowColumn", 1),
+        ] {
             let labels = vec![("operation".into(), operation.into())];
             assert_eq!(eligible().iter().filter(|p| p.attributes == labels).count(), count);
             let mismatches = usize::from(probe && operation == "createRow");
@@ -216,6 +254,44 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 result.unwrap();
                 assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
             }
+            // An upsert reads back on both of its paths: the row it creates and the row it
+            // replaces. Permissions and dates are part of the comparison.
+            let upserted = |ratio: i64| support::document("upserted", &["any"], &[("ratio", Value::Int(ratio))]);
+            for ratio in [7, 9] {
+                // Test for SUCCESS: first the create path, then the replace path.
+                let (written, snapshot) = capture(db.upsert_document(&vaults, upserted(ratio))).await;
+                assert_eq!(written.unwrap().get("ratio"), Some(&Value::Int(ratio)));
+                assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Match, "upsert {ratio}");
+            }
+            // Test for FAILURE: a later write to the row reads back as Changed.
+            let (written, snapshot) = capture(db.upsert_document(&vaults, upserted(11))).await;
+            written.unwrap();
+            let mut later = Document::default();
+            later.put("ratio", Value::Int(12));
+            db.update_document(&vaults, "upserted", later).await.unwrap();
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Changed);
+            // Test for FAILURE: a stored value that differs at the same version is a Mismatch.
+            let (written, snapshot) = capture(db.upsert_document(&vaults, upserted(13))).await;
+            written.unwrap();
+            let change = format!("UPDATE {table} SET ratio = 14 WHERE _uid = 'upserted'");
+            sql.raw_mutation(&change, Default::default()).await.unwrap();
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Mismatch);
+            // Test for FAILURE: so are stored permissions that differ from the ones written.
+            let (written, snapshot) = capture(db.upsert_document(&vaults, upserted(15))).await;
+            written.unwrap();
+            let loss = format!("UPDATE {table} SET _permissions = '[]' WHERE _uid = 'upserted'");
+            assert_eq!(sql.raw_mutation(&loss, Default::default()).await.unwrap(), 1);
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Mismatch);
+
+            // A counter returns the old timestamp. Using it for the comparison
+            // would misclassify corruption at the written version as Changed.
+            let (written, snapshot) =
+                capture_update(db.increase_document_attribute(&vaults, "v", "ratio", Value::Int(1), None)).await;
+            written.unwrap();
+            let change = format!("UPDATE {table} SET ratio = 99 WHERE _uid = 'v'");
+            sql.raw_mutation(&change, Default::default()).await.unwrap();
+            assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Mismatch);
+
             // The integer response must agree exactly with the writer. Rounding
             // an integer to a double or accepting a nearby fraction would hide loss.
             for (input, stored) in [(42_i64, "42.000000000001"), (9_007_199_254_740_993, "9007199254740992")] {
@@ -258,13 +334,128 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             assert_eq!(verdict, Verdict::Mismatch);
             let detail = detail.unwrap();
             assert_eq!(detail.fields(), &[("grant_rows", "$permissions".into())]);
+            // An update records the engine and that it held its row until commit.
+            assert_eq!(detail.engine(), "sqlite");
+            assert_eq!(detail.row_locked(), Some(true));
             let edit = format!("UPDATE {table} SET text = 'later' WHERE _uid = 'v'");
             assert_eq!(sql.raw_mutation(&edit, Default::default()).await.unwrap(), 1);
             assert!(detail.changed().await.unwrap());
             exercise_drops_and_failure(platform, &seeded, &telemetry).await;
+            let output = log.0.lock().unwrap();
+            let logs = String::from_utf8_lossy(&output);
+            let gone =
+                logs.lines().find(|line| line.contains("database create readback") && line.contains("gone")).unwrap();
+            assert!(gone.contains("absent"));
+            let sequence = gone.split_whitespace().find(|field| field.starts_with("row_sequence=")).unwrap();
+            let key = gone.split_once("correlation=\"").unwrap().1.split('"').next().unwrap();
+            assert_eq!(key.len(), 32);
+            assert!(key.bytes().all(|b| b.is_ascii_hexdigit()));
+            for route in ["createRow", "deleteRow"] {
+                assert!(logs.lines().any(|line| line.contains("database write receipt")
+                    && line.contains(route)
+                    && line.contains(key)
+                    && line.split_whitespace().any(|field| field == sequence)));
+            }
+            let missing: Vec<_> = logs
+                .lines()
+                .filter(|line| line.contains("database create readback") && line.contains("word=\"missing\""))
+                .collect();
+            assert_eq!(missing.len(), 3);
+            assert!(
+                missing
+                    .iter()
+                    .all(|line| line.contains("absent") && line.contains("correlation=") && !line.contains(key))
+            );
+            for line in logs
+                .lines()
+                .filter(|line| line.contains("database write receipt") || line.contains("database create readback"))
+            {
+                assert!(
+                    !line.contains("held3")
+                        && !line.contains("held4")
+                        && !line.contains("held5")
+                        && !line.contains("held6")
+                );
+                assert!(!line.contains(support::OPENSSL_KEY));
+            }
             assert_eq!(eligible().len(), expected + 66);
             assert_eq!(points().len(), eligible().len());
         }
+    }
+    support::remove_databases(test);
+}
+
+// A correct foreign key alone cannot prove the nested write was stored.
+#[utopia_async::test]
+async fn readback_checks_the_child_even_after_the_parent_changes() {
+    use utopia_database::database::{Hook, readback::capture_link};
+    use utopia_database::hook::relationships::Relationships;
+    use utopia_database::{Attribute, Relationship};
+
+    support::set_encryption_key();
+    let test = "readback-linked";
+    let seeded = support::seed(&support::pools(test).await).await;
+    let db = &seeded.db;
+    let name = support::column(Attribute::string("name", 128), "string");
+    let teams = support::collection_of(db, &seeded.legacy, "legacy", "teams", &[], false, true, vec![name]).await;
+    let team = support::relationship_column("team", "teams", "manyToOne", "players", "parent", false);
+    let players = support::collection_of(db, &seeded.legacy, "legacy", "players", &[], false, true, vec![team]).await;
+    let link = Relationship::many_to_one(&teams).key("team").two_way(false).two_way_key("players");
+    db.create_relationship(&players, link).await.unwrap();
+    db.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
+    let sql = db.adapter().raw_query().unwrap();
+    for (id, verdict) in [
+        ("same", Verdict::Match),
+        ("moved", Verdict::Changed),
+        ("corrupt", Verdict::Mismatch),
+        ("gone", Verdict::Missing),
+    ] {
+        let child = support::document(id, &[], &[("name", Value::from("New"))]);
+        let parent = support::document(id, &[], &[("team", Value::from(child))]);
+        let insert = db.with_transaction(|| db.create_documents(&players, vec![parent.clone()], 1, None));
+        let (result, snapshot) = capture_link(&players, "team", &teams, capture(insert)).await;
+        assert_eq!(result.unwrap(), 1);
+        let table = format!("{}_{teams}", db.namespace());
+        if verdict == Verdict::Mismatch {
+            let edit = format!("UPDATE {table} SET name = 'other' WHERE _uid = 'corrupt'");
+            assert_eq!(sql.raw_mutation(&edit, Default::default()).await.unwrap(), 1);
+        }
+        if matches!(verdict, Verdict::Changed | Verdict::Mismatch) {
+            let move_link = format!("UPDATE {}_{players} SET team = 'same' WHERE _uid = '{id}'", db.namespace());
+            assert_eq!(sql.raw_mutation(&move_link, Default::default()).await.unwrap(), 1);
+        } else if verdict == Verdict::Missing {
+            let clear = format!("UPDATE {}_{players} SET team = NULL WHERE _uid = 'gone'", db.namespace());
+            sql.raw_mutation(&clear, Default::default()).await.unwrap();
+            let delete = format!("DELETE FROM {table} WHERE _uid = 'gone'");
+            assert_eq!(sql.raw_mutation(&delete, Default::default()).await.unwrap(), 1);
+        }
+        assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
+    }
+    // A link by ID writes only the parent. Under nested sampling this
+    // must produce a skipped sample even though the linked row exists.
+    let parent = support::document("link-only", &[], &[("team", Value::from("same"))]);
+    let insert = db.with_transaction(|| db.create_documents(&players, vec![parent.clone()], 1, None));
+    let (result, snapshot) = capture_link(&players, "team", &teams, capture(insert)).await;
+    assert_eq!(result.unwrap(), 1);
+    assert!(snapshot.is_none());
+
+    // Parent and child share an ID. The child must use its own locked
+    // image, including when a previously absent ID is created by PATCH.
+    for (id, name, verdict) in
+        [("same", "Edited", Verdict::Match), ("new", "Created", Verdict::Match), ("new", "Again", Verdict::Mismatch)]
+    {
+        let mut child = Document::default();
+        child.put("$id", Value::from(id)).put("name", Value::from(name));
+        let mut patch = Document::default();
+        patch.put("team", Value::from(child));
+        let update = db.update_document(&players, "same", patch);
+        let (result, snapshot) = capture_link(&players, "team", &teams, capture_update(update)).await;
+        result.unwrap();
+        if verdict == Verdict::Mismatch {
+            let edit = format!("UPDATE {}_{teams} SET name = 'other' WHERE _uid = 'new'", db.namespace());
+            assert_eq!(sql.raw_mutation(&edit, Default::default()).await.unwrap(), 1);
+        }
+        assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
     }
     support::remove_databases(test);
 }
@@ -390,7 +581,7 @@ fn count_outcomes(telemetry: &MemoryTelemetry, operation: &str, word: &str, reas
         .count()
 }
 
-// Hold 64 committed responses before transport. Flush 48 together through
+// Hold 64 committed responses before transport. Flush 44 together through
 // one reader, drop 14, exhaust the wait budget once and fail the final read.
 async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded, telemetry: &MemoryTelemetry) {
     use utopia_http::{Request, Response};
@@ -398,6 +589,19 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     assert_eq!(readers.available_permits(), 1);
     let mut service = platform.into_service();
     let key = support::key(&["rows.write"]);
+    // Replace the row before get_sequences can fetch its ID. SQLite restores
+    // last_insert_rowid to the outer INSERT when the trigger returns.
+    let table = format!("{}_{}", seeded.db.namespace(), seeded.people);
+    let (tenant, value) = if seeded.db.shared_tables() { (", _tenant", ", NEW._tenant") } else { ("", "") };
+    let trigger = format!(
+        "CREATE TRIGGER reuse_before_capture AFTER INSERT ON {table} WHEN NEW._uid = 'held6' AND NEW.name = 'Held'
+         BEGIN
+           DELETE FROM {table} WHERE _id = NEW._id;
+           INSERT INTO {table} (_id, _uid, _createdAt, _updatedAt, _permissions, name{tenant})
+           VALUES (NEW._id + 10000, NEW._uid, NEW._createdAt, NEW._updatedAt, NEW._permissions, 'Replacement'{value});
+         END"
+    );
+    seeded.db.adapter().raw_query().unwrap().raw_mutation(&trigger, Default::default()).await.unwrap();
     let mut held = Vec::new();
     for i in (1..=65).chain([65]) {
         let request = Request::new(
@@ -436,9 +640,31 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
     assert_eq!(service.call(request).await.unwrap().status().as_u16(), 200);
     assert_eq!(count_outcomes(telemetry, "updateRow", "skipped", "capacity"), 1);
+    // Hold the committed POST responses while independent DELETE requests run.
+    // The writer sees Missing in all four cases. Only the first DELETE has a
+    // confirmed receipt for the original sequence.
+    let witnessed = held.remove(2);
+    let unobserved = held.remove(2);
+    let reused = held.remove(2);
+    let early_reuse = held.remove(2);
+    assert!(seeded.db.delete_document(&seeded.people, "held4").await.unwrap());
+    assert!(seeded.db.delete_document(&seeded.people, "held5").await.unwrap());
+    let replacement = support::document("held5", &[], &[("name", Value::from("Replacement"))]);
+    seeded.db.create_document(&seeded.people, replacement).await.unwrap();
+    for id in ["held3", "held5", "held6"] {
+        let request = Request::new(
+            "DELETE",
+            &format!("/v1/tablesdb/tables/tables/people/rows/{id}"),
+            [("host", "localhost"), ("x-appwrite-project", "p1"), ("x-appwrite-key", key.as_str())],
+            Default::default(),
+        );
+        std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+        assert_eq!(service.call(request).await.unwrap().status().as_u16(), 204);
+    }
+
     let failure = held.remove(0);
     let delayed = held.remove(0);
-    let burst = Arc::new(std::sync::Mutex::new(held.drain(..48).collect::<Vec<_>>()));
+    let burst = Arc::new(std::sync::Mutex::new(held.drain(..44).collect::<Vec<_>>()));
     drop(held);
     assert_eq!(count("skipped", "send"), 14);
 
@@ -471,17 +697,32 @@ async fn exercise_drops_and_failure(platform: Platform, seeded: &support::Seeded
     };
     let before = count("match", "none");
     let busy = readers.acquire().await.unwrap();
-    futures_util::future::join_all((0..48).map(|_| flush())).await;
+    futures_util::future::join_all((0..44).map(|_| flush())).await;
     assert_eq!(count("match", "none"), before);
     drop(busy);
     utopia_async::timeout(Duration::from_secs(5), async {
-        while count("match", "none") < before + 48 {
+        while count("match", "none") < before + 44 {
             utopia_async::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .unwrap();
     assert_eq!(count("skipped", "capacity"), 1);
+    for (response, word, expected) in
+        [(witnessed, "gone", 1), (unobserved, "missing", 1), (reused, "missing", 2), (early_reuse, "missing", 3)]
+    {
+        burst.lock().unwrap().push(response);
+        flush().await;
+        utopia_async::timeout(Duration::from_secs(5), async {
+            while count(word, "none") < expected {
+                utopia_async::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    assert_eq!(count("missing", "none"), 3);
+    assert_eq!(count("gone", "none"), 1);
     let busy = readers.acquire().await.unwrap();
     burst.lock().unwrap().push(delayed);
     flush().await;

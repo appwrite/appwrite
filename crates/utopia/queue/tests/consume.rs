@@ -260,7 +260,7 @@ async fn no_prefetch_takes_no_more_than_the_slots() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-/// One write: its messages, how long after the batch's first message it began, and when it began
+/// One write: its messages, how long after the batch opened it began, and when it began
 /// and ended.
 type Write = (Vec<i64>, Duration, Instant, Instant);
 
@@ -268,7 +268,7 @@ type Write = (Vec<i64>, Duration, Instant, Instant);
 struct Recorder<'a> {
     written: &'a Mutex<Vec<Write>>,
     held: Vec<(i64, u64)>,
-    opened: Option<Instant>,
+    opened: Instant,
     /// Full at this many messages; 0 never.
     full_at: usize,
     /// How long a write takes.
@@ -277,7 +277,9 @@ struct Recorder<'a> {
 
 impl<'a> Recorder<'a> {
     fn new(written: &'a Mutex<Vec<Write>>, full_at: usize, takes: Duration) -> Self {
-        Self { written, held: Vec::new(), opened: None, full_at, takes }
+        // The worker sets the deadline just after constructing the batch. Rejecting
+        // delivery 0 takes time and does not restart the linger for delivery 1.
+        Self { written, held: Vec::new(), opened: Instant::now(), full_at, takes }
     }
 }
 
@@ -287,7 +289,6 @@ impl Batch for Recorder<'_> {
         if number(delivery) == 0 {
             return Err(Failure::Permanent);
         }
-        self.opened.get_or_insert_with(Instant::now);
         self.held.push((number(delivery), delivery.attempts));
         Ok(())
     }
@@ -301,7 +302,7 @@ impl Batch for Recorder<'_> {
         let began = Instant::now();
         tokio::time::sleep(self.takes).await;
         let numbers = self.held.iter().map(|(n, _)| *n).collect();
-        let after = began - self.opened.unwrap();
+        let after = began - self.opened;
         self.written.lock().unwrap().push((numbers, after, began, Instant::now()));
         Ok(self
             .held
@@ -329,7 +330,7 @@ async fn a_batch_is_written_once_its_linger_ends() {
     let mut first = written[0].0.clone();
     first.sort();
     assert_eq!(first, [1, 2, 3], "one write for the messages that arrived together, 0 refused by add");
-    assert!(written[0].1 >= Duration::from_millis(500), "written {:?} after its first message", written[0].1);
+    assert!(written[0].1 >= batches.linger, "written {:?} after the batch opened", written[0].1);
     assert_eq!(written[1].0, [2], "only the message its write failed comes back");
     assert_eq!(left(&js, &queue).await, (0, 1), "0 is dead-lettered, the rest committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();

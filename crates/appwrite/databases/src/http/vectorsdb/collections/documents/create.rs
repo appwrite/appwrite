@@ -35,12 +35,14 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(201, "document")],
     sdk_options: SdkOptions::Overloads {
+        deprecated: None,
         summary: None,
         parameters: &[
             Required("databaseId"), Required("collectionId"), Required("documentId"), Required("data"),
             Optional("permissions"), Optional("transactionId"),
         ],
         additional: &[SdkMethod {
+            deprecated: None,
             name: "createDocuments",
             summary: "Create documents",
             description: "/docs/references/vectorsdb/create-documents.md",

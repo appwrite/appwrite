@@ -393,7 +393,7 @@ async fn an_oauth2_token_signs_in_as_its_identity() {
     let mut token = utopia_database::Document::default();
     token.put("$id", Value::from("ot1"));
     token.put("userId", Value::from("u1"));
-    token.put("userInternalId", Value::from(ada.sequence_i64().to_string().as_str()));
+    token.put("userInternalId", Value::from(ada.sequence_text().as_str()));
     token.put("type", Value::Int(7));
     token.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("oauth-secret").unwrap().as_str()));
     token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
@@ -431,7 +431,7 @@ async fn a_qr_token_signs_in_as_the_user_who_approved_it() {
     let mut token = utopia_database::Document::default();
     token.put("$id", Value::from("qt1"));
     token.put("userId", Value::from("u1"));
-    token.put("userInternalId", Value::from(ada.sequence_i64().to_string().as_str()));
+    token.put("userInternalId", Value::from(ada.sequence_text().as_str()));
     token.put("type", Value::Int(13));
     token.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("qr-secret").unwrap().as_str()));
     token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));

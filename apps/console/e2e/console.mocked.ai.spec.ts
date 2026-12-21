@@ -524,6 +524,68 @@ test.describe('ai create generation', () => {
     })
   })
 
+  test('each type suggests its own models from the API, and says when there are none', async ({
+    page,
+  }) => {
+    const state = createAIState()
+    // No provider of the project lists a video model.
+    state.models.appwrite = state.models.appwrite.filter(
+      (model) => model.$id !== 'sora-2',
+    )
+    await open(page, GENERATIONS, state)
+    const drawer = await openCreateDrawer(page)
+    const model = drawer.getByLabel('Model')
+
+    await expect(model).toHaveValue('appwrite/gpt-5.2')
+    await drawer.getByRole('tab', { name: 'Speech' }).click()
+    await expect(model).toHaveValue('appwrite/gpt-4o-mini-tts')
+    const typed = (type: string) =>
+      sent(state, 'GET', '/ai/providers/appwrite/models').some((request) =>
+        queriesOf(request.url).some(
+          (query) =>
+            query.method === 'contains' &&
+            query.attribute === 'types' &&
+            query.values?.[0] === type,
+        ),
+      )
+    expect(typed('text')).toBe(true)
+    expect(typed('speech')).toBe(true)
+
+    await drawer.getByRole('tab', { name: 'Video' }).click()
+    await expect(
+      drawer.getByText('No provider of this project lists a video model.'),
+    ).toBeVisible()
+    await expect(model).toHaveValue('')
+    await expect(
+      drawer.getByRole('link', { name: 'Add provider' }),
+    ).toHaveAttribute('href', `${AI}/providers/create`)
+    // The model can still be typed.
+    await model.fill('openrouter/google/veo-3.1')
+    await expect(model).toHaveValue('openrouter/google/veo-3.1')
+    expect(unansweredProductCalls(state)).toEqual([])
+  })
+
+  test('says when the models could not be listed, rather than that there are none', async ({
+    page,
+  }) => {
+    const state = createAIState()
+    for (const provider of state.providers) {
+      state.brokenProviders.add(provider.$id)
+    }
+    await open(page, GENERATIONS, state)
+    const drawer = await openCreateDrawer(page)
+
+    await expect(
+      drawer.getByText(
+        'The models could not be listed. You can still type one.',
+      ),
+    ).toBeVisible()
+    await expect(
+      drawer.getByText('No provider of this project lists a text model.'),
+    ).toHaveCount(0)
+    await expect(drawer.getByLabel('Model')).toHaveValue('')
+  })
+
   test('opens prefilled from a provider link and cleans the URL', async ({
     page,
   }) => {

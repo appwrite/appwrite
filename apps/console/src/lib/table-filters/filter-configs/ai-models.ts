@@ -3,12 +3,29 @@
  * Attributes match the server's `Queries\AIModels::ALLOWED_ATTRIBUTES`.
  */
 
+import {
+  AI_GENERATION_TYPE_LABELS,
+  AI_GENERATION_TYPES,
+} from '@/lib/ai/generations'
 import { AI_REGIONS } from '@/lib/ai/providers'
 import { buildFilterQueryString } from '../operators'
 import type { FilterColumn, FilterMap } from '../types'
 
 export const aiModelsFilterColumns: FilterColumn[] = [
   { id: '$id', title: 'Model', type: 'string' },
+  // An array: the API finds the models it contains a type in.
+  {
+    id: 'types',
+    title: 'Type',
+    type: 'enum',
+    format: 'enum',
+    elements: AI_GENERATION_TYPES.map((type) => ({
+      value: type,
+      label: AI_GENERATION_TYPE_LABELS[type],
+    })),
+    array: true,
+    allowedOperators: ['contains'],
+  },
   { id: 'contextTokens', title: 'Context window', type: 'integer' },
   { id: 'maxOutputTokens', title: 'Max output', type: 'integer' },
   // An array: the API finds the models it contains a parameter in.

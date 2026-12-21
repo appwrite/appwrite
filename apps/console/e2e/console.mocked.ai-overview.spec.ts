@@ -51,9 +51,14 @@ test.describe('ai overview', () => {
       { timeout: 30_000 },
     )
 
-    // Usage comes first, with the way to the full usage page.
+    // Usage comes first: requests, input with the share read from the
+    // prompt cache, and output, with the way to the full usage page.
+    await expect(main(page).getByText('Cached input')).toBeVisible()
     const usage = card(page, 'Usage')
     await expect(usage.getByText('Last 24 hours')).toBeVisible()
+    await expect(usage.getByText('Input tokens')).toBeVisible()
+    await expect(usage.getByText('40% cached')).toBeVisible()
+    await expect(usage.getByText('Output tokens')).toBeVisible()
     await expect(
       usage.getByRole('link', { name: 'View usage' }),
     ).toHaveAttribute('href', `/projects/${PROJECT.$id}/usage/ai`)

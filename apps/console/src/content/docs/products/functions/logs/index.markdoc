@@ -188,7 +188,7 @@ To list a function's logs, pass:
 - The function ID as `resourceId`.
 - A `deploymentId` query for the deployment you want to read.
 
-This example lists the stderr lines a deployment wrote since a given time, newest first. Set the time to one within your plan's [retention](#retention):
+This example lists the stderr lines a deployment wrote since a given time, newest first. Set `<START_TIME>` to an ISO 8601 time within your plan's [retention](#retention), such as `2026-12-21T09:00:00.000Z`:
 
 {% multicode %}
 ```server-nodejs
@@ -207,7 +207,7 @@ const result = await logs.list({
     queries: [
         Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query.equal('stream', ['stderr']),
-        Query.greaterThanEqual('timestamp', '2026-12-18T09:00:00.000Z'),
+        Query.greaterThanEqual('timestamp', '<START_TIME>'),
         Query.orderDesc('timestamp'),
         Query.limit(100),
     ],
@@ -233,7 +233,7 @@ const result = await logs.list({
     queries: [
         Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query.equal('stream', ['stderr']),
-        Query.greaterThanEqual('timestamp', '2026-12-18T09:00:00.000Z'),
+        Query.greaterThanEqual('timestamp', '<START_TIME>'),
         Query.orderDesc('timestamp'),
         Query.limit(100),
     ],
@@ -257,7 +257,7 @@ result = logs.list(
     queries=[
         Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query.equal('stream', ['stderr']),
-        Query.greater_than_equal('timestamp', '2026-12-18T09:00:00.000Z'),
+        Query.greater_than_equal('timestamp', '<START_TIME>'),
         Query.order_desc('timestamp'),
         Query.limit(100),
     ],
@@ -283,7 +283,7 @@ $result = $logs->list(
     queries: [
         Query::equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query::equal('stream', ['stderr']),
-        Query::greaterThanEqual('timestamp', '2026-12-18T09:00:00.000Z'),
+        Query::greaterThanEqual('timestamp', '<START_TIME>'),
         Query::orderDesc('timestamp'),
         Query::limit(100),
     ],
@@ -307,7 +307,7 @@ result = logs.list(
     queries: [
         Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query.equal('stream', ['stderr']),
-        Query.greater_than_equal('timestamp', '2026-12-18T09:00:00.000Z'),
+        Query.greater_than_equal('timestamp', '<START_TIME>'),
         Query.order_desc('timestamp'),
         Query.limit(100),
     ]
@@ -330,7 +330,7 @@ var result = await logs.List(
     queries: new List<string> {
         Query.Equal("deploymentId", new List<string> { "<DEPLOYMENT_ID>" }),
         Query.Equal("stream", new List<string> { "stderr" }),
-        Query.GreaterThanEqual("timestamp", "2026-12-18T09:00:00.000Z"),
+        Query.GreaterThanEqual("timestamp", "<START_TIME>"),
         Query.OrderDesc("timestamp"),
         Query.Limit(100),
     }
@@ -352,7 +352,7 @@ final result = await logs.list(
     queries: [
         Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
         Query.equal('stream', ['stderr']),
-        Query.greaterThanEqual('timestamp', '2026-12-18T09:00:00.000Z'),
+        Query.greaterThanEqual('timestamp', '<START_TIME>'),
         Query.orderDesc('timestamp'),
         Query.limit(100),
     ],
@@ -376,7 +376,7 @@ val result = logs.list(
     queries = listOf(
         Query.equal("deploymentId", listOf("<DEPLOYMENT_ID>")),
         Query.equal("stream", listOf("stderr")),
-        Query.greaterThanEqual("timestamp", "2026-12-18T09:00:00.000Z"),
+        Query.greaterThanEqual("timestamp", "<START_TIME>"),
         Query.orderDesc("timestamp"),
         Query.limit(100),
     ),
@@ -398,7 +398,7 @@ let result = try await logs.list(
     queries: [
         Query.equal("deploymentId", value: ["<DEPLOYMENT_ID>"]),
         Query.equal("stream", value: ["stderr"]),
-        Query.greaterThanEqual("timestamp", value: "2026-12-18T09:00:00.000Z"),
+        Query.greaterThanEqual("timestamp", value: "<START_TIME>"),
         Query.orderDesc("timestamp"),
         Query.limit(100),
     ]
@@ -429,7 +429,7 @@ func main() {
         logs.WithListQueries([]string{
             query.Equal("deploymentId", []string{"<DEPLOYMENT_ID>"}),
             query.Equal("stream", []string{"stderr"}),
-            query.GreaterThanEqual("timestamp", "2026-12-18T09:00:00.000Z"),
+            query.GreaterThanEqual("timestamp", "<START_TIME>"),
             query.OrderDesc("timestamp"),
             query.Limit(100),
         }),
@@ -463,7 +463,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(vec![
             Query::equal("deploymentId", "<DEPLOYMENT_ID>").to_string(),
             Query::equal("stream", "stderr").to_string(),
-            Query::greater_than_equal("timestamp", "2026-12-18T09:00:00.000Z").to_string(),
+            Query::greater_than_equal("timestamp", "<START_TIME>").to_string(),
             Query::order_desc("timestamp").to_string(),
             Query::limit(100).to_string(),
         ]),
@@ -481,7 +481,7 @@ curl -G https://<REGION>.cloud.appwrite.io/v1/logs \
   --data-urlencode "resourceId=<FUNCTION_ID>" \
   --data-urlencode 'queries[]={"method":"equal","attribute":"deploymentId","values":["<DEPLOYMENT_ID>"]}' \
   --data-urlencode 'queries[]={"method":"equal","attribute":"stream","values":["stderr"]}' \
-  --data-urlencode 'queries[]={"method":"greaterThanEqual","attribute":"timestamp","values":["2026-12-18T09:00:00.000Z"]}' \
+  --data-urlencode 'queries[]={"method":"greaterThanEqual","attribute":"timestamp","values":["<START_TIME>"]}' \
   --data-urlencode 'queries[]={"method":"orderDesc","attribute":"timestamp"}' \
   --data-urlencode 'queries[]={"method":"limit","values":[100]}'
 ```
