@@ -71,7 +71,7 @@ final readonly class Encryption
      * The file's key, unwrapped from its envelope. A key wrapped by a project key only opens for the
      * project, bucket and file it was created for.
      *
-     * @param array{key: string, version?: string, projectKey?: string} $envelope
+     * @param array{key: string, version?: string, projectKey?: mixed} $envelope
      */
     public static function cipher(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
     {
@@ -158,7 +158,7 @@ final readonly class Encryption
     }
 
     /**
-     * @param array{key: string, projectKey: string} $envelope
+     * @param array{key: string, projectKey: mixed} $envelope
      */
     private static function unwrap(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
     {
