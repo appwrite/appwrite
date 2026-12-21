@@ -1,4 +1,4 @@
-Deno supports its latest minor release and its current LTS release. Architectures: x86 and arm64. `deno-1.21`, `deno-1.24` and `deno-1.35`: x86. Images: [openruntimes/deno](https://hub.docker.com/r/openruntimes/deno/tags). End-of-life dates: [Deno stability and releases](https://docs.deno.com/runtime/fundamentals/stability_and_releases/).
+Deno supports its latest minor release, and marks some releases as long-term support (LTS) releases with a fixed end date. Architectures: x86 and arm64. `deno-1.21`, `deno-1.24` and `deno-1.35`: x86. Images: [openruntimes/deno](https://hub.docker.com/r/openruntimes/deno/tags). End-of-life dates: [Deno stability and releases](https://docs.deno.com/runtime/fundamentals/stability_and_releases/).
 
 {% table %}
 
@@ -58,7 +58,7 @@ Deno supports its latest minor release and its current LTS release. Architecture
 
 ---
 
-- `deno-2.5`
+- `deno-2.5` (LTS)
 - Sites
 - Apr 2026
 - —
@@ -74,9 +74,9 @@ Deno supports its latest minor release and its current LTS release. Architecture
 
 ---
 
-- `deno-2.9`
+- `deno-2.9` (LTS)
 - Functions, Sites
-- None
+- Jan 2027
 - —
 - —
 

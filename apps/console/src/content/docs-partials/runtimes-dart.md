@@ -1,4 +1,4 @@
-Dart publishes no end-of-life dates and supports only its latest stable release. Architectures: x86, arm64, armv7 and armv8. Images: [openruntimes/dart](https://hub.docker.com/r/openruntimes/dart/tags).
+Dart supports only its latest stable release and publishes no end-of-life dates. Architectures: x86, arm64, armv7 and armv8. Images: [openruntimes/dart](https://hub.docker.com/r/openruntimes/dart/tags). End-of-life dates: [Dart support policy](https://dart.dev/tools/sdk#support-policy).
 
 {% table %}
 

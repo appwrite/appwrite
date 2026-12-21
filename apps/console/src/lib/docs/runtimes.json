@@ -102,18 +102,21 @@
           "key": "node-14.5",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
           "eol": "2023-04-30",
-          "deprecated": true
+          "deprecated": true,
+          "release": "lts"
         },
         {
           "key": "node-16.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
           "eol": "2023-09-11",
-          "deprecated": true
+          "deprecated": true,
+          "release": "lts"
         },
         {
           "key": "node-18.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2025-04-30"
+          "eol": "2025-04-30",
+          "release": "lts"
         },
         {
           "key": "node-19.0",
@@ -123,7 +126,8 @@
         {
           "key": "node-20.0",
           "architectures": ["x86", "arm64"],
-          "eol": "2026-04-30"
+          "eol": "2026-04-30",
+          "release": "lts"
         },
         {
           "key": "node-21.0",
@@ -133,7 +137,8 @@
         {
           "key": "node-22",
           "architectures": ["x86", "arm64"],
-          "eol": "2027-04-30"
+          "eol": "2027-04-30",
+          "release": "lts"
         },
         {
           "key": "node-23",
@@ -143,7 +148,8 @@
         {
           "key": "node-24",
           "architectures": ["x86", "arm64"],
-          "eol": "2028-04-30"
+          "eol": "2028-04-30",
+          "release": "lts"
         },
         {
           "key": "node-25",
@@ -153,9 +159,11 @@
         {
           "key": "node-26",
           "architectures": ["x86", "arm64"],
-          "eol": "2029-04-30"
+          "eol": "2029-04-30",
+          "release": "lts"
         }
-      ]
+      ],
+      "note": "Even-numbered versions are long-term support (LTS) releases."
     },
     {
       "id": "bun",
@@ -200,7 +208,7 @@
         "label": "Deno stability and releases",
         "url": "https://docs.deno.com/runtime/fundamentals/stability_and_releases/"
       },
-      "note": "Deno supports its latest minor release and its current LTS release.",
+      "note": "Deno supports its latest minor release, and marks some releases as long-term support (LTS) releases with a fixed end date.",
       "versions": [
         {
           "key": "deno-1.21",
@@ -238,7 +246,8 @@
         {
           "key": "deno-2.5",
           "architectures": ["x86", "arm64"],
-          "eol": "2026-04-30"
+          "eol": "2026-04-30",
+          "release": "lts"
         },
         {
           "key": "deno-2.6",
@@ -248,7 +257,8 @@
         {
           "key": "deno-2.9",
           "architectures": ["x86", "arm64"],
-          "eol": null
+          "eol": "2027-01-31",
+          "release": "lts"
         }
       ]
     },
@@ -376,7 +386,7 @@
       "name": "Dart",
       "images": "https://hub.docker.com/r/openruntimes/dart/tags",
       "policy": "release",
-      "note": "Dart publishes no end-of-life dates and supports only its latest stable release.",
+      "note": "Dart supports only its latest stable release and publishes no end-of-life dates.",
       "versions": [
         {
           "key": "dart-2.15",
@@ -456,7 +466,11 @@
           "architectures": ["x86", "arm64", "armv7", "armv8"],
           "eol": null
         }
-      ]
+      ],
+      "eolSource": {
+        "label": "Dart support policy",
+        "url": "https://dart.dev/tools/sdk#support-policy"
+      }
     },
     {
       "id": "php",
@@ -554,30 +568,36 @@
           "key": "dotnet-6.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
           "eol": "2024-11-12",
-          "deprecated": true
+          "deprecated": true,
+          "release": "lts"
         },
         {
           "key": "dotnet-7.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
           "eol": "2024-05-14",
-          "deprecated": true
+          "deprecated": true,
+          "release": "sts"
         },
         {
           "key": "dotnet-8.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2026-11-10"
+          "eol": "2026-11-10",
+          "release": "lts"
         },
         {
           "key": "dotnet-10",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2028-11-14"
+          "eol": "2028-11-14",
+          "release": "lts"
         },
         {
           "key": "dotnet-11",
           "architectures": ["x86", "arm64"],
-          "eol": "2028-11-14"
+          "eol": "2028-11-14",
+          "release": "sts"
         }
-      ]
+      ],
+      "note": "LTS releases are supported for three years and standard-term support (STS) releases for two, so an STS release reaches end of life on the same day as the LTS release before it."
     },
     {
       "id": "java",
@@ -588,22 +608,25 @@
         "label": "Eclipse Temurin support",
         "url": "https://adoptium.net/support/"
       },
-      "note": "Java runtimes are built on Eclipse Temurin. Dates for long-term support versions are the earliest end of support that Adoptium commits to.",
+      "note": "Java runtimes are built on Eclipse Temurin, and versions marked LTS are long-term support releases. End-of-life dates are the earliest that Adoptium commits to. Adoptium builds each LTS version for as long as it's maintained upstream, which is why Java 8 and 11 are supported longer than Java 17.",
       "versions": [
         {
           "key": "java-8.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2032-12-31"
+          "eol": "2032-12-31",
+          "release": "lts"
         },
         {
           "key": "java-11.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2032-01-31"
+          "eol": "2032-01-31",
+          "release": "lts"
         },
         {
           "key": "java-17.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2029-01-31"
+          "eol": "2029-01-31",
+          "release": "lts"
         },
         {
           "key": "java-18.0",
@@ -614,7 +637,8 @@
         {
           "key": "java-21.0",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2031-09-30"
+          "eol": "2031-09-30",
+          "release": "lts"
         },
         {
           "key": "java-22",
@@ -624,7 +648,8 @@
         {
           "key": "java-25",
           "architectures": ["x86", "arm64", "armv7", "armv8"],
-          "eol": "2033-09-30"
+          "eol": "2033-09-30",
+          "release": "lts"
         },
         {
           "key": "java-27",
@@ -673,7 +698,7 @@
       "name": "Kotlin",
       "images": "https://hub.docker.com/r/openruntimes/kotlin/tags",
       "policy": "release",
-      "note": "Kotlin publishes no end-of-life dates.",
+      "note": "Starting with Kotlin 2.4, each release line is supported for 18 months. Earlier versions have no published end-of-life date.",
       "versions": [
         {
           "key": "kotlin-1.6",
@@ -704,16 +729,20 @@
         {
           "key": "kotlin-2.5",
           "architectures": ["x86", "arm64"],
-          "eol": null
+          "eol": "2028-06-02"
         }
-      ]
+      ],
+      "eolSource": {
+        "label": "Kotlin releases",
+        "url": "https://kotlinlang.org/docs/releases.html"
+      }
     },
     {
       "id": "flutter",
       "name": "Flutter",
       "images": "https://hub.docker.com/r/openruntimes/flutter/tags",
       "policy": "release",
-      "note": "Flutter publishes no end-of-life dates and supports only its latest stable release. Flutter is available for Sites only.",
+      "note": "Flutter publishes no end-of-life dates. Flutter is available for Sites only.",
       "versions": [
         {
           "key": "flutter-3.24",
@@ -801,8 +830,8 @@
       "images": "https://hub.docker.com/r/openruntimes/rust/tags",
       "policy": "release",
       "eolSource": {
-        "label": "Rust release channels",
-        "url": "https://forge.rust-lang.org/"
+        "label": "Rust security policy",
+        "url": "https://www.rust-lang.org/policies/security"
       },
       "note": "Rust supports only its latest stable release.",
       "versions": [

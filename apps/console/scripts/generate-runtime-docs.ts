@@ -21,6 +21,7 @@ interface Version {
   architectures: string[]
   eol: string | null
   deprecated?: boolean
+  release?: 'lts' | 'sts'
 }
 
 interface Runtime {
@@ -85,8 +86,12 @@ const { frozenAfterMonths, migratedAfterMonths, scheduledFromEol } =
   data.schedule
 
 function label(version: Version): string {
-  return version.deprecated
-    ? `\`${version.key}\` (deprecated)`
+  const tags = [
+    version.release?.toUpperCase(),
+    version.deprecated && 'deprecated',
+  ].filter(Boolean)
+  return tags.length
+    ? `\`${version.key}\` (${tags.join(', ')})`
     : `\`${version.key}\``
 }
 
@@ -173,7 +178,7 @@ files.set(
       .sort((a, b) => a.version.eol!.localeCompare(b.version.eol!))
       .map(({ runtime, version }) => [
         link(runtime),
-        code(version.key),
+        label(version),
         ...stages(runtime, version),
       ]),
   ),

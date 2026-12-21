@@ -1,4 +1,4 @@
-Flutter publishes no end-of-life dates and supports only its latest stable release. Flutter is available for Sites only. Architectures: x86 and arm64. Images: [openruntimes/flutter](https://hub.docker.com/r/openruntimes/flutter/tags).
+Flutter publishes no end-of-life dates. Flutter is available for Sites only. Architectures: x86 and arm64. Images: [openruntimes/flutter](https://hub.docker.com/r/openruntimes/flutter/tags).
 
 {% table %}
 

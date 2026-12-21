@@ -42,13 +42,13 @@ For example, a version that reaches its end of life on October 31, 2027 is depre
 
 # Schedule {% #schedule %}
 
-These runtime versions have dates, listed in the order they're frozen. Each one is deprecated in its end-of-life month.
+These runtime versions have dates, listed in the order they're frozen. Each one is deprecated in its end-of-life month. `(LTS)` marks a long-term support release, and `(STS)` a .NET standard-term support release. Some older LTS releases, such as Java 8 and 11, are supported upstream for longer than newer ones, so they're retired later.
 
 {% partial file="runtimes-schedule.md" /%}
 
 ## Versions without dates yet {% #not-scheduled %}
 
-The versions below, listed by runtime, don't have dates yet. Deprecated versions still run, but no longer receive runtime updates. Some are already past their end of life, some reach it soon, and some belong to languages that don't publish end-of-life dates. Their dates will be announced.
+The versions below, listed by runtime, don't have dates yet. Deprecated versions still run, but no longer receive runtime updates. Some are already past their end of life or reach it soon, and some belong to languages that don't publish end-of-life dates or that Appwrite hasn't scheduled yet. Their dates will be announced.
 
 {% partial file="runtimes-unscheduled.md" /%}
 

@@ -1,4 +1,4 @@
-Architectures: x86, arm64, armv7 and armv8. `dotnet-11`: x86 and arm64. Images: [openruntimes/dotnet](https://hub.docker.com/r/openruntimes/dotnet/tags). End-of-life dates: [.NET support policy](https://dotnet.microsoft.com/platform/support/policy/dotnet-core).
+LTS releases are supported for three years and standard-term support (STS) releases for two, so an STS release reaches end of life on the same day as the LTS release before it. Architectures: x86, arm64, armv7 and armv8. `dotnet-11`: x86 and arm64. Images: [openruntimes/dotnet](https://hub.docker.com/r/openruntimes/dotnet/tags). End-of-life dates: [.NET support policy](https://dotnet.microsoft.com/platform/support/policy/dotnet-core).
 
 {% table %}
 
@@ -10,7 +10,7 @@ Architectures: x86, arm64, armv7 and armv8. `dotnet-11`: x86 and arm64. Images: 
 
 ---
 
-- `dotnet-6.0` (deprecated)
+- `dotnet-6.0` (LTS, deprecated)
 - No
 - Nov 2024
 - —
@@ -18,7 +18,7 @@ Architectures: x86, arm64, armv7 and armv8. `dotnet-11`: x86 and arm64. Images: 
 
 ---
 
-- `dotnet-7.0` (deprecated)
+- `dotnet-7.0` (STS, deprecated)
 - No
 - May 2024
 - —
@@ -26,7 +26,7 @@ Architectures: x86, arm64, armv7 and armv8. `dotnet-11`: x86 and arm64. Images: 
 
 ---
 
-- `dotnet-8.0`
+- `dotnet-8.0` (LTS)
 - No
 - Nov 2026
 - —
@@ -34,7 +34,7 @@ Architectures: x86, arm64, armv7 and armv8. `dotnet-11`: x86 and arm64. Images: 
 
 ---
 
-- `dotnet-10`
+- `dotnet-10` (LTS)
 - Functions
 - Nov 2028
 - Jan 2029
@@ -42,7 +42,7 @@ Architectures: x86, arm64, armv7 and armv8. `dotnet-11`: x86 and arm64. Images: 
 
 ---
 
-- `dotnet-11`
+- `dotnet-11` (STS)
 - Functions
 - Nov 2028
 - Jan 2029

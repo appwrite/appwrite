@@ -1,4 +1,4 @@
-Architectures: x86 and arm64. `node-14.5`, `node-16.0` and `node-18.0`: x86, arm64, armv7 and armv8. Images: [openruntimes/node](https://hub.docker.com/r/openruntimes/node/tags). End-of-life dates: [Node.js release schedule](https://nodejs.org/en/about/previous-releases).
+Even-numbered versions are long-term support (LTS) releases. Architectures: x86 and arm64. `node-14.5`, `node-16.0` and `node-18.0`: x86, arm64, armv7 and armv8. Images: [openruntimes/node](https://hub.docker.com/r/openruntimes/node/tags). End-of-life dates: [Node.js release schedule](https://nodejs.org/en/about/previous-releases).
 
 {% table %}
 
@@ -10,7 +10,7 @@ Architectures: x86 and arm64. `node-14.5`, `node-16.0` and `node-18.0`: x86, arm
 
 ---
 
-- `node-14.5` (deprecated)
+- `node-14.5` (LTS, deprecated)
 - No
 - Apr 2023
 - —
@@ -18,7 +18,7 @@ Architectures: x86 and arm64. `node-14.5`, `node-16.0` and `node-18.0`: x86, arm
 
 ---
 
-- `node-16.0` (deprecated)
+- `node-16.0` (LTS, deprecated)
 - Functions, Sites
 - Sep 2023
 - —
@@ -26,7 +26,7 @@ Architectures: x86 and arm64. `node-14.5`, `node-16.0` and `node-18.0`: x86, arm
 
 ---
 
-- `node-18.0`
+- `node-18.0` (LTS)
 - Functions, Sites
 - Apr 2025
 - —
@@ -42,7 +42,7 @@ Architectures: x86 and arm64. `node-14.5`, `node-16.0` and `node-18.0`: x86, arm
 
 ---
 
-- `node-20.0`
+- `node-20.0` (LTS)
 - Sites
 - Apr 2026
 - —
@@ -58,7 +58,7 @@ Architectures: x86 and arm64. `node-14.5`, `node-16.0` and `node-18.0`: x86, arm
 
 ---
 
-- `node-22`
+- `node-22` (LTS)
 - Functions, Sites
 - Apr 2027
 - —
@@ -74,7 +74,7 @@ Architectures: x86 and arm64. `node-14.5`, `node-16.0` and `node-18.0`: x86, arm
 
 ---
 
-- `node-24`
+- `node-24` (LTS)
 - Functions, Sites
 - Apr 2028
 - Jun 2028
@@ -90,7 +90,7 @@ Architectures: x86 and arm64. `node-14.5`, `node-16.0` and `node-18.0`: x86, arm
 
 ---
 
-- `node-26`
+- `node-26` (LTS)
 - Functions, Sites
 - Apr 2029
 - Jun 2029

@@ -1,4 +1,4 @@
-Kotlin publishes no end-of-life dates. Architectures: x86, arm64, armv7 and armv8. `kotlin-2.5`: x86 and arm64. Images: [openruntimes/kotlin](https://hub.docker.com/r/openruntimes/kotlin/tags).
+Starting with Kotlin 2.4, each release line is supported for 18 months. Earlier versions have no published end-of-life date. Architectures: x86, arm64, armv7 and armv8. `kotlin-2.5`: x86 and arm64. Images: [openruntimes/kotlin](https://hub.docker.com/r/openruntimes/kotlin/tags). End-of-life dates: [Kotlin releases](https://kotlinlang.org/docs/releases.html).
 
 {% table %}
 
@@ -52,7 +52,7 @@ Kotlin publishes no end-of-life dates. Architectures: x86, arm64, armv7 and armv
 
 - `kotlin-2.5`
 - Functions
-- None
+- Jun 2028
 - —
 - —
 

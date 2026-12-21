@@ -33,7 +33,7 @@
 ---
 
 - [Node.js](/docs/products/functions/runtimes#node)
-- `node-24`
+- `node-24` (LTS)
 - Apr 2028
 - Jun 2028
 - Aug 2028
@@ -57,7 +57,7 @@
 ---
 
 - [.NET](/docs/products/functions/runtimes#dotnet)
-- `dotnet-10`
+- `dotnet-10` (LTS)
 - Nov 2028
 - Jan 2029
 - Mar 2029
@@ -65,7 +65,7 @@
 ---
 
 - [.NET](/docs/products/functions/runtimes#dotnet)
-- `dotnet-11`
+- `dotnet-11` (STS)
 - Nov 2028
 - Jan 2029
 - Mar 2029
@@ -81,7 +81,7 @@
 ---
 
 - [Java](/docs/products/functions/runtimes#java)
-- `java-17.0`
+- `java-17.0` (LTS)
 - Jan 2029
 - Mar 2029
 - May 2029
@@ -89,7 +89,7 @@
 ---
 
 - [Node.js](/docs/products/functions/runtimes#node)
-- `node-26`
+- `node-26` (LTS)
 - Apr 2029
 - Jun 2029
 - Aug 2029
@@ -121,7 +121,7 @@
 ---
 
 - [Java](/docs/products/functions/runtimes#java)
-- `java-21.0`
+- `java-21.0` (LTS)
 - Sep 2031
 - Nov 2031
 - Jan 2032
@@ -137,7 +137,7 @@
 ---
 
 - [Java](/docs/products/functions/runtimes#java)
-- `java-11.0`
+- `java-11.0` (LTS)
 - Jan 2032
 - Mar 2032
 - May 2032
@@ -145,7 +145,7 @@
 ---
 
 - [Java](/docs/products/functions/runtimes#java)
-- `java-8.0`
+- `java-8.0` (LTS)
 - Dec 2032
 - Feb 2033
 - Apr 2033
@@ -153,7 +153,7 @@
 ---
 
 - [Java](/docs/products/functions/runtimes#java)
-- `java-25`
+- `java-25` (LTS)
 - Sep 2033
 - Nov 2033
 - Jan 2034

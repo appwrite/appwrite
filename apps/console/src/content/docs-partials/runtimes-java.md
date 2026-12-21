@@ -1,4 +1,4 @@
-Java runtimes are built on Eclipse Temurin. Dates for long-term support versions are the earliest end of support that Adoptium commits to. Architectures: x86, arm64, armv7 and armv8. `java-27`: x86 and arm64. Images: [openruntimes/java](https://hub.docker.com/r/openruntimes/java/tags). End-of-life dates: [Eclipse Temurin support](https://adoptium.net/support/).
+Java runtimes are built on Eclipse Temurin, and versions marked LTS are long-term support releases. End-of-life dates are the earliest that Adoptium commits to. Adoptium builds each LTS version for as long as it's maintained upstream, which is why Java 8 and 11 are supported longer than Java 17. Architectures: x86, arm64, armv7 and armv8. `java-27`: x86 and arm64. Images: [openruntimes/java](https://hub.docker.com/r/openruntimes/java/tags). End-of-life dates: [Eclipse Temurin support](https://adoptium.net/support/).
 
 {% table %}
 
@@ -10,7 +10,7 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 
 ---
 
-- `java-8.0`
+- `java-8.0` (LTS)
 - No
 - Dec 2032
 - Feb 2033
@@ -18,7 +18,7 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 
 ---
 
-- `java-11.0`
+- `java-11.0` (LTS)
 - No
 - Jan 2032
 - Mar 2032
@@ -26,7 +26,7 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 
 ---
 
-- `java-17.0`
+- `java-17.0` (LTS)
 - No
 - Jan 2029
 - Mar 2029
@@ -42,7 +42,7 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 
 ---
 
-- `java-21.0`
+- `java-21.0` (LTS)
 - No
 - Sep 2031
 - Nov 2031
@@ -58,7 +58,7 @@ Java runtimes are built on Eclipse Temurin. Dates for long-term support versions
 
 ---
 
-- `java-25`
+- `java-25` (LTS)
 - Functions
 - Sep 2033
 - Nov 2033
