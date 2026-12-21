@@ -704,10 +704,8 @@ jobs:
         run: |
           docker network create crates
           docker run -d --name crates-nats --network crates nats:2.12-alpine --jetstream
-          if [ "$TASK" = checks ]; then
-            docker run -d --name crates-postgres --network crates -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
-          fi
           docker run -d --name crates-redis --network crates redis:7-alpine
+          docker run -d --name crates-postgres --network crates -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
           mkdir -p ~/.kache-work
           docker run --rm --volume "$PWD:/usr/local/src" --env CARGO_TARGET_DIR=/work/target \
             --network crates --env NATS_URL=nats://crates-nats:4222 \
