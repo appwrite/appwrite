@@ -103,11 +103,12 @@ final readonly class Encryption
      * The file's key, unwrapped from its envelope. A key wrapped by a project key only opens for the
      * project, bucket and file it was created for.
      *
-     * @param array{key: string, version?: string, projectKey?: string} $envelope
+     * @param array{key: string, version?: string, projectKey?: mixed} $envelope
      */
     public static function cipher(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
     {
-        if (isset($envelope['projectKey'])) {
+        // Present at all, as Rust reads it: a null projectKey must not fall back to the master key
+        if (\array_key_exists('projectKey', $envelope)) {
             return self::unwrap($envelope, $projectKeys, $project, $bucket, $fileId);
         }
 
@@ -189,7 +190,7 @@ final readonly class Encryption
     }
 
     /**
-     * @param array{key: string, projectKey: string} $envelope
+     * @param array{key: string, projectKey: mixed} $envelope
      */
     private static function unwrap(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
     {
@@ -198,7 +199,8 @@ final readonly class Encryption
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to unwrap the key of file ' . $fileId . ': its envelope has unexpected fields: ' . \implode(', ', $unexpected) . '.');
         }
 
-        [$sequence, $version] = \explode(':', $envelope['projectKey'], 2) + ['', ''];
+        $projectKey = $envelope['projectKey'];
+        [$sequence, $version] = \is_string($projectKey) ? \explode(':', $projectKey, 2) + ['', ''] : ['', ''];
         if ($sequence !== (string) $project->getSequence() || !\ctype_digit($version)) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to unwrap the key of file ' . $fileId . ': it is not wrapped by a key of this project.');
         }

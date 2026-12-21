@@ -348,4 +348,39 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
         let read = databases.store_and_read("42", "variables", "value", &format!("empty{at}"), empty).await;
         assert_eq!(read, Ok(Value::from(empty)), "{empty:?}");
     }
+
+    // A backup schedule names its project only by its ID: its owner is that project, looked up.
+    let platform = &databases.platform;
+    let definition = Collection::create("projects", "projects", vec![], vec![], None, false, Default::default());
+    platform.create_collection(definition.unwrap()).await.unwrap();
+    let mut project = Document::default();
+    project.put("$id", Value::from("project42"));
+    project.put("$sequence", Value::from("42"));
+    platform.authorization().skip(platform.create_document("projects", project)).await.unwrap();
+    let mut attributes = vec![encrypted("data")];
+    attributes
+        .extend(["resourceType", "projectId", "projectInternalId"].into_iter().map(|key| Attribute::string(key, 64)));
+    let definition = Collection::create("schedules", "schedules", attributes, vec![], None, false, Default::default());
+    platform.create_collection(definition.unwrap()).await.unwrap();
+    let case =
+        serde_json::json!({"projectInternalId": "42", "collection": "schedules", "attribute": "data", "id": "backup"});
+    let value = seal(&fixture, &case, b"{\"retention\":7}");
+    // One whose project is gone, or that names none, has no owner: it fails, never falls back to the console.
+    let owner = "No owning project for encrypted values of collection 'schedules'.";
+    for (id, project_id, expected) in
+        [("backup", "project42", Ok("{\"retention\":7}")), ("orphan", "gone", Err(owner)), ("unnamed", "", Err(owner))]
+    {
+        let attributes = [
+            ("data", value.as_str()),
+            ("resourceType", "backup"),
+            ("projectId", project_id),
+            ("projectInternalId", ""),
+        ];
+        insert(platform, "schedules", id, &attributes).await;
+        let read = crate::read(platform, "schedules", id, "data").await;
+        match expected {
+            Ok(plain) => assert_eq!(read, Ok(Value::from(plain)), "{id}"),
+            Err(reason) => assert!(read.as_ref().is_err_and(|m| m.contains(reason)), "{id}: {read:?}"),
+        }
+    }
 }

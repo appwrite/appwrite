@@ -26,10 +26,13 @@ fn text(json: &Json, key: &str) -> String {
     json[key].as_str().unwrap_or_else(|| panic!("the fixture has no {key}")).to_owned()
 }
 
-/// A platform handle over `connections`, as `Databases::platform()` builds one per call.
+/// A platform handle over `connections`, as `Databases::platform()` builds one per call; with an
+/// empty `hostname`, one whose hostname only a connection can tell.
 fn platform(connections: &Connections, cache: &Arc<Cache>, hostname: &str) -> Database {
     let adapter = Pool::new(connections.clone());
-    adapter.set_hostname(hostname);
+    if !hostname.is_empty() {
+        adapter.set_hostname(hostname);
+    }
     let database = Database::new(Arc::new(adapter), cache.clone());
     database.set_database("appwrite");
     database.set_namespace(PLATFORM);
@@ -108,6 +111,55 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
         .map(|document| document.get("httpPass").cloned())
         .map_err(|e| e.to_string());
     assert_eq!(read, Ok(Some(Value::from(text(vector, "plaintext").as_str()))));
+
+    // Handles of one pool are the platform by the pool's name, as `Owner::isPlatform()` tells:
+    // telling it by hostname would ask the connection the transaction holds. A cache of their own:
+    // their keys carry the connection's hostname, which the other SQLite databases here share.
+    let unnamed_cache = Arc::new(Cache::from_dyn(Arc::new(Memory::new())));
+    let (opener, keys_cache) = (connections.clone(), unnamed_cache.clone());
+    project_keys::read_from(PLATFORM, Arc::new(move || Ok(platform(&opener, &keys_cache, ""))));
+    let unnamed = platform(&connections, &unnamed_cache, "");
+    let read = unnamed
+        .with_transaction(|| async {
+            unnamed.authorization().skip(unnamed.get_document("webhooks", &text(vector, "id"), vec![], false)).await
+        })
+        .await
+        .map(|document| document.get("httpPass").cloned())
+        .map_err(|e| e.to_string());
+    assert_eq!(read, Ok(Some(Value::from(text(vector, "plaintext").as_str()))));
+    let (opener, keys_cache) = (connections.clone(), cache.clone());
+    project_keys::read_from(PLATFORM, Arc::new(move || Ok(platform(&opener, &keys_cache, "platform"))));
+
+    // A backup schedule's project is looked up from its projectId on the transaction's connection too.
+    let projects = Collection::create("projects", "projects", vec![], vec![], None, false, Default::default());
+    setup.create_collection(projects.unwrap()).await.unwrap();
+    let mut project = Document::default();
+    project.put("$id", Value::from("project42"));
+    project.put("$sequence", Value::from("42"));
+    setup.authorization().skip(setup.create_document("projects", project)).await.unwrap();
+    let mut attributes = strings(&["resourceType", "projectId", "projectInternalId"]);
+    let mut data = Attribute::string("data", 1024);
+    data.filters.push("encrypt".to_owned());
+    attributes.push(data);
+    let schedules = Collection::create("schedules", "schedules", attributes, vec![], None, false, Default::default());
+    setup.create_collection(schedules.unwrap()).await.unwrap();
+    let mut row = Document::default();
+    row.put("$id", Value::from("backup"));
+    row.put("resourceType", Value::from("backup"));
+    row.put("projectId", Value::from("project42"));
+    row.put("projectInternalId", Value::from(""));
+    row.put("data", Value::from(seal(&fixture, "schedules", "data", "backup", b"policy").as_str()));
+    writer.authorization().skip(writer.create_document("schedules", row)).await.unwrap();
+    // A cold cache: the project is read from the database
+    setup.purge_cached_document("projects", "project42").await.unwrap();
+    let read = caller
+        .with_transaction(|| async {
+            caller.authorization().skip(caller.get_document("schedules", "backup", vec![], false)).await
+        })
+        .await
+        .map(|document| document.get("data").cloned())
+        .map_err(|e| e.to_string());
+    assert_eq!(read, Ok(Some(Value::from("policy"))));
 
     // A project whose tables are shared, in the platform's namespace on a pool of its own, still
     // reads its keys from the platform database: its own has no `projectKeys`.
