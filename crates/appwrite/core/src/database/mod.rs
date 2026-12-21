@@ -604,26 +604,45 @@ mod tests {
         assert_eq!(get_platform_project("transfers", &key("teams")), "");
     }
 
+    /// The schedules cases PHP's `OwnerTest` runs too (`tests/resources/encryption/schedule-owners.json`):
+    /// the same owner, or none, which [`project_keys::decrypt`] refuses as PHP does.
     #[test]
-    fn schedules_belong_to_the_project_php_owner_names() {
-        let schedule = |kind: &str, project: &str| {
-            let mut document = Document::default();
-            document.put("resourceType", Value::from(kind));
-            document.put("projectInternalId", Value::from(project));
-            document.put("projectId", Value::from("project42"));
-            document
-        };
-        for kind in ["function", "execution", "message"] {
-            assert_eq!(get_platform_project("schedules", &schedule(kind, "42")), "42", "{kind}");
-        }
-        // An organization's monitor may have no project: its schedules are the console's
-        for kind in ["monitor", "escalation"] {
-            assert_eq!(get_platform_project("schedules", &schedule(kind, "42")), "42", "{kind}");
-            assert_eq!(get_platform_project("schedules", &schedule(kind, "")), CONSOLE_PROJECT, "{kind}");
-        }
-        // Backup schedules name their project only by its ID, which PHP looks up: Rust refuses them
-        assert_eq!(get_platform_project("schedules", &schedule("backup", "42")), "");
-        assert_eq!(get_platform_project("schedules", &schedule("archive", "42")), "");
+    fn schedules_belong_to_the_project_php_names() {
+        filters::tests::serial(async {
+            let fixture: serde_json::Value =
+                serde_json::from_str(include_str!("../../../../../tests/resources/encryption/schedule-owners.json"))
+                    .unwrap();
+            let databases = databases().await;
+            let platform = databases.platform(Databases::unchecked()).unwrap();
+            platform.create(None).await.unwrap();
+            let projects = utopia_database::Collection::create(
+                "projects",
+                "projects",
+                Vec::new(),
+                Vec::new(),
+                None,
+                false,
+                utopia_database::Array::new(),
+            )
+            .unwrap();
+            platform.create_collection(projects).await.unwrap();
+            let document = |json: &serde_json::Value| {
+                let mut document = Document::default();
+                for (key, value) in json.as_object().unwrap() {
+                    document.put(key.as_str(), value.as_str().map_or(Value::Null, Value::from));
+                }
+                document
+            };
+            for project in fixture["projects"].as_array().unwrap() {
+                platform.authorization().skip(platform.create_document("projects", document(project))).await.unwrap();
+            }
+
+            for case in fixture["cases"].as_array().unwrap() {
+                let name = case["name"].as_str().unwrap();
+                let owner = get_project(&platform, true, "schedules", &document(&case["document"])).await;
+                assert_eq!(owner, Ok(case["owner"].as_str().unwrap_or_default().to_owned()), "{name}");
+            }
+        });
     }
 
     #[test]
