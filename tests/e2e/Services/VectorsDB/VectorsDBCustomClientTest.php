@@ -1161,9 +1161,9 @@ final class VectorsDBCustomClientTest extends Scope
     public function createTeamUsers(): array
     {
         return [
-            'user1' => $this->createUser('user1', 'lorem@ipsum.com'),
-            'user2' => $this->createUser('user2', 'dolor@ipsum.com'),
-            'user3' => $this->createUser('user3', 'sit@ipsum.com'),
+            'teamUser1' => $this->createUser('teamUser1', 'team-lorem@ipsum.com'),
+            'teamUser2' => $this->createUser('teamUser2', 'team-dolor@ipsum.com'),
+            'teamUser3' => $this->createUser('teamUser3', 'team-sit@ipsum.com'),
         ];
     }
 
@@ -1212,12 +1212,12 @@ final class VectorsDBCustomClientTest extends Scope
      */
     public static function teamReadDocumentsProvider(): \Iterator
     {
-        yield ['user1', 'collection1', true];
-        yield ['user2', 'collection1', false];
-        yield ['user3', 'collection1', true];
-        yield ['user1', 'collection2', false];
-        yield ['user2', 'collection2', true];
-        yield ['user3', 'collection2', true];
+        yield ['teamUser1', 'collection1', true];
+        yield ['teamUser2', 'collection1', false];
+        yield ['teamUser3', 'collection1', true];
+        yield ['teamUser1', 'collection2', false];
+        yield ['teamUser2', 'collection2', true];
+        yield ['teamUser3', 'collection2', true];
     }
 
     /*
@@ -1226,12 +1226,12 @@ final class VectorsDBCustomClientTest extends Scope
      */
     public static function teamWriteDocumentsProvider(): \Iterator
     {
-        yield ['user1', 'collection1', true];
-        yield ['user2', 'collection1', false];
-        yield ['user3', 'collection1', false];
-        yield ['user1', 'collection2', false];
-        yield ['user2', 'collection2', true];
-        yield ['user3', 'collection2', false];
+        yield ['teamUser1', 'collection1', true];
+        yield ['teamUser2', 'collection1', false];
+        yield ['teamUser3', 'collection1', false];
+        yield ['teamUser1', 'collection2', false];
+        yield ['teamUser2', 'collection2', true];
+        yield ['teamUser3', 'collection2', false];
     }
 
     /**
@@ -1246,12 +1246,12 @@ final class VectorsDBCustomClientTest extends Scope
         $this->createTeamUsers();
         $this->createPermissionTeams();
 
-        $this->addToTeam('user1', 'team1', ['admin']);
-        $this->addToTeam('user2', 'team2', ['owner']);
+        $this->addToTeam('teamUser1', 'team1', ['admin']);
+        $this->addToTeam('teamUser2', 'team2', ['owner']);
 
-        // user3 in both teams but with no roles
-        $this->addToTeam('user3', 'team1');
-        $this->addToTeam('user3', 'team2');
+        // teamUser3 in both teams but with no roles
+        $this->addToTeam('teamUser3', 'team1');
+        $this->addToTeam('teamUser3', 'team2');
 
         $this->createTeamCollections($this->teams);
 
