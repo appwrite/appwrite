@@ -54,9 +54,6 @@
         "$collection": "_metadata",
         "$id": "users",
         "name": "Users",
-        "owner": {
-            "project": "console"
-        },
         "attributes": [
             {
                 "key": "name",
@@ -409,9 +406,6 @@
         "$collection": "_metadata",
         "$id": "tokens",
         "name": "Tokens",
-        "owner": {
-            "project": "console"
-        },
         "attributes": [
             {
                 "key": "userInternalId",
@@ -498,9 +492,6 @@
         "$collection": "_metadata",
         "$id": "authenticators",
         "name": "Authenticators",
-        "owner": {
-            "project": "console"
-        },
         "attributes": [
             {
                 "key": "userInternalId",
@@ -592,9 +583,6 @@
         "$collection": "_metadata",
         "$id": "challenges",
         "name": "Challenges",
-        "owner": {
-            "project": "console"
-        },
         "attributes": [
             {
                 "key": "userInternalId",
@@ -684,9 +672,6 @@
         "$collection": "_metadata",
         "$id": "sessions",
         "name": "Sessions",
-        "owner": {
-            "project": "console"
-        },
         "attributes": [
             {
                 "key": "userInternalId",
@@ -958,9 +943,6 @@
         "$collection": "_metadata",
         "$id": "devices",
         "name": "Devices",
-        "owner": {
-            "project": "console"
-        },
         "attributes": [
             {
                 "key": "secret",
@@ -1090,9 +1072,6 @@
         "$collection": "_metadata",
         "$id": "identities",
         "name": "Identities",
-        "owner": {
-            "project": "console"
-        },
         "attributes": [
             {
                 "key": "userInternalId",
@@ -1393,9 +1372,6 @@
         "$collection": "_metadata",
         "$id": "memberships",
         "name": "Memberships",
-        "owner": {
-            "project": "console"
-        },
         "attributes": [
             {
                 "key": "userInternalId",
@@ -1721,9 +1697,6 @@
         "$collection": "_metadata",
         "$id": "providers",
         "name": "Providers",
-        "owner": {
-            "project": "console"
-        },
         "attributes": [
             {
                 "key": "name",
