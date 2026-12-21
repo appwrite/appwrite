@@ -1,7 +1,7 @@
 //! Console SDK operations in service order.
 use appwrite_core::platform::params::Parameter;
 use appwrite_core::platform::{Group, Labels, Limit, Part, Route};
-use appwrite_core::{ok, param, params, route};
+use appwrite_core::{param, params, route};
 use serde_json::{Value, json};
 use utopia_http::Method;
 
