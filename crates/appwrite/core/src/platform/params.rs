@@ -146,6 +146,11 @@ impl<'a> ActionContext<'a> {
         check_cache_health(&self.0.state.cache).await
     }
 
+    /// Check the publisher connection without publishing a message.
+    pub async fn pubsub_health(&self) -> Result<()> {
+        super::state::check_pubsub_health(self.0.state.pubsub.clone()).await
+    }
+
     /// Database health exposes pool aliases and elapsed milliseconds in configuration order.
     pub async fn database_health(&self) -> Result<Vec<(String, u64)>> {
         let pools = crate::config::database_health_pools(&self.0.state.config.databases);

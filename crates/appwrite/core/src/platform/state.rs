@@ -22,6 +22,16 @@ use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
 use crate::telemetry::HttpInstruments;
 use utopia_telemetry::{Counter, NoTelemetry, Telemetry};
 
+pub(super) async fn check_pubsub_health(pubsub: Option<ConnectionManager>) -> crate::Result<()> {
+    // Cloud's disabled PubSub adapter acknowledges ping without a connection.
+    let Some(mut connection) = pubsub else { return Ok(()) };
+    let reply = utopia_cache::redis::cmd("PING").query_async::<String>(&mut connection).await;
+    if matches!(reply.as_deref(), Ok("PONG")) {
+        return Ok(());
+    }
+    Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Pubsub failure on: pubsub"))
+}
+
 /// Shared state, created once at startup.
 pub struct State {
     pub config: Config,
@@ -1033,6 +1043,7 @@ mod tests {
                             }
                         }
                         let reply: &[u8] = match name.as_str() {
+                            "PING" => b"+PONG\r\n",
                             "HGET" => b"$-1\r\n",
                             "PUBLISH" => b":0\r\n",
                             _ => b"+OK\r\n",
@@ -1104,10 +1115,16 @@ mod tests {
         for i in 0..6 {
             assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
         }
+        let before = senders(&received, "PING");
+        check_pubsub_health(None).await.unwrap();
+        assert_eq!(senders(&received, "PING"), before);
+        check_pubsub_health(redis.pubsub.clone()).await.unwrap();
+        assert!(senders(&received, "PUBLISH").is_empty());
         let mut pubsub = redis.pubsub.unwrap();
         utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg("m").query_async::<i64>(&mut pubsub).await.unwrap();
         let publisher = senders(&received, "PUBLISH");
         assert_eq!(publisher.len(), 1);
+        assert_eq!(&senders(&received, "PING")[before.len()..], publisher.as_slice());
         let cache: HashSet<usize> = senders(&received, "HGET").into_iter().collect();
         assert_eq!(cache.len(), 3, "the cache's three connections: {cache:?}");
         assert!(!cache.contains(&publisher[0]), "the cache stays off pub/sub's connection");

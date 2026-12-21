@@ -14,6 +14,9 @@ mod http {
     pub mod geo {
         pub mod get;
     }
+    pub mod pubsub {
+        pub mod get;
+    }
     pub mod time {
         pub mod get;
     }
@@ -54,6 +57,7 @@ impl Module for Health {
             http::cache::get::ROUTE,
             http::db::get::ROUTE,
             http::geo::get::ROUTE,
+            http::pubsub::get::ROUTE,
             http::time::get::ROUTE,
             http::version::get::ROUTE,
         ]
