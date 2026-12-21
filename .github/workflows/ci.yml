@@ -2790,6 +2790,8 @@ jobs:
             fi
             sleep 1
           done
+          # A fresh install creates no keys (appwrite-labs/cloud#9309); migrate as an upgrade does
+          docker compose exec -T appwrite migrate
 
       - name: Prepare benchmark files
         run: rm -f benchmark-before-summary.json benchmark-after-summary.json benchmark-before-samples.json benchmark-after-samples.json
@@ -2861,6 +2863,8 @@ jobs:
             fi
             sleep 1
           done
+          # A fresh install creates no keys (appwrite-labs/cloud#9309); migrate as an upgrade does
+          docker compose exec -T appwrite migrate
 
       - name: Benchmark after
         id: benchmark_after
