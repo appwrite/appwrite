@@ -1,4 +1,5 @@
 //! Public Console settings and API key scope catalogs.
+pub mod providers;
 pub mod variables;
 
 use crate::Result;
