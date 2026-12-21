@@ -1072,9 +1072,17 @@ mod locked_document_read {
             let db = if engine == Engine::MariaDb { "bdocs_locked_ms" } else { "bdocs_locked_ps" };
             let Some(fx) = books(engine, db, true, tenant.clone()).await else { continue };
             let c = collection(name, vec![]);
-            fx.adapter.get_document(&c, "dune", vec![], true).await.unwrap();
+            // Sampled PostgreSQL and MariaDB PATCHes must retain the plain
+            // tenant-scoped owner lock without an unverified grant snapshot.
+            fx.adapter.start_transaction().await.unwrap();
+            assert!(fx.adapter.locks_rows());
+            fx.profiler.reset();
+            let read = fx.adapter.get_document(&c, "dune", vec![], true);
+            let (result, _) = utopia_database::database::readback::capture_update_row(name, "dune", read).await;
+            result.unwrap();
             fx.adapter.get_document(&c, "dune", vec![], false).await.unwrap();
             let statements = fx.statements();
+            fx.adapter.rollback_transaction().await.unwrap();
             assert_eq!(
                 statements.iter().map(|s| s.0.clone()).collect::<Vec<_>>(),
                 [format!("{select} FOR UPDATE"), select.to_owned()]

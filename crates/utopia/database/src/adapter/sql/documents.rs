@@ -528,7 +528,12 @@ impl Sql {
             let uid = self.quote(storage::UID);
             // Include the access grants in the same writer snapshot as the inline permissions.
             let projection;
-            let pre = for_update && database::readback::project_grants(collection.id(), id) && self.locks_rows();
+            // Only use a verified current read. PostgreSQL can refresh the owner
+            // after a lock wait while the subquery still sees its old snapshot.
+            let pre = for_update
+                && matches!(self.engine, Engine::MySql | Engine::Sqlite)
+                && database::readback::project_grants(collection.id(), id)
+                && self.locks_rows();
             let fields = if pre || database::readback::WRITER_READBACK.try_with(|patch| *patch).unwrap_or(false) {
                 let grants = self.table(&storage::permissions_table(&name));
                 let aggregate = match self.engine {
@@ -540,8 +545,7 @@ impl Sql {
                     if self.shared_tables() { format!(" AND p._tenant = {alias}._tenant") } else { String::new() };
                 // MySQL locking reads do not propagate to subqueries. Avoid a
                 // stale consistent read after waiting for the owner row.
-                let lock =
-                    if pre && matches!(self.engine, Engine::MySql | Engine::MariaDb) { " FOR UPDATE" } else { "" };
+                let lock = if pre && self.engine == Engine::MySql { " FOR UPDATE" } else { "" };
                 projection = format!(
                     "*, (SELECT {aggregate} FROM {grants} AS p WHERE p._document = {alias}.{uid}{tenant}{lock}) AS {}",
                     self.quote("$readbackGrants")

@@ -505,6 +505,7 @@ async fn permission_change_with_preserved_date_is_a_mismatch() {
         result.unwrap();
         let original = db.get_document(table, id, vec![], false).await.unwrap();
         match verdict {
+            Verdict::DriftPreserved => unreachable!("insert snapshots have no locked grant pre-image"),
             Verdict::Match => {}
             Verdict::Mismatch if id == "dates" => {
                 let edit = format!(
