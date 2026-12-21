@@ -6,6 +6,9 @@ use Appwrite\Alert\Escalations;
 use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Severity;
 use Appwrite\Certificates\LetsEncrypt;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Project\Owner;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Migration\Migration;
 use Appwrite\OpenSSL\OpenSSL;
 use Exception;
@@ -33,11 +36,78 @@ class V25 extends Migration
         Console::info('Migrating collections');
         $this->migrateCollections();
 
+        // The console migrates last, once the platform has projectKeys and projects.encryptionKeyVersion
+        if ($this->project->getSequence() === Owner::CONSOLE_PROJECT) {
+            Console::info('Migrating project keys');
+            $this->migrateProjectKeys();
+        }
+
         Console::info('Migrating buckets');
         $this->migrateBuckets();
 
         Console::info('Migrating documents');
         $this->forEachDocument($this->migrateDocument(...), self::DOCUMENT_COLLECTIONS);
+    }
+
+    /**
+     * Give the console, then each project made before project keys, key version 1. A project's key and its
+     * `encryptionKeyVersion` are written in one transaction that locks its row, so a delete waits or wins. A key
+     * that already exists is kept if it opens, so a re-run finishes an interrupted one. A missing or wrong
+     * `_APP_OPENSSL_KEY_V3` fails the migration.
+     *
+     * @throws \UnexpectedValueException When a key version 1 exists and does not open; it is never replaced
+     */
+    private function migrateProjectKeys(): void
+    {
+        $keys = new Keys($this->dbForPlatform, new Env());
+        $this->ensureProjectKey($keys, $this->project);
+
+        foreach ($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->cursor('projects', batchSize: $this->limit)) as $project) {
+            if ((int) $project->getAttribute('encryptionKeyVersion', 0) >= 1) {
+                continue;
+            }
+
+            $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->withTransaction(function () use ($keys, $project): void {
+                $locked = $this->dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
+                if ($locked->isEmpty()) {
+                    return;
+                }
+
+                $this->ensureProjectKey($keys, $locked);
+
+                if ((int) $locked->getAttribute('encryptionKeyVersion', 0) < 1) {
+                    $this->dbForPlatform->updateDocument('projects', $locked->getId(), new Document([
+                        'encryptionKeyVersion' => 1,
+                    ]));
+                }
+            }));
+        }
+    }
+
+    /**
+     * Create the project's key version 1, or check that the one already stored opens.
+     *
+     * @throws \UnexpectedValueException When key version 1 exists and does not open
+     */
+    private function ensureProjectKey(Keys $keys, Document $project): void
+    {
+        // Read before the insert: a duplicate insert would abort the surrounding transaction on PostgreSQL
+        $row = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $project->getSequence() . '-1'));
+        if ($row->isEmpty()) {
+            try {
+                $keys->create($project, 1);
+
+                return;
+            } catch (Duplicate) {
+                // Another server created it since the read: check it as an existing key
+            }
+        }
+
+        try {
+            $keys->get($project, 1);
+        } catch (\RuntimeException $error) {
+            throw new \UnexpectedValueException('Key version 1 of project ' . $project->getId() . ' exists and does not open.', previous: $error);
+        }
     }
 
     /**

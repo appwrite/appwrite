@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Tests\Unit\Encryption\Project;
 
 use Appwrite\Database\Factory;
+use Appwrite\Encryption\Project\Cipher;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Project\Owner;
+use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
@@ -13,6 +16,7 @@ use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
 use Utopia\Database\Adapter;
+use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
@@ -30,6 +34,8 @@ final class OwnerTest extends TestCase
     private const string HOST = 'database_db_main';
 
     private const string PROJECT_INTERNAL_ID = '7';
+
+    private const string MASTER_KEY = '_APP_OPENSSL_KEY_V3';
 
     /**
      * Every encrypted attribute of the platform database, a row of its collection,
@@ -74,10 +80,12 @@ final class OwnerTest extends TestCase
         'providers.credentials' => [['type' => 'email'], Owner::CONSOLE_PROJECT],
     ];
 
-    private const array VARIABLES = ['_APP_DATABASE_SHARED_TABLES', '_APP_DATABASE_SHARED_NAMESPACE'];
+    private const array VARIABLES = ['_APP_DATABASE_SHARED_TABLES', '_APP_DATABASE_SHARED_NAMESPACE', self::MASTER_KEY];
 
     /** @var array<string, string|false> */
     private array $environment = [];
+
+    private Group $pools;
 
     protected function setUp(): void
     {
@@ -109,7 +117,7 @@ final class OwnerTest extends TestCase
         \sort($encrypted);
         \sort($listed);
 
-        $this->assertSame($encrypted, $listed, "Each encrypted platform attribute needs an 'owner' next to its collection's schema and a row in PLATFORM_OWNERS.");
+        $this->assertSame($encrypted, $listed, 'Each encrypted platform attribute needs an owning project in Owner::getPlatformProject() and a row in PLATFORM_OWNERS.');
     }
 
     public static function platformOwners(): \Iterator
@@ -228,7 +236,55 @@ final class OwnerTest extends TestCase
     public function testAScheduleOfAnUnknownResourceHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
-        $this->owner($this->factory()->platform(), 'schedules', new Document(['resourceType' => 'backup', 'projectInternalId' => '42']));
+        $this->owner($this->factory()->platform(), 'schedules', new Document(['resourceType' => 'archive', 'projectInternalId' => '42']));
+    }
+
+    public function testABackupScheduleBelongsToTheProjectItsProjectIdNames(): void
+    {
+        \putenv(self::MASTER_KEY . '=' . \base64_encode(\random_bytes(32)));
+        $platform = $this->factory()->platform();
+        $project = $this->storedProject($platform, 'project42');
+
+        // Cloud's backup schedules carry the project's ID but no internal ID
+        $schedule = new Document(['resourceType' => 'backup', 'projectId' => 'project42', 'projectInternalId' => '']);
+        $owner = Owner::getProject($platform, $platform, 'schedules', $schedule);
+        $this->assertSame($project->getSequence(), $owner);
+
+        $projectKeys = new Keys($platform, new Env());
+        $projectKeys->create($project, 1);
+        $cipher = new Cipher($projectKeys);
+        $stored = \json_decode($cipher->encrypt('policy', $owner, 'schedules', 'data', 'schedule', 1), true);
+        $this->assertSame($project->getSequence() . ':1', $stored['key']);
+        $this->assertSame('policy', $cipher->decrypt($stored, $owner, 'schedules', 'data', 'schedule'));
+    }
+
+    public function testABackupScheduleInTheCallersTransactionReadsOnItsConnection(): void
+    {
+        $factory = $this->factory(timeout: 0.0);
+        $platform = $factory->platform();
+        $project = $this->storedProject($platform, 'project42');
+        $schedule = new Document(['resourceType' => 'backup', 'projectId' => 'project42', 'projectInternalId' => '']);
+        $platform->purgeCachedDocument('projects', 'project42');
+
+        // The transaction holds the platform pool's only connection: a borrow would fail at once
+        $owner = $platform->withTransaction(fn () => Owner::getProject($factory->platform(), $platform, 'schedules', $schedule));
+
+        $this->assertSame($project->getSequence(), $owner);
+    }
+
+    public function testABackupScheduleOfAMissingProjectHasNoProject(): void
+    {
+        $platform = $this->factory()->platform();
+        $this->storedProject($platform, 'project42');
+
+        foreach (['missing', ''] as $projectId) {
+            try {
+                $owner = Owner::getProject($platform, $platform, 'schedules', new Document(['resourceType' => 'backup', 'projectId' => $projectId, 'projectInternalId' => '']));
+                $this->fail("A backup schedule of project '{$projectId}' resolved to '{$owner}'.");
+            } catch (\RuntimeException $exception) {
+                $this->assertStringContainsString("collection 'schedules'", $exception->getMessage());
+            }
+        }
     }
 
     public function testATransferOfAResourceOtherThanAProjectHasNoProject(): void
@@ -254,67 +310,45 @@ final class OwnerTest extends TestCase
         $this->assertFalse(Owner::isDedicated($this->factory()->setup(self::HOST)));
     }
 
+    /**
+     * Cloud's platform collections with encrypted attributes, which CE's schema does not have.
+     */
+    public static function cloudConsoleCollections(): \Iterator
+    {
+        foreach (['ssoProviders', 'appKeys', 'paymentMethods', 'billingInvoices_v2'] as $collection) {
+            yield $collection => [$collection];
+        }
+    }
+
+    #[DataProvider('cloudConsoleCollections')]
+    public function testACloudPlatformCollectionBelongsToTheConsole(string $collection): void
+    {
+        $this->assertSame(Owner::CONSOLE_PROJECT, $this->owner($this->factory()->platform(), $collection, new Document(['teamInternalId' => '3', 'projectInternalId' => '42'])));
+    }
+
+    /**
+     * Owner runs inside the caller's transaction, which may hold its pool's only connection, so it borrows none:
+     * a borrow from these pools of one, each holding its connection, fails at once.
+     */
+    public function testOwnerBorrowsNoConnection(): void
+    {
+        $factory = $this->factory(timeout: 0.0);
+        $shared = $factory->setup(self::HOST)->setTenant(42);
+
+        $this->pools->get('console')->use(fn () => $this->pools->get(self::HOST)->use(function () use ($factory, $shared): void {
+            // A fresh platform handle, as a filter builds, for a row on the caller's platform handle
+            $this->assertSame('42', Owner::getProject($factory->platform(), $factory->platform(), 'webhooks', new Document(['projectInternalId' => '42'])));
+            $this->assertSame(self::PROJECT_INTERNAL_ID, Owner::getProject($factory->platform(), $factory->project($this->project()), 'webhooks', new Document()));
+            $this->assertSame('42', Owner::getProject($factory->platform(), $shared, 'webhooks', new Document()));
+            $this->assertTrue(Owner::isPlatform($factory->platform(), $factory->platform()));
+            $this->assertFalse(Owner::isPlatform($factory->platform(), $factory->project($this->project())));
+        }));
+    }
+
     public function testAPlatformCollectionWithoutAnOwnerHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
         $this->owner($this->factory()->platform(), 'certificates', new Document(['projectInternalId' => '42']));
-    }
-
-    public function testEveryEncryptedPlatformCollectionDeclaresItsOwnerInItsSchema(): void
-    {
-        $collections = include __DIR__ . '/../../../../app/config/collections.php';
-        $undeclared = [];
-
-        foreach (self::encryptedAttributes('console') as $name) {
-            $collection = \explode('.', $name)[0];
-            if (!isset($collections['console'][$collection]['owner'])) {
-                $undeclared[] = $collection;
-            }
-        }
-
-        $this->assertSame([], \array_values(\array_unique($undeclared)), "Each platform collection with an encrypted attribute declares an 'owner' next to its schema.");
-    }
-
-    /**
-     * A collection an image that extends this one adds to the merged config, with its own owner:
-     * Cloud's console-owned and app-owned collections.
-     *
-     * @param array<string, mixed> $owner
-     * @param array<string, mixed> $row
-     */
-    #[DataProvider('mergedOwners')]
-    public function testAMergedCollectionBelongsToTheOwnerItDeclares(array $owner, array $row, string $project): void
-    {
-        $collections = Config::getParam('collections');
-        Config::setParam('collections', \array_replace_recursive($collections, ['console' => ['extension' => ['owner' => $owner]]]));
-
-        try {
-            $this->assertSame($project, $this->owner($this->factory()->platform(), 'extension', new Document($row)));
-        } finally {
-            Config::setParam('collections', $collections);
-        }
-    }
-
-    public static function mergedOwners(): \Iterator
-    {
-        yield 'the console' => [['project' => Owner::CONSOLE_PROJECT], ['teamInternalId' => '3'], Owner::CONSOLE_PROJECT];
-        yield 'an attribute' => [['attribute' => 'projectInternalId'], ['projectInternalId' => '42'], '42'];
-        yield 'a default for an empty attribute' => [['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]], ['projectInternalId' => null], Owner::CONSOLE_PROJECT];
-        yield 'an attribute before its default' => [['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]], ['projectInternalId' => '42'], '42'];
-        yield 'a case of an attribute' => [['by' => 'resourceType', 'cases' => ['projects' => ['attribute' => 'resourceInternalId']]], ['resourceType' => 'projects', 'resourceInternalId' => '42'], '42'];
-    }
-
-    public function testAMergedCollectionWithAnUnknownCaseHasNoProject(): void
-    {
-        $collections = Config::getParam('collections');
-        Config::setParam('collections', \array_replace_recursive($collections, ['console' => ['extension' => ['owner' => ['by' => 'resourceType', 'cases' => ['projects' => ['attribute' => 'resourceInternalId']]]]]]));
-
-        try {
-            $this->expectException(\RuntimeException::class);
-            $this->owner($this->factory()->platform(), 'extension', new Document(['resourceType' => 'teams', 'resourceInternalId' => '3']));
-        } finally {
-            Config::setParam('collections', $collections);
-        }
     }
 
     public function testAValueWithoutACollectionHasNoProject(): void
@@ -351,16 +385,30 @@ final class OwnerTest extends TestCase
         return Owner::getProject($this->factory()->platform(), $database, $collection, $document);
     }
 
-    private function factory(): Factory
+    private function factory(float $timeout = 1.0): Factory
     {
-        $pools = new Group();
+        $this->pools = new Group();
 
         foreach (['console', self::HOST] as $name) {
             $connection = (new ConnectedMemory())->setHostname($name);
-            $pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, 1.0));
+            $this->pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, $timeout));
         }
 
-        return new Factory($pools, new Cache(new MemoryCache()), new Authorization());
+        return new Factory($this->pools, new Cache(new MemoryCache()), new Authorization());
+    }
+
+    /**
+     * A project stored in the platform database, with the platform's `projects` and `projectKeys` collections.
+     */
+    private function storedProject(Database $platform, string $id): Document
+    {
+        $platform->create();
+        // CE's own schema, not the merged Config an extending image adds to
+        $schema = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console']['projectKeys'];
+        $platform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
+        $platform->createCollection(Collection::create(id: 'projects'));
+
+        return $platform->getAuthorization()->skip(fn () => $platform->createDocument('projects', new Document(['$id' => $id])));
     }
 
     private function project(): Document

@@ -3,9 +3,6 @@
         "$collection": "_metadata",
         "$id": "projects",
         "name": "Projects",
-        "owner": {
-            "attribute": "$sequence"
-        },
         "attributes": [
             {
                 "key": "teamInternalId",
@@ -391,32 +388,6 @@
         "$collection": "_metadata",
         "$id": "schedules",
         "name": "schedules",
-        "owner": {
-            "by": "resourceType",
-            "cases": {
-                "function": {
-                    "attribute": "projectInternalId"
-                },
-                "execution": {
-                    "attribute": "projectInternalId"
-                },
-                "message": {
-                    "attribute": "projectInternalId"
-                },
-                "monitor": {
-                    "attribute": "projectInternalId",
-                    "default": {
-                        "project": "console"
-                    }
-                },
-                "escalation": {
-                    "attribute": "projectInternalId",
-                    "default": {
-                        "project": "console"
-                    }
-                }
-            }
-        },
         "attributes": [
             {
                 "key": "resourceType",
@@ -623,20 +594,6 @@
         "$collection": "_metadata",
         "$id": "keys",
         "name": "keys",
-        "owner": {
-            "by": "resourceType",
-            "cases": {
-                "projects": {
-                    "attribute": "resourceInternalId"
-                },
-                "teams": {
-                    "project": "console"
-                },
-                "users": {
-                    "project": "console"
-                }
-            }
-        },
         "attributes": [
             {
                 "key": "resourceType",
@@ -727,14 +684,6 @@
         "$collection": "_metadata",
         "$id": "transfers",
         "name": "transfers",
-        "owner": {
-            "by": "resourceType",
-            "cases": {
-                "projects": {
-                    "attribute": "resourceInternalId"
-                }
-            }
-        },
         "attributes": [
             {
                 "key": "resourceType",
@@ -839,9 +788,6 @@
         "$collection": "_metadata",
         "$id": "webhooks",
         "name": "webhooks",
-        "owner": {
-            "attribute": "projectInternalId"
-        },
         "attributes": [
             {
                 "key": "projectInternalId",
@@ -2307,9 +2253,6 @@
         "$collection": "_metadata",
         "$id": "installations",
         "name": "installations",
-        "owner": {
-            "attribute": "projectInternalId"
-        },
         "attributes": [
             {
                 "key": "projectId",
