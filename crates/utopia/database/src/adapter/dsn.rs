@@ -42,7 +42,7 @@ impl ParsedDsn {
         }
 
         #[cfg(feature = "sqlite")]
-        if trimmed.len() >= 9 && trimmed[..9].eq_ignore_ascii_case("sqlite://") {
+        if trimmed.get(..9).is_some_and(|prefix| prefix.eq_ignore_ascii_case("sqlite://")) {
             let config = SqlConfig::from_url(trimmed)?;
             return Ok(Self::Sql { engine: Engine::Sqlite, config, database: None });
         }
@@ -213,7 +213,7 @@ fn param_str<'a>(parsed: &'a Dsn, key: &str) -> Option<&'a str> {
 fn parse_tls(parsed: &Dsn) -> Result<bool> {
     if let Some(mode) = param_str(parsed, "sslmode") {
         return match mode.to_ascii_lowercase().as_str() {
-            "disable" | "allow" | "prefer" | "" => Ok(false),
+            "disable" | "" => Ok(false),
             "require" | "verify-ca" | "verify-full" => Ok(true),
             other => Err(Error::new(Kind::InvalidArgument, format!("unsupported database sslmode '{other}'"))),
         };
@@ -249,6 +249,9 @@ mod tests {
 
         let err = ParsedDsn::parse("not-a-dsn").unwrap_err();
         assert_eq!(err.kind(), Kind::InvalidArgument);
+
+        let err = ParsedDsn::parse("12345678é://host/db").unwrap_err();
+        assert_eq!(err.kind(), Kind::InvalidArgument);
     }
 
     #[cfg(feature = "postgres")]
@@ -267,8 +270,10 @@ mod tests {
         assert!(config.tls);
         assert_eq!(config.timeout, Duration::from_secs(5));
 
-        let bad_ssl = ParsedDsn::parse("postgresql://pg.internal/appwrite?sslmode=bogus").unwrap_err();
-        assert_eq!(bad_ssl.kind(), Kind::InvalidArgument);
+        for mode in ["prefer", "allow", "bogus"] {
+            let bad_ssl = ParsedDsn::parse(&format!("postgresql://pg.internal/appwrite?sslmode={mode}")).unwrap_err();
+            assert_eq!(bad_ssl.kind(), Kind::InvalidArgument, "sslmode={mode} must be rejected");
+        }
 
         let no_host = ParsedDsn::parse("postgresql:///appwrite").unwrap_err();
         assert_eq!(no_host.kind(), Kind::InvalidArgument);
