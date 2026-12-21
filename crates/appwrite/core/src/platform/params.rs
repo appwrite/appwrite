@@ -27,6 +27,13 @@ use crate::locale::places::{Catalog, Places};
 use crate::response::{Extension, ModelAttribute, Render};
 use crate::share::Share;
 
+pub(crate) async fn check_cache_health(cache: &utopia_cache::Cache) -> Result<()> {
+    if matches!(cache.ping().await, Ok(true)) {
+        return Ok(());
+    }
+    Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Cache failure on: cache"))
+}
+
 /// Services available to a typed action. Only the dispatcher validates request
 /// input. Deliberately no Deref or accessor to the underlying Context.
 ///
@@ -132,6 +139,11 @@ impl<'a> ActionContext<'a> {
     /// and never uses the project database's dry-run overlay.
     pub fn platform_db(&self) -> Result<Database> {
         self.0.platform_db()
+    }
+
+    /// Ping the configured cache without exposing adapter errors.
+    pub async fn cache_health(&self) -> Result<()> {
+        check_cache_health(&self.0.state.cache).await
     }
 
     /// Database health exposes pool aliases and elapsed milliseconds in configuration order.

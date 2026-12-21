@@ -1,16 +1,9 @@
-use crate::HealthStatus;
+use crate::{HealthStatus, HealthStatusList};
 use appwrite_core::platform::{ActionContext, Group, Labels, Reply, Route};
 use appwrite_core::{Result, ok, params, route};
-use serde::Serialize;
 use utopia_http::Method;
 
 params! { Params {} }
-
-#[derive(Serialize)]
-struct HealthStatusList {
-    total: usize,
-    statuses: Vec<HealthStatus>,
-}
 
 pub(crate) const ROUTE: Route = route!(
     Method::GET, "/v1/health/db", namespace: "", name: "getDB", sdk: "",

@@ -1416,6 +1416,7 @@ mod tests {
         shadow.set_telemetry(&metrics);
         let cache = Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing.clone(), shadow.clone())));
 
+        crate::platform::params::check_cache_health(&cache).await.unwrap();
         assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")));
         assert!(!cache.save("k", &CacheValue::from("w"), "", 0).await.unwrap());
         assert!(!cache.save("other", &CacheValue::from("w"), "", 0).await.unwrap());
@@ -1445,6 +1446,7 @@ mod tests {
     struct Peeks {
         inner: Memory,
         peeks: AtomicU64,
+        ping: utopia_cache::Result<bool>,
     }
 
     impl utopia_cache::Adapter for Peeks {
@@ -1467,7 +1469,7 @@ mod tests {
             utopia_cache::Adapter::flush(&self.inner).await
         }
         async fn ping(&self) -> utopia_cache::Result<bool> {
-            Ok(true)
+            self.ping.clone()
         }
         async fn size(&self) -> utopia_cache::Result<i64> {
             utopia_cache::Adapter::size(&self.inner).await
@@ -1487,11 +1489,27 @@ mod tests {
         }
     }
 
+    #[utopia_async::test]
+    async fn shadow_cache_health_reports_failed_pings_without_adapter_details() {
+        use crate::platform::params::check_cache_health;
+
+        let shadow = Arc::new(Shadow::default());
+        for ping in [Ok(false), Err(utopia_cache::Error::Runtime("private adapter detail".into()))] {
+            let backing = Arc::new(Peeks { inner: Memory::new(), peeks: AtomicU64::new(0), ping });
+            let cache = Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing, shadow.clone())));
+            let error = check_cache_health(&cache).await.unwrap_err();
+            assert_eq!(error.status(), 500);
+            assert_eq!(error.message, "Cache failure on: cache");
+            assert_eq!(error.public_message(), "Server Error");
+        }
+        assert_eq!(shadow.blocked(Blocked::Cache), 0);
+    }
+
     /// A mutation record with a version and no value cannot be filled by a shadow: reading its
     /// epoch fails after one read of the record, not after every attempt.
     #[utopia_async::test]
     async fn an_epoch_the_shadow_cannot_fill_fails_after_one_read() {
-        let peeks = Arc::new(Peeks { inner: Memory::new(), peeks: AtomicU64::new(0) });
+        let peeks = Arc::new(Peeks { inner: Memory::new(), peeks: AtomicU64::new(0), ping: Ok(true) });
         let backing = Cache::from_dyn(peeks.clone());
         backing.lease("collection#state").await.unwrap();
         let cache = Arc::new(Cache::from_dyn(Arc::new(ReadOnlyCache::new(peeks.clone(), Arc::new(Shadow::default())))));
