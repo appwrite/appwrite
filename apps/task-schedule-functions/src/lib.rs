@@ -19,13 +19,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use time::OffsetDateTime;
 use utopia_schedule::{Options, RedisStore, Scheduler, SystemClock};
 use utopia_span::{Failure, Span, Stdout};
 use utopia_telemetry::{NoTelemetry, OpenTelemetry};
 
-use crate::config::{Config, DEFAULT_PLATFORM_NAMESPACE, DEFAULT_QUEUE_NAME, LockRedisConfig};
+use crate::config::{Config, DEFAULT_PLATFORM_NAMESPACE, DEFAULT_QUEUE_NAME};
 use crate::db::PlatformFunctionStore;
 use crate::queue::UtopiaFunctionQueue;
 use crate::source::{DefaultFunctionPolicy, FunctionPolicy, FunctionsSource};
@@ -250,7 +249,7 @@ async fn connect(
     console_dsn: &str,
     namespace: &str,
     queue_name: &str,
-) -> Result<(PlatformFunctionStore, RedisStore<ConnectionManager>, UtopiaFunctionQueue), Failure> {
+) -> Result<(PlatformFunctionStore, RedisStore, UtopiaFunctionQueue), Failure> {
     let project_dsns = config.project_db_dsns();
     let store = PlatformFunctionStore::connect(
         console_dsn,
@@ -263,27 +262,14 @@ async fn connect(
     .map_err(|err| Failure::new("process.start", err))?;
 
     let lock_cfg = config.lock_redis().map_err(|err| Failure::new("process.start", err))?;
-    let claim_conn = connect_lock_redis(&lock_cfg).await.map_err(|err| Failure::new("process.start", err))?;
     let claim_key = format!("{SERVICE}:{}", config.region());
-    let claim_store = RedisStore::new(claim_conn, claim_key);
+    let claim_store = RedisStore::connect_config(&lock_cfg, claim_key)
+        .await
+        .map_err(|err| Failure::new("process.start", format!("Failed to connect lock Redis: {err}")))?;
 
     let queue_dsn = config.queue_dsn().map_err(|err| Failure::new("process.start", err))?;
     let queue =
         UtopiaFunctionQueue::connect(&queue_dsn, queue_name).await.map_err(|err| Failure::new("process.start", err))?;
 
     Ok((store, claim_store, queue))
-}
-
-async fn connect_lock_redis(cfg: &LockRedisConfig) -> Result<ConnectionManager, String> {
-    let client = redis::Client::open(cfg.url.as_str()).map_err(|err| format!("Invalid lock Redis URL: {err}"))?;
-    let mut manager_cfg = ConnectionManagerConfig::new();
-    if let Some(timeout) = cfg.connect_timeout {
-        manager_cfg = manager_cfg.set_connection_timeout(Some(timeout));
-    }
-    if let Some(timeout) = cfg.response_timeout {
-        manager_cfg = manager_cfg.set_response_timeout(Some(timeout));
-    }
-    ConnectionManager::new_with_config(client, manager_cfg)
-        .await
-        .map_err(|err| format!("Failed to connect lock Redis: {err}"))
 }

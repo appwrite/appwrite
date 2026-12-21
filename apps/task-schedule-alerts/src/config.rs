@@ -1,12 +1,9 @@
 //! Configuration for `task-schedule-alerts`, read from the environment and an optional YAML file
 //! named as the first positional argument.
 
-use std::collections::HashMap;
 use std::ffi::OsString;
-use std::time::Duration;
 
 use utopia_config::{Config as _, Environment, Errors, File, Secret, Yaml};
-use utopia_dsn::Dsn;
 use utopia_validators::Range;
 
 /// Default queue name (`Event::ALERTS_QUEUE_NAME`).
@@ -80,17 +77,6 @@ pub struct Config {
     pub worker: appwrite_worker::Config,
 }
 
-/// Parsed Redis connection settings for the scheduler leadership claim store.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LockRedisConfig {
-    /// Clean `redis://` URL without PHP-specific query parameters.
-    pub url: String,
-    /// Optional TCP connect timeout parsed from `connectTimeout` (seconds).
-    pub connect_timeout: Option<Duration>,
-    /// Optional command response timeout parsed from `readTimeout` (seconds).
-    pub response_timeout: Option<Duration>,
-}
-
 impl Config {
     /// Loads configuration from an optional positional YAML file plus environment overrides.
     pub fn load_from_args(args: impl IntoIterator<Item = OsString>) -> Result<Self, String> {
@@ -145,9 +131,9 @@ impl Config {
     /// Matches Appwrite's `multiple: false` pool registration: the last non-empty entry wins.
     pub fn console_db_dsn(&self) -> String {
         if let Some(raw) = self.database.console.as_ref().map(|v| v.expose().trim()).filter(|v| !v.is_empty())
-            && let Some(dsn) = extract_last_dsn(raw)
+            && let Some(dsn) = utopia_dsn::list::last(raw)
         {
-            return dsn;
+            return dsn.to_owned();
         }
         let adapter = self.database.adapter.trim();
         let auth = format_userinfo(&self.database.user, self.database.pass.expose());
@@ -157,16 +143,17 @@ impl Config {
     /// Resolves the Redis claim-store settings from `_APP_CONNECTIONS_LOCKS` (falling back to `_APP_REDIS_*`).
     ///
     /// Matches Appwrite's `multiple: false` lock pool registration: the last non-empty entry wins.
-    pub fn lock_redis(&self) -> Result<LockRedisConfig, String> {
+    pub fn lock_redis(&self) -> Result<utopia_schedule::RedisConfig, String> {
         let raw = self
             .locks
             .as_ref()
             .map(|value| value.expose().trim())
             .filter(|value| !value.is_empty())
-            .and_then(extract_last_dsn)
+            .and_then(utopia_dsn::list::last)
+            .map(str::to_owned)
             .unwrap_or_else(|| self.fallback_redis_dsn());
 
-        parse_lock_redis_dsn(&raw)
+        utopia_schedule::RedisConfig::parse(&raw).map_err(|err| err.to_string())
     }
 
     /// Resolves the queue DSN for `v1-alerts`:
@@ -177,8 +164,8 @@ impl Config {
     pub fn queue_dsn(&self) -> Result<String, String> {
         let override_raw = self.queue.as_ref().map(|value| value.expose().trim()).unwrap_or("");
         if override_raw.contains("://") {
-            return Ok(extract_named_or_first_dsn(override_raw, DEFAULT_QUEUE_CONNECTION)
-                .unwrap_or_else(|| override_raw.to_owned()));
+            let dsn = utopia_dsn::list::named(override_raw, DEFAULT_QUEUE_CONNECTION);
+            return Ok(if dsn.is_empty() { override_raw } else { dsn }.to_owned());
         }
 
         let shared_raw = self.queues.as_ref().map(|value| value.expose().trim()).unwrap_or("");
@@ -193,13 +180,17 @@ impl Config {
             ));
         }
 
-        let map = parse_named_dsns(shared_raw);
-        if let Some(dsn) = map.get(target_name) {
-            return Ok(dsn.clone());
+        if let Some(dsn) = utopia_dsn::list::find(shared_raw, target_name) {
+            return Ok(dsn.to_owned());
         }
 
-        if shared_raw.contains("://") && !shared_raw.contains(',') && map.is_empty() {
-            return Ok(shared_raw.to_owned());
+        if override_raw.is_empty() && shared_raw.contains("://") {
+            let mut items = utopia_dsn::list::entries(shared_raw);
+            if let (Some(single), None) = (items.next(), items.next())
+                && utopia_dsn::list::split(single).0.is_none()
+            {
+                return Ok(single.to_owned());
+            }
         }
 
         Err(format!("queue connection '{target_name}' not found in _APP_CONNECTIONS_QUEUE"))
@@ -211,42 +202,6 @@ impl Config {
     }
 }
 
-fn parse_lock_redis_dsn(raw: &str) -> Result<LockRedisConfig, String> {
-    let parsed = Dsn::parse(raw).map_err(|err| format!("Invalid lock Redis DSN: {err}"))?;
-    let scheme = match parsed.scheme() {
-        "redis" => "redis",
-        other => return Err(format!("Unsupported lock Redis scheme '{other}': expected redis")),
-    };
-    let host = parsed.host();
-    if host.is_empty() {
-        return Err("Lock Redis DSN is missing a host".to_owned());
-    }
-    let port = parsed.port().unwrap_or(6379);
-    let user = parsed.user().map(|bytes| String::from_utf8_lossy(bytes).into_owned()).unwrap_or_default();
-    let pass = parsed.password().map(|bytes| String::from_utf8_lossy(bytes).into_owned()).unwrap_or_default();
-    let auth = format_userinfo(&user, &pass);
-    let path = String::from_utf8_lossy(parsed.path()).trim_matches('/').to_owned();
-    let db_suffix = if path.is_empty() { String::new() } else { format!("/{path}") };
-
-    let mut connect_timeout = None;
-    let mut response_timeout = None;
-    for pair in parsed.query().unwrap_or_default().split('&').filter(|pair| !pair.is_empty()) {
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        match key.trim() {
-            "connectTimeout" => connect_timeout = parse_positive_seconds(value),
-            "readTimeout" => response_timeout = parse_positive_seconds(value),
-            _ => {}
-        }
-    }
-
-    Ok(LockRedisConfig { url: format!("{scheme}://{auth}{host}:{port}{db_suffix}"), connect_timeout, response_timeout })
-}
-
-fn parse_positive_seconds(raw: &str) -> Option<Duration> {
-    let seconds: f64 = raw.trim().parse().ok()?;
-    if seconds.is_finite() && seconds > 0.0 { Duration::try_from_secs_f64(seconds).ok() } else { None }
-}
-
 fn format_userinfo(user: &str, pass: &str) -> String {
     let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
     match (user, pass) {
@@ -255,73 +210,6 @@ fn format_userinfo(user: &str, pass: &str) -> String {
         (user, "") => format!("{}@", encode(user)),
         (user, pass) => format!("{}:{}@", encode(user), encode(pass)),
     }
-}
-
-/// Parses comma-separated `name=dsn` pairs (keeping the first entry for duplicate names).
-fn parse_named_dsns(raw: &str) -> HashMap<String, String> {
-    let mut out = HashMap::new();
-    for entry in raw.split(',') {
-        let trimmed = entry.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Some((name, dsn)) = split_label(trimmed)
-            && !name.is_empty()
-            && !dsn.is_empty()
-        {
-            out.entry(name.to_owned()).or_insert_with(|| dsn.to_owned());
-        }
-    }
-    out
-}
-
-/// Extracts the last non-empty DSN from a comma-separated `[name=]dsn` list, matching
-/// Appwrite's `multiple: false` pool registration (`Entry::Last`).
-fn extract_last_dsn(raw: &str) -> Option<String> {
-    raw.split(',').rev().find_map(|entry| {
-        let trimmed = entry.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-        let dsn = match split_label(trimmed) {
-            Some((_, dsn)) => dsn,
-            None => trimmed,
-        };
-        if dsn.is_empty() { None } else { Some(dsn.to_owned()) }
-    })
-}
-
-/// Extracts `preferred_name`'s DSN from a `name=dsn[,name=dsn]` list, falling back to the first
-/// entry (with any leading `name=` label stripped).
-fn extract_named_or_first_dsn(raw: &str, preferred_name: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let named = parse_named_dsns(trimmed);
-    if let Some(dsn) = named.get(preferred_name) {
-        return Some(dsn.clone());
-    }
-    let first = trimmed.split(',').next()?.trim();
-    if first.is_empty() {
-        return None;
-    }
-    let dsn = match split_label(first) {
-        Some((_, dsn)) => dsn,
-        None => first,
-    };
-    if dsn.is_empty() { None } else { Some(dsn.to_owned()) }
-}
-
-/// Splits `name=scheme://...` only when `=` appears before `://` (query params have `=` after `://`).
-fn split_label(entry: &str) -> Option<(&str, &str)> {
-    let eq_pos = entry.find('=')?;
-    if let Some(scheme_pos) = entry.find("://")
-        && eq_pos > scheme_pos
-    {
-        return None;
-    }
-    Some((entry[..eq_pos].trim(), entry[eq_pos + 1..].trim()))
 }
 
 fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<OsString>, String> {

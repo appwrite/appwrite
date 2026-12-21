@@ -4,10 +4,12 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 
-use redis::aio::{ConnectionLike, ConnectionManager};
+use redis::aio::{ConnectionLike, ConnectionManager, ConnectionManagerConfig};
 use redis::{AsyncCommands, RedisError, Script};
 use time::OffsetDateTime;
+use utopia_dsn::Dsn;
 
 use crate::{Error, moment};
 
@@ -116,6 +118,88 @@ impl Store for MemoryStore {
 /// both pass it.
 static SWAP: LazyLock<Script> = LazyLock::new(|| Script::new(include_str!("../redis/swap.lua")));
 
+/// Parsed Redis connection settings for [`RedisStore`], built from a `redis://`,
+/// `redis-multiplexing://`, `rediss://`, or `tls://` DSN.
+///
+/// Understands Appwrite's `connectTimeout` and `readTimeout` query parameters (in seconds) and
+/// strips query parameters that `redis-rs` does not accept. Passwords are redacted from `Debug`
+/// output so credentials do not leak into logs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RedisConfig {
+    /// Normalized `redis://` or `rediss://` URL ready for `redis::Client::open`.
+    pub url: String,
+    /// Optional TCP connect timeout parsed from `connectTimeout` (seconds).
+    pub connect_timeout: Option<Duration>,
+    /// Optional command response timeout parsed from `readTimeout` (seconds).
+    pub response_timeout: Option<Duration>,
+}
+
+impl std::fmt::Debug for RedisConfig {
+    /// Writes the normalized URL with any password redacted, plus timeouts.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let redacted = Dsn::parse(&self.url).map_or_else(|_| "<invalid>".to_owned(), |dsn| format!("{dsn:?}"));
+        f.debug_struct("RedisConfig")
+            .field("url", &redacted)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("response_timeout", &self.response_timeout)
+            .finish()
+    }
+}
+
+impl RedisConfig {
+    /// Parses a Redis DSN (`redis://`, `redis-multiplexing://`, `rediss://`, or `tls://`),
+    /// extracting positive finite `connectTimeout` and `readTimeout` seconds and normalizing the
+    /// URL for `redis-rs`.
+    ///
+    /// Error messages never quote the raw DSN so credentials cannot leak into logs.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use utopia_schedule::RedisConfig;
+    ///
+    /// let cfg = RedisConfig::parse("redis://locks:6379/2?readTimeout=0.5&connectTimeout=1.5")?;
+    /// assert_eq!(cfg.url, "redis://locks:6379/2");
+    /// assert_eq!(cfg.connect_timeout, Some(Duration::from_millis(1500)));
+    /// assert_eq!(cfg.response_timeout, Some(Duration::from_millis(500)));
+    /// # Ok::<(), utopia_schedule::Error>(())
+    /// ```
+    pub fn parse(dsn: &str) -> Result<Self, Error> {
+        let parsed = Dsn::parse(dsn.trim()).map_err(|error| Error::Dsn(format!("invalid Redis DSN: {error}")))?;
+        let scheme = match parsed.scheme().to_ascii_lowercase().as_str() {
+            "redis" | "redis-multiplexing" => "redis",
+            "rediss" | "tls" => "rediss",
+            other => return Err(Error::Dsn(format!("unsupported Redis scheme '{other}'"))),
+        };
+        let host = parsed.host();
+        if host.is_empty() {
+            return Err(Error::Dsn("Redis DSN is missing host".to_owned()));
+        }
+        let port = parsed.port().unwrap_or(6379);
+        let encode = |bytes: &[u8]| php_std::encoding::rawurlencode(bytes);
+        let auth = match (parsed.user(), parsed.password()) {
+            (None | Some(b""), None | Some(b"")) => String::new(),
+            (None | Some(b""), Some(pass)) => format!(":{}@", encode(pass)),
+            (Some(user), None | Some(b"")) => format!("{}@", encode(user)),
+            (Some(user), Some(pass)) => format!("{}:{}@", encode(user), encode(pass)),
+        };
+        let path = String::from_utf8_lossy(parsed.path()).trim_matches('/').to_owned();
+        let db_suffix = if path.is_empty() { String::new() } else { format!("/{path}") };
+
+        let parse_timeout = |key: &str| -> Option<Duration> {
+            let bytes = parsed.param(key).ok()??;
+            let text = std::str::from_utf8(bytes).ok()?;
+            let seconds: f64 = text.trim().parse().ok()?;
+            if seconds.is_finite() && seconds > 0.0 { Duration::try_from_secs_f64(seconds).ok() } else { None }
+        };
+
+        Ok(Self {
+            url: format!("{scheme}://{auth}{host}:{port}{db_suffix}"),
+            connect_timeout: parse_timeout("connectTimeout"),
+            response_timeout: parse_timeout("readTimeout"),
+        })
+    }
+}
+
 /// Claim storage in Redis: one hash per scheduler, replaced through a Lua compare-and-swap so
 /// leadership and coverage move together or not at all.
 ///
@@ -134,6 +218,28 @@ static SWAP: LazyLock<Script> = LazyLock::new(|| Script::new(include_str!("../re
 pub struct RedisStore<C = ConnectionManager> {
     connection: C,
     key: String,
+}
+
+impl RedisStore<ConnectionManager> {
+    /// Opens a [`ConnectionManager`] from a pre-validated [`RedisConfig`] and binds it to `key`.
+    pub async fn connect_config(config: &RedisConfig, key: impl Into<String>) -> Result<Self, Error> {
+        let client = redis::Client::open(config.url.as_str())?;
+        let mut manager_cfg = ConnectionManagerConfig::new();
+        if let Some(timeout) = config.connect_timeout {
+            manager_cfg = manager_cfg.set_connection_timeout(Some(timeout));
+        }
+        if let Some(timeout) = config.response_timeout {
+            manager_cfg = manager_cfg.set_response_timeout(Some(timeout));
+        }
+        let connection = ConnectionManager::new_with_config(client, manager_cfg).await?;
+        Ok(Self::new(connection, key))
+    }
+
+    /// Parses `dsn` via [`RedisConfig::parse`] and opens a [`RedisStore`] bound to `key`.
+    pub async fn connect(dsn: &str, key: impl Into<String>) -> Result<Self, Error> {
+        let config = RedisConfig::parse(dsn)?;
+        Self::connect_config(&config, key).await
+    }
 }
 
 impl<C> RedisStore<C> {
@@ -214,5 +320,35 @@ impl<C: ConnectionLike + Clone + Send + Sync> Store for RedisStore<C> {
             swapped => swapped?,
         };
         Ok(swapped == 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redis_config_parses_schemes_credentials_db_and_timeouts() {
+        let cfg = RedisConfig::parse(
+            "redis://user:p%40ss@locks.internal:6380/3?readTimeout=0.5&connectTimeout=1.25&persistent=1",
+        )
+        .unwrap();
+        assert_eq!(cfg.url, "redis://user:p%40ss@locks.internal:6380/3");
+        assert_eq!(cfg.connect_timeout, Some(Duration::from_millis(1250)));
+        assert_eq!(cfg.response_timeout, Some(Duration::from_millis(500)));
+        let debug = format!("{cfg:?}");
+        assert!(!debug.contains("p%40ss"), "Debug must redact password: {debug}");
+
+        let tls = RedisConfig::parse("tls://:secret@redis.cloud?readTimeout=-1&connectTimeout=0").unwrap();
+        assert_eq!(tls.url, "rediss://:secret@redis.cloud:6379");
+        assert_eq!(tls.connect_timeout, None);
+        assert_eq!(tls.response_timeout, None);
+
+        let mux = RedisConfig::parse("redis-multiplexing://locks:6379?readTimeout=0.1").unwrap();
+        assert_eq!(mux.url, "redis://locks:6379");
+        assert_eq!(mux.response_timeout, Some(Duration::from_millis(100)));
+
+        assert!(matches!(RedisConfig::parse("mysql://db:3306/appwrite"), Err(Error::Dsn(_))));
+        assert!(matches!(RedisConfig::parse("not-a-dsn"), Err(Error::Dsn(_))));
     }
 }
