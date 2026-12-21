@@ -126,6 +126,8 @@ The [runtime lifecycle](/docs/products/functions/runtimes/lifecycle) explains ea
 
 If a runtime version has an actively exploited critical vulnerability that has no upstream fix, Appwrite may freeze or migrate it earlier, with at least 14 days' notice.
 
+Runtime versions that are already past their end of life when this policy takes effect follow the same stages, counted from the date Appwrite announces their retirement instead of from their end of life.
+
 Self-hosted Appwrite follows the same dates, but a stage takes effect only when you upgrade to an Appwrite release made after that date.
 
 In most cases, the end-of-life date of a language version or operating system is known well in advance.
