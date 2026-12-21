@@ -181,8 +181,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut default_state = Map::new();
     default_state.insert("success".into(), Json::String(context.project().url.clone()));
     default_state.insert("failure".into(), Json::String(String::new()));
-    let app_id = super::app_id(context.project(), &provider);
-    let app_secret = super::app_secret(context.project(), &provider);
+    let (app_id, app_secret) = super::browser_credentials(context, &provider)?;
     let provider_enabled = super::enabled(context, &provider);
 
     let Some(definition) = config::definition(&provider) else {
