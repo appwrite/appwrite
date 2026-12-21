@@ -49,6 +49,12 @@ class Encryption extends Action
      */
     public const array EXPIRING = ['tokens', 'challenges', 'transfers'];
 
+    /** Cloud's backup schedules: they name their project by `projectId` only */
+    public const string SCHEDULE_BACKUP = 'backup';
+
+    /** @var array<string, int> Values left on the global key because no project owns their row, per collection */
+    private array $unowned = [];
+
     private string $to = self::TO_CURRENT_VERSION;
 
     /** Tells which project owns a platform row */
@@ -187,7 +193,7 @@ class Encryption extends Action
                 }
 
                 if ($documents) {
-                    foreach ($this->platformRows($project) as $collection => $owned) {
+                    foreach ($this->platformRows($project) as [$collection, $owned]) {
                         $count += $this->collection($dbForPlatform, $collection, $version, $commit, $batch, $owned, $project->getSequence());
                     }
                 }
@@ -240,6 +246,9 @@ class Encryption extends Action
 
         if ($moving) {
             Console::success(($commit ? 'Moved ' : 'Found ') . $total . ' values without a project key');
+            foreach ($this->unowned as $collection => $count) {
+                Console::warning('Left on the global key, no owning project: ' . $collection . ' ' . $count);
+            }
             if ($keyless !== []) {
                 throw new \RuntimeException(\count($keyless) . ' projects need --only=keys first, nothing of theirs was moved: ' . \implode(', ', $keyless));
             }
@@ -252,19 +261,24 @@ class Encryption extends Action
     }
 
     /**
-     * Re-encrypt one collection's encrypted attributes, returning how many documents held an older version.
+     * The platform rows a project owns, as collection and the queries that narrow the walk to them.
+     *
+     * @return list<array{0: string, 1: list<Query>}>
      */
     private function platformRows(Document $project): array
     {
         $sequence = (string) $project->getSequence();
+        $region = System::getEnv('_APP_REGION', 'default');
 
         return [
-            'projects' => [Query::equal('$sequence', [$sequence])],
-            'schedules' => [Query::equal('projectInternalId', [$sequence])],
-            'webhooks' => [Query::equal('projectInternalId', [$sequence])],
-            'installations' => [Query::equal('projectInternalId', [$sequence])],
-            'keys' => [Query::equal('resourceType', [RESOURCE_TYPE_PROJECTS]), Query::equal('resourceInternalId', [$sequence])],
-            'transfers' => [Query::equal('resourceType', [RESOURCE_TYPE_PROJECTS]), Query::equal('resourceInternalId', [$sequence])],
+            ['projects', [Query::equal('$sequence', [$sequence])]],
+            ['schedules', [Query::equal('projectInternalId', [$sequence]), Query::equal('region', [$region]), Query::notEqual('resourceType', [self::SCHEDULE_BACKUP])]],
+            // A backup schedule has no projectInternalId: it is found by its projectId, which is never filled in here
+            ['schedules', [Query::equal('region', [$region]), Query::equal('resourceType', [self::SCHEDULE_BACKUP]), Query::equal('projectId', [$project->getId()])]],
+            ['webhooks', [Query::equal('projectInternalId', [$sequence])]],
+            ['installations', [Query::equal('projectInternalId', [$sequence])]],
+            ['keys', [Query::equal('resourceType', [RESOURCE_TYPE_PROJECTS]), Query::equal('resourceInternalId', [$sequence])]],
+            ['transfers', [Query::equal('resourceType', [RESOURCE_TYPE_PROJECTS]), Query::equal('resourceInternalId', [$sequence])]],
         ];
     }
 
@@ -387,6 +401,7 @@ class Encryption extends Action
 
         if ($unowned > 0) {
             Console::warning('  ' . $collection . ': ' . $unowned . ' left, no owning project');
+            $this->unowned[$collection] = ($this->unowned[$collection] ?? 0) + $unowned;
         }
 
         return $count;
@@ -398,7 +413,7 @@ class Encryption extends Action
      *
      * @param list<string> $keys
      */
-    private function owner(Database $database, string $collection, array $keys, Document $raw): ?string
+    protected function owner(Database $database, string $collection, array $keys, Document $raw): ?string
     {
         if ($keys === []) {
             return null;

@@ -95,6 +95,13 @@ final class EncryptionProjectKeysTest extends TestCase
             Attribute::string(key: 'projectInternalId', size: 128),
             Attribute::string(key: 'httpPass', size: 16384, filters: ['encrypt']),
         ]);
+        $this->collection($this->dbForPlatform, 'schedules', [
+            Attribute::string(key: 'resourceType', size: 100),
+            Attribute::string(key: 'projectId', size: 128),
+            Attribute::string(key: 'projectInternalId', size: 128),
+            Attribute::string(key: 'region', size: 10),
+            Attribute::string(key: 'data', size: 16384, filters: ['encrypt']),
+        ]);
         $this->collection($this->dbForPlatform, 'users', [Attribute::string(key: 'password', size: 16384, filters: ['encrypt'])]);
         $schema = Config::getParam('collections', [])['console']['projectKeys'];
         $this->dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
@@ -439,6 +446,17 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame([250, 250], $this->pauses);
     }
 
+    public function testABackupScheduleIsFoundByItsProjectIdAndLeftByTheConsole(): void
+    {
+        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'function', 'resourceType' => SCHEDULE_RESOURCE_TYPE_FUNCTION, 'projectId' => 'project', 'projectInternalId' => $this->project->getSequence(), 'region' => 'default', 'data' => $this->legacy('{}')]);
+        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'backup', 'resourceType' => Encryption::SCHEDULE_BACKUP, 'projectId' => 'project', 'projectInternalId' => '', 'region' => 'default', 'data' => $this->legacy('{}')]);
+        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'elsewhere', 'resourceType' => Encryption::SCHEDULE_BACKUP, 'projectId' => 'project', 'projectInternalId' => '', 'region' => 'other', 'data' => $this->legacy('{}')]);
+
+        // Each schedule is counted once, by its project's walk: the console walk leaves both to it
+        $this->assertSame(2, $this->move(commit: false, task: new BackupOwner($this->dbForPlatform)));
+        $this->assertSame('', $this->dbForPlatform->getDocument('schedules', 'backup')->getAttribute('projectInternalId'));
+    }
+
     public function testEmptyValuesStoredAsTheyAreAreNotLegacyValues(): void
     {
         // The filter stores an empty value as it is, in every collection
@@ -457,11 +475,11 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('{}', $this->envelopeRaw($this->dbForProject, 'variables', 'empty', 'value'));
     }
 
-    private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents'): int
+    private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents', ?Encryption $task = null): int
     {
         $provisioner = $this->createStub(Provisioner::class);
 
-        return new Encryption()->action(
+        return ($task ?? new Encryption())->action(
             $commit ? 'true' : 'false',
             '',
             $batch,
@@ -576,7 +594,7 @@ final class EncryptionProjectKeysTest extends TestCase
     private function stored(): array
     {
         $rows = [];
-        foreach ([[$this->dbForPlatform, 'projects'], [$this->dbForPlatform, 'webhooks'], [$this->dbForPlatform, 'users'], [$this->dbForProject, 'variables'], [$this->dbForProject, 'tokens']] as [$database, $collection]) {
+        foreach ([[$this->dbForPlatform, 'projects'], [$this->dbForPlatform, 'webhooks'], [$this->dbForPlatform, 'schedules'], [$this->dbForPlatform, 'users'], [$this->dbForProject, 'variables'], [$this->dbForProject, 'tokens']] as [$database, $collection]) {
             $rows[$collection] = \array_map(
                 fn (Document $row) => $row->getArrayCopy(),
                 $database->getAuthorization()->skip(fn () => $database->skipFilters(fn () => $database->find($collection))),
@@ -584,5 +602,25 @@ final class EncryptionProjectKeysTest extends TestCase
         }
 
         return $rows;
+    }
+}
+
+/**
+ * The task with the owner rule #17467 adds for Cloud's backup schedules: the project named by `projectId`.
+ */
+final class BackupOwner extends Encryption
+{
+    public function __construct(private readonly Database $platform)
+    {
+        parent::__construct();
+    }
+
+    protected function owner(Database $database, string $collection, array $keys, Document $raw): ?string
+    {
+        if ($collection === 'schedules' && $raw->getAttribute('resourceType') === self::SCHEDULE_BACKUP) {
+            return (string) $this->platform->getDocument('projects', (string) $raw->getAttribute('projectId'))->getSequence();
+        }
+
+        return parent::owner($database, $collection, $keys, $raw);
     }
 }
