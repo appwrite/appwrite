@@ -6,8 +6,7 @@
 //! rendered through `utopia_image::Canvas` (the library PHP's ext-utopia `Canvas` is built from),
 //! supporting resizes, automatic gravity (`_APP_AUTOGRAVITY_HOST`), borders, radius, opacity,
 //! rotation, background, file-type logos, and JPEG, PNG, GIF, WebP and AVIF output. Only AVIF/HEIC
-//! inputs, HEIC output (`libheif` is not linked), resolution-limit errors and plan blocks stay
-//! refused to PHP ([`Unported`]).
+//! inputs and HEIC output (`libheif` is not linked) stay refused as unported ([`Unported`]).
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -194,17 +193,8 @@ const RENDERING_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25
 
 /// The action, noting in `load` whether the cache entry was a hit or a miss.
 async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result<Response> {
-    // Cloud's billing refuses previews on a plan without them (`APILimits`).
-    let privileged = context.is_privileged();
-    let blocked = context.state.hooks.plan(context).is_some_and(|plan| {
-        plan.get("imageTransformations").and_then(Json::as_i64) == Some(-1)
-            && plan.get("imageTransformations").is_some_and(Json::is_i64)
-    });
-    if blocked && !privileged {
-        return Err(refuse(context, Unported::Plan));
-    }
-
     // The init hook: the cached entry, read before the action's params are validated.
+    let privileged = context.is_privileged();
     let negotiated = context.negotiated_params();
     let shadow = context.state.is_shadow();
     let key = response_cache::identifier(

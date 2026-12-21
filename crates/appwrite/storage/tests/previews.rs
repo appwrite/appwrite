@@ -551,3 +551,41 @@ async fn edition_hook_controls_preview_cache_control() {
 
     cleanup(test);
 }
+
+struct StarterPlanHooks;
+
+impl Hooks for StarterPlanHooks {
+    fn plan(&self, _context: &Context) -> Option<serde_json::Map<String, serde_json::Value>> {
+        let mut plan = serde_json::Map::new();
+        plan.insert("imageTransformations".to_owned(), serde_json::Value::from(-1));
+        Some(plan)
+    }
+}
+
+/// Edition billing hooks decide whether a plan blocks previews before the action runs.
+/// Once allowed past init (e.g. billing disabled or exempt org), the action serves the preview
+/// rather than refusing it as unported.
+#[utopia_async::test]
+async fn starter_plan_preview_serves_when_edition_allows_it() {
+    let test = "previews-starter-plan";
+    let _ = cache_root();
+    let pools = pools(test).await;
+    let (_, db) = seed(&pools).await;
+    cache_collection(&db).await;
+    let dir = directory(test);
+    put(&db, &dir, "png", "photo.png", "image/png", &image(OutputFormat::Png)).await;
+    let platform = platform_with(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(StarterPlanHooks),
+    )
+    .await;
+
+    let answer = preview(&platform, "png", "width=32", &[ADA]).await;
+    assert_eq!(answer.status, 200, "{}", String::from_utf8_lossy(&answer.body));
+    assert_eq!(answer.header("content-type"), "image/png");
+
+    cleanup(test);
+}
