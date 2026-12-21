@@ -561,7 +561,16 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
         "users" | "tokens" | "authenticators" | "challenges" | "sessions" | "devices" | "identities"
         | "memberships" | "providers" => CONSOLE_PROJECT.to_owned(),
         "projects" => document.sequence().map(to_text).unwrap_or_default(),
-        "schedules" | "webhooks" | "installations" => text("projectInternalId"),
+        "schedules" => match text("resourceType").as_str() {
+            "function" | "execution" | "message" => text("projectInternalId"),
+            // An organization's monitor may have no project: its schedules are the console's
+            "monitor" | "escalation" => Some(text("projectInternalId"))
+                .filter(|project| !project.is_empty())
+                .unwrap_or_else(|| CONSOLE_PROJECT.to_owned()),
+            // Backup schedules name their project only by its ID, which only PHP looks up
+            _ => String::new(),
+        },
+        "webhooks" | "installations" => text("projectInternalId"),
         // A project's key belongs to it; organization and account keys to the console.
         "keys" => match text("resourceType").as_str() {
             "projects" => text("resourceInternalId"),
