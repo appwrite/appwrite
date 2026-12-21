@@ -101,8 +101,12 @@ pub async fn sample<S: UsageStore>(
     let end = (now_secs - LAG_SECONDS).div_euclid(INTERVAL_SECONDS) * INTERVAL_SECONDS;
     let catchup_floor = now_secs - MAX_CATCHUP_HOURS * 3600;
     let latest = store.last_sample_at(catchup_floor).await?;
+    // The bucket after the newest sample. Other writers put rows under this metric too (Cloud's
+    // deletion tombstones write a zero at the moment of the delete), so the newest row need not
+    // sit on a bucket boundary: resuming at an unaligned instant would walk instants no bucket
+    // starts at and write nothing, every run, from then on.
     let start = match latest {
-        Some(ts) => ts + INTERVAL_SECONDS,
+        Some(ts) => (ts.div_euclid(INTERVAL_SECONDS) + 1) * INTERVAL_SECONDS,
         None => {
             let window = INTERVAL_SECONDS.max(i64::try_from(schedule_interval).unwrap_or(3600));
             end - window
@@ -484,6 +488,31 @@ mod tests {
                 GaugeSample { tenant: "42".into(), value: 15, time: start },
                 GaugeSample { tenant: "42".into(), value: 0, time: start + INTERVAL_SECONDS },
                 GaugeSample { tenant: "42".into(), value: 0, time: start + 2 * INTERVAL_SECONDS },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn resumes_on_a_bucket_after_an_unaligned_newest_row() {
+        let end = 1_765_480_800_i64;
+        let now = OffsetDateTime::from_unix_timestamp(end + LAG_SECONDS).unwrap();
+        // A deletion tombstone 137 seconds into a bucket is the newest row under the metric.
+        let tombstone = end - 3 * INTERVAL_SECONDS + 137;
+        let store = FakeUsage::new(
+            Some(tombstone),
+            vec![
+                DeltaRow { tenant: "42".into(), bucket: end - 2 * INTERVAL_SECONDS, value: 3 },
+                DeltaRow { tenant: "42".into(), bucket: end - INTERVAL_SECONDS, value: -1 },
+            ],
+        );
+
+        let outcome = sample(&store, now, 3600, 50_000).await.unwrap();
+        assert_eq!(outcome, SampleOutcome::Written(2));
+        assert_eq!(
+            store.written.lock().unwrap().clone(),
+            vec![
+                GaugeSample { tenant: "42".into(), value: 3, time: end - 2 * INTERVAL_SECONDS },
+                GaugeSample { tenant: "42".into(), value: 2, time: end - INTERVAL_SECONDS },
             ]
         );
     }
