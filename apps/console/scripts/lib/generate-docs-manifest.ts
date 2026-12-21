@@ -7,6 +7,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import matter from 'gray-matter'
 import { getDocsPageBreadcrumbs } from '../../src/lib/docs/breadcrumbs.ts'
+import { PARTIAL_TAG } from '../../src/lib/docs/partial-tag.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const VIBES_ROOT = join(__dirname, '../..')
@@ -83,7 +84,6 @@ function toExcerpt(text: string, maxWords = SEARCH_EXCERPT_MAX_WORDS): string {
   return words.slice(0, maxWords).join(' ') + '…'
 }
 
-const PARTIAL_TAG = /\{%\s*partial\s+file="([^"]+)"\s*\/%\}/g
 const partialCache = new Map<string, string>()
 
 async function readPartial(fileName: string): Promise<string> {

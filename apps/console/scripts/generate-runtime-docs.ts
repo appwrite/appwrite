@@ -190,9 +190,11 @@ files.set(
     table(
       ['Runtime', 'Latest on Appwrite Cloud', 'Next end of life'],
       data.runtimes.map((runtime) => {
-        const latest = runtime.versions.findLast(
-          (version) => functions.has(version.key) || sites.has(version.key),
-        )
+        const latest = runtime.versions
+          .filter(
+            (version) => functions.has(version.key) || sites.has(version.key),
+          )
+          .at(-1)
         const next = runtime.versions
           .filter((version) => version.eol && version.eol > data.asOf)
           .sort((a, b) => a.eol!.localeCompare(b.eol!))[0]
@@ -217,7 +219,10 @@ files.set(
   table(
     ['Framework', 'Default build runtime', 'End of life', 'Also builds on'],
     Object.values(frameworks).map((framework) => {
-      const id = framework.buildRuntime.replace(/-[^-]+$/, '')
+      const id = framework.buildRuntime.slice(
+        0,
+        framework.buildRuntime.lastIndexOf('-'),
+      )
       const runtime = runtimeById.get(id)
       const version = runtime?.versions.find(
         (entry) => entry.key === framework.buildRuntime,

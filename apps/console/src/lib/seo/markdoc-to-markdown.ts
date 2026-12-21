@@ -98,9 +98,14 @@ function convertTables(text: string): string {
           continue
         }
 
-        const cellMatch = trimmed.match(/^(?:\*\s?|-\s)(.*)$/)
+        const cellMatch = trimmed.match(/^\*\s?(.*)$/)
         if (cellMatch) {
           current.push(cellMatch[1])
+          continue
+        }
+        // Prettier writes table cells as "- " list items.
+        if (trimmed.startsWith('- ')) {
+          current.push(trimmed.slice(2))
           continue
         }
 
