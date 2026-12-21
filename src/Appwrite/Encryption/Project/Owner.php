@@ -73,7 +73,13 @@ final class Owner
             // The console's own users, and what signs them in
             'users', 'tokens', 'authenticators', 'challenges', 'sessions', 'devices', 'identities', 'memberships', 'providers' => self::CONSOLE_PROJECT,
             'projects' => $document->getSequence() ?? '',
-            'schedules', 'webhooks', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
+            'webhooks', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
+            'schedules' => match ($document->getAttribute('resourceType')) {
+                SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE => (string) $document->getAttribute('projectInternalId', ''),
+                // An organization's monitor may have no project; its schedules are the console's
+                SCHEDULE_RESOURCE_TYPE_MONITOR, SCHEDULE_RESOURCE_TYPE_ESCALATION => (string) ($document->getAttribute('projectInternalId') ?: self::CONSOLE_PROJECT),
+                default => '',
+            },
             // A project's key belongs to it; organization and account keys to the console
             'keys' => match ($document->getAttribute('resourceType')) {
                 RESOURCE_TYPE_PROJECTS => (string) $document->getAttribute('resourceInternalId', ''),
