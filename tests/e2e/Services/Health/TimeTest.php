@@ -17,6 +17,7 @@ final class TimeTest extends HealthBase
 
         $response = $this->callGet('/health/time');
         $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame(['remoteTime', 'localTime', 'diff'], array_keys($response['body']));
         $this->assertIsInt($response['body']['remoteTime']);
         $this->assertIsInt($response['body']['localTime']);
         $this->assertNotEmpty($response['body']['remoteTime']);

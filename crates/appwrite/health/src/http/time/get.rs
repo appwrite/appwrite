@@ -73,8 +73,14 @@ async fn remote_seconds() -> Result<i64> {
     packet[0] = 0x23; // NTP version 4, client mode.
     socket.send(&packet).await.map_err(|_| failure("Failed to send NTP request"))?;
     let size = socket.recv(&mut packet).await.map_err(|_| failure("Failed to receive NTP response"))?;
+    if size == 0 {
+        return Err(failure("Failed to receive NTP response"));
+    }
     if size != packet.len() {
-        return Err(failure("Invalid NTP response"));
+        return Err(Error::with_message(
+            ErrorType::GeneralServerError,
+            format!("Invalid NTP response: received {size} bytes instead of 48"),
+        ));
     }
 
     // PHP reads word nine, the seconds of the server's receive timestamp.
