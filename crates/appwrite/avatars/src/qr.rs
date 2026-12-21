@@ -5,13 +5,10 @@ use utopia_image::{Canvas, Drawing, Limits, OutputFormat, Transform};
 
 pub(crate) fn render(text: &str, size: u32, margin: u32) -> Option<Vec<u8>> {
     // PHP rejects "0" as empty and can treat byte pairs as Shift-JIS Kanji.
-    if text == "0"
-        || text.as_bytes().chunks_exact(2).remainder().is_empty()
-            && text
-                .as_bytes()
-                .chunks_exact(2)
-                .all(|pair| matches!(u16::from_be_bytes([pair[0],pair[1]]), 0x8140..=0x9ffc | 0xe040..=0xebbf))
-    {
+    let (pairs, remainder) = text.as_bytes().as_chunks::<2>();
+    let kanji = remainder.is_empty()
+        && pairs.iter().all(|&pair| matches!(u16::from_be_bytes(pair), 0x8140..=0x9ffc | 0xe040..=0xebbf));
+    if text == "0" || kanji {
         return None;
     }
     let segments = QrSegment::make_segments(text);
