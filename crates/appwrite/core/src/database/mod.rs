@@ -79,13 +79,6 @@ pub struct Connections {
 }
 
 impl Connections {
-    /// Ping through the same pooled adapter used by requests.
-    pub(crate) async fn ping(&self) -> bool {
-        use utopia_database::adapter::Connection;
-
-        Pool::new(self.pool.clone()).ping().await.unwrap_or(false)
-    }
-
     /// A database adapter drawing connections from this pool, under
     /// `hostname`: the hostname is part of the cache keys. With `lane`, its long reads hold
     /// the lane's share of the pool at most ([`Lane`]).
@@ -516,6 +509,16 @@ impl Databases {
 
     pub fn cache(&self) -> &Arc<Cache> {
         &self.cache
+    }
+
+    /// Ping the named pool without exposing its connection details or driver errors.
+    pub(crate) async fn ping_pool(&self, name: &str) -> bool {
+        use utopia_database::adapter::Connection;
+
+        let Some(connections) = self.pools.get(name) else {
+            return false;
+        };
+        Pool::new(connections.pool.clone()).ping().await.unwrap_or(false)
     }
 
     pub fn pools(&self) -> impl Iterator<Item = (&String, &Connections)> {
