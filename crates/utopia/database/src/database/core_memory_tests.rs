@@ -419,7 +419,7 @@ impl super::Filter for CollectionProbe {
     async fn encode(
         &self,
         value: Value,
-        _document: &mut Document,
+        _document: &Document,
         _database: &Database,
         _attribute: &str,
         _collection: &str,
@@ -708,7 +708,7 @@ impl super::Filter for Global {
     async fn encode(
         &self,
         value: Value,
-        _document: &mut Document,
+        _document: &Document,
         _database: &Database,
         _attribute: &str,
         _collection: &str,
@@ -1157,7 +1157,7 @@ impl super::filters::Filter for SlotProbe {
     async fn encode(
         &self,
         _value: Value,
-        _document: &mut Document,
+        _document: &Document,
         _database: &Database,
         attribute: &str,
         collection: &str,

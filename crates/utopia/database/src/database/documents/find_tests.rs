@@ -1493,7 +1493,7 @@ impl crate::database::filters::Filter for Seen {
     async fn encode(
         &self,
         value: Value,
-        _: &mut Document,
+        _: &Document,
         _: &crate::Database,
         _: &str,
         _: &str,

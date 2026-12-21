@@ -177,7 +177,7 @@ impl Filter for FixtureFilter {
     async fn encode(
         &self,
         value: Value,
-        _document: &mut Document,
+        _document: &Document,
         _database: &Database,
         _attribute: &str,
         _collection: &str,
@@ -293,7 +293,7 @@ impl Filter for CallbackFilter {
     async fn encode(
         &self,
         value: Value,
-        document: &mut Document,
+        document: &Document,
         _database: &Database,
         attribute: &str,
         collection: &str,

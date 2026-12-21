@@ -25,14 +25,7 @@ struct Reads {
 
 #[async_trait::async_trait]
 impl Filter for Reads {
-    async fn encode(
-        &self,
-        _: Value,
-        _: &mut Document,
-        _: &Database,
-        _attribute: &str,
-        _collection: &str,
-    ) -> Result<Value> {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _attribute: &str, _collection: &str) -> Result<Value> {
         Ok(Value::Null)
     }
 
@@ -220,14 +213,7 @@ struct HeldBack {
 
 #[async_trait::async_trait]
 impl Filter for HeldBack {
-    async fn encode(
-        &self,
-        _: Value,
-        _: &mut Document,
-        _: &Database,
-        _attribute: &str,
-        _collection: &str,
-    ) -> Result<Value> {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _attribute: &str, _collection: &str) -> Result<Value> {
         Ok(Value::Null)
     }
 
