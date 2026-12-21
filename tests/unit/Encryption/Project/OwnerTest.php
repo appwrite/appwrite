@@ -294,6 +294,22 @@ final class OwnerTest extends TestCase
         $this->assertFalse(Owner::isDedicated($this->factory()->setup(self::HOST)));
     }
 
+    /**
+     * Cloud's platform collections with encrypted attributes, which CE's schema does not have.
+     */
+    public static function cloudConsoleCollections(): \Iterator
+    {
+        foreach (['ssoProviders', 'appKeys', 'paymentMethods', 'billingInvoices_v2'] as $collection) {
+            yield $collection => [$collection];
+        }
+    }
+
+    #[DataProvider('cloudConsoleCollections')]
+    public function testACloudPlatformCollectionBelongsToTheConsole(string $collection): void
+    {
+        $this->assertSame(Owner::CONSOLE_PROJECT, $this->owner($this->factory()->platform(), $collection, new Document(['teamInternalId' => '3', 'projectInternalId' => '42'])));
+    }
+
     public function testAPlatformCollectionWithoutAnOwnerHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
