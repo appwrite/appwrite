@@ -167,17 +167,28 @@ impl Database {
     /// Fails ([`crate::Kind::NotFound`]) for an unknown filter (`Filter:
     /// <name> not found`), and ([`crate::Kind::Database`]) with a filter's
     /// message when it fails.
-    pub async fn encode(
+    pub async fn encode(&self, collection: &Collection, document: Document, apply_defaults: bool) -> Result<Document> {
+        self.encode_skipping(collection, document, apply_defaults, &[]).await
+    }
+
+    /// [`Database::encode`], leaving attributes in `skip_encode` untouched (used by
+    /// `update_document` so unmodified attributes whose filters were skipped on read stay as
+    /// stored instead of being re-encoded or failing on unregistered filters).
+    pub(crate) async fn encode_skipping(
         &self,
         collection: &Collection,
         mut document: Document,
         apply_defaults: bool,
+        skip_encode: &[String],
     ) -> Result<Document> {
         let attributes = collection.attributes_with(self.internal_attributes())?;
         let mut known: Vec<&str> = Vec::with_capacity(attributes.len());
         for attribute in &attributes {
             let key = attribute.key.as_str();
             known.push(key);
+            if skip_encode.iter().any(|skipped| skipped == key) {
+                continue;
+            }
             let exists = document.has(key);
             let value = if exists { document.raw(key).cloned().unwrap_or(Value::Null) } else { Value::Null };
 

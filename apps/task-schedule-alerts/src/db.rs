@@ -92,14 +92,7 @@ impl PlatformScheduleStore {
             .map_err(|error| format!("console DB connect failed: {error}"))?;
         let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::None)));
         let db = Database::new(Arc::new(pool), cache);
-        if db.database().is_empty() {
-            db.set_database(DEFAULT_DATABASE);
-        }
-        db.set_namespace(platform_namespace);
-        db.set_authorization(Arc::new(Authorization::new(false)));
-        db.set_drop_unknown_attributes(true);
-        db.add_hook(Hook::write(Arc::new(Permissions::new())))
-            .map_err(|error| format!("console DB permissions hook failed: {error}"))?;
+        configure_database(&db, platform_namespace)?;
         Ok(Self { db })
     }
 
@@ -168,7 +161,7 @@ impl ScheduleStore for PlatformScheduleStore {
     }
 
     async fn retry_escalation(&self, region: &str, alert_id: &str, now: OffsetDateTime) -> Result<(), String> {
-        let mut doc = self
+        let doc = self
             .db
             .find_one(
                 "schedules",
@@ -186,14 +179,28 @@ impl ScheduleStore for PlatformScheduleStore {
         }
 
         let id = doc.id().to_owned();
-        doc.put("schedule", Value::from(format_db(now + ESCALATION_RETRY_DELAY).as_str()));
-        doc.put("resourceUpdatedAt", Value::from(format_tz(now).as_str()));
+        let mut updates = Document::empty();
+        updates.put("schedule", Value::from(format_db(now + ESCALATION_RETRY_DELAY).as_str()));
+        updates.put("resourceUpdatedAt", Value::from(format_tz(now).as_str()));
         self.db
-            .update_document("schedules", &id, doc)
+            .update_document("schedules", &id, updates)
             .await
             .map_err(|error| format!("escalation retry update failed: {error}"))?;
         Ok(())
     }
+}
+
+fn configure_database(db: &Database, platform_namespace: &str) -> Result<(), String> {
+    if db.database().is_empty() {
+        db.set_database(DEFAULT_DATABASE);
+    }
+    db.set_namespace(platform_namespace);
+    db.set_authorization(Arc::new(Authorization::new(false)));
+    db.set_drop_unknown_attributes(true);
+    db.set_filtering(false);
+    db.add_hook(Hook::write(Arc::new(Permissions::new())))
+        .map_err(|error| format!("console DB permissions hook failed: {error}"))?;
+    Ok(())
 }
 
 fn doc_to_row(doc: &Document, fallback_resource_type: &str) -> ScheduleRow {
@@ -234,4 +241,112 @@ fn doc_datetime(doc: &Document, key: &str) -> String {
         return raw;
     }
     parse_datetime(&raw).map(format_tz).unwrap_or(raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use time::macros::datetime;
+    use utopia_cache::Cache;
+    use utopia_database::adapter::memory::Memory;
+    use utopia_database::attribute::Attribute;
+    use utopia_database::collection::Collection;
+    use utopia_database::filter::Callback;
+    use utopia_database::value::Array;
+    use utopia_database::{Authorization, Database, Document, Value};
+
+    use super::{PlatformScheduleStore, ScheduleStore, configure_database};
+    use crate::source::RESOURCE_TYPE_ESCALATION;
+
+    #[tokio::test]
+    async fn lists_and_retries_schedules_without_encrypt_filter_preserving_data() {
+        let adapter = Arc::new(Memory::new());
+        let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::None)));
+        let encrypt = Arc::new(Callback::new(
+            "encrypt",
+            |v: Value| Ok(Value::from(format!("cipher:{}", utopia_database::value::to_text(&v)).as_str())),
+            |v: Value| {
+                let text = utopia_database::value::to_text(&v);
+                Ok(Value::from(text.strip_prefix("cipher:").unwrap_or(&text)))
+            },
+        ));
+        let seeder = Database::with_filters(adapter.clone(), cache.clone(), vec![encrypt]).unwrap();
+        seeder.set_database("appwrite").set_namespace("_console");
+        seeder.set_authorization(Arc::new(Authorization::new(false)));
+        seeder.create(None).await.unwrap();
+        seeder
+            .create_collection(
+                Collection::create(
+                    "schedules",
+                    "schedules",
+                    vec![
+                        Attribute::string("region", 64),
+                        Attribute::string("resourceType", 64),
+                        Attribute::string("resourceId", 64),
+                        Attribute::string("resourceInternalId", 64),
+                        Attribute::string("projectId", 64),
+                        Attribute::string("projectInternalId", 64),
+                        Attribute::string("schedule", 64),
+                        Attribute::boolean("active"),
+                        Attribute::datetime("resourceUpdatedAt"),
+                        Attribute::string("data", 16384).filters(["json", "encrypt"]),
+                    ],
+                    Vec::new(),
+                    None,
+                    false,
+                    Array::new(),
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let mut row = Document::empty();
+        row.put("$id", Value::from("esc-1"));
+        row.put("region", Value::from("fra"));
+        row.put("resourceType", Value::from(RESOURCE_TYPE_ESCALATION));
+        row.put("resourceId", Value::from("alert-1"));
+        row.put("resourceInternalId", Value::from("9"));
+        row.put("projectId", Value::from("proj-1"));
+        row.put("projectInternalId", Value::from("10"));
+        row.put("schedule", Value::from("2026-12-20 10:00:00.000"));
+        row.put("active", Value::Bool(true));
+        row.put("resourceUpdatedAt", Value::from("2026-12-20T09:00:00.000+00:00"));
+        row.put("data", Value::Array([("step".into(), Value::Int(1))].into_iter().collect()));
+        seeder.create_document("schedules", row).await.unwrap();
+
+        let raw_before = seeder
+            .skip_filters::<_, &str>(None, seeder.get_document("schedules", "esc-1", Vec::new(), false))
+            .await
+            .unwrap()
+            .raw("data")
+            .cloned()
+            .unwrap();
+
+        let db = Database::new(adapter, cache);
+        configure_database(&db, "_console").unwrap();
+        let store = PlatformScheduleStore { db };
+
+        let active = store.list_active("fra", RESOURCE_TYPE_ESCALATION).await.unwrap();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].id, "esc-1");
+
+        let now = datetime!(2026-12-20 12:00:00 UTC);
+        store.retry_escalation("fra", "alert-1", now).await.unwrap();
+
+        let since = store.list_since("fra", RESOURCE_TYPE_ESCALATION, now).await.unwrap();
+        assert_eq!(since.len(), 1);
+        assert_eq!(since[0].schedule, "2026-12-20 12:00:10.000");
+        assert_eq!(since[0].resource_updated_at, "2026-12-20T12:00:00.000+00:00");
+
+        let raw_after = seeder
+            .skip_filters::<_, &str>(None, seeder.get_document("schedules", "esc-1", Vec::new(), false))
+            .await
+            .unwrap()
+            .raw("data")
+            .cloned()
+            .unwrap();
+        assert_eq!(raw_after, raw_before);
+    }
 }

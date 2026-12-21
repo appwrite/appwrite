@@ -390,3 +390,77 @@ fn a_read_skipping_a_populating_filter_fills_the_definition_and_no_document() {
         assert_eq!((reads(&adapter, METADATA), reads(&adapter, NOTES)), (0, 1));
     });
 }
+
+#[test]
+fn sparse_update_with_filtering_off_preserves_unregistered_filtered_attribute() {
+    block_on(async {
+        let adapter = Arc::new(Memory::new());
+        let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+        let namespace = format!("toggles_{}", crate::id::unique().unwrap());
+        let any = Role::any();
+        let permissions = vec![Permission::create(&any), Permission::read(&any), Permission::update(&any)];
+
+        // Seed the row with an attribute whose filter ("cipher") is registered on the writer.
+        let cipher = Arc::new(Callback::new(
+            "cipher",
+            |v: Value| Ok(s(&format!("enc:{}", crate::value::to_text(&v)))),
+            |v: Value| {
+                let text = crate::value::to_text(&v);
+                Ok(s(text.strip_prefix("enc:").unwrap_or(&text)))
+            },
+        ));
+        let writer = Database::with_filters(adapter.clone(), cache.clone(), vec![cipher]).unwrap();
+        writer.set_authorization(Arc::new(Authorization::new(true)));
+        writer.set_database("toggles").set_namespace(&namespace);
+        writer.create(None).await.unwrap();
+        let attributes =
+            vec![Attribute::string("title", 64), Attribute::string("secret", 256).filters(["json", "cipher"])];
+        collection(&writer, NOTES, attributes, permissions, true).await;
+        writer
+            .create_document(
+                NOTES,
+                doc(vec![
+                    ("$id", s("n1")),
+                    ("title", s("before")),
+                    ("secret", Value::Array([("k".into(), s("v"))].into_iter().collect())),
+                ]),
+            )
+            .await
+            .unwrap();
+        let stored_secret =
+            Box::pin(writer.skip_filters::<_, &str>(None, writer.get_document(NOTES, "n1", Vec::new(), false)))
+                .await
+                .unwrap()
+                .raw("secret")
+                .cloned()
+                .unwrap();
+
+        // A second handle without "cipher" registered and with filtering disabled can sparsely
+        // update "title" while keeping "secret" byte-for-byte identical, and still fails closed
+        // if it tries to write "secret".
+        let reader = Database::new(adapter, cache);
+        reader.set_authorization(Arc::new(Authorization::new(false)));
+        reader.set_database("toggles").set_namespace(&namespace);
+        reader.set_filtering(false);
+
+        let mut sparse = Document::empty();
+        sparse.put("title", s("after"));
+        reader.update_document(NOTES, "n1", sparse).await.unwrap();
+
+        let reloaded = writer.get_document(NOTES, "n1", Vec::new(), false).await.unwrap();
+        assert_eq!(reloaded.get("title"), Some(&s("after")));
+        let after_stored =
+            Box::pin(writer.skip_filters::<_, &str>(None, writer.get_document(NOTES, "n1", Vec::new(), false)))
+                .await
+                .unwrap()
+                .raw("secret")
+                .cloned()
+                .unwrap();
+        assert_eq!(after_stored, stored_secret);
+
+        let mut bad = Document::empty();
+        bad.put("secret", s("plaintext"));
+        let err = reader.update_document(NOTES, "n1", bad).await.unwrap_err();
+        assert!(err.is_a(Kind::NotFound), "expected NotFound for unregistered filter, got {err:?}");
+    });
+}

@@ -22,6 +22,31 @@ use crate::validator::structure::Structure;
 use crate::value::{Ext, Str, Value};
 
 impl Database {
+    /// Attributes not in `requested` whose decode filters were turned off during this update's
+    /// internal read (`!is_filtering()` or listed in `filter_exclusions()`). Their values in `old`
+    /// remain in stored form, so re-encoding them would corrupt stored ciphertext/JSON or fail on
+    /// unregistered filters.
+    fn skipped_unmodified(&self, collection: &Collection, requested: &Document) -> Result<Vec<String>> {
+        let filtering = self.is_filtering();
+        let excluded = self.filter_exclusions();
+        if filtering && excluded.as_ref().is_none_or(|e| e.is_empty()) {
+            return Ok(Vec::new());
+        }
+        Ok(collection
+            .attributes()?
+            .iter()
+            .filter(|attribute| {
+                !attribute.filters.is_empty()
+                    && !requested.has(&attribute.key)
+                    && (!filtering
+                        || excluded
+                            .as_ref()
+                            .is_some_and(|off| attribute.filters.iter().any(|f| off.iter().any(|(n, _)| n == f))))
+            })
+            .map(|attribute| attribute.key.clone())
+            .collect())
+    }
+
     /// Sets the attributes `keys` ([`undecoded`]) of the encoded `document` to what the stored row
     /// of `old` holds: encoding a value that did not decode would lose what is stored. A key whose
     /// stored value is null or absent is left as encoded.
@@ -219,8 +244,9 @@ impl Database {
                             }
                         }
 
+                        let skipped = self.skipped_unmodified(collection, &requested)?;
                         let undecoded = undecoded(collection, &old, &document)?;
-                        let mut document = self.encode(collection, document, true).await?;
+                        let mut document = self.encode_skipping(collection, document, true, &skipped).await?;
                         self.keep_undecoded(collection, &old, &mut document, &undecoded).await?;
 
                         if self.is_validating() {

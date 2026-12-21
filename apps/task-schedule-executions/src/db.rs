@@ -150,14 +150,7 @@ impl PlatformExecutionStore {
             .map_err(|error| format!("console DB connect failed: {error}"))?;
         let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::None)));
         let db = Database::new(Arc::new(pool), cache);
-        if db.database().is_empty() {
-            db.set_database(DEFAULT_DATABASE);
-        }
-        db.set_namespace(platform_namespace);
-        db.set_authorization(Arc::new(Authorization::new(false)));
-        db.set_drop_unknown_attributes(true);
-        db.add_hook(Hook::write(Arc::new(Permissions::new())))
-            .map_err(|error| format!("console DB permissions hook failed: {error}"))?;
+        configure_database(&db, platform_namespace)?;
         Ok(Self { db })
     }
 
@@ -272,6 +265,19 @@ impl ExecutionScheduleStore for PlatformExecutionStore {
     }
 }
 
+fn configure_database(db: &Database, platform_namespace: &str) -> Result<(), String> {
+    if db.database().is_empty() {
+        db.set_database(DEFAULT_DATABASE);
+    }
+    db.set_namespace(platform_namespace);
+    db.set_authorization(Arc::new(Authorization::new(false)));
+    db.set_drop_unknown_attributes(true);
+    db.set_filtering(false);
+    db.add_hook(Hook::write(Arc::new(Permissions::new())))
+        .map_err(|error| format!("console DB permissions hook failed: {error}"))?;
+    Ok(())
+}
+
 fn doc_to_schedule(doc: &Document) -> ScheduleRow {
     ScheduleRow {
         sequence: doc.sequence().map(to_text).unwrap_or_default(),
@@ -331,9 +337,18 @@ fn doc_datetime(doc: &Document, key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use utopia_database::{Document, Value};
+    use std::sync::Arc;
 
-    use super::doc_to_project;
+    use utopia_cache::Cache;
+    use utopia_database::adapter::memory::Memory;
+    use utopia_database::attribute::Attribute;
+    use utopia_database::collection::Collection;
+    use utopia_database::filter::Callback;
+    use utopia_database::value::Array;
+    use utopia_database::{Authorization, Database, Document, Value};
+
+    use super::{ExecutionScheduleStore, PlatformExecutionStore, configure_database, doc_to_project};
+    use crate::source::RESOURCE_TYPE_EXECUTION;
 
     #[test]
     fn extracts_read_permissions_only() {
@@ -349,5 +364,107 @@ mod tests {
         );
         let project = doc_to_project(&doc);
         assert_eq!(project.read_permissions, vec!["team:t1", "user:u2"]);
+    }
+
+    #[tokio::test]
+    async fn reads_and_deletes_schedules_and_projects_with_unregistered_filters() {
+        let adapter = Arc::new(Memory::new());
+        let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::None)));
+        let noop = |name: &'static str| Arc::new(Callback::new(name, Ok, Ok));
+        let seeder =
+            Database::with_filters(adapter.clone(), cache.clone(), vec![noop("encrypt"), noop("subQueryKeys")])
+                .unwrap();
+        seeder.set_database("appwrite").set_namespace("_console");
+        seeder.set_authorization(Arc::new(Authorization::new(false)));
+        seeder.create(None).await.unwrap();
+        seeder
+            .create_collection(
+                Collection::create(
+                    "schedules",
+                    "schedules",
+                    vec![
+                        Attribute::string("region", 64),
+                        Attribute::string("resourceType", 64),
+                        Attribute::string("resourceId", 64),
+                        Attribute::string("projectId", 64),
+                        Attribute::string("schedule", 64),
+                        Attribute::boolean("active"),
+                        Attribute::datetime("resourceUpdatedAt"),
+                        Attribute::string("data", 16384).filters(["json", "encrypt"]),
+                    ],
+                    Vec::new(),
+                    None,
+                    false,
+                    Array::new(),
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        seeder
+            .create_collection(
+                Collection::create(
+                    "projects",
+                    "projects",
+                    vec![
+                        Attribute::string("teamId", 64),
+                        Attribute::string("teamInternalId", 64),
+                        Attribute::string("region", 64),
+                        Attribute::string("database", 64),
+                        Attribute::string("smtp", 16384).filters(["json", "encrypt"]),
+                        Attribute::string("keys", 64).filters(["subQueryKeys"]),
+                    ],
+                    Vec::new(),
+                    None,
+                    false,
+                    Array::new(),
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let mut sched = Document::empty();
+        sched.put("$id", Value::from("s1"));
+        sched.put("region", Value::from("fra"));
+        sched.put("resourceType", Value::from(RESOURCE_TYPE_EXECUTION));
+        sched.put("resourceId", Value::from("exec-1"));
+        sched.put("projectId", Value::from("p1"));
+        sched.put("schedule", Value::from("2026-12-20T12:00:00.000+00:00"));
+        sched.put("active", Value::Bool(true));
+        sched.put("resourceUpdatedAt", Value::from("2026-12-20T10:00:00.000+00:00"));
+        sched.put("data", Value::Array([("secret".into(), Value::from("x"))].into_iter().collect()));
+        seeder.create_document("schedules", sched).await.unwrap();
+
+        let mut proj = Document::empty();
+        proj.put("$id", Value::from("p1"));
+        proj.put("teamId", Value::from("t1"));
+        proj.put("teamInternalId", Value::from("1"));
+        proj.put("region", Value::from("fra"));
+        proj.put("database", Value::from("database_db_main"));
+        proj.put("smtp", Value::Array([("host".into(), Value::from("mail"))].into_iter().collect()));
+        proj.put(
+            "$permissions",
+            utopia_database::value::list([Value::from(r#"read("team:t1")"#), Value::from(r#"write("team:t1")"#)]),
+        );
+        seeder.create_document("projects", proj).await.unwrap();
+
+        let db = Database::new(adapter, cache);
+        configure_database(&db, "_console").unwrap();
+        let store = PlatformExecutionStore { db };
+
+        let rows = store.list_active("fra").await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].resource_id, "exec-1");
+
+        let project = store.get_project("p1").await.unwrap().expect("project found");
+        assert_eq!(project.team_id, "t1");
+        assert_eq!(project.read_permissions, vec!["team:t1"]);
+
+        let batch = store.get_projects(&["p1".into(), "missing".into()]).await.unwrap();
+        assert_eq!(batch.len(), 1);
+
+        store.delete_schedule("s1").await.unwrap();
+        assert!(store.list_active("fra").await.unwrap().is_empty());
     }
 }
