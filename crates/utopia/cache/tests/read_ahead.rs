@@ -153,6 +153,7 @@ async fn a_write_to_the_key_drops_its_version() {
         assert_ne!(cache.lease("docs:1").await.unwrap(), version);
         let saved = cache.lease("docs:1").await.unwrap();
         cache.read_ahead_lease("docs:1");
+        utopia_async::sleep(std::time::Duration::from_millis(20)).await;
         cache.flush().await.unwrap();
         assert_ne!(cache.lease("docs:1").await.unwrap(), saved);
     })
