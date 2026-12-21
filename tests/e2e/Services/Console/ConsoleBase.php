@@ -29,6 +29,10 @@ trait ConsoleBase
     public function testGetConsoleResource(): void
     {
         $projectId = $this->getProject()['$id'];
+        if ($projectId !== 'console' && $this->getSide() === 'server') {
+            $this->assertTakenRuleDomain($projectId);
+        }
+
         $headers = $this->consoleReadHeaders(\array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
@@ -53,6 +57,34 @@ trait ConsoleBase
             $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
             $this->assertSame(400, $response['headers']['status-code']);
             $this->assertSame('general_argument_invalid', $response['body']['type']);
+        }
+    }
+
+    private function assertTakenRuleDomain(string $projectId): void
+    {
+        // Keep fixture writes on PHP while the Console read targets Rust.
+        $fixture = clone $this->client;
+        $session = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ];
+        $admin = $session + ['x-appwrite-project' => $projectId, 'x-appwrite-mode' => 'admin'];
+        $domain = \uniqid('taken-') . '.custom.localhost';
+        $rule = $fixture->call(Client::METHOD_POST, '/proxy/rules/api', $admin, ['domain' => $domain]);
+        $this->assertSame(201, $rule['headers']['status-code']);
+
+        try {
+            $headers = $this->consoleReadHeaders($session + ['x-appwrite-project' => 'console']);
+            $response = $this->client->call(Client::METHOD_GET, '/console/resources', $headers, [
+                'type' => 'rules',
+                'value' => $domain,
+            ]);
+            $this->assertSame(409, $response['headers']['status-code']);
+            $this->assertSame('resource_already_exists', $response['body']['type']);
+        } finally {
+            $deleted = $fixture->call(Client::METHOD_DELETE, '/proxy/rules/' . $rule['body']['$id'], $admin);
+            $this->assertSame(204, $deleted['headers']['status-code']);
         }
     }
 
