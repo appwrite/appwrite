@@ -1997,6 +1997,16 @@ function fairPlayKeyTag(): string {
 const cmafPath = (file: string) =>
   `/v1/videos/${VIDEO_ID}/outputs/cmaf/renditions/rendition0000000000cmaf/${file}?project=${PROJECT_ID}`
 
+/**
+ * The CMAF segments of the FairPlay playlist by ID, and their fixtures. Like
+ * the API's, their URLs have no extension and they are served as
+ * `video/iso.segment`, so the player has to work out that they are MP4.
+ */
+const CMAF_SEGMENTS: Record<string, string> = {
+  segment0000000000init: 'drm-cbcs-init.mp4',
+  segment000000000media: 'drm-cbcs-segment0.m4s',
+}
+
 /** CMAF's HLS master of a protected video licensed for FairPlay. */
 function fairPlayMaster(): string {
   return [
@@ -2018,9 +2028,9 @@ function fairPlayMediaPlaylist(): string {
     '#EXT-X-PLAYLIST-TYPE:VOD',
     '#EXT-X-MEDIA-SEQUENCE:0',
     `#EXT-X-KEY:${fairPlayKeyTag()}`,
-    `#EXT-X-MAP:URI="${cmafPath('segments/drm-cbcs-init.mp4')}"`,
+    `#EXT-X-MAP:URI="${cmafPath('segments/segment0000000000init')}"`,
     '#EXTINF:1.000,',
-    cmafPath('segments/drm-cbcs-segment0.m4s'),
+    cmafPath('segments/segment000000000media'),
     '#EXT-X-ENDLIST',
     '',
   ].join('\n')
@@ -2121,6 +2131,14 @@ async function serveProtectedStream(
           ],
           type: 'temporary',
         }),
+      })
+    }
+    const cmafSegment = CMAF_SEGMENTS[file]
+    if (cmafSegment) {
+      return route.fulfill({
+        status: 200,
+        headers: { ...headers, 'content-type': 'video/iso.segment' },
+        body: request.method() === 'HEAD' ? '' : fixture(cmafSegment),
       })
     }
     if (file.startsWith('drm-')) {

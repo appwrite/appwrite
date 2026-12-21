@@ -500,6 +500,15 @@ export function useDashPlayer(
           return
         }
         if (type !== RequestType.SEGMENT) return
+        // CMAF segments are served as `video/iso.segment`, the registered type
+        // of ISO BMFF segments, which no browser's Media Source accepts. Shaka's
+        // HLS parser takes the type of a segment URL without an extension from
+        // its response, so it is named as the MP4 it is: without that, FairPlay
+        // on CMAF's HLS playlist fails before it starts.
+        const contentType = response.headers['content-type']
+        if (contentType?.toLowerCase().startsWith('video/iso.segment')) {
+          response.headers['content-type'] = 'video/mp4'
+        }
         const bytes =
           response.data instanceof ArrayBuffer
             ? response.data.byteLength
