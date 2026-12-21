@@ -336,15 +336,39 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame(['enabled' => true], $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('smtp'));
     }
 
-    public function testABackupScheduleIsFoundByItsProjectIdAndLeftByTheConsole(): void
+    public function testABackupScheduleMovesOntoTheKeyOfTheProjectItNames(): void
     {
-        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'function', 'resourceType' => SCHEDULE_RESOURCE_TYPE_FUNCTION, 'projectId' => 'project', 'projectInternalId' => $this->project->getSequence(), 'region' => 'default', 'data' => $this->legacy('{}')]);
-        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'backup', 'resourceType' => Encryption::SCHEDULE_BACKUP, 'projectId' => 'project', 'projectInternalId' => '', 'region' => 'default', 'data' => $this->legacy('{}')]);
-        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'elsewhere', 'resourceType' => Encryption::SCHEDULE_BACKUP, 'projectId' => 'project', 'projectInternalId' => '', 'region' => 'other', 'data' => $this->legacy('{}')]);
+        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'function', 'resourceType' => SCHEDULE_RESOURCE_TYPE_FUNCTION, 'projectId' => 'project', 'projectInternalId' => $this->project->getSequence(), 'region' => 'default', 'data' => $this->legacy('{"hour":3}')]);
+        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'backup', 'resourceType' => Encryption::SCHEDULE_BACKUP, 'projectId' => 'project', 'projectInternalId' => '', 'region' => 'default', 'data' => $this->legacy('{"hour":3}')]);
+        $this->raw($this->dbForPlatform, 'schedules', ['$id' => 'elsewhere', 'resourceType' => Encryption::SCHEDULE_BACKUP, 'projectId' => 'project', 'projectInternalId' => '', 'region' => 'other', 'data' => $this->legacy('{"hour":3}')]);
 
         // Each schedule is counted once, by its project's walk: the console walk leaves both to it
-        $this->assertSame(2, $this->move(commit: false, task: new BackupOwner($this->dbForPlatform)));
+        $this->assertSame(2, $this->move(commit: false));
+        $this->assertSame(2, $this->move(commit: true));
+
+        $this->assertSame($this->project->getSequence() . ':1', $this->envelope($this->dbForPlatform, 'schedules', 'backup', 'data')['key'] ?? null);
+        $this->assertSame('{"hour":3}', $this->dbForPlatform->getDocument('schedules', 'backup')->getAttribute('data'));
         $this->assertSame('', $this->dbForPlatform->getDocument('schedules', 'backup')->getAttribute('projectInternalId'));
+        // A backup schedule of another region is left to that region's run
+        $this->assertArrayNotHasKey('key', $this->envelope($this->dbForPlatform, 'schedules', 'elsewhere', 'data'));
+    }
+
+    public function testAMovedValueDecryptsOnlyInItsOwnRow(): void
+    {
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'second', 'value' => $this->legacy('two')]);
+        $this->move(commit: true);
+
+        // The row's $id is authenticated with the value, so a value copied onto another row does not read
+        $moved = $this->envelopeRaw($this->dbForProject, 'variables', 'first', 'value');
+        $collection = $this->dbForProject->getCollection('variables');
+        $adapter = $this->dbForProject->getAdapter();
+        $adapter->updateDocument($collection, 'second', new Document([...$adapter->getDocument($collection, 'second')->getArrayCopy(), 'value' => $moved]), true);
+        $this->dbForProject->purgeCachedDocument('variables', 'second');
+
+        $this->assertSame('one', $this->dbForProject->getDocument('variables', 'first')->getAttribute('value'));
+        $this->expectException(\RuntimeException::class);
+        $this->dbForProject->getDocument('variables', 'second');
     }
 
     public function testEmptyValuesStoredAsTheyAreAreNotLegacyValues(): void
@@ -365,11 +389,11 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('{}', $this->envelopeRaw($this->dbForProject, 'variables', 'empty', 'value'));
     }
 
-    private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents', ?Encryption $task = null): int
+    private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents'): int
     {
         $provisioner = $this->createStub(Provisioner::class);
 
-        return ($task ?? new Encryption())->action(
+        return new Encryption()->action(
             $commit ? 'true' : 'false',
             '',
             $batch,
@@ -492,25 +516,5 @@ final class EncryptionProjectKeysTest extends TestCase
         }
 
         return $rows;
-    }
-}
-
-/**
- * The task with the owner rule #17467 adds for Cloud's backup schedules: the project named by `projectId`.
- */
-final class BackupOwner extends Encryption
-{
-    public function __construct(private readonly Database $platform)
-    {
-        parent::__construct();
-    }
-
-    protected function owner(Database $database, string $collection, array $keys, Document $raw): ?string
-    {
-        if ($collection === 'schedules' && $raw->getAttribute('resourceType') === self::SCHEDULE_BACKUP) {
-            return (string) $this->platform->getDocument('projects', (string) $raw->getAttribute('projectId'))->getSequence();
-        }
-
-        return parent::owner($database, $collection, $keys, $raw);
     }
 }

@@ -418,7 +418,7 @@ class Encryption extends Action
      *
      * @param list<string> $keys
      */
-    protected function owner(Database $database, string $collection, array $keys, Document $raw): ?string
+    private function owner(Database $database, string $collection, array $keys, Document $raw): ?string
     {
         if ($keys === []) {
             return null;
