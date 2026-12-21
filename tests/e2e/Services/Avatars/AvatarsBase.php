@@ -4,6 +4,8 @@ namespace Tests\E2E\Services\Avatars;
 
 use Appwrite\AvatarPhotos\Providers\Initials;
 use Appwrite\Extend\Exception;
+use chillerlan\QRCode\QRCode;
+use chillerlan\QRCode\QROptions;
 use Tests\E2E\Client;
 use Utopia\Database\Id;
 use Utopia\Image\Canvas;
@@ -498,6 +500,37 @@ trait AvatarsBase
                 $this->assertEquals(400, $response['headers']['status-code'], "{$path} should reject {$url}");
                 $this->assertEquals(Exception::GENERAL_ARGUMENT_INVALID, $response['body']['type'], "{$path} should reject {$url}");
             }
+        }
+    }
+
+    public function testGetQRMatrices(): void
+    {
+        $headers = $this->avatarReadHeaders();
+        $options = new QROptions(['addQuietzone' => true, 'quietzoneSize' => 0]);
+
+        foreach (['123456789', 'HELLO WORLD', 'München', \str_repeat('a', 512)] as $text) {
+            $matrix = (new QRCode($options))->getMatrix($text);
+            // Five pixels per module lets us sample the centre after resizing.
+            $side = $matrix->size() * 5;
+            $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
+                'text' => $text,
+                'size' => $side,
+                'margin' => 0,
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $image = \imagecreatefromstring($response['body']);
+            $this->assertNotFalse($image);
+            $this->assertSame($side, \imagesx($image));
+            $this->assertSame($side, \imagesy($image));
+            \imagepalettetotruecolor($image);
+
+            $actual = [];
+            foreach ($matrix->matrix(true) as $y => $row) {
+                foreach ($row as $x => $dark) {
+                    $actual[$y][$x] = (\imagecolorat($image, 5 * $x + 2, 5 * $y + 2) & 0xff) < 128;
+                }
+            }
+            $this->assertTrue($matrix->matrix(true) === $actual, 'QR modules differ from the PHP encoder');
         }
     }
 
