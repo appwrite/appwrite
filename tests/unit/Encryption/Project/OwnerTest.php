@@ -41,6 +41,12 @@ final class OwnerTest extends TestCase
         'projects.smtp' => [['$id' => 'project42', '$sequence' => '42'], '42'],
         'projects.oAuthProviders' => [['$id' => 'project42', '$sequence' => '42'], '42'],
         'schedules.data' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'function'], '42'],
+        'schedules.data#execution' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'execution'], '42'],
+        'schedules.data#message' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'message'], '42'],
+        'schedules.data#monitor' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'monitor'], '42'],
+        'schedules.data#organization monitor' => [['projectId' => '', 'projectInternalId' => null, 'resourceType' => 'monitor'], Owner::CONSOLE_PROJECT],
+        'schedules.data#escalation' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'escalation'], '42'],
+        'schedules.data#organization escalation' => [['projectId' => '', 'projectInternalId' => null, 'resourceType' => 'escalation'], Owner::CONSOLE_PROJECT],
         'keys.secret' => [['resourceType' => 'projects', 'resourceId' => 'project42', 'resourceInternalId' => '42'], '42'],
         'keys.secret#organization' => [['resourceType' => 'teams', 'resourceId' => 'team3', 'resourceInternalId' => '3'], Owner::CONSOLE_PROJECT],
         'keys.secret#account' => [['resourceType' => 'users', 'resourceId' => 'user5', 'resourceInternalId' => '5'], Owner::CONSOLE_PROJECT],
@@ -103,7 +109,7 @@ final class OwnerTest extends TestCase
         \sort($encrypted);
         \sort($listed);
 
-        $this->assertSame($encrypted, $listed, 'Each encrypted platform attribute needs an owning project in Owner::getPlatformProject() and a row in PLATFORM_OWNERS.');
+        $this->assertSame($encrypted, $listed, "Each encrypted platform attribute needs an 'owner' next to its collection's schema and a row in PLATFORM_OWNERS.");
     }
 
     public static function platformOwners(): \Iterator
@@ -213,6 +219,18 @@ final class OwnerTest extends TestCase
         $this->owner($this->factory()->platform(), 'keys', new Document(['resourceType' => 'functions', 'resourceInternalId' => '3']));
     }
 
+    public function testAProjectScheduleWithoutItsProjectHasNoProject(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->owner($this->factory()->platform(), 'schedules', new Document(['resourceType' => 'function', 'projectInternalId' => null]));
+    }
+
+    public function testAScheduleOfAnUnknownResourceHasNoProject(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->owner($this->factory()->platform(), 'schedules', new Document(['resourceType' => 'backup', 'projectInternalId' => '42']));
+    }
+
     public function testATransferOfAResourceOtherThanAProjectHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
@@ -240,6 +258,63 @@ final class OwnerTest extends TestCase
     {
         $this->expectException(\RuntimeException::class);
         $this->owner($this->factory()->platform(), 'certificates', new Document(['projectInternalId' => '42']));
+    }
+
+    public function testEveryEncryptedPlatformCollectionDeclaresItsOwnerInItsSchema(): void
+    {
+        $collections = include __DIR__ . '/../../../../app/config/collections.php';
+        $undeclared = [];
+
+        foreach (self::encryptedAttributes('console') as $name) {
+            $collection = \explode('.', $name)[0];
+            if (!isset($collections['console'][$collection]['owner'])) {
+                $undeclared[] = $collection;
+            }
+        }
+
+        $this->assertSame([], \array_values(\array_unique($undeclared)), "Each platform collection with an encrypted attribute declares an 'owner' next to its schema.");
+    }
+
+    /**
+     * A collection an image that extends this one adds to the merged config, with its own owner:
+     * Cloud's console-owned and app-owned collections.
+     *
+     * @param array<string, mixed> $owner
+     * @param array<string, mixed> $row
+     */
+    #[DataProvider('mergedOwners')]
+    public function testAMergedCollectionBelongsToTheOwnerItDeclares(array $owner, array $row, string $project): void
+    {
+        $collections = Config::getParam('collections');
+        Config::setParam('collections', \array_replace_recursive($collections, ['console' => ['extension' => ['owner' => $owner]]]));
+
+        try {
+            $this->assertSame($project, $this->owner($this->factory()->platform(), 'extension', new Document($row)));
+        } finally {
+            Config::setParam('collections', $collections);
+        }
+    }
+
+    public static function mergedOwners(): \Iterator
+    {
+        yield 'the console' => [['project' => Owner::CONSOLE_PROJECT], ['teamInternalId' => '3'], Owner::CONSOLE_PROJECT];
+        yield 'an attribute' => [['attribute' => 'projectInternalId'], ['projectInternalId' => '42'], '42'];
+        yield 'a default for an empty attribute' => [['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]], ['projectInternalId' => null], Owner::CONSOLE_PROJECT];
+        yield 'an attribute before its default' => [['attribute' => 'projectInternalId', 'default' => ['project' => Owner::CONSOLE_PROJECT]], ['projectInternalId' => '42'], '42'];
+        yield 'a case of an attribute' => [['by' => 'resourceType', 'cases' => ['projects' => ['attribute' => 'resourceInternalId']]], ['resourceType' => 'projects', 'resourceInternalId' => '42'], '42'];
+    }
+
+    public function testAMergedCollectionWithAnUnknownCaseHasNoProject(): void
+    {
+        $collections = Config::getParam('collections');
+        Config::setParam('collections', \array_replace_recursive($collections, ['console' => ['extension' => ['owner' => ['by' => 'resourceType', 'cases' => ['projects' => ['attribute' => 'resourceInternalId']]]]]]));
+
+        try {
+            $this->expectException(\RuntimeException::class);
+            $this->owner($this->factory()->platform(), 'extension', new Document(['resourceType' => 'teams', 'resourceInternalId' => '3']));
+        } finally {
+            Config::setParam('collections', $collections);
+        }
     }
 
     public function testAValueWithoutACollectionHasNoProject(): void

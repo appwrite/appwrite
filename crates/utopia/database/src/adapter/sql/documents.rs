@@ -266,6 +266,7 @@ impl Sql {
         let name = self.filter(collection.id());
         let run = async {
             let has_sequence = batch_has_sequence(&documents)?;
+            let mut inserted = None;
             let documents = if self.state().ignoring_duplicates().get() {
                 let documents = self.first_copies(documents);
                 if self.engine == Engine::MySql {
@@ -278,6 +279,9 @@ impl Sql {
                 let insert = builder.insert().map_err(crate::query::query_error)?;
                 let mut statement = self.execute_result(&insert, Some(Event::DocumentsCreate), "").await?;
                 self.execute(&mut statement).await?;
+                if !has_sequence && documents.len() == 1 && statement.row_count() == 1 {
+                    inserted = Some(statement.rows.last_insert_id);
+                }
                 documents
             };
             if !documents.is_empty() {
@@ -286,6 +290,7 @@ impl Sql {
                     hook.after_document_create(&name, &documents, &context).await?;
                 }
             }
+            database::readback::inserted(inserted);
             Ok::<_, Error>(documents)
         };
         run.await.map_err(|e| self.process_exception(e))

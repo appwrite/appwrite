@@ -6,6 +6,7 @@ pub mod jwt;
 pub mod otp_token;
 pub mod proofs;
 pub mod roles;
+pub mod session;
 pub mod totp;
 
 use serde_json::Value;

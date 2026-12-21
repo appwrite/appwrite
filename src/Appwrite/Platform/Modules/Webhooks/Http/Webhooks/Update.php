@@ -8,7 +8,6 @@ use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
-use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -67,7 +66,7 @@ class Update extends Action
             ->param('enabled', null, new Nullable(new Boolean()), 'Enable or disable a webhook. By default, the current setting is kept.', true)
             ->param('tls', null, new Nullable(new Boolean()), 'Certificate verification, false for disabled or true for enabled. By default, the current setting is kept.', true)
             ->param('authUsername', null, new Nullable(new Text(255)), 'Webhook HTTP user. Max length: 255 chars. By default, the current user is kept.', true)
-            ->param('authPassword', null, new Nullable(new PasswordFormat(new Text(2048))), 'Webhook HTTP password. Max length: 2048 chars. Omit to keep the current password; it is cleared when the URL changes or TLS verification is disabled.', true)
+            ->param('authPassword', null, new Nullable(new Text(2048)), 'Webhook HTTP password. Max length: 2048 chars. Omit to keep the current password; it is cleared when the URL changes or TLS verification is disabled.', true)
             ->param('description', null, new Nullable(new Text(1024, 0)), 'Optional description for the webhook.', true)
             ->inject('response')
             ->inject('project')

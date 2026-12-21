@@ -17,6 +17,20 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "nodejs-json-parse-vulnerability-patched",
+    "href": "/blog/post/nodejs-json-parse-vulnerability-patched",
+    "title": "Node.js JSON.parse flaw: Appwrite function and site runtimes patched",
+    "description": "CVE-2026-143945 lets malformed JSON corrupt memory in Node.js 26. Appwrite Functions and Sites now run Node.js 26.15.1. Here's what changed and who must act.",
+    "date": "2026-12-18",
+    "lastUpdated": "2026-12-18",
+    "timeToRead": 5,
+    "author": "matej-baco",
+    "category": "security",
+    "featured": false,
+    "cover": "/images/blog/nodejs-json-parse-vulnerability-patched/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-dotnet-runtime",
     "href": "/blog/post/announcing-dotnet-runtime",
     "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",
