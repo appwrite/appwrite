@@ -100,10 +100,12 @@ final class ConsoleConsoleClientTest extends Scope
 
     public function testListOAuth2Providers(): void
     {
-        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', array_merge([
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
+        ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
+        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers);
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertIsInt($response['body']['total']);
@@ -217,6 +219,7 @@ final class ConsoleConsoleClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
 
         /**
          * Test for SUCCESS

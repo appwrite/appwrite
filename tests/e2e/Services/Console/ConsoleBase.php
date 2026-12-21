@@ -84,6 +84,12 @@ trait ConsoleBase
         }
         $this->assertSame($expected, \array_column($all['body']['oAuth2Providers'], '$id'));
         $this->assertSame(\count($expected), $all['body']['total']);
+        foreach ($all['body']['oAuth2Providers'] as $provider) {
+            $this->assertNotEmpty($provider['parameters']);
+            foreach ($provider['parameters'] as $parameter) {
+                $this->assertSame(['$id', 'name', 'example', 'hint', 'type', 'values', 'max'], \array_keys($parameter));
+            }
+        }
 
         $queries = [Query::orderAsc('$id')->toString(), Query::limit(2)->toString()];
         $first = $this->client->call(Client::METHOD_GET, $path, $headers, ['queries' => $queries]);
