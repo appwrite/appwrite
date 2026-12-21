@@ -4,11 +4,11 @@ use std::fmt::Write;
 use utopia_image::{Canvas, Drawing, Limits, OutputFormat, Transform};
 
 pub(crate) fn render(text: &str, size: u32, margin: u32) -> Option<Vec<u8>> {
-    // PHP rejects "0" as empty and can treat byte pairs as Shift-JIS Kanji.
+    // PHP can treat byte pairs as Shift-JIS Kanji.
     let (pairs, remainder) = text.as_bytes().as_chunks::<2>();
     let kanji = remainder.is_empty()
         && pairs.iter().all(|&pair| matches!(u16::from_be_bytes(pair), 0x8140..=0x9ffc | 0xe040..=0xebbf));
-    if text == "0" || kanji {
+    if kanji {
         return None;
     }
     let segments = QrSegment::make_segments(text);

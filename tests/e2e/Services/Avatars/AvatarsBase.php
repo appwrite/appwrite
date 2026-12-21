@@ -4,6 +4,7 @@ namespace Tests\E2E\Services\Avatars;
 
 use Appwrite\AvatarPhotos\Providers\Initials;
 use Appwrite\Extend\Exception;
+use chillerlan\QRCode\Data\MaskPatternTester;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 use Tests\E2E\Client;
@@ -508,8 +509,15 @@ trait AvatarsBase
         $headers = $this->avatarReadHeaders();
         $options = new QROptions(['addQuietzone' => true, 'quietzoneSize' => 0]);
 
-        foreach (['123456789', 'HELLO WORLD', 'München', \str_repeat('a', 512)] as $text) {
-            $matrix = (new QRCode($options))->getMatrix($text);
+        $texts = ['123456789', 'HELLO WORLD', 'München', \str_repeat('a', 512)];
+        // PHP's getMatrix() rejects the single digit zero as empty.
+        if (isset($headers['x-appwrite-fallback'])) {
+            $texts[] = '0';
+        }
+
+        foreach ($texts as $text) {
+            $encoder = (new QRCode($options))->initDataInterface($text);
+            $matrix = $encoder->initMatrix((new MaskPatternTester($encoder))->getBestMaskPattern());
             // Five pixels per module lets us sample the centre after resizing.
             $side = $matrix->size() * 5;
             $response = $this->client->call(Client::METHOD_GET, '/avatars/qr', $headers, [
