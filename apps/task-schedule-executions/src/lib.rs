@@ -57,21 +57,13 @@ pub struct PolicyContext<'a> {
     pub platform_namespace: &'a str,
     /// Resolved console database DSN.
     pub console_dsn: &'a str,
-    #[cfg(feature = "mysql")]
     store: &'a PlatformExecutionStore,
 }
 
 impl<'a> PolicyContext<'a> {
-    /// Returns the shared MySQL connection pool when the console DB is MySQL/MariaDB.
-    #[cfg(feature = "mysql")]
-    pub fn mysql_pool(&self) -> Option<&'a mysql_async::Pool> {
-        self.store.mysql_pool()
-    }
-
-    /// Returns the MySQL database name when the console DB is MySQL/MariaDB.
-    #[cfg(feature = "mysql")]
-    pub fn mysql_database(&self) -> Option<&'a str> {
-        self.store.mysql_database()
+    /// Returns the shared platform [`utopia_database::Database`] handle.
+    pub fn database(&self) -> &'a utopia_database::Database {
+        self.store.database()
     }
 }
 
@@ -152,13 +144,8 @@ where
             }
         };
 
-        let policy_ctx = PolicyContext {
-            config: &config,
-            platform_namespace: &namespace,
-            console_dsn: &console_dsn,
-            #[cfg(feature = "mysql")]
-            store: &store,
-        };
+        let policy_ctx =
+            PolicyContext { config: &config, platform_namespace: &namespace, console_dsn: &console_dsn, store: &store };
         let policy = match build_policy(&policy_ctx).await {
             Ok(policy) => Arc::new(policy),
             Err(error) => {
