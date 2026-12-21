@@ -48,5 +48,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 
     let (schedules, total) = queries.find_page::<Schedule>(&db, "schedules", total).await?;
 
-    Ok(ctx.ok(&ScheduleList { schedules, total }))
+    Ok(ctx.ok(&ScheduleList { total, schedules }))
 }
