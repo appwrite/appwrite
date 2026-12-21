@@ -202,6 +202,12 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let fields: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(fields, ["data", "iv", "tag", "key"]);
 
+    // A value is bound to its row's $id: copied to another row of the same project, it does not read.
+    let copied = stored(&alpha, "secrets", "two", "secret").await;
+    insert(&alpha, "secrets", doc(&[("$id", Value::from("moved")), ("secret", Value::from(copied.as_str()))])).await;
+    let moved = read(&alpha, "secrets", "moved", "secret").await;
+    assert!(moved.as_ref().is_err_and(|e| e.contains("does not decrypt")), "{moved:?}");
+
     // A value copied to another project does not read there.
     let beta_project =
         insert(&platform, "projects", doc(&[("$id", Value::from("beta")), ("encryptionKeyVersion", Value::Int(0))]))
