@@ -4470,12 +4470,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "3f5fe4937d1613d433f1f3af6fb8985378b3c06a"
+                "reference": "3fbf60fae4513cba437845ee36c2c2065def87a1"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/3f5fe4937d1613d433f1f3af6fb8985378b3c06a",
-                "reference": "3f5fe4937d1613d433f1f3af6fb8985378b3c06a",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/3fbf60fae4513cba437845ee36c2c2065def87a1",
+                "reference": "3fbf60fae4513cba437845ee36c2c2065def87a1",
                 "shasum": ""
             },
             "require": {
@@ -4535,7 +4535,7 @@
                 "issues": "https://github.com/utopia-php/database/issues",
                 "source": "https://github.com/utopia-php/database/tree/feat-encryption-aad"
             },
-            "time": "2026-12-18T16:43:58+00:00"
+            "time": "2026-12-21T09:45:58+00:00"
         },
         {
             "name": "utopia-php/fetch",
@@ -7871,16 +7871,16 @@
         },
         {
             "name": "twig/twig",
-            "version": "v3.31.1",
+            "version": "v3.32.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/twigphp/Twig.git",
-                "reference": "6f6ec372231b53d1d564567a78beb8844cafa132"
+                "reference": "8e37d923b298a6a82023b741ec49db46bf443689"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/twigphp/Twig/zipball/6f6ec372231b53d1d564567a78beb8844cafa132",
-                "reference": "6f6ec372231b53d1d564567a78beb8844cafa132",
+                "url": "https://api.github.com/repos/twigphp/Twig/zipball/8e37d923b298a6a82023b741ec49db46bf443689",
+                "reference": "8e37d923b298a6a82023b741ec49db46bf443689",
                 "shasum": ""
             },
             "require": {
@@ -7935,7 +7935,7 @@
             ],
             "support": {
                 "issues": "https://github.com/twigphp/Twig/issues",
-                "source": "https://github.com/twigphp/Twig/tree/v3.31.1"
+                "source": "https://github.com/twigphp/Twig/tree/v3.32.1"
             },
             "funding": [
                 {
@@ -7947,7 +7947,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-24T12:48:40+00:00"
+            "time": "2026-12-21T07:59:46+00:00"
         }
     ],
     "aliases": [
