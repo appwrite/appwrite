@@ -2346,6 +2346,10 @@ final class DatabasesCustomServerTest extends Scope
         yield 'one-to-many, create nested' => ['oneToMany', 'POST', [$nested], 'sent'];
         yield 'one-to-many, update by ID' => ['oneToMany', 'PATCH', [$id], 'seed'];
         yield 'one-to-many, update nested' => ['oneToMany', 'PATCH', [$nested], 'sent'];
+        yield 'many-to-one, create by ID' => ['manyToOne', 'POST', [$id], 'seed'];
+        yield 'many-to-one, create nested' => ['manyToOne', 'POST', [$nested], 'sent'];
+        yield 'many-to-one, update by ID' => ['manyToOne', 'PATCH', [$id], 'seed'];
+        yield 'many-to-one, update nested' => ['manyToOne', 'PATCH', [$nested], 'sent'];
     }
 
     /** @param string|array<mixed> $link */
@@ -2376,8 +2380,12 @@ final class DatabasesCustomServerTest extends Scope
             ]);
             $this->assertSame(201, $created['headers']['status-code']);
         }
-        $relationship = $php->call('POST', "$path/parents/attributes/relationship", $headers, [
-            'relatedCollectionId' => 'children', 'type' => $type, 'key' => 'link', 'twoWay' => true, 'twoWayKey' => 'parent',
+        // Many children to one parent is declared on the children, so the parent's write takes the other side's path.
+        [$from, $to, $key, $twoWayKey] = $type === 'manyToOne'
+            ? ['children', 'parents', 'parent', 'link']
+            : ['parents', 'children', 'link', 'parent'];
+        $relationship = $php->call('POST', "$path/$from/attributes/relationship", $headers, [
+            'relatedCollectionId' => $to, 'type' => $type, 'key' => $key, 'twoWay' => true, 'twoWayKey' => $twoWayKey,
         ]);
         $this->assertSame(202, $relationship['headers']['status-code']);
         $this->assertEventually(function () use ($php, $path, $headers): void {
