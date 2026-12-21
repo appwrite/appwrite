@@ -501,7 +501,15 @@ pub(crate) fn database_health_pools(databases: &[DatabaseDsn]) -> Vec<String> {
         [_, projects @ ..] if !projects.is_empty() => projects,
         _ => databases,
     };
-    std::iter::once(String::from("console")).chain(projects.iter().map(|db| format!("database_{}", db.name))).collect()
+    // Pool registration is keyed by alias. Report each alias at its first project position.
+    let mut seen = std::collections::HashSet::new();
+    let mut names = vec![String::from("console")];
+    for db in projects {
+        if seen.insert(db.name.as_str()) {
+            names.push(format!("database_{}", db.name));
+        }
+    }
+    names
 }
 
 /// The console database: the last entry of `console` (Cloud's
@@ -985,6 +993,10 @@ mod tests {
         assert_eq!(database_health_pools(&all), ["console", "database_alpha", "database_db_main"]);
         assert_eq!(all[0].host, "primary", "the console keeps the primary database");
         assert_eq!((all[2].name.as_str(), all[2].host.as_str()), ("db_main", "elsewhere"));
+
+        let repeated = databases(main_dsn(), Some("alpha=mysql://a/db,db_main=mysql://b/db,alpha=mysql://c/db"));
+        assert_eq!(repeated.len(), 4);
+        assert_eq!(database_health_pools(&repeated), ["console", "database_alpha", "database_db_main"]);
     }
 
     fn fallback() -> RedisDsn {
