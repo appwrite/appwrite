@@ -31,9 +31,6 @@ use crate::value::{Array, ArrayKey, Str, Value};
 /// The filter that binds a stored value to its document.
 const ENCRYPT: &str = "encrypt";
 
-/// The column a grouped read returns a hidden `$id` under ([`encrypted_row_ids`]).
-const ROW_ID: &str = crate::validator::query::aggregate::HIDDEN_ID;
-
 /// Collections by the id (or alias) a join names them with, in order.
 pub(crate) type Joined = Vec<(String, Collection)>;
 
@@ -607,18 +604,11 @@ pub(crate) fn selected_attributes(selects: &[Query]) -> Vec<String> {
     selected
 }
 
-/// The column a grouped or distinct read returns one `$id` of each row's
-/// documents under, for each collection of the read whose groups or
-/// selections name an attribute with the `encrypt` filter: `__id` for the
-/// collection read, `__id_<n>` for a join, `n` its 0-based position among the
-/// read's joins, so any legal alias gives a valid, bounded column. Keyed by
-/// join alias, `""` for the collection read. An encrypted value is bound to the document it is stored
-/// in, so it decodes only with that document's `$id` (`encryptedRowIds()`).
-pub(crate) fn encrypted_row_ids(
-    collection: &Collection,
-    attributes: &[String],
-    joined: &Joined,
-) -> Vec<(String, String)> {
+/// The first of the attributes, as a read's queries name them, that has the
+/// `encrypt` filter: an attribute of the collection read, `alias.attribute`
+/// of a join, or a bare name only one join declares. `None` when none has
+/// (`encryptedAttribute()`).
+pub(crate) fn encrypted_attribute(collection: &Collection, attributes: &[String], joined: &Joined) -> Option<String> {
     // Whether `collection` declares `key` encrypted, `None` when it does not declare it.
     let encrypted = |collection: &Collection, key: &str| {
         collection.attributes().ok().and_then(|attributes| {
@@ -626,17 +616,6 @@ pub(crate) fn encrypted_row_ids(
         })
     };
 
-    let mut ids: Vec<(String, String)> = Vec::new();
-    let mut add = |alias: &str| {
-        let column = match joined.iter().position(|(a, _)| a == alias) {
-            Some(position) if !alias.is_empty() => format!("{ROW_ID}_{position}"),
-            _ => ROW_ID.to_owned(),
-        };
-        match ids.iter_mut().find(|(a, _)| a == alias) {
-            Some(entry) => entry.1 = column,
-            None => ids.push((alias.to_owned(), column)),
-        }
-    };
     for attribute in attributes {
         if attribute.is_empty() {
             continue;
@@ -645,49 +624,22 @@ pub(crate) fn encrypted_row_ids(
             if let Some(definition) = self::joined(joined, alias)
                 && encrypted(definition, key) == Some(true)
             {
-                add(alias);
+                return Some(attribute.clone());
             }
             continue;
         }
         if let Some(main) = encrypted(collection, attribute) {
             if main {
-                add("");
+                return Some(attribute.clone());
             }
             continue;
         }
-        // A bare name no other collection of the read declares is the one join's that does
-        let owners: Vec<(&String, bool)> = joined
-            .iter()
-            .filter_map(|(alias, definition)| encrypted(definition, attribute).map(|e| (alias, e)))
-            .collect();
-        if let [(alias, true)] = owners.as_slice() {
-            add(alias);
+        let owners: Vec<bool> = joined.iter().filter_map(|(_, definition)| encrypted(definition, attribute)).collect();
+        if owners == [true] {
+            return Some(attribute.clone());
         }
     }
-    ids
-}
-
-/// A read that carries hidden `$id` columns is grouped by its groups or
-/// selections: none may be a wildcard, which cannot be grouped by, nor an
-/// attribute named as one of the hidden columns, whose value would be taken
-/// for it (`assertRowIdsReadable()`).
-pub(crate) fn assert_row_ids_readable(attributes: &[String], row_ids: &[(String, String)]) -> crate::Result<()> {
-    if row_ids.is_empty() {
-        return Ok(());
-    }
-    for attribute in attributes {
-        if attribute == "*" || attribute.ends_with(".*") {
-            return Err(crate::Error::query(
-                "A distinct read of an encrypted attribute is grouped by its selections, so it cannot also select a wildcard: select the attributes, or `$id`",
-            ));
-        }
-        if row_ids.iter().any(|(_, column)| column == attribute) {
-            return Err(crate::Error::query(format!(
-                "Attribute '{attribute}' is named as the hidden $id column an encrypted group decodes with, so it cannot be grouped or selected with one"
-            )));
-        }
-    }
-    Ok(())
+    None
 }
 
 /// The `alias.$id` of each join whose attributes a select names without its
@@ -725,7 +677,7 @@ pub(crate) fn outer_join_id_selections(selects: &[Query], joins: &[Query], joine
             if attributes.iter().any(|a| a == document::ID || a == "*") {
                 return false;
             }
-            outer || !encrypted_row_ids(definition, attributes, &Vec::new()).is_empty()
+            outer || encrypted_attribute(definition, attributes, &Vec::new()).is_some()
         })
         .map(|(alias, _)| format!("{alias}.{}", document::ID))
         .collect()

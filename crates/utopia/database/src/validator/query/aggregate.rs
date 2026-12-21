@@ -22,12 +22,6 @@ use crate::validator::query::joined::collection::Collection;
 /// PHP: `Aggregate::MAX_ALIAS_LENGTH`.
 pub const MAX_ALIAS_LENGTH: usize = 63;
 
-/// The column a read of an encrypted attribute returns a hidden `$id` under,
-/// `__id_<n>` for the join at position `n`: no aggregate may take it.
-///
-/// PHP: `Aggregate::HIDDEN_ID`.
-pub const HIDDEN_ID: &str = "__id";
-
 const NUMERIC_METHODS: [Method; 8] = [
     Method::Sum,
     Method::Avg,
@@ -216,9 +210,6 @@ impl Aggregate {
         }
         if !is_alias_identifier(alias) {
             return self.fail("Invalid aggregate alias");
-        }
-        if alias == HIDDEN_ID || alias.starts_with(&format!("{HIDDEN_ID}_")) {
-            return self.fail(format!("Aggregate alias \"{alias}\" is reserved"));
         }
         if alias.len() > MAX_ALIAS_LENGTH {
             return self
