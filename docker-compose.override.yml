@@ -751,6 +751,7 @@ services:
         || PathPrefix(`/v1/console/scopes/`)
         || Path(`/v1/console/variables`)
         || Path(`/v1/console/oauth2-providers`)
+        || PathPrefix(`/v1/console/templates/email/`)
         || PathPrefix(`/v1/storage`)
         )
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)

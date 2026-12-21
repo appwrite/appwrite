@@ -9,6 +9,7 @@ use Tests\E2E\Client;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\Locale\Locale;
 use Utopia\System\System;
 
 trait ConsoleBase
@@ -110,5 +111,42 @@ trait ConsoleBase
         ]);
         $this->assertSame(400, $missing['headers']['status-code']);
         $this->assertSame('general_cursor_not_found', $missing['body']['type']);
+    }
+
+    public function testGetDefaultEmailTemplate(): void
+    {
+        $headers = $this->consoleReadHeaders([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ]);
+        $path = '/console/templates/email/';
+        $french = new Locale('fr');
+        $french->setFallback('en');
+        foreach (Config::getParam('locale-templates')['email'] as $templateId) {
+            $response = $this->client->call(Client::METHOD_GET, $path . $templateId, $headers, ['locale' => 'fr']);
+            $this->assertSame(200, $response['headers']['status-code'], $templateId);
+            $body = $response['body'];
+            $this->assertSame($templateId, $body['templateId']);
+            $this->assertSame('fr', $body['locale']);
+            $this->assertSame($french->getText("emails.{$templateId}.subject"), $body['subject']);
+            $this->assertNotEmpty($body['message']);
+            foreach (['senderName', 'senderEmail', 'replyToEmail', 'replyToName'] as $field) {
+                $this->assertSame('', $body[$field]);
+            }
+            if ($templateId === 'magicSession') {
+                $this->assertStringContainsString('{{redirect}}', $body['message']);
+                $this->assertStringNotContainsString('{{securityPhrase}}', $body['message']);
+            }
+        }
+
+        $default = $this->client->call(Client::METHOD_GET, $path . 'verification', $headers);
+        $this->assertSame(200, $default['headers']['status-code']);
+        $this->assertSame(System::getEnv('_APP_LOCALE', 'en'), $default['body']['locale']);
+
+        foreach (['unknown' => [], 'verification' => ['locale' => 'invalid']] as $templateId => $query) {
+            $invalid = $this->client->call(Client::METHOD_GET, $path . $templateId, $headers, $query);
+            $this->assertSame(400, $invalid['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $invalid['body']['type']);
+        }
     }
 }

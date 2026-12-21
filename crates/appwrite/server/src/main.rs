@@ -201,7 +201,7 @@ mod tests {
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/storage`)) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || PathPrefix(`/v1/storage`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -234,6 +234,7 @@ mod tests {
             "/v1/reviews",
             "/v1/console/variables",
             "/v1/console/oauth2-providers",
+            "/v1/console/templates/email",
             "/v1/console/scopes",
             "/v1/mock",
         ] {
@@ -299,6 +300,7 @@ mod tests {
             "/v1/reviews/summary",
             "/v1/console/variables",
             "/v1/console/oauth2-providers",
+            "/v1/console/templates/email/:templateId",
             "/v1/console/scopes/project",
             "/v1/console/scopes/organization",
             "/v1/messaging/topics/:topicId/subscribers",
