@@ -462,5 +462,26 @@ fn sparse_update_with_filtering_off_preserves_unregistered_filtered_attribute() 
         bad.put("secret", s("plaintext"));
         let err = reader.update_document(NOTES, "n1", bad).await.unwrap_err();
         assert!(err.is_a(Kind::NotFound), "expected NotFound for unregistered filter, got {err:?}");
+
+        // Partial exclusion (`skip_filters(["json"])` while "cipher" still decodes) must restore
+        // the exact stored ciphertext rather than persisting decrypted plaintext JSON.
+        let mut partial = Document::empty();
+        partial.put("title", s("partial"));
+        let only_json = Some(&["json"][..]);
+        Box::pin(writer.skip_filters(only_json, writer.update_document(NOTES, "n1", partial))).await.unwrap();
+        let after_partial =
+            Box::pin(writer.skip_filters::<_, &str>(None, writer.get_document(NOTES, "n1", Vec::new(), false)))
+                .await
+                .unwrap()
+                .raw("secret")
+                .cloned()
+                .unwrap();
+        assert_eq!(after_partial, stored_secret);
+        let decoded_after_partial = writer.get_document(NOTES, "n1", Vec::new(), false).await.unwrap();
+        assert_eq!(decoded_after_partial.get("title"), Some(&s("partial")));
+        assert_eq!(
+            decoded_after_partial.get("secret"),
+            Some(&Value::Array([("k".into(), s("v"))].into_iter().collect()))
+        );
     });
 }
