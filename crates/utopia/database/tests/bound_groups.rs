@@ -1,6 +1,7 @@
-//! Groups and distinct values of an attribute whose stored value is bound to its row, as
-//! Appwrite's `encrypt` binds a value to its collection and `$id` (appwrite-labs/cloud#9211):
-//! the read carries each value's row id to the filter, hidden, and returns the same rows.
+//! Reads of an attribute whose stored value is bound to its row, as Appwrite's `encrypt` binds a
+//! value to its collection and `$id` (appwrite-labs/cloud#9211): an aggregate but `count`, a group
+//! and a distinct read of one are refused, and a joined select decodes with the joined `$id`.
+//! Ports utopia-php/database#1129's EncryptedReadTests.
 
 #![cfg(feature = "sqlite")]
 
@@ -9,12 +10,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
-use utopia_database::database::{Filter, Hook};
+use utopia_database::database::Filter;
 use utopia_database::filter::Callback;
-use utopia_database::hook::relationships::Relationships;
-use utopia_database::{
-    Adapter, Attribute, Authorization, Collection, Database, Document, Error, Kind, Query, Relationship, Value,
-};
+use utopia_database::{Adapter, Attribute, Authorization, Collection, Database, Document, Error, Kind, Query, Value};
 
 /// A stand-in for `encrypt`, registered under its name: the stored value is `<collection>|<$id>|<plain>`, and it reads only
 /// in the row it was stored for.
@@ -110,27 +108,6 @@ fn note() -> Query {
 }
 
 #[utopia_async::test]
-async fn groups_of_a_bound_attribute_decode_in_their_row() {
-    let (reader, _writer) = databases().await;
-
-    let queries = vec![Query::group_by(["secret"]), Query::count("*", "total")];
-    let mut rows = reader.aggregate("customers", queries).await.unwrap();
-    rows.sort_by_key(|row| text(row, "secret"));
-    let mut shaped: Vec<Vec<String>> = rows.iter().map(keys).collect();
-    shaped.iter_mut().for_each(|keys| keys.sort());
-    assert_eq!(shaped, [["secret", "total"], ["secret", "total"]], "the row ids stay hidden");
-    let groups: Vec<(String, String)> = rows.iter().map(|row| (text(row, "secret"), text(row, "total"))).collect();
-    assert_eq!(groups, [("blue".to_owned(), "1".to_owned()), ("red".to_owned(), "1".to_owned())]);
-
-    let queries = vec![note(), Query::group_by(["name", "note.secret"]), Query::count("*", "total")];
-    let mut rows = reader.aggregate("customers", queries).await.unwrap();
-    rows.sort_by_key(|row| text(row, "name"));
-    let groups: Vec<(String, String)> = rows.iter().map(|row| (text(row, "name"), text(row, "note.secret"))).collect();
-    assert_eq!(groups, [("ann".to_owned(), "one".to_owned()), ("bob".to_owned(), "two".to_owned())]);
-    assert!(rows.iter().all(|row| keys(row).iter().all(|k| !k.starts_with("__id"))), "{rows:?}");
-}
-
-#[utopia_async::test]
 async fn a_bound_attribute_is_not_aggregated_but_counted() {
     let (reader, _writer) = databases().await;
     let refused = reader.aggregate("customers", vec![Query::max("secret", "top")]).await.unwrap_err();
@@ -151,200 +128,85 @@ async fn found(reader: &Database, queries: Vec<Query>) -> Vec<Vec<(String, Strin
         .collect()
 }
 
-fn pairs(rows: &[&[(&str, &str)]]) -> Vec<Vec<(String, String)>> {
-    rows.iter().map(|row| row.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()).collect()
-}
-
+/// A group of an encrypted attribute would be a group of its document: its values are stored with a random IV
+/// (`testGroupByRefusesAnEncryptedAttribute`).
 #[utopia_async::test]
-async fn distinct_values_of_a_bound_attribute_decode_in_their_row() {
-    let (reader, _writer) = databases().await;
-
-    // Each row names its collection, as a distinct row of plain attributes does
-    let queries = vec![Query::select(["name", "secret"]), Query::distinct(), Query::order_asc("name", None)];
-    let mut rows = found(&reader, queries).await;
-    rows.iter_mut().for_each(|row| row.sort());
-    assert_eq!(
-        rows,
-        pairs(&[
-            &[("$collection", "customers"), ("name", "ann"), ("secret", "red")],
-            &[("$collection", "customers"), ("name", "bob"), ("secret", "blue")]
-        ])
-    );
-
-    let queries = vec![Query::select(["$id", "secret"]), Query::distinct(), Query::order_asc("$id", None)];
-    let mut rows = found(&reader, queries).await;
-    rows.iter_mut().for_each(|row| row.sort());
-    assert_eq!(
-        rows,
-        pairs(&[
-            &[("$collection", "customers"), ("$id", "c1"), ("secret", "red")],
-            &[("$collection", "customers"), ("$id", "c2"), ("secret", "blue")]
-        ])
-    );
-
-    let queries = vec![note(), Query::select(["name", "note.secret"]), Query::distinct()];
-    let mut rows = found(&reader, queries).await;
-    rows.iter_mut().for_each(|row| row.sort());
-    rows.sort();
-    assert_eq!(
-        rows,
-        pairs(&[
-            &[("$collection", "customers"), ("name", "ann"), ("note.secret", "one")],
-            &[("$collection", "customers"), ("name", "bob"), ("note.secret", "two")]
-        ])
-    );
-}
-
-/// A distinct row grouped for its encrypted value names its collection, so it pages the read as its cursor
-/// (`testADistinctEncryptedRowPagesTheReadAsItsCursor`).
-#[utopia_async::test]
-async fn a_distinct_bound_row_pages_the_read_as_its_cursor() {
-    let (reader, _writer) = databases().await;
-    let queries = vec![
-        Query::distinct(),
-        Query::select(["$id", "secret"]),
-        Query::order_asc("$id", None),
-        Query::order_asc("secret", None),
-    ];
-    let mut first_page = queries.clone();
-    first_page.push(Query::limit(1));
-    let first = reader.find("customers", first_page, utopia_database::PermissionType::Read).await.unwrap();
-    assert_eq!(first.len(), 1);
-    assert_eq!(first[0].collection(), "customers");
-
-    let mut rest = queries;
-    rest.push(Query::cursor_after(&first[0]));
-    let rest = reader.find("customers", rest, utopia_database::PermissionType::Read).await.unwrap();
-    let rows: Vec<(String, String)> =
-        rest.iter().map(|d| (d.id().to_owned(), text(&d.array_copy(), "secret"))).collect();
-    assert_eq!(rows, [("c2".to_owned(), "blue".to_owned())]);
-}
-
-/// A distinct read grouped for its encrypted selection still populates the related document it selects a path of
-/// (`testADistinctEncryptedReadPopulatesTheRelatedDocumentItSelects`).
-#[utopia_async::test]
-async fn a_distinct_bound_read_populates_the_related_document_it_selects() {
+async fn group_by_refuses_a_bound_attribute() {
     let (reader, writer) = databases().await;
-    for database in [&reader, &writer] {
-        database.add_hook(Hook::Relationships(Arc::new(Relationships::new(true)))).unwrap();
-    }
-    let profiles = Collection::create(
-        "profiles",
-        "profiles",
-        vec![Attribute::string("label", 64)],
+    let codes = Collection::create(
+        "codes",
+        "codes",
+        vec![Attribute::string("customerId", 64), bound("code")],
         vec![],
         None,
         false,
         Default::default(),
     )
     .unwrap();
-    reader.create_collection(profiles).await.unwrap();
-    reader
-        .create_relationship("customers", Relationship::one_to_one("profiles").key("profile").two_way_key("customer"))
+    reader.create_collection(codes).await.unwrap();
+    let mut code = Document::default();
+    code.put("$id", Value::from("k1"));
+    code.put("customerId", Value::from("c1"));
+    code.put("code", Value::from("codes|k1|x"));
+    writer.create_document("codes", code).await.unwrap();
+    let codes = || Query::join("codes", "k", vec![Query::on("$id", "customerId", "=")]).unwrap();
+
+    for (attribute, queries) in [
+        ("secret", vec![Query::group_by(["secret"])]),
+        ("note.secret", vec![note(), Query::group_by(["name", "note.secret"])]),
+        ("code", vec![codes(), Query::group_by(["code"])]),
+    ] {
+        let mut queries = queries;
+        queries.push(Query::count("*", "total"));
+        let refused = reader.aggregate("customers", queries).await.unwrap_err();
+        assert_eq!(refused.kind(), Kind::Query, "{attribute}: {refused}");
+        assert!(
+            refused.to_string().contains(&format!("Cannot group by encrypted attribute: {attribute}")),
+            "{attribute}: {refused}"
+        );
+    }
+
+    let rows = reader
+        .aggregate("customers", vec![Query::count("secret", "secrets"), Query::group_by(["name"])])
         .await
         .unwrap();
-    for (id, customer) in [("pa", "c1"), ("pb", "c2")] {
-        let mut profile = Document::default();
-        profile.put("$id", Value::from(id));
-        profile.put("label", Value::from(format!("label-{customer}").as_str()));
-        writer.create_document("profiles", profile).await.unwrap();
-        let mut patch = Document::default();
-        patch.put("profile", Value::from(id));
-        writer.update_documents("customers", patch, vec![Query::equal("$id", [customer])], 100, None).await.unwrap();
-    }
-
-    let queries = vec![Query::distinct(), Query::select(["secret", "profile.label"])];
-    let rows = reader.find("customers", queries, utopia_database::PermissionType::Read).await.unwrap();
-    let mut read: Vec<(String, String)> = rows
-        .iter()
-        .map(|row| {
-            let profile = row.document("profile").map(|p| text(&p.array_copy(), "label")).unwrap_or_default();
-            (text(&row.array_copy(), "secret"), profile)
-        })
-        .collect();
-    read.sort();
-    assert_eq!(read, [("blue".to_owned(), "label-c2".to_owned()), ("red".to_owned(), "label-c1".to_owned())]);
+    let counts: Vec<String> = rows.iter().map(|row| text(row, "secrets")).collect();
+    assert_eq!(counts, ["1", "1"]);
 }
 
-/// A wildcard selects the `$id` of what it covers, so a distinct read with one decodes without grouping; one that
-/// still needs grouping cannot group by a wildcard, and says so
-/// (`testADistinctEncryptedReadWithAWildcardDecodesWithTheIdsItSelects`).
+/// A distinct read compares stored values, and an encrypted value is stored with a random IV
+/// (`testDistinctRefusesAnEncryptedSelection`).
 #[utopia_async::test]
-async fn a_distinct_bound_read_with_a_wildcard_decodes_with_the_ids_it_selects() {
+async fn distinct_refuses_a_bound_selection() {
     let (reader, _writer) = databases().await;
-    let mut secrets: Vec<String> = reader
-        .find(
-            "customers",
-            vec![Query::distinct(), Query::select(["*", "secret"])],
-            utopia_database::PermissionType::Read,
-        )
-        .await
-        .unwrap()
-        .iter()
-        .map(|row| text(&row.array_copy(), "secret"))
-        .collect();
-    secrets.sort();
-    assert_eq!(secrets, ["blue", "red"]);
-
-    let queries = vec![note(), Query::distinct(), Query::select(["*", "note.secret"])];
-    let mut secrets: Vec<String> = found(&reader, queries)
-        .await
-        .iter()
-        .map(|row| row.iter().find(|(k, _)| k == "note.secret").map(|(_, v)| v.clone()).unwrap_or_default())
-        .collect();
-    secrets.sort();
-    assert_eq!(secrets, ["one", "two"]);
-
-    let queries = vec![note(), Query::distinct(), Query::select(["secret", "note.*"])];
-    let refused = reader.find("customers", queries, utopia_database::PermissionType::Read).await.unwrap_err();
-    assert_eq!(refused.kind(), Kind::Query, "{refused}");
-    assert!(refused.to_string().contains("wildcard"), "{refused}");
-}
-
-/// An attribute named as a hidden `$id` column is refused next to an encrypted group, whose value would be taken
-/// for the `$id` (`testAnAttributeNamedAsAHiddenIdIsRefusedNextToAnEncryptedGroup`).
-#[utopia_async::test]
-async fn an_attribute_named_as_a_hidden_id_is_refused_next_to_a_bound_group() {
-    let (reader, writer) = databases().await;
-    let hidden = Collection::create(
-        "hidden",
-        "hidden",
-        vec![bound("secret"), Attribute::string("__id", 64)],
-        vec![],
-        None,
-        false,
-        Default::default(),
-    )
-    .unwrap();
-    reader.create_collection(hidden).await.unwrap();
-    for id in ["a", "b"] {
-        let mut document = Document::default();
-        document.put("$id", Value::from(id));
-        document.put("secret", Value::from(format!("hidden|{id}|secret-{id}").as_str()));
-        document.put("__id", Value::from(format!("group-{id}").as_str()));
-        writer.create_document("hidden", document).await.unwrap();
+    for (attribute, queries) in [
+        ("secret", vec![Query::select(["secret"])]),
+        ("secret", vec![Query::select(["$id", "secret"])]),
+        ("note.secret", vec![note(), Query::select(["name", "note.secret"])]),
+    ] {
+        let mut queries = queries;
+        queries.push(Query::distinct());
+        let refused = reader.find("customers", queries, utopia_database::PermissionType::Read).await.unwrap_err();
+        assert_eq!(refused.kind(), Kind::Query, "{attribute}: {refused}");
+        assert_eq!(refused.to_string(), format!("Cannot select distinct encrypted attribute: {attribute}"));
     }
 
-    let refused = reader
-        .aggregate("hidden", vec![Query::count("*", "total"), Query::group_by(["__id", "secret"])])
+    let mut names: Vec<String> = found(&reader, vec![Query::distinct(), Query::select(["name"])])
         .await
-        .unwrap_err();
-    assert_eq!(refused.kind(), Kind::Query, "{refused}");
-    assert!(refused.to_string().contains("hidden"), "aggregate: {refused}");
-    let refused = reader
-        .find(
-            "hidden",
-            vec![Query::distinct(), Query::select(["__id", "secret"])],
-            utopia_database::PermissionType::Read,
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(refused.kind(), Kind::Query, "{refused}");
-    assert!(refused.to_string().contains("hidden"), "distinct: {refused}");
-
-    // Without an encrypted value there is no hidden $id to collide with
-    let rows = reader.aggregate("hidden", vec![Query::count("*", "total"), Query::group_by(["__id"])]).await.unwrap();
-    assert_eq!(rows.len(), 2);
+        .iter()
+        .map(|row| row.iter().find(|(k, _)| k == "name").map(|(_, v)| v.clone()).unwrap_or_default())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["ann", "bob"]);
+    for queries in [vec![Query::distinct(), Query::select(["*"])], vec![Query::select(["secret"])]] {
+        let mut secrets: Vec<String> = found(&reader, queries)
+            .await
+            .iter()
+            .map(|row| row.iter().find(|(k, _)| k == "secret").map(|(_, v)| v.clone()).unwrap_or_default())
+            .collect();
+        secrets.sort();
+        assert_eq!(secrets, ["blue", "red"]);
+    }
 }
 
 #[utopia_async::test]
@@ -360,25 +222,18 @@ async fn a_bound_attribute_selected_through_an_inner_join_decodes_in_its_row() {
     assert!(rows.iter().all(|row| row.iter().all(|(k, _)| k != "note.$id")), "{rows:?}");
 }
 
-/// Hansi on #17511: a join alias may hold a hyphen and take 63 characters, and its hidden row id
-/// still reads.
+/// A join alias may hold a hyphen and take 63 characters, and the encrypted values selected through it still decode
+/// with the joined `$id` (`testJoinDecodesEncryptedSelectionsUnderAnyJoinAlias`).
 #[utopia_async::test]
-async fn groups_of_a_join_under_any_legal_alias_decode_in_their_row() {
+async fn a_join_decodes_bound_selections_under_any_legal_alias() {
     let (reader, _writer) = databases().await;
     for alias in ["note-items".to_owned(), "n".repeat(63)] {
         let join = Query::join("notes", alias.as_str(), vec![Query::on("$id", "customerId", "=")]).unwrap();
-        let group = format!("{alias}.secret");
-        let queries = vec![join.clone(), Query::group_by([group.as_str()]), Query::count("*", "total")];
-        let mut rows = reader.aggregate("customers", queries).await.unwrap();
-        rows.sort_by_key(|row| text(row, &group));
-        let groups: Vec<String> = rows.iter().map(|row| text(row, &group)).collect();
-        assert_eq!(groups, ["one", "two"], "{alias}");
-
-        let queries = vec![join, Query::select(["name", group.as_str()]), Query::distinct()];
-        let mut rows = found(&reader, queries).await;
-        rows.sort();
-        let secrets: Vec<String> =
-            rows.iter().map(|row| row.iter().find(|(k, _)| *k == group).unwrap().1.clone()).collect();
+        let secret = format!("{alias}.secret");
+        let rows = found(&reader, vec![join, Query::select(["name", secret.as_str()])]).await;
+        let mut secrets: Vec<String> =
+            rows.iter().map(|row| row.iter().find(|(k, _)| *k == secret).unwrap().1.clone()).collect();
+        secrets.sort();
         assert_eq!(secrets, ["one", "two"], "{alias}");
     }
 }

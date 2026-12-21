@@ -408,18 +408,19 @@ mod join_condition_columns {
         assert!(v.check(&[note(), Query::max("note.body", "")]), "{}", v.description());
     }
 
-    /// cloud#9211: the hidden row ids a read of an encrypted attribute reads are named
-    /// `__id` and `__id_<n>`, so no aggregate may take those names.
+    /// cloud#9211: an encrypted value is stored with a random IV, so a group of one would be a
+    /// group of its document: the collection's and a join's are refused, a plain one is not.
     #[test]
-    fn aggregate_alias_cannot_take_a_hidden_row_id_name() {
+    fn encrypted_attribute_cannot_be_grouped_by() {
         let v = documents(false);
-        for alias in ["__id", "__id_note", "__id_x"] {
-            assert!(!v.check(&[Query::count("*", alias)]), "{alias} was taken");
-            assert_eq!(v.description(), format!("Invalid query: Aggregate alias \"{alias}\" is reserved"));
+        for (queries, attribute) in [
+            (vec![Query::group_by(["secret"]), Query::count("*", "")], "secret"),
+            (vec![note(), Query::group_by(["note.secret"]), Query::count("*", "")], "note.secret"),
+        ] {
+            assert!(!v.check(&queries), "{attribute} was grouped by");
+            assert_eq!(v.description(), format!("Invalid query: Cannot group by encrypted attribute: {attribute}"));
         }
-        for alias in ["__identity", "_id", "id"] {
-            assert!(v.check(&[Query::count("*", alias)]), "{alias}: {}", v.description());
-        }
+        assert!(v.check(&[note(), Query::group_by(["note.body"]), Query::count("secret", "")]), "{}", v.description());
     }
 
     #[test]
