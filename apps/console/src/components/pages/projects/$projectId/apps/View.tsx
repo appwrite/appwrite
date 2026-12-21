@@ -53,11 +53,9 @@ export function View({ initialData }: ViewProps = {}) {
 
   const { platforms: platformsFromHook, isLoading } = usePlatforms(projectId)
   const platforms =
-    platformsFromHook.length > 0
-      ? platformsFromHook
-      : isLoading
-        ? (initialData?.platforms ?? [])
-        : platformsFromHook
+    isLoading && platformsFromHook.length === 0 && initialData?.platforms
+      ? initialData.platforms
+      : platformsFromHook
   const showLoading = isLoading && platforms.length === 0 && !initialData
 
   const { project } = useProject(projectId)

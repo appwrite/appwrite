@@ -22,7 +22,7 @@ permissions:
 
 jobs:
     prune:
-        runs-on: ubuntu-24.04
+        runs-on: gcrunner=${{ github.run_id }}-prune/runner=standard
         steps:
             - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
               with:

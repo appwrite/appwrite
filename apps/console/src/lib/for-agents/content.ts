@@ -51,7 +51,7 @@ export const forAgentsSteps = [
   {
     title: 'Install skills',
     description:
-      'Gives Cursor, Claude Code, Codex, and ChatGPT current Appwrite SDK and CLI patterns.',
+      'Gives Claude Code, Codex, Grok Build, and ChatGPT current Appwrite SDK and CLI patterns.',
     command: APPWRITE_AGENT_SKILLS_INSTALL,
   },
   {
@@ -85,9 +85,9 @@ export const forAgentsIdes = [
     icon: '/icons/claude.svg',
   },
   {
-    name: 'Cursor',
-    href: '/docs/tooling/ai/agents/cursor',
-    icon: '/icons/cursor-ai.svg',
+    name: 'Grok Build',
+    href: '/docs/tooling/ai/agents/grok-build',
+    icon: '/icons/grok-build.svg',
   },
   {
     name: 'VS Code',
@@ -164,9 +164,9 @@ export const forAgentsFaqItems: ForAgentsFaqItem[] = [
     ],
   },
   {
-    question: 'How do I add Appwrite to Cursor, Claude Code, Codex, or ChatGPT?',
+    question: 'How do I add Appwrite to Claude Code, Codex, Grok Build, or ChatGPT?',
     answer:
-      'Install skills with npx skills add appwrite/skills, then add the remote MCP server at https://mcp.appwrite.io (server name: appwrite). ChatGPT uses a custom connector with that URL. Cursor, Claude Code, and Codex have plugins plus the same MCP endpoint.',
+      'Install skills with npx skills add appwrite/skills, then add the remote MCP server at https://mcp.appwrite.io (server name: appwrite). ChatGPT uses a custom connector with that URL. Claude Code, Codex, and Grok Build have plugins plus the same MCP endpoint.',
     links: [{ label: 'MCP docs', href: APPWRITE_MCP_DOCS_PATH }],
   },
   {

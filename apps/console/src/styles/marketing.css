@@ -10,7 +10,6 @@
 @source not "../../docs";
 @source not "../../AGENTS.md";
 @source not "../../README.md";
-@source not "../../types-baseline.json";
 @source not "../../postgresql-mysql-service-methods.md";
 @source not "../content";
 @source not "../lib/i18n/dictionaries";
@@ -23,7 +22,6 @@
 @source not "../components/pages/admin";
 @source not "../components/pages/onboarding";
 @source not "../components/pages/debug";
-@source not "../components/pages/generator";
 @source not "../components/pages/agent";
 @source not "../components/global/cli-shell";
 @source not "../components/global/csv-migrations";
@@ -33,7 +31,6 @@
 @source not "../routes/_public";
 @source not "../routes/_auth";
 @source not "../routes/_protected";
-@source not "../routes/generator";
 @source not "../components/global/providers/AgentChat.tsx";
 @source not "../components/global/providers/AgentChatRuntime.tsx";
 @source not "../components/global/providers/DebugMenu.tsx";
@@ -49,6 +46,8 @@
 @source not "../components/global/shared/github-star-wizard";
 
 /* Shared components inside Console dirs imported by marketing/docs routes. */
+@source "../components/pages/organizations/$orgId/domains/_components/DomainSearchResults.tsx";
+@source "../components/pages/organizations/$orgId/domains/_components/DomainSuggestionCard.tsx";
 @source "../components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner.tsx";
 @source "../components/pages/projects/$projectId/databases/_components/database-mascot-icons.tsx";
 @source "../components/pages/projects/$projectId/firewall/_components/FirewallImpactChart.tsx";
@@ -57,6 +56,10 @@
 @source "../components/pages/projects/$projectId/sites/_components/SiteTemplateGallery.tsx";
 
 @import './base.css';
+/* Product art hides itself until its entrance animation runs, so these rules
+ * must be in the stylesheet the server HTML links. ArtParts still imports
+ * home.css for the Console pages that render product art. */
+@import './home.css';
 
 [data-appwrite-css="marketing"] {
   --appwrite-style-shell: marketing;

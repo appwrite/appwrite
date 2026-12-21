@@ -19,3 +19,6 @@ utopia-telemetry = { workspace = true, features = ["otlp"] }
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[lints]
+workspace = true

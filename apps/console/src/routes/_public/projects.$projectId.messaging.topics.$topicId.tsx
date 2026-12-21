@@ -6,13 +6,6 @@ import { pageTitle } from '@/lib/utils/page-title'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/messaging/topics/$topicId',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.topic?.name ?? 'Topic', 'Messaging'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
     const { projectId, topicId } = params
@@ -24,6 +17,13 @@ export const Route = createFileRoute(
     )
     return { topic }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.topic?.name ?? 'Topic', 'Messaging'),
+      },
+    ],
+  }),
   component: TopicLayout,
 })
 

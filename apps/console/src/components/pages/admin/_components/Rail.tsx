@@ -2,15 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import {
-  Boxes,
-  Building2,
   Loader2,
   PanelLeft,
   PanelLeftClose,
   Pin,
   PinOff,
   Trash2,
-  UserRound,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,12 +18,14 @@ import {
 import {
   adminEntityKey,
   adminEntityLink,
+  ADMIN_ENTITY_ICONS,
   ADMIN_ENTITY_LABELS,
+  organizationEntity,
   useAdminEntities,
+  userEntity,
   type AdminEntity,
-  type AdminEntityKind,
 } from '@/lib/admin/entities'
-import { organizationBlockState, userBlockState, type BlockState } from '@/lib/admin/blocks'
+import type { BlockState } from '@/lib/admin/blocks'
 import { apiNavItemClassName } from '@/lib/api-explorer/nav-styles'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
@@ -34,8 +33,6 @@ import {
   isLookupTerm,
 } from '@/lib/react-query/hooks/admin'
 import { cn } from '@/lib/utils'
-import { getPlanDisplayName } from '@/lib/utils/plan-badge'
-import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
 import { BlockedBadge, useAdminNames } from './Cells'
 import { useAdminColumns } from './Columns'
 import { useEntityMenu } from './EntityMenu'
@@ -48,12 +45,6 @@ import {
 } from './Pane'
 import { AdminContextMenu, type AdminMenu } from './RowMenu'
 
-export const ENTITY_ICONS: Record<AdminEntityKind, typeof UserRound> = {
-  user: UserRound,
-  organization: Building2,
-  project: Boxes,
-}
-
 const FOCUS_EVENT = 'admin-explorer-focus'
 
 /** Focus the explorer search, once the rail is on screen. */
@@ -62,37 +53,6 @@ export function focusAdminSearch() {
 }
 
 type ResultItem = { group: string; entity: AdminEntity }
-
-function organizationEntity(org: {
-  $id: string
-  name: string
-  billingPlan?: string
-  status?: string
-}): AdminEntity {
-  return {
-    kind: 'organization',
-    id: org.$id,
-    name: org.name || undefined,
-    detail: getPlanDisplayName(getPlanNameFromTier(org.billingPlan)),
-    blocked: organizationBlockState(org),
-  }
-}
-
-function userEntity(user: {
-  $id: string
-  name: string
-  email: string
-  phone: string
-  status?: boolean
-}): AdminEntity {
-  return {
-    kind: 'user',
-    id: user.$id,
-    name: user.name || user.email || user.phone || undefined,
-    detail: user.name ? user.email || user.phone : undefined,
-    blocked: userBlockState(user),
-  }
-}
 
 /**
  * Block state of the pinned and recent entities, which are kept without it:
@@ -238,7 +198,7 @@ export function AdminRail() {
         </div>
         <div className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto p-1.5">
           {[...pinned, ...recentOnly].map((entity, index) => {
-            const Icon = ENTITY_ICONS[entity.kind]
+            const Icon = ADMIN_ENTITY_ICONS[entity.kind]
             return (
               <div key={adminEntityKey(entity)} className="w-full">
                 {index === pinned.length && pinned.length > 0 ? (
@@ -420,7 +380,7 @@ function SearchResults({
       {items.map((item, index) => {
         const header = item.group !== lastGroup ? item.group : null
         lastGroup = item.group
-        const Icon = ENTITY_ICONS[item.entity.kind]
+        const Icon = ADMIN_ENTITY_ICONS[item.entity.kind]
         return (
           <div key={`${item.group}:${adminEntityKey(item.entity)}`}>
             {header ? (
@@ -476,7 +436,7 @@ function EntityRow({
   onOpen: (entity: AdminEntity) => void
   onTogglePin: (entity: AdminEntity) => void
 }) {
-  const Icon = ENTITY_ICONS[entity.kind]
+  const Icon = ADMIN_ENTITY_ICONS[entity.kind]
   const entityMenu = useEntityMenu()
   const { removeRecent } = useAdminEntities()
   const base = entityMenu(entity)

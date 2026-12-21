@@ -8,7 +8,7 @@ import {
   MCP_OPENCODE_CONFIG_SNIPPET,
   MCP_SELF_HOSTED_DOCS_URL,
   MCP_SERVER_URL,
-  getCursorMcpInstallUrl,
+  getGrokBuildMcpInstallUrl,
   getMcpClaudeCodeInstallCommand,
   getSelfHostedClaudeCodeInstallCommand,
   getSelfHostedCodexConfig,
@@ -38,6 +38,8 @@ export interface MCPSectionProps {
   projectId: string
   /** Current project name, embedded in try-it prompts so the agent targets the right project */
   projectName: string
+  /** The environment the Console is in, if any, named in the try-it prompts beside the project */
+  environmentId?: string | null
   /** When true, render without the outer card (e.g. inside a modal tab) */
   compact?: boolean
   /** Render both steps, or only install / try-it. */
@@ -48,7 +50,7 @@ export type McpToolId =
   | 'claude-code'
   | 'chatgpt'
   | 'codex'
-  | 'cursor'
+  | 'grok-build'
   | 'claude-desktop'
   | 'vscode'
   | 'opencode'
@@ -95,12 +97,12 @@ export function getCloudMcpTools(t: Translator): McpToolConfig[] {
       code: MCP_CODEX_INSTALL_COMMAND,
     },
     {
-      id: 'cursor',
-      name: 'Cursor',
-      iconPath: '/icons/cursor-ai.svg',
+      id: 'grok-build',
+      name: 'Grok Build',
+      iconPath: '/icons/grok-build.svg',
       language: 'json',
       code: jsonSnippet(MCP_EDITOR_CONFIG_SNIPPET),
-      installUrl: getCursorMcpInstallUrl(),
+      installUrl: getGrokBuildMcpInstallUrl(),
     },
     {
       id: 'claude-desktop',
@@ -150,9 +152,9 @@ function getSelfHostedMcpTools(
       code: getSelfHostedCodexConfig(projectId, endpoint),
     },
     {
-      id: 'cursor',
-      name: 'Cursor',
-      iconPath: '/icons/cursor-ai.svg',
+      id: 'grok-build',
+      name: 'Grok Build',
+      iconPath: '/icons/grok-build.svg',
       language: 'json',
       code: editorConfig,
     },
@@ -182,13 +184,14 @@ function getSelfHostedMcpTools(
 
 /**
  * MCP server section: Cloud uses the remote Appwrite MCP server with per-tool
- * install instructions; self-hosted uses local uvx + API key. Cursor and VS Code
+ * install instructions; self-hosted uses local uvx + API key. Grok Build and VS Code
  * include a one-click Install action on Cloud. Reused in project settings
  * Overview and Connect project modal.
  */
 export function MCPSection({
   projectId,
   projectName,
+  environmentId,
   compact = false,
   parts = 'all',
 }: MCPSectionProps) {
@@ -203,9 +206,15 @@ export function MCPSection({
     [project?.region],
   )
 
+  // Inside an environment the project's name is the environment's, so the
+  // prompt names both by ID.
+  const promptTarget = environmentId
+    ? `${projectId}, environment ${environmentId}`
+    : projectName
+
   const tryItPrompts = useMemo(
-    () => getMcpTryItPrompts(projectName),
-    [projectName],
+    () => getMcpTryItPrompts(promptTarget),
+    [promptTarget],
   )
 
   const tools = useMemo(
@@ -354,10 +363,10 @@ export function MCPSection({
                 type="button"
                 className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-start transition-colors hover:bg-muted/35"
                 onClick={() => handleCopyPrompt(prompt)}
-                aria-label={`${t('Copy')}: ${t(template).replaceAll('{projectName}', projectName)}`}
+                aria-label={`${t('Copy')}: ${t(template).replaceAll('{projectName}', promptTarget)}`}
               >
                 <span className="min-w-0 flex-1 text-[13px] font-medium text-foreground">
-                  {t(template).replaceAll('{projectName}', projectName)}
+                  {t(template).replaceAll('{projectName}', promptTarget)}
                 </span>
                 <span
                   className="inline-flex h-7 shrink-0 items-center gap-1 px-3 text-[12px] font-medium text-muted-foreground"

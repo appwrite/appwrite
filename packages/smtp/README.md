@@ -106,7 +106,7 @@ Everything the library raises at runtime extends `Utopia\SMTP\Exception\SmtpExce
 | `ProtocolException` | The server said something that is not a reply, or not one the command allows. |
 | `AuthenticationException` | No mechanism was shared, or the credentials were refused. |
 | `TransactionException` | The envelope or the data was refused. Carries the `Reply`. |
-| `CapabilityException` | The server cannot carry this message, such as a size above what it advertises. |
+| `CapabilityException` | The server cannot carry this message, such as a size above what it advertises, or credentials would go out over a session that never upgraded. |
 | `MessageException` | The message could not be produced, such as an attachment that stopped being readable. |
 
 Mistakes in the calling code are deliberately outside that hierarchy. An address that is not an address, or a header the message owns, raises the SPL `InvalidArgumentException`; using a transport that was never connected raises `LogicException`. Catching `SmtpException` therefore never hides a bug in your own code.
@@ -121,10 +121,10 @@ new Client($transport, encryption: Encryption::StartTls);
 
 | Case | Behaviour |
 | --- | --- |
-| `Opportunistic` | Upgrade when the server advertises `STARTTLS`. The default. |
+| `Opportunistic` | Upgrade when the server advertises `STARTTLS`. The default. A session that stays plaintext sends no credentials: with authenticators configured it fails instead. |
 | `StartTls` | Upgrade, and fail when the server does not offer it. |
 | `Implicit` | TLS from the first byte, as RFC 8314 asks for on port 465. |
-| `None` | Plaintext, never upgraded. |
+| `None` | Plaintext, never upgraded. Credentials are sent in plaintext. |
 
 After an upgrade the client reissues `EHLO` and discards everything the server said beforehand, per RFC 3207 section 4.2.
 

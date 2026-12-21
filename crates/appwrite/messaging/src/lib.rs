@@ -14,9 +14,13 @@ use utopia_http::Method;
 pub struct Messaging;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Messaging];
+const PROVIDERS_WRITE: &[&str] = &["providers.write"];
 const PROVIDERS_READ: &[&str] = &["providers.read"];
+const TOPICS_WRITE: &[&str] = &["topics.write"];
+const SUBSCRIBERS_WRITE: &[&str] = &["subscribers.write"];
 const TOPICS_READ: &[&str] = &["topics.read"];
 const SUBSCRIBERS_READ: &[&str] = &["subscribers.read"];
+const MESSAGES_WRITE: &[&str] = &["messages.write"];
 const MESSAGES_READ: &[&str] = &["messages.read"];
 
 /// A Messaging route: `METHOD "path"`, then its labels by name (`resource`: `resourceType`). No
@@ -26,24 +30,43 @@ macro_rules! route {
         $method:ident $path:literal,
         name: $name:literal,
         scopes: $scopes:expr,
+        $(event: $event:literal, audit: ($audit:literal, $resource_id:literal),)?
         resource: $resource:literal,
-        action: $action:path
+        summary: $summary:literal,
+        description: $description:literal,
+        group: $group:literal,
+        $(auth: $auth:expr,)?
+        $(content_type: $content_type:literal,)?
+        params: $params:ident,
+        responses: $responses:expr,
+        $(request_examples: $examples:expr,)?
+        $(sdk_current: $current:literal, sdk_aliases: $aliases:expr,)?
+        serve: $serve:ident $(($handler:path))?
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: "messaging",
-            sdk_method: $name,
+            name: $name,
+            sdk: $name,
             scopes: $scopes,
-            event: None,
-            audit: None,
+            $(event: Some($event),
+            audit: Some(appwrite_core::platform::Audit { event: $audit, resource: $resource_id }),)?
             groups: $crate::GROUPS,
             labels: $crate::Labels { resource_type: Some($resource), ..$crate::Labels::NONE },
-            action: appwrite_core::action!($action),
+            summary: $summary,
+            description: $description,
+            group: $group,
+            auth: route!(@auth $($auth)?),
+            $(content_type: $content_type,)?
+            params: $params,
+            responses: $responses,
+            $(request_examples: $examples,)?
+            $(sdk_current: $current, sdk_aliases: $aliases,)?
+            serve: $serve $(($handler))?,
         }
     };
+    (@auth) => { &["Admin", "Key"] };
+    (@auth $auth:expr) => { $auth };
 }
 
 mod http;
@@ -67,8 +90,11 @@ mod tests {
     #[test]
     fn routes_keep_their_order() {
         let routes = Messaging.routes();
-        let routes: Vec<(&str, &str, &str, &str)> =
-            routes.iter().map(|route| (route.method.as_str(), route.path, route.name, route.sdk_method)).collect();
+        let routes: Vec<(&str, &str, &str, &str)> = routes
+            .iter()
+            .filter(|route| route.is_rust())
+            .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
+            .collect();
         let expected = [
             ("GET", "/v1/messaging/providers", "listProviders", "listProviders"),
             ("GET", "/v1/messaging/providers/:providerId", "getProvider", "getProvider"),
@@ -83,16 +109,91 @@ mod tests {
         assert_eq!(routes, expected);
     }
 
-    /// Every route is in the `api` and `messaging` groups and names no event, audit, alias,
-    /// usage resource, cache or abuse limit.
+    #[test]
+    fn writes_are_documented_in_service_order_and_stay_on_php() {
+        let routes = Messaging.routes();
+        let writes: Vec<_> = routes.iter().filter(|route| !route.is_rust()).collect();
+        let expected = [
+            "createMailgunProvider",
+            "updateMailgunProvider",
+            "createSendgridProvider",
+            "updateSendgridProvider",
+            "createSesProvider",
+            "updateSesProvider",
+            "createResendProvider",
+            "updateResendProvider",
+            "createSmtpProvider",
+            "updateSmtpProvider",
+            "createBirdEmailProvider",
+            "updateBirdEmailProvider",
+            "createMsg91Provider",
+            "updateMsg91Provider",
+            "createTelesignProvider",
+            "updateTelesignProvider",
+            "createTelnyxProvider",
+            "updateTelnyxProvider",
+            "createTextmagicProvider",
+            "updateTextmagicProvider",
+            "createTwilioProvider",
+            "updateTwilioProvider",
+            "createVonageProvider",
+            "updateVonageProvider",
+            "createBirdSMSProvider",
+            "updateBirdSMSProvider",
+            "createFcmProvider",
+            "updateFcmProvider",
+            "createApnsProvider",
+            "updateApnsProvider",
+            "createAppwriteProvider",
+            "updateAppwriteProvider",
+            "deleteProvider",
+            "createTopic",
+            "updateTopic",
+            "deleteTopic",
+            "createSubscriber",
+            "deleteSubscriber",
+            "createEmail",
+            "createSMS",
+            "createPush",
+            "updateEmail",
+            "updateSMS",
+            "updatePush",
+            "delete",
+        ];
+        assert_eq!(writes.len(), expected.len());
+        for (route, name) in writes.into_iter().zip(expected) {
+            assert_eq!(route.name(), name);
+            let spec = route.spec().expect("Messaging SDK declaration");
+            assert_eq!(spec["name"], name);
+            assert_eq!(spec["sdk"], name.replace("Smtp", "SMTP").replace("Fcm", "FCM").replace("Apns", "APNS"));
+        }
+    }
+
+    /// Write declarations stay on PHP. Only reads are served by Rust.
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Messaging.routes() {
-            assert_eq!(route.groups, [Group::Api, Group::Messaging], "{}", route.path);
-            assert_eq!(route.namespace, "messaging", "{}", route.path);
-            assert!(route.event.is_none() && route.audit.is_none(), "{}", route.path);
-            assert!(route.aliases.is_empty() && route.labels.usage_resource.is_empty(), "{}", route.path);
-            assert!(!route.labels.dry_run && !route.labels.cache && route.labels.abuse.is_empty(), "{}", route.path);
+            assert_eq!(route.groups(), [Group::Api, Group::Messaging], "{}", route.path());
+            assert_eq!(route.namespace(), "messaging", "{}", route.path());
+            if route.is_rust() {
+                assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
+            } else {
+                let scope = match route.labels().resource_type {
+                    Some("providers") => PROVIDERS_WRITE,
+                    Some("messages") => MESSAGES_WRITE,
+                    Some("topics") => TOPICS_WRITE,
+                    Some("subscribers") => SUBSCRIBERS_WRITE,
+                    _ => panic!("missing write resource for {}", route.name()),
+                };
+                assert_eq!(route.scopes(), scope);
+                assert!(route.event().is_some() && route.audit().is_some());
+            }
+            assert!(route.aliases().is_empty() && route.labels().usage_resource.is_empty(), "{}", route.path());
+            assert!(
+                !route.labels().dry_run && !route.labels().cache && route.labels().abuse.is_empty(),
+                "{}",
+                route.path()
+            );
         }
     }
 }

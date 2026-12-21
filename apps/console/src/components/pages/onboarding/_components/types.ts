@@ -8,6 +8,8 @@ export type OnboardingFrame = {
   onBack?: () => void
   /** Debug simulation banner. */
   notice?: ReactNode
+  /** Credits still pending, in the header on every step. */
+  credits?: ReactNode
 }
 
 export type OnboardingStepProps = {

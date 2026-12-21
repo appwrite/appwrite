@@ -11,7 +11,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { DateRange } from 'react-day-picker'
 import { fetchProjectAlertsFiredOverview } from '@/lib/usage/alerts-usage'
 import {
@@ -32,6 +32,7 @@ import {
   fetchProjectGbHoursOverview,
   fetchProjectSiteGbHoursOverview,
   fetchProjectVideoGbHoursOverview,
+  fetchProjectSandboxGbHoursOverview,
   type ProjectGbHoursOverview,
 } from '@/lib/usage/gb-hours-events'
 import {
@@ -57,6 +58,10 @@ import {
   USAGE_BREAKDOWN_DRAWER_LIMIT,
 } from '@/lib/usage/breakdown-limits'
 import { PREMIUM_GEO_REQUEST_DIMENSIONS } from '@/lib/usage/usage-filter-configs'
+import {
+  readProjectListRequests,
+  writeProjectListRequests,
+} from '@/lib/usage/project-list-requests-cache'
 import {
   PremiumGeoRequiredError,
   type PremiumGeoState,
@@ -1214,6 +1219,52 @@ export function videoGbHoursOverviewQueryOptions(
   })
 }
 
+export function sandboxGbHoursOverviewQueryOptions(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  includeBreakdown = true,
+  filterQueries?: UsageFilterQueries,
+  logRetentionHours?: number,
+  dateRangePresetId?: string | null,
+) {
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return queryOptions({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-events',
+        'sandbox-gb-hours',
+        usageOverviewQueryScope(includeBreakdown),
+        'project',
+        projectId,
+        rangeKeyPart,
+        interval,
+      ],
+      filterQueries,
+    ),
+    queryFn: () =>
+      fetchProjectSandboxGbHoursOverview(
+        projectId!,
+        getBounds(),
+        interval,
+        mergeUsageFetchOptions(
+          { includeBreakdown },
+          filterQueries,
+          logRetentionHours,
+        ),
+      ),
+    enabled: !!projectId,
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
 export function storageOverviewQueryOptions(
   projectId: string | null | undefined,
   dateRange: DateRange | undefined,
@@ -1752,6 +1803,45 @@ export function useProjectVideoGbHoursOverview(
       queryClient,
       projectId,
       videoGbHoursOverviewQueryOptions(
+        projectId,
+        dateRange,
+        interval,
+        !includeBreakdown,
+        filterQueries,
+        logRetentionHours,
+      dateRangePresetId,
+      ).queryKey,
+    ),
+  })
+}
+
+/** Sandbox run time GB-hours (`sandboxes.mbSeconds`). */
+export function useProjectSandboxGbHoursOverview(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  includeBreakdown = true,
+) {
+  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+
+  const queryClient = useQueryClient()
+
+  return useQuery({
+    ...sandboxGbHoursOverviewQueryOptions(
+      projectId,
+      dateRange,
+      interval,
+      includeBreakdown,
+      filterQueries,
+      logRetentionHours,
+      dateRangePresetId,
+    ),
+    enabled: !!projectId && enabled && usageLogRetentionReady,
+    placeholderData: usageOverviewPlaceholderData<ProjectGbHoursOverview>(
+      queryClient,
+      projectId,
+      sandboxGbHoursOverviewQueryOptions(
         projectId,
         dateRange,
         interval,
@@ -2735,6 +2825,8 @@ export type ProjectListRequestsUsageEntry = {
   isLoading: boolean
   isError: boolean
   data: ProjectRequestsChartOverview | undefined
+  /** `data` is the line from the last visit; the fresh one is still loading. */
+  isRefreshing?: boolean
   /** Skip fetch / show unavailable UI (e.g. org budget-locked projects). */
   unavailable?: boolean
 }
@@ -2749,7 +2841,6 @@ export function useProjectListRequestsUsage(
   plan?: UsageChartIntervalPlan,
 ): Map<string, ProjectListRequestsUsageEntry> {
   const dateRange = useMemo(() => getProjectListRequestsChartDateRange(), [])
-  const planIntervalsKey = plan?.usageLogsIntervals?.join(',') ?? ''
   const chartInterval = useMemo(
     () =>
       resolveUsageChartInterval(
@@ -2757,7 +2848,7 @@ export function useProjectListRequestsUsage(
         dateRange,
         plan,
       ),
-    [dateRange, plan, planIntervalsKey],
+    [dateRange, plan],
   )
   const uniqueIds = useMemo(
     () => [...new Set(projectIds.filter(Boolean))],
@@ -2765,15 +2856,42 @@ export function useProjectListRequestsUsage(
   )
 
   const queries = useQueries({
-    queries: uniqueIds.map((projectId) => ({
-      ...requestsChartOverviewQueryOptions(
+    queries: uniqueIds.map((projectId) => {
+      const options = requestsChartOverviewQueryOptions(
         projectId,
         dateRange,
         chartInterval,
-      ),
-      enabled: enabled && !!projectId,
-    })),
+      )
+      const keepPrevious =
+        keepPreviousUsageChartDataForProject<ProjectRequestsChartOverview>(
+          projectId,
+        )
+      return {
+        ...options,
+        enabled: enabled && !!projectId,
+        // Far regions answer seconds after the list paints: show the line
+        // this browser had last time until the fresh one arrives.
+        placeholderData: enabled
+          ? (
+              previousData: ProjectRequestsChartOverview | undefined,
+              previousQuery: Query<ProjectRequestsChartOverview> | undefined,
+            ) =>
+              keepPrevious(previousData, previousQuery) ??
+              readProjectListRequests(projectId)
+          : undefined,
+      }
+    }),
   })
+
+  useEffect(() => {
+    writeProjectListRequests(
+      uniqueIds.flatMap((projectId, index) => {
+        const query = queries[index]
+        if (!query?.isSuccess || query.isPlaceholderData) return []
+        return [{ projectId, data: query.data, savedAt: query.dataUpdatedAt }]
+      }),
+    )
+  }, [uniqueIds, queries])
 
   return useMemo(() => {
     const map = new Map<string, ProjectListRequestsUsageEntry>()
@@ -2783,6 +2901,7 @@ export function useProjectListRequestsUsage(
         isLoading: query.isPending && !query.data && !query.isError,
         isError: query.isError,
         data: query.data,
+        isRefreshing: query.isPlaceholderData,
       })
     })
     return map
@@ -5032,7 +5151,7 @@ export function refetchProjectVideosUsageQueries(
   })
 }
 
-/** One AI metric over time: requests, input tokens or output tokens. */
+/** One AI metric over time: requests, input, cached input or output tokens. */
 export function useProjectAIUsageChart(
   projectId: string | null | undefined,
   metric: AIUsageEventMetric,
@@ -5159,6 +5278,7 @@ export function refetchProjectComputeUsageQueries(
     'function-gb-hours',
     'site-gb-hours',
     'video-gb-hours',
+    'sandbox-gb-hours',
   ])
 
   return queryClient.refetchQueries({

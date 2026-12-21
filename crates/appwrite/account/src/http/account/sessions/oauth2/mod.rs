@@ -14,12 +14,81 @@ use utopia_http::{Cookie, Response, StatusCode, same_site};
 use utopia_validators::object::{ArrayList, Text, WhiteList};
 
 use appwrite_core::auth::proofs;
-use appwrite_core::platform::Context;
+use appwrite_core::database::Project;
+use appwrite_core::params;
+use appwrite_core::platform::params::{Input, Parameter};
+use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 
-use crate::links::Redirect;
+use crate::http::inputs::RedirectUrl;
 use crate::oauth2::{self, config};
 use crate::unported::Unported;
+
+pub(crate) struct ProviderName;
+impl Input for ProviderName {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &WhiteList::strict(&config::keys()))
+    }
+}
+
+impl Parameter for ProviderName {
+    fn description(&self, text: &str) -> String {
+        let providers: Vec<_> = config::PROVIDERS.iter().filter(|p| !p.mock && !p.console).map(|p| p.key).collect();
+        format!("{text}: {}.", providers.join(", "))
+    }
+
+    fn metadata(&self) -> Json {
+        let excluded: Vec<_> = config::PROVIDERS.iter().filter(|p| p.mock || p.console).map(|p| p.key).collect();
+        serde_json::json!({"validator":"WhiteList","values":config::keys(),"default":"","enum":{"name":"OAuthProvider","exclude":excluded}})
+    }
+}
+
+pub(crate) struct Scopes;
+impl Input for Scopes {
+    type Output = Vec<String>;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let scopes = context.optional(
+            name,
+            Json::Array(Vec::new()),
+            &ArrayList::new(Text::new(ARRAY_ELEMENT_SIZE), ARRAY_PARAMS_SIZE),
+        )?;
+        Ok(match scopes {
+            Json::Array(items) => items.iter().map(oauth2::text).collect(),
+            Json::Object(items) => items.values().map(oauth2::text).collect(),
+            _ => Vec::new(),
+        })
+    }
+}
+
+impl Parameter for Scopes {
+    fn metadata(&self) -> Json {
+        serde_json::json!({"validator":"Text","arrayMax":ARRAY_PARAMS_SIZE,"max":ARRAY_ELEMENT_SIZE,"default":[],"optional":true})
+    }
+}
+
+pub(crate) struct OAuthState;
+impl Input for OAuthState {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let printable: Vec<String> = (0x20u8..=0x7E).map(|byte| char::from(byte).to_string()).collect();
+        Ok(context.optional_str(name, "", &Text::with_min(256, 0).with_allow_list(printable))?.unwrap_or_default())
+    }
+}
+
+impl Parameter for OAuthState {
+    fn metadata(&self) -> Json {
+        serde_json::json!({"validator":"Text","max":256,"default":"","optional":true})
+    }
+}
+
+params! { Params {
+    provider: param!("provider", ProviderName, "OAuth2 Provider. Currently, supported providers are"),
+    success: param!("success", RedirectUrl(true), "URL to redirect back to your app after a successful login attempt.  Only URLs from hostnames in your project's platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API."),
+    failure: param!("failure", RedirectUrl(true), "URL to redirect back to your app after a failed login attempt.  Only URLs from hostnames in your project's platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API."),
+    scopes: param!("scopes", Scopes, "A list of custom OAuth2 scopes. Check each provider internal docs for a list of supported scopes. Maximum of 100 scopes are allowed, each 4096 characters long."),
+    state: param!("state", OAuthState, "An opaque value your app generates and keeps, for example in a cookie. It is returned unchanged as the `state` query parameter on the success and failure URLs, so your app can check that the sign-in it receives is one it started. Printable ASCII only (RFC 6749 Appendix A.5). Max length: 256 chars."),
+} }
 
 /// `OAUTH_DEFAULT_SUCCESS`.
 pub(crate) const DEFAULT_SUCCESS: &str = "/auth/oauth2/success";
@@ -32,22 +101,22 @@ const ARRAY_ELEMENT_SIZE: usize = 4096;
 const ARRAY_PARAMS_SIZE: usize = 100;
 
 /// `System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https'`.
-pub(crate) fn protocol(context: &Context) -> &'static str {
-    context.state.config.link_scheme
+pub(crate) fn protocol(context: &ActionContext<'_>) -> &'static str {
+    context.config().link_scheme
 }
 
 /// `getOAuth2Callback($provider, $project, $request)`: where the provider sends the person back,
 /// on the host the request came to. A port the host names is kept unless it is the scheme's.
-pub(crate) fn callback_url(context: &Context, provider: &str) -> String {
-    format!("{}/v1/account/sessions/oauth2/callback/{provider}/{}", host_base(context), context.project.id)
+pub(crate) fn callback_url(context: &ActionContext<'_>, provider: &str) -> String {
+    format!("{}/v1/account/sessions/oauth2/callback/{provider}/{}", host_base(context), context.project().id)
 }
 
 /// `{protocol}://{hostname}[:{port}]`: the port left out when the host names none or the
 /// scheme's own.
-pub(crate) fn host_base(context: &Context) -> String {
+pub(crate) fn host_base(context: &ActionContext<'_>) -> String {
     let protocol = protocol(context);
-    let port = context.request.port();
-    let mut base = format!("{protocol}://{}", context.request.hostname());
+    let port = context.port();
+    let mut base = format!("{protocol}://{}", context.hostname());
     if !port.is_empty() && port != default_port(protocol) {
         base.push(':');
         base.push_str(&port);
@@ -59,29 +128,24 @@ fn default_port(protocol: &str) -> &'static str {
     if protocol == "https" { "443" } else { "80" }
 }
 
-/// The `provider` param: `WhiteList(array_keys(oAuthProviders), true)`.
-pub(crate) fn provider_param(context: &Context) -> Result<String> {
-    context.required_str("provider", &WhiteList::strict(&config::keys()))
-}
-
 /// `$project->getAttribute('oAuthProviders', [])[$key] ?? $default`.
-fn setting<'a>(context: &'a Context, key: &str) -> Option<&'a Json> {
-    context.project.oauth_providers.get(key).filter(|value| !value.is_null())
+fn setting<'a>(project: &'a Project, key: &str) -> Option<&'a Json> {
+    project.oauth_providers.get(key).filter(|value| !value.is_null())
 }
 
 /// `[$provider . 'Appid'] ?? ''` as the string the provider is built with.
-pub(crate) fn app_id(context: &Context, provider: &str) -> String {
-    setting(context, &format!("{provider}Appid")).map(oauth2::text).unwrap_or_default()
+pub(crate) fn app_id(project: &Project, provider: &str) -> String {
+    setting(project, &format!("{provider}Appid")).map(oauth2::text).unwrap_or_default()
 }
 
 /// `[$provider . 'Secret'] ?? '{}'`, as stored.
-pub(crate) fn app_secret(context: &Context, provider: &str) -> Json {
-    setting(context, &format!("{provider}Secret")).cloned().unwrap_or_else(|| Json::String("{}".to_owned()))
+pub(crate) fn app_secret(project: &Project, provider: &str) -> Json {
+    setting(project, &format!("{provider}Secret")).cloned().unwrap_or_else(|| Json::String("{}".to_owned()))
 }
 
 /// `[$provider . 'Enabled'] ?? false`, as a condition.
-pub(crate) fn enabled(context: &Context, provider: &str) -> bool {
-    context.project.oauth_flag(&format!("{provider}Enabled"))
+pub(crate) fn enabled(context: &ActionContext<'_>, provider: &str) -> bool {
+    context.project().oauth_flag(&format!("{provider}Enabled"))
 }
 
 /// `if (!empty($appSecret) && isset($appSecret['version']))`: a secret stored as an encrypted
@@ -91,7 +155,9 @@ pub(crate) fn decrypt_secret(secret: &Json) -> Json {
     match secret {
         Json::Object(envelope) if envelope.get("version").is_some_and(|v| !v.is_null()) => {
             let stored = serde_json::to_string(secret).unwrap_or_default();
-            appwrite_core::crypto::decrypt_env(&stored).map(Json::String).unwrap_or(Json::Bool(false))
+            appwrite_core::crypto::decrypt_env(&stored)
+                .and_then(|secret| String::from_utf8(secret).ok())
+                .map_or(Json::Bool(false), Json::String)
         }
         other => other.clone(),
     }
@@ -105,9 +171,9 @@ pub(crate) fn secret_text(secret: &Json) -> Result<String> {
     }
 }
 
-/// `EncryptionKey::current()`.
-pub(crate) fn current_key(context: &Context) -> &str {
-    &context.state.config.openssl_key
+/// `SigningKey::current()`.
+pub(crate) fn current_key<'a>(context: &'a ActionContext<'_>) -> &'a str {
+    &context.config().signing_key
 }
 
 /// `\hash_hmac('sha256', $nonce . ':' . $userId, $key)`.
@@ -118,8 +184,8 @@ pub(crate) fn binding(nonce: &str, user_id: &str, key: &str) -> String {
 }
 
 /// `a_oauth2_<projectId>`: the nonces of the flows this browser started.
-pub(crate) fn nonce_cookie(context: &Context) -> String {
-    format!("a_oauth2_{}", context.project.id)
+pub(crate) fn nonce_cookie(context: &ActionContext<'_>) -> String {
+    format!("a_oauth2_{}", context.project().id)
 }
 
 /// `$response->redirect($url)`: `301` to `url`.
@@ -138,27 +204,10 @@ pub(crate) fn no_cache(response: &mut Response) {
 /// `createOAuth2Session` and `createOAuth2Token`: the provider's login page, with the state the
 /// redirect reads back (where to send the person, whether to answer with a token, and the
 /// nonce this browser keeps in a cookie, bound to the signed-in user).
-pub(crate) async fn start(context: &mut Context, token: bool) -> Result<Response> {
-    let provider = provider_param(context)?;
-    let validator = Redirect::of(context);
-    let success = context.optional_str("success", "", &validator)?.unwrap_or_default();
-    let failure = context.optional_str("failure", "", &validator)?.unwrap_or_default();
-    let scopes = context.optional(
-        "scopes",
-        Json::Array(Vec::new()),
-        &ArrayList::new(Text::new(ARRAY_ELEMENT_SIZE), ARRAY_PARAMS_SIZE),
-    )?;
-    let scopes: Vec<String> = match scopes {
-        Json::Array(items) => items.iter().map(oauth2::text).collect(),
-        Json::Object(items) => items.values().map(oauth2::text).collect(),
-        _ => Vec::new(),
-    };
-    let printable: Vec<String> = (0x20u8..=0x7E).map(|byte| char::from(byte).to_string()).collect();
-    let state =
-        context.optional_str("state", "", &Text::with_min(256, 0).with_allow_list(printable))?.unwrap_or_default();
-
+pub(crate) async fn start(context: &mut ActionContext<'_>, params: Params, token: bool) -> Result<Response> {
+    let Params { provider, success, failure, scopes, state } = params;
     let protocol = protocol(context);
-    let port = context.request.port();
+    let port = context.port();
     // The session flow builds the callback first, the token flow after its checks: neither
     // reads anything the checks change.
     let callback = callback_url(context, &provider);
@@ -168,8 +217,8 @@ pub(crate) async fn start(context: &mut Context, token: bool) -> Result<Response
             "This provider is disabled. Please enable the provider from your Appwrite console to continue.",
         ));
     }
-    let app_id = app_id(context, &provider);
-    let app_secret = decrypt_secret(&app_secret(context, &provider));
+    let app_id = app_id(context.project(), &provider);
+    let app_secret = decrypt_secret(&app_secret(context.project(), &provider));
     if php_std::value::empty(&Json::String(app_id.clone())) || oauth2::empty(Some(&app_secret)) {
         return Err(Error::with_message(
             ErrorType::ProjectProviderDisabled,
@@ -180,13 +229,13 @@ pub(crate) async fn start(context: &mut Context, token: bool) -> Result<Response
         return Err(Error::new(ErrorType::ProjectProviderUnsupported));
     }
     if !oauth2::PORTED.contains(&provider.as_str()) {
-        return Err(appwrite_core::unported::refuse(context, Unported::OAuth2Provider));
+        return Err(context.refuse(Unported::OAuth2Provider));
     }
 
-    let mut redirect_base = context.state.config.platform.get("consoleUrl").map(oauth2::text).unwrap_or_default();
+    let mut redirect_base = context.config().platform.get("consoleUrl").map(oauth2::text).unwrap_or_default();
     // Only the derived console URL follows the request port; an explicit one carries its own.
     // The session flow appends even an empty port.
-    if !context.state.config.console_url_explicit && (!token || !port.is_empty()) && port != default_port(protocol) {
+    if !context.config().console_url_explicit && (!token || !port.is_empty()) && port != default_port(protocol) {
         redirect_base.push(':');
         redirect_base.push_str(&port);
     }
@@ -205,7 +254,7 @@ pub(crate) async fn start(context: &mut Context, token: bool) -> Result<Response
     // started the flow: the nonce also goes into a cookie only this browser holds. A browser can
     // have several flows open at once, so the cookie keeps the newest few.
     let nonce = proofs::token(32)?;
-    let held = context.request.cookie(&nonce_cookie(context)).unwrap_or("").to_owned();
+    let held = context.cookie(&nonce_cookie(context)).unwrap_or("").to_owned();
     let mut nonces = vec![nonce.clone()];
     nonces.extend(
         held.split(',')
@@ -214,7 +263,7 @@ pub(crate) async fn start(context: &mut Context, token: bool) -> Result<Response
     );
     nonces.truncate(5);
 
-    let user_id = context.user.as_ref().map(|user| user.id.clone()).unwrap_or_default();
+    let user_id = context.user().map(|user| user.id.clone()).unwrap_or_default();
     let mut state_map = Map::new();
     state_map.insert("success".into(), Json::String(success));
     state_map.insert("failure".into(), Json::String(failure));
@@ -224,7 +273,7 @@ pub(crate) async fn start(context: &mut Context, token: bool) -> Result<Response
     state_map.insert("state".into(), Json::String(state));
     let secret = secret_text(&app_secret)?;
     let Some(adapter) = oauth2::adapter(&provider, &app_id, &secret, &callback, state_map, &scopes) else {
-        return Err(appwrite_core::unported::refuse(context, Unported::OAuth2Provider));
+        return Err(context.refuse(Unported::OAuth2Provider));
     };
     let login = adapter.login_url();
 

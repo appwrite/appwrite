@@ -175,7 +175,7 @@ export const ONBOARDING_CONNECT: OnboardingConnectStepDef[] = [
   {
     id: 'mcp',
     label: 'Connect your coding agent',
-    hint: 'Install Appwrite MCP in Cursor, Claude Code, Codex, or VS Code so your agent can manage this project.',
+    hint: 'Install Appwrite MCP in Claude Code, Codex, Grok Build, or VS Code so your agent can manage this project.',
     cta: 'Install MCP',
     ctaDone: 'Open MCP',
     connectTab: 'mcp',

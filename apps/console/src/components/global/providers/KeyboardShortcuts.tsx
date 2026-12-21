@@ -134,7 +134,7 @@ export function KeyboardShortcutsProvider({
         navigate({ to: '/projects/$projectId/settings', params: { projectId } })
         return
       }
-      navigate({ to: `/projects/${projectId}/${section}` as never })
+      navigate({ to: `/projects/${projectId}/${section}` })
     },
     [navigate, projectId, project?.teamId],
   )
@@ -206,7 +206,7 @@ export function KeyboardShortcutsProvider({
         })
       } else if (type === 'bucket') {
         navigate({
-          to: '/projects/$projectId/storage/',
+          to: '/projects/$projectId/storage',
           params: { projectId },
           search: { create: 'bucket' },
         })

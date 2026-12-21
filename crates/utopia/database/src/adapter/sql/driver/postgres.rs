@@ -598,17 +598,17 @@ mod tls {
     use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
     use tokio_postgres::tls::{ChannelBinding, MakeTlsConnect, TlsConnect, TlsStream};
 
-    /// Shared `rustls::ClientConfig` built with an explicit `ring` provider and WebPKI roots,
+    /// Shared `rustls::ClientConfig` built with an explicit `aws-lc-rs` provider and WebPKI roots,
     /// so connections never depend on a process-wide default provider or re-parse the root store.
     fn client_config() -> Arc<rustls::ClientConfig> {
         static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
         Arc::clone(CONFIG.get_or_init(|| {
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
             let mut roots = rustls::RootCertStore::empty();
             roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
             let config = rustls::ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
-                .expect("ring supports TLS 1.2 and 1.3")
+                .expect("aws-lc-rs supports TLS 1.2 and 1.3")
                 .with_root_certificates(roots)
                 .with_no_client_auth();
             Arc::new(config)

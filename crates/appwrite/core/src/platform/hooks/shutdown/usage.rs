@@ -2,35 +2,12 @@
 //! the status and the missing resource to `$usage` and publishes it;
 //! hooks.json `usage-status`, with the `usage-context` metadata).
 
-use utopia_telemetry::Value;
-
 use super::Job;
 use crate::event::{self, Metric};
 
 impl Job {
     pub(super) async fn usage(&self) {
-        let observation = self.state.users_usage_decisions.as_ref().and_then(|counter| {
-            if self.status != http::StatusCode::CREATED || self.request.method != "POST" {
-                return None;
-            }
-            match self.route.path {
-                "/v1/users" => Some((counter, "create")),
-                "/v1/users/:userId/jwts" => Some((counter, "jwt")),
-                _ => None,
-            }
-        });
-        let observe = |decision: &'static str| {
-            if let Some((counter, operation)) = observation {
-                // A diagnostic failure must not prevent the existing publication attempt.
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    counter.add(1, &[("operation", Value::from(operation)), ("decision", Value::from(decision))]);
-                }));
-            }
-        };
-        let console = self.project.is_console();
-        if console || !self.state.config.usage_stats {
-            // Rust exits before building metrics. PHP checks stats after filtering.
-            observe(if console { "console" } else { "stats_off_early" });
+        if self.project.is_console() || !self.state.config.usage_stats {
             return;
         }
         // `general.php` looks the IP up for every API request; here it runs
@@ -48,13 +25,13 @@ impl Job {
         // `usage.resource`), nothing is filled: the metrics keep the resource the action last set
         // (`setResource()`, as a database read sets its database), else none, and the stats
         // worker reads the resource from the path.
-        let (resource_type, resource_id, resource_internal_id, resource_path) = match &self.usage_resource_path {
+        let (resource_type, resource_id, resource_internal_id, resource_path) = match &self.usage_resource {
             None => ("project".to_owned(), self.project.id.clone(), self.project.sequence.clone(), String::new()),
-            Some(path) => {
+            Some(resource) => {
                 let last =
                     self.metrics.iter().rev().find_map(|m| m.resource.clone().map(|r| (r, m.resource_id.clone())));
                 let ((kind, internal_id), id) = last.unwrap_or_default();
-                (kind, id.unwrap_or_default(), internal_id, path.clone())
+                (kind, id.unwrap_or_default(), internal_id, resource.render())
             }
         };
         let base = |key: &str, value: i64| Metric {
@@ -103,26 +80,14 @@ impl Job {
             metrics.push(base("network.outbound", self.response_size as i64));
         }
         if metrics.is_empty() {
-            // Nonprivileged requests always added the three network metrics above.
-            observe("privileged");
             return;
         }
-        let had_request = observation.is_some() && metrics.iter().any(|m| m.key == "network.requests");
         // The message is still sent when the key disabled every metric.
         if !self.disabled_metrics.is_empty() {
             metrics.retain(|m| !self.disabled_metrics.iter().any(|p| m.key.ends_with(p.as_str())));
         }
         let mut message = event::usage_message(self.project.trimmed_payload(), &metrics);
         self.state.hooks.usage(&self.project, &self.request.query, &mut message);
-        if observation.is_some() {
-            observe(if !had_request {
-                "privileged"
-            } else if metrics.iter().any(|m| m.key == "network.requests") {
-                "attempted"
-            } else {
-                "filtered"
-            });
-        }
         self.publish_value(&self.state.config.queue_usage, message).await;
     }
 }

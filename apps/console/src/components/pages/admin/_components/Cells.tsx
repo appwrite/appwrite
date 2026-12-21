@@ -35,7 +35,6 @@ import { PhotoAvatar } from '@/components/global/shared/Avatar'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   ADMIN_ENTITY_LABELS,
   adminEntityLink,
@@ -298,7 +297,8 @@ export function BlockedBadge({
       aria-label={compact ? label : undefined}
       className={cn(compact && 'px-1', className)}
     >
-      <Ban />
+      {/* Its own size and colour, so lists that restyle icons leave it. */}
+      <Ban className="size-3 text-current" />
       {compact ? null : label}
     </Badge>
   )
@@ -476,7 +476,13 @@ export function Stacked({
 }
 
 /**
- * `loading` holds a two-line placeholder (an entity link's height) while the
+ * Content that arrives after the page paints fades in where its space was
+ * kept, rather than replacing a pulsing placeholder.
+ */
+export const REVEAL_CLASSNAME = 'animate-in fade-in-0 duration-200 motion-reduce:animate-none'
+
+/**
+ * `loading` keeps a two-line space (an entity link's height) empty while the
  * value is fetched, so the rows below do not move when it arrives.
  */
 export type Fact = { label: string; value: ReactNode; loading?: boolean }
@@ -493,12 +499,15 @@ export function Facts({ facts }: { facts: Fact[] }) {
           <dt className="shrink-0 text-[13px] text-muted-foreground">
             {fact.label}
           </dt>
-          <dd className="min-w-0 truncate text-end text-[13px] text-foreground">
+          <dd
+            className={cn(
+              'min-w-0 truncate text-end text-[13px] text-foreground',
+              // A fact that was loading fades in once it arrives.
+              fact.loading === false && REVEAL_CLASSNAME,
+            )}
+          >
             {fact.loading ? (
-              <span className="inline-flex flex-col items-end gap-1.5 py-0.5" aria-hidden>
-                <Skeleton className="h-3.5 w-28" />
-                <Skeleton className="h-3 w-36" />
-              </span>
+              <span className="block h-9" aria-hidden />
             ) : (
               fact.value ?? <span className="text-muted-foreground">—</span>
             )}
@@ -509,19 +518,24 @@ export function Facts({ facts }: { facts: Fact[] }) {
   )
 }
 
-/** Titled block inside a detail pane (settings-card look, no footer). */
+/**
+ * Titled block inside a detail pane (settings-card look, no footer). `flush`
+ * drops the body's padding, for a table that runs to the edges.
+ */
 export function Panel({
   title,
   description,
   action,
   children,
   className,
+  flush = false,
 }: {
   title: string
   description?: string
   action?: ReactNode
   children: ReactNode
   className?: string
+  flush?: boolean
 }) {
   return (
     <section
@@ -542,7 +556,7 @@ export function Panel({
         {action}
       </div>
       <div className="border-t border-border" />
-      <div className="px-5 py-4">{children}</div>
+      {flush ? children : <div className="px-5 py-4">{children}</div>}
     </section>
   )
 }

@@ -1,34 +1,24 @@
 /**
  * Choices shown in the onboarding flow: community actions (step 1), how the
- * account heard about Appwrite (step 2), and role and what they build (step 3).
+ * account heard about Appwrite (step 2), and who they build for (step 3).
  * Labels are English source strings; wrap them with `t()` where rendered.
  */
 
 import {
   AtSign,
   BookOpen,
-  Bot,
   Briefcase,
   Building2,
   CalendarDays,
-  Globe,
   GraduationCap,
-  LayoutDashboard,
   Megaphone,
   MessageCircle,
   MessageSquare,
-  MessagesSquare,
-  MoreHorizontal,
-  PanelsTopLeft,
   Rocket,
   Search,
-  Server,
-  ShoppingCart,
-  Smartphone,
   SquareTerminal,
   User,
   Users,
-  Wrench,
   type LucideIcon,
 } from 'lucide-react'
 import type { ComponentType, SVGProps } from 'react'
@@ -144,7 +134,7 @@ export const ONBOARDING_SOURCES: OnboardingOption[] = [
   },
   {
     id: 'coding-agent',
-    label: 'Coding agent (Claude Code, Cursor, Codex)',
+    label: 'Coding agent (Claude Code, Codex, Grok Build)',
     icon: SquareTerminal,
     askPrompt: true,
   },
@@ -172,20 +162,6 @@ export const ONBOARDING_ROLES: OnboardingOption[] = [
   { id: 'clients', label: 'Clients (agency or freelance)', icon: Briefcase },
   { id: 'school', label: 'School or a course', icon: GraduationCap },
   { id: 'other', label: 'Something else', icon: MessageCircle },
-]
-
-/** What they build: the kind of product, plus the platforms it runs on. */
-export const ONBOARDING_BUILDING: OnboardingOption[] = [
-  { id: 'web', label: 'Web app', icon: Globe },
-  { id: 'mobile', label: 'Mobile app', icon: Smartphone },
-  { id: 'saas', label: 'SaaS or B2B product', icon: LayoutDashboard },
-  { id: 'ai', label: 'AI app or agent', icon: Bot },
-  { id: 'internal', label: 'Internal tool or dashboard', icon: Wrench },
-  { id: 'website', label: 'Website or landing page', icon: PanelsTopLeft },
-  { id: 'ecommerce', label: 'Online store or marketplace', icon: ShoppingCart },
-  { id: 'social', label: 'Social or chat app', icon: MessagesSquare },
-  { id: 'backend', label: 'Backend for an existing app', icon: Server },
-  { id: 'other', label: 'Something else', icon: MoreHorizontal },
 ]
 
 export function findOnboardingOption(

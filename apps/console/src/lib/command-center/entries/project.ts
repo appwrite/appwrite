@@ -72,6 +72,8 @@ const PROJECT_NAV: CommandEntry[] = [
       'agent',
       'agents',
       'cursor',
+      'grok',
+      'grok build',
       'claude',
       'codex',
       'opencode',

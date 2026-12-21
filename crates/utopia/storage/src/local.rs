@@ -616,6 +616,14 @@ impl Device for Local {
             .read_to_end(&mut head)
             .await
             .map_err(|_| Error::Storage(format!("Failed to get mime type of file {path}")))?;
+        if mime::needs_full_json_sniff(&head) {
+            let extra = (mime::JSON_SNIFF_LENGTH - head.len()) as u64;
+            (&mut file)
+                .take(extra)
+                .read_to_end(&mut head)
+                .await
+                .map_err(|_| Error::Storage(format!("Failed to get mime type of file {path}")))?;
+        }
         Ok(mime::detect(&head).to_owned())
     }
 

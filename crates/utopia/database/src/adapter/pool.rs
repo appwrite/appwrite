@@ -776,7 +776,11 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             replica.stick();
             return result;
         }
-        if self.pin().is_some() || replica.is_sticky() || WRITE_POOL_METADATA_METHODS.contains(&method) {
+        if self.pin().is_some()
+            || replica.is_sticky()
+            || WRITE_POOL_METADATA_METHODS.contains(&method)
+            || crate::database::readback::WRITER_READBACK.try_with(|_| ()).is_ok()
+        {
             replica.record(method, false);
             return self.borrow_and_invoke(method, f).await;
         }
@@ -1120,6 +1124,18 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         }
     }
 
+    fn locks_rows(&self) -> bool {
+        self.pin().is_some_and(|pinned| pinned.locks_rows())
+    }
+
+    /// The pinned connection's engine inside a transaction, else the last one lent, else `pool`.
+    fn engine_name(&self) -> &'static str {
+        if let Some(pinned) = self.pin() {
+            return pinned.engine_name();
+        }
+        lock(&self.last).as_ref().map_or("pool", |last| last.engine_name())
+    }
+
     fn spare_connections(&self) -> Option<Spare> {
         let pool = self.read_pool();
         let free = if self.pin().is_some() { 0 } else { pool.count() };
@@ -1130,6 +1146,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
             longest_wait: pool.longest_wait(),
             pool: pool.identity(),
         })
+    }
+
+    fn connection_timeout(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs_f64(self.read_pool().timeout().clamp(0.0, 1e9)))
     }
 
     fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
@@ -1263,6 +1283,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         delegate!(self, "deleteIndex", |a| a.delete_index(collection, key).await)
     }
 
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        delegate!(self, "getSharedIndexes", |a| a.shared_indexes(collection, owner).await)
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         delegate!(self, "renameIndex", |a| a.rename_index(collection, old, new).await)
     }
@@ -1293,6 +1317,19 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         skip_permissions: bool,
     ) -> Result<Document> {
         delegate!(self, "updateDocument", |a| a.update_document(collection, id, document, skip_permissions).await)
+    }
+
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        delegate!(self, "updateDocument", |a| a
+            .update_document_fields(collection, id, document, requested, skip_permissions)
+            .await)
     }
 
     async fn update_documents(
@@ -1353,7 +1390,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
-        let decides_write = options.for_permission != PermissionType::Read;
+        let decides_write = options.for_update || options.for_permission != PermissionType::Read;
         let _slot = self.slot("find").await?;
         delegate!(self, "find", write: decides_write, |a| a.find(collection, queries, options).await)
     }

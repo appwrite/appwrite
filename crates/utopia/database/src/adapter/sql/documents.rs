@@ -266,6 +266,7 @@ impl Sql {
         let name = self.filter(collection.id());
         let run = async {
             let has_sequence = batch_has_sequence(&documents)?;
+            let mut inserted = None;
             let documents = if self.state().ignoring_duplicates().get() {
                 let documents = self.first_copies(documents);
                 if self.engine == Engine::MySql {
@@ -278,6 +279,9 @@ impl Sql {
                 let insert = builder.insert().map_err(crate::query::query_error)?;
                 let mut statement = self.execute_result(&insert, Some(Event::DocumentsCreate), "").await?;
                 self.execute(&mut statement).await?;
+                if !has_sequence && documents.len() == 1 && statement.row_count() == 1 {
+                    inserted = Some(statement.rows.last_insert_id);
+                }
                 documents
             };
             if !documents.is_empty() {
@@ -286,6 +290,7 @@ impl Sql {
                     hook.after_document_create(&name, &documents, &context).await?;
                 }
             }
+            database::readback::inserted(inserted);
             Ok::<_, Error>(documents)
         };
         run.await.map_err(|e| self.process_exception(e))
@@ -521,8 +526,27 @@ impl Sql {
             let table = self.table(&name);
             let alias = self.quote(alias);
             let uid = self.quote(storage::UID);
+            // Include the access grants in the same writer snapshot as the inline permissions.
+            let projection;
+            let fields = if database::readback::WRITER_READBACK.try_with(|patch| *patch).unwrap_or(false) {
+                let grants = self.table(&storage::permissions_table(&name));
+                let aggregate = match self.engine {
+                    Engine::Postgres => "json_agg(json_build_array(p._type, p._permission))::text",
+                    Engine::Sqlite => "json_group_array(json_array(p._type, p._permission))",
+                    Engine::MySql | Engine::MariaDb => "JSON_ARRAYAGG(JSON_ARRAY(p._type, p._permission))",
+                };
+                let tenant =
+                    if self.shared_tables() { format!(" AND p._tenant = {alias}._tenant") } else { String::new() };
+                projection = format!(
+                    "*, (SELECT {aggregate} FROM {grants} AS p WHERE p._document = {alias}.{uid}{tenant}) AS {}",
+                    self.quote("$readbackGrants")
+                );
+                &projection
+            } else {
+                "*"
+            };
             let mut sql = format!(
-                "SELECT * FROM {table} AS {alias} WHERE {} = :{}",
+                "SELECT {fields} FROM {table} AS {alias} WHERE {} = :{}",
                 self.collate_document_id(&uid),
                 storage::UID
             );
@@ -726,7 +750,10 @@ impl Sql {
 
     /// `increaseDocumentAttribute()`: `col = COALESCE(col, 0) + ?` within
     /// the bounds given.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn increase_document_attribute(
         &self,
         collection: &Collection,

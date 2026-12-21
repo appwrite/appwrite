@@ -543,6 +543,7 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
             ok(adapter.create_index(&s("collection")?, &a.req::<Index>("index")?, &types, &collation).await)?
         }
         "deleteIndex" => ok(adapter.delete_index(&s("collection")?, &s("key")?).await)?,
+        "getSharedIndexes" => ok(adapter.shared_indexes(&s("collection")?, &a.value("owner")?).await)?,
         "renameIndex" => ok(adapter.rename_index(&s("collection")?, &s("old")?, &s("new")?).await)?,
         // ----- Documents -----
         // The adapter writes the document object it is given and returns it
@@ -946,6 +947,7 @@ fn find_options(a: &Args) -> R<Find> {
         order_types,
         cursor: a.array("cursor")?,
         cursor_direction: a.enum_::<CursorDirection>("cursorDirection")?.unwrap_or(CursorDirection::After),
+        for_update: false,
         for_permission: a.enum_::<PermissionType>("forPermission")?.unwrap_or(PermissionType::Read),
     })
 }
@@ -1136,6 +1138,7 @@ async fn fuzz_find(adapter: &dyn Adapter, a: &Args) -> R<Obj> {
         cursor: a.array("cursor")?,
         cursor_direction: CursorDirection::try_from_value(&a.string_or("cursor_direction", "after")?)
             .unwrap_or(CursorDirection::After),
+        for_update: false,
         for_permission: PermissionType::Read,
     };
     ok(adapter.find(&collection_named("fz")?, queries, options).await)

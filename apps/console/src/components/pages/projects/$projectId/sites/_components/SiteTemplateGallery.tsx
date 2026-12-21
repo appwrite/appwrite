@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronsUpDown, Search } from 'lucide-react'
 import { useTheme } from 'next-themes'
-import type { Models } from '@appwrite.io/console'
+import type { Framework, Models } from '@appwrite.io/console'
 import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
 import { Pagination } from '@/components/global/shared/Pagination'
 import {
@@ -31,6 +31,7 @@ import {
   SITE_TEMPLATE_GALLERY_DEFAULT_PAGE_SIZE,
   SITE_TEMPLATE_USE_CASE_OPTIONS,
   buildSiteTemplateFrameworkOptions,
+  type SiteTemplateUseCase,
 } from '@/lib/sites/site-template-wizard'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
@@ -74,8 +75,12 @@ export function SiteTemplateGallery({
   const [requestedPage, setRequestedPage] = useState(1)
   const [displayedPage, setDisplayedPage] = useState(1)
   const [pageSize, setPageSize] = useState(defaultPageSize)
-  const [selectedFramework, setSelectedFramework] = useState('all')
-  const [selectedUseCase, setSelectedUseCase] = useState('all')
+  const [selectedFramework, setSelectedFramework] = useState<Framework | 'all'>(
+    'all',
+  )
+  const [selectedUseCase, setSelectedUseCase] = useState<
+    SiteTemplateUseCase | 'all'
+  >('all')
   const [useCaseOpen, setUseCaseOpen] = useState(false)
   const [frameworkOpen, setFrameworkOpen] = useState(false)
 

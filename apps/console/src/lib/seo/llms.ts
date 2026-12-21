@@ -413,7 +413,7 @@ export function buildAppwriteLlmsTxt(
     ...(zero ? [zeroSection] : []),
     {
       heading: 'MCP Server',
-      intro: `One remote server at ${MCP_SERVER_URL}. Add it to Cursor, Claude, Codex, ChatGPT, and other MCP clients so the agent can call the Appwrite API and search the docs. Server name: appwrite. Add only this server; an agent that cannot sign in can search the docs through the docs MCP server at ${MCP_DOCS_SERVER_URL}.${zero ? ' The server signs in with an Appwrite account. Without one, start with Appwrite Zero through the CLI.' : ''}`,
+      intro: `One remote server at ${MCP_SERVER_URL}. Add it to Claude, Codex, Grok Build, ChatGPT, and other MCP clients so the agent can call the Appwrite API and search the docs. Server name: appwrite. Add only this server; an agent that cannot sign in can search the docs through the docs MCP server at ${MCP_DOCS_SERVER_URL}.${zero ? ' The server signs in with an Appwrite account. Without one, start with Appwrite Zero through the CLI.' : ''}`,
       links: [
         {
           title: 'Agent setup',

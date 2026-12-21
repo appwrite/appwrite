@@ -1,0 +1,82 @@
+//! List and write services for database actions.
+use super::ActionContext;
+use crate::platform::ListedQuery;
+use crate::telemetry::ListTimeoutStage;
+use crate::unported::{self, Reason};
+
+impl ActionContext<'_> {
+    pub fn write_timestamp_header(&self) -> &str {
+        self.0.request.header_or_empty("x-appwrite-timestamp")
+    }
+
+    pub async fn publish_realtime(&self, message: &[u8]) -> utopia_cache::redis::RedisResult<()> {
+        self.0.state.publish("realtime", message).await
+    }
+
+    pub fn fallback_serves(&self) -> bool {
+        crate::fallback::serves(&self.0.state, &self.0.request)
+    }
+
+    pub fn refuse_with_pool_state(&mut self, reason: impl Reason, calm: bool) -> crate::Error {
+        unported::refuse_with_pool_state(self.0, reason, Some(calm))
+    }
+
+    pub fn tag_list_timeout(&mut self, stage: ListTimeoutStage) {
+        if self.0.state.http.list_timeouts_enabled() {
+            self.0.extensions.insert(stage);
+        }
+    }
+
+    pub fn route_path(&self) -> &'static str {
+        self.0.route.path()
+    }
+
+    pub fn count_unported(&self, reason: impl Reason) {
+        unported::count(&self.0.state, reason, self.route_path());
+    }
+
+    pub fn list_cache_status(&mut self, header: &'static str, hit: bool) {
+        self.0.response_headers.push((header, if hit { "hit" } else { "miss" }.to_owned()));
+    }
+
+    pub fn after_query(&self, listed: &ListedQuery<'_>) {
+        self.0.state.hooks.after_query(self.0, listed);
+    }
+}
+
+/// Services used by write receipts and sampled readbacks. Neither observer needs request input.
+pub struct WriteObservation<'a> {
+    pub config: &'a crate::config::Config,
+    pub project: &'a crate::database::Project,
+    pub operation: &'static str,
+    pub shadow: bool,
+    pub telemetry: &'a dyn utopia_telemetry::Telemetry,
+    pub eligible_creates: &'a utopia_telemetry::Counter,
+    pub create_readbacks: &'a utopia_telemetry::Counter,
+    pub readback_readers: &'a std::sync::Arc<utopia_async::sync::Semaphore>,
+}
+
+pub trait ObserveWrite {
+    fn write_observation(&self) -> WriteObservation<'_>;
+}
+
+impl ObserveWrite for super::Context {
+    fn write_observation(&self) -> WriteObservation<'_> {
+        WriteObservation {
+            config: &self.state.config,
+            project: &self.project,
+            operation: self.route.name(),
+            shadow: self.state.is_shadow(),
+            telemetry: self.state.telemetry.as_ref(),
+            eligible_creates: &self.state.eligible_creates,
+            create_readbacks: &self.state.create_readbacks,
+            readback_readers: &self.state.readback_readers,
+        }
+    }
+}
+
+impl ObserveWrite for ActionContext<'_> {
+    fn write_observation(&self) -> WriteObservation<'_> {
+        self.0.write_observation()
+    }
+}

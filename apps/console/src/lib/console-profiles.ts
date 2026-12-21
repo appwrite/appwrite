@@ -71,6 +71,12 @@ export type ConsoleProfileFeatures = {
    * Cloud-only `sandboxes` service.
    */
   sandboxes: boolean
+  /**
+   * Internal only, switched on from the debug menu. AI product (generations
+   * and their log, model providers with your own keys, and the AI data
+   * policy) via the Cloud-only `ai` service.
+   */
+  ai: boolean
   /** Internal only, switched on from the debug menu. Function frameworks: the picker, the settings card and the badges. */
   functionFrameworks: boolean
   /**
@@ -161,6 +167,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   nativeDbsMongo: 'Native DBs: MongoDB',
   gitInstallationReuse: 'Git installation reuse',
   sandboxes: 'Sandboxes',
+  ai: 'AI',
   functionFrameworks: 'Function frameworks',
   uptime: 'Uptime',
   sso: 'Single sign-on',
@@ -218,6 +225,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       nativeDbsMongo: false,
       gitInstallationReuse: false,
       sandboxes: false,
+      ai: false,
       functionFrameworks: false,
       uptime: false,
       sso: true,
@@ -248,7 +256,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       multiTenancy: false,
       orgRoles: false,
       systemStatus: false,
-      accountMfa: false,
+      accountMfa: true,
       accountIdentities: false,
       accountOAuth: false,
       accountPasskeys: false,
@@ -264,6 +272,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       nativeDbsMongo: false,
       gitInstallationReuse: false,
       sandboxes: false,
+      ai: false,
       functionFrameworks: false,
       uptime: false,
       sso: false,

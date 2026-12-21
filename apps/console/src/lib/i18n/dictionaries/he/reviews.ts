@@ -315,6 +315,8 @@ export const heReviewsDictionary: Record<string, string> = {
     'אפשר להפעיל אותה בהמשך בהגדרות > Git.',
   'Code review is already on for this repository.':
     'סקירת הקוד כבר מופעלת למאגר הזה.',
+  'It applies to the whole repository, including here. Turn it off from Settings > Git.':
+    'היא חלה על המאגר כולו, כולל כאן. אפשר לכבות אותה בהגדרות > Git.',
   'Appwrite reviews each pull request when it is opened or gets new commits, and comments on it.':
     'Appwrite סוקר כל Pull request כשהוא נפתח או מקבל קומיטים חדשים, ומגיב בו.',
   "Reviews use your organization's review credits.":
@@ -402,9 +404,9 @@ export const heReviewsDictionary: Record<string, string> = {
     'ה-Skills משתמשים ב-git וב-GitHub CLI, או בלקוח GitHub אחר, ולכן במאגר צריכה להיות סקירה מופעלת ב-',
   'Or run /plugins in Codex, open the OpenAI Curated marketplace, and install Appwrite.':
     'או הריצו ‎/plugins ב-Codex, פתחו את המרקטפלייס OpenAI Curated והתקינו את Appwrite.',
-  'Install the Appwrite plugin from the Cursor Marketplace.':
-    'התקינו את התוסף של Appwrite מה-Cursor Marketplace.',
-  'Open Cursor Marketplace': 'פתיחת Cursor Marketplace',
+  'Open the Appwrite plugin in the Marketplace and choose Add to Grok Build.':
+    'פתחו את התוסף של Appwrite ב-Marketplace ובחרו Add to Grok Build.',
+  'Open Marketplace': 'פתיחת Marketplace',
   'Installs one skill without a plugin. Replace appwrite-review-loop with any skill below.':
     'מתקין Skill אחד בלי תוסף. החליפו את appwrite-review-loop בכל Skill מהרשימה למטה.',
   'Skills in the docs': 'Skills בתיעוד',

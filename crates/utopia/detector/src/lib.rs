@@ -48,7 +48,9 @@
 //! echo $framework->getBuildCommand(), "\n"; // pnpm run build
 //! ```
 //!
-//! PHP: ports `utopia-php/detector`.
+//! # PHP
+//!
+//! This crate replaces `utopia-php/detector`.
 //!
 //! | PHP | Rust |
 //! |---|---|
@@ -74,6 +76,7 @@
 //! that is not UTF-8 has to be converted before it is added.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod error;
 mod framework;

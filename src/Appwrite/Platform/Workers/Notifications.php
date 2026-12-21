@@ -5,8 +5,10 @@ namespace Appwrite\Platform\Workers;
 use Appwrite\Alert\Acknowledgements;
 use Appwrite\Alert\Change;
 use Appwrite\Alert\Unsubscribe;
+use Appwrite\Event\Realtime;
 use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\PublicHostname;
+use Appwrite\Notification\Events;
 use Appwrite\SMTP\Validator\Host;
 use Appwrite\Template\Template;
 use Appwrite\Utopia\Messaging\Adapter\Console as ConsoleAdapter;
@@ -61,6 +63,8 @@ class Notifications extends Action
     /** @var array<string, PushAdapter> by push service */
     private array $adaptersForPush = [];
 
+    private ?Realtime $queueForRealtime = null;
+
     public static function getName(): string
     {
         return 'notifications';
@@ -79,14 +83,16 @@ class Notifications extends Action
             ->inject('publicHostname')
             ->inject('telemetry')
             ->inject('adaptersForPush')
+            ->inject('queueForRealtime')
             ->callback($this->action(...));
     }
 
-    public function action(Message $message, Document $project, Registry $register, Database $dbForPlatform, array $platform, Client $clientForWebhooks, PublicHostname $publicHostname, Telemetry $telemetry, array $adaptersForPush = []): void
+    public function action(Message $message, Document $project, Registry $register, Database $dbForPlatform, array $platform, Client $clientForWebhooks, PublicHostname $publicHostname, Telemetry $telemetry, array $adaptersForPush = [], ?Realtime $queueForRealtime = null): void
     {
         $this->publicHostname = $publicHostname;
         $this->telemetry = $telemetry;
         $this->adaptersForPush = $adaptersForPush;
+        $this->queueForRealtime = $queueForRealtime;
 
         $payload = $message->getPayload();
 
@@ -492,25 +498,31 @@ class Notifications extends Action
         }
 
         // A monitor alert's push names the alert, so the bell keeps one notification per alert that it
-        // can open and acknowledge. Its severity is the notification's type, as the bell draws one icon per type.
+        // can open and acknowledge. Unless the message names a type, its severity is the notification's type, as the
+        // bell draws one icon per type. A notification about an organization, such as billing, names it as its team.
         $data = \array_map('strval', $payload['push']['data'] ?? []);
         $alert = ($data['type'] ?? '') === 'alert' ? $data : [];
+        $team = $recipient['parentResourceType'] === RESOURCE_TYPE_TEAMS ? $recipient['parentResourceId'] : null;
+        $teamId = ($alert['organizationId'] ?? '') ?: $team;
 
         $consoleMessage = new ConsoleMessage(
             recipients: [$consoleRecipient],
             title: $title,
             body: $body,
-            type: ($alert['severity'] ?? '') !== '' ? $alert['severity'] : ($payload['type'] ?? 'info'),
+            type: ($payload['type'] ?? '') ?: (($alert['severity'] ?? '') ?: 'info'),
             messageId: $messageId !== '' ? $messageId : null,
             projectId: $project->getId(),
-            projectInternalId: $project->getSequence(),
-            teamId: ($alert['organizationId'] ?? '') !== '' ? $alert['organizationId'] : null,
+            projectInternalId: self::internalId($project),
+            teamId: $teamId,
             subjectType: ($alert['alertId'] ?? '') !== '' ? RESOURCE_TYPE_ALERTS : '',
             subjectId: $alert['alertId'] ?? '',
             status: $alert['status'] ?? '',
+            teamInternalId: $team !== null && $teamId === $team ? $recipient['parentResourceInternalId'] : null,
         );
 
-        $adapter = new ConsoleAdapter($dbForPlatform);
+        // A notification read here was read before its push went out, so no device has it to clear.
+        $events = $this->queueForRealtime === null ? null : new Events($this->queueForRealtime);
+        $adapter = new ConsoleAdapter($dbForPlatform, $events);
         $result = $adapter->send($consoleMessage);
 
         if (($result['deliveredTo'] ?? 0) === 0) {
@@ -526,7 +538,7 @@ class Notifications extends Action
             if ($firing->getAttribute('acknowledgedAt') !== null) {
                 // A late delivery can mark only its own recipient's row read.
                 $readerId = $recipient['resourceId'] === $firing->getAttribute('acknowledgedBy') ? $recipient['resourceId'] : '';
-                (new Acknowledgements($dbForPlatform))->updateNotifications($firing, $readerId);
+                (new Acknowledgements($dbForPlatform, $events))->updateNotifications($firing, $readerId);
             }
         }
 
@@ -583,7 +595,9 @@ class Notifications extends Action
      * Each device is pushed through the service its token belongs to; a device whose service is
      * not configured is skipped. A critical monitor's firing goes out with APNs' critical sound on
      * iOS and on the `critical` notification channel on Android, which the app lets ring through
-     * Do Not Disturb. A token the push service reports expired marks its target expired.
+     * Do Not Disturb. A token the push service reports expired marks its target expired. A `read`
+     * push, naming the alerts the user read, goes to every device as data only, ignoring mutes and
+     * snoozes, so the app clears those alerts from the tray.
      *
      * @param array{address: string, channel: string, signatureKey?: string, resourceType: string, resourceId: string, resourceInternalId: string, parentResourceType: string, parentResourceId: string, parentResourceInternalId: string} $recipient
      */
@@ -604,16 +618,18 @@ class Notifications extends Action
         $beep = \is_array($prefs['beep'] ?? null) ? $prefs['beep'] : [];
         // Written by the user, so anything that is not a list of strings or a boolean reads as unset.
         $muted = fn (string $key): array => \is_array($beep[$key] ?? null) ? \array_filter($beep[$key], 'is_string') : [];
-        if (
+        // Clearing what the user read is never held back.
+        $read = ($data['type'] ?? '') === Events::READ;
+        if (!$read && (
             \in_array($data['organizationId'] ?? '', $muted('mutedOrganizationIds'), true)
             || \in_array($data['projectId'] ?? '', $muted('mutedProjectIds'), true)
             || ($status === 'resolved' && ($beep['resolved'] ?? true) === false)
-        ) {
+        )) {
             Span::add('push.skipped', 'muted');
             return null;
         }
 
-        if (self::isSnoozed($beep, $data['organizationId'] ?? '', new \DateTimeImmutable())) {
+        if (!$read && self::isSnoozed($beep, $data['organizationId'] ?? '', new \DateTimeImmutable())) {
             Span::add('push.skipped', 'snoozed');
             return null;
         }
@@ -658,12 +674,18 @@ class Notifications extends Action
             $body = (string) ($push['body'] ?? '');
             $tag = ($push['tag'] ?? '') === '' ? null : (string) $push['tag'];
 
-            $message = $service === PushService::FCM
+            $message = match (true) {
+                // Data only, which APNs delivers as a background push and FCM wakes the app with.
+                $read => new PushMessage(
+                    to: [$token],
+                    data: $data,
+                    priority: $service === PushService::FCM ? Priority::HIGH : Priority::NORMAL,
+                ),
                 // Data-only: a notification block makes Android draw a background push itself, so the
                 // app never sees it. These are the keys Expo's notification builder reads, so an app
                 // that draws nothing of its own still shows the same title, body, channel (the one
                 // that rings through Do Not Disturb, for critical) and replacing tag.
-                ? new PushMessage(
+                $service === PushService::FCM => new PushMessage(
                     to: [$token],
                     data: [
                         ...$data,
@@ -673,10 +695,10 @@ class Notifications extends Action
                         ...($tag === null ? [] : ['tag' => $tag]),
                     ],
                     priority: Priority::HIGH,
-                )
+                ),
                 // Mutable content runs the app's notification service extension, which can add to the
                 // alert before iOS shows it; without one, iOS shows it unchanged.
-                : new PushMessage(
+                default => new PushMessage(
                     to: [$token],
                     title: $title,
                     body: $body,
@@ -686,7 +708,8 @@ class Notifications extends Action
                     critical: $critical ? true : null,
                     priority: Priority::HIGH,
                     mutableContent: true,
-                );
+                ),
+            };
 
             try {
                 $result = $adapter->send($message);
@@ -830,7 +853,7 @@ class Notifications extends Action
             '$permissions' => $permissions,
             'messageId' => $messageId,
             'recipientHash' => $recipientHash,
-            'type' => $payload['type'] ?? 'info',
+            'type' => ($payload['type'] ?? '') ?: 'info',
             'channel' => $channel,
             'projectId' => $project->getId(),
             'projectInternalId' => self::internalId($project),

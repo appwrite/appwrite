@@ -12,10 +12,10 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-FROM appwrite/base:2.6.5@sha256:0efd91e4340efa03a26e6e7ac3fc83f27adcd766294a36d69e31f288bb88f0cb AS ffmpeg
+FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS ffmpeg
 
-# Same pin as utopia-php/video (docs/design.md, Dockerfile ARG FFMPEG_VERSION).
-# Alpine's apk ffmpeg is an older line and is not what the library CI tests against.
+# The FFmpeg line packages/video is written against (docs/design.md).
+# Alpine's apk ffmpeg is an older line.
 # GnuTLS gives ffmpeg its https protocol: the videos worker reads S3 sources over
 # a presigned URL, and without a TLS library ffmpeg has no https at all.
 # Cloned from the GitHub mirror at the release tag, like every other pinned source
@@ -48,7 +48,7 @@ RUN apk add --no-cache \
 
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.6.5@sha256:0efd91e4340efa03a26e6e7ac3fc83f27adcd766294a36d69e31f288bb88f0cb AS extension-toolchain
+FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS extension-toolchain
 
 WORKDIR /usr/local/src
 
@@ -56,11 +56,30 @@ COPY rust-toolchain.toml ./
 COPY crates/extension/build.sh /tmp/
 RUN /tmp/build.sh toolchain
 
+# The PHP specs task needs a musl executable in this Alpine image.
+FROM extension-toolchain AS spec-exporter
+COPY Cargo.toml Cargo.lock rustfmt.toml ./
+COPY .cargo ./.cargo
+COPY crates ./crates
+# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
+COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+# Use a dedicated cache so Cargo can build alongside the PHP extension.
+# The SDK tests run spec-routes and specs. Skip debug data and server optimizations.
+RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
+    --mount=type=cache,target=/root/.cargo/registry,sharing=private \
+    apk add --no-cache openssl-dev && . "$HOME/.cargo/env" \
+    && cargo build --locked --config profile.dev.debug=0 --config profile.dev.incremental=false -p appwrite-server \
+    && cp target/debug/appwrite-rust /usr/local/bin/appwrite-rust
+
 FROM extension-toolchain AS extension-build
 
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
+# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
+COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""
@@ -80,7 +99,7 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-FROM appwrite/base:2.6.5@sha256:0efd91e4340efa03a26e6e7ac3fc83f27adcd766294a36d69e31f288bb88f0cb AS base
+FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -166,7 +185,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/interval && \
     chmod +x /usr/local/bin/maintenance &&  \
     chmod +x /usr/local/bin/migrate && \
-    chmod +x /usr/local/bin/stats-resources && \
     chmod +x /usr/local/bin/realtime && \
     chmod +x /usr/local/bin/mqtt && \
     chmod +x /usr/local/bin/schedule && \
@@ -185,14 +203,10 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/usage-setup && \
     chmod +x /usr/local/bin/vars && \
     chmod +x /usr/local/bin/queue-retry && \
-    chmod +x /usr/local/bin/queue-count-failed && \
-    chmod +x /usr/local/bin/queue-count-processing && \
-    chmod +x /usr/local/bin/queue-count-success && \
     chmod +x /usr/local/bin/worker && \
     chmod +x /usr/local/bin/worker-alerts && \
     chmod +x /usr/local/bin/worker-builds && \
     chmod +x /usr/local/bin/worker-jobs && \
-    chmod +x /usr/local/bin/worker-screenshots && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
@@ -202,10 +216,11 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-migrations && \
     chmod +x /usr/local/bin/worker-videos && \
     chmod +x /usr/local/bin/worker-stats-resources && \
-    chmod +x /usr/local/bin/worker-stats-usage && \
-    chmod +x /usr/local/bin/worker-webhooks
+    chmod +x /usr/local/bin/worker-stats-usage
 
 RUN mkdir -p /etc/letsencrypt/live/ && chmod -Rf 755 /etc/letsencrypt/live/
+
+COPY --from=spec-exporter /usr/local/bin/appwrite-rust /usr/local/bin/appwrite-rust
 
 # Registers Utopia\Image\Canvas; see crates/extension/README.md. CI's Extension job swaps in the
 # build it tested with --build-context extension=<dir holding utopia.so>.
@@ -213,6 +228,9 @@ COPY --from=extension /utopia.so /usr/local/lib/php/utopia.so
 RUN echo 'extension=/usr/local/lib/php/utopia.so' > /usr/local/etc/php/conf.d/utopia.ini
 
 FROM base AS production
+
+# The SDK renderer reads Markdown descriptions from the route declarations.
+COPY ./docs/references /usr/src/code/docs/references
 
 RUN rm -rf /usr/src/code/app/config/specs && \
     find /usr -name '*.a' -delete 2>/dev/null || true && \
@@ -223,7 +241,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.6.5-xdebug@sha256:c1106ea03397f5a79c75796579c3253f29efa2ce5a1ae56945f2e86b7d8cbee7 AS xdebug
+FROM appwrite/base:2.7.2-xdebug@sha256:35a64f3f9343b9880e4641c5e9a98e197a90a89b72b2f661b27a29c48ccc7e65 AS xdebug
 
 FROM base AS development
 

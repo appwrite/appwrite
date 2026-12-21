@@ -11,6 +11,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension"]
+exclude = ["apps/task-stats-resources"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,33 +22,88 @@ repository = "https://github.com/appwrite/appwrite"
 # The crates under crates/utopia are published to crates.io. See rfc/monorepo.md.
 publish = true
 
+# The lint policy every crate inherits (`[lints] workspace = true`). CI runs clippy with -D warnings, so a `warn`
+# here fails the build. It holds only lints nothing in the workspace trips today, on top of rustc's and clippy's
+# defaults; widen it one lint at a time, fixing what it finds. Silence one occurrence with
+# `#[expect(lint, reason = "...")]`, which fails once the code no longer needs it, not with `allow`.
+[workspace.lints.rust]
+meta_variable_misuse = "warn"
+missing_unsafe_on_extern = "warn"
+non_ascii_idents = "warn"
+redundant_lifetimes = "warn"
+unit_bindings = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+unused_import_braces = "warn"
+unused_lifetimes = "warn"
+
+[workspace.lints.clippy]
+# Left-over debugging and placeholders.
+dbg_macro = "warn"
+todo = "warn"
+# Unsafe code and raw pointers.
+as_ptr_cast_mut = "warn"
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "warn"
+ptr_cast_constness = "warn"
+unnecessary_safety_doc = "warn"
+# Likely bugs.
+await_holding_refcell_ref = "warn"
+debug_assert_with_mut_call = "warn"
+empty_drop = "warn"
+path_buf_push_overwrite = "warn"
+rc_mutex = "warn"
+suspicious_xor_used_as_pow = "warn"
+# Clarity.
+cloned_instead_of_copied = "warn"
+empty_structs_with_brackets = "warn"
+filter_map_next = "warn"
+flat_map_option = "warn"
+inconsistent_struct_constructor = "warn"
+inefficient_to_string = "warn"
+macro_use_imports = "warn"
+redundant_else = "warn"
+ref_option_ref = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+trait_duplication_in_bounds = "warn"
+try_err = "warn"
+type_repetition_in_bounds = "warn"
+verbose_bit_mask = "warn"
+verbose_file_reads = "warn"
+
 [workspace.dependencies]
 # The version is what a published crate asks crates.io for; this checkout uses the path.
 # Appwrite's Rust services (crates/appwrite), not published.
 appwrite-account = { path = "crates/appwrite/account" }
+appwrite-compute = { path = "crates/appwrite/compute" }
+appwrite-avatars = { path = "crates/appwrite/avatars" }
+appwrite-console = { path = "crates/appwrite/console" }
 appwrite-core = { path = "crates/appwrite/core" }
 appwrite-databases = { path = "crates/appwrite/databases" }
+appwrite-executor = { path = "crates/appwrite/executor" }
 appwrite-functions = { path = "crates/appwrite/functions" }
 appwrite-sites = { path = "crates/appwrite/sites" }
 appwrite-health = { path = "crates/appwrite/health" }
+appwrite-locale = { path = "crates/appwrite/locale" }
 appwrite-logging = { path = "crates/appwrite/logging" }
 appwrite-messaging = { path = "crates/appwrite/messaging" }
+appwrite-projects = { path = "crates/appwrite/projects" }
+appwrite-proxy = { path = "crates/appwrite/proxy" }
+appwrite-reviews = { path = "crates/appwrite/reviews" }
 appwrite-storage = { path = "crates/appwrite/storage" }
 appwrite-teams = { path = "crates/appwrite/teams" }
 appwrite-users = { path = "crates/appwrite/users" }
-php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0", default-features = false }
-utopia-abuse = { path = "crates/utopia/abuse", version = "0.1.0" }
-utopia-async = { path = "crates/utopia/async", version = "0.1.0" }
+php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.2", default-features = false }
+utopia-abuse = { default-features = false, path = "crates/utopia/abuse", version = "0.1.0" }
+utopia-async = { path = "crates/utopia/async", version = "0.1.1" }
 utopia-auth = { path = "crates/utopia/auth", version = "0.1.0" }
 utopia-balancer = { path = "crates/utopia/balancer", version = "0.1.0" }
 utopia-cache = { path = "crates/utopia/cache", version = "0.1.0" }
 utopia-circuit-breaker = { path = "crates/utopia/circuit-breaker", version = "0.1.0", default-features = false }
 utopia-clickhouse = { path = "crates/utopia/clickhouse", version = "0.1.0" }
-utopia-client = { path = "crates/utopia/client", version = "0.1.0" }
+utopia-client = { path = "crates/utopia/client", version = "0.1.1" }
 utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
 utopia-config = { path = "crates/utopia/config", version = "0.1.0" }
-utopia-config-derive = { path = "crates/utopia/config-derive", version = "0.1.0" }
-utopia-database = { path = "crates/utopia/database", version = "0.1.0" }
+utopia-database = { path = "crates/utopia/database", version = "0.2.0" }
 utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
 utopia-dns = { path = "crates/utopia/dns", version = "0.1.0" }
 utopia-domains = { path = "crates/utopia/domains", version = "0.1.0" }
@@ -59,6 +115,7 @@ utopia-image = { path = "crates/utopia/image", version = "0.1.0", default-featur
 utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }
 utopia-lock = { path = "crates/utopia/lock", version = "0.1.0" }
 utopia-mongo = { path = "crates/utopia/mongo", version = "0.1.0" }
+utopia-mqtt = { path = "crates/utopia/mqtt", version = "0.1.0" }
 utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-smtp = { path = "crates/utopia/smtp", version = "0.1.0" }
@@ -69,15 +126,16 @@ utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.1.0", defaul
 utopia-user-agent = { path = "crates/utopia/user-agent", version = "0.1.0" }
 utopia-validators = { path = "crates/utopia/validators", version = "0.1.1" }
 
-# 0.16.5: #[php(sensitive(...))] (extphprs/ext-php-rs#840), which `Utopia\DSN\DSN` needs to keep
-# credentials out of exception traces, and the clone of a PHP subclass (extphprs/ext-php-rs#838).
-ext-php-rs = "0.16.5"
+# 0.17.3: borrow-checked class payloads with cycle collection (#824), opt-in constructor-less
+# classes via #[php(no_constructor)] (#855), union/untyped arg declarations (#857), and Rust
+# exception file/line/trace (#875).
+ext-php-rs = "0.17.3"
 # Multi-needle substring search (utopia-user-agent: the bot table, in one pass).
 aho-corasick = "1"
-# JetStream for utopia-queue, which shares queues with utopia-php/queue's Broker\Nats.
-async-nats = "0.53"
+# JetStream for utopia-queue, which shares queues with utopia-php/queue's Broker\Nats. Its default
+# features, with aws-lc-rs in place of ring.
+async-nats = { version = "0.53", default-features = false, features = ["aws-lc-rs", "crypto", "jetstream", "kv", "nkeys", "nuid", "object-store", "server_2_10", "server_2_11", "server_2_12", "server_2_14", "service", "websockets"] }
 # Redis for utopia-queue, which shares queues with utopia-php/queue's Broker\Redis through its Lua scripts.
-rkyv = { version = "0.8.18", features = ["bytecheck"] }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager", "script"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await-macro"] }
 argon2 = { version = "0.5", features = ["std"] }
@@ -91,7 +149,7 @@ bytes = "1"
 # The Sentry transport (utopia-span): HTTP/1.1 client over rustls with the WebPKI roots.
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-roots"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["aws-lc-rs", "http1", "tls12", "webpki-roots"] }
 hyper-util = "0.1"
 cc = "1"
 foldhash = "0.2"
@@ -154,18 +212,24 @@ opentelemetry = { version = "0.33", default-features = false, features = ["metri
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
 futures-executor = { version = "0.3", default-features = false, features = ["std"] }
 png = "0.18"
+qrcodegen = "1.8"
 # #[derive(Config)] (utopia-config-derive). `full`: a validator in an attribute is any expression.
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-ring = "0.17"
+rcgen = { version = "0.13.2", default-features = false, features = ["aws_lc_rs", "pem"] }
+rustls = { version = "0.23.22", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+aws-lc-rs = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["time"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # libzstd 1.5.7, built from source and linked statically, as PHP's ext-zstd links it. No
 # `zstdmt`: multithreaded compression would start threads in a process that forks.
 zstd-safe = { version = "8", default-features = false, features = ["std"] }
+# The libzstd zstd-safe builds: pinned exactly, because zstd-sys ships new libzstd releases in
+# patch and minor versions (2.2.0 bundles 1.6.0) and utopia-compression's output must stay
+# byte for byte PHP's. Move it only together with the libzstd PHP's ext-zstd links.
+zstd-sys = { version = "=2.1.2", default-features = false }
 # libwebp, built from source and linked statically: lossy WebP. utopia-image's `libwebp` feature.
 webp = { version = "0.3", default-features = false }
 
@@ -208,9 +272,9 @@ time = "0.3"
 # snapshots schemas with it). No chrono: RUSTSEC-2026-0543.
 tokio-postgres = { version = "0.7.12", default-features = false, features = ["runtime"] }
 # The official MongoDB driver (utopia-mongo, and utopia-database's Mongo adapter through it)
-# and its BSON library; pure Rust, TLS on the workspace's rustls (ring). No SRV resolver: hosts
+# and its BSON library; pure Rust, TLS on the workspace's rustls (aws-lc-rs). No SRV resolver: hosts
 # are dialled directly, as utopia-php/mongo dials them.
-mongodb = { version = "3.10", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls"] }
+mongodb = { version = "3.10", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls-aws-lc"] }
 bson = { version = "3.1", features = ["serde_json-1"] }
 
 # AES-256-GCM for appwrite-core's encrypted attributes (the `encrypt` filter), which PHP

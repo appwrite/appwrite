@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from 'react'
 import { ChevronDown, type LucideIcon } from 'lucide-react'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { Button } from '@/components/ui/button'
-import { ADMIN_ENTITY_LABELS, type AdminEntity } from '@/lib/admin/entities'
+import { ADMIN_ENTITY_ICONS, ADMIN_ENTITY_LABELS, type AdminEntity } from '@/lib/admin/entities'
 import type { AdminAction, AdminActionSearch } from '@/lib/admin/search'
 import { SplitLayout } from './Columns'
 import { useEntityMenu } from './EntityMenu'
@@ -13,7 +13,6 @@ import {
   PANE_BUTTON_CLASSNAME,
   PaneTitleRow,
 } from './Pane'
-import { ENTITY_ICONS } from './Rail'
 import { AdminRowMenu, type AdminMenuItem } from './RowMenu'
 import { useAdminSearch } from './use-admin-search'
 
@@ -60,7 +59,7 @@ export function EntityShell({
 }) {
   const { setSearch } = useAdminSearch()
   const groups = [...new Set(sections.map((item) => item.group))]
-  const Icon = ENTITY_ICONS[entity.kind]
+  const Icon = ADMIN_ENTITY_ICONS[entity.kind]
 
   return (
     <SplitLayout
@@ -98,7 +97,16 @@ export function EntityShell({
                         active={item.id === section}
                         onClick={() =>
                           setSearch(
-                            { section: item.id, q: undefined },
+                            // A section's list filters stay with it.
+                            {
+                              section: item.id,
+                              q: undefined,
+                              status: undefined,
+                              project: undefined,
+                              type: undefined,
+                              resource: undefined,
+                              detection: undefined,
+                            },
                             { replace: false },
                           )
                         }

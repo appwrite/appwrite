@@ -1,7 +1,7 @@
 [package]
 name = "utopia-span"
 description = "Span tracing: attributes on the current span of each task, W3C trace context, and exporters to stdout, a terminal and Sentry."
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -32,3 +32,6 @@ tokio = { workspace = true, features = ["macros", "rt"] }
 [package.metadata.utopia]
 category = "observability"
 php-sync = "8686f2ae0a15e777f34e4203bdcea85e2f07f7be"
+
+[lints]
+workspace = true

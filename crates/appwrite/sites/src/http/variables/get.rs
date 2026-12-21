@@ -1,35 +1,48 @@
 //! `GET /v1/sites/:siteId/variables/:variableId`: `Modules/Sites/Http/Variables/Get.php`.
 
-use utopia_http::Response;
+use utopia_http::{Method, Response};
 
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::{Error, ErrorType, Result};
-use appwrite_functions::model::{self, VARIABLE};
+use appwrite_compute::model::{self, VARIABLE};
+use appwrite_core::platform::params::ProjectUid;
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, ok, params};
 
-use crate::READ;
-use crate::http::{is_text, sequence, uid};
+use crate::{GROUPS, LABELS, READ};
 
-pub const ROUTE: Route = route!(
-    GET "/v1/sites/:siteId/variables/:variableId",
+params! { Params {
+    site_id: param!("siteId", ProjectUid, "Site unique ID."),
+    variable_id: param!("variableId", ProjectUid, "Variable unique ID."),
+} }
+
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::GET, "/v1/sites/:siteId/variables/:variableId",
+    namespace: "sites",
     name: "getVariable",
     sdk: "getVariable",
     scopes: READ,
-    usage: "site/{request.siteId}",
-    action: action
+    groups: GROUPS,
+    labels: Labels { usage_resource: "site/{request.siteId}", ..LABELS },
+    summary: "Get variable",
+    description: "Get a variable by its unique ID.",
+    group: "variables",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("variable")],
+    serve: Rust(action),
 );
 
 /// `GET /v1/sites/:siteId/variables/:variableId`: a variable of the site.
-pub async fn action(context: &mut Context) -> Result<Response> {
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        site_id,
+        // The variable must belong to this site.
+        variable_id,
+    } = params;
+
     let db = context.db()?;
-    let site_id = context.required_str("siteId", &uid(&db))?;
-    let variable_id = context.required_str("variableId", &uid(&db))?;
     let site = crate::http::site(&db, &site_id).await?;
-    let variable = db.get_document("variables", &variable_id, Vec::new(), false).await?;
-    if variable.is_empty()
-        || !is_text(&variable, "resourceInternalId", &sequence(&site))
-        || !is_text(&variable, "resourceType", "site")
-    {
-        return Err(Error::new(ErrorType::VariableNotFound));
-    }
-    model::one(context, &VARIABLE, &variable, &[])
+
+    let variable = appwrite_compute::variables::get(&db, &site, "site", &variable_id).await?;
+
+    model::render_one(context.render(), &VARIABLE, &variable, &[])
 }

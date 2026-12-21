@@ -44,3 +44,6 @@ utopia-query.workspace = true
 utopia-system = { workspace = true, default-features = false }
 utopia-user-agent.workspace = true
 utopia-validators.workspace = true
+
+[lints]
+workspace = true

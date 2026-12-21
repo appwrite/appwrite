@@ -5,11 +5,13 @@ use Appwrite\Extend\Exception;
 use Appwrite\GraphQL\Promises\Adapter\Swoole;
 use Appwrite\Hooks\Hooks;
 use Appwrite\PubSub\Adapter\Redis as PubSub;
+use Appwrite\SMTP\Secure;
 use Appwrite\URL\URL as AppwriteURL;
 use Utopia\Cache\Adapter\Pool as CachePool;
 use Utopia\Cache\Adapter\Redis as RedisCache;
 use Utopia\Cache\Adapter\Sharding;
 use Utopia\Cache\Cache;
+use Utopia\Cache\Codec\Compat;
 use Utopia\Cache\Codec\Igbinary;
 use Utopia\Config\Config;
 use Utopia\Database\Adapter\MariaDB;
@@ -273,7 +275,11 @@ $register->set('pools', function () {
                         };
                     case 'cache':
                         $adapter = match ($dsn->getScheme()) {
-                            'redis' => new RedisCache($resource(), new Igbinary()),
+                            // Every PHP entrypoint (http, worker, cli, realtime, mqtt) takes its
+                            // cache adapters from these pools. Writes stay igbinary; reads also
+                            // understand JSON and MessagePack, so a writer can change later
+                            // without a miss storm. CE does not read _APP_CACHE_CODEC (Cloud does).
+                            'redis' => new RedisCache($resource(), new Compat(new Igbinary())),
                             default => null
                         };
 
@@ -374,7 +380,7 @@ $register->set('smtp', function () {
             port: (int) System::getEnv('_APP_SMTP_PORT', 25),
             username: $username,
             password: $password,
-            smtpSecure: System::getEnv('_APP_SMTP_SECURE', ''),
+            smtpSecure: System::getEnv('_APP_SMTP_SECURE', Secure::Legacy->value),
             smtpAutoTLS: false,
             xMailer: 'Appwrite Mailer',
             timeout: 10,

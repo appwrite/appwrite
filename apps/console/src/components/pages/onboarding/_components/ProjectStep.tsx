@@ -486,6 +486,7 @@ export function ProjectStep({
       description={description}
       onBack={frame.onBack}
       notice={frame.notice}
+      credits={frame.credits}
       busy={pending}
       primary={{
         label: creating && !noAccess ? t('Create project') : t('Continue'),

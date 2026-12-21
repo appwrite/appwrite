@@ -1,175 +1,5 @@
 [
     {
-        "method": "POST",
-        "path": "/v1/users",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/argon2",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/bcrypt",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/md5",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/sha",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/phpass",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/scrypt",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/scrypt-modified",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/users/:userId",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/status",
-        "aliases": []
-    },
-    {
-        "method": "PUT",
-        "path": "/v1/users/:userId/labels",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/impersonator",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/name",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/password",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/email",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/phone",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/verification",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/verification/phone",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/mfa",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/prefs",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/:userId/targets",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/targets/:targetId",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/users/:userId/targets/:targetId",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/:userId/sessions",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/users/:userId/sessions/:sessionId",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/users/:userId/sessions",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/:userId/tokens",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/users/:userId/jwts",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/users/identities/:identityId",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/mfa/recovery-codes",
-        "aliases": []
-    },
-    {
-        "method": "PUT",
-        "path": "/v1/users/:userId/mfa/recovery-codes",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/users/:userId/mfa/authenticators/:type",
-        "aliases": []
-    },
-    {
-        "method": "PATCH",
-        "path": "/v1/users/:userId/passkeys/:passkeyId",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/users/:userId/passkeys/:passkeyId",
-        "aliases": []
-    },
-    {
         "method": "DELETE",
         "path": "/v1/account",
         "aliases": []
@@ -430,6 +260,21 @@
         "aliases": []
     },
     {
+        "method": "PUT",
+        "path": "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement",
+        "aliases": []
+    },
+    {
         "method": "POST",
         "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows",
         "aliases": []
@@ -442,6 +287,106 @@
     {
         "method": "DELETE",
         "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/decrement",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/databases/transactions",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/databases/transactions/:transactionId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/databases/transactions/:transactionId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/tablesdb/transactions",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/tablesdb/transactions/:transactionId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/tablesdb/transactions/:transactionId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/databases/transactions/:transactionId/operations",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/tablesdb/transactions/:transactionId/operations",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/functions/:functionId/executions",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/teams",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/teams/:teamId",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/teams/:teamId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/teams/:teamId/memberships",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/teams/:teamId/memberships/:membershipId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/teams/:teamId/memberships/:membershipId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/teams/:teamId/memberships/:membershipId/status",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/teams/:teamId/prefs",
         "aliases": []
     }
 ]

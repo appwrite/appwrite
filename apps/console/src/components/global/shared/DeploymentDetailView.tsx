@@ -87,7 +87,8 @@ import {
   useFunctionDeploymentProxyRules,
 } from '@/lib/react-query/hooks'
 import { getSiteScreenshotFilePreviewUrl } from '@/lib/appwrite/sdk'
-import { getVcsProvider, isRepositoryHost } from '@/lib/vcs/providers'
+import { RuntimeIcon } from '@/components/global/shared/RuntimeIcon'
+import { getDeploymentProvider } from '@/lib/vcs/providers'
 import {
   SITE_SCREENSHOTS_BUCKET_ID,
   SITE_SCREENSHOT_CARD_WIDTH,
@@ -128,98 +129,10 @@ const WIZARD_DRAWER_CONTENT_Z = 'z-[10053]'
 /** After copying a deployment URL, hide the copy control after this delay (ms). */
 const URL_COPY_HIDE_DELAY_MS = 500
 
-// Detect VCS provider from deployment
-function detectVcsProvider(
-  deployment: unknown,
-): { name: string; icon: React.ReactNode } | null {
-  // Check for providerRepositoryUrl which contains the provider domain
-  if (deployment.providerRepositoryUrl) {
-    const url = deployment.providerRepositoryUrl.toLowerCase()
-    if (isRepositoryHost(url, 'github.com')) {
-      const { label, Icon } = getVcsProvider('github')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-    if (isRepositoryHost(url, 'gitlab.com')) {
-      const { label, Icon } = getVcsProvider('gitlab')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-    if (isRepositoryHost(url, 'bitbucket.org', 'bitbucket.com')) {
-      const { label, Icon } = getVcsProvider('bitbucket')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-    if (isRepositoryHost(url, 'cursor.com')) {
-      const { label, Icon } = getVcsProvider('origin')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-  }
-
-  // Check for vcsProvider field (if available)
-  if (deployment.vcsProvider) {
-    const provider = deployment.vcsProvider.toLowerCase()
-    if (provider === 'github') {
-      const { label, Icon } = getVcsProvider('github')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-    if (provider === 'gitlab') {
-      const { label, Icon } = getVcsProvider('gitlab')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-    if (provider === 'bitbucket') {
-      const { label, Icon } = getVcsProvider('bitbucket')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-    if (provider === 'origin') {
-      const { label, Icon } = getVcsProvider('origin')
-      return { name: label, icon: <Icon className="h-4 w-4" /> }
-    }
-  }
-
-  // Check if type is 'git' or 'vcs' (generic VCS deployment)
-  if (deployment.type === 'git' || deployment.type === 'vcs') {
-    // If we have repository info but can't determine provider, show generic Git icon
-    if (deployment.providerRepositoryUrl || deployment.providerRepositoryId) {
-      return {
-        name: 'Git',
-        icon: <GitBranch className="h-4 w-4" />,
-      }
-    }
-  }
-
-  return null
-}
-
-/**
- * Get VCS provider type from deployment
- */
-function getVcsProviderType(
-  deployment: unknown,
-): 'github' | 'gitlab' | 'bitbucket' | 'origin' | null {
-  // Check provider from URL or vcsProvider field
-  if (deployment.providerRepositoryUrl) {
-    const url = deployment.providerRepositoryUrl.toLowerCase()
-    if (isRepositoryHost(url, 'github.com')) return 'github'
-    if (isRepositoryHost(url, 'gitlab.com')) return 'gitlab'
-    if (isRepositoryHost(url, 'bitbucket.org', 'bitbucket.com'))
-      return 'bitbucket'
-    if (isRepositoryHost(url, 'cursor.com')) return 'origin'
-  }
-
-  // Fallback to vcsProvider field
-  if (deployment.vcsProvider) {
-    const provider = deployment.vcsProvider.toLowerCase()
-    if (provider === 'github') return 'github'
-    if (provider === 'gitlab') return 'gitlab'
-    if (provider === 'bitbucket') return 'bitbucket'
-    if (provider === 'origin') return 'origin'
-  }
-
-  return null
-}
-
 /**
  * Build commit URL from deployment VCS provider info
  */
-function getCommitUrl(deployment: unknown): string | null {
+function getCommitUrl(deployment: Models.Deployment): string | null {
   if (
     !deployment.providerCommitHash ||
     !deployment.providerRepositoryOwner ||
@@ -231,7 +144,7 @@ function getCommitUrl(deployment: unknown): string | null {
   const owner = deployment.providerRepositoryOwner
   const repo = deployment.providerRepositoryName
   const commitHash = deployment.providerCommitHash
-  const provider = getVcsProviderType(deployment)
+  const provider = getDeploymentProvider(deployment)?.id
 
   if (!provider) return null
 
@@ -254,7 +167,7 @@ function getCommitUrl(deployment: unknown): string | null {
 /**
  * Build branch URL from deployment VCS provider info
  */
-function getBranchUrl(deployment: unknown): string | null {
+function getBranchUrl(deployment: Models.Deployment): string | null {
   if (
     !deployment.providerBranch ||
     !deployment.providerRepositoryOwner ||
@@ -266,7 +179,7 @@ function getBranchUrl(deployment: unknown): string | null {
   const owner = deployment.providerRepositoryOwner
   const repo = deployment.providerRepositoryName
   const branch = deployment.providerBranch
-  const provider = getVcsProviderType(deployment)
+  const provider = getDeploymentProvider(deployment)?.id
 
   if (!provider) return null
 
@@ -305,8 +218,7 @@ export interface DeploymentDetailViewConfig {
   relatedData?: { total?: number } // logs or executions count
 
   // Navigation
-  deploymentDetailRoute: string // Route pattern for deployment detail
-  listRoute: string // Route pattern for parent resource list
+  resourceType: 'sites' | 'functions'
   relatedRoute?: string // Route pattern for related data (logs/executions)
 
   // Actions
@@ -338,12 +250,6 @@ export interface DeploymentDetailViewConfig {
   // UI
   relatedDataLabel?: string // "Logs" or "Executions"
   showRuntime?: boolean // Show runtime metadata (for functions)
-  RuntimeIcon?: React.ComponentType<{
-    runtime: string
-    size?: string
-    className?: string
-  }>
-
   // Query invalidation
   invalidateQueries: Array<string | string[]>
 
@@ -359,8 +265,7 @@ export function DeploymentDetailView({
   isLoading,
   parentResource,
   deployments,
-  deploymentDetailRoute,
-  listRoute,
+  resourceType,
   onDelete,
   onCancelBuild,
   onDownloadSource,
@@ -368,7 +273,6 @@ export function DeploymentDetailView({
   onRedeploy,
   onActivate,
   showRuntime = false,
-  RuntimeIcon,
   invalidateQueries,
   fallbackPath,
 }: DeploymentDetailViewConfig) {
@@ -404,21 +308,15 @@ export function DeploymentDetailView({
   const [urlCopyHiddenUntilLeave, setUrlCopyHiddenUntilLeave] = useState<
     string | null
   >(null)
-  const urlCopyHideAfterCopyTimeoutRef = useRef<ReturnType<
-    typeof setTimeout
-  > | null>(null)
+  const urlCopyHideAfterCopyTimeoutRef = useRef<number | null>(null)
   /** Commit hash copy icon stays hidden after copy until pointer leaves that row. */
   const [commitCopyHiddenUntilLeave, setCommitCopyHiddenUntilLeave] =
     useState(false)
-  const commitCopyHideAfterCopyTimeoutRef = useRef<ReturnType<
-    typeof setTimeout
-  > | null>(null)
+  const commitCopyHideAfterCopyTimeoutRef = useRef<number | null>(null)
   /** Branch name copy icon stays hidden after copy until pointer leaves that row. */
   const [branchCopyHiddenUntilLeave, setBranchCopyHiddenUntilLeave] =
     useState(false)
-  const branchCopyHideAfterCopyTimeoutRef = useRef<ReturnType<
-    typeof setTimeout
-  > | null>(null)
+  const branchCopyHideAfterCopyTimeoutRef = useRef<number | null>(null)
 
   // Live elapsed seconds when deployment is processing/building (updates every second)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
@@ -446,12 +344,9 @@ export function DeploymentDetailView({
     const line = Number.isInteger(parsed) && parsed >= 1 ? parsed : null
     setSelectedLogLines(line != null ? new Set([line]) : new Set())
     lineAnchorRef.current = line
-  }, [deployment?.$id])
+  }, [deployment?.$id, location.search])
 
-  // Determine site vs function from the route only - never infer from resource IDs
-  // (e.g. a function ID like "website-api" contains "site" and would misclassify as a site).
-  const isSiteDeployment = deploymentDetailRoute.includes('/sites/')
-  const parentResourceParam = isSiteDeployment ? 'siteId' : 'functionId'
+  const isSiteDeployment = resourceType === 'sites'
   const { features } = useConsoleProfile()
   // Cloud only: self-hosted doesn't serve `/v1/logs`, even with the flag on.
   const showRuntimeLogs = isCloudProfile() && features.runtimeLogs
@@ -584,7 +479,7 @@ export function DeploymentDetailView({
   ])
 
   // Get VCS provider info
-  const vcsProvider = deployment ? detectVcsProvider(deployment) : null
+  const vcsProvider = deployment ? getDeploymentProvider(deployment) : null
 
   // Get repository URLs
   const repositoryUrl = deployment
@@ -974,7 +869,7 @@ export function DeploymentDetailView({
             </h3>
             <div className="flex min-w-0 items-center gap-1.5">
               <span className="shrink-0 text-muted-foreground [&_svg]:h-3 [&_svg]:w-3">
-                {vcsProvider.icon}
+                <vcsProvider.Icon className="h-4 w-4" />
               </span>
               {repositoryUrl ? (
                 <a
@@ -1052,7 +947,7 @@ export function DeploymentDetailView({
                 {typeLabel}
               </span>
             </div>
-            {showRuntime && parentResource?.runtime && RuntimeIcon ? (
+            {showRuntime && parentResource?.runtime ? (
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="shrink-0 text-muted-foreground">
                   {t('Runtime')}
@@ -1087,7 +982,6 @@ export function DeploymentDetailView({
     resolvedCommitUrl,
     resolvedBranchUrl,
     showRuntime,
-    RuntimeIcon,
     sidebarScreenshotTheme,
     sidebarScreenshotLoaded,
     urlCopyHiddenUntilLeave,
@@ -1097,12 +991,23 @@ export function DeploymentDetailView({
     t,
   ])
 
+  const listLink = useMemo(
+    () =>
+      isSiteDeployment
+        ? {
+            to: '/projects/$projectId/sites/$siteId/deployments' as const,
+            params: { projectId, siteId: resourceId },
+          }
+        : {
+            to: '/projects/$projectId/functions/$functionId/deployments' as const,
+            params: { projectId, functionId: resourceId },
+          },
+    [isSiteDeployment, projectId, resourceId],
+  )
+
   const navigateToDeploymentsList = useCallback(() => {
-    navigate({
-      to: listRoute as unknown,
-      params: { projectId, [parentResourceParam]: resourceId } as unknown,
-    })
-  }, [navigate, listRoute, projectId, parentResourceParam, resourceId])
+    navigate(listLink)
+  }, [navigate, listLink])
 
   const refetchAndNavigate = async () => {
     closeDialogBeforeOverlayUnmount(() => {
@@ -1221,36 +1126,16 @@ export function DeploymentDetailView({
 
   const syncLineSearchUrl = useCallback(
     (next: Set<number>) => {
-      if (next.size === 0) {
-        navigate({
-          to: location.pathname,
-          search: (prev: unknown) => {
-            const newSearch = { ...(prev || {}) }
-            delete newSearch.line
-            return Object.keys(newSearch).length === 0 ? {} : newSearch
-          },
-          replace: true,
-        })
-      } else if (next.size === 1) {
-        const only = [...next][0]!
-        navigate({
-          to: location.pathname,
-          search: (prev: unknown) => ({ ...(prev || {}), line: only }),
-          replace: true,
-        })
-      } else {
-        navigate({
-          to: location.pathname,
-          search: (prev: unknown) => {
-            const newSearch = { ...(prev || {}) }
-            delete newSearch.line
-            return Object.keys(newSearch).length === 0 ? {} : newSearch
-          },
-          replace: true,
-        })
-      }
+      navigate({
+        to: '.',
+        search: (prev) => ({
+          ...prev,
+          line: next.size === 1 ? [...next][0] : undefined,
+        }),
+        replace: true,
+      })
     },
-    [navigate, location.pathname],
+    [navigate],
   )
 
   const getLogsTextForClipboard = useCallback(() => {
@@ -1516,14 +1401,19 @@ export function DeploymentDetailView({
     [selectedLogLines, syncLineSearchUrl],
   )
 
-  // Extract route params for navigation
-  const routeParams = useMemo(() => {
-    return {
-      projectId,
-      [parentResourceParam]: resourceId,
-      deploymentId,
+  const navigateToDeployment = (id: string) => {
+    if (isSiteDeployment) {
+      navigate({
+        to: '/projects/$projectId/sites/$siteId/deployments/$deploymentId',
+        params: { projectId, siteId: resourceId, deploymentId: id },
+      })
+    } else {
+      navigate({
+        to: '/projects/$projectId/functions/$functionId/deployments/$deploymentId',
+        params: { projectId, functionId: resourceId, deploymentId: id },
+      })
     }
-  }, [projectId, resourceId, deploymentId, parentResourceParam])
+  }
 
   if (isLoading) {
     return (
@@ -1602,13 +1492,7 @@ export function DeploymentDetailView({
               <span className="text-muted-foreground hidden sm:inline">
                 {t('for')}
               </span>{' '}
-              <Link
-                to={listRoute as unknown}
-                params={
-                  { projectId, [parentResourceParam]: resourceId } as unknown
-                }
-                className="link-neutral font-medium"
-              >
+              <Link {...listLink} className="link-neutral font-medium">
                 {parentResource.name}
               </Link>
             </>
@@ -1639,13 +1523,7 @@ export function DeploymentDetailView({
                 disabled={!previousDeployment}
                 onClick={() => {
                   if (previousDeployment) {
-                    navigate({
-                      to: deploymentDetailRoute as unknown,
-                      params: {
-                        ...routeParams,
-                        deploymentId: previousDeployment.$id,
-                      } as unknown,
-                    })
+                    navigateToDeployment(previousDeployment.$id)
                   }
                 }}
               >
@@ -1658,13 +1536,7 @@ export function DeploymentDetailView({
                 disabled={!nextDeployment}
                 onClick={() => {
                   if (nextDeployment) {
-                    navigate({
-                      to: deploymentDetailRoute as unknown,
-                      params: {
-                        ...routeParams,
-                        deploymentId: nextDeployment.$id,
-                      } as unknown,
-                    })
+                    navigateToDeployment(nextDeployment.$id)
                   }
                 }}
               >
@@ -2155,7 +2027,7 @@ export function DeploymentDetailView({
             {logsSource === 'runtime' ? (
               <RuntimeLogsView
                 projectId={projectId}
-                resourceType={isSiteDeployment ? 'sites' : 'functions'}
+                resourceType={resourceType}
                 resourceId={resourceId}
                 deploymentId={apiDeploymentId}
                 toolbarStart={logsSourceToggle}

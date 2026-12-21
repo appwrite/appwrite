@@ -57,7 +57,7 @@ export function AppwriteProviderSetup({
   const { data: appsData, isLoading: appsLoading } = useQuery(
     organizationAppsQueryOptions(organizationId),
   )
-  const apps = appsData?.apps ?? []
+  const apps = useMemo(() => appsData?.apps ?? [], [appsData?.apps])
 
   const createAppMutation = useCreateOrganizationApp(organizationId)
   const updateAppMutation = useUpdateOrganizationApp(organizationId)

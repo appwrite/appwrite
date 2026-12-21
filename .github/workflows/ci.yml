@@ -1,7 +1,7 @@
 name: CI
 
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -35,30 +35,54 @@ permissions:
 jobs:
   changes:
     name: Changes
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-changes/runner=standard
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      server: ${{ steps.changes.outputs.server }}
-      extension: ${{ steps.changes.outputs.extension }}
-      services: ${{ steps.changes.outputs.services }}
-      groups: ${{ steps.changes.outputs.groups }}
-      databases: ${{ steps.changes.outputs.databases }}
-      modes: ${{ steps.changes.outputs.modes }}
+      server: ${{ github.event_name != 'pull_request' || steps.filter.outputs.server == 'true' }}
+      extension: >-
+        ${{ github.event_name != 'pull_request'
+        || steps.filter.outputs.rust == 'true' || steps.filter.outputs.extension == 'true' }}
+      database: ${{ github.event_name != 'pull_request' || steps.filter.outputs.database == 'true' }}
+      services: ${{ steps.matrix.outputs.services }}
+      shared: ${{ steps.matrix.outputs.shared }}
+      groups: ${{ steps.matrix.outputs.groups }}
+      databases: >-
+        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x'))
+        && '["MariaDB","PostgreSQL","MongoDB"]' || '["MariaDB"]' }}
+      modes: >-
+        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x')
+        || steps.filter.outputs.database == 'true')
+        && '["dedicated","shared"]' || '["dedicated"]' }}
+      same-repo: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          sparse-checkout: .github
 
-      - name: Compute changes
-        id: changes
+      - name: Filter the changed files
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/filters.yml
+
+      - name: Choose the E2E services
+        id: matrix
         env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
-        run: node .github/scripts/changes.mjs
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          ALL: ${{ github.event_name != 'pull_request' || steps.filter.outputs.shared == 'true' }}
+        run: |
+          jq -r --argjson changes "$CHANGES" --argjson all "$ALL" '
+            [.services[] | select($all or (.name | IN($changes[])))] as $services
+            | [$services[] | select(.shared) | {service: ., database: "MariaDB", mode: "shared"}] as $shared
+            | "services=\($services | tojson)",
+              "shared=\($shared | tojson)",
+              "groups=\([.groups[] | select($all or any(.services[]; IN($services[].name))) | del(.services)] | tojson)"
+          ' .github/ci/e2e.json | tee -a "$GITHUB_OUTPUT"
 
   dependencies:
     name: Checks / Dependencies
@@ -69,17 +93,26 @@ jobs:
       contents: read
     uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@a345acffa64b0eaede81a3d9aae6141214d9c8fc" # v2.6.0
     with:
-      runs-on: ubuntu-24.04
+      runs-on: gcrunner=${{ github.run_id }}-dependencies/runner=standard
+
+  rust-dependencies:
+    name: Checks / Rust dependencies
+    runs-on: gcrunner=${{ github.run_id }}-rust-dependencies/runner=standard
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
 
   security:
     name: Checks / Image
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.server == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-security-{1}/runner=standard', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-security/runner=standard
     permissions:
       contents: read
       security-events: write
@@ -162,11 +195,7 @@ jobs:
     timeout-minutes: 20
     needs: [changes, package-extension]
     if: needs.changes.outputs.server == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-checks-{1}/runner=standard', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-checks/runner=standard
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -254,11 +283,7 @@ jobs:
     name: Checks / Locale
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-locale-{1}/runner=small', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-locale/runner=small
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -275,15 +300,20 @@ jobs:
 
   workflows:
     name: Checks / Workflows
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-workflows/runner=standard
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
       - name: Install zizmor
-        run: pipx install zizmor==1.30.1
+        run: pip install --quiet zizmor==1.30.1
 
       - name: Audit workflows
         env:
@@ -294,7 +324,7 @@ jobs:
     name: Checks / Rules
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-rules/runner=standard
     permissions:
       contents: read
       security-events: write
@@ -307,8 +337,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
       - name: Install Semgrep
-        run: pipx install semgrep==1.179.0
+        run: pip install --quiet semgrep==1.179.0
 
       - name: Validate rule fixtures
         run: semgrep test .semgrep
@@ -358,11 +393,8 @@ jobs:
   packages:
     name: Packages / Changed
     timeout-minutes: 10
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-packages-{1}/runner=small', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    needs: changes
+    runs-on: gcrunner=${{ github.run_id }}-packages/runner=small
     outputs:
       matrix: ${{ steps.changed.outputs.matrix }}
       extension: ${{ steps.changed.outputs.extension }}
@@ -406,7 +438,11 @@ jobs:
                 | select(.name | IN("laravel/pint", "phpstan/phpstan", "rector/rector", "phpunit/phpunit"))
                 | {name, version}] | sort_by(.name)'
             }
-            if git diff --name-only "$BASE" HEAD | grep -qE '^(bin/monorepo|\.github/workflows/ci\.yml|pint\.json)$' \
+            TOOLING='^(bin/monorepo|pint\.json)$'
+            if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+              TOOLING='^(bin/monorepo|\.github/workflows/ci\.yml|pint\.json)$'
+            fi
+            if git diff --name-only "$BASE" HEAD | grep -qE "$TOOLING" \
               || [ "$(toolchain "$BASE")" != "$(toolchain HEAD)" ]; then
               CHANGED=$(ls packages)
             fi
@@ -457,11 +493,7 @@ jobs:
     if: needs.packages.outputs.extension == 'true' || needs.changes.outputs.server == 'true'
     # The same runner as the package jobs, so the extension links against the libc and the PHP
     # they load it into.
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-package-extension/runner=standard', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-package-extension/runner=standard
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -493,7 +525,6 @@ jobs:
 
       - name: Install Rust
         run: |
-          # The package runners have no Rust; GitHub's ubuntu-24.04 has rustup.
           if ! command -v rustup > /dev/null; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
             export PATH="$HOME/.cargo/bin:$PATH"
@@ -514,15 +545,11 @@ jobs:
   package:
     name: Packages / ${{ matrix.package }}
     timeout-minutes: 30
-    needs: [packages, package-extension]
+    needs: [packages, package-extension, changes]
     if: >-
       !cancelled() && needs.packages.result == 'success' && needs.packages.outputs.matrix != '[]'
       && needs.package-extension.result != 'failure'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-package-{1}/runner=small', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-package-${{ strategy.job-index }}/runner=small
     strategy:
       fail-fast: false
       matrix:
@@ -550,6 +577,15 @@ jobs:
           extensions: ${{ steps.meta.outputs.extensions }}
           tools: composer:v2
           coverage: none
+
+      # video's e2e tier drives a real encoder. Ubuntu's ffmpeg is the 6.1 line, older than
+      # the 8.1 the worker image builds; the one test that needs a newer option skips on it.
+      - name: Install ffmpeg
+        if: env.PACKAGE == 'video'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
 
       - name: Download the utopia extension
         if: matrix.extension
@@ -599,11 +635,7 @@ jobs:
     name: Extension / ${{ matrix.task }}
     needs: changes
     if: needs.changes.outputs.extension == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-extension-{1}/runner=build', github.run_id, strategy.job-index)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-extension-${{ strategy.job-index }}/runner=build
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -641,13 +673,13 @@ jobs:
 
       # kache (https://github.com/kunobi-ninja/kache) caches each crate's compiled output, so
       # clippy and the tests rebuild only the crates a change touches instead of all 340. On gcrunner
-      # its store is shared through the runner registry: pushes to main write it, every other job
+      # its store is shared through a GCS bucket: pushes to main write it, every other job
       # reads it. Line tables instead of full debug info keep the entries small.
       - name: Set up kache
         id: kache
         uses: $/.github/actions/kache
         with:
-          registry: ${{ env.GCRUNNER_REGISTRY }}
+          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
           repository: kache-extension
 
       - name: Set up cargo-nextest
@@ -656,10 +688,12 @@ jobs:
         uses: $/.github/actions/nextest
 
       # The extension must not pull in tokio: Rust I/O runs outside Swoole's hooks, and a runtime
-      # does not survive Swoole's fork. utopia-queue's and worker-executions' ignored tests need a
-      # real JetStream server, and utopia-queue's, utopia-lock's, utopia-abuse's, utopia-feed's and
-      # utopia-schedule's a real Redis server. nextest runs the tests with the ignored ones, with the
-      # workspace's features so nothing builds twice; it runs no doctests, so cargo test runs those.
+      # does not survive Swoole's fork. rustls must not build on ring, in the workspace or any app:
+      # only aws-lc-rs offers the post-quantum key exchange (X25519MLKEM768). utopia-queue's and
+      # worker-executions' ignored tests need a real JetStream server, and utopia-queue's,
+      # utopia-lock's, utopia-abuse's, utopia-feed's and utopia-schedule's a real Redis server.
+      # nextest runs the tests with the ignored ones, with the workspace's features so nothing
+      # builds twice; it runs no doctests, so cargo test runs those.
       - name: Check the crates
         env:
           TASK: ${{ matrix.task }}
@@ -690,6 +724,24 @@ jobs:
               cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
               if cargo tree --locked -p utopia-extension -e normal --target all --prefix none --format "{p}" |
                 awk "{print \$1}" | grep -qxE "tokio|mio"; then echo "utopia-extension depends on tokio" >&2; false; fi &&
+              ring= &&
+              for manifest in Cargo.toml apps/*/Cargo.toml; do
+                if ! tree=$(cargo tree --locked --manifest-path "$manifest" -e normal,build,dev --target all --prefix none --format "{p}"); then
+                  echo "cargo tree failed for $manifest" >&2; ring=1
+                elif printf "%s\n" "$tree" | awk "{print \$1}" | grep -qx ring; then
+                  echo "$manifest depends on ring" >&2; ring=1
+                fi
+              done &&
+              [ -z "$ring" ] &&
+              cargo fmt --all --check --manifest-path apps/task-schedule-alerts/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-schedule-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-schedule-alerts/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/task-schedule-executions/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-schedule-executions/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-schedule-executions/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/task-schedule-functions/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-schedule-functions/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-schedule-functions/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/task-stats-resources/Cargo.toml &&
               cargo clippy --manifest-path apps/task-stats-resources/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/task-stats-resources/Cargo.toml &&
@@ -726,11 +778,7 @@ jobs:
     name: Extension / PHP
     needs: [changes, build]
     if: needs.changes.outputs.extension == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-extension-php/runner=e2e
     timeout-minutes: 20
     permissions:
       contents: read
@@ -755,17 +803,15 @@ jobs:
             --volume "$PWD/crates:/usr/src/code/crates" "${IMAGE}" crates/extension/tests/run.sh
 
   build:
-    name: Build
+    name: Build / ${{ matrix.group }}
     needs: changes
-    if: needs.changes.outputs.server == 'true'
-    # gcrunner refuses jobs from forks, so fork pull requests build on a
-    # GitHub-hosted runner and hand the image on as an artifact instead.
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=build', github.run_id)
-      || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    if: needs.changes.outputs.server == 'true' && needs.changes.outputs.same-repo == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [Appwrite, Tasks, Workers]
+    runs-on: gcrunner=${{ github.run_id }}-build-${{ strategy.job-index }}/runner=build
+    timeout-minutes: 60
     env:
       # Each pull request keeps a layer cache of its own beside main's, so builds of other
       # branches cannot evict it: one shared cache meant every build compiled the Rust stages.
@@ -786,7 +832,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -806,11 +852,9 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
 
-      # The three images build at once on the one builder: each waits on its own cache import and
-      # export, and the workers' Rust compiles beside Appwrite's.
       - parallel:
           - name: Build and push Appwrite
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Appwrite'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -828,8 +872,56 @@ jobs:
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
+          - name: Build and push task-schedule-alerts
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/task-schedule-alerts/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-schedule-alerts-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-alerts
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-alerts
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-alerts,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push task-schedule-executions
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/task-schedule-executions/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-schedule-executions-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-executions
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-executions
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push task-schedule-functions
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/task-schedule-functions/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-schedule-functions-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-functions
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-functions
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-functions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
           - name: Build and push task-stats-resources
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -845,7 +937,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-executions
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -861,7 +953,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-functions
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -877,7 +969,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-mails
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -893,7 +985,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-screenshots
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -909,7 +1001,7 @@ jobs:
                 ${{ steps.rust.outputs.arguments }}
 
           - name: Build and push worker-webhooks
-            if: runner.environment == 'self-hosted'
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
@@ -924,116 +1016,31 @@ jobs:
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
-      # No layer cache: a fork's GitHub Actions cache can only grow the shared
-      # 10 GB quota and would evict the caches main relies on.
-      - name: Prepare artifact directory
-        if: runner.environment == 'github-hosted'
-        run: mkdir -p "${RUNNER_TEMP}/appwrite-images"
-
-      - name: Build Appwrite
-        if: runner.environment == 'github-hosted'
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+  spec-parity:
+    name: Tests / Rust SDK specs
+    # The Appwrite image includes the exporter even when build-rust is skipped.
+    needs: [changes, build]
+    runs-on: gcrunner=${{ github.run_id }}-spec-parity/runner=e2e
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          context: .
-          tags: ${{ env.IMAGE }}
-          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/appwrite.tar
-          target: development
-          build-args: |
-            DEBUG=false
-            TESTING=true
-            VERSION=dev
-            ${{ steps.rust.outputs.arguments }}
+          persist-credentials: false
 
-      - name: Build task-stats-resources
-        if: runner.environment == 'github-hosted'
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+      - name: Load the Appwrite image
+        uses: $/.github/actions/images
         with:
-          context: .
-          file: apps/task-stats-resources/Dockerfile
-          tags: appwrite-task-stats-resources-dev
-          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/task-stats-resources.tar
-          build-args: |
-            VERSION=dev
-            ${{ steps.rust.outputs.arguments }}
+          services: 'false'
 
-      - name: Build worker-executions
-        if: runner.environment == 'github-hosted'
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-        with:
-          context: .
-          file: apps/worker-executions/Dockerfile
-          tags: appwrite-worker-executions-dev
-          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-executions.tar
-          build-args: |
-            VERSION=dev
-            ${{ steps.rust.outputs.arguments }}
-
-      - name: Build worker-functions
-        if: runner.environment == 'github-hosted'
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-        with:
-          context: .
-          file: apps/worker-functions/Dockerfile
-          tags: appwrite-worker-functions-dev
-          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-functions.tar
-          build-args: |
-            VERSION=dev
-            ${{ steps.rust.outputs.arguments }}
-
-      - name: Build worker-mails
-        if: runner.environment == 'github-hosted'
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-        with:
-          context: .
-          file: apps/worker-mails/Dockerfile
-          tags: appwrite-worker-mails-dev
-          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-mails.tar
-          build-args: |
-            VERSION=dev
-            ${{ steps.rust.outputs.arguments }}
-
-      - name: Build worker-screenshots
-        if: runner.environment == 'github-hosted'
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-        with:
-          context: .
-          file: apps/worker-screenshots/Dockerfile
-          tags: appwrite-worker-screenshots-dev
-          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-screenshots.tar
-          build-args: |
-            VERSION=dev
-            ${{ steps.rust.outputs.arguments }}
-
-      - name: Build worker-webhooks
-        if: runner.environment == 'github-hosted'
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-        with:
-          context: .
-          file: apps/worker-webhooks/Dockerfile
-          tags: appwrite-worker-webhooks-dev
-          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-webhooks.tar
-          build-args: |
-            VERSION=dev
-            ${{ steps.rust.outputs.arguments }}
-
-      - name: Upload Appwrite image
-        if: runner.environment == 'github-hosted'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: appwrite-image
-          path: ${{ runner.temp }}/appwrite-images
-          retention-days: 1
-          if-no-files-found: error
+      - uses: $/.github/actions/spec-parity
 
   unit:
     name: Tests / Unit
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-unit/runner=e2e
     timeout-minutes: 15
-    needs: build
+    needs: [build, changes]
     permissions:
       contents: read
       packages: read
@@ -1095,12 +1102,8 @@ jobs:
   database-compat-build:
     name: Tests / Database / Build the runner
     needs: changes
-    if: needs.changes.outputs.extension == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    if: needs.changes.outputs.database == 'true'
+    runs-on: gcrunner=${{ github.run_id }}-database-compat-build/runner=e2e
     timeout-minutes: 20
     steps:
       - name: Checkout repository
@@ -1138,12 +1141,8 @@ jobs:
   database-compat:
     name: Tests / Database / PHP and Rust (${{ matrix.label }})
     needs: [changes, build, database-compat-build]
-    if: needs.changes.outputs.extension == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    if: needs.changes.outputs.database == 'true'
+    runs-on: gcrunner=${{ github.run_id }}-database-compat-${{ strategy.job-index }}/runner=e2e
     timeout-minutes: 30
     permissions:
       contents: read
@@ -1194,7 +1193,7 @@ jobs:
         timeout-minutes: 10
         run: |
           docker network inspect appwrite >/dev/null 2>&1 || docker network create appwrite
-          tests/compat/database/services.sh up
+          tests/compat/database/services.sh up-replay
 
       - name: Compare PHP and Rust
         env:
@@ -1210,12 +1209,8 @@ jobs:
   database-crate:
     name: Tests / Database / Crate
     needs: changes
-    if: needs.changes.outputs.extension == 'true'
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    if: needs.changes.outputs.database == 'true'
+    runs-on: gcrunner=${{ github.run_id }}-database-crate/runner=e2e
     timeout-minutes: 30
     steps:
       - name: Checkout repository
@@ -1239,6 +1234,17 @@ jobs:
           fi
           rustup toolchain install
 
+      - name: Expose the runner registry to workflow expressions
+        if: runner.environment == 'self-hosted'
+        run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
+
+      - name: Set up kache
+        id: kache
+        uses: $/.github/actions/kache
+        with:
+          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
+          repository: kache-database
+
       - name: Start the database servers
         timeout-minutes: 10
         run: |
@@ -1252,6 +1258,13 @@ jobs:
       # alone gives the same file without waiting for Build. --all-features builds the tests once
       # for both steps.
       - name: Check the filter signatures against the image's utopia-php/database
+        env:
+          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
+          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
+          KACHE_DEFERRED_DURABILITY: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: |
           docker build --quiet --target composer --build-arg TESTING=true --tag database-source . >/dev/null
           docker create --name database-source database-source >/dev/null
@@ -1264,23 +1277,51 @@ jobs:
       # The crate's SQL and Redis tests skip a server they cannot reach, so the workspace run in
       # the extension job passes them without running them; here the servers are up.
       - name: Test the database crate against the servers
+        env:
+          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
+          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
+          KACHE_DEFERRED_DURABILITY: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: cargo test --locked -p utopia-database --all-features
 
   build-rust:
     name: Build / Rust
     needs: changes
     # gcrunner refuses jobs from forks, and the registry this pushes to is the runners'.
-    if: >-
-      needs.changes.outputs.extension == 'true'
-      && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
+    # Every E2E job runs the Rust API: Users and other retired modules have no PHP code.
+    if: needs.changes.outputs.same-repo == 'true'
     runs-on: gcrunner=${{ github.run_id }}/runner=build
     timeout-minutes: 45
+    env:
+      CACHE: ${{ github.event_name == 'pull_request' && format('rust-buildcache-{0}', github.event.pull_request.number) || 'rust-buildcache' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout: |
+            .cargo
+            crates
+            apps/task-stats-resources
+            app/assets/security
+            app/assets/fonts
+            app/config/avatars
+            app/config/scopes
+            app/config/locale
+            app/config/storage/logos
+            docs/references
+
+      - name: Choose the Rust profile
+        id: rust
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+            crates Dockerfile.rust; then
+            printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Expose the runner registry to workflow expressions
         run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
@@ -1288,20 +1329,33 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
 
+      - name: Set up kache
+        id: kache
+        uses: $/.github/actions/kache
+        with:
+          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
+          repository: kache-rust
+
       - name: Build and push the Rust API
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
         with:
           context: .
           file: Dockerfile.rust
           push: true
+          build-contexts: |
+            kache=${{ steps.kache.outputs.bin }}
+            kache-config=${{ steps.kache.outputs.config }}
+          secret-files: |
+            kache-env=${{ steps.kache.outputs.env-file }}
           tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-${{ github.sha }}
-          cache-from: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
-          cache-to: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache,mode=max
+          cache-from: |
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
+          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+          build-args: ${{ steps.rust.outputs.arguments }}
 
-  # The Users, Account, Teams, Storage and Messaging E2E suites through Traefik, which sends the
-  # routes Rust serves to the Rust API (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
-  # on the engines Appwrite Cloud runs (MariaDB and MySQL) and the self-hosted
-  # default (PostgreSQL).
+  # Traefik sends the selected module prefixes to Rust. PHP serves unmatched requests.
+  # Exercise the Cloud engines (MariaDB and MySQL) and the self-hosted default (PostgreSQL).
   e2e-rust:
     name: Tests / E2E / Users on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
@@ -1322,6 +1376,7 @@ jobs:
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -1355,16 +1410,46 @@ jobs:
       # the account, teams, storage and messaging routes it serves must carry it and a PHP route must not.
       # Traefik picks the router up a few seconds after the container starts, so each path gets up
       # to 30s to switch.
-      - name: Verify /v1/users and its account, teams, storage and messaging routes are served by Rust
+      - name: Verify the Rust API serves the expected routes
         run: |
           docker compose exec -T appwrite-rust /usr/local/bin/appwrite-rust health
           backend() {
             docker compose exec -T appwrite curl -s -o /dev/null -D - -X "${2:-GET}" -H 'Host: appwrite.test' "http://appwrite.test$1" \
               | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
           }
-          for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+          schema_paths=(
+            /v1/databases /v1/databases/unknown
+            /v1/databases/unknown/collections /v1/databases/unknown/collections/unknown
+            /v1/databases/unknown/collections/unknown/attributes
+            /v1/databases/unknown/collections/unknown/attributes/unknown
+            /v1/databases/unknown/collections/unknown/indexes
+            /v1/databases/unknown/collections/unknown/indexes/unknown
+            /v1/databases/unknown/collections/unknown/documents
+            /v1/databases/unknown/collections/unknown/documents/unknown
+            /v1/tablesdb /v1/tablesdb/unknown
+            /v1/tablesdb/unknown/tables /v1/tablesdb/unknown/tables/unknown
+            /v1/tablesdb/unknown/tables/unknown/columns
+            /v1/tablesdb/unknown/tables/unknown/columns/unknown
+            /v1/tablesdb/unknown/tables/unknown/indexes
+            /v1/tablesdb/unknown/tables/unknown/indexes/unknown
+            /v1/tablesdb/unknown/tables/unknown/rows
+            /v1/tablesdb/unknown/tables/unknown/rows/unknown
+          )
+          printf '%s\n' "${schema_paths[@]}" > "$RUNNER_TEMP/schema-paths"
+          for path in /v1/functions /v1/sites \
+            /v1/locale /v1/locale/codes /v1/locale/currencies /v1/locale/languages \
+            /v1/locale/continents /v1/locale/countries /v1/locale/countries/eu /v1/locale/countries/phones \
+            /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+            /v1/databases/transactions /v1/tablesdb/transactions \
+            /v1/databases/transactions/unknown /v1/tablesdb/transactions/unknown "${schema_paths[@]}" \
+            /v1/proxy/rules /v1/proxy/rules/unknown \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
+            /v1/storage/buckets/unknown/files/unknown/preview \
+            /v1/avatars/qr /v1/avatars/initials /v1/avatars/flags/us /v1/avatars/browsers/ch /v1/avatars/credit-cards/visa \
+            /v1/console/resources /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
+            /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
+            /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
@@ -1383,18 +1468,26 @@ jobs:
             echo "::error::/v1/health/version should be served by PHP"
             exit 1
           fi
+          # The header records the gateway hop even when the wildcard hands the request to PHP.
           for route in "POST /v1/account/sessions/id-token" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
-            "POST /v1/storage/buckets/unknown/files" "GET /v1/storage/buckets/unknown/files/unknown/preview" \
-            "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown"; do
-            served="$(backend "${route#* }" "${route%% *}")"
-            echo "$route: ${served:-php}"
-            if [ -n "$served" ]; then
-              echo "::error::$route should be served by PHP"
-              exit 1
-            fi
-          done
-          for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
+            "POST /v1/storage/buckets/unknown/files" \
+            "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown" \
+            "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
+            "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
+            "POST /v1/databases/transactions/unknown/operations" "POST /v1/tablesdb/transactions/unknown/operations" \
+            "POST /v1/databases/unknown/collections/unknown/documents" \
+            "POST /v1/databases/unknown/collections/unknown/documents/query" \
+            "POST /v1/tablesdb/unknown/tables/unknown/rows" \
+            "POST /v1/tablesdb/unknown/tables/unknown/rows/query" \
+            "PUT /v1/databases/unknown/collections/unknown/documents/unknown" \
+            "PUT /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
+            "PATCH /v1/databases/unknown/collections/unknown/documents/unknown" \
+            "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/decrement" \
+            "PATCH /v1/databases/unknown/collections/unknown/documents/unknown/unknown/increment" \
+            "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown" \
+            "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/decrement" \
+            "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/increment" \
             "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email" \
             "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock"; do
             served="$(backend "${route#* }" "${route%% *}")"
@@ -1405,6 +1498,83 @@ jobs:
             fi
           done
 
+      - name: Run Databases and TablesDB against Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
+          writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
+          writes+='|ReadsRustCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Legacy|TablesDB)CustomServerTest::test(?:UpdateDocument|ManyToOneRelationship)$'
+          writes+='|ReadsRustCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
+          schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
+          schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
+          schema+='|Spatial(?:Point|Line|Polygon)Attributes'
+          strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
+          numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
+          transactions='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|ReadsRustCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          filter="/$writes|$transactions|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
+          for suite in Databases TablesDB; do
+            docker compose exec -T \
+              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+              -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/$suite" \
+              --testdox --filter "$filter" --exclude-group abuseEnabled --fail-on-empty-test-suite
+          done
+
+          docker compose logs --no-log-prefix traefik \
+            | awk -F'"' '/"appwrite_rust_http@docker"/ && $2 ~ /^GET / && $3 ~ /^ 200 / {
+                split($2, request, " ")
+                sub(/[?].*/, "", request[2])
+                print request[2]
+              }' > "$RUNNER_TEMP/rust-gets"
+          for api in databases tablesdb; do
+            if ! grep -Fxq "/v1/$api/transactions" "$RUNNER_TEMP/rust-gets"; then
+              echo "::error::No successful Rust transaction list for $api"
+              exit 1
+            fi
+            if ! grep -Exq "/v1/$api/transactions/[^/]+" "$RUNNER_TEMP/rust-gets"; then
+              echo "::error::No successful Rust transaction lookup for $api"
+              exit 1
+            fi
+          done
+          # A transaction list must not satisfy the database-by-ID check.
+          grep -Ev '^/v1/(databases|tablesdb)/transactions$' "$RUNNER_TEMP/rust-gets" > "$RUNNER_TEMP/schema-gets"
+          while read -r path; do
+            pattern=${path//unknown/[^\/]+}
+            if ! grep -Exq "$pattern" "$RUNNER_TEMP/schema-gets"; then
+              echo "::error::No successful Rust GET for $path"
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/schema-paths"
+
+      - name: Run HTTP health checks on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HTTPTest.php \
+            --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run GraphQL Users reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
+
+      - name: Run locale reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Locale \
+            --filter 'testGet|testList' --fail-on-skipped --fail-on-empty-test-suite
+
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
@@ -1414,6 +1584,15 @@ jobs:
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
             --exclude-group abuseEnabled
 
+      - name: Run proxy rule reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Proxy \
+            --filter 'testGetRule|testListRules' --fail-on-skipped --fail-on-empty-test-suite
+
       - name: Run the Account suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
@@ -1422,6 +1601,46 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Account \
             --exclude-group abuseEnabled
+
+      - name: Run review reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Reviews \
+            --filter 'testListReview|testGetReview' --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run static Avatar reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Avatars \
+            --filter 'testGetStaticAvatar|testGetInitialsRendering|testGetQR' --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run project reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
+            --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run Console reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Console \
+            --filter 'testGetConsoleResource|testGetDefaultEmailTemplate|testGetVariables|testListOAuth2Provider|testListScopePages|testListKeyScopes|testListOrganizationScopes' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1443,16 +1662,78 @@ jobs:
             --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
             --exclude-group responseCacheOutage
 
-      # PHP's list routes stay on PHP: the Rust API is reached by its own address, and each
-      # runtime must serve the lists the other cached in the shared Redis.
-      - name: Run the list cache test against PHP and Rust
+      - name: Run SQL readback and transaction staging tests against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
+            appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
+              ${{ matrix.engine != 'mariadb' && '--exclude-group mariadbRowLocks' || '' }} \
+              ${{ matrix.engine == 'postgresql' && '--exclude-group mysqlWriteReadback' || '' }} \
+              --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-rust-sql.xml \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
+              /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
+          test -s tests/junit-rust-sql.xml
+
+      # Both runtimes must serve lists cached by the other on every engine.
+      - name: Compare list cache, model bytes and transaction reads against PHP and Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: >-
+          docker compose exec -T
+          -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
+          -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1
+          appwrite test tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
+          tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
+          tests/e2e/Services/SerializerRustCustomServerTest.php
+          --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
+
+      - name: Upload the JUnit reports
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-transaction-reads-${{ matrix.engine }}
+          path: |
+            tests/junit-transaction-reads.xml
+            tests/junit-rust-sql.xml
+          if-no-files-found: error
+
+      - name: Compare arithmetic writes and receipts with SQL
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.engine != 'postgresql' }}
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          docker compose run -d --no-deps --name arithmetic-rust -l traefik.enable=false -e _APP_EDITION=cloud appwrite-rust
+          trap 'docker rm -f arithmetic-rust' EXIT
+          for attempt in {1..30}; do
+            docker exec arithmetic-rust /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
+            appwrite vendor/bin/phpunit --group arithmeticReadback --fail-on-skipped --fail-on-empty-test-suite \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
+          docker compose exec -T appwrite cat /tmp/arithmetic-receipts | sort > "$RUNNER_TEMP/expected"
+          docker logs arithmetic-rust 2>&1 | awk '/database write receipt/ {
+            gsub(/"/, "")
+            for (i = 1; i <= NF; i++) {
+              split($i, part, "=")
+              fields[part[1]] = part[2]
+            }
+            if (fields["outcome"] != "committed" || fields["sequence_missing"] != "false") exit 1
+            print fields["operation"], fields["project_sequence"], fields["database_sequence"], fields["table_sequence"], fields["row_sequence"]
+            delete fields
+          }' | sort > "$RUNNER_TEMP/actual"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
+            appwrite vendor/bin/phpunit --group relationshipReadback --fail-on-skipped --fail-on-empty-test-suite \
+              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
 
       - name: Run the Messaging suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1483,7 +1764,23 @@ jobs:
         env:
           # `route reason` lines, each a refusal the suites are expected to reach: the Account
           # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported).
+          # The filtered transaction suites also stage bulk upserts and numeric changes.
+          # A commit that replays staged operations still goes to PHP; only rollback and an empty commit are served.
+          # Rust declines these batches before staging. The direct create/update comparison disables fallback.
+          # Bulk document and row creates share the single-create paths and still go to PHP.
+          # The initials fallback test requests a glyph absent from the bundled Latin font.
           EXPECTED: |-
+            /v1/avatars/initials avatar-unsupported-glyph
+            /v1/databases/:databaseId/collections/:collectionId/documents bulk
+            /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
+            /v1/databases/transactions/:transactionId/operations bulk
+            /v1/databases/transactions/:transactionId/operations transaction
+            /v1/tablesdb/transactions/:transactionId/operations bulk
+            /v1/tablesdb/transactions/:transactionId/operations transaction
+            /v1/databases/transactions/:transactionId transaction
+            /v1/tablesdb/transactions/:transactionId transaction
+            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
+            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
@@ -1507,7 +1804,7 @@ jobs:
           docker compose logs --timestamps traefik | tail -n 200
 
   e2e-rust-dry-run:
-    name: Tests / E2E / Users and Account dry-run on Rust (${{ matrix.engine }})
+    name: Tests / E2E / Account dry-run on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
     runs-on: gcrunner=${{ github.run_id }}/runner=e2e
     timeout-minutes: 45
@@ -1519,7 +1816,11 @@ jobs:
       matrix:
         engine: [mariadb]
     env:
-      COMPOSE_PROFILES: ${{ matrix.engine }},rust-shadow
+      # Users has no PHP code to dry-run against: the live Rust API serves it (appwrite_server::RETIRED)
+      # and declines every other module to PHP, as in the PHP lanes.
+      COMPOSE_PROFILES: ${{ matrix.engine }},rust,rust-shadow
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       _APP_DB_ADAPTER: ${{ matrix.engine }}
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
@@ -1557,33 +1858,36 @@ jobs:
         run: |
           docker compose exec -T appwrite-rust-shadow /usr/local/bin/appwrite-rust health
           status="$(docker compose exec -T appwrite curl -s -o /dev/null -w '%{http_code}' -X POST \
-            -H 'Content-Type: application/json' -d '{}' http://appwrite-rust-shadow/v1/users)"
-          echo "POST /v1/users without the shadow header: ${status}"
+            -H 'Content-Type: application/json' -d '{}' http://appwrite-rust-shadow/v1/account)"
+          echo "POST /v1/account without the shadow header: ${status}"
           if [ "${status}" != "405" ]; then
             echo "::error::the shadow Rust API did not refuse a write that is not a dry run"
             exit 1
           fi
 
-      - name: Run the Users and Account suites, each write dry-run on Rust first
+      - name: Replay immediate async executions on the shadow API
+        run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
+
+      - name: Run Account and Teams with each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Users Account; do
+          for suite in Account Teams; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
-              -e _APP_E2E_DRY_RUN_PATHS=/v1/users,/v1/account \
+              -e _APP_E2E_DRY_RUN_PATHS=/v1/account,/v1/teams \
               -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
               --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-with-dry-runs.xml" \
               || echo "::warning::the ${suite} suite failed with the dry runs"
           done
 
-      - name: Run the Users and Account suites without the dry runs
+      - name: Run Account and Teams without the dry runs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Users Account; do
+          for suite in Account Teams; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
               appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
@@ -1599,7 +1903,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: users-account-dry-run-${{ matrix.engine }}
+          name: account-dry-run-${{ matrix.engine }}
           path: dry-run
           if-no-files-found: error
           retention-days: 7
@@ -1616,7 +1920,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         run: |
           status=0
-          for suite in Users Account; do
+          for suite in Account Teams; do
             echo "${suite}:"
             python3 tests/e2e/dry-run/compare.py junit "dry-run/${suite}-with-dry-runs.xml" "dry-run/${suite}-without-dry-runs.xml" || status=1
           done
@@ -1641,18 +1945,19 @@ jobs:
 
   e2e_general:
     name: Tests / E2E / General
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-e2e-general/runner=e2e
     timeout-minutes: 15
-    needs: build
+    needs: [build, changes, build-rust]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' }}
     permissions:
       contents: read
       packages: read
     env:
-      COMPOSE_PROFILES: ''
+      # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
+      # it declines every other module, which its fallback sends to PHP.
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
+      COMPOSE_PROFILES: rust
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1665,6 +1970,10 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API
+        timeout-minutes: 20
+        uses: $/.github/actions/rust-api
 
       - name: Load and Start Appwrite
         timeout-minutes: 5
@@ -1706,18 +2015,19 @@ jobs:
 
   e2e_security:
     name: Tests / E2E / Security
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-e2e-security/runner=e2e
     timeout-minutes: 25
-    needs: build
+    needs: [build, changes, build-rust]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' }}
     permissions:
       contents: read
       packages: read
     env:
-      COMPOSE_PROFILES: ''
+      # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
+      # it declines every other module, which its fallback sends to PHP.
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
+      COMPOSE_PROFILES: rust
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1730,6 +2040,10 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API
+        timeout-minutes: 20
+        uses: $/.github/actions/rust-api
 
       - name: Load and Start Appwrite
         timeout-minutes: 5
@@ -1763,14 +2077,10 @@ jobs:
 
   e2e_service:
     name: Tests / E2E / ${{ matrix.database }} (${{ matrix.mode }}) / ${{ matrix.service.name }}
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner={1}', github.run_id, matrix.service.runner)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-e2e-service-${{ strategy.job-index }}/runner=${{ matrix.service.runner }}
     timeout-minutes: 35
-    needs: [build, changes]
-    if: needs.changes.outputs.services != '[]'
+    needs: [build, changes, build-rust]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' && needs.changes.outputs.services != '[]' }}
     permissions:
       contents: read
       packages: read
@@ -1780,7 +2090,13 @@ jobs:
         database: ${{ fromJSON(needs.changes.outputs.databases) }}
         mode: ${{ fromJSON(needs.changes.outputs.modes) }}
         service: ${{ fromJSON(needs.changes.outputs.services) }}
+        # Some services need tenant isolation coverage even on dedicated-only PR matrices.
+        include: ${{ fromJSON(contains(fromJSON(needs.changes.outputs.modes), 'shared') && '[]' || needs.changes.outputs.shared) }}
     env:
+      # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
+      # it declines every other module, which its fallback sends to PHP.
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       # Permit the 100 MiB native read/overwrite regression in Storage.
       _APP_STORAGE_LIMIT: 134217728
       SERVICE: ${{ matrix.service.name }}
@@ -1788,8 +2104,7 @@ jobs:
       MODE: ${{ matrix.mode }}
       DOCUMENTSDB: ${{ matrix.service.documentsdb }}
       EMBEDDING: ${{ matrix.service.embedding }}
-      FUNCTIONAL: ${{ matrix.service.functional }}
-      PROCESSES: ${{ matrix.service.processes }}
+      ENTRY: ${{ toJSON(matrix.service) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1841,7 +2156,7 @@ jobs:
             echo "_APP_EMBEDDING=enabled" >> $GITHUB_ENV
           fi
 
-          echo "COMPOSE_PROFILES=${COMPOSE_PROFILES}" >> $GITHUB_ENV
+          echo "COMPOSE_PROFILES=${COMPOSE_PROFILES},rust" >> $GITHUB_ENV
 
       - name: Pull images
         timeout-minutes: 10
@@ -1849,6 +2164,10 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API
+        timeout-minutes: 20
+        uses: $/.github/actions/rust-api
 
       - name: Provision Gitea
         if: matrix.service.name == 'VCSGitea'
@@ -1902,31 +2221,35 @@ jobs:
           _TESTS_OAUTH2_GITHUB_CLIENT_ID: ${{ secrets.TESTS_OAUTH2_GITHUB_CLIENT_ID }}
           _TESTS_OAUTH2_GITHUB_CLIENT_SECRET: ${{ secrets.TESTS_OAUTH2_GITHUB_CLIENT_SECRET }}
         run: |
-          SERVICE_PATH="/usr/src/code/tests/e2e/Services/$SERVICE"
-
-          FUNCTIONAL_FLAG=""
-          if [ "$FUNCTIONAL" = "true" ]; then
-            FUNCTIONAL_FLAG="--functional"
+          mapfile -t suites < <(jq -r '(.suites // [.])[] | [.name, (.functional | tostring), (.processes // "" | tostring)] | @tsv' <<< "$ENTRY")
+          failed=""
+          for row in "${suites[@]}"; do
+            IFS=$'\t' read -r suite functional processes <<< "$row"
+            FUNCTIONAL_FLAG=""
+            if [ "$functional" = "true" ]; then
+              FUNCTIONAL_FLAG="--functional"
+            fi
+            echo "::group::$suite"
+            docker compose exec -T \
+              -e CI \
+              -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+              -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
+              -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
+              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$suite/junit.xml" \
+              || failed="$failed $suite"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::E2E suites failed:$failed"
+            exit 1
           fi
-
-          PARATEST_PROCESSES="$PROCESSES"
-          if [ -z "$PARATEST_PROCESSES" ]; then
-            PARATEST_PROCESSES="$(nproc)"
-          fi
-
-          docker compose exec -T \
-            -e CI \
-            -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
-            -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
-            -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
-            appwrite vendor/bin/paratest --processes "$PARATEST_PROCESSES" $FUNCTIONAL_FLAG "$SERVICE_PATH" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$SERVICE/junit.xml"
 
       - name: Upload the JUnit report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: junit-e2e-${{ matrix.database }}-${{ matrix.mode }}-${{ matrix.service.name }}
-          path: tests/e2e/Services/${{ matrix.service.name }}/junit.xml
+          path: tests/e2e/Services/*/junit.xml
           retention-days: 14
           if-no-files-found: ignore
 
@@ -1944,14 +2267,10 @@ jobs:
   # as an operator would, so it runs where no other test's jobs are in flight.
   e2e_grouped:
     name: Tests / E2E / ${{ matrix.config.label }} (${{ matrix.mode }})
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}/runner=e2e', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-e2e-grouped-${{ strategy.job-index }}/runner=e2e
     timeout-minutes: 35
-    needs: [build, changes]
-    if: needs.changes.outputs.groups != '[]'
+    needs: [build, changes, build-rust]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-rust.result != 'failure' && needs.build-rust.result != 'cancelled' && needs.changes.outputs.groups != '[]' }}
     permissions:
       contents: read
       packages: read
@@ -1961,10 +2280,14 @@ jobs:
         mode: ${{ fromJSON(needs.changes.outputs.modes) }}
         config: ${{ fromJSON(needs.changes.outputs.groups) }}
     env:
+      # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
+      # it declines every other module, which its fallback sends to PHP.
+      _APP_RUST_MODULES: ${{ matrix.config.group == 'abuseEnabled' && 'all' || 'retired' }}
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       # The S3 lane exercises a 100 MiB native read while an overwrite commits.
       _APP_STORAGE_LIMIT: 134217728
       # Shared tables mode connects every pool at boot, including the MongoDB-only DocumentsDB.
-      COMPOSE_PROFILES: ${{ matrix.mode == 'shared' && format('mongodb,{0}', matrix.config.compose_profiles) || matrix.config.compose_profiles }}
+      COMPOSE_PROFILES: ${{ matrix.mode == 'shared' && format('mongodb,rust,{0}', matrix.config.compose_profiles) || format('rust,{0}', matrix.config.compose_profiles) }}
       WAIT: ${{ matrix.config.wait }}
       TESTS: ${{ matrix.config.path }}
       GROUP: ${{ matrix.config.group }}
@@ -1983,10 +2306,20 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Pull the Rust API
+        timeout-minutes: 20
+        uses: $/.github/actions/rust-api
+
+      - name: Point the shared JWT limit tests at the Rust API
+        if: matrix.config.group == 'abuseEnabled'
+        run: echo '_APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1' >> "$GITHUB_ENV"
+
       - name: Load and Start Appwrite
         timeout-minutes: ${{ matrix.config.wait == 'clamav' && 15 || 5 }}
         env:
           _APP_OPTIONS_ABUSE: ${{ matrix.config.options_abuse }}
+          # The shared JWT limit tests read Rust's own refusals. The other lanes decline Account to PHP.
+          _APP_RUST_FALLBACK_RETIRED: ${{ matrix.config.group == 'abuseEnabled' && 'account' || '' }}
           _APP_STORAGE_ANTIVIRUS: ${{ matrix.config.storage_antivirus }}
           # The s3 config points every storage device and the executor at the MinIO profile service.
           _APP_STORAGE_DEVICE: ${{ matrix.config.storage_device || 'local' }}
@@ -2062,6 +2395,7 @@ jobs:
         run: >-
           docker compose exec -T
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
+          -e _APP_E2E_RUST_ENDPOINT
           appwrite test "$TESTS" --group="$GROUP" --log-junit tests/junit-grouped.xml
 
       - name: Run tests with the cache device down
@@ -2115,15 +2449,14 @@ jobs:
 
   benchmark:
     name: Benchmark
-    # Fork pull requests get a read-only token that cannot post the results, and
-    # a GitHub-hosted runner is too noisy to compare against anyway.
+    # Fork pull requests get a read-only token that cannot post the results.
     if: >-
       github.event_name == 'push'
       || (github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: gcrunner=${{ github.run_id }}/runner=e2e
     timeout-minutes: 20
-    needs: build
+    needs: [build, build-rust]
     permissions:
       actions: read
       contents: read
@@ -2134,7 +2467,9 @@ jobs:
       # The before stack is a worktree at an arbitrary older SHA, so its compose file
       # may not gate databases at all. Start the superset on both sides, otherwise the
       # two runs measure different amounts of idle container load rather than the diff.
-      COMPOSE_PROFILES: mariadb,mongodb
+      COMPOSE_PROFILES: mariadb,mongodb,rust
+      _APP_RUST_MODULES: retired
+      _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2155,6 +2490,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}:after"
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}" appwrite-task-stats-resources-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}" appwrite-task-stats-resources-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}" appwrite-worker-executions-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}" appwrite-worker-executions-dev:after
@@ -2170,6 +2508,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}" appwrite-worker-webhooks-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}" appwrite-worker-webhooks-dev:after
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev:after
 
           - name: Setup k6
             uses: grafana/setup-k6-action@db07bd9765aac508ef18982e52ab937fe633a065 # v1.2.1
@@ -2179,6 +2520,7 @@ jobs:
       - name: Prepare benchmark before
         id: benchmark_before_prepare
         continue-on-error: true
+        timeout-minutes: 10
         env:
           BENCHMARK_BEFORE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -2190,11 +2532,22 @@ jobs:
           else
             docker build \
               --cache-from "$IMAGE:after" \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache" \
               --target development \
               --build-arg DEBUG=false \
               --build-arg TESTING=true \
               --build-arg VERSION=dev \
               --tag "$IMAGE:before" \
+              /tmp/appwrite-benchmark-before
+          fi
+          BEFORE_STATS_RESOURCES_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_STATS_RESOURCES_IMAGE"; then
+            docker tag "$BEFORE_STATS_RESOURCES_IMAGE" appwrite-task-stats-resources-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/task-stats-resources/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/task-stats-resources/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-task-stats-resources" \
+              --tag appwrite-task-stats-resources-dev:before \
               /tmp/appwrite-benchmark-before
           fi
           BEFORE_EXEC_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${BENCHMARK_BEFORE_SHA}"
@@ -2203,6 +2556,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-executions/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-executions/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-executions" \
               --tag appwrite-worker-executions-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2212,6 +2566,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-functions/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-functions/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-functions" \
               --tag appwrite-worker-functions-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2221,6 +2576,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-mails/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-mails/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-mails" \
               --tag appwrite-worker-mails-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2230,6 +2586,7 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-screenshots/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-screenshots/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-screenshots" \
               --tag appwrite-worker-screenshots-dev:before \
               /tmp/appwrite-benchmark-before
           fi
@@ -2239,7 +2596,17 @@ jobs:
           elif [ -f /tmp/appwrite-benchmark-before/apps/worker-webhooks/Dockerfile ]; then
             docker build \
               -f /tmp/appwrite-benchmark-before/apps/worker-webhooks/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-webhooks" \
               --tag appwrite-worker-webhooks-dev:before \
+              /tmp/appwrite-benchmark-before
+          fi
+          BEFORE_RUST_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_RUST_IMAGE"; then
+            docker tag "$BEFORE_RUST_IMAGE" appwrite-rust-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/Dockerfile.rust ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/Dockerfile.rust \
+              --tag appwrite-rust-dev:before \
               /tmp/appwrite-benchmark-before
           fi
 
@@ -2255,6 +2622,9 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:before" "$IMAGE"
+          if docker image inspect appwrite-task-stats-resources-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-task-stats-resources-dev:before appwrite-task-stats-resources-dev
+          fi
           if docker image inspect appwrite-worker-executions-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-executions-dev:before appwrite-worker-executions-dev
           fi
@@ -2269,6 +2639,9 @@ jobs:
           fi
           if docker image inspect appwrite-worker-webhooks-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-webhooks-dev:before appwrite-worker-webhooks-dev
+          fi
+          if docker image inspect appwrite-rust-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-rust-dev:before appwrite-rust-dev
           fi
           docker compose up -d --wait --no-build
           for attempt in $(seq 1 10); do
@@ -2334,11 +2707,13 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:after" "$IMAGE"
+          docker tag appwrite-task-stats-resources-dev:after appwrite-task-stats-resources-dev
           docker tag appwrite-worker-executions-dev:after appwrite-worker-executions-dev
           docker tag appwrite-worker-functions-dev:after appwrite-worker-functions-dev
           docker tag appwrite-worker-mails-dev:after appwrite-worker-mails-dev
           docker tag appwrite-worker-screenshots-dev:after appwrite-worker-screenshots-dev
           docker tag appwrite-worker-webhooks-dev:after appwrite-worker-webhooks-dev
+          docker tag appwrite-rust-dev:after appwrite-rust-dev
           docker compose up -d --wait --no-build
           for attempt in $(seq 1 10); do
             if curl -fsS http://localhost:9520/v1/health/version; then
@@ -2409,6 +2784,7 @@ jobs:
       - dependencies
       - security
       - checks
+      - rust-dependencies
       - locale
       - workflows
       - static-rules
@@ -2423,13 +2799,14 @@ jobs:
       - database-compat
       - database-crate
       - build-rust
+      - spec-parity
       - e2e-rust
       - e2e-rust-dry-run
       - e2e_general
       - e2e_security
       - e2e_service
       - e2e_grouped
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-gate/runner=standard
     steps:
       - name: Check results
         env:

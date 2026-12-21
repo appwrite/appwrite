@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use utopia_cache::Cache;
 use utopia_cache::redis::aio::ConnectionManager;
-use utopia_database::Adapter;
+use utopia_database::adapter::mongo::Mongo;
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
@@ -39,6 +39,17 @@ pub struct State {
     /// `none://` connection, which counts nothing (PHP's `TimeLimit\None`).
     pub abuse: Option<ConnectionManager>,
     pub translations: Translations,
+    pub(crate) phone_codes: Option<Vec<crate::locale::phones::CallingCode>>,
+    pub(crate) country_codes: Option<Vec<String>>,
+    pub(crate) eu_codes: Option<Vec<String>>,
+    pub(crate) continent_codes: Option<Vec<String>>,
+    pub(crate) locale_currencies: Option<Vec<crate::locale::currencies::Currency>>,
+    pub(crate) locale_languages: Option<Vec<crate::locale::languages::Language>>,
+    pub(crate) organization_scopes: Option<Vec<crate::console::Scope>>,
+    pub(crate) avatars: crate::avatars::Catalogs,
+    pub(crate) console_variables: Option<crate::console::variables::Settings>,
+    pub(crate) project_scopes: Option<Vec<crate::console::Scope>>,
+    pub(crate) locale_codes: Option<Vec<crate::locale::codes::Code>>,
     pub dictionary: HashSet<String>,
     pub geo: Geo,
     pub pwned: Pwned,
@@ -54,16 +65,30 @@ pub struct State {
     pub http: HttpInstruments,
     /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
     pub dry_runs: Counter,
+    /// Confirmed Cloud creates and updates eligible for verification, before sampling.
+    pub eligible_creates: Counter,
+    /// Temporary Cloud create and update readbacks by operation, verdict and skip reason.
+    pub create_readbacks: Counter,
+    /// Concurrent after-send writer checks. Leave room for foreground requests.
+    pub readback_readers: Arc<utopia_async::sync::Semaphore>,
+    /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
+    pub dry_run_results: Counter,
+    /// `rust.writes.results`, by [`crate::shadow::WriteResult`]: a live process's writes.
+    pub write_results: Counter,
+    /// Optional per-stage results for the Sydney shadow execution list.
+    pub execution_list_reads: Option<Counter>,
     /// `unported.requests` ([`crate::unported`]).
     pub unported: Counter,
+    /// The database connections each project's lists hold ([`crate::share`]).
+    pub shares: crate::share::Shares,
     /// `fallback.requests` ([`crate::fallback`]).
     pub fallback: Counter,
-    /// Optional Frankfurt live Users usage decision diagnostic.
-    pub users_usage_decisions: Option<Counter>,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
     /// How long ready tasks wait for a runtime thread ([`crate::telemetry::RuntimeDelay`]).
     pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
+    /// How long the cache's connection takes next to a spare one ([`crate::telemetry::CacheConnections`]).
+    pub cache_connections: Option<crate::telemetry::CacheConnections>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
@@ -92,9 +117,17 @@ pub struct Backends {
 impl State {
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
+        // The API signs tokens, so it does not start without a signing key.
+        crate::config::signing_keys(&utopia_system::env_raw)?;
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
-        let shadow = Shadow::from_env();
+        let timed = match (&redis.cache, unless_none(&config.redis.cache)) {
+            (Some(cache), Some(dsn)) if config.telemetry_endpoint.is_some() => {
+                Some((cache.connections()[0].clone(), redis_client(&dsn.url())?))
+            }
+            _ => None,
+        };
+        let shadow = Shadow::from_env()?;
 
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
@@ -102,9 +135,9 @@ impl State {
         let mut pools: HashMap<String, Connections> = HashMap::new();
         let mut console: Option<Connections> = None;
         for dsn in &config.databases {
-            let engine = engine_of(&dsn.scheme).ok_or_else(|| {
+            let engine = backend_of(&dsn.scheme).ok_or_else(|| {
                 format!(
-                    "database '{}' uses '{}'; the Rust API supports mariadb, mysql and postgresql",
+                    "database '{}' uses '{}'; the Rust API supports mariadb, mysql, postgresql and mongodb",
                     dsn.name, dsn.scheme
                 )
             })?;
@@ -128,9 +161,16 @@ impl State {
         let console = console.ok_or("no database configured")?;
         pools.insert("console".to_owned(), console);
 
+        let mut dedicated = None;
         let backends = Backends {
             cache: match redis.cache {
-                Some(connection) => redis_cache(connection),
+                Some(connection) => {
+                    let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
+                    if shadow.is_none() {
+                        dedicated = dedicated_cache(connection.clone(), writer, &config);
+                    }
+                    redis_cache(connection, writer, 0)
+                }
                 None => Arc::new(utopia_cache::None),
             },
             abuse: redis.abuse,
@@ -139,9 +179,13 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        let mut state = Self::with_backends(config, hooks, shadow, backends).await?.with_telemetry(telemetry);
+        let mut state = Self::with_backends(config, hooks, shadow, backends).await?;
+        state.databases.dedicated_cache = dedicated;
+        let mut state = state.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
+        state.cache_connections = timed
+            .map(|(serving, client)| crate::telemetry::CacheConnections::start(&*state.telemetry, serving, client));
         Ok(state)
     }
 
@@ -149,25 +193,42 @@ impl State {
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
+        if let Some(cache) = &self.databases.dedicated_cache {
+            cache.set_telemetry(telemetry.clone());
+        }
         self.http = HttpInstruments::new(&*telemetry);
+        if !self.is_shadow() && utopia_system::env("_APP_RUST_DOCUMENT_LIST_408").as_deref() == Some("1") {
+            self.http.list_timeouts = Some(telemetry.counter("document.list.timeouts", Some("{request}"), None));
+        }
         self.dry_runs = dry_runs(&*telemetry);
+        self.eligible_creates = eligible_creates(&*telemetry);
+        self.create_readbacks = create_readbacks(&*telemetry);
+        self.dry_run_results = dry_run_results(&*telemetry);
+        self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
+        self.shares = crate::share::Shares::with_percent(&*telemetry, self.config.db_project_share_percent);
         self.fallback = fallback(&*telemetry);
-        self.users_usage_decisions = if !self.is_shadow()
-            && self.config.region == "fra"
-            && self.config.telemetry_service == "appwrite-rust-live"
-            && utopia_system::env("_APP_FRA_RUST_USERS_USAGE_DECISIONS").as_deref() == Some("enabled")
+        if let Some(shadow) = &self.shadow {
+            shadow.set_telemetry(&*telemetry);
+        }
+        self.execution_list_reads = if self.shadow.is_some()
+            && self.config.region == "syd"
+            && utopia_system::env("_APP_RUST_EXECUTION_LIST_DIAGNOSTIC").as_deref() == Some("enabled")
         {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                telemetry.counter("users.rust.usage.decisions", Some("{request}"), None)
+                let counter = telemetry.counter("shadow.execution.list.reads", None, None);
+                // Establish a baseline for rare failures before the first observed error.
+                for stage in ["cursor", "page", "count"] {
+                    for outcome in ["ok", "memory_signature", "other_error"] {
+                        counter.add(0, &[("stage", stage.into()), ("outcome", outcome.into())]);
+                    }
+                }
+                counter
             }))
             .ok()
         } else {
             None
         };
-        if let Some(shadow) = &self.shadow {
-            shadow.set_telemetry(&*telemetry);
-        }
         self.telemetry = telemetry;
         self
     }
@@ -221,6 +282,7 @@ impl State {
         let hostnames =
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
 
+        let edition = hooks.clone();
         Ok(Self {
             databases: Databases::new(
                 pools,
@@ -236,6 +298,7 @@ impl State {
             .with_platform_hooks(hooks.platform_hooks(&config, &publisher))
             .with_platform_cache_writer_timeout(hooks.platform_cache_writer_timeout())
             .with_project_hooks(hooks.project_hooks(&config))
+            .with_project_handle(Box::new(move |project, db| edition.project_handle(project, db)))
             .with_tenant_hooks(hooks.tenant_hooks(&config)),
             projects: ProjectStore::new(&config.region),
             cache,
@@ -243,6 +306,17 @@ impl State {
             pubsub,
             lock,
             abuse,
+            phone_codes: crate::locale::phones::load(&config.asset("app/config/locale/phones.json")).await,
+            country_codes: crate::locale::places::load(&config.asset("app/config/locale/countries.json")).await,
+            eu_codes: crate::locale::places::load_eu(&config.asset("app/config/locale/eu.json")).await,
+            continent_codes: crate::locale::places::load(&config.asset("app/config/locale/continents.json")).await,
+            locale_currencies: crate::locale::catalog::load(&config.asset("app/config/locale/currencies.json")).await,
+            locale_languages: crate::locale::catalog::load(&config.asset("app/config/locale/languages.json")).await,
+            organization_scopes: crate::console::load(&config.asset("app/config/scopes/organization.json")).await,
+            avatars: crate::avatars::Catalogs::load(&config).await,
+            console_variables: crate::console::variables::Settings::load(&config),
+            project_scopes: crate::console::load(&config.asset("app/config/scopes/project.json")).await,
+            locale_codes: crate::locale::catalog::load(&config.asset("app/config/locale/codes.json")).await,
             translations,
             dictionary,
             geo,
@@ -250,15 +324,22 @@ impl State {
             hooks,
             certified: std::sync::Mutex::default(),
             shadow,
+            shares: crate::share::Shares::with_percent(&NoTelemetry, config.db_project_share_percent),
+            readback_readers: Arc::new(utopia_async::sync::Semaphore::new((config.db_pool_size / 2).clamp(1, 32))),
             config,
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
             dry_runs: dry_runs(&NoTelemetry),
+            eligible_creates: eligible_creates(&NoTelemetry),
+            create_readbacks: create_readbacks(&NoTelemetry),
+            dry_run_results: dry_run_results(&NoTelemetry),
+            write_results: write_results(&NoTelemetry),
+            execution_list_reads: None,
             unported: unported(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
-            users_usage_decisions: None,
             profiler: None,
             runtime_delay: None,
+            cache_connections: None,
             executions,
         })
     }
@@ -303,8 +384,24 @@ impl State {
     }
 }
 
+fn eligible_creates(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("databases.creates.eligible", Some("{write}"), None)
+}
+
+fn create_readbacks(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("databases.creates.readback", Some("{write}"), None)
+}
+
 fn dry_runs(telemetry: &dyn Telemetry) -> Counter {
     telemetry.counter("shadow.dry_runs", Some("{request}"), None)
+}
+
+fn dry_run_results(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("shadow.dry_run.results", Some("{request}"), None)
+}
+
+fn write_results(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("rust.writes.results", Some("{request}"), None)
 }
 
 fn unported(telemetry: &dyn Telemetry) -> Counter {
@@ -315,15 +412,30 @@ fn fallback(telemetry: &dyn Telemetry) -> Counter {
     telemetry.counter("fallback.requests", Some("{request}"), None)
 }
 
-/// The cache adapter shared with PHP over `connection`. Entries PHP shares
-/// are in PHP's codec (app/init/registers.php: igbinary); one that does not
-/// decode, such as a JSON entry, is a miss. Rust-only entries use the
-/// native codec (`Cache::save_native`).
-fn redis_cache<C>(connection: C) -> Arc<dyn utopia_cache::DynAdapter>
+/// The cache adapter shared with PHP over `connection`, writing with
+/// `writer`. Like PHP's `Compat` (app/init/registers.php, Cloud's
+/// `Cloud\Cache::codec()`), it reads igbinary, MessagePack and JSON entries,
+/// so the two runtimes can change writer one after the other; one that does
+/// not decode is a miss. Rust-only entries use the native codec
+/// (`Cache::save_native`).
+fn redis_cache<C>(connection: C, writer: utopia_cache::AnyCodec, grace_ms: i64) -> Arc<dyn utopia_cache::DynAdapter>
 where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
-    Arc::new(utopia_cache::Redis::with_codec(connection, utopia_cache::Igbinary))
+    Arc::new(
+        utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer))
+            .with_lease_grace_window(grace_ms),
+    )
+}
+
+/// Dedicated databases can serve point reads from replicas. Reuse the cache
+/// connection pool without delaying refills on the shared database servers.
+fn dedicated_cache<C>(connection: C, writer: utopia_cache::AnyCodec, config: &Config) -> Option<Arc<Cache>>
+where
+    C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
+{
+    let ms = config.dedicated_cache_lease_grace_ms;
+    (ms > 0).then(|| Arc::new(shared_cache(redis_cache(connection, writer, ms), &config.cache_namespace)))
 }
 
 /// The cache over `adapter`. A `namespace` prefixes every key, PHP's and
@@ -436,14 +548,56 @@ fn redis_scheme(dsn: &RedisDsn) -> Result<(), BootError> {
     }
 }
 
-/// The SQL engine of a database DSN's scheme, as `app/init/registers.php` picks the adapter:
-/// `mariadb` and `mysql` (MariaDB's adapter with MySQL's differences) and `postgresql`.
+/// The adapter a database DSN's scheme opens, as `app/init/registers.php` picks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Backend {
+    /// `mariadb` and `mysql` (MariaDB's adapter with MySQL's differences) and `postgresql`.
+    Sql(Engine),
+    /// `mongodb`: `Utopia\Database\Adapter\Mongo` over `Utopia\Mongo\Client`.
+    Mongo,
+}
+
+/// The SQL engine of a database DSN's scheme: `mariadb`, `mysql` and `postgresql`.
 fn engine_of(scheme: &str) -> Option<Engine> {
     match scheme {
         "mariadb" => Some(Engine::MariaDb),
         "mysql" => Some(Engine::MySql),
         "postgresql" | "postgres" => Some(Engine::Postgres),
         _ => None,
+    }
+}
+
+/// The adapter of a database DSN's scheme: a SQL engine ([`engine_of`]) or `mongodb`.
+fn backend_of(scheme: &str) -> Option<Backend> {
+    match scheme {
+        "mongodb" => Some(Backend::Mongo),
+        _ => engine_of(scheme).map(Backend::Sql),
+    }
+}
+
+/// The client settings a `mongodb` pool connects with, as `app/init/registers.php` builds
+/// `new Client($dsnDatabase, $dsnHost, $dsnPort, $dsnUser, $dsnPass, false)`: no TLS.
+fn mongo_config(dsn: &DatabaseDsn) -> utopia_mongo::Config {
+    utopia_mongo::Config::new(&dsn.database, &dsn.host, i64::from(dsn.port), &dsn.user, &dsn.password)
+}
+
+/// One adapter of a pool: a SQL connection, or a connected MongoDB client.
+async fn open(
+    backend: Backend,
+    sql: Option<DriverConfig>,
+    mongo: Option<utopia_mongo::Config>,
+) -> utopia_database::Result<Pooled> {
+    match backend {
+        Backend::Sql(engine) => {
+            let config = sql.expect("a SQL pool has driver settings");
+            Ok(Pooled::new(Sql::connect(engine, config).await?))
+        }
+        Backend::Mongo => {
+            let config = mongo.expect("a MongoDB pool has client settings");
+            let client = utopia_mongo::Client::new(config).map_err(utopia_database::adapter::mongo::from_client)?;
+            client.connect().await.map_err(utopia_database::adapter::mongo::from_client)?;
+            Ok(Pooled::new(Mongo::new(Arc::new(client)).await?))
+        }
     }
 }
 
@@ -467,22 +621,26 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
 async fn connect(
     dsn: &DatabaseDsn,
     name: &str,
-    engine: Engine,
+    backend: Backend,
     size: usize,
     telemetry: &dyn Telemetry,
 ) -> Result<Connections, BootError> {
-    let config = driver_config(dsn, engine);
+    let sql = match backend {
+        Backend::Sql(engine) => Some(driver_config(dsn, engine)),
+        Backend::Mongo => None,
+    };
+    let mongo = (backend == Backend::Mongo).then(|| mongo_config(dsn));
     let database = dsn.database.clone();
     let pool = utopia_pools::Pool::with_telemetry(
         utopia_pools::Channel::new(),
         name,
         size.max(1),
         move || {
-            let (config, database) = (config.clone(), database.clone());
+            let (sql, mongo, database) = (sql.clone(), mongo.clone(), database.clone());
             async move {
-                let adapter = Sql::connect(engine, config).await?;
-                adapter.set_database(&database);
-                Ok::<_, utopia_database::Error>(Pooled::new(adapter))
+                let adapter = open(backend, sql, mongo).await?;
+                adapter.0.set_database(&database);
+                Ok::<_, utopia_database::Error>(adapter)
             }
         },
         10.0,
@@ -565,6 +723,26 @@ async fn connection_engines(pools: &HashMap<String, Connections>) -> HashMap<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `_APP_CACHE_CODEC` as Cloud PHP reads it: igbinary when unset, and an
+    /// unknown name is an error rather than a silent igbinary writer.
+    #[test]
+    fn cache_writer_follows_the_variable() {
+        use utopia_cache::AnyCodec;
+        for (name, writer) in [
+            ("", AnyCodec::Igbinary),
+            ("igbinary", AnyCodec::Igbinary),
+            (" IGBINARY ", AnyCodec::Igbinary),
+            ("json", AnyCodec::Json),
+            ("msgpack", AnyCodec::MessagePack),
+        ] {
+            assert_eq!(AnyCodec::named(name), Ok(writer), "{name:?}");
+        }
+        assert_eq!(
+            AnyCodec::named("protobuf"),
+            Err("Unknown _APP_CACHE_CODEC 'protobuf'; allowed: json, igbinary, msgpack.".to_owned())
+        );
+    }
 
     fn dsn(scheme: &str, port: u16) -> DatabaseDsn {
         DatabaseDsn {
@@ -660,15 +838,94 @@ mod tests {
         }
     }
 
-    /// An entry the reader cannot decode (JSON, written before the cache
-    /// moved to igbinary) is a miss, not an error; an igbinary one is read.
+    /// UTOPIA_CACHE_REDIS names an isolated test Redis. The peer runs PHP's
+    /// versioned scripts with a one-second window, independently of our builder.
     #[utopia_async::test]
-    async fn an_entry_in_another_codec_is_a_miss() {
+    async fn lease_grace_applies_to_both_purge_and_refill() {
+        use php_std::Value;
+        use utopia_cache::{AnyCodec, Redis, redis};
+
+        let Ok(url) = std::env::var("UTOPIA_CACHE_REDIS") else { return };
+        let mut connection = redis::Client::open(url).unwrap().get_connection_manager().await.unwrap();
+        let mut config = Config::from_env();
+        config.cache_namespace = "v2:".into();
+        let peer = shared_cache(
+            Arc::new(Redis::with_codec(connection.clone(), utopia_cache::Igbinary).with_lease_grace_window(1000)),
+            &config.cache_namespace,
+        );
+        assert_eq!(config.dedicated_cache_lease_grace_ms, 0);
+        assert!(dedicated_cache(connection.clone(), AnyCodec::Igbinary, &config).is_none());
+        config.dedicated_cache_lease_grace_ms = 1000;
+        let guarded = dedicated_cache(connection.clone(), AnyCodec::Igbinary, &config).unwrap();
+        let default = shared_cache(redis_cache(connection.clone(), AnyCodec::Igbinary, 0), &config.cache_namespace);
+        let mut pending = Vec::new();
+        for (api, accepts_old) in [(&default, true), (guarded.as_ref(), false)] {
+            for (clear, refill, php_purge) in [(&peer, api, true), (api, &peer, false)] {
+                for slot in ["movies:m1", "_metadata:movies"] {
+                    let key = format!("grace:{}:collection:{slot}", utopia_cache::versioned::fresh());
+                    assert!(clear.save(&key, &Value::from("before"), "row", 60).await.unwrap());
+                    if php_purge {
+                        // PHP stamps the same deadline but leaves the hash without a TTL.
+                        let removed = redis::cmd("EVAL")
+                            .arg(utopia_cache::versioned::LUA_PURGE)
+                            .arg(1)
+                            .arg(format!("v2:{key}"))
+                            .arg("")
+                            .arg(1000)
+                            .query_async::<i64>(&mut connection)
+                            .await
+                            .unwrap();
+                        assert_eq!(removed, 1);
+                    } else {
+                        assert!(clear.purge(&key, "").await.unwrap());
+                    }
+                    let ttl =
+                        redis::cmd("PTTL").arg(format!("v2:{key}")).query_async::<i64>(&mut connection).await.unwrap();
+                    if php_purge {
+                        assert_eq!(ttl, -1);
+                    } else if accepts_old {
+                        assert_eq!(ttl, -2);
+                    } else {
+                        assert!((1..=1000).contains(&ttl));
+                    }
+                    assert_eq!(refill.refill_blocked(&key).await.unwrap(), !accepts_old);
+                    let lease = refill.lease(&key).await.unwrap();
+                    let old = Value::from("old");
+                    assert_eq!(refill.save_with_lease(&key, &old, "row", &lease).await.unwrap(), accepts_old);
+                    assert_eq!(clear.load(&key, 60, "row").await.unwrap(), accepts_old.then_some(old));
+                    if accepts_old {
+                        redis::cmd("DEL").arg(format!("v2:{key}")).query_async::<()>(&mut connection).await.unwrap();
+                    } else {
+                        pending.push((key, refill));
+                    }
+                }
+            }
+        }
+        utopia_async::sleep(Duration::from_millis(1050)).await;
+        for (key, refill) in pending {
+            assert!(!refill.refill_blocked(&key).await.unwrap());
+            let lease = refill.lease(&key).await.unwrap();
+            let fresh = Value::from("fresh");
+            assert!(refill.save_with_lease(&key, &fresh, "row", &lease).await.unwrap());
+            assert_eq!(refill.load(&key, 60, "row").await.unwrap(), Some(fresh));
+            redis::cmd("DEL").arg(format!("v2:{key}")).query_async::<()>(&mut connection).await.unwrap();
+        }
+    }
+
+    /// Entries in every shared format (JSON, written before the cache moved
+    /// to igbinary, and MessagePack, which a writer may move to) are read; one
+    /// the reader cannot decode is a miss, not an error. Writes stay igbinary.
+    #[utopia_async::test]
+    async fn entries_in_every_shared_format_are_read() {
+        use utopia_cache::Codec;
         let redis = Hashes::default();
-        let cache = shared_cache(redis_cache(redis.clone()), "");
+        let cache = shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary, 0), "");
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         redis.set("users:u1", "h", format!(r#"{{"time":{now},"data":"json"}}"#).as_bytes());
-        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), None);
+        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), Some(php_std::Value::from("json")));
+        let msgpack = utopia_cache::MessagePack.encode_envelope(now as i64, &php_std::Value::from("msgpack")).unwrap();
+        redis.set("users:u1", "h", &msgpack);
+        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), Some(php_std::Value::from("msgpack")));
         redis.set("users:u1", "h", b"not a payload at all");
         assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), None);
 
@@ -684,13 +941,18 @@ mod tests {
         let redis = Hashes::default();
         let value = php_std::Value::from("x");
         assert!(
-            shared_cache(redis_cache(redis.clone()), "v2:")
+            shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary, 0), "v2:")
                 .save("Default-Cache-Console:k", &value, "h", 0)
                 .await
                 .unwrap()
         );
         assert!(redis.get("v2:default-cache-console:k", "h").is_some());
-        assert!(shared_cache(redis_cache(redis.clone()), "").save("k", &value, "h", 0).await.unwrap());
+        assert!(
+            shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary, 0), "")
+                .save("k", &value, "h", 0)
+                .await
+                .unwrap()
+        );
         assert!(redis.get("k", "h").is_some());
     }
 
@@ -736,8 +998,13 @@ mod tests {
     /// A Redis that answers every command `+OK` (`HGET` misses, `PUBLISH`
     /// reaches no one) and records which connection sent it. Returns its port.
     fn tagging_redis(received: Received) -> u16 {
+        tagging_redis_on(0, received)
+    }
+
+    /// [`tagging_redis`] on `port`, or on a free one for 0.
+    fn tagging_redis_on(port: u16, received: Received) -> u16 {
         use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().flatten().enumerate() {
@@ -804,7 +1071,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 4).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap()), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary, 0), "");
         for i in 0..8 {
             assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
         }
@@ -833,7 +1100,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 3).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap()), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary, 0), "");
         for i in 0..6 {
             assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
         }
@@ -844,6 +1111,61 @@ mod tests {
         let cache: HashSet<usize> = senders(&received, "HGET").into_iter().collect();
         assert_eq!(cache.len(), 3, "the cache's three connections: {cache:?}");
         assert!(!cache.contains(&publisher[0]), "the cache stays off pub/sub's connection");
+    }
+
+    /// The cache's connection and the spare are timed together, under their own labels, and the
+    /// cache's commands stay off the spare.
+    #[utopia_async::test]
+    async fn the_cache_s_connection_is_timed_next_to_a_spare() {
+        let received = Received::default();
+        let client = redis_client(&local("_APP_CONNECTIONS_CACHE", tagging_redis(received.clone())).url()).unwrap();
+        let serving = ConnectionManager::new(client.clone()).await.unwrap();
+        let telemetry = utopia_telemetry::MemoryTelemetry::new();
+        let every = Duration::from_millis(20);
+        let timed = crate::telemetry::CacheConnections::every(every, &telemetry, serving.clone(), client);
+        utopia_async::sleep(every * 10).await;
+        drop(timed);
+        let sent: HashSet<usize> = senders(&received, "PING").into_iter().collect();
+        assert_eq!(sent.len(), 2, "one connection each: {sent:?}");
+        let points = telemetry.points(utopia_telemetry::Kind::Histogram, "cache.connection.ping").unwrap();
+        for connection in ["serving", "spare"] {
+            assert!(points.iter().any(|p| format!("{p:?}").contains(&format!("\"{connection}\""))), "{points:?}");
+        }
+    }
+
+    /// A spare that can't connect counts as failed and is tried ever less often, while the cache's
+    /// connection is timed at every interval. Once its server is back, the next try is timed.
+    #[utopia_async::test]
+    async fn a_spare_that_cannot_connect_leaves_the_cache_s_connection_timed() {
+        let port = tagging_redis(Received::default());
+        let serving = redis_client(&local("_APP_CONNECTIONS_CACHE", port).url()).unwrap();
+        let serving = ConnectionManager::new(serving).await.unwrap();
+        // Bound, then closed: nothing listens there.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let client = redis_client(&local("_APP_CONNECTIONS_CACHE", closed).url()).unwrap();
+        let telemetry = utopia_telemetry::MemoryTelemetry::new();
+        let every = Duration::from_millis(20);
+        let timed = crate::telemetry::CacheConnections::every(every, &telemetry, serving, client);
+        utopia_async::sleep(every * 30).await;
+        use utopia_telemetry::Kind::{Counter, Histogram};
+        let pings = || telemetry.points(Histogram, "cache.connection.ping").unwrap_or_default();
+        let failures = || telemetry.values(Counter, "cache.connection.ping.failures").unwrap_or_default().len();
+        let failed = failures();
+        assert!((1..=5).contains(&failed), "{failed} failures");
+        let timed_pings = telemetry.values(Histogram, "cache.connection.ping").unwrap_or_default().len();
+        assert!(timed_pings > failed * 2, "{timed_pings} timed, {failed} failures");
+
+        tagging_redis_on(closed, Received::default());
+        let spare = || pings().iter().any(|p| format!("{p:?}").contains("\"spare\""));
+        for _ in 0..200 {
+            if spare() {
+                break;
+            }
+            utopia_async::sleep(every).await;
+        }
+        assert!(spare(), "the spare is timed again");
+        assert_eq!(failures(), failed, "by the first try after the server came back");
+        drop(timed);
     }
 
     /// With the default of one cache connection, the cache, locks and abuse
@@ -861,7 +1183,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 1).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap()), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary, 0), "");
         assert_eq!(adapter.load("k", 60, "").await.unwrap(), None);
         let mut pubsub = redis.pubsub.unwrap();
         utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg("m").query_async::<i64>(&mut pubsub).await.unwrap();
@@ -940,6 +1262,14 @@ mod tests {
         assert!(matches!(engine_of("postgresql"), Some(Engine::Postgres)));
         assert!(matches!(engine_of("postgres"), Some(Engine::Postgres)));
         assert!(engine_of("mongodb").is_none());
+        assert_eq!(backend_of("mongodb"), Some(Backend::Mongo));
+        assert_eq!(backend_of("postgresql"), Some(Backend::Sql(Engine::Postgres)));
+        assert_eq!(backend_of("sqlite"), None);
+        let mongo = mongo_config(&dsn("mongodb", 27017));
+        assert_eq!(
+            (mongo.host.as_str(), mongo.port, mongo.database.as_str(), mongo.tls),
+            ("db", 27017, "appwrite", false)
+        );
 
         let mariadb = driver_config(&dsn("mariadb", 3306), Engine::MariaDb);
         assert_eq!(mariadb, DriverConfig::mysql("db", 3306).user("user").password("password").database("appwrite"));

@@ -1,11 +1,11 @@
 import type { Models } from '@appwrite.io/console'
+import { linkOptions } from '@tanstack/react-router'
 
-export type NotificationNavigateTarget = {
-  to: string
-  params: Record<string, string>
-  search?: Record<string, string>
-  hash?: string
-}
+export type NotificationNavigateTarget =
+  | (NonNullable<ReturnType<typeof getNotificationNavigateTarget>> & {
+      hash?: string
+    })
+  | { to: (typeof TITLE_LINKS)[number]['to']; params: { projectId: string } }
 
 function normalizeResourceType(value: string | undefined): string {
   return value?.trim().toLowerCase() ?? ''
@@ -13,13 +13,13 @@ function normalizeResourceType(value: string | undefined): string {
 
 /**
  * Best-effort deep link for a console notification. A monitor alert opens the
- * alert itself; a budget alert, which belongs to an organization and no
- * project, opens the organization's billing. Returns null when the
- * notification has no project context.
+ * alert itself; a notification about an organization and no project, such as
+ * a budget or billing alert, opens the organization's billing. Returns null
+ * when the notification has neither.
  */
 export function getNotificationNavigateTarget(
   notification: Models.Notification,
-): NotificationNavigateTarget | null {
+) {
   const alertId =
     notification.subjectType === 'alerts' ? notification.subjectId?.trim() : ''
   const teamId = notification.teamId?.trim()
@@ -30,18 +30,18 @@ export function getNotificationNavigateTarget(
       : notification.projectId?.trim()
 
   if (alertId && projectId) {
-    return {
+    return linkOptions({
       to: '/projects/$projectId/monitors/alerts',
       params: { projectId },
       search: { alert: alertId },
-    }
+    })
   }
 
-  if (alertId && teamId) {
-    return {
+  if (teamId && !projectId) {
+    return linkOptions({
       to: '/organizations/$orgId/settings/billing',
       params: { orgId: teamId },
-    }
+    })
   }
 
   if (!projectId) return null
@@ -55,60 +55,60 @@ export function getNotificationNavigateTarget(
 
   if (resourceType === 'deployments' && resourceId && parentResourceId) {
     if (parentResourceType === 'functions') {
-      return {
+      return linkOptions({
         to: '/projects/$projectId/functions/$functionId/deployments/$deploymentId',
         params: {
           projectId,
           functionId: parentResourceId,
           deploymentId: resourceId,
         },
-      }
+      })
     }
     if (parentResourceType === 'sites') {
-      return {
+      return linkOptions({
         to: '/projects/$projectId/sites/$siteId/deployments/$deploymentId',
         params: {
           projectId,
           siteId: parentResourceId,
           deploymentId: resourceId,
         },
-      }
+      })
     }
   }
 
   if (resourceType === 'functions' && resourceId) {
-    return {
+    return linkOptions({
       to: '/projects/$projectId/functions/$functionId',
       params: { projectId, functionId: resourceId },
-    }
+    })
   }
 
   if (resourceType === 'sites' && resourceId) {
-    return {
+    return linkOptions({
       to: '/projects/$projectId/sites/$siteId',
       params: { projectId, siteId: resourceId },
-    }
+    })
   }
 
   if ((resourceType === 'buckets' || resourceType === 'bucket') && resourceId) {
-    return {
+    return linkOptions({
       to: '/projects/$projectId/storage/$bucketId',
       params: { projectId, bucketId: resourceId },
-    }
+    })
   }
 
   if (resourceType === 'messages' && resourceId) {
-    return {
+    return linkOptions({
       to: '/projects/$projectId/messaging/$messageId',
       params: { projectId, messageId: resourceId },
-    }
+    })
   }
 
   if (resourceType === 'executions' && parentResourceId) {
-    return {
+    return linkOptions({
       to: '/projects/$projectId/functions/$functionId',
       params: { projectId, functionId: parentResourceId },
-    }
+    })
   }
 
   if (
@@ -117,16 +117,16 @@ export function getNotificationNavigateTarget(
       resourceType === 'collections') &&
     resourceId
   ) {
-    return {
+    return linkOptions({
       to: '/projects/$projectId/databases',
       params: { projectId },
-    }
+    })
   }
 
-  return {
+  return linkOptions({
     to: '/projects/$projectId',
     params: { projectId },
-  }
+  })
 }
 
 export type NotificationLink = {
@@ -139,11 +139,7 @@ export type NotificationLink = {
  * is found by the title the server writes for them. An unknown title gets no
  * link.
  */
-const TITLE_LINKS: {
-  prefix: string
-  label: string
-  to: string
-}[] = [
+const TITLE_LINKS = [
   {
     prefix: 'Webhook deliveries have been paused',
     label: 'Open webhooks',
@@ -169,7 +165,7 @@ const TITLE_LINKS: {
     label: 'Open databases',
     to: '/projects/$projectId/databases',
   },
-]
+] as const
 
 /** The buttons a notification shows, each opening the page it names. */
 export function getNotificationLinks(

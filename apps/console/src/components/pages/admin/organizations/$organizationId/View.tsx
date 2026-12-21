@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import {
-  Activity,
   Boxes,
   DatabaseZap,
   Eye,
@@ -30,7 +29,6 @@ import { ORGANIZATION_SECTIONS, recordAdminEntity } from '@/lib/admin/entities'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
   adminOrganizationActorsQueryOptions,
-  adminOrganizationAggregationsQueryOptions,
   adminOrganizationBlockedProjectsQueryOptions,
   adminOrganizationDomainsQueryOptions,
   adminOrganizationMembershipsQueryOptions,
@@ -59,8 +57,9 @@ import { useEntityMenu } from '../../_components/EntityMenu'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
 import { SearchFilter } from '../../_components/Filters'
 import { PANE_BUTTON_CLASSNAME, PaneToolbar } from '../../_components/Pane'
-import { ThreatsTable } from '../../_components/ThreatsTable'
+import { ThreatsPane } from '../../_components/ThreatsPane'
 import { useAdminSearch } from '../../_components/use-admin-search'
+import { Usage, UsageSummary } from './Usage'
 
 const SECTIONS = ORGANIZATION_SECTIONS
 
@@ -130,7 +129,14 @@ export function View({ organizationId }: { organizationId: string }) {
       case 'domains':
         return <Domains organizationId={organizationId} />
       case 'usage':
-        return <Usage organizationId={organizationId} />
+        return (
+          <Usage
+            organizationId={organizationId}
+            organization={org}
+            actor={owner}
+            actorPending={actors.isPending}
+          />
+        )
       case 'credits':
         return (
           <BillingSection title="Credits" action="credit" actionLabel="Grant credits">
@@ -184,9 +190,7 @@ export function View({ organizationId }: { organizationId: string }) {
         )
       case 'threats':
         return (
-          <SectionPane title="Threats">
-            <ThreatsTable filters={{ teamId: organizationId }} hide={['organization']} />
-          </SectionPane>
+          <ThreatsPane scope={{ teamId: organizationId }} />
         )
       default:
         return (
@@ -298,6 +302,7 @@ function Overview({
           ]}
         />
       </Panel>
+      <UsageSummary organization={org} actor={owner} actorPending={ownerPending} />
       <Panel title="Billing">
         <Facts
           facts={[
@@ -568,55 +573,4 @@ function Domains({ organizationId }: { organizationId: string }) {
       />
     </SectionPane>
   )
-}
-
-function Usage({ organizationId }: { organizationId: string }) {
-  const { openAction } = useAdminSearch()
-  const [paging, setPaging] = useAdminPaging(organizationId)
-  const query = useQuery(adminOrganizationAggregationsQueryOptions(organizationId, paging))
-  const columns: AdminColumn<Models.AggregationTeam>[] = [
-    {
-      key: 'period',
-      header: 'Period',
-      cell: (a) => (
-        <span className="text-[13px]">
-          {new Date(a.from).toLocaleDateString()} – {new Date(a.to).toLocaleDateString()}
-        </span>
-      ),
-    },
-    { key: 'plan', header: 'Plan', cell: (a) => <PlanBadge plan={a.plan} /> },
-    { key: 'amount', header: 'Amount', cell: (a) => <Money amount={a.amount} /> },
-    { key: 'executions', header: 'Executions', cell: (a) => a.usageExecutions.toLocaleString() },
-    { key: 'bandwidth', header: 'Bandwidth', cell: (a) => formatBytes(a.usageBandwidth) },
-    { key: 'storage', header: 'Storage', cell: (a) => formatBytes(a.usageStorage) },
-    { key: 'users', header: 'Users', cell: (a) => a.usageUsers.toLocaleString() },
-  ]
-  return (
-    <SectionPane
-      title="Usage"
-      actions={
-        <Button size="sm" variant="outline" className={PANE_BUTTON_CLASSNAME} onClick={() => openAction('aggregate')}>
-          Recalculate
-        </Button>
-      }
-    >
-      <AdminTable
-        query={query}
-        paging={paging}
-        onPagingChange={setPaging}
-        itemLabel="periods"
-        emptyIcon={Activity}
-        columns={columns}
-        emptyTitle="No usage recorded"
-        emptyDescription="Usage appears once an aggregation has run."
-      />
-    </SectionPane>
-  )
-}
-
-function formatBytes(bytes: number) {
-  if (!bytes) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1000)), units.length - 1)
-  return `${(bytes / 1000 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`
 }

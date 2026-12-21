@@ -256,8 +256,9 @@ impl Store {
         }
         let mut filters = vec!["projectId = {projectId:String}".to_owned()];
         filters.extend(compiled.filters);
+        // Stop once enough latest, visible rows match. Capping count() itself scans every match.
         let sql = format!(
-            "SELECT least(count(), {{max:UInt64}}) AS total FROM {} FINAL WHERE {} FORMAT JSON",
+            "SELECT count() AS total FROM (SELECT 1 FROM {} FINAL WHERE {} LIMIT {{max:UInt64}}) FORMAT JSON",
             self.connection()?.1,
             filters.join(" AND ")
         );
@@ -408,7 +409,7 @@ fn filter_sql(query: &utopia_query::Query, params: &mut Params) -> Result<String
     let positions = |negated: bool, joiner: &str| {
         let parts: Vec<String> = values
             .iter()
-            .map(|value| format!("positionCaseSensitive({column}, {value}) {}", if negated { "= 0" } else { "> 0" }))
+            .map(|value| format!("position({column}, {value}) {}", if negated { "= 0" } else { "> 0" }))
             .collect();
         format!("({})", parts.join(joiner))
     };

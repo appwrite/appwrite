@@ -1,4 +1,5 @@
 import { jaDatabasesDictionary } from './databases'
+import { jaMongoDictionary } from './mongodb'
 import { jaSitesDictionary } from './sites'
 import { jaFunctionsDictionary } from './functions'
 import { jaAuthStorageDictionary } from './auth-storage'
@@ -12,6 +13,7 @@ import { jaPricingDictionary } from './pricing'
 import { jaVideosDictionary } from './videos'
 import { jaReviewsDictionary } from './reviews'
 import { jaSandboxesDictionary } from './sandboxes'
+import { jaAIDictionary } from './ai'
 import { jaAlternativesDictionary } from './alternatives'
 import { jaEnterpriseDictionary } from './enterprise'
 import { jaSolutionsDictionary } from './solutions'
@@ -38,8 +40,10 @@ export const jaDictionary: Record<string, string> = {
   ...jaFunctionsDictionary,
   ...jaSitesDictionary,
   ...jaDatabasesDictionary,
+  ...jaMongoDictionary,
   ...jaVideosDictionary,
   ...jaReviewsDictionary,
   ...jaOnboardingDictionary,
   ...jaSandboxesDictionary,
+  ...jaAIDictionary,
 }
