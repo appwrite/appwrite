@@ -5,6 +5,9 @@ mod probe;
 
 mod http {
     pub mod get;
+    pub mod antivirus {
+        pub mod get;
+    }
     pub mod cache {
         pub mod get;
     }
@@ -54,6 +57,7 @@ impl Module for Health {
     fn routes(&self) -> Vec<Route> {
         vec![
             http::get::ROUTE,
+            http::antivirus::get::ROUTE,
             http::cache::get::ROUTE,
             http::db::get::ROUTE,
             http::geo::get::ROUTE,

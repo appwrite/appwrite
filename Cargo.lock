@@ -384,6 +384,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "utopia-http",
+ "utopia-system",
 ]
 
 [[package]]
