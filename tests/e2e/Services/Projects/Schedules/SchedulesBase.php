@@ -3,6 +3,8 @@
 namespace Tests\E2E\Services\Projects\Schedules;
 
 use Tests\E2E\Client;
+use Utopia\Database\DateTime;
+use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\System\System;
@@ -176,6 +178,49 @@ trait SchedulesBase
         ]);
         $this->assertSame(400, $response['headers']['status-code']);
         $this->assertSame('general_cursor_not_found', $response['body']['type']);
+    }
+
+    public function testListSchedulesWithoutProjectSequence(): void
+    {
+        $projectId = $this->setupScheduleProjectData()['projectId'];
+        $resourceId = Id::unique();
+        $scheduleId = Id::unique();
+        $headers = $this->scheduleReadHeaders();
+        $path = "/projects/$projectId/schedules";
+
+        // The current create endpoint always supplies the project sequence.
+        $this->withFactory(function ($factory) use ($scheduleId, $projectId, $resourceId): void {
+            $factory->platform()->createDocument('schedules', new Document([
+                '$id' => $scheduleId,
+                'projectId' => $projectId,
+                'resourceType' => 'function',
+                'resourceId' => $resourceId,
+                'resourceUpdatedAt' => DateTime::now(),
+                'schedule' => '0 0 * * *',
+                'active' => false,
+                'region' => System::getEnv('_APP_REGION', 'default'),
+            ]));
+        });
+
+        try {
+            $response = $this->client->call(Client::METHOD_GET, "$path/$scheduleId", $headers);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($scheduleId, $response['body']['$id']);
+
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+                'queries' => [Query::equal('resourceId', [$resourceId])->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(1, $response['body']['total']);
+            $this->assertSame([$scheduleId], array_column($response['body']['schedules'], '$id'));
+
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers, [
+                'queries' => [Query::cursorAfter($scheduleId)->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+        } finally {
+            $this->withFactory(fn ($factory) => $factory->platform()->deleteDocument('schedules', $scheduleId));
+        }
     }
 
     public function testListSchedules(): void
