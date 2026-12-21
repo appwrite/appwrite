@@ -128,7 +128,7 @@ function isBlankFormValue(value: unknown): boolean {
   return (
     value === null ||
     value === undefined ||
-    value === '' ||
+    (typeof value === 'string' && value.trim() === '') ||
     (Array.isArray(value) && value.length === 0)
   )
 }
@@ -137,7 +137,8 @@ function isBlankFormValue(value: unknown): boolean {
  * Sparse update body for the row drawer.
  *
  * Compare the live form to the values loaded into the editor so an untouched
- * `""` stays omitted even after save rewrites that blank to `null`. An
+ * blank, including a whitespace-only string, stays omitted after save rewrites
+ * it to `null`. An
  * explicit Null toggle changes the form value, so `null` is sent. Also keep a
  * converted field when save itself rewrote it, such as a generated embedding.
  */
