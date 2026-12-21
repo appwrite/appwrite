@@ -727,6 +727,21 @@ mod tests {
         assert!(points[0].attributes.iter().any(|(name, value)| name == "reason" && *value == "disabled".into()));
     }
 
+    /// A user agent PHP's clients send with a Latin-1 byte (read as U+FFFD) or in UTF-8: forwarded
+    /// as is, though http 1.6 refuses non-ASCII text from a `&str`.
+    #[utopia_async::test]
+    async fn php_serves_a_declined_request_with_a_non_ascii_header() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let mut service = FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "notFound" });
+
+        for agent in ["Chrome Caf\u{FFFD}/1.0", "Chrome Café/1.0"] {
+            assert_eq!(answer(&mut service, "POST", &[("user-agent", agent), ("cookie", "a=é")]).await, (200, false));
+        }
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(outcomes(&telemetry), ["forwarded"; 2]);
+    }
+
     #[utopia_async::test]
     async fn php_serves_unmatched_requests_once() {
         let (endpoint, sent) = php();

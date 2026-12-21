@@ -10,9 +10,9 @@ use Utopia\Database\Document;
  * The stored JSON is `{data, iv, tag, key}`, the key named as
  * `{projectInternalId}:{keyVersion}`. A `key` means AES-256-GCM with that project
  * key, so the value carries no `method` or `version`. The authenticated data is
- * the project, collection and attribute where the value is stored, not taken from
- * the value, so a value copied to another project, collection or attribute does
- * not decrypt. A value that does not decrypt is an error: it is never retried
+ * the project, collection, attribute and row (`$id`) where the value is stored, not
+ * taken from the value, so a value copied to another project, collection, attribute
+ * or row does not decrypt. A value that does not decrypt is an error: it is never retried
  * with another key.
  */
 final class Cipher
@@ -39,12 +39,13 @@ final class Cipher
      * The JSON stored for a plaintext encrypted with the project's key of the given version.
      *
      * @param string $project internal id of the project that owns the value, from {@see Owner::getProject()}
+     * @param string $id `$id` of the row the value is stored in
      *
      * @throws \RuntimeException When the project key is missing or does not unwrap, or encryption fails
      */
-    public function encrypt(#[\SensitiveParameter] string $plaintext, string $project, string $collection, string $attribute, int $keyVersion): string
+    public function encrypt(#[\SensitiveParameter] string $plaintext, string $project, string $collection, string $attribute, string $id, int $keyVersion): string
     {
-        self::assertStoredAt($project, $collection, $attribute);
+        self::assertStoredAt($project, $collection, $attribute, $id);
 
         if ($keyVersion < 1) {
             throw new \RuntimeException('Project key version must be 1 or more.');
@@ -53,7 +54,7 @@ final class Cipher
         $key = $this->key($project, $keyVersion);
         $iv = \random_bytes(self::IV_LENGTH);
         $tag = '';
-        $data = \openssl_encrypt($plaintext, self::METHOD, $key, 0, $iv, $tag, self::aad($project, $collection, $attribute), self::TAG_LENGTH);
+        $data = \openssl_encrypt($plaintext, self::METHOD, $key, 0, $iv, $tag, self::aad($project, $collection, $attribute, $id), self::TAG_LENGTH);
 
         if ($data === false) {
             throw new \RuntimeException('Failed to encrypt value.');
@@ -72,12 +73,13 @@ final class Cipher
      *
      * @param array<string, mixed> $value
      * @param string $project internal id of the project that owns the value, from {@see Owner::getProject()}
+     * @param string $id `$id` of the row the value is read from
      *
      * @throws \RuntimeException When the value is malformed or carries other fields, names another project's key, its key is missing, or it does not decrypt
      */
-    public function decrypt(array $value, string $project, string $collection, string $attribute): string
+    public function decrypt(array $value, string $project, string $collection, string $attribute, string $id): string
     {
-        self::assertStoredAt($project, $collection, $attribute);
+        self::assertStoredAt($project, $collection, $attribute, $id);
 
         $name = $collection . '.' . $attribute;
         $keyId = $value['key'] ?? null;
@@ -113,7 +115,7 @@ final class Cipher
         }
 
         $key = $this->key($project, (int) $keyVersion);
-        $plaintext = \openssl_decrypt($data, self::METHOD, $key, 0, $iv, $tag, self::aad($project, $collection, $attribute));
+        $plaintext = \openssl_decrypt($data, self::METHOD, $key, 0, $iv, $tag, self::aad($project, $collection, $attribute, $id));
 
         if ($plaintext === false) {
             throw new \RuntimeException("Encrypted value of {$name} does not decrypt with project key {$keyId}.");
@@ -122,10 +124,10 @@ final class Cipher
         return $plaintext;
     }
 
-    private static function assertStoredAt(string $project, string $collection, string $attribute): void
+    private static function assertStoredAt(string $project, string $collection, string $attribute, string $id): void
     {
-        if ($project === '' || $collection === '' || $attribute === '') {
-            throw new \RuntimeException('An encrypted value needs its project, collection and attribute.');
+        if ($project === '' || $collection === '' || $attribute === '' || $id === '') {
+            throw new \RuntimeException('An encrypted value needs its project, collection, attribute and row $id.');
         }
     }
 
@@ -144,11 +146,11 @@ final class Cipher
     }
 
     /**
-     * Authenticated data: the project, collection and attribute where the value is stored.
+     * Authenticated data: the project, collection, attribute and row where the value is stored.
      */
-    private static function aad(string $project, string $collection, string $attribute): string
+    private static function aad(string $project, string $collection, string $attribute, string $id): string
     {
-        return self::AAD_PREFIX . '|' . $project . '|' . $collection . '|' . $attribute;
+        return self::AAD_PREFIX . '|' . $project . '|' . $collection . '|' . $attribute . '|' . $id;
     }
 
     /**

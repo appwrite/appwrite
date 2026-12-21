@@ -7,6 +7,7 @@ use utopia_validators::object::Text;
 
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
 use appwrite_core::database::{LIMIT_COUNT, collections};
+use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
@@ -14,11 +15,26 @@ use appwrite_core::{Error, ErrorType, Result};
 use super::Bucket;
 use crate::{FILES_READ, model};
 
+appwrite_core::params! { spec Params {
+    appwrite_core::param!("bucketId", params::Uid, "Storage bucket unique ID. You can create a new storage bucket using the Storage service [server integration](https://appwrite.io/docs/server/storage#createBucket)."),
+    appwrite_core::param!("queries", params::StaticQueries("Files"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: name, folder, signature, mimeType, sizeOriginal, chunksTotal, chunksUploaded"),
+    appwrite_core::param!("search", params::Text(256, ""), "Search term to filter your list results. Max length: 256 chars."),
+    appwrite_core::param!("total", params::Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
+
+const SDK: params::Contract = crate::contract::files(
+    "List files",
+    "Get a list of all the user files. You can use the query params to filter your results.",
+    Params::FIELDS,
+    &[(200, "fileList")],
+);
+
 pub const ROUTE: Route = route!(
     GET "/v1/storage/buckets/:bucketId/files",
     name: "listFiles",
     scopes: FILES_READ,
     usage: "bucket/{request.bucketId}",
+    contract: SDK,
     action: action
 );
 

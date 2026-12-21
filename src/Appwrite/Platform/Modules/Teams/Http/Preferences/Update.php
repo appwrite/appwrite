@@ -35,8 +35,7 @@ class Update extends Action
             ->label('event', 'teams.[teamId].update.prefs')
             ->label('scope', 'teams.write')
             ->label('audits.event', 'team.update')
-            ->label('audits.resource', 'team/{response.$id}')
-            ->label('audits.userId', '{response.$id}')
+            ->label('audits.resource', 'team/{request.teamId}')
             ->label('sdk', new Method(
                 namespace: 'teams',
                 group: 'teams',

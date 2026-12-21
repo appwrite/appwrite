@@ -4,11 +4,10 @@
 use appwrite_core::Result;
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::filters::decode_format_options;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::response::rules::{
     Content, Default::*, Model, Plain, Rule, array, key, optional, output, rule, unfiltered,
 };
-use appwrite_core::unported::refuse;
 use utopia_database::value::to_plain;
 use utopia_database::{Collection, Database, Document, Value};
 
@@ -110,7 +109,7 @@ pub(super) fn index(api: Api, doc: &Document) -> Result<Content> {
     output(if api == Api::Tables { &COLUMN_INDEX } else { &INDEX }, doc, false, &[])
 }
 
-pub(super) fn collection(context: &mut Context, db: &Database, api: Api, doc: &Document) -> Result<Content> {
+pub(super) fn collection(context: &mut ActionContext<'_>, db: &Database, api: Api, doc: &Document) -> Result<Content> {
     let mut out = output(&COLLECTION, doc, false, &[])?;
     let security = if api == Api::Tables { "rowSecurity" } else { "documentSecurity" };
     out.set(key(security), Plain::Bool(doc.boolean("documentSecurity").unwrap_or(false)));
@@ -125,13 +124,13 @@ pub(super) fn collection(context: &mut Context, db: &Database, api: Api, doc: &D
     out.set(key("indexes"), Plain::Array(Content::from_list(indexes)));
     let width = Collection::from_document(doc)
         .and_then(|c| db.adapter().attribute_width(&c))
-        .map_err(|_| refuse(context, Unported::SchemaModel))?;
+        .map_err(|_| context.refuse(Unported::SchemaModel))?;
     out.set(key("bytesMax"), Plain::Int(db.adapter().limits().document_size));
     out.set(key("bytesUsed"), Plain::Int(width));
     Ok(out)
 }
 
-pub(super) fn attribute(context: &mut Context, api: Api, mut doc: Document) -> Result<Content> {
+pub(super) fn attribute(context: &mut ActionContext<'_>, api: Api, mut doc: Document) -> Result<Content> {
     decode_format_options(&mut doc);
     if doc.string("type").as_deref() == Some("biginteger") {
         doc.put("type", Value::from("bigint"));
@@ -168,7 +167,7 @@ pub(super) fn attribute(context: &mut Context, api: Api, mut doc: Document) -> R
         "string" if matches!(format.as_str(), "ip" | "url" | "email" | "enum") => {
             if format == "enum" {
                 if !matches!(doc.get("elements"), Some(Value::Array(_))) {
-                    return Err(refuse(context, Unported::SchemaModel));
+                    return Err(context.refuse(Unported::SchemaModel));
                 }
                 out.set(key("elements"), field("elements"));
             }
@@ -187,7 +186,7 @@ pub(super) fn attribute(context: &mut Context, api: Api, mut doc: Document) -> R
             out.set(key("format"), doc.get("format").map(to_plain).unwrap_or_else(|| Plain::from("datetime")));
         }
         "boolean" | "point" | "linestring" | "polygon" => {}
-        _ => return Err(refuse(context, Unported::SchemaModel)),
+        _ => return Err(context.refuse(Unported::SchemaModel)),
     }
     out.set(key("default"), field("default"));
     Ok(out)

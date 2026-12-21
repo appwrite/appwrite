@@ -396,3 +396,88 @@ async fn typed_dispatch_validates_named_inputs_before_calling_the_action() {
     assert_eq!(CALLS.load(Ordering::Relaxed), 2);
     remove_databases("typed_dispatch");
 }
+
+#[utopia_async::test]
+async fn team_updates_check_access_and_replace_only_the_requested_fields() {
+    use support::{BOB, send_body};
+
+    let platform = serving("updates", "{}").await;
+    let json = ("content-type", "application/json");
+    let path = "/v1/teams/team1";
+    let prefs = "/v1/teams/team1/prefs";
+    let rename = r#"{"name":"Crew two"}"#;
+    let replace = r#"{"prefs":{"flags":[true,false]}}"#;
+    for (target, body) in [(path, rename), (prefs, replace)] {
+        let denied = send_body(&platform, "PUT", target, &[BOB, json], body.into()).await;
+        assert_eq!(denied.refusal(), (401, "user_unauthorized"));
+        let hidden = send_body(&platform, "PUT", target, &[DEE, json], body.into()).await;
+        assert_eq!(hidden.refusal(), (404, "team_not_found"));
+    }
+    let before = get(&platform, path, &[ADA]).await;
+    assert_eq!(before.body["name"], "Crew");
+    assert_eq!(before.body["prefs"], json!({"theme":"dark"}));
+
+    let owner = [ADA, json];
+    let renamed = send_body(&platform, "PUT", path, &owner, rename.into()).await;
+    assert_eq!(renamed.status, 200);
+    assert_eq!(renamed.body["name"], "Crew two");
+    assert_eq!(renamed.body["prefs"], before.body["prefs"]);
+    for _ in 0..2 {
+        let result = send_body(&platform, "PUT", prefs, &owner, replace.into()).await;
+        assert_eq!(result.status, 200);
+        assert_eq!(result.body, json!({"flags":[true,false]}));
+        assert_eq!(get(&platform, prefs, &[ADA]).await.body, result.body);
+    }
+    let invalid = send_body(&platform, "PUT", prefs, &owner, r#"{"prefs":{"$id":42}}"#.into()).await;
+    assert_eq!(invalid.refusal(), (400, "document_invalid_structure"));
+    assert_eq!(get(&platform, prefs, &[ADA]).await.body, json!({"flags":[true,false]}));
+    let cleared = send_body(&platform, "PUT", prefs, &owner, r#"{"prefs":{}}"#.into()).await;
+    assert_eq!(cleared.status, 200);
+    assert_eq!(cleared.body, json!({}));
+    let after = get(&platform, path, &[ADA]).await;
+    assert_eq!(after.body["name"], "Crew two");
+    assert_eq!(after.body["prefs"], json!({}));
+    remove_databases("updates");
+}
+
+#[utopia_async::test]
+async fn deleting_a_team_cleans_up_only_its_memberships() {
+    let pools = pools("team-delete").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let api = support::platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
+    let path = "/v1/teams/team1";
+    assert_eq!(support::send(&api, "DELETE", path, &[support::BOB]).await.status, 401);
+    assert_eq!(support::send(&api, "DELETE", path, &[ADA]).await.status, 204);
+    assert_eq!(get(&api, path, &[ADA]).await.status, 404);
+    for id in ["m0", "m1", "m2", "m3", "m5"] {
+        assert!(db.get_document("memberships", id, Vec::new(), false).await.unwrap().is_empty());
+    }
+    assert!(!db.get_document("memberships", "m4", Vec::new(), false).await.unwrap().is_empty());
+    remove_databases("team-delete");
+}
+
+#[utopia_async::test]
+async fn team_creation_is_atomic_and_server_keys_do_not_join() {
+    let platform = serving("team-create", "{}").await;
+    let json = ("content-type", "application/json");
+    let payload = r#"{"teamId":"new-team","name":"New","roles":["editor"]}"#;
+    let created = support::send_body(&platform, "POST", "/v1/teams", &[ADA, json], payload.into()).await;
+    assert_eq!(created.status, 201);
+    assert_eq!(created.body["total"], 1);
+    let retry = support::send_body(&platform, "POST", "/v1/teams", &[ADA, json], payload.into()).await;
+    assert_eq!(retry.refusal(), (409, "team_already_exists"));
+    let members = get(&platform, "/v1/teams/new-team/memberships", &[ADA]).await;
+    assert_eq!(members.body["total"], 1);
+    let member = &members.body["memberships"][0];
+    assert_eq!(member["confirm"], true);
+    assert_eq!(member["roles"], json!(["editor", "owner"]));
+
+    let writer = key(&["teams.write"]);
+    let headers = [("x-appwrite-key", writer.as_str()), json];
+    let payload = r#"{"teamId":"unique()","name":"Service"}"#;
+    let server = support::send_body(&platform, "POST", "/v1/teams", &headers, payload.into()).await;
+    assert_eq!(server.status, 201);
+    assert_eq!(server.body["total"], 0);
+    assert_ne!(server.body["$id"], "unique()");
+    remove_databases("team-create");
+}

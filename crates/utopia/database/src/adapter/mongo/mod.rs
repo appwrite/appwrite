@@ -570,6 +570,10 @@ impl Adapter for Mongo {
         self.transaction_session().is_some()
     }
 
+    fn engine_name(&self) -> &'static str {
+        "mongodb"
+    }
+
     /// `setDatabase()`: also points the client at it, so operations follow
     /// it like every other adapter's. A name the client refuses as empty
     /// points it back at the database it was built for.
