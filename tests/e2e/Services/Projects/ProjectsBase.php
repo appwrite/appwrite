@@ -60,13 +60,13 @@ trait ProjectsBase
         $this->assertSame('', $byId['mcp.install']['actorType']);
 
         $missing = $this->client->call(Client::METHOD_GET, '/projects/' . Id::unique() . '/stages', $headers);
-        $this->assertSame(404, $missing['headers']['status-code']);
-        $this->assertSame('project_not_found', $missing['body']['type']);
+        $this->assertSame(401, $missing['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $missing['body']['type']);
 
         $headers['cookie'] = 'a_session_console=' . $other['session'];
         $denied = $this->client->call(Client::METHOD_GET, $path, $headers);
-        $this->assertSame(404, $denied['headers']['status-code']);
-        $this->assertSame('project_not_found', $denied['body']['type']);
+        $this->assertSame(401, $denied['headers']['status-code']);
+        $this->assertSame('user_unauthorized', $denied['body']['type']);
     }
 
     /**
