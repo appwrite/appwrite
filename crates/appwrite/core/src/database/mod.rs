@@ -571,12 +571,20 @@ async fn get_project_sequence(platform: &Database, project_id: &str) -> std::res
     Ok(project.sequence().map(to_text).unwrap_or_default())
 }
 
-/// Whether `database` is the platform database `platform`: no shared tables, the platform's
-/// namespace and its pool's hostname, as `Owner::getProject()` tells.
+/// `Owner::isPlatform()`: whether `database` is the platform database `platform`. No shared
+/// tables, the platform's namespace, and the same adapter or pool; only adapters of their own,
+/// which hold their connection, are told apart by hostname.
 pub(crate) async fn is_platform(database: &Database, platform: &Database) -> bool {
-    !database.shared_tables()
-        && database.namespace() == platform.namespace()
-        && matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b)
+    if database.shared_tables() || database.namespace() != platform.namespace() {
+        return false;
+    }
+    if Arc::ptr_eq(database.adapter(), platform.adapter()) {
+        return true;
+    }
+    if let (Some(pool), Some(platform)) = (database.adapter().pool_name(), platform.adapter().pool_name()) {
+        return pool == platform;
+    }
+    matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b)
 }
 
 /// `Owner::getPlatformProject()`: the project a row of a platform collection belongs to.
@@ -586,6 +594,8 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
         // The console's own users, and what signs them in.
         "users" | "tokens" | "authenticators" | "challenges" | "sessions" | "devices" | "identities"
         | "memberships" | "providers" => CONSOLE_PROJECT.to_owned(),
+        // Cloud's console collections, which CE's schema does not have
+        "ssoProviders" | "appKeys" | "paymentMethods" | "billingInvoices_v2" => CONSOLE_PROJECT.to_owned(),
         "projects" => document.sequence().map(to_text).unwrap_or_default(),
         "schedules" => match text("resourceType").as_str() {
             "function" | "execution" | "message" => text("projectInternalId"),
@@ -630,13 +640,13 @@ mod tests {
         assert_eq!(get_platform_project("transfers", &key("teams")), "");
     }
 
-    /// The schedules cases PHP's `OwnerTest` runs too (`tests/resources/encryption/schedule-owners.json`):
+    /// The platform rows PHP's `OwnerTest` runs too (`tests/resources/encryption/platform-owners.json`):
     /// the same owner, or none, which [`project_keys::decrypt`] refuses as PHP does.
     #[test]
-    fn schedules_belong_to_the_project_php_names() {
+    fn platform_rows_belong_to_the_project_php_names() {
         filters::tests::serial(async {
             let fixture: serde_json::Value =
-                serde_json::from_str(include_str!("../../../../../tests/resources/encryption/schedule-owners.json"))
+                serde_json::from_str(include_str!("../../../../../tests/resources/encryption/platform-owners.json"))
                     .unwrap();
             // No statement timeout: SQLite has none.
             let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
@@ -667,9 +677,47 @@ mod tests {
 
             for case in fixture["cases"].as_array().unwrap() {
                 let name = case["name"].as_str().unwrap();
-                let owner = get_project(&platform, true, "schedules", &document(&case["document"])).await;
+                let collection = case["collection"].as_str().unwrap();
+                let owner = get_project(&platform, true, collection, &document(&case["document"])).await;
                 assert_eq!(owner, Ok(case["owner"].as_str().unwrap_or_default().to_owned()), "{name}");
             }
+        });
+    }
+
+    /// `Owner::isPlatform()`: a handle is the platform's when it is the same adapter, or both draw
+    /// from the same pool. Pools are told apart by name, not by the host their connections name,
+    /// which two pools on one database server share.
+    #[test]
+    fn the_platform_handle_is_told_by_its_pool_not_its_host() {
+        filters::tests::serial(async {
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let handle = |adapter: Arc<dyn Adapter>| {
+                let database = Database::new(adapter, cache.clone());
+                database.set_database("appwrite");
+                database.set_namespace("_console");
+                database
+            };
+            let (console, main) = (sqlite_pool("console").await, sqlite_pool("database_db_main").await);
+            let platform = handle(console.adapter("db.internal", None));
+
+            // The same adapter, or another over the same pool, possibly behind a dry run's overlay.
+            assert!(is_platform(&platform, &platform).await);
+            assert!(is_platform(&handle(console.adapter("db.internal", None)), &platform).await);
+            let overlay = Arc::new(Overlay::new(console.adapter("db.internal", None), Buffer::new()));
+            assert!(is_platform(&handle(overlay), &platform).await);
+
+            // Another pool on the same server, in the platform's namespace, is not the platform.
+            assert!(!is_platform(&handle(main.adapter("db.internal", None)), &platform).await);
+            let overlay = Arc::new(Overlay::new(main.adapter("db.internal", None), Buffer::new()));
+            assert!(!is_platform(&handle(overlay), &platform).await);
+
+            // Shared tables, or another namespace, never are.
+            let shared = handle(console.adapter("db.internal", None));
+            shared.set_shared_tables(true);
+            assert!(!is_platform(&shared, &platform).await);
+            let other = handle(console.adapter("db.internal", None));
+            other.set_namespace("_42");
+            assert!(!is_platform(&other, &platform).await);
         });
     }
 

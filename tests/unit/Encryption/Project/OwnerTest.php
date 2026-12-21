@@ -37,7 +37,7 @@ final class OwnerTest extends TestCase
 
     private const string MASTER_KEY = '_APP_OPENSSL_KEY_V3';
 
-    private const string SCHEDULE_OWNERS = __DIR__ . '/../../../resources/encryption/schedule-owners.json';
+    private const string PLATFORM_OWNER_CASES = __DIR__ . '/../../../resources/encryption/platform-owners.json';
 
     /**
      * Every encrypted attribute of the platform database, a row of its collection,
@@ -290,30 +290,30 @@ final class OwnerTest extends TestCase
     }
 
     /**
-     * The schedules cases Rust's get_project() runs too (tests/resources/encryption/schedule-owners.json).
+     * The platform rows Rust's get_project() runs too (tests/resources/encryption/platform-owners.json).
      */
-    public static function scheduleOwners(): \Iterator
+    public static function platformOwnerCases(): \Iterator
     {
-        $fixture = \json_decode((string) \file_get_contents(self::SCHEDULE_OWNERS), true);
+        $fixture = \json_decode((string) \file_get_contents(self::PLATFORM_OWNER_CASES), true);
         foreach ($fixture['cases'] as $case) {
-            yield $case['name'] => [$case['document'], $case['owner']];
+            yield $case['name'] => [$case['collection'], $case['document'], $case['owner']];
         }
     }
 
     /**
-     * @param array<string, mixed> $schedule
+     * @param array<string, mixed> $row
      */
-    #[DataProvider('scheduleOwners')]
-    public function testAScheduleBelongsToTheProjectRustNamesToo(array $schedule, ?string $owner): void
+    #[DataProvider('platformOwnerCases')]
+    public function testAPlatformRowBelongsToTheProjectRustNamesToo(string $collection, array $row, ?string $owner): void
     {
         $platform = $this->factory()->platform();
         $this->storedProject($platform, 'project42', '42');
 
         if ($owner === null) {
-            $this->expectExceptionObject(new \RuntimeException("No owning project for encrypted values of collection 'schedules'."));
+            $this->expectExceptionObject(new \RuntimeException("No owning project for encrypted values of collection '{$collection}'."));
         }
 
-        $this->assertSame($owner, Owner::getProject($platform, $platform, 'schedules', new Document($schedule)));
+        $this->assertSame($owner, Owner::getProject($platform, $platform, $collection, new Document($row)));
     }
 
     public function testATransferOfAResourceOtherThanAProjectHasNoProject(): void
