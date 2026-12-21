@@ -531,18 +531,44 @@ fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
 
 /// `Owner::getProject()`: the internal id of the project owning a row of `collection` read through
 /// `database`, told only by where the row lives; empty where PHP throws because it cannot be told.
-/// `platform` is whether `database` is the platform database ([`is_platform`]).
-pub(crate) fn get_project(database: &Database, platform: bool, collection: &str, document: &Document) -> String {
+/// `platform` is whether `database` is the platform database ([`is_platform`]). Fails only when a
+/// backup schedule's project cannot be read.
+pub(crate) async fn get_project(
+    database: &Database,
+    platform: bool,
+    collection: &str,
+    document: &Document,
+) -> std::result::Result<String, String> {
     if database.shared_tables() {
         let tenant = if database.tenant_per_document() { document.tenant() } else { Some(database.tenant()) };
-        return tenant.map(|tenant| to_text(&tenant)).unwrap_or_default();
+        return Ok(tenant.map(|tenant| to_text(&tenant)).unwrap_or_default());
     }
     let namespace = database.namespace();
     if platform {
-        return get_platform_project(collection, document);
+        let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
+        // Backup schedules name their project only by its ID
+        if collection == "schedules" && text("resourceType") == "backup" {
+            return get_project_sequence(database, &text("projectId")).await;
+        }
+        return Ok(get_platform_project(collection, document));
     }
     // A project with tables of its own is in namespace `_<project internal id>`.
-    namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default()
+    Ok(namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default())
+}
+
+/// `Owner::getProjectSequence()`: the internal id of the project `project_id`, read on the platform
+/// handle `platform` as PHP reads it (authorization skipped, through the document cache); empty
+/// when it names none or the project does not exist.
+async fn get_project_sequence(platform: &Database, project_id: &str) -> std::result::Result<String, String> {
+    if project_id.is_empty() {
+        return Ok(String::new());
+    }
+    let project = platform
+        .authorization()
+        .skip(platform.get_document("projects", project_id, Vec::new(), false))
+        .await
+        .map_err(|e| format!("Project {project_id} is not readable: {e}"))?;
+    Ok(project.sequence().map(to_text).unwrap_or_default())
 }
 
 /// Whether `database` is the platform database `platform`: no shared tables, the platform's
@@ -567,7 +593,7 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
             "monitor" | "escalation" => Some(text("projectInternalId"))
                 .filter(|project| !project.is_empty())
                 .unwrap_or_else(|| CONSOLE_PROJECT.to_owned()),
-            // Backup schedules name their project only by its ID, which only PHP looks up
+            // Backup schedules ([`get_project`] looks theirs up) and unknown types have none
             _ => String::new(),
         },
         "webhooks" | "installations" => text("projectInternalId"),
@@ -612,7 +638,9 @@ mod tests {
             let fixture: serde_json::Value =
                 serde_json::from_str(include_str!("../../../../../tests/resources/encryption/schedule-owners.json"))
                     .unwrap();
-            let databases = databases().await;
+            // No statement timeout: SQLite has none.
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await;
             let platform = databases.platform(Databases::unchecked()).unwrap();
             platform.create(None).await.unwrap();
             let projects = utopia_database::Collection::create(
