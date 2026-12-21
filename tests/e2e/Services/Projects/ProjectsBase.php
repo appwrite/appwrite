@@ -17,6 +17,51 @@ trait ProjectsBase
     private static array $cachedProjectWithAuthLimit = [];
     private static array $cachedProjectWithServicesDisabled = [];
 
+    public function testListStages(): void
+    {
+        $current = $this->getProject()['$id'];
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $current,
+        ], $this->getHeaders());
+        $projectId = $current === 'console' ? $this->setupProjectData()['projectId'] : $current;
+        $path = "/projects/$projectId/stages";
+        if ($current === 'console') {
+            $updated = $this->client->call(Client::METHOD_PATCH, $path . '/cli.install', $headers, ['skip' => true]);
+            $this->assertSame(200, $updated['headers']['status-code']);
+            $this->assertSame('skipped', $updated['body']['status']);
+        }
+
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust !== '') {
+            $this->client->setEndpoint($rust);
+            $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+            $headers['x-appwrite-fallback'] = '1';
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, $path, $headers);
+        if ($current !== 'console') {
+            $this->assertSame(401, $response['headers']['status-code']);
+            return;
+        }
+
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(['stages'], \array_keys($response['body']));
+        $stages = $response['body']['stages'];
+        $methods = \array_keys(\Utopia\Config\Config::getParam('onboarding'));
+        $this->assertSame($methods, \array_column($stages, 'id'));
+        $this->assertSame($methods, \array_column($stages, 'sdk'));
+        $byId = \array_column($stages, null, 'id');
+        $this->assertSame($updated['body'], $byId['cli.install']);
+        $this->assertSame('pending', $byId['mcp.install']['status']);
+        $this->assertSame('', $byId['mcp.install']['at']);
+        $this->assertSame('', $byId['mcp.install']['actorType']);
+
+        $missing = $this->client->call(Client::METHOD_GET, '/projects/' . Id::unique() . '/stages', $headers);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('project_not_found', $missing['body']['type']);
+    }
+
     /**
      * Setup and cache a basic project with team
      */

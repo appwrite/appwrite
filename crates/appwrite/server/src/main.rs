@@ -229,6 +229,7 @@ mod tests {
             "/v1/functions",
             "/v1/sites",
             "/v1/health",
+            "/v1/projects",
             "/v1/avatars",
             "/v1/locale",
             "/v1/proxy",
@@ -275,6 +276,7 @@ mod tests {
         let routes = super::routes(super::runtime_modules().map(|(module, _)| module));
         for path in [
             "/v1/locale",
+            "/v1/projects/:projectId/stages",
             "/v1/avatars/qr",
             "/v1/avatars/initials",
             "/v1/avatars/flags/:code",
