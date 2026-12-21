@@ -378,9 +378,12 @@ pub fn parse_clickhouse_datetime(raw: &str) -> Result<i64, String> {
     if trimmed.is_empty() {
         return Err(format!("invalid ClickHouse datetime: '{trimmed}'"));
     }
-    php_std::datetime::DateTime::new(trimmed.as_bytes(), None, &php_std::datetime::TzInfo::utc())
-        .map(|dt| dt.timestamp())
-        .map_err(|error| format!("invalid ClickHouse datetime '{trimmed}': {error}"))
+    let parsed = php_std::datetime::DateTime::new(trimmed.as_bytes(), None, &php_std::datetime::TzInfo::utc())
+        .map_err(|error| format!("invalid ClickHouse datetime '{trimmed}': {error}"))?;
+    if !(1..=9999).contains(&parsed.fields().0) {
+        return Err(format!("invalid ClickHouse datetime: '{trimmed}'"));
+    }
+    Ok(parsed.timestamp())
 }
 
 fn parse_json_i64(value: &Value) -> Result<i64, String> {

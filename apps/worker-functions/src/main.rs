@@ -989,9 +989,8 @@ fn parse_timestamp_unix(raw: &str) -> Option<i64> {
     if trimmed.is_empty() {
         return None;
     }
-    php_std::datetime::DateTime::new(trimmed.as_bytes(), None, &php_std::datetime::TzInfo::utc())
-        .ok()
-        .map(|dt| dt.timestamp())
+    let parsed = php_std::datetime::DateTime::new(trimmed.as_bytes(), None, &php_std::datetime::TzInfo::utc()).ok()?;
+    (1..=9999).contains(&parsed.fields().0).then(|| parsed.timestamp())
 }
 
 fn format_unix_sql(unix: i64) -> String {

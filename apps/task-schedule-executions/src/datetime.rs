@@ -57,6 +57,9 @@ pub fn parse_datetime(raw: &str) -> Option<OffsetDateTime> {
 
     let parsed = PhpDateTime::new(trimmed.as_bytes(), None, &TzInfo::utc()).ok()?;
     let instant = OffsetDateTime::from_unix_timestamp(parsed.timestamp()).ok()?;
+    if !(1..=9999).contains(&instant.year()) {
+        return None;
+    }
     let microseconds = u32::try_from(parsed.microsecond()).ok()?;
     instant.replace_microsecond(microseconds).ok()
 }
@@ -85,6 +88,7 @@ mod tests {
         assert_eq!(parse_datetime("2026-12-17 15:04"), Some(datetime!(2026-12-17 15:04:00 UTC)));
         assert_eq!(parse_datetime("2026-12-17"), Some(datetime!(2026-12-17 00:00:00 UTC)));
         assert_eq!(parse_datetime(""), None);
+        assert_eq!(parse_datetime("0000-00-00 00:00:00"), None);
         assert_eq!(parse_datetime("not-a-date"), None);
         assert_eq!(parse_datetime("2026-12-17T15:04+-1:00"), None);
         assert_eq!(parse_datetime("2026-+1-+2"), None);
