@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
   Braces,
+  Code,
   FileDown,
+  Filter,
   FileUp,
   List,
   Pencil,
+  Plus,
   Table2,
   Trash2,
 } from 'lucide-react'
@@ -21,15 +24,31 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { Pagination } from '@/components/global/shared/Pagination'
+import { RefreshButton } from '@/components/global/shared/RefreshButton'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
+import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
+import { ToolbarCountBadge } from '@/components/global/shared/ToolbarCountBadge'
 import { useT } from '@/lib/i18n/translate'
+import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import {
+  buildFilterQueryString,
+  compactFilterKeysEqual,
+  queryParamToMap,
+  type CompactFilterKey,
+} from '@/lib/table-filters'
 import {
   useDeleteMongoDocuments,
   useMongoCollection,
   useMongoDocuments,
   useMongoDocumentsCount,
+  useMongoSchema,
 } from '@/lib/react-query/hooks'
+import { useProject } from '@/lib/react-query/hooks/projects'
+import {
+  serviceHeaderFiltersButton,
+  serviceHeaderFiltersLabel,
+} from '../../shared/service-header-container'
 import {
   MONGO_PAGE_SIZES,
   findCommand,
@@ -39,11 +58,18 @@ import {
   formatShell,
   formatShellKey,
   numberValue,
+  parseShellDocument,
   type EJson,
   type EJsonObject,
 } from '@/lib/mongo/ejson'
 import { analyzeSchema, schemaPaths } from '@/lib/mongo/schema'
 import {
+  mongoConditionsFromFilter,
+  mongoFilterColumns,
+  mongoFilterFromConditions,
+} from '@/lib/mongo/filter-conditions'
+import {
+  hasMongoQueryOptions,
   mongoDocumentsRequest,
   mongoQueryTotal,
   type MongoDocumentView,
@@ -105,6 +131,10 @@ const QUERY_FIELD_LABELS: Record<string, string> = {
   collation: 'Collation',
   hint: 'Hint',
 }
+
+/** Documents sampled for the Filters field list. */
+const FILTER_FIELDS_SAMPLE_SIZE = 100
+const NO_FILTER: EJsonObject = {}
 
 /** The URL fields that make up the query itself. */
 const QUERY_KEYS = [
@@ -180,10 +210,8 @@ export function MongoDocumentsView({
   const page = documentsQuery.data
   const documents = useMemo(() => page?.documents ?? [], [page])
   const total = mongoQueryTotal(countQuery.data?.count, request)
-  const fields = useMemo(
-    () => schemaPaths(analyzeSchema(documents)),
-    [documents],
-  )
+  const pageSchema = useMemo(() => analyzeSchema(documents), [documents])
+  const fields = useMemo(() => schemaPaths(pageSchema), [pageSchema])
   const view = search.view ?? 'list'
   const sort = singleSort(request.query.sort)
 
@@ -299,6 +327,120 @@ export function MongoDocumentsView({
     onSearch({ pageSize: search.pageSize, view: search.view })
   }, [onSearch, search.pageSize, search.view])
 
+  // -------------------------------------------------------------- filters --
+  // The filter text in the URL is the only filter. The Filters popover shows
+  // it as conditions whenever it can, and writes it back from them.
+  const parsedFilter = useMemo(() => {
+    try {
+      return mongoConditionsFromFilter(parseShellDocument(search.filter ?? ''))
+    } catch {
+      return null
+    }
+  }, [search.filter])
+  const customFilter = parsedFilter === null
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  // Field names come from a sample, read the first time the popover opens.
+  const [sampleFields, setSampleFields] = useState(false)
+  const fieldsSample = useMongoSchema(
+    projectId,
+    databaseId,
+    sampleFields ? collection : null,
+    FILTER_FIELDS_SAMPLE_SIZE,
+    NO_FILTER,
+    0,
+  )
+  const filterColumns = useMemo(
+    () =>
+      mongoFilterColumns(
+        fieldsSample.data ?? pageSchema,
+        parsedFilter?.fieldTypes,
+      ),
+    [fieldsSample.data, pageSchema, parsedFilter],
+  )
+  const filterMap = useMemo(
+    () =>
+      new Map(
+        (parsedFilter?.conditions ?? []).map((condition) => [
+          condition,
+          buildFilterQueryString(condition.o, condition.c, condition.v),
+        ]),
+      ),
+    [parsedFilter],
+  )
+  const { project } = useProject(projectId)
+
+  const applyConditions = useCallback(
+    (conditions: CompactFilterKey[]) => {
+      const filter = mongoFilterFromConditions(conditions, filterColumns)
+      onSearch({
+        ...search,
+        filter:
+          Object.keys(filter).length > 0 ? formatShell(filter, 0) : undefined,
+        page: undefined,
+      })
+    },
+    [filterColumns, onSearch, search],
+  )
+
+  const handleApplyFilter = useCallback(
+    (
+      condition: CompactFilterKey,
+      _query: string,
+      replace?: CompactFilterKey,
+    ) => {
+      const kept = (parsedFilter?.conditions ?? []).filter(
+        (current) => !replace || !compactFilterKeysEqual(current, replace),
+      )
+      applyConditions([...kept, condition])
+    },
+    [applyConditions, parsedFilter],
+  )
+
+  const handleRemoveFilter = useCallback(
+    (condition: CompactFilterKey) => {
+      applyConditions(
+        (parsedFilter?.conditions ?? []).filter(
+          (current) => !compactFilterKeysEqual(current, condition),
+        ),
+      )
+    },
+    [applyConditions, parsedFilter],
+  )
+
+  const handleClearFilters = useCallback(
+    () => applyConditions([]),
+    [applyConditions],
+  )
+
+  // A saved filter holds the popover's own conditions.
+  const handleApplySavedFilter = useCallback(
+    (query: string | undefined) => {
+      applyConditions(Array.from(queryParamToMap(query).keys()))
+    },
+    [applyConditions],
+  )
+
+  const handleFiltersOpenChange = useCallback((open: boolean) => {
+    setFiltersOpen(open)
+    if (open) setSampleFields(true)
+  }, [])
+
+  // ------------------------------------------------------- advanced query --
+  // What the text query holds that the Filters popover does not show.
+  const advancedCount =
+    (customFilter ? 1 : 0) +
+    [search.project, search.sort, search.collation, search.hint].filter(
+      (value) => value?.trim(),
+    ).length +
+    [search.skip, search.limit, search.maxTimeMS].filter(Boolean).length
+  const [advancedOpen, setAdvancedOpen] = useState(
+    () => customFilter || hasMongoQueryOptions(search),
+  )
+  // A filter the popover cannot show can only be read and changed as text.
+  useEffect(() => {
+    if (customFilter) setAdvancedOpen(true)
+  }, [customFilter])
+
   const handleExplain = useCallback(
     (draft: MongoQueryDraft) => {
       // Explain the first page exactly as the Data Explorer reads it.
@@ -326,26 +468,10 @@ export function MongoDocumentsView({
 
   const { rowsFullscreen, toggleRowsFullscreen } =
     useDatabaseTableRowsFullscreen()
-  const fullscreenToggle = useMemo(
-    () => (
-      <DatabaseRowsFullscreenToggle
-        active={rowsFullscreen}
-        onToggle={toggleRowsFullscreen}
-      />
-    ),
-    [rowsFullscreen, toggleRowsFullscreen],
-  )
 
-  useMongoCollectionHeaderSlot({
-    createLabel: isView ? undefined : t('Insert document'),
-    onCreate: isView ? undefined : openInsert,
-    createDisabled: Boolean(writeDisabledReason),
-    createDisabledTooltip: writeDisabledReason,
-    showRefresh: true,
-    onRefresh: refresh,
-    isRefreshing: documentsQuery.isFetching || countQuery.isFetching,
-    afterRefreshButtons: fullscreenToggle,
-  })
+  // Refresh, full screen and insert sit in the results toolbar, so the
+  // header keeps no toolbar row of its own.
+  useMongoCollectionHeaderSlot({})
 
   const handleDeleteOne = async () => {
     if (!deleteTarget) return
@@ -395,6 +521,7 @@ export function MongoDocumentsView({
     disabledReason?: string,
   ) => {
     const Icon = icon
+    // Icon only until the toolbar is wide enough for every label on one line.
     return (
       <Tooltip>
         <TooltipTrigger asChild>
@@ -403,23 +530,62 @@ export function MongoDocumentsView({
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 text-[13px]"
+              className="h-8 w-8 gap-1.5 px-0 text-[13px] @[72rem]:w-auto @[72rem]:px-2.5"
               onClick={onClick}
               disabled={Boolean(disabledReason)}
+              aria-label={label}
             >
               <Icon className="h-3.5 w-3.5" />
-              {label}
+              <span className="hidden @[72rem]:inline">{label}</span>
             </Button>
           </span>
         </TooltipTrigger>
-        {disabledReason ? (
-          <TooltipContent side="bottom" className="max-w-xs text-xs">
-            {disabledReason}
-          </TooltipContent>
-        ) : null}
+        <TooltipContent side="bottom" className="max-w-xs text-xs">
+          {disabledReason ?? label}
+        </TooltipContent>
       </Tooltip>
     )
   }
+
+  // Continues the Filters button: [ Filters 2 | × | Advanced ].
+  const advancedLabel = advancedOpen
+    ? t('Hide the query editor')
+    : t('Write the query as text, with projection, sort and other options')
+  const advancedToggle = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-pressed={advancedOpen}
+          aria-label={t('Advanced')}
+          onClick={() => setAdvancedOpen((open) => !open)}
+          className={cn(
+            'border-border bg-transparent text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground',
+            'aria-pressed:bg-accent aria-pressed:text-foreground',
+            'dark:aria-pressed:bg-accent dark:aria-pressed:text-foreground',
+            'aria-pressed:hover:bg-accent aria-pressed:hover:text-foreground',
+            serviceHeaderFiltersButton,
+            'h-8 rounded-s-none border-s-0 @[560px]:gap-0 @[560px]:px-2.5 @[48rem]:gap-1.5 @[48rem]:px-3',
+          )}
+        >
+          <Code className="h-3.5 w-3.5 shrink-0" />
+          <span className="sr-only @[48rem]:not-sr-only">{t('Advanced')}</span>
+          {advancedCount > 0 && !advancedOpen ? (
+            <ToolbarCountBadge
+              count={advancedCount}
+              placement="inline"
+              inlineTone="emphasis"
+            />
+          ) : null}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="max-w-xs text-xs">
+        {advancedLabel}
+      </TooltipContent>
+    </Tooltip>
+  )
 
   const summaryText =
     total === null
@@ -432,16 +598,57 @@ export function MongoDocumentsView({
 
   const results = (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      <MongoQueryBar
-        search={search}
-        fields={fields}
-        isFetching={documentsQuery.isFetching}
-        onApply={applyDraft}
-        onReset={resetQuery}
-        onExplain={handleExplain}
-      />
       <TooltipProvider delayDuration={0}>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2 sm:px-6">
+        <div className="@container flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2 sm:px-6">
+          {customFilter ? (
+            <div className="inline-flex shrink-0 items-stretch">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="inline-flex">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled
+                      className={cn(
+                        'rounded-e-none border-border bg-transparent text-[13px] text-muted-foreground',
+                        serviceHeaderFiltersButton,
+                        'h-8',
+                      )}
+                    >
+                      <Filter className="h-3.5 w-3.5 shrink-0" />
+                      <span className={serviceHeaderFiltersLabel}>
+                        {t('Filters')}
+                      </span>
+                    </Button>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-xs text-xs">
+                  {t(
+                    'This filter uses operators the filter list cannot show. Edit it in Advanced.',
+                  )}
+                </TooltipContent>
+              </Tooltip>
+              {advancedToggle}
+            </div>
+          ) : (
+            <FiltersPopover
+              open={filtersOpen}
+              onOpenChange={handleFiltersOpenChange}
+              columns={filterColumns}
+              filterMap={filterMap}
+              onApplyFilter={handleApplyFilter}
+              onRemoveFilter={handleRemoveFilter}
+              onClearAll={handleClearFilters}
+              onApplyQuery={handleApplySavedFilter}
+              filterScope={`mongo.documents.${databaseId}.${collection}`}
+              resourceLabel="documents"
+              teamId={project?.teamId}
+              triggerClassName="h-8"
+              afterTrigger={advancedToggle}
+            />
+          )}
+          <div className="mx-1 h-5 w-px bg-border" aria-hidden />
           {toolbarButton(
             t('Import'),
             FileUp,
@@ -467,7 +674,8 @@ export function MongoDocumentsView({
             writeDisabledReason,
           )}
           <div className="ms-auto flex items-center gap-3">
-            <span className="text-[12px] text-muted-foreground tabular-nums">
+            {/* The pagination bar shows the count when this has no room. */}
+            <span className="hidden text-[12px] text-muted-foreground tabular-nums @[62rem]:inline">
               {summaryText}
               {page && summaryText ? <span className="mx-1.5">·</span> : null}
               {page ? `${page.durationMs.toLocaleString()} ms` : null}
@@ -503,9 +711,59 @@ export function MongoDocumentsView({
                 </Tooltip>
               ))}
             </ToggleGroup>
+            <div className="flex items-center gap-2">
+              <RefreshButton
+                onClick={refresh}
+                isRefreshing={
+                  documentsQuery.isFetching || countQuery.isFetching
+                }
+                className="h-8 w-8"
+                iconClassName="h-3.5 w-3.5"
+              />
+              <DatabaseRowsFullscreenToggle
+                active={rowsFullscreen}
+                onToggle={toggleRowsFullscreen}
+                className="h-8 w-8"
+              />
+              {isView ? null : (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="inline-flex">
+                      <Button
+                        type="button"
+                        variant="brandCta"
+                        size="sm"
+                        className="h-8 w-8 gap-1.5 px-0 text-[13px] @[48rem]:w-auto @[48rem]:px-3"
+                        onClick={openInsert}
+                        disabled={Boolean(writeDisabledReason)}
+                        aria-label={t('Insert document')}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span className="hidden @[48rem]:inline">
+                          {t('Insert document')}
+                        </span>
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="max-w-xs text-xs">
+                    {writeDisabledReason ?? t('Insert document')}
+                  </TooltipContent>
+                </Tooltip>
+              )}
+            </div>
           </div>
         </div>
       </TooltipProvider>
+      {advancedOpen ? (
+        <MongoQueryBar
+          search={search}
+          fields={fields}
+          isFetching={documentsQuery.isFetching}
+          onApply={applyDraft}
+          onReset={resetQuery}
+          onExplain={handleExplain}
+        />
+      ) : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
         {queryErrors.length > 0 ? (
@@ -653,6 +911,7 @@ export function MongoDocumentsView({
       <DatabaseRowsFullscreenShell
         active={rowsFullscreen}
         onExit={toggleRowsFullscreen}
+        hideExit
       >
         {results}
       </DatabaseRowsFullscreenShell>

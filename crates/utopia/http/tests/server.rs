@@ -371,13 +371,10 @@ async fn disconnected_app_request_keeps_its_slot() {
     server.await.unwrap().unwrap();
 }
 
-/// Records that its request started, then, after a pause long enough for the client to leave,
-/// that it ran to the end.
+/// A held request sends the test its release handle. Closing the receiving
+/// end without a release tells the test the handler future was dropped.
 #[derive(Clone)]
-struct Starts {
-    started: Arc<utopia_async::sync::Notify>,
-    done: Arc<std::sync::atomic::AtomicBool>,
-}
+struct Starts(utopia_async::sync::mpsc::UnboundedSender<utopia_async::sync::oneshot::Sender<()>>);
 
 impl Service<Request> for Starts {
     type Response = Response;
@@ -388,12 +385,14 @@ impl Service<Request> for Starts {
         std::task::Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, _request: Request) -> Self::Future {
-        let (started, done) = (self.started.clone(), self.done.clone());
+    fn call(&mut self, request: Request) -> Self::Future {
+        let started = self.0.clone();
         Box::pin(async move {
-            started.notify_one();
-            utopia_async::sleep(Duration::from_millis(100)).await;
-            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            if request.uri() == "/wait" {
+                let (release, waiting) = utopia_async::sync::oneshot::channel();
+                started.send(release).unwrap();
+                waiting.await.unwrap();
+            }
             Ok(Response::new())
         })
     }
@@ -405,28 +404,142 @@ impl Service<Request> for Starts {
 async fn a_request_whose_client_leaves_stops_with_cancel_on_disconnect() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
     let options = ServerOptions { cancel_on_disconnect: true, ..ServerOptions::default() };
-    let started = Arc::new(utopia_async::sync::Notify::new());
-    let service = Starts { started: started.clone(), done: done.clone() };
+    let (started, mut requests) = utopia_async::sync::mpsc::unbounded_channel();
+    let service = Starts(started);
     let server = utopia_async::spawn(serve_listener(listener, service, options, async {
         let _ = stopped.await;
     }));
 
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-    stream.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
-    started.notified().await;
-    drop(stream);
+    utopia_async::timeout(Duration::from_secs(3), async {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        stream.write_all(b"GET /wait HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+        let mut release = requests.recv().await.unwrap();
+        assert!(!release.is_closed());
+        drop(stream);
+        release.closed().await;
 
-    utopia_async::sleep(Duration::from_millis(300)).await;
-    assert!(!done.load(std::sync::atomic::Ordering::SeqCst), "the request ran on after its client left");
+        // A connected client completes through the same handler when released.
+        let call = request(port, "GET /wait HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        let (answer, ()) = utopia_async::join!(call, async {
+            requests.recv().await.unwrap().send(()).unwrap();
+        });
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+    })
+    .await
+    .expect("disconnected GET handler was not dropped or the next request stalled");
 
-    // A client that stays gets its answer.
-    let answer = request(port, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await;
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
+/// Live POSTs can have committed work pending when the process receives SIGTERM.
+/// The caller starts its publisher flush when serve_listener returns.
+#[utopia_async::test(threads = 2)]
+async fn shutdown_waits_for_an_in_flight_post_until_the_grace_expires() {
+    for grace in [ServerOptions::default().shutdown_grace, Duration::ZERO] {
+        utopia_async::timeout(Duration::from_secs(3), check_post_shutdown(grace))
+            .await
+            .expect("POST or shutdown stalled");
+    }
+}
+
+async fn check_post_shutdown(shutdown_grace: Duration) {
+    use utopia_async::sync::{mpsc, oneshot};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let options = ServerOptions { shutdown_grace, ..ServerOptions::default() };
+    let (started, mut requests) = mpsc::unbounded_channel();
+    let (stop, stopped) = oneshot::channel();
+    let (draining, drain_started) = oneshot::channel();
+    let (returned, mut done) = oneshot::channel();
+    let server = async {
+        serve_listener(listener, Starts(started), options, async {
+            stopped.await.unwrap();
+            draining.send(()).unwrap();
+        })
+        .await
+        .unwrap();
+        returned.send(()).unwrap();
+    };
+    let client = request(
+        port,
+        "POST /wait HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+    );
+    let control = async {
+        let release = requests.recv().await.unwrap();
+        stop.send(()).unwrap();
+        drain_started.await.unwrap();
+        // Keep the handler blocked until the server has entered its drain.
+        // With no grace the caller can start flushing before the POST finishes.
+        if shutdown_grace.is_zero() {
+            done.await.unwrap();
+            release.send(()).unwrap();
+        } else {
+            assert!(utopia_async::timeout(Duration::from_millis(60), &mut done).await.is_err());
+            // The original POST still owns its socket, but a new client must
+            // fail at connect instead of waiting for the grace period to end.
+            let error = TcpStream::connect(("127.0.0.1", port)).await.expect_err("listener still open");
+            assert_eq!(error.kind(), std::io::ErrorKind::ConnectionRefused);
+            release.send(()).unwrap();
+            done.await.unwrap();
+        }
+    };
+    let ((), answer, ()) = utopia_async::join!(server, client, control);
     assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
-    assert!(done.load(std::sync::atomic::Ordering::SeqCst));
+}
 
+/// A shadow POST holds both a concurrency slot and its body until the handler drops.
+#[utopia_async::test(threads = 2)]
+async fn a_disconnected_post_releases_its_slot_and_body_budget() {
+    let body = r#"{"state":{},"ids":["execution"],"body":"{\"async\":true}"}"#;
+    // Leave room for a second request under exactly one limit at a time.
+    check_post_drain(body, 1, 2 * body.len()).await;
+    check_post_drain(body, 2, body.len()).await;
+}
+
+async fn check_post_drain(body: &str, max_concurrency: usize, max_body_memory: usize) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let post = |path: &str, connection: &str| {
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: {connection}\r\n\r\n{body}",
+            body.len()
+        )
+    };
+    let options =
+        ServerOptions { cancel_on_disconnect: true, max_concurrency, max_body_memory, ..ServerOptions::default() };
+    let (started, mut requests) = utopia_async::sync::mpsc::unbounded_channel();
+    let service = Starts(started);
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server = utopia_async::spawn(serve_listener(listener, service, options, async {
+        let _ = stopped.await;
+    }));
+
+    utopia_async::timeout(Duration::from_secs(3), async {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        stream.write_all(post("/wait", "keep-alive").as_bytes()).await.unwrap();
+        let mut release = requests.recv().await.unwrap();
+        let busy = request(port, post("/", "close")).await;
+        assert!(busy.starts_with("HTTP/1.1 503 "), "{busy}");
+        assert!(!release.is_closed());
+        drop(stream);
+        release.closed().await;
+
+        // The outer dispatch guards may drop just after the handler.
+        loop {
+            let answer = request(port, post("/", "close")).await;
+            if answer.starts_with("HTTP/1.1 200 OK\r\n") {
+                break;
+            }
+            assert!(answer.starts_with("HTTP/1.1 503 "), "{answer}");
+            utopia_async::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("disconnected POST did not return its slot and body budget");
     let _ = stop.send(());
     server.await.unwrap().unwrap();
 }

@@ -462,6 +462,10 @@ async fn no_retry_or_decline_once_publish_starts() {
 async fn subscribers_get_only_the_rendered_execution() {
     let pools = pools("subscribers").await;
     let seeded = seed(&pools).await;
+    // Put the only subscriber beyond the first page of the sequence cursor.
+    for i in 0..100 {
+        seeded.project.create_document("functions", document(&format!("other{i}"), &[], &[])).await.unwrap();
+    }
     let events = strings(&["functions.*.executions.*.create"]);
     seeded.project.create_document("functions", document("listener", &[], &[("events", events)])).await.unwrap();
     subscribe_webhook(&seeded).await;
@@ -485,6 +489,11 @@ async fn subscribers_get_only_the_rendered_execution() {
     for queue in ["v1-functions", "v1-webhooks"] {
         let event = queues.iter().skip(2).find(|q| q["queue"] == queue).expect(queue);
         assert_eq!(event["payload"]["payload"], reply["body"]);
+        if queue == "v1-functions" {
+            for field in ["function", "functionId", "deployment", "execution"] {
+                assert_eq!(event["payload"].get(field), Some(&Value::Null), "{field}");
+            }
+        }
         assert_eq!(
             event["payload"]["events"][0],
             format!("functions.fn1.executions.{}.create", reply["body"]["$id"].as_str().unwrap())
