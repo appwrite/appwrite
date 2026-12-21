@@ -596,6 +596,28 @@ mod tests {
     }
 
     #[test]
+    fn schedules_belong_to_the_project_php_owner_names() {
+        let schedule = |kind: &str, project: &str| {
+            let mut document = Document::default();
+            document.put("resourceType", Value::from(kind));
+            document.put("projectInternalId", Value::from(project));
+            document.put("projectId", Value::from("project42"));
+            document
+        };
+        for kind in ["function", "execution", "message"] {
+            assert_eq!(get_platform_project("schedules", &schedule(kind, "42")), "42", "{kind}");
+        }
+        // An organization's monitor may have no project: its schedules are the console's
+        for kind in ["monitor", "escalation"] {
+            assert_eq!(get_platform_project("schedules", &schedule(kind, "42")), "42", "{kind}");
+            assert_eq!(get_platform_project("schedules", &schedule(kind, "")), CONSOLE_PROJECT, "{kind}");
+        }
+        // Backup schedules name their project only by its ID, which PHP looks up: Rust refuses them
+        assert_eq!(get_platform_project("schedules", &schedule("backup", "42")), "");
+        assert_eq!(get_platform_project("schedules", &schedule("archive", "42")), "");
+    }
+
+    #[test]
     fn project_handle_runs_once_per_open_on_the_projects_server() {
         filters::tests::serial(async {
             use utopia_database::adapter::sql::Sql;
