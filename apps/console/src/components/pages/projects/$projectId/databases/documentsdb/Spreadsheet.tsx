@@ -3,6 +3,7 @@ import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
 import {
+  buildSparseRowUpdatePayload,
   payloadForRowSave,
   resolveRowSaveTarget,
 } from '@/lib/database-row-save'
@@ -777,6 +778,9 @@ function RowEditDrawer({
   const [formData, setFormData] = useState<
     Record<string, string | number | bigint | boolean | unknown[] | null>
   >({})
+  const initialFormDataRef = useRef<
+    Record<string, string | number | bigint | boolean | unknown[] | null>
+  >({})
   const [touchedFields, setTouchedFields] = useState<Set<string>>(new Set())
   const [customRowId, setCustomRowId] = useState<string | undefined>(undefined)
   const fieldRefs = useRef<
@@ -875,6 +879,7 @@ function RowEditDrawer({
         if (!colKey || colKey in initialData) continue
         initialData[colKey] = defaultFormValueForColumn(col)
       }
+      initialFormDataRef.current = initialData
       setFormData(initialData)
       setTouchedFields(new Set())
       fieldRefs.current = {}
@@ -893,6 +898,7 @@ function RowEditDrawer({
       })
       initialData['$createdAt'] = new Date().toISOString()
       initialData['$updatedAt'] = new Date().toISOString()
+      initialFormDataRef.current = initialData
       setFormData(initialData)
       setTouchedFields(new Set())
       fieldRefs.current = {}
@@ -1374,7 +1380,14 @@ function RowEditDrawer({
     }
     onSave(
       idToSave,
-      payloadForRowSave(isCreateMode, payload, row?.data) as typeof payload,
+      (isCreateMode
+        ? payload
+        : buildSparseRowUpdatePayload({
+            converted: payload,
+            current: formData,
+            initial: initialFormDataRef.current,
+            original: row?.data,
+          })) as typeof payload,
       customIdToSave,
       permissionsToSave,
     )

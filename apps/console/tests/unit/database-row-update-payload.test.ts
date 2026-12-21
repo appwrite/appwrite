@@ -5,6 +5,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   buildRowUpdatePayload,
+  buildSparseRowUpdatePayload,
   payloadForRowSave,
   rowUpdateValuesEqual,
   stripSystemRowAttributes,
@@ -46,13 +47,10 @@ describe('rowUpdateValuesEqual', () => {
     expect(rowUpdateValuesEqual(0, null)).toBe(false)
     expect(rowUpdateValuesEqual(false, null)).toBe(false)
     expect(rowUpdateValuesEqual('', null)).toBe(false)
+    expect(rowUpdateValuesEqual(null, '')).toBe(false)
+    expect(rowUpdateValuesEqual(null, [])).toBe(false)
     expect(rowUpdateValuesEqual(null, 0)).toBe(false)
     expect(rowUpdateValuesEqual(null, false)).toBe(false)
-  })
-
-  test('treats a submitted null as the blank optional the form started with', () => {
-    expect(rowUpdateValuesEqual(null, '')).toBe(true)
-    expect(rowUpdateValuesEqual(null, [])).toBe(true)
     expect(rowUpdateValuesEqual(null, undefined)).toBe(true)
   })
 
@@ -206,6 +204,24 @@ describe('buildRowUpdatePayload', () => {
     })
   })
 
+  test('includes an explicit null that replaces a stored blank string or array', () => {
+    expect(
+      buildRowUpdatePayload(
+        {
+          note: null,
+          tags: null,
+        },
+        {
+          note: '',
+          tags: [],
+        },
+      ),
+    ).toEqual({
+      note: null,
+      tags: null,
+    })
+  })
+
   test('returns an empty object when only permissions would change', () => {
     expect(
       buildRowUpdatePayload(
@@ -217,6 +233,41 @@ describe('buildRowUpdatePayload', () => {
         loaded,
       ),
     ).toEqual({})
+  })
+})
+
+describe('buildSparseRowUpdatePayload', () => {
+  test('omits an untouched blank that save rewrote to null', () => {
+    expect(
+      buildSparseRowUpdatePayload({
+        converted: { note: null, tags: null, name: 'Ada' },
+        current: { note: '', tags: [], name: 'Ada' },
+        initial: { note: '', tags: [], name: 'Ada' },
+        original: { note: '', tags: [], name: 'Ada' },
+      }),
+    ).toEqual({})
+  })
+
+  test('keeps an explicit Null edit of a stored blank', () => {
+    expect(
+      buildSparseRowUpdatePayload({
+        converted: { note: null, tags: null },
+        current: { note: null, tags: null },
+        initial: { note: '', tags: [] },
+        original: { note: '', tags: [] },
+      }),
+    ).toEqual({ note: null, tags: null })
+  })
+
+  test('keeps a converted embedding even when the form value did not change', () => {
+    expect(
+      buildSparseRowUpdatePayload({
+        converted: { embedding: [0.2, 0.4] },
+        current: { embedding: [0.1, 0.2] },
+        initial: { embedding: [0.1, 0.2] },
+        original: { embedding: [0.1, 0.2] },
+      }),
+    ).toEqual({ embedding: [0.2, 0.4] })
   })
 })
 

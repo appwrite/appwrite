@@ -54,10 +54,10 @@ export function stripSystemRowAttributes(
 /**
  * Compare a submitted attribute to the value loaded into the editor.
  *
- * Optional blanks are stored as `null` on save, so `null` matches the empty
- * string / empty array the form started with. `0`, `false`, and `""` stay
- * distinct from each other and from `null` when the submitted value is not
- * `null`. Relationship fields may be a populated row on load and an id on save.
+ * `null` matches only `null` / `undefined`, so an explicit Null edit of `""`
+ * or `[]` stays visible. `0`, `false`, and `""` stay distinct from each other
+ * and from `null`. Relationship fields may be a populated row on load and an
+ * id on save.
  */
 export function rowUpdateValuesEqual(
   submitted: unknown,
@@ -65,11 +65,11 @@ export function rowUpdateValuesEqual(
 ): boolean {
   if (Object.is(submitted, original)) return true
 
-  if (submitted === null) {
-    if (original === null || original === undefined || original === '') {
-      return true
-    }
-    if (Array.isArray(original) && original.length === 0) return true
+  if (
+    (submitted === null || submitted === undefined) &&
+    (original === null || original === undefined)
+  ) {
+    return true
   }
 
   if (typeof submitted === 'bigint' || typeof original === 'bigint') {
@@ -119,6 +119,46 @@ export function buildRowUpdatePayload(
   for (const [key, value] of Object.entries(submitted)) {
     if (key.startsWith('$')) continue
     if (rowUpdateValuesEqual(value, baseline[key])) continue
+    payload[key] = value
+  }
+  return payload
+}
+
+function isBlankFormValue(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    (Array.isArray(value) && value.length === 0)
+  )
+}
+
+/**
+ * Sparse update body for the row drawer.
+ *
+ * Compare the live form to the values loaded into the editor so an untouched
+ * `""` stays omitted even after save rewrites that blank to `null`. An
+ * explicit Null toggle changes the form value, so `null` is sent. Also keep a
+ * converted field when save itself rewrote it, such as a generated embedding.
+ */
+export function buildSparseRowUpdatePayload(input: {
+  converted: Record<string, unknown>
+  current: Record<string, unknown>
+  initial: Record<string, unknown> | null | undefined
+  original?: Record<string, unknown> | null
+}): Record<string, unknown> {
+  const initial = input.initial ?? {}
+  const original = input.original ?? initial
+  const payload: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(input.converted)) {
+    if (key.startsWith('$')) continue
+    const formChanged = !rowUpdateValuesEqual(input.current[key], initial[key])
+    const convertedChanged = !rowUpdateValuesEqual(value, original[key])
+    const blankRewrite =
+      value === null &&
+      isBlankFormValue(input.current[key]) &&
+      isBlankFormValue(initial[key])
+    if (!formChanged && (!convertedChanged || blankRewrite)) continue
     payload[key] = value
   }
   return payload
