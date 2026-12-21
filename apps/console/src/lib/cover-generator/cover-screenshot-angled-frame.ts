@@ -7,7 +7,6 @@ import {
   getCoverScreenshotFrameLayout,
 } from '@/lib/cover-generator/cover-screenshot-frame'
 import {
-  COVER_SCREENSHOT_ANGLED_3D_DEFAULTS,
   COVER_SCREENSHOT_ANGLED_DEFAULTS,
   PERSPECTIVE_SCREENSHOT_CARD_ASPECT_RATIO,
   PERSPECTIVE_SCREENSHOT_CARD_TRANSFORM,
@@ -68,16 +67,6 @@ export function getCoverScreenshotAngledFrameLayout(data: CoverScreenshotAngledL
     0,
     shellHeight,
   )
-}
-
-export function getCoverScreenshotAngledLayoutResetFields() {
-  return {
-    frameWidthPercent: COVER_SCREENSHOT_ANGLED_DEFAULTS.frameWidthPercent,
-    zoom: 1,
-    focusX: 0,
-    focusY: 0,
-    ...COVER_SCREENSHOT_ANGLED_3D_DEFAULTS,
-  }
 }
 
 export function getCoverScreenshotAngledSceneLayout(data: CoverScreenshotAngledLayoutData) {

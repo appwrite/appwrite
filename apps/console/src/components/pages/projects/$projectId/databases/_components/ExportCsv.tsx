@@ -103,7 +103,6 @@ export function ExportCsv({
     ),
     enabled: dialogEnabled,
   })
-  const apiColumns = columnsData?.columns || []
   const { data: sampleRowsData } = useQuery({
     ...tableRowsQueryOptions(
       projectId,
@@ -115,25 +114,25 @@ export function ExportCsv({
     ),
     enabled: dialogEnabled && isCollectionExport,
   })
-  const sampleDocumentRows = sampleRowsData?.rows || []
   const { addExportId } = useSessionMigrations(projectId)
   const createExport = useCreateCSVExport(projectId)
 
   const columnKeys = useMemo(() => {
+    const apiColumns = columnsData?.columns ?? []
     if (isCollectionExport) {
       return buildCollectionExportColumnKeys(
         apiColumns,
-        sampleDocumentRows as Record<string, unknown>[],
+        sampleRowsData?.rows ?? [],
       )
     }
 
-    return (apiColumns || [])
+    return apiColumns
       .map(
         (col: { key?: string; name?: string; $id?: string }) =>
           col.key || col.name || col.$id || '',
       )
       .filter(Boolean) as string[]
-  }, [apiColumns, isCollectionExport, sampleDocumentRows])
+  }, [columnsData?.columns, isCollectionExport, sampleRowsData?.rows])
 
   const [selectedColumns, setSelectedColumns] = useState<Set<string>>(new Set())
   const [delimiter, setDelimiter] = useState<string>(',')

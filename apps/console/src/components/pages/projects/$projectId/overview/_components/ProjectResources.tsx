@@ -1,4 +1,4 @@
-import { useMemo, type ComponentType, type ReactNode } from 'react'
+import { useMemo, useState, type ComponentType, type ReactNode } from 'react'
 import type { LinkProps } from '@tanstack/react-router'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { useTheme } from 'next-themes'
@@ -24,6 +24,7 @@ import {
   OverviewListRow,
   OverviewListRowIcon,
   overviewListBodyHeight,
+  type OverviewTrack,
 } from './OverviewListCard'
 import { ResourceQuickStart } from './ResourceQuickStart'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
@@ -387,6 +388,11 @@ function ResourceCard({
   const t = useT()
   const config = RESOURCES[id]
   const createLink = resourceCreateLink(id, projectId)
+  const listLink = resourceListLink(id, projectId)
+  const titleTrack: OverviewTrack = {
+    event: 'Overview Resource View All Clicked',
+    props: { resource: id, placement: 'title' },
+  }
   const noPermission = t("You don't have permission to perform this action.")
 
   if (state.total === 0) {
@@ -394,6 +400,8 @@ function ResourceCard({
       <OverviewListCard
         icon={config.icon}
         title={t(config.title)}
+        titleLink={listLink}
+        titleTrack={titleTrack}
         bodyHeight={BODY_HEIGHT}
         footer={
           config.start ? (
@@ -443,6 +451,8 @@ function ResourceCard({
     <OverviewListCard
       icon={config.icon}
       title={t(config.title)}
+      titleLink={listLink}
+      titleTrack={titleTrack}
       count={state.total ?? undefined}
       bodyHeight={BODY_HEIGHT}
       action={{
@@ -458,10 +468,10 @@ function ResourceCard({
       footer={
         <OverviewListFooter
           label={t(config.viewAll)}
-          link={resourceListLink(id, projectId)}
+          link={listLink}
           track={{
             event: 'Overview Resource View All Clicked',
-            props: { resource: id },
+            props: { resource: id, placement: 'footer' },
           }}
         />
       }
@@ -666,16 +676,11 @@ function siteItem(
     title: site.name,
     icon: (
       <OverviewListRowIcon className="w-12">
-        {screenshotUrl ? (
-          <img
-            src={screenshotUrl}
-            alt=""
-            loading="lazy"
-            className="h-full w-full object-cover object-top"
-          />
-        ) : (
-          <FrameworkIcon framework={site.framework} size="sm" />
-        )}
+        <SiteScreenshot
+          key={screenshotUrl}
+          url={screenshotUrl}
+          framework={site.framework}
+        />
       </OverviewListRowIcon>
     ),
     meta: <DeploymentStatus resource={site} />,
@@ -688,6 +693,32 @@ function siteItem(
       params: { projectId, siteId: site.$id },
     },
   }
+}
+
+/**
+ * A site can point at a screenshot whose file is gone (a preview build's, deleted
+ * by retention), so a failed load shows the framework icon, not a broken image.
+ */
+function SiteScreenshot({
+  url,
+  framework,
+}: {
+  url: string | null
+  framework: string
+}) {
+  const [failed, setFailed] = useState(false)
+  if (!url || failed) {
+    return <FrameworkIcon framework={framework} size="sm" />
+  }
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="h-full w-full object-cover object-top"
+    />
+  )
 }
 
 const RUNTIME_NAMES: Record<string, string> = {

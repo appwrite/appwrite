@@ -1,24 +1,3 @@
 <?php
 
-// List of scopes for organization (teams) API keys
-
-return [
-    "projects.read" => [
-        "description" => 'Access to read organization projects',
-        "category" => "Projects",
-    ],
-    "projects.write" => [
-        "description" =>
-            "Access to create, update, and delete organization projects",
-        "category" => "Projects",
-    ],
-    "organization.projects.keys.read" => [
-        "description" => 'Access to read organization projects\' API keys',
-        "category" => "Projects",
-    ],
-    "organization.projects.keys.write" => [
-        "description" =>
-            "Access to create, update, and delete organization projects' API keys",
-        "category" => "Projects",
-    ],
-];
+return \json_decode((string) \file_get_contents(__DIR__ . '/organization.json'), true, 512, JSON_THROW_ON_ERROR);

@@ -2,9 +2,11 @@
 
 namespace Utopia\Emails\Tests\Validator;
 
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 use Utopia\Emails\Validator\EmailNotDisposable;
 
+#[RequiresPhpExtension('utopia')]
 class EmailNotDisposableTest extends TestCase
 {
     public function test_valid_non_disposable_email(): void
@@ -33,6 +35,10 @@ class EmailNotDisposableTest extends TestCase
         $this->assertSame(false, $validator->isValid('user@maildrop.cc'));
         $this->assertSame(false, $validator->isValid('user@sharklasers.com'));
         $this->assertSame(false, $validator->isValid('user@test.com'));
+        $this->assertSame(false, $validator->isValid('user@cloudbytz.io'));
+        $this->assertSame(false, $validator->isValid('user@mitsibishi.com'));
+        $this->assertSame(false, $validator->isValid('user@celebgp.com'));
+        $this->assertSame(false, $validator->isValid('user@ripelane.com'));
         // company.org is not disposable
         $this->assertSame(true, $validator->isValid('user@company.org'));
         $this->assertSame(true, $validator->isValid('user@business.org'));

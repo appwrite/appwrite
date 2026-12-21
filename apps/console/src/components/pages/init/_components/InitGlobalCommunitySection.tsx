@@ -5,11 +5,12 @@ import { buildInitExploringGlobeActivity } from '@/lib/init/init-presence-activi
 import { INIT_GLOBE_SECTION_ID } from '@/lib/init/init-section-ids'
 import type { InitCommunityCountry } from '@/lib/init/types'
 import { formatInitCappedCount } from '@/lib/init/presence'
-import { importNamedDefault } from '@/lib/stale-chunk-error'
 import { cn } from '@/lib/utils'
 
 const loadInitCommunityGlobe = createClientOnlyFn(() =>
-  importNamedDefault(() => import('./InitCommunityGlobe.client'), 'InitCommunityGlobe'),
+  import('./InitCommunityGlobe.client').then((m) => ({
+    default: m.InitCommunityGlobe,
+  })),
 )
 
 const LazyInitCommunityGlobe = lazy(() => loadInitCommunityGlobe()!)
@@ -78,9 +79,11 @@ function InitGlobePresenceStats({
 function InitCommunityGlobeMount({
   countries,
   className,
+  electric,
 }: {
   countries: InitCommunityCountry[]
   className?: string
+  electric?: boolean
 }) {
   const [mounted, setMounted] = useState(false)
 
@@ -104,12 +107,18 @@ function InitCommunityGlobeMount({
 
   return (
     <Suspense fallback={null}>
-      <LazyInitCommunityGlobe countries={countries} className={className} />
+      <LazyInitCommunityGlobe
+        countries={countries}
+        className={className}
+        electric={electric}
+      />
     </Suspense>
   )
 }
 
 type InitGlobalCommunitySectionProps = {
+  /** Init 5: the globe wears the hero's light. */
+  electric?: boolean
   countries: InitCommunityCountry[]
   developerCount: number
   developerCountCapped?: boolean
@@ -118,6 +127,7 @@ type InitGlobalCommunitySectionProps = {
 }
 
 export function InitGlobalCommunitySection({
+  electric = false,
   countries,
   developerCount,
   developerCountCapped = false,
@@ -167,6 +177,7 @@ export function InitGlobalCommunitySection({
             <InitCommunityGlobeMount
               countries={countries}
               className="w-full"
+              electric={electric}
             />
             <InitGlobePresenceStats
               countries={countries}

@@ -518,7 +518,7 @@ export function layoutSchemaVisualizerNodesWithMetadata(
   const rawComponents = buildConnectedComponents(nodeIds, relationships)
 
   const components: string[][] = []
-  let isolatedIds: string[] = []
+  const isolatedIds: string[] = []
 
   for (const component of rawComponents) {
     if (component.length === 1) {

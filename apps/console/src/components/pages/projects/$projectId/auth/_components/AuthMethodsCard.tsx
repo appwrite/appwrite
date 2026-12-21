@@ -9,22 +9,23 @@ import {
 import { PUBLIC_CATALOG_LOGO_IMAGE_CLASSES } from '@/lib/public-icon-classes'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
-import { useVisibleAuthMethods } from '../Settings'
+import type { AUTH_METHODS } from '../Settings'
 
 export function AuthMethodsCard({
   projectId,
+  authMethods,
   methods,
   providerIds,
   canManage,
 }: {
   projectId: string
+  authMethods: typeof AUTH_METHODS
   methods: Record<ProjectAuthMethodId, boolean>
   /** Enabled social providers; undefined when the viewer cannot read them. */
   providerIds: string[] | undefined
   canManage: boolean
 }) {
   const t = useT()
-  const authMethods = useVisibleAuthMethods()
   const enabledCount = authMethods.filter(
     (method) => methods[method.key],
   ).length

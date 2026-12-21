@@ -21,7 +21,6 @@ export interface FunctionWizardFormData {
   providerRepositoryId: string | undefined
   repositoryOwner: string | undefined
   repositoryName: string | undefined
-  repositoryUrl: string | undefined
   providerBranch: string
   providerRootDirectory: string
   functionName: string
@@ -38,7 +37,6 @@ const defaultFormData: FunctionWizardFormData = {
   providerRepositoryId: undefined,
   repositoryOwner: undefined,
   repositoryName: undefined,
-  repositoryUrl: undefined,
   providerBranch: '',
   providerRootDirectory: './',
   functionName: '',

@@ -5,7 +5,10 @@
  */
 
 import type { QueryClient } from '@tanstack/react-query'
-import { getActiveProfileFeatures, isCloudProfile } from '@/lib/console-profiles'
+import {
+  getActiveProfileFeatures,
+  isCloudProfile,
+} from '@/lib/console-profiles'
 import {
   canShowDatabaseSecuritySettings,
   canShowTableSecuritySettings,
@@ -17,20 +20,24 @@ import {
   canShowSiteSettingsTab,
   canShowVideoSettings,
   canShowTopicSettingsTab,
+  canWriteMonitors,
   canAccessOrgSettingsOverview,
   canAccessOrgDomains,
   canShowOrgApiKeysSettings,
+  canShowOrgSsoSettings,
   canShowGetStartedSection,
   canShowAgentMcpConnectCta,
   canCreateDatabase,
   canSeeActivityNav,
+  canAccessAITab,
+  getFirstAllowedAIPath,
+  AI_TABS,
+  type AITab,
 } from '@/lib/console-access-checks'
 import {
   deriveAccessFromRolesScopes,
   type ConsoleAccess,
 } from '@/lib/console-roles'
-import { projectQueryOptions } from '@/lib/react-query/hooks/projects'
-import { organizationScopesQueryOptions } from '@/lib/react-query/hooks/organizations'
 
 type ProjectData = { teamId?: string }
 
@@ -40,6 +47,12 @@ async function getProjectAccess(
 ): Promise<ConsoleAccess | null> {
   const features = getActiveProfileFeatures()
   if (!features.orgRoles) return null
+
+  const [{ projectQueryOptions }, { organizationScopesQueryOptions }] =
+    await Promise.all([
+      import('@/lib/react-query/hooks/projects'),
+      import('@/lib/react-query/hooks/organizations'),
+    ])
 
   const project = await queryClient.ensureQueryData(
     projectQueryOptions(projectId),
@@ -68,6 +81,9 @@ async function getOrganizationAccess(
   if (!features.orgRoles) return null
 
   try {
+    const { organizationScopesQueryOptions } = await import(
+      '@/lib/react-query/hooks/organizations'
+    )
     const scopes = await queryClient.ensureQueryData(
       organizationScopesQueryOptions(organizationId),
     )
@@ -102,6 +118,17 @@ export async function canAccessPostgresDatabaseSettings(
 
 /** Native MySQL database Settings tab. */
 export async function canAccessMysqlDatabaseSettings(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<boolean> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return true
+  const features = getActiveProfileFeatures()
+  return canCreateDatabase(access, features)
+}
+
+/** Native MongoDB database Settings tab. */
+export async function canAccessMongoDatabaseSettings(
   queryClient: QueryClient,
   projectId: string,
 ): Promise<boolean> {
@@ -209,6 +236,16 @@ export async function canAccessTopicSettings(
   return canShowTopicSettingsTab(access, features)
 }
 
+/** A monitor's Settings, for members who can change monitors. */
+export async function canAccessMonitorSettings(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<boolean> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return true
+  return canWriteMonitors(access, getActiveProfileFeatures())
+}
+
 /** Organization Settings overview (owner-only). */
 export async function canAccessOrganizationSettings(
   queryClient: QueryClient,
@@ -242,14 +279,26 @@ export async function canAccessOrganizationApiKeys(
   return canShowOrgApiKeysSettings(access, features)
 }
 
+/** Organization settings → Single sign-on. */
+export async function canAccessOrganizationSso(
+  queryClient: QueryClient,
+  organizationId: string,
+): Promise<boolean> {
+  const access = await getOrganizationAccess(queryClient, organizationId)
+  if (!access) return true
+  const features = getActiveProfileFeatures()
+  return canShowOrgSsoSettings(access, features)
+}
+
 /** Project coding-agent MCP page (same audience as Connect). */
 export async function canAccessProjectAgentConnect(
   queryClient: QueryClient,
   projectId: string,
 ): Promise<boolean> {
+  const features = getActiveProfileFeatures()
+  if (!features.agents) return false
   const access = await getProjectAccess(queryClient, projectId)
   if (!access) return true
-  const features = getActiveProfileFeatures()
   return canShowAgentMcpConnectCta(access, features)
 }
 
@@ -273,4 +322,31 @@ export async function canAccessProjectActivity(
   if (!access) return true
   const features = getActiveProfileFeatures()
   return canSeeActivityNav(access, features)
+}
+
+/**
+ * Where an AI tab the member can't open sends them: the first AI tab they
+ * can. Null when they can open it.
+ */
+export async function getAITabRedirect(
+  queryClient: QueryClient,
+  projectId: string,
+  tab: AITab,
+): Promise<ReturnType<typeof getFirstAllowedAIPath> | null> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return null
+  const features = getActiveProfileFeatures()
+  if (canAccessAITab(access, features, tab)) return null
+  return getFirstAllowedAIPath(access, features)
+}
+
+/** The AI tabs the member can open, in tab order. */
+export async function getOpenAITabs(
+  queryClient: QueryClient,
+  projectId: string,
+): Promise<AITab[]> {
+  const access = await getProjectAccess(queryClient, projectId)
+  if (!access) return [...AI_TABS]
+  const features = getActiveProfileFeatures()
+  return AI_TABS.filter((tab) => canAccessAITab(access, features, tab))
 }

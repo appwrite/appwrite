@@ -1,0 +1,53 @@
+<svg width="482" height="340" viewBox="0 0 482 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="ganvieGrad" x1="241" y1="26" x2="241" y2="381" gradientUnits="userSpaceOnUse">
+<stop stop-color="#19191C"/>
+<stop offset="0.17" stop-color="#2F1820"/>
+<stop offset="0.34" stop-color="#531A2C"/>
+<stop offset="0.51" stop-color="#9F1D42"/>
+<stop offset="0.68" stop-color="#FD366E"/>
+<stop offset="0.85" stop-color="#FEAFC5"/>
+<stop offset="1" stop-color="#EDEDF0"/>
+</linearGradient>
+<g id="ganvieBack">
+<path d="M156 212L182 176L208 212Z"/>
+<path d="M162 212H202V236H162Z"/>
+<path d="M158 236H206V240H158Z"/>
+<path d="M180 240H183V266H180Z"/>
+<path d="M280 204L302 168L324 204Z"/>
+<path d="M286 204H318V230H286Z"/>
+</g>
+<g id="ganvie">
+<path d="M102 216L118 166H166L182 216Z"/>
+<path d="M116 216H168V246H116Z"/>
+<path d="M108 246H176V251H108Z"/>
+<path d="M112 251H115V266H112Z"/>
+<path d="M140 251H143V266H140Z"/>
+<path d="M170 251H173V266H170Z"/>
+<path d="M182 198L241 104L300 198Z"/>
+<path d="M194 198H288V234H194Z"/>
+<path d="M184 234H298V240H184Z"/>
+<path d="M190 240H194V266H190Z"/>
+<path d="M216 240H220V266H216Z"/>
+<path d="M262 240H266V266H262Z"/>
+<path d="M288 240H292V266H288Z"/>
+<path d="M298 210L336 150L374 210Z"/>
+<path d="M306 210H366V244H306Z"/>
+<path d="M300 244H372V249H300Z"/>
+<path d="M304 249H307V266H304Z"/>
+<path d="M334 249H337V266H334Z"/>
+<path d="M364 249H367V266H364Z"/>
+<path d="M112 276H210L202 282Q160 286 120 282Z"/>
+<path d="M272 286H360L354 291Q316 293 278 291Z"/>
+<path d="M96 296H386V310H96Z"/>
+</g>
+</defs>
+<use href="#ganvieBack" fill="#19191C"/>
+<use href="#ganvieBack" fill="url(#ganvieGrad)"/>
+<use href="#ganvieBack" stroke="#FD366E" stroke-width="1.36239"/>
+<use href="#ganvie" fill="#19191C"/>
+<use href="#ganvie" fill="url(#ganvieGrad)"/>
+<use href="#ganvie" stroke="#FD366E" stroke-width="1.36239"/>
+<g fill="#19191C" stroke="#FD366E" stroke-width="1.36239"><path d="M233 208H249V234H233Z"/><path d="M204 208H218V220H204Z"/><path d="M264 208H278V220H264Z"/><path d="M136 226H148V246H136Z"/><path d="M154 224H162V232H154Z"/><path d="M342 220H354V244H342Z"/><path d="M316 220H326V230H316Z"/></g>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M225 130H257"/><path d="M209 156H273"/><path d="M192 182H290"/><path d="M241 104V198"/><path d="M241 104L214 198"/><path d="M241 104L268 198"/><path d="M113 182H171"/><path d="M108 199H176"/><path d="M134 166L130 216"/><path d="M150 166L154 216"/><path d="M317 180H355"/><path d="M307 196H365"/><path d="M336 150V210"/><path d="M100 262Q106 259.5 112 262T124 262T136 262T148 262T160 262T172 262T184 262T196 262T208 262T220 262T232 262T244 262T256 262T268 262T280 262T292 262T304 262T316 262T328 262T340 262T352 262T364 262T376 262"/><path d="M100 270Q106 268 112 270T124 270T136 270T148 270T160 270T172 270T184 270T196 270T208 270T220 270T232 270T244 270T256 270T268 270T280 270T292 270T304 270T316 270T328 270T340 270T352 270T364 270T376 270"/><path d="M100 288Q106 286 112 288T124 288T136 288T148 288T160 288T172 288T184 288T196 288T208 288T220 288T232 288T244 288T256 288"/></g>
+</svg>

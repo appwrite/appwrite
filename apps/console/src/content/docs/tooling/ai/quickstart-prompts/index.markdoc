@@ -4,7 +4,7 @@ title: Quick start prompts
 description: Use AI assistants and code-generation tools to build Appwrite-powered applications faster using quick start prompts.
 ---
 
-**Quick start prompts** are pre-built instructions designed to help AI assistants integrate Appwrite into your project. These prompts guide AI tools like Claude Code, Codex, Cursor, and others through the process of setting up authentication, databases, and other Appwrite services in your application.
+**Quick start prompts** are pre-built instructions designed to help AI assistants integrate Appwrite into your project. These prompts guide AI tools like Claude Code, Codex, Grok Build, and others through the process of setting up authentication, databases, and other Appwrite services in your application.
 
 
 Quick start prompts offer several advantages when building with Appwrite:
@@ -15,10 +15,14 @@ Quick start prompts offer several advantages when building with Appwrite:
 
 # How to use quick start prompts {% #how-to-use-quick-start-prompts %}
 
-1. Open your preferred AI assistant or code editor with AI capabilities (such as Claude Code, Codex, or Cursor) in an existing project or an empty directory.
+1. Open your preferred AI assistant or code editor with AI capabilities (such as Claude Code, Codex, or Grok Build) in an existing project or an empty directory.
 2. Copy the quickstart prompt for your chosen framework.
 3. Paste the prompt and let the AI guide you through the setup process.
 4. When prompted, provide your Appwrite project details (region and project ID) from the Appwrite Console.
+
+{% feature_gate anyOf="zero" %}
+To build without an Appwrite account, instruct the assistant to run `npx appwrite-cli@latest zero` and start an [Appwrite Zero](/docs/zero) project, then claim the project to keep it.
+{% /feature_gate %}
 
 {% info title="MCP server" %}
 For the best experience, consider using Appwrite's [MCP server](/docs/tooling/ai/mcp-servers) alongside quick start prompts. The MCP server allows AI assistants to directly interact with your Appwrite project and access up-to-date documentation.

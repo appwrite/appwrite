@@ -6,6 +6,7 @@ namespace Tests\Unit\Utopia;
 
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Parameter;
+use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Request\Filter;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -14,6 +15,7 @@ use Swoole\Http\Request as SwooleRequest;
 use Tests\Unit\Utopia\Request\Filters\First;
 use Tests\Unit\Utopia\Request\Filters\Second;
 use Tests\Unit\Utopia\Request\Filters\ThrowingFilter;
+use Utopia\Database\Validator\Authorization;
 use Utopia\Http\Route;
 
 final class RequestTest extends TestCase
@@ -100,6 +102,61 @@ final class RequestTest extends TestCase
         } finally {
             putenv($previous === false ? '_APP_TRUSTED_PROXIES' : '_APP_TRUSTED_PROXIES=' . $previous);
         }
+    }
+
+    #[DataProvider('forwardedIPCases')]
+    public function testGetClientIPHonorsForwardedIPFromKey(string $forwardedIP, string $expected): void
+    {
+        $request = $this->requestWithForwardedIP($forwardedIP, User::ROLE_KEYS);
+
+        $this->assertSame($expected, $request->getClientIP());
+        $this->assertSame('203.0.113.10', $request->getIP());
+    }
+
+    public function testGetClientIPIgnoresForwardedIPWithoutKey(): void
+    {
+        $request = $this->requestWithForwardedIP('198.51.100.7', User::ROLE_USERS);
+
+        $this->assertSame('203.0.113.10', $request->getClientIP());
+    }
+
+    public function testGetClientIPIgnoresForwardedIPBeforeAuthorization(): void
+    {
+        $swoole = new SwooleRequest();
+        $swoole->server = ['remote_addr' => '203.0.113.10'];
+        $swoole->header = ['x-forwarded-ip' => '198.51.100.7'];
+        $request = new Request($swoole);
+
+        $this->assertSame('203.0.113.10', $request->getClientIP());
+    }
+
+    /**
+     * @return \Iterator<string, array{0: string, 1: string}>
+     */
+    public static function forwardedIPCases(): \Iterator
+    {
+        yield 'IPv4' => ['198.51.100.7', '198.51.100.7'];
+        yield 'IPv6' => ['2001:db8::7', '2001:db8::7'];
+        yield 'surrounding whitespace' => [' 198.51.100.7 ', '198.51.100.7'];
+        yield 'not an address uses connection' => ['not-an-ip', '203.0.113.10'];
+        yield 'list of addresses uses connection' => ['198.51.100.7, 198.51.100.8', '203.0.113.10'];
+        yield 'empty uses connection' => ['', '203.0.113.10'];
+    }
+
+    private function requestWithForwardedIP(string $forwardedIP, string $role): Request
+    {
+        $swoole = new SwooleRequest();
+        $swoole->server = ['remote_addr' => '203.0.113.10'];
+        $swoole->header = ['x-forwarded-ip' => $forwardedIP];
+
+        $authorization = new Authorization();
+        $authorization->addRole($role);
+
+        $request = new Request($swoole);
+        $request->setAuthorization($authorization);
+        $request->setUser(new User());
+
+        return $request;
     }
 
     /**
@@ -336,6 +393,30 @@ final class RequestTest extends TestCase
         $this->assertSame($first->cacheIdentifier(), $second->cacheIdentifier());
     }
 
+    public function testCacheIdentifierKeysByTheAcceptedTypeNotTheHeader(): void
+    {
+        // A route that upgrades to webp from the Accept header alone, like video thumbnails
+        $route = new Route(Request::METHOD_GET, '/thumbnail');
+        $route->label('cache.accept', ['image/webp']);
+
+        $chrome = $this->negotiatedRequest('image/avif,image/webp,image/apng,*/*;q=0.8', [], $route);
+        $firefox = $this->negotiatedRequest('image/webp,*/*', [], $route);
+        $legacy = $this->negotiatedRequest('image/png,*/*', [], $route);
+
+        $this->assertSame($chrome->cacheIdentifier(), $firefox->cacheIdentifier());
+        $this->assertNotSame($chrome->cacheIdentifier(), $legacy->cacheIdentifier());
+    }
+
+    public function testCacheIdentifierIgnoresAcceptWithoutCacheAccept(): void
+    {
+        $route = new Route(Request::METHOD_GET, '/download');
+
+        $webp = $this->negotiatedRequest('image/webp', ['token' => 'abc'], $route);
+        $html = $this->negotiatedRequest('text/html', ['token' => 'abc'], $route);
+
+        $this->assertSame($webp->cacheIdentifier(), $html->cacheIdentifier());
+    }
+
     public function testGetHeaderLineReturnsStringValue(): void
     {
         $this->request->addHeader('referer', 'https://example.com');
@@ -356,6 +437,41 @@ final class RequestTest extends TestCase
         $request = new Request($swoole);
 
         $this->assertSame('https://a.example, https://b.example', $request->getHeaderLine('referer'));
+    }
+
+    /**
+     * @param array{0: ?string, 1: ?int, 2: ?int} $expected
+     */
+    #[DataProvider('ranges')]
+    public function testParseRange(string $header, array $expected): void
+    {
+        $swoole = new SwooleRequest();
+        $swoole->header = ['range' => $header];
+        $request = new Request($swoole);
+
+        $this->assertSame($expected[0], $request->getRangeUnit());
+        $this->assertSame($expected[1], $request->getRangeStart());
+        $this->assertSame($expected[2], $request->getRangeEnd());
+    }
+
+    /**
+     * @return \Iterator<string, array{string, array{(string | null), (int | null), (int | null)}}>
+     */
+    public static function ranges(): \Iterator
+    {
+        // RFC 9110 bounds are inclusive, so start === end asks for one byte.
+        yield 'first byte' => ['bytes=0-0', ['bytes', 0, 0]];
+        yield 'last byte' => ['bytes=511-511', ['bytes', 511, 511]];
+        yield 'closed' => ['bytes=100-199', ['bytes', 100, 199]];
+        yield 'open ended' => ['bytes=100-', ['bytes', 100, null]];
+        yield 'other unit' => ['items=0-1', ['items', 0, 1]];
+        yield 'reversed' => ['bytes=200-100', [null, null, null]];
+        yield 'suffix' => ['bytes=-500', [null, null, null]];
+        yield 'multiple' => ['bytes=0-99,200-299', [null, null, null]];
+        yield 'not a number' => ['bytes=a-b', [null, null, null]];
+        yield 'no bounds' => ['bytes=', [null, null, null]];
+        yield 'no unit' => ['=0-99', [null, null, null]];
+        yield 'empty' => ['', [null, null, null]];
     }
 
     public function testGetHeadersSynthesizesCookieHeaderFromCookieJar(): void
@@ -603,5 +719,83 @@ final class RequestTest extends TestCase
         $route->label('cache.negotiate', ['output' => ['avif' => 'image/avif', 'webp' => 'image/webp']]);
 
         return $route;
+    }
+
+    /**
+     * @return \Iterator<string, array{array<string, mixed>, array<string, string>, array<string, mixed>, string}>
+     */
+    public static function projectCases(): \Iterator
+    {
+        yield 'body is never read' => [['project' => 'body'], [], [], ''];
+        yield 'body does not override the header' => [['project' => 'body'], ['x-appwrite-project' => 'header'], [], 'header'];
+        yield 'header' => [[], ['x-appwrite-project' => 'header'], [], 'header'];
+        yield 'GitLab webhook project object' => [['project' => ['id' => 89442539]], [], [], ''];
+        yield 'GitLab webhook project object with the header' => [['project' => ['id' => 1]], ['x-appwrite-project' => 'header'], [], 'header'];
+        yield 'query on a POST' => [[], [], ['project' => 'query'], 'query'];
+        yield 'query over the header' => [[], ['x-appwrite-project' => 'header'], ['project' => 'query'], 'query'];
+        yield 'empty query falls back to the header' => [[], ['x-appwrite-project' => 'header'], ['project' => ''], 'header'];
+        yield 'query array' => [[], [], ['project' => ['x']], ''];
+        yield 'query array falls back to the header' => [[], ['x-appwrite-project' => 'header'], ['project' => ['x']], 'header'];
+        yield 'nothing' => [[], [], [], ''];
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, string> $headers
+     * @param array<string, mixed> $query
+     */
+    #[DataProvider('projectCases')]
+    public function testGetProject(array $payload, array $headers, array $query, string $expected): void
+    {
+        $request = $this->post($payload, $headers, $query);
+
+        $this->assertSame($expected, $request->getProject());
+    }
+
+    /**
+     * @return \Iterator<string, array{array<string, mixed>, array<string, string>, array<string, mixed>, string}>
+     */
+    public static function modeCases(): \Iterator
+    {
+        yield 'body is never read' => [['mode' => 'admin'], [], [], APP_MODE_DEFAULT];
+        yield 'header' => [[], ['x-appwrite-mode' => 'admin'], [], 'admin'];
+        yield 'non-string body with the header' => [['mode' => ['admin']], ['x-appwrite-mode' => 'admin'], [], 'admin'];
+        yield 'query' => [[], [], ['mode' => 'admin'], 'admin'];
+        yield 'query array falls back to the header' => [[], ['x-appwrite-mode' => 'admin'], ['mode' => ['x']], 'admin'];
+        yield 'query over the header' => [[], ['x-appwrite-mode' => 'default'], ['mode' => 'admin'], 'admin'];
+        yield 'empty query falls back to the header' => [[], ['x-appwrite-mode' => 'admin'], ['mode' => ''], 'admin'];
+        yield 'nothing' => [[], [], [], APP_MODE_DEFAULT];
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, string> $headers
+     * @param array<string, mixed> $query
+     */
+    #[DataProvider('modeCases')]
+    public function testGetMode(array $payload, array $headers, array $query, string $expected): void
+    {
+        $request = $this->post($payload, $headers, $query);
+
+        $this->assertSame($expected, $request->getMode());
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, string> $headers
+     * @param array<string, mixed> $query
+     */
+    private function post(array $payload, array $headers, array $query): Request
+    {
+        $request = new Request(new SwooleRequest());
+        $request->setMethod(Request::METHOD_POST);
+        $request->setPayload($payload);
+        $request->setQueryString($query);
+
+        foreach ($headers as $name => $value) {
+            $request->setHeader($name, $value);
+        }
+
+        return $request;
     }
 }

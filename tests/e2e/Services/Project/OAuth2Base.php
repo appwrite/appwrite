@@ -35,6 +35,7 @@ trait OAuth2Base
             'authentik' => ['clientId' => '', 'clientSecret' => '', 'endpoint' => '', 'enabled' => false],
             'fusionauth' => ['clientId' => '', 'clientSecret' => '', 'endpoint' => '', 'enabled' => false],
             'keycloak' => ['clientId' => '', 'clientSecret' => '', 'endpoint' => '', 'realmName' => '', 'enabled' => false],
+            'clerk' => ['clientId' => '', 'clientSecret' => '', 'endpoint' => '', 'enabled' => false],
         ];
 
         foreach ($providers as $provider => $payload) {
@@ -97,6 +98,43 @@ trait OAuth2Base
         $this->assertSame(200, $offset['headers']['status-code']);
         $this->assertCount(\count($listAll['body']['providers']) - 1, $offset['body']['providers']);
         $this->assertSame($listAll['body']['total'], $offset['body']['total']);
+    }
+
+    public function testListOAuth2ProvidersWithQueries(): void
+    {
+        // Amazon stores credentials without checking them, unlike GitHub.
+        $response = $this->updateOAuth2('amazon', [
+            'clientId' => 'amzn1.application-oa2-client.queries',
+            'clientSecret' => 'queries-secret',
+            'enabled' => true,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        // Test for SUCCESS
+        $enabled = $this->listOAuth2Providers([
+            Query::equal('enabled', [true])->toString(),
+        ]);
+
+        $this->assertSame(200, $enabled['headers']['status-code']);
+        $this->assertContains('amazon', \array_column($enabled['body']['providers'], '$id'));
+        $this->assertSame([true], \array_values(\array_unique(\array_column($enabled['body']['providers'], 'enabled'))));
+        $this->assertSame(\count($enabled['body']['providers']), $enabled['body']['total']);
+        $this->assertLessThan($this->listOAuth2Providers()['body']['total'], $enabled['body']['total']);
+
+        $byId = $this->listOAuth2Providers([
+            Query::equal('$id', ['apple', 'oidc'])->toString(),
+        ]);
+
+        $this->assertSame(200, $byId['headers']['status-code']);
+        $this->assertEqualsCanonicalizing(['apple', 'oidc'], \array_column($byId['body']['providers'], '$id'));
+        $this->assertArrayHasKey('serviceId', $byId['body']['providers'][\array_search('apple', \array_column($byId['body']['providers'], '$id'))]);
+
+        // Test for FAILURE
+        $response = $this->listOAuth2Providers([
+            Query::equal('clientId', ['x'])->toString(),
+        ]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
     }
 
     public function testGetOAuth2Provider(): void
@@ -469,6 +507,7 @@ trait OAuth2Base
         yield 'auth0 endpoint' => ['auth0', 'clientId', 'clientSecret', ['endpoint' => 'example.us.auth0.com'], ['endpoint' => 'other.us.auth0.com']];
         yield 'gitlab endpoint' => ['gitlab', 'applicationId', 'secret', ['endpoint' => 'https://gitlab.example.com'], ['endpoint' => 'https://other.example.com']];
         yield 'authentik endpoint' => ['authentik', 'clientId', 'clientSecret', ['endpoint' => 'example.authentik.com'], ['endpoint' => 'other.authentik.com']];
+        yield 'clerk endpoint' => ['clerk', 'clientId', 'clientSecret', ['endpoint' => 'clerk.example.com'], ['endpoint' => 'clerk.other.com']];
         yield 'fusionauth endpoint' => ['fusionauth', 'clientId', 'clientSecret', ['endpoint' => 'example.fusionauth.io'], ['endpoint' => 'other.fusionauth.io']];
         yield 'keycloak endpoint' => ['keycloak', 'clientId', 'clientSecret', ['endpoint' => 'keycloak.example.com', 'realmName' => 'appwrite-realm'], ['endpoint' => 'keycloak.other.com']];
         yield 'keycloak realmName' => ['keycloak', 'clientId', 'clientSecret', ['endpoint' => 'keycloak.example.com', 'realmName' => 'appwrite-realm'], ['realmName' => 'other-realm']];
@@ -524,6 +563,34 @@ trait OAuth2Base
         $this->assertSame('aus000000000000000h7z', $update['body']['authorizationServerId']);
         $this->assertSame('', $update['body']['clientSecret']);
         $this->assertTrue($update['body']['enabled']);
+    }
+
+    public function testUpdateOAuth2ClerkRoundTrip(): void
+    {
+        $update = $this->updateOAuth2('clerk', [
+            'clientId' => 'clerk-client',
+            'clientSecret' => 'clerk-secret',
+            'endpoint' => 'clerk.example.com',
+            'enabled' => true,
+        ]);
+
+        $this->assertSame(200, $update['headers']['status-code']);
+        $this->assertSame('clerk-client', $update['body']['clientId']);
+        $this->assertSame('clerk.example.com', $update['body']['endpoint']);
+        $this->assertSame('', $update['body']['clientSecret']);
+        $this->assertTrue($update['body']['enabled']);
+    }
+
+    public function testUpdateOAuth2ClerkEnableRequiresEndpoint(): void
+    {
+        $response = $this->updateOAuth2('clerk', [
+            'clientId' => 'clerk-client',
+            'clientSecret' => 'clerk-secret',
+            'enabled' => true,
+        ]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
     }
 
     public function testUpdateOAuth2GoogleRoundTrip(): void

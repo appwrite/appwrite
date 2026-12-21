@@ -176,6 +176,26 @@ if ($path === '/echo-auth') {
     return;
 }
 
+if (str_starts_with($path, '/slow-hops/')) {
+    $remaining = (int) substr($path, strlen('/slow-hops/'));
+    usleep(400_000);
+
+    if ($remaining === 0) {
+        http_response_code(200);
+        header('Content-Type: text/plain;charset=UTF-8');
+        echo 'hopped';
+
+        return;
+    }
+
+    http_response_code(302);
+    header('Location: /slow-hops/' . ($remaining - 1));
+    header('Content-Type: text/plain;charset=UTF-8');
+    echo 'redirect';
+
+    return;
+}
+
 if (preg_match('#^/hops/(\d+)$#', $path, $matches) === 1) {
     $remaining = (int) $matches[1];
 
@@ -230,6 +250,14 @@ if ($path === '/request-headers') {
     $trace = is_string($trace) ? $trace : '';
 
     echo $host . ':' . $trace;
+
+    return;
+}
+
+if ($path === '/expect') {
+    http_response_code(200);
+    header('Content-Type: text/plain;charset=UTF-8');
+    echo \is_string($_SERVER['HTTP_EXPECT'] ?? null) ? $_SERVER['HTTP_EXPECT'] : '';
 
     return;
 }

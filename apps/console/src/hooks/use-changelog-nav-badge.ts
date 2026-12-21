@@ -1,15 +1,20 @@
 'use client'
 
+import { useChangelogReads } from './use-changelog-reads'
 import { useRouterState } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import {
   CHANGELOG_SEEN_COUNT_KEY,
   CHANGELOG_SEEN_UPDATED_EVENT,
   isChangelogNavBadgeVisible,
+  latestSlugs,
 } from '@/lib/changelog/nav-badge'
 
-export function useChangelogNavBadge() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname })
+export function useChangelogNavBadge(accountId?: string) {
+  const { seen } = useChangelogReads(accountId)
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  })
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {
@@ -32,5 +37,11 @@ export function useChangelogNavBadge() {
     }
   }, [pathname])
 
+  if (accountId)
+    return (
+      !!seen &&
+      !pathname.includes('/changelog') &&
+      latestSlugs.some((slug) => !seen.includes(slug))
+    )
   return visible
 }

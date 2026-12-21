@@ -35,6 +35,8 @@ class Key
         protected ?string $expire = null,
         protected string $hostname = '',
         protected string $deploymentId = '',
+        protected string $functionId = '',
+        protected string $siteId = '',
     ) {
     }
 
@@ -163,6 +165,24 @@ class Key
     }
 
     /**
+     * The function this key was minted for, or an empty string when it was minted
+     * for none. It tells who is calling and grants nothing.
+     */
+    public function getFunctionId(): string
+    {
+        return $this->functionId;
+    }
+
+    /**
+     * The site this key was minted for, or an empty string when it was minted
+     * for none. It tells who is calling and grants nothing.
+     */
+    public function getSiteId(): string
+    {
+        return $this->siteId;
+    }
+
+    /**
      * Whether the router may apply this key's preview grants to the rule.
      */
     public function isBoundTo(Document $rule): bool
@@ -222,7 +242,7 @@ class Key
             case API_KEY_EPHEMERAL:
             case 'dynamic':
                 try {
-                    $payload = EncryptionKey::decode($secret, maxAge: 86400);
+                    $payload = SigningKey::decode($secret, maxAge: 86400);
                 } catch (JWTException) {
                     throw new Exception(Exception::USER_UNAUTHORIZED);
                 }
@@ -242,6 +262,8 @@ class Key
                 $runtimeEphemeral = $payload['runtimeEphemeral'] ?? false;
                 $hostname = $payload['hostname'] ?? '';
                 $deploymentId = $payload['deploymentId'] ?? '';
+                $functionId = $payload['functionId'] ?? '';
+                $siteId = $payload['siteId'] ?? '';
                 $scopes = \array_merge($payload['scopes'] ?? [], $scopes);
                 $expire = isset($payload['exp']) ? DateTime::format((new \DateTime())->setTimestamp((int) $payload['exp'])) : null;
 
@@ -252,6 +274,14 @@ class Key
                 // Keys issued before the sequence claim carry none; they expire within a day.
                 $projectSequence = $payload['projectSequence'] ?? null;
                 if (!$projectCheckDisabled && $projectSequence !== null && (string) $projectSequence !== (string) $project->getSequence()) {
+                    throw new Exception(Exception::USER_UNAUTHORIZED);
+                }
+
+                // Keys handed out by the ephemeral key routes name the organization that owned the
+                // project then. Claiming a transfer moves the project to another one, which revokes
+                // them, as it deletes the project's stored keys. Internal keys carry no such claim.
+                $teamInternalId = $payload['teamInternalId'] ?? null;
+                if (!$projectCheckDisabled && $teamInternalId !== null && (string) $teamInternalId !== (string) $project->getAttribute('teamInternalId', '')) {
                     throw new Exception(Exception::USER_UNAUTHORIZED);
                 }
 
@@ -274,6 +304,8 @@ class Key
                     $expire,
                     $hostname,
                     $deploymentId,
+                    $functionId,
+                    $siteId,
                 );
             case API_KEY_STANDARD:
                 $key = self::find($project->getAttribute('keys', []), $key);

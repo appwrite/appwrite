@@ -3,8 +3,8 @@
 namespace Appwrite\Deployment;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
@@ -347,6 +347,8 @@ readonly class Deployments
         $queued = $this->dbForProject->updateDocuments('deployments', new Document([
             'status' => 'waiting',
             'buildPath' => static::buildPath($this->project->getId(), $deployment->getId()),
+            // Build time is billed from here, so setup and source download count.
+            'buildStartedAt' => DateTime::now(),
             // These results belong to this build, including when duplicating a deployment.
             'buildDuration' => null,
             'buildEndedAt' => null,
@@ -490,6 +492,29 @@ readonly class Deployments
             $command,
             $framework['bundleCommand'] ?? '',
         ], fn ($command) => !empty($command)));
+    }
+
+    /**
+     * The start command a deployment of $resource runs by default: its site
+     * framework adapter's, its function framework's, or else the runtime's.
+     * Deployments::startCommand() then lets a custom deployment command replace it.
+     *
+     * @param array<string, mixed> $runtime
+     */
+    public static function defaultStartCommand(Document $resource, Document $deployment, array $runtime): string
+    {
+        $default = $runtime['startCommand'] ?? '';
+
+        if ($resource->getCollection() === 'sites') {
+            $framework = Config::getParam('frameworks', [])[$resource->getAttribute('framework', '')] ?? [];
+            $adapter = ($framework['adapters'] ?? [])[$deployment->getAttribute('adapter', '')] ?? [];
+
+            return $adapter['startCommand'] ?? $default;
+        }
+
+        $framework = Config::getParam('functionFrameworks', [])[$resource->getAttribute('framework', '')] ?? [];
+
+        return $framework['startCommand'] ?? $default;
     }
 
     /**
@@ -660,13 +685,19 @@ readonly class Deployments
                 'deploymentId' => $deploymentId,
                 'resourceId' => $resource->getId(),
                 'resourceType' => $resource->getCollection(),
+                // Lets the log worker notice a secret that changed before it read them
+                'secrets' => Redaction::fingerprint($resource),
             ],
             // The orchestrator expects environment as a string->string map.
             'environment' => \array_map('strval', $env),
             'artifacts' => [...$sourceArtifacts, ...$manifestArtifacts, ...$output['artifacts']],
             'volumes' => $output['volumes'],
             'callback' => new Callback(
-                url: "{$endpoint}/v1/jobs/event?" . \http_build_query(['project' => $projectId]),
+                // No project in the URL: the route acts on the project named in the signed
+                // job meta. A query parameter would name the project the request acts in,
+                // and a platform whose projects are not all reached by their own ID refuses
+                // some of them.
+                url: "{$endpoint}/v1/jobs/event",
                 events: $events,
                 key: System::getEnv('_APP_JOBS_SECRET', ''),
             ),
@@ -1005,6 +1036,16 @@ readonly class Deployments
         return \array_values(\array_unique(\array_merge($resource->getAttribute('scopes', []), $granted)));
     }
 
+    /**
+     * The claim that names the function or site an ephemeral key is minted for.
+     *
+     * @return array<string, string>
+     */
+    public static function claims(Document $resource): array
+    {
+        return [$resource->getCollection() === 'sites' ? 'siteId' : 'functionId' => $resource->getId()];
+    }
+
     protected static function runtime(Document $resource, string $version): array
     {
         $key = $resource->getAttribute($resource->getCollection() === 'sites' ? 'buildRuntime' : 'runtime');
@@ -1048,11 +1089,12 @@ readonly class Deployments
             }
         }
 
-        $apiKey = (new JWT(EncryptionKey::current(), 'HS256', $timeout, 0))->encode([
+        $apiKey = (new JWT(SigningKey::current(), 'HS256', $timeout, 0))->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
             'projectSequence' => $project->getSequence(),
             'scopes' => static::scopes($resource),
+            ...static::claims($resource),
         ]);
 
         $prefix = $resource->getCollection() === 'sites' ? 'SITE' : 'FUNCTION';

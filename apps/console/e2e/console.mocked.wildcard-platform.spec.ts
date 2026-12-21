@@ -3,9 +3,12 @@ import type { Models } from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
 /**
- * New projects start with a web app for any hostname (`*`), and the app lists
- * flag it with the recommended next step. The Appwrite API is mocked at the
- * network layer and the real console pages are asserted.
+ * New projects start with no platforms: the Console adds none on its own, so
+ * no origin can reach the client API until the developer adds one. A `*` app
+ * (any hostname) added by hand makes the project's client API reachable with
+ * credentials from every website, so the app lists flag it with the
+ * recommended next step. The Appwrite API is mocked at the network layer and
+ * the real console pages are asserted.
  */
 
 const NOW = '2026-11-11T09:30:00.000+00:00'
@@ -227,9 +230,7 @@ async function useSelfHosted(page: Page) {
 }
 
 test.describe('wildcard web platform (mocked API)', () => {
-  test('a new project starts with a web app for any hostname', async ({
-    page,
-  }) => {
+  test('a new project starts with no platforms', async ({ page }) => {
     await useSelfHosted(page)
     const calls = await mockAppwriteApi(page)
 
@@ -241,23 +242,15 @@ test.describe('wildcard web platform (mocked API)', () => {
     await dialog.locator('#name').fill('Launch')
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-    await expect.poll(() => calls.platformCreates.length).toBe(1)
+    await expect.poll(() => calls.projectCreates.length).toBe(1)
     const created = calls.projectCreates[0].postDataJSON()
-    const platform = calls.platformCreates[0]
-    expect(platform.headers()['x-appwrite-project']).toBe(created.projectId)
-    expect(platform.postDataJSON()).toMatchObject({
-      name: 'Web app',
-      hostname: '*',
-    })
 
-    // The new project's overview lists it with the warning.
+    // The new project opens without the Console adding a platform to it.
     await expect(page).toHaveURL(new RegExp(`/projects/${created.projectId}`), {
       timeout: 60_000,
     })
-    const warning = page.getByTestId('wildcard-platform-warning')
-    await expect(warning).toHaveCount(1, { timeout: 60_000 })
-    await warning.hover()
-    await expect(page.getByRole('tooltip')).toContainText(WARNING)
+    expect(calls.platformCreates).toHaveLength(0)
+    await expect(page.getByTestId('wildcard-platform-warning')).toHaveCount(0)
   })
 
   test('the apps list flags only the wildcard app', async ({ page }) => {

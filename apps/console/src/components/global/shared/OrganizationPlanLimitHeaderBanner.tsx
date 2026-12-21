@@ -10,11 +10,14 @@ import {
   getSingleRecognizedPlanUsageLimitLabel,
 } from '@/lib/billing/billing-limits'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type OrganizationPlanLimitHeaderBannerProps = {
   organizationId: string | null | undefined
   show: boolean
   billingLimits?: Record<string, number | string | null | undefined> | null
+  /** Organization `billingPlan`; feature-only limits suspend Free only. */
+  billingPlan?: string | null
 }
 
 /**
@@ -25,11 +28,15 @@ export function OrganizationPlanLimitHeaderBanner({
   organizationId,
   show,
   billingLimits,
+  billingPlan,
 }: OrganizationPlanLimitHeaderBannerProps) {
   const t = useT()
   if (!show || !organizationId) return null
 
-  const resourceLabel = getSingleRecognizedPlanUsageLimitLabel(billingLimits)
+  const resourceLabel = getSingleRecognizedPlanUsageLimitLabel(
+    billingLimits,
+    billingPlan,
+  )
 
   return (
     <HeaderAlertBar
@@ -50,6 +57,7 @@ export function OrganizationPlanLimitHeaderBanner({
             to="/upgrade"
             search={{ orgId: organizationId }}
             className={headerAlertOutlineButtonClass('danger')}
+            {...analyticsAttrs('plan-limit-banner-upgrade')}
           >
             {t('Upgrade plan')}
           </Link>
@@ -60,7 +68,7 @@ export function OrganizationPlanLimitHeaderBanner({
         <>
           {t('This organization has reached its plan limit for')}{' '}
           {t(resourceLabel)}
-          {t(getPlanUsageLimitRecoveryCopy(billingLimits))}
+          {t(getPlanUsageLimitRecoveryCopy(billingLimits, billingPlan))}
         </>
       ) : (
         t(

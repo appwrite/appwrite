@@ -45,7 +45,6 @@ use Appwrite\Platform\Modules\Account\Http\Account\Sessions\Delete as DeleteSess
 use Appwrite\Platform\Modules\Account\Http\Account\Sessions\Email\Create as CreateEmailPasswordSession;
 use Appwrite\Platform\Modules\Account\Http\Account\Sessions\Get as GetSession;
 use Appwrite\Platform\Modules\Account\Http\Account\Sessions\IdToken\Create as CreateIdTokenSession;
-use Appwrite\Platform\Modules\Account\Http\Account\Sessions\LDAP\Create as CreateLDAPSession;
 use Appwrite\Platform\Modules\Account\Http\Account\Sessions\MagicURL\Update as UpdateMagicURLSession;
 use Appwrite\Platform\Modules\Account\Http\Account\Sessions\OAuth2\Callback\Create as CreateOAuth2Callback;
 use Appwrite\Platform\Modules\Account\Http\Account\Sessions\OAuth2\Callback\Get as GetOAuth2Callback;
@@ -65,6 +64,10 @@ use Appwrite\Platform\Modules\Account\Http\Account\Tokens\OAuth2\Get as CreateOA
 use Appwrite\Platform\Modules\Account\Http\Account\Tokens\Passkey\Create as CreatePasskeyToken;
 use Appwrite\Platform\Modules\Account\Http\Account\Tokens\Passkey\Update as UpdatePasskeyToken;
 use Appwrite\Platform\Modules\Account\Http\Account\Tokens\Phone\Create as CreatePhoneToken;
+use Appwrite\Platform\Modules\Account\Http\Account\Tokens\QR\Create as CreateQRToken;
+use Appwrite\Platform\Modules\Account\Http\Account\Tokens\QR\Get as GetQRToken;
+use Appwrite\Platform\Modules\Account\Http\Account\Tokens\QR\Status\Get as GetQRTokenStatus;
+use Appwrite\Platform\Modules\Account\Http\Account\Tokens\QR\Status\Update as UpdateQRTokenStatus;
 use Appwrite\Platform\Modules\Account\Http\Account\Verifications\Email\Create as CreateEmailVerification;
 use Appwrite\Platform\Modules\Account\Http\Account\Verifications\Email\OTP\Create as CreateEmailVerificationOTP;
 use Appwrite\Platform\Modules\Account\Http\Account\Verifications\Email\OTP\Update as UpdateEmailVerificationOTP;
@@ -147,6 +150,9 @@ class Http extends Service
             ->addAction('listMemberships', ListMemberships::class)
             ->addAction('createPasskeyToken', CreatePasskeyToken::class)
             ->addAction('updatePasskeyToken', UpdatePasskeyToken::class)
-            ->addAction('createLDAPSession', CreateLDAPSession::class);
+            ->addAction('createQRToken', CreateQRToken::class)
+            ->addAction('getQRToken', GetQRToken::class)
+            ->addAction('updateQRTokenStatus', UpdateQRTokenStatus::class)
+            ->addAction('getQRTokenStatus', GetQRTokenStatus::class);
     }
 }

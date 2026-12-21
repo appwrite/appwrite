@@ -59,7 +59,7 @@ export const cloudinaryAlternativeContent: AlternativeContent = {
         },
         {
           label: 'Video transcoding and processing',
-          appwrite: { value: 'soon', note: 'With Appwrite Videos' },
+          appwrite: { value: true, note: 'With Appwrite Videos' },
           competitor: true,
         },
       ],
@@ -90,7 +90,6 @@ export const cloudinaryAlternativeContent: AlternativeContent = {
     description:
       'Cloudinary is a mature, dedicated media platform. If media is the whole product, it may be worth the premium.',
     points: [
-      'You need adaptive video streaming with HLS and DASH and video analytics today, before Appwrite Videos launches.',
       'Marketing and content teams need a digital asset management library with tagging and approvals.',
       'You want generative AI edits like background removal and generative fill through URL parameters.',
       'You need multi-CDN delivery under an enterprise contract.',
@@ -181,7 +180,8 @@ export const cloudinaryAlternativeContent: AlternativeContent = {
     {
       question: 'Does Appwrite handle video like Cloudinary?',
       answer:
-        'Appwrite Storage already stores and delivers video files of up to 5GB on Pro. Video transcoding and processing are coming soon with Appwrite Videos, so images and video will live in the same backend as your users and data.',
+        'Yes. Appwrite Videos turns video files in Storage into adaptive HLS, DASH, and CMAF streams, with captions, scrubbing thumbnails, and an embeddable player. Images and video live in the same backend as your users and data.',
+      links: [{ label: 'Appwrite Videos', href: '/docs/products/videos' }],
     },
   ],
   sources: [

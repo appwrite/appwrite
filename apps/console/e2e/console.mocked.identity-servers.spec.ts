@@ -3,9 +3,9 @@ import type { Models } from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
 /**
- * Identity servers (preview) holds the project's LDAP directory, and LDAP shows up
- * as an auth method next to it. The Appwrite API is mocked at the network layer
- * and the real console pages are asserted.
+ * Identity servers holds the project's LDAP directory, and LDAP shows up as an
+ * auth method next to it, on Appwrite Cloud only. The Appwrite API is mocked at
+ * the network layer and the real console pages are asserted.
  */
 
 const NOW = '2026-11-13T09:30:00.000+00:00'
@@ -153,7 +153,10 @@ async function mockAppwriteApi(
     }
 
     if (apiPath === '/account') return json(200, ACCOUNT)
-    if (apiPath === '/account/prefs') return json(200, ACCOUNT.prefs)
+    if (apiPath === '/account/prefs') {
+      // Saving prefs answers with the account, as the API does.
+      return json(200, request.method() === 'GET' ? ACCOUNT.prefs : ACCOUNT)
+    }
     if (apiPath === '/account/sessions')
       return json(200, { total: 0, sessions: [] })
     if (apiPath === '/health/version') return json(200, { version: '1.8.0' })
@@ -195,16 +198,14 @@ async function mockAppwriteApi(
   return calls
 }
 
-async function useProfile(page: Page, identityServers: boolean) {
-  await page.addInitScript((enabled) => {
+/** Identity servers (LDAP) are an Appwrite Cloud feature, so the specs pin a profile. */
+async function useProfile(page: Page, id: 'cloud' | 'self-hosted') {
+  await page.addInitScript((profileId) => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({
-        id: 'self-hosted',
-        features: { identityServers: enabled },
-      }),
+      JSON.stringify({ id: profileId, features: {} }),
     )
-  }, identityServers)
+  }, id)
 }
 
 async function openIdentityServers(page: Page) {
@@ -212,6 +213,7 @@ async function openIdentityServers(page: Page) {
     waitUntil: 'domcontentloaded',
   })
   await expect(page.locator('#ldap-base-dn')).toBeVisible({ timeout: 60_000 })
+  await expect(page).toHaveURL(/\/settings\/identity-servers\/ldap$/)
 }
 
 /** A paste event as the browser fires it; a real clipboard is not available headless. */
@@ -249,7 +251,7 @@ async function chooseEncryption(
 
 test.describe('identity servers (mocked API)', () => {
   test('shows every saved LDAP setting', async ({ page }) => {
-    await useProfile(page, true)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -284,20 +286,35 @@ test.describe('identity servers (mocked API)', () => {
       'displayName',
     )
     await expect(page.locator('#ldap-phone-attribute')).toHaveValue('mobile')
-    await expect(
-      page.getByText(
-        'Using Active Directory? Set the user filter to (sAMAccountName={username}) and the ID attribute to objectGUID.',
-      ),
-    ).toBeVisible()
     await expect(page.getByRole('button', { name: 'Update' })).toBeDisabled()
 
+    // LDAP sits under the Identity servers group of the side navigation.
+    const navigation = page.getByRole('navigation', {
+      name: 'Identity servers navigation',
+    })
+    await expect(navigation.getByText('Identity servers')).toBeVisible()
+    await expect(navigation.getByRole('link', { name: 'LDAP' })).toBeVisible()
+
     await screenshot(page, 'identity-servers.png')
+  })
+
+  test('shows the Active Directory values in a popover', async ({ page }) => {
+    await useProfile(page, 'cloud')
+    await mockAppwriteApi(page, project(CONFIGURED))
+    await openIdentityServers(page)
+
+    await expect(page.getByText('(sAMAccountName={username})')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Using Active Directory?' }).click()
+    const popover = page.getByRole('dialog')
+    await expect(popover.getByText('(sAMAccountName={username})')).toBeVisible()
+    await expect(popover.getByText('objectGUID')).toBeVisible()
+    await expect(popover.getByText('displayName')).toBeVisible()
   })
 
   test('asks for the bind password again when certificate verification changes', async ({
     page,
   }) => {
-    await useProfile(page, true)
+    await useProfile(page, 'cloud')
     const calls = await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -322,11 +339,10 @@ test.describe('identity servers (mocked API)', () => {
   test('sends the renamed certificate and user filter fields', async ({
     page,
   }) => {
-    await useProfile(page, true)
+    await useProfile(page, 'cloud')
     const calls = await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
-    await page.locator('#ldap-verification').click()
     await page.locator('#ldap-certificate').fill(CERTIFICATE)
     await page.locator('#ldap-user-filter').fill('(mail={username})')
     await page.locator('#ldap-bind-password').fill('service-secret')
@@ -335,7 +351,6 @@ test.describe('identity servers (mocked API)', () => {
     await expect.poll(() => calls.ldapUpdates.length).toBe(1)
     const body = calls.ldapUpdates[0].postDataJSON()
     expect(body).toEqual({
-      verification: false,
       certificate: CERTIFICATE,
       bindPassword: 'service-secret',
       userFilter: '(mail={username})',
@@ -345,10 +360,26 @@ test.describe('identity servers (mocked API)', () => {
     expect(body).not.toHaveProperty('caCertificate')
   })
 
+  test('hides the certificate while verification is off and keeps it', async ({
+    page,
+  }) => {
+    await useProfile(page, 'cloud')
+    await mockAppwriteApi(page, project(CONFIGURED))
+    await openIdentityServers(page)
+
+    await page.locator('#ldap-certificate').fill(CERTIFICATE)
+    await page.locator('#ldap-verification').click()
+    await expect(page.locator('#ldap-verification')).not.toBeChecked()
+    await expect(page.locator('#ldap-certificate')).toHaveCount(0)
+
+    await page.locator('#ldap-verification').click()
+    await expect(page.locator('#ldap-certificate')).toHaveValue(CERTIFICATE)
+  })
+
   test('hides the certificate settings without encryption and keeps them', async ({
     page,
   }) => {
-    await useProfile(page, true)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -370,7 +401,7 @@ test.describe('identity servers (mocked API)', () => {
   test('a pasted LDAP URL fills host, encryption, port and base DN', async ({
     page,
   }) => {
-    await useProfile(page, true)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(
       page,
       project({ ...UNCONFIGURED, ldapEncryption: 'none', ldapPort: 389 }),
@@ -403,7 +434,7 @@ test.describe('identity servers (mocked API)', () => {
   test('a pasted LDAP URL offers its base DN instead of replacing one', async ({
     page,
   }) => {
-    await useProfile(page, true)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -435,7 +466,7 @@ test.describe('identity servers (mocked API)', () => {
   })
 
   test('a user filter without {username} blocks saving', async ({ page }) => {
-    await useProfile(page, true)
+    await useProfile(page, 'cloud')
     const calls = await mockAppwriteApi(page, project(UNCONFIGURED))
     await openIdentityServers(page)
 
@@ -471,7 +502,7 @@ test.describe('identity servers (mocked API)', () => {
   test('switching to anonymous search clears the bind password', async ({
     page,
   }) => {
-    await useProfile(page, true)
+    await useProfile(page, 'cloud')
     const calls = await mockAppwriteApi(page, project(CONFIGURED))
     await openIdentityServers(page)
 
@@ -489,7 +520,7 @@ test.describe('identity servers (mocked API)', () => {
   })
 
   test('enabling needs a host and a base DN', async ({ page }) => {
-    await useProfile(page, true)
+    await useProfile(page, 'cloud')
     const calls = await mockAppwriteApi(page, project(UNCONFIGURED))
     await openIdentityServers(page)
 
@@ -504,8 +535,8 @@ test.describe('identity servers (mocked API)', () => {
     expect(calls.ldapUpdates).toHaveLength(0)
   })
 
-  test('auth settings lists LDAP while the preview is on', async ({ page }) => {
-    await useProfile(page, true)
+  test('auth settings lists LDAP', async ({ page }) => {
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(page, project(UNCONFIGURED))
 
     await page.goto(`/projects/${PROJECT_ID}/auth/settings`, {
@@ -525,7 +556,7 @@ test.describe('identity servers (mocked API)', () => {
   test('reads LDAP from ldapEnabled when authMethods leave it out', async ({
     page,
   }) => {
-    await useProfile(page, true)
+    await useProfile(page, 'cloud')
     await mockAppwriteApi(
       page,
       project(CONFIGURED, { enabled: true, listed: false }),
@@ -542,11 +573,24 @@ test.describe('identity servers (mocked API)', () => {
     await expect(page.locator('#ldap-enabled')).toBeChecked()
   })
 
-  test('auth settings hides LDAP while the preview is off', async ({
+  test('self-hosted has no identity servers or LDAP auth method', async ({
     page,
   }) => {
-    await useProfile(page, false)
+    await useProfile(page, 'self-hosted')
     await mockAppwriteApi(page, project(CONFIGURED))
+
+    await page.goto(`/projects/${PROJECT_ID}/settings/identity-servers/ldap`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${PROJECT_ID}/settings/?$`),
+      {
+        timeout: 60_000,
+      },
+    )
+    await expect(
+      page.getByRole('link', { name: 'Identity servers' }),
+    ).toHaveCount(0)
 
     await page.goto(`/projects/${PROJECT_ID}/auth/settings`, {
       waitUntil: 'domcontentloaded',

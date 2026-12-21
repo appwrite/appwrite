@@ -141,6 +141,7 @@ class Update extends Action
 
                 $authorization->skip(fn () => $dbForProject->updateDocument('authenticators', $current->getId(), new Document([
                     'data' => \array_merge($data, ['record' => $verified->record]),
+                    'algorithm' => $verified->algorithm?->value,
                     'accessedAt' => DateTime::now(),
                 ])));
             });
@@ -167,7 +168,7 @@ class Update extends Action
             'secret' => $proofForToken->hash($secret),
             'expire' => DateTime::addSeconds(new \DateTime(), PASSKEY_TOKEN_DURATION),
             'userAgent' => $request->getUserAgent('UNKNOWN'),
-            'ip' => $request->getIP(),
+            'ip' => $request->getClientIP(),
         ])));
 
         $dbForProject->purgeCachedDocument('users', $user->getId());

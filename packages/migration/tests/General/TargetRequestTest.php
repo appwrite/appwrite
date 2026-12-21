@@ -60,6 +60,53 @@ final class TargetRequestTest extends TestCase
         $target->request('GET', '/redirect?to='.\rawurlencode('file:///etc/hosts'));
     }
 
+    public function testJsonResponseIsDecoded(): void
+    {
+        $response = $this->target($this->server->getURL())->request('GET', '/storage/buckets/b/files/f/download');
+
+        $this->assertSame(['key' => 'value'], $response);
+    }
+
+    public function testRawResponseIsNotDecoded(): void
+    {
+        $response = $this->target($this->server->getURL())->file('/storage/buckets/b/files/f/download');
+
+        $this->assertSame('{"key":"value"}', $response);
+    }
+
+    public function testDownloadPreservesBinaryBytes(): void
+    {
+        $target = $this->target($this->server->getURL());
+
+        $this->assertSame("\0\xff0\r\n", $target->file('/binary'));
+    }
+
+    public function testFirstByteProbeReturnsTheRangeHeader(): void
+    {
+        $target = $this->target($this->server->getURL());
+        $headers = [];
+        $byte = $target->file('/storage/buckets/b/files/f/download', ['range' => 'bytes=0-0'], $headers);
+
+        $this->assertSame('{', $byte);
+        $this->assertSame('bytes 0-0/15', $headers['content-range']);
+    }
+
+    public function testDownloadRejectsAnErrorResponse(): void
+    {
+        $this->expectException(\Exception::class);
+        $this->expectExceptionCode(404);
+
+        $this->target($this->server->getURL())->file('/missing');
+    }
+
+    public function testDownloadRefusesRedirectsByDefault(): void
+    {
+        $this->expectException(\Exception::class);
+        $this->expectExceptionCode(302);
+
+        $this->target($this->server->getURL())->file('/redirect?to=/binary');
+    }
+
     public function testResolverPinsTheConnection(): void
     {
         $port = $this->server->getPort();

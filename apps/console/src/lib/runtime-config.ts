@@ -29,6 +29,12 @@ import {
 
 export type { RuntimeConfig }
 
+declare global {
+  interface Window {
+    [RUNTIME_CONFIG_WINDOW_KEY]?: Partial<RuntimeConfig>
+  }
+}
+
 const EMPTY_CONFIG: RuntimeConfig = {
   appwriteEndpoint: '',
   appwriteVersion: '',
@@ -37,6 +43,9 @@ const EMPTY_CONFIG: RuntimeConfig = {
   stripePublishableKey: '',
   sentryDsn: '',
   plausibleScriptSrc: '',
+  appwriteAnalyticsEndpoint: '',
+  appwriteAnalyticsProjectId: '',
+  appwriteAnalyticsPropertyId: '',
   userVerification: '',
   cookieBanner: '',
   browserApi: '',
@@ -44,8 +53,6 @@ const EMPTY_CONFIG: RuntimeConfig = {
   blogDrafts: '',
   screenshotMode: '',
   databasePitrRestore: '',
-  projectEnvironments: '',
-  vcsOrigin: '',
   usageStats: '',
   preLaunch: '',
 }
@@ -59,10 +66,9 @@ const EMPTY_CONFIG: RuntimeConfig = {
  * live `process.env`.
  */
 function readServerRuntimeConfig(): RuntimeConfig {
-  const env: Record<string, string | undefined> = import.meta.env.DEV
-    ? (import.meta.env as unknown as Record<string, string | undefined>)
-    : process.env
-  return readRuntimeConfigFromEnv(env)
+  return readRuntimeConfigFromEnv(
+    import.meta.env.DEV ? import.meta.env : process.env,
+  )
 }
 
 let cached: RuntimeConfig | null = null
@@ -75,9 +81,7 @@ let cached: RuntimeConfig | null = null
 export function getRuntimeConfig(): RuntimeConfig {
   if (cached) return cached
   if (typeof window !== 'undefined') {
-    const injected = (window as unknown as Record<string, unknown>)[
-      RUNTIME_CONFIG_WINDOW_KEY
-    ] as Partial<RuntimeConfig> | undefined
+    const injected = window[RUNTIME_CONFIG_WINDOW_KEY]
     cached = { ...EMPTY_CONFIG, ...(injected ?? {}) }
   } else {
     cached = readServerRuntimeConfig()

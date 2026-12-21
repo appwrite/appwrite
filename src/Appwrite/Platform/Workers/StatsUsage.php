@@ -161,7 +161,7 @@ class StatsUsage extends Action
                     'queryKeys' => $metric['queryKeys'] ?? '',
                 ];
                 $tags = array_merge($this->resolveUserAgentTags((string) ($metric['userAgent'] ?? '')), $tags);
-                $tags = array_filter($tags, static fn (mixed $value): bool => $value !== '' && $value !== null);
+                $tags = array_filter($tags, static fn (mixed $value): bool => !\in_array($value, ['', null], true));
 
                 $accumulator->collect(
                     $tenant,
@@ -232,6 +232,9 @@ class StatsUsage extends Action
             METRIC_MAU,
             METRIC_DAU,
             METRIC_WAU,
+            METRIC_TEAMS_MAU,
+            METRIC_TEAMS_WAU,
+            METRIC_TEAMS_DAU,
             METRIC_WEBHOOKS,
             METRIC_PLATFORMS,
             METRIC_PROVIDERS,
@@ -244,6 +247,7 @@ class StatsUsage extends Action
             METRIC_FILES_STORAGE,
             METRIC_DEPLOYMENTS_STORAGE,
             METRIC_BUILDS_STORAGE,
+            METRIC_VIDEOS_STORAGE,
             METRIC_DEPLOYMENTS,
             METRIC_BUILDS,
             METRIC_COLLECTIONS,
@@ -281,6 +285,7 @@ class StatsUsage extends Action
             'databases', 'collections', 'documents', 'documentsdb', 'vectorsdb' => 'databases',
             'functions', 'deployments', 'builds', 'executions' => 'functions',
             'sites' => 'sites',
+            'renditions' => 'videos',
             'users', 'sessions', 'auth', 'mau', 'dau', 'wau', 'teams' => 'users',
             'messages', 'targets', 'topics', 'providers' => 'messaging',
             'webhooks' => 'webhooks',

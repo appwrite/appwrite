@@ -17,6 +17,7 @@ class MFAChallengeSecret extends MFAChallenge
                 'description' => 'Challenge code to be delivered to the end user through a custom channel.',
                 'default' => '',
                 'example' => '446372',
+                'credential' => true,
             ]);
     }
 

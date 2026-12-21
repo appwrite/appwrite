@@ -4,6 +4,9 @@ namespace Appwrite\Platform\Modules\Alerts\Http\Alerts;
 
 use Appwrite\Alert\Acknowledgements;
 use Appwrite\Event\Event;
+use Appwrite\Event\Publisher\Notification as NotificationPublisher;
+use Appwrite\Event\Realtime;
+use Appwrite\Notification\Events;
 use Appwrite\Platform\Modules\Alerts\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -51,13 +54,15 @@ class Update extends Base
                 ]
             ))
             ->param('alertId', '', fn (Database $dbForPlatform) => new UID($dbForPlatform->getMaxUidLength()), 'Alert ID.', false, ['dbForPlatform'])
-            ->param('acknowledged', false, new Boolean(), 'Whether the alert is acknowledged. False undoes an acknowledgement.')
+            ->param('acknowledged', false, new Boolean(), 'Whether the alert is acknowledged. False undoes an acknowledgement.', example: true)
             ->inject('response')
             ->inject('project')
             ->inject('user')
             ->inject('dbForPlatform')
             ->inject('authorization')
             ->inject('queueForEvents')
+            ->inject('queueForRealtime')
+            ->inject('publisherForNotifications')
             ->callback($this->action(...));
     }
 
@@ -70,14 +75,16 @@ class Update extends Base
         Database $dbForPlatform,
         Authorization $authorization,
         Event $queueForEvents,
+        Realtime $queueForRealtime,
+        NotificationPublisher $publisherForNotifications,
     ): void {
         $alert = $this->getAlert($dbForPlatform, $authorization, $project, $alertId);
-        $updated = (new Acknowledgements($dbForPlatform))->set($alert, $acknowledged, $user);
+        $updated = (new Acknowledgements($dbForPlatform, new Events($queueForRealtime, $publisherForNotifications)))->set($alert, $acknowledged, $user);
 
         $change = Acknowledgements::change($alert, $updated);
         if ($change !== null) {
             $queueForEvents
-                ->setEvent('monitors.[monitorId].alerts.[alertId].' . $change->value)
+                ->setEvent('monitors.[monitorId].alerts.[alertId].' . $change->event())
                 ->setParam('monitorId', (string) $updated->getAttribute('monitorId'))
                 ->setParam('alertId', $updated->getId());
         }

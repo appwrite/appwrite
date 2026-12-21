@@ -10,11 +10,11 @@ import {
   getCoverScreenshotAngledCardTransform,
 } from '@/lib/perspective-screenshot-card/constants'
 import type { PreparedCoverData } from '@/lib/cover-generator/og/prepare-cover-data'
-import type { CoverScreenshotAngledData } from '@/lib/cover-generator/types'
+import type { CoverRenderData } from '@/lib/cover-generator/types'
 import type { CoverThemeId } from '@/lib/cover-generator/themes'
 
 type ScreenshotAngledOgProps = {
-  data: CoverScreenshotAngledData
+  data: Extract<CoverRenderData, { template: 'screenshot-angled' }>
   themeId: CoverThemeId
   prepared: PreparedCoverData
 }

@@ -7,7 +7,7 @@ import {
   redirectStorageFirstBucketOrPlaceholder,
   storageSidebarBucketsQueryOptions,
 } from '@/lib/storage-routes'
-import { searchParamsFromRouterLocation } from '@/lib/table-filters'
+import { searchParamsFromRouterLocation } from '@/lib/table-filters/router-url'
 
 const storageSearchSchema = z.object({
   create: z.string().optional().catch(undefined),

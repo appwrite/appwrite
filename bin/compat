@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Differential compatibility tester for the PHP and Rust Utopia libraries.
+# With no arguments it lists its commands.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --quiet -p compat --bins
+exec "${CARGO_TARGET_DIR:-target}/debug/compat" "$@"

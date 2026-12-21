@@ -14,13 +14,6 @@ const TABLES_PER_PAGE = 100
 export const Route = createFileRoute(
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/monitor',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.database?.name ?? 'Database', 'Databases'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
 
@@ -30,7 +23,7 @@ export const Route = createFileRoute(
     if (!projectId || !databaseId) return
     if (!getActiveProfileFeatures().usageStats) {
       throw redirect({
-        to: '/projects/$projectId/databases/$dbKind/$databaseId/',
+        to: '/projects/$projectId/databases/$dbKind/$databaseId',
         params,
         replace: true,
       })
@@ -56,6 +49,13 @@ export const Route = createFileRoute(
     )
     return { database }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.database?.name ?? 'Database', 'Databases'),
+      },
+    ],
+  }),
   component: MonitorPage,
 })
 

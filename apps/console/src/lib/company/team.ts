@@ -155,7 +155,7 @@ function toRolePercentages(
 
   const exact = roles.map((role) => (role.count / total) * 100)
   const floored = exact.map((value) => Math.floor(value))
-  let remainder = 100 - floored.reduce((sum, value) => sum + value, 0)
+  const remainder = 100 - floored.reduce((sum, value) => sum + value, 0)
 
   const order = exact
     .map((value, index) => ({ index, remainder: value - floored[index] }))

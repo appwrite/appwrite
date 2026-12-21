@@ -9,6 +9,7 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\MethodType;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response;
+use chillerlan\QRCode\Data\MaskPatternTester;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 use Utopia\Image\Blank;
@@ -65,10 +66,18 @@ class Get extends Action
 
     public function action(string $text, int $size, int $margin, bool $download, Response $response)
     {
-        $matrix = (new QRCode(new QROptions([
+        $qr = new QRCode(new QROptions([
             'addQuietzone' => true,
             'quietzoneSize' => $margin,
-        ])))->getMatrix($text);
+        ]));
+        if ($text === '0') {
+            // php-qrcode 4.3 checks empty($text) before selecting the numeric encoder.
+            $encoder = $qr->initDataInterface($text);
+            $matrix = $encoder->initMatrix((new MaskPatternTester($encoder))->getBestMaskPattern());
+            $matrix->setQuietZone($margin);
+        } else {
+            $matrix = $qr->getMatrix($text);
+        }
 
         // One square of path for every dark module, drawn 15 pixels to a module
         $modules = '';

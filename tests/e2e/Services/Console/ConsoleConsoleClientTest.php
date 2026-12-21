@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Console;
 
+use Appwrite\Utopia\Response;
+use Appwrite\Utopia\Response\Model\ConsoleVariables;
+use Swoole\Http\Response as SwooleResponse;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectConsole;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Utopia\Config\Config;
+use Utopia\Database\Document;
+use Utopia\Database\Query;
+use Utopia\System\System;
 
 final class ConsoleConsoleClientTest extends Scope
 {
@@ -20,10 +27,12 @@ final class ConsoleConsoleClientTest extends Scope
         /**
          * Test for SUCCESS
          */
-        $response = $this->client->call(Client::METHOD_GET, '/console/variables', array_merge([
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
+        ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
+        $response = $this->client->call(Client::METHOD_GET, '/console/variables', $headers);
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertIsString($response['body']['_APP_DOMAIN_TARGET_CNAME']);
@@ -41,14 +50,48 @@ final class ConsoleConsoleClientTest extends Scope
         $this->assertIsString($response['body']['_APP_OPTIONS_FORCE_HTTPS']);
         $this->assertIsString($response['body']['_APP_DOMAINS_NAMESERVERS']);
         $this->assertIsString($response['body']['_APP_DB_ADAPTER']);
+        $body = $response['body'];
+        $model = Response::hasModel(Response::MODEL_CONSOLE_VARIABLES)
+            ? (new Response(new SwooleResponse()))->getModel(Response::MODEL_CONSOLE_VARIABLES)
+            : new ConsoleVariables();
+        $this->assertSame(\array_keys($model->getRules()), \array_keys($body));
+        $this->assertIsString($body['_APP_USAGE_STATS']);
+        $this->assertIsInt($body['maxIndexLength']);
+        foreach ($body as $name => $value) {
+            if (\str_starts_with($name, 'supportFor')) {
+                $this->assertIsBool($value, $name);
+            }
+        }
+
+        $providers = $body['_APP_VCS_PROVIDERS'];
+        $this->assertIsList($providers);
+        $expected = [];
+        foreach (Config::getParam('vcs') as $provider => $definition) {
+            foreach ($definition['variables'] ?? [] as $variable) {
+                if (($variable['required'] ?? false) && empty(System::getEnv($variable['envVariable'], ''))) {
+                    continue 2;
+                }
+            }
+            $expected[] = $provider;
+        }
+        $this->assertSame($expected, $providers);
+        $this->assertSame(System::getEnv('_APP_REVIEWS_SECRET', '') !== '', $body['_APP_REVIEWS_ENABLED']);
+        $this->assertSame($providers !== [], $body['_APP_VCS_ENABLED']);
+        foreach (['_APP_VCS_PROVIDERS_WITH_REPOSITORY_CREATION', '_APP_VCS_PROVIDERS_WITH_PUBLIC_REPOSITORIES'] as $name) {
+            $subset = $body[$name];
+            $this->assertIsList($subset);
+            $this->assertSame(\array_values(\array_intersect($providers, $subset)), $subset);
+        }
     }
 
     public function testGetVariablesSpatialSupport(): void
     {
-        $response = $this->client->call(Client::METHOD_GET, '/console/variables', array_merge([
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
+        ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
+        $response = $this->client->call(Client::METHOD_GET, '/console/variables', $headers);
 
         $this->assertSame(200, $response['headers']['status-code']);
 
@@ -62,10 +105,12 @@ final class ConsoleConsoleClientTest extends Scope
 
     public function testListOAuth2Providers(): void
     {
-        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', array_merge([
+        $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
+        ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
+        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers);
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertIsInt($response['body']['total']);
@@ -104,8 +149,28 @@ final class ConsoleConsoleClientTest extends Scope
                 $this->assertIsString($parameter['example']);
                 $this->assertArrayHasKey('hint', $parameter);
                 $this->assertIsString($parameter['hint']);
+                $this->assertContains($parameter['type'], ['string', 'integer', 'boolean', 'array']);
+                $this->assertIsArray($parameter['values']);
+                $this->assertIsInt($parameter['max']);
             }
         }
+
+        $parameters = [];
+        foreach ($response['body']['oAuth2Providers'] as $provider) {
+            $parameters[$provider['$id']] = \array_column($provider['parameters'], null, '$id');
+        }
+        $this->assertEquals('array', $parameters['microsoft']['prompt']['type']);
+        $this->assertEquals(['none', 'login', 'consent', 'select_account'], $parameters['microsoft']['prompt']['values']);
+        $this->assertSame(1, $parameters['microsoft']['prompt']['max']);
+        $this->assertSame(1, $parameters['discord']['prompt']['max']);
+        $this->assertSame(3, $parameters['google']['prompt']['max']);
+        $this->assertSame(20, $parameters['google']['nativeClientIds']['max']);
+        $this->assertSame(20, $parameters['apple']['nativeClientIds']['max']);
+        $this->assertSame(0, $parameters['microsoft']['tenant']['max']);
+        $this->assertEquals('integer', $parameters['oidc']['maxAge']['type']);
+        $this->assertEquals('array', $parameters['google']['nativeClientIds']['type']);
+        $this->assertEquals([], $parameters['google']['nativeClientIds']['values']);
+        $this->assertEquals('string', $parameters['microsoft']['tenant']['type']);
 
         // GitHub provider has the expected metadata for clientId, including the hint
         $github = null;
@@ -151,6 +216,54 @@ final class ConsoleConsoleClientTest extends Scope
 
         // Sandbox providers (e.g. paypalSandbox) are included
         $this->assertContains('paypalSandbox', $providerIds);
+    }
+
+    public function testListOAuth2ProvidersWithQueries(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $headers = $this->consoleReadHeaders($headers);
+
+        /**
+         * Test for SUCCESS
+         */
+        $all = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers);
+        $this->assertSame(200, $all['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers, [
+            'queries' => [Query::equal('$id', ['github', 'google'])->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(2, $response['body']['total']);
+        $this->assertSame(['github', 'google'], \array_column($response['body']['oAuth2Providers'], '$id'));
+        $this->assertNotEmpty($response['body']['oAuth2Providers'][0]['parameters']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers, [
+            'queries' => [Query::limit(2)->toString(), Query::offset(1)->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($all['body']['total'], $response['body']['total']);
+        $this->assertSame(
+            \array_slice(\array_column($all['body']['oAuth2Providers'], '$id'), 1, 2),
+            \array_column($response['body']['oAuth2Providers'], '$id'),
+        );
+
+        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers, [
+            'queries' => [Query::cursorAfter(new Document(['$id' => 'amazon']))->toString(), Query::limit(1)->toString()],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($all['body']['oAuth2Providers'][1]['$id'], $response['body']['oAuth2Providers'][0]['$id']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/console/oauth2-providers', $headers, [
+            'queries' => [Query::equal('parameters', ['clientId'])->toString()],
+        ]);
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
     }
 
     public function testListKeyScopes(): void

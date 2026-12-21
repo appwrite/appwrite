@@ -37,8 +37,19 @@ export const DEFAULT_SCOPES = [
   'sites.write',
   'videos.read',
   'videos.write',
+  'project.videos.profiles.read',
+  'project.videos.profiles.write',
   'reviews.read',
   'reviews.write',
+  'sandboxes.read',
+  'sandboxes.write',
+  'ai.generations.read',
+  'ai.generations.write',
+  'ai.guardrails.read',
+  'ai.guardrails.write',
+  'ai.providers.read',
+  'ai.providers.write',
+  'project.policies.read',
   'domains.write',
   'executions.write',
   'migrations.write',
@@ -68,6 +79,12 @@ export type ConsoleAccess = {
   canSeeSites: boolean
   canSeeVideos: boolean
   canSeeReviews: boolean
+  canSeeSandboxes: boolean
+  canSeeAIGenerations: boolean
+  canSeeAIGuardrails: boolean
+  canSeeAIProviders: boolean
+  /** Project policies, such as the AI data policy (`project.policies.read`). */
+  canSeeProjectPolicies: boolean
   /** Activity / audit log events (`GET /activities/events`). */
   canSeeEvents: boolean
   canSeeBilling: boolean
@@ -89,7 +106,12 @@ export type ConsoleAccess = {
   canWriteProviders: boolean
   canWriteSites: boolean
   canWriteVideos: boolean
+  canWriteVideoProfiles: boolean
   canWriteReviews: boolean
+  canWriteSandboxes: boolean
+  canWriteAIGenerations: boolean
+  canWriteAIGuardrails: boolean
+  canWriteAIProviders: boolean
   canWriteDomains: boolean
   canWriteExecutions: boolean
   canWriteMigrations: boolean
@@ -125,6 +147,11 @@ export function deriveAccessFromRolesScopes(
     canSeeSites: has('sites.read'),
     canSeeVideos: hasVideoScopes ? has('videos.read') : has('buckets.read'),
     canSeeReviews: has('reviews.read'),
+    canSeeSandboxes: has('sandboxes.read'),
+    canSeeAIGenerations: has('ai.generations.read'),
+    canSeeAIGuardrails: has('ai.guardrails.read'),
+    canSeeAIProviders: has('ai.providers.read'),
+    canSeeProjectPolicies: has('project.policies.read'),
     canSeeEvents: has('events.read'),
     canSeeBilling: has('billing.read'),
     canWriteProjects: has('projects.write'),
@@ -144,7 +171,20 @@ export function deriveAccessFromRolesScopes(
     canWriteProviders: has('providers.write'),
     canWriteSites: has('sites.write'),
     canWriteVideos: hasVideoScopes ? has('videos.write') : has('buckets.write'),
+    // Profiles are project settings with their own scope; roles that predate it
+    // fall back to the videos scope.
+    canWriteVideoProfiles: scopes.some((s) =>
+      s.startsWith('project.videos.profiles.'),
+    )
+      ? has('project.videos.profiles.write')
+      : hasVideoScopes
+        ? has('videos.write')
+        : has('buckets.write'),
     canWriteReviews: has('reviews.write'),
+    canWriteSandboxes: has('sandboxes.write'),
+    canWriteAIGenerations: has('ai.generations.write'),
+    canWriteAIGuardrails: has('ai.guardrails.write'),
+    canWriteAIProviders: has('ai.providers.write'),
     canWriteDomains: has('domains.write'),
     canWriteExecutions: has('executions.write'),
     canWriteMigrations: has('migrations.write'),

@@ -722,6 +722,11 @@ type DatabaseClusterPreviewProps = {
    * and connection usage for the database tier.
    */
   proxy?: DatabaseClusterProxy | null
+  /**
+   * What the engine calls a non-primary member: MongoDB replica sets call
+   * them secondaries.
+   */
+  replicaNoun?: 'replica' | 'secondary'
   className?: string
   /** When true, wrap with the same card section divider as project request charts. */
   withSectionDivider?: boolean
@@ -820,6 +825,7 @@ export function DatabaseClusterPreview({
   nodeStatuses,
   nodeMetrics,
   proxy,
+  replicaNoun = 'replica',
   className,
   withSectionDivider = true,
   interactive = false,
@@ -831,13 +837,17 @@ export function DatabaseClusterPreview({
   const safeReplicaCount = Math.max(0, Math.floor(replicaCount))
   const primaryLabel = t('Primary')
   const proxyLabel = proxy?.label?.trim() || null
+  const replicaLabel =
+    replicaNoun === 'secondary' ? t('Secondary') : t('Replica')
+  const replicasLabel =
+    replicaNoun === 'secondary' ? t('Secondaries') : t('Replicas')
   const replicaLabels = useMemo(
     () =>
       Array.from(
         { length: safeReplicaCount },
-        (_, index) => `${t('Replica')} ${index + 1}`,
+        (_, index) => `${replicaLabel} ${index + 1}`,
       ),
-    [safeReplicaCount, t],
+    [safeReplicaCount, replicaLabel],
   )
   const layout = useMemo(
     () => buildCompactLayout(primaryLabel, replicaLabels, proxyLabel),
@@ -861,12 +871,12 @@ export function DatabaseClusterPreview({
     if (safeReplicaCount > 0) {
       parts.push(
         `${safeReplicaCount} ${
-          safeReplicaCount === 1 ? t('Replica') : t('Replicas')
+          safeReplicaCount === 1 ? replicaLabel : replicasLabel
         }`,
       )
     }
     return parts.join(' + ')
-  }, [proxyLabel, safeReplicaCount, t])
+  }, [proxyLabel, safeReplicaCount, replicaLabel, replicasLabel, t])
 
   const hasAutoFocusedRef = useRef(false)
   const lastReplicaCountRef = useRef(replicaCount)
@@ -938,7 +948,7 @@ export function DatabaseClusterPreview({
       className={cn('relative min-w-0', className)}
       style={{
         height: interactiveHeight,
-        backgroundColor: 'hsl(var(--muted) / 0.3)',
+        backgroundColor: 'color-mix(in oklab, var(--muted) 30%, transparent)',
       }}
     >
       <div className="pointer-events-none absolute end-3 top-3 z-30 flex items-center gap-1.5">
@@ -1048,7 +1058,9 @@ export function DatabaseClusterPreview({
     >
       <div
         className="relative h-full w-full overflow-hidden"
-        style={{ backgroundColor: 'hsl(var(--muted) / 0.3)' }}
+        style={{
+          backgroundColor: 'color-mix(in oklab, var(--muted) 30%, transparent)',
+        }}
       >
         <div
           className="absolute left-1/2 top-1/2"

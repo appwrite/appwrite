@@ -48,12 +48,12 @@ export function canShowConnectSection(
   return whenOrgRoles(access, features, access.isOwner || access.isDeveloper)
 }
 
-/** Persistent MCP install CTA: same audience as Connect (owners and developers). */
+/** Persistent MCP install CTA: same audience as Connect (owners and developers), on profiles with the Agents page. */
 export function canShowAgentMcpConnectCta(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
 ): boolean {
-  return canShowConnectSection(access, features)
+  return Boolean(features.agents) && canShowConnectSection(access, features)
 }
 
 /** Built-in project CLI terminal: owners and developers only. */
@@ -153,12 +153,35 @@ export function canCreateSite(
   return whenOrgRoles(access, features, access.canWriteSites)
 }
 
-/** Create videos, renditions, subtitles, timelines, and profiles (`videos.write`). */
+/**
+ * Turning on a site's analytics updates the site and creates its property,
+ * so it needs both `sites.write` and what properties follow (see above).
+ */
+export function canEnableSiteAnalytics(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(
+    access,
+    features,
+    access.canWriteSites && access.canWriteProjects,
+  )
+}
+
+/** Create videos, renditions, and captions (`videos.write`). */
 export function canCreateVideo(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
 ): boolean {
   return whenOrgRoles(access, features, access.canWriteVideos)
+}
+
+/** Create, update, and delete encoding profiles (`project.videos.profiles.write`). */
+export function canManageVideoProfiles(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteVideoProfiles)
 }
 
 /** Turn code review on or off for a repository (`reviews.write`). */
@@ -167,6 +190,139 @@ export function canWriteReviewRepositories(
   features: AccessCheckFeatures,
 ): boolean {
   return whenOrgRoles(access, features, access.canWriteReviews)
+}
+
+/** Create and delete sandboxes, and run commands, files and terminals in them (`sandboxes.write`). */
+export function canWriteSandboxes(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteSandboxes)
+}
+
+/** List AI generations (`ai.generations.read`). */
+export function canSeeAIGenerations(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIGenerations)
+}
+
+/** Create and delete AI generations (`ai.generations.write`). */
+export function canWriteAIGenerations(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIGenerations)
+}
+
+/** List AI guardrails (`ai.guardrails.read`). */
+export function canSeeAIGuardrails(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIGuardrails)
+}
+
+/** Create, update and delete AI guardrails (`ai.guardrails.write`). */
+export function canWriteAIGuardrails(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIGuardrails)
+}
+
+/** List AI providers and their models (`ai.providers.read`). */
+export function canSeeAIProviders(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeAIProviders)
+}
+
+/** Create, update and delete AI providers and their API keys (`ai.providers.write`). */
+export function canWriteAIProviders(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIProviders)
+}
+
+/** Read the project's AI data policy (`project.policies.read`). */
+export function canSeeAIDataPolicy(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canSeeProjectPolicies)
+}
+
+/** The tabs of the AI pages, in the order they show. */
+export const AI_TABS = [
+  'overview',
+  'generations',
+  'providers',
+  'guardrails',
+  'router',
+  'data-policy',
+] as const
+
+export type AITab = (typeof AI_TABS)[number]
+
+const AI_TAB_PATHS = {
+  overview: '/projects/$projectId/ai',
+  generations: '/projects/$projectId/ai/generations',
+  providers: '/projects/$projectId/ai/providers',
+  guardrails: '/projects/$projectId/ai/guardrails',
+  router: '/projects/$projectId/ai/router',
+  'data-policy': '/projects/$projectId/ai/data-policy',
+} as const satisfies Record<AITab, string>
+
+/**
+ * Whether the member can open an AI tab: each one that reads something needs
+ * that read scope. The router only collects interest, and the overview shows
+ * only the cards the member can read, so those open for anyone.
+ */
+export function canAccessAITab(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+  tab: AITab,
+): boolean {
+  switch (tab) {
+    case 'overview':
+      return true
+    case 'generations':
+      return canSeeAIGenerations(access, features)
+    case 'providers':
+      return canSeeAIProviders(access, features)
+    case 'guardrails':
+      return canSeeAIGuardrails(access, features)
+    case 'router':
+      return true
+    case 'data-policy':
+      return canSeeAIDataPolicy(access, features)
+  }
+}
+
+/** The first AI tab the member can open, in tab order. */
+export function getFirstAllowedAIPath(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): (typeof AI_TAB_PATHS)[AITab] {
+  const tab =
+    AI_TABS.find((id) => canAccessAITab(access, features, id)) ?? 'overview'
+  return AI_TAB_PATHS[tab]
+}
+
+/**
+ * Update the project's AI data policy (`project.policies.write`). Console
+ * roles carry that scope together with `ai.providers.write`, the scope
+ * the organization scopes list reports.
+ */
+export function canWriteAIDataPolicy(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteAIProviders)
 }
 
 export function canShowVideoSettings(
@@ -337,7 +493,18 @@ export function canSeeProjectNavItem(
       return access.canSeeVideos
     case 'reviews':
       return access.canSeeReviews
+    case 'sandboxes':
+      return access.canSeeSandboxes
+    case 'ai':
+      // One item for several scopes: any of them opens a tab of it.
+      return (
+        access.canSeeAIGenerations ||
+        access.canSeeAIProviders ||
+        access.canSeeAIGuardrails ||
+        access.canSeeProjectPolicies
+      )
     case 'usage':
+    case 'monitors':
     case 'playground':
     case 'analytics':
       return access.canSeeProjects
@@ -431,12 +598,32 @@ export function canShowOrgOAuthAppsSettings(
   return isCloudProfile() && canAccessOrgSettingsOAuthOrApiKeys(access)
 }
 
+/** Organization settings → Installed apps (any member can read; owners manage). */
+export function canShowOrgInstalledAppsSettings(
+  _access: ConsoleAccess,
+  _features: AccessCheckFeatures,
+): boolean {
+  return isCloudProfile()
+}
+
 /** Organization settings → Org API keys (console profile + owners/developers). */
 export function canShowOrgApiKeysSettings(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
 ): boolean {
   return !!features.orgApiKeys && canAccessOrgSettingsOAuthOrApiKeys(access)
+}
+
+/**
+ * Organization settings → Single sign-on (Cloud + owners). Its identity
+ * providers add the people who sign in through them as members, with the
+ * provider's roles, so only owners see it, as only owners can invite.
+ */
+export function canShowOrgSsoSettings(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return !!features.sso && whenOrgRoles(access, features, access.isOwner)
 }
 
 /** Organization key metadata stays visible to developers; only owners manage keys. */
@@ -465,6 +652,17 @@ export function canShowOrgBillingNav(
   features: AccessCheckFeatures,
 ): boolean {
   return !!(features.billing && (!features.orgRoles || access.canSeeBilling))
+}
+
+/** Owners and billing members: the roles that hold `billing.write`. */
+export function canManageOrgBilling(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return (
+    !!features.billing &&
+    whenOrgRoles(access, features, access.isOwner || access.isBilling)
+  )
 }
 
 export function canShowOrgComplianceNav(
@@ -515,7 +713,10 @@ export function getFirstAllowedOrgSettingsPath(
     return `${basePath}/compliance`
   if (canShowOrgOAuthAppsSettings(access, features))
     return `${basePath}/oauth-apps`
+  if (canShowOrgInstalledAppsSettings(access, features))
+    return `${basePath}/installations`
   if (canShowOrgApiKeysSettings(access, features)) return `${basePath}/partners`
+  if (canShowOrgSsoSettings(access, features)) return `${basePath}/sso`
   return basePath
 }
 

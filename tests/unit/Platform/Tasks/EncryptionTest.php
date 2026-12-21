@@ -132,6 +132,40 @@ final class EncryptionTest extends TestCase
         $this->assertSame([$this->root . '/bucket/photo.png'], $this->objects());
     }
 
+    public function testABucketWhoseTableIsGoneDoesNotStopTheProject(): void
+    {
+        $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
+        $tag = null;
+        $this->device->write($this->root . '/bucket/photo.png', new Stream(OpenSSL::encrypt('pixels', OpenSSL::CIPHER_AES_128_GCM, 'first-key', 0, $iv, $tag)), 'image/png');
+        $database = new CursorRecordingDatabase(
+            rows: [
+                'projects' => [new Document(['$id' => 'project', '$sequence' => '1'])],
+                'buckets' => [
+                    new Document(['$id' => 'dropped', '$sequence' => '2']),
+                    new Document(['$id' => 'bucket', '$sequence' => '3']),
+                ],
+                'bucket_3' => [new Document([
+                    '$id' => 'photo',
+                    '$sequence' => '1',
+                    'mimeType' => 'image/png',
+                    'sizeOriginal' => 6,
+                    'path' => $this->root . '/bucket/photo.png',
+                    'openSSLVersion' => '1',
+                    'openSSLCipher' => OpenSSL::CIPHER_AES_128_GCM,
+                    'openSSLTag' => \bin2hex($tag ?? ''),
+                    'openSSLIV' => \bin2hex($iv),
+                ])],
+            ],
+            // bucket_2 keeps its metadata row but its table was dropped: querying it throws `Collection not found`
+            collections: ['projects', 'buckets', 'bucket_2', 'bucket_3'],
+            tables: ['projects', 'buckets', 'bucket_3'],
+        );
+
+        $this->reencrypt($database);
+
+        $this->assertSame('pixels', $this->download($database));
+    }
+
     /**
      * @param array<string, mixed> $file
      */
@@ -180,9 +214,10 @@ final class CursorRecordingDatabase extends Database
 
     /**
      * @param array<string, list<Document>> $rows
-     * @param list<string> $collections
+     * @param list<string> $collections Collections with a metadata row
+     * @param list<string>|null $tables Collections with a table, when not every metadata row has one
      */
-    public function __construct(private readonly array $rows, private readonly array $collections)
+    public function __construct(private readonly array $rows, private readonly array $collections, private readonly ?array $tables = null)
     {
     }
 
@@ -190,6 +225,12 @@ final class CursorRecordingDatabase extends Database
     public function findCollection(string $collection): ?Collection
     {
         return \in_array($collection, $this->collections, true) ? Collection::fromArray(['$id' => $collection]) : null;
+    }
+
+    #[\Override]
+    public function collectionExists(string $collection, ?string $database = null): bool
+    {
+        return \in_array($collection, $this->tables ?? $this->collections, true);
     }
 
     /** @var array<string, array<string, array<string, mixed>>> */
@@ -215,7 +256,7 @@ final class CursorRecordingDatabase extends Database
     #[\Override]
     public function cursor(string $collection, array $queries = [], int $batchSize = self::CURSOR_BATCH_SIZE, PermissionType $forPermission = PermissionType::Read): Generator
     {
-        if (!\in_array($collection, $this->collections, true)) {
+        if (!\in_array($collection, $this->tables ?? $this->collections, true)) {
             throw new NotFoundException('Collection not found');
         }
 

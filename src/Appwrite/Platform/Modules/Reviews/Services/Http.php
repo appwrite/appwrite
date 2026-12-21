@@ -2,6 +2,11 @@
 
 namespace Appwrite\Platform\Modules\Reviews\Services;
 
+use Appwrite\Platform\Modules\Reviews\Http\Authors\XList as ListAuthors;
+use Appwrite\Platform\Modules\Reviews\Http\Categories\XList as ListCategories;
+use Appwrite\Platform\Modules\Reviews\Http\Installations\Update as UpdateInstallation;
+use Appwrite\Platform\Modules\Reviews\Http\Learnings\Delete as DeleteLearning;
+use Appwrite\Platform\Modules\Reviews\Http\Learnings\XList as ListLearnings;
 use Appwrite\Platform\Modules\Reviews\Http\Repositories\Create as CreateRepository;
 use Appwrite\Platform\Modules\Reviews\Http\Repositories\Delete as DeleteRepository;
 use Appwrite\Platform\Modules\Reviews\Http\Repositories\Learnings\Create as CreateRepositoryLearning;
@@ -9,6 +14,7 @@ use Appwrite\Platform\Modules\Reviews\Http\Repositories\Learnings\XList as ListR
 use Appwrite\Platform\Modules\Reviews\Http\Repositories\Pulls\Findings\Status\Update as UpdatePullFindingsStatus;
 use Appwrite\Platform\Modules\Reviews\Http\Repositories\Pulls\Findings\XList as ListPullFindings;
 use Appwrite\Platform\Modules\Reviews\Http\Repositories\Pulls\Reviews\XList as ListPullReviews;
+use Appwrite\Platform\Modules\Reviews\Http\Repositories\Strength\Update as UpdateRepositoryStrength;
 use Appwrite\Platform\Modules\Reviews\Http\Repositories\Tokens\Create as CreateRepositoryToken;
 use Appwrite\Platform\Modules\Reviews\Http\Repositories\Usage\Create as CreateRepositoryUsage;
 use Appwrite\Platform\Modules\Reviews\Http\Repositories\XList as ListRepositories;
@@ -19,6 +25,7 @@ use Appwrite\Platform\Modules\Reviews\Http\Reviews\Status\Update as UpdateReview
 use Appwrite\Platform\Modules\Reviews\Http\Reviews\Tier\Update as UpdateReviewTier;
 use Appwrite\Platform\Modules\Reviews\Http\Reviews\Usage\Create as CreateReviewUsage;
 use Appwrite\Platform\Modules\Reviews\Http\Reviews\XList as ListReviews;
+use Appwrite\Platform\Modules\Reviews\Http\Summary\Get as GetSummary;
 use Utopia\Platform\Service;
 
 class Http extends Service
@@ -27,25 +34,33 @@ class Http extends Service
     {
         $this->type = Service::TYPE_HTTP;
 
-        $this->addAction(CreateRepository::getName(), new CreateRepository());
-        $this->addAction(ListRepositories::getName(), new ListRepositories());
-        $this->addAction(DeleteRepository::getName(), new DeleteRepository());
+        $this->addAction('createReviewRepository', CreateRepository::class);
+        $this->addAction('listReviewRepositories', ListRepositories::class);
+        $this->addAction('updateReviewRepositoryStrength', UpdateRepositoryStrength::class);
+        $this->addAction('deleteReviewRepository', DeleteRepository::class);
+        $this->addAction('updateReviewInstallation', UpdateInstallation::class);
 
-        $this->addAction(ListReviews::getName(), new ListReviews());
-        $this->addAction(GetReview::getName(), new GetReview());
-        $this->addAction(ListReviewEvents::getName(), new ListReviewEvents());
+        $this->addAction('listReviews', ListReviews::class);
+        $this->addAction('getReview', GetReview::class);
+        $this->addAction('listReviewEvents', ListReviewEvents::class);
+
+        $this->addAction('listReviewAuthors', ListAuthors::class);
+        $this->addAction('listReviewCategories', ListCategories::class);
+        $this->addAction('getSummary', GetSummary::class);
+        $this->addAction('listReviewLearnings', ListLearnings::class);
+        $this->addAction('deleteReviewLearning', DeleteLearning::class);
 
         // Called by the review service, not by projects
-        $this->addAction(CreateRepositoryToken::getName(), new CreateRepositoryToken());
-        $this->addAction(UpdateReviewStatus::getName(), new UpdateReviewStatus());
-        $this->addAction(CreateReviewEvents::getName(), new CreateReviewEvents());
-        $this->addAction(CreateReviewUsage::getName(), new CreateReviewUsage());
-        $this->addAction(CreateRepositoryUsage::getName(), new CreateRepositoryUsage());
-        $this->addAction(UpdateReviewTier::getName(), new UpdateReviewTier());
-        $this->addAction(ListPullReviews::getName(), new ListPullReviews());
-        $this->addAction(ListPullFindings::getName(), new ListPullFindings());
-        $this->addAction(UpdatePullFindingsStatus::getName(), new UpdatePullFindingsStatus());
-        $this->addAction(ListRepositoryLearnings::getName(), new ListRepositoryLearnings());
-        $this->addAction(CreateRepositoryLearning::getName(), new CreateRepositoryLearning());
+        $this->addAction('createRepositoryToken', CreateRepositoryToken::class);
+        $this->addAction('updateReviewStatus', UpdateReviewStatus::class);
+        $this->addAction('createReviewEvents', CreateReviewEvents::class);
+        $this->addAction('createReviewUsage', CreateReviewUsage::class);
+        $this->addAction('createRepositoryUsage', CreateRepositoryUsage::class);
+        $this->addAction('updateReviewTier', UpdateReviewTier::class);
+        $this->addAction('listPullReviews', ListPullReviews::class);
+        $this->addAction('listPullFindings', ListPullFindings::class);
+        $this->addAction('updatePullFindingsStatus', UpdatePullFindingsStatus::class);
+        $this->addAction('listRepositoryLearnings', ListRepositoryLearnings::class);
+        $this->addAction('createRepositoryLearning', CreateRepositoryLearning::class);
     }
 }

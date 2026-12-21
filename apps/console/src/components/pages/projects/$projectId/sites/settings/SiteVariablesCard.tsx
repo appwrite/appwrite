@@ -1,7 +1,7 @@
 /**
  * Site Variables Card Component
  *
- * Manages environment variables for a site, showing both site-specific and global project variables.
+ * Manages environment variables for a site, and lists the project variables it inherits.
  * Uses shared VariablesSettingsCard with site-specific configuration.
  */
 
@@ -31,6 +31,7 @@ export function SiteVariablesCard({
   const [limit, setLimit] = useState(SMALL_PAGE_SIZE)
   const {
     variables: siteVariables,
+    allVariables,
     total,
     isLoading,
   } = useSiteVariables(projectId, siteId, page, limit)
@@ -41,7 +42,7 @@ export function SiteVariablesCard({
   const updateMutation = useUpdateSiteVariable(projectId, siteId)
   const deleteMutation = useDeleteSiteVariable(projectId, siteId)
 
-  const globalVariableKeys = useMemo(
+  const projectVariableKeys = useMemo(
     () => new Set(projectVariablesList.map((v) => v.key)),
     [projectVariablesList],
   )
@@ -53,6 +54,7 @@ export function SiteVariablesCard({
         'Configure environment variables for your site deployments. Site-specific variables override global project variables. Set the environment variables or secret keys that will be passed to this site during deployment.',
       )}
       variables={siteVariables}
+      allVariables={allVariables}
       total={total}
       isLoading={isLoading}
       createMutation={createMutation}
@@ -67,11 +69,7 @@ export function SiteVariablesCard({
         setPage(0)
       }}
       itemLabel={t('variables')}
-      isVariableEditable={(v) => !globalVariableKeys.has(v.key)}
-      getVariableBadge={(v) =>
-        globalVariableKeys.has(v.key) ? t('Global') : undefined
-      }
-      projectVariableKeysForWarning={globalVariableKeys}
+      projectVariableKeys={projectVariableKeys}
       projectVariablesProjectId={projectId}
     />
   )
