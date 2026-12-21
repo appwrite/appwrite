@@ -168,7 +168,7 @@ impl Database {
     /// <name> not found`), and ([`crate::Kind::Database`]) with a filter's
     /// message when it fails.
     pub async fn encode(&self, collection: &Collection, document: Document, apply_defaults: bool) -> Result<Document> {
-        self.encode_skipping(collection, document, apply_defaults, &[]).await
+        self.encode_inner(collection, document, apply_defaults, &[], false).await
     }
 
     /// [`Database::encode`], leaving attributes in `skip_encode` untouched (used by
@@ -177,12 +177,43 @@ impl Database {
     pub(crate) async fn encode_skipping(
         &self,
         collection: &Collection,
-        mut document: Document,
+        document: Document,
         apply_defaults: bool,
         skip_encode: &[String],
     ) -> Result<Document> {
+        self.encode_inner(collection, document, apply_defaults, skip_encode, false).await
+    }
+
+    /// [`Database::encode`] for a `find()` cursor document: skips filters that [`Database::decode`]
+    /// skipped under the current [`Database::is_filtering`] and [`Database::filter_exclusions`]
+    /// settings so a document returned by `find()` can be handed straight back to
+    /// `Query::cursor_after` / `Query::cursor_before` without double-encoding raw values or failing
+    /// on unregistered filters.
+    pub(crate) async fn encode_cursor(
+        &self,
+        collection: &Collection,
+        document: Document,
+        apply_defaults: bool,
+    ) -> Result<Document> {
+        self.encode_inner(collection, document, apply_defaults, &[], true).await
+    }
+
+    async fn encode_inner(
+        &self,
+        collection: &Collection,
+        mut document: Document,
+        apply_defaults: bool,
+        skip_encode: &[String],
+        respect_filter_settings: bool,
+    ) -> Result<Document> {
         let attributes = collection.attributes_with(self.internal_attributes())?;
         let mut known: Vec<&str> = Vec::with_capacity(attributes.len());
+        let filtering = !respect_filter_settings || self.is_filtering();
+        let excluded: Vec<String> = if respect_filter_settings && filtering {
+            self.filter_exclusions().map(|e| e.iter().map(|(n, _)| n.clone()).collect()).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         for attribute in &attributes {
             let key = attribute.key.as_str();
             known.push(key);
@@ -222,7 +253,8 @@ impl Database {
                 continue;
             }
             let mut value = value;
-            if !attribute.filters.is_empty()
+            if filtering
+                && !attribute.filters.is_empty()
                 && let Value::Array(nodes) = &mut value
             {
                 let keys: Vec<ArrayKey> = nodes.keys().map(|k| k.to_owned()).collect();
@@ -232,7 +264,9 @@ impl Database {
                         continue;
                     }
                     for filter in &attribute.filters {
-                        node = self.encode_attribute(filter, node, &document).await?;
+                        if !excluded.contains(filter) {
+                            node = self.encode_attribute(filter, node, &document).await?;
+                        }
                     }
                     nodes.set(k, node);
                 }
@@ -589,7 +623,7 @@ impl Database {
             let mut data = row;
             data.set(ArrayKey::Str(Str::from(document::COLLECTION)), Value::Str(Str::from(collection.id())));
             let joined = Document::from_row(data)?;
-            let joined = self.encode(collection, joined, false).await?;
+            let joined = self.encode_cursor(collection, joined, false).await?;
             let joined = self.cast_before(collection, joined)?;
             for key in &keys {
                 encoded.put(format!("{alias}.{key}"), joined.raw(key).cloned().unwrap_or(Value::Null));
