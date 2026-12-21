@@ -18,6 +18,7 @@ use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Index;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
@@ -25,6 +26,20 @@ use Utopia\Migration\Resource;
 
 final class V25Test extends TestCase
 {
+    private string|false $masterKey = false;
+
+    protected function setUp(): void
+    {
+        // The console's run gives the console its key, which needs the master key
+        $this->masterKey = \getenv('_APP_OPENSSL_KEY_V3');
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+    }
+
+    protected function tearDown(): void
+    {
+        \putenv($this->masterKey === false ? '_APP_OPENSSL_KEY_V3' : '_APP_OPENSSL_KEY_V3=' . $this->masterKey);
+    }
+
     public function testPreservesLegacyResourceWhenInternalIdsCannotBeResolved(): void
     {
         $migration = new class () extends V25 {
@@ -648,10 +663,13 @@ final class V25Test extends TestCase
             ],
         ));
 
+        // The console migrates last and gives the platform's projects their keys
+        $this->givePlatformKeyCollections($database);
         $migration = new class ($database) extends V25 {
             public function __construct(Database $database)
             {
                 $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => [
                     'projects' => ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [
@@ -688,10 +706,13 @@ final class V25Test extends TestCase
         // CE's own schema, not the merged Config an extending image adds to
 
         $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
+        // The console migrates last and gives the platform's projects their keys
+        $this->givePlatformKeyCollections($database, keys: false);
         $migration = new class ($database, $schema) extends V25 {
             public function __construct(Database $database, array $schema)
             {
                 $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => ['projectKeys' => $schema]];
             }
@@ -750,10 +771,13 @@ final class V25Test extends TestCase
             $database->createDocument('certificates', new Document(['$id' => \md5($domain), 'domain' => $domain, 'attempts' => 5, 'logs' => '']));
         }
 
+        // The console migrates last and gives the platform's projects their keys
+        $this->givePlatformKeyCollections($database);
         $migration = new class ($database, $certificates) extends V25 {
             public function __construct(Database $database, array $certificates)
             {
                 $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => ['certificates' => $certificates]];
             }
@@ -829,10 +853,13 @@ final class V25Test extends TestCase
             'alertsUnsubscribed' => ['egress', 'type:usage'],
         ]));
 
+        // The console migrates last and gives the platform's projects their keys
+        $this->givePlatformKeyCollections($database);
         $migration = new class ($database) extends V25 {
             public function __construct(Database $database)
             {
                 $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => []];
             }
@@ -910,10 +937,13 @@ final class V25Test extends TestCase
             'teamInternalId' => '3',
         ]));
 
+        // The console migrates last and gives the platform's projects their keys
+        $this->givePlatformKeyCollections($database);
         $migration = new class ($database) extends V25 {
             public function __construct(Database $database)
             {
                 $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => []];
             }
@@ -1108,6 +1138,25 @@ final class V25Test extends TestCase
     }
 
     /**
+     * The platform collections the console's key step reads, for a test about another step: `projects` if it has none,
+     * and `projectKeys` unless the migration is to create it.
+     */
+    private function givePlatformKeyCollections(Database $database, bool $keys = true): void
+    {
+        try {
+            $database->createCollection(Collection::create(id: 'projects', attributes: [
+                Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+            ]));
+        } catch (Duplicate) {
+        }
+
+        if ($keys) {
+            $schema = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console']['projectKeys'];
+            $database->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
+        }
+    }
+
+    /**
      * Runs `$test` with a fresh `_APP_OPENSSL_KEY_V3`, then restores the environment.
      */
     private function withMasterKey(callable $test): void
@@ -1192,4 +1241,3 @@ final class V25Test extends TestCase
         }
     }
 }
-
