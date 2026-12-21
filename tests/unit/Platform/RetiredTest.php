@@ -30,6 +30,14 @@ final class RetiredTest extends TestCase
         $storage->server = ['request_uri' => '/v1/storage/buckets/b1/files'];
         $this->assertTrue(Retired::serves(new Request($storage)));
 
+        $teams = new SwooleRequest();
+        $teams->server = ['request_method' => 'PATCH', 'request_uri' => '/v1/teams/t/memberships/m/status'];
+        $this->assertTrue(Retired::serves(new Request($teams)));
+        $teams->server['request_uri'] = '/v1/teams/t/sso/domains/d/status';
+        $this->assertFalse(Retired::serves(new Request($teams)));
+        $teams->server = ['request_method' => 'POST', 'request_uri' => '/v1/teams/t/installations'];
+        $this->assertFalse(Retired::serves(new Request($teams)));
+
         $fallback = new SwooleRequest();
         $fallback->server = ['request_uri' => '/v1/storage/buckets/b1/files'];
         $fallback->header = ['x-appwrite-fallback' => '1'];
