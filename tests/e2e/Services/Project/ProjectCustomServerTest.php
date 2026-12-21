@@ -3896,8 +3896,10 @@ final class ProjectCustomServerTest extends Scope
 
     public function testUserLimitIntegration(): void
     {
-        $projectId = $this->getProject()['$id'];
-        $apiKey = $this->getProject()['apiKey'];
+        // The limit counts existing users, including those created by other policy tests.
+        $project = $this->getProject(true);
+        $projectId = $project['$id'];
+        $apiKey = $project['apiKey'];
 
         $serverHeaders = [
             'content-type' => 'application/json',
