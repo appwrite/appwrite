@@ -99,7 +99,10 @@ final class EncryptionProjectKeysTest extends TestCase
             Attribute::string(key: 'region', size: 10),
             Attribute::string(key: 'data', size: 16384, filters: ['encrypt']),
         ]);
-        $this->collection($this->dbForPlatform, 'users', [Attribute::string(key: 'password', size: 16384, filters: ['encrypt'])]);
+        $this->collection($this->dbForPlatform, 'users', [
+            Attribute::string(key: 'password', size: 16384, filters: ['encrypt']),
+            Attribute::string(key: 'mfaRecoveryCodes', size: 16384, array: true, filters: ['encrypt']),
+        ]);
         $schema = Config::getParam('collections', [])['console']['projectKeys'];
         $this->dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
 
@@ -226,6 +229,16 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame(1, $moved);
         $this->assertSame('console:1', $this->envelope($this->dbForPlatform, 'users', 'admin', 'password')['key'] ?? null);
         $this->assertSame('hash', $this->dbForPlatform->getDocument('users', 'admin')->getAttribute('password'));
+    }
+
+    public function testEachItemOfAnArrayIsCountedAsAValue(): void
+    {
+        $this->raw($this->dbForPlatform, 'users', ['$id' => 'admin', 'mfaRecoveryCodes' => [$this->legacy('one'), $this->legacy('two'), $this->legacy('three')]]);
+
+        $this->assertSame(3, $this->move(commit: false));
+        $this->assertSame(3, $this->move(commit: true));
+
+        $this->assertSame(['one', 'two', 'three'], $this->dbForPlatform->getDocument('users', 'admin')->getAttribute('mfaRecoveryCodes'));
     }
 
     public function testValuesThatAlreadyNameAKeyAreNotRewritten(): void

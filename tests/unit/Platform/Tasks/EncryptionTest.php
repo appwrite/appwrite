@@ -211,6 +211,41 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->download($database));
     }
 
+    public function testFilesPauseAfterEveryBatchRewritten(): void
+    {
+        $files = [];
+        foreach (['a', 'b', 'c'] as $sequence => $id) {
+            $cipher = Cipher::generate();
+            $this->device->write($this->root . '/bucket/' . $id . '.png', new Stream($cipher->encrypt('pixels', 0, true)), 'image/png');
+            $files[] = new Document([
+                '$id' => $id,
+                '$sequence' => (string) ($sequence + 1),
+                'path' => $this->root . '/bucket/' . $id . '.png',
+                'openSSLVersion' => '1',
+                'openSSLCipher' => Cipher::NAME,
+                'metadata' => ['encryption' => ['key' => \base64_encode($cipher->wrap('first-key')), 'version' => '1']],
+            ]);
+        }
+        $database = new CursorRecordingDatabase(
+            rows: [
+                'projects' => [new Document(['$id' => 'project', '$sequence' => '1'])],
+                'buckets' => [new Document(['$id' => 'bucket', '$sequence' => '3'])],
+                'bucket_3' => $files,
+            ],
+            collections: ['projects', 'buckets', 'bucket_3'],
+        );
+        $pauses = [];
+
+        new Encryption()->action('true', '', 2, 'files', 'current-version', 250, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device, function (int $milliseconds) use (&$pauses): void {
+            $pauses[] = $milliseconds;
+        });
+
+        // Three files in batches of two: one full batch rewritten, so one wait. The console and the project
+        // share this double, so its files are walked twice
+        $this->assertCount(3, $database->stored['bucket_3']);
+        $this->assertSame([250, 250], $pauses);
+    }
+
     /**
      * @param array<string, mixed> $file
      */

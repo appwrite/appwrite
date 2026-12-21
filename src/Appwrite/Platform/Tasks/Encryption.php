@@ -83,7 +83,7 @@ class Encryption extends Action
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
             ->param('only', '', new WhiteList(['', 'documents', 'files'], true), 'Re-encrypt only stored documents or only storage files.', true)
             ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for stored values that have none yet (documents only: file keys stay on the server key until cloud#9305). Projects without a key are skipped and fail the run: run migrate first (Cloud: task-patch-add-project-keys-schema --commit=true).', true)
-            ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch that wrote something, so one project never floods its database.', true)
+            ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch of documents that wrote something, and after every --batch files rewritten, so one project never floods its database or storage.', true)
             ->inject('dbForPlatform')
             ->inject('getProjectDB')
             ->inject('databaseFactory')
@@ -335,21 +335,23 @@ class Encryption extends Action
 
             foreach ($documents as $raw) {
                 $stale = \array_values(\array_filter($keys, fn (string $key) => $moving
-                    ? $this->isWithoutProjectKey($raw->getAttribute($key))
+                    ? $this->withoutProjectKey($raw->getAttribute($key)) > 0
                     : $this->isStale($raw->getAttribute($key), $version)));
                 if ($stale === []) {
                     continue;
                 }
+                // Moving counts values, each item of an array apart; rotating counts documents
+                $values = $moving ? \array_sum(\array_map(fn (string $key) => $this->withoutProjectKey($raw->getAttribute($key)), $stale)) : 1;
 
                 if ($moving && \in_array($collection, self::EXPIRING, true) && $raw->getAttribute('expire') !== null) {
-                    $skipped += \count($stale);
+                    $skipped += $values;
                     continue;
                 }
 
                 if ($owner !== null) {
                     $belongsTo = $this->owner($database, $collection, $stale, $raw);
                     if ($belongsTo === null) {
-                        $unowned += \count($stale);
+                        $unowned += $values;
                     }
                     if ($belongsTo !== $owner) {
                         continue;
@@ -357,7 +359,7 @@ class Encryption extends Action
                 }
 
                 if (!$commit) {
-                    $count += $moving ? \count($stale) : 1;
+                    $count += $values;
                     continue;
                 }
 
@@ -388,7 +390,7 @@ class Encryption extends Action
                 // A legacy value cached in another region still decrypts with the global key, so moving it onto
                 // the project key purges only this region's copy: no purge per row is sent to other regions
                 if ($moving ? $database->silent($write) : $write()) {
-                    $count += $moving ? \count($stale) : 1;
+                    $count += $values;
                     $written++;
                 }
             }
@@ -518,6 +520,11 @@ class Encryption extends Action
                     $device->delete($old);
                 }
                 $count++;
+
+                // As for documents: a wait after each batch of files written
+                if ($count % $batch === 0 && $this->pause > 0) {
+                    ($this->sleep)($this->pause);
+                }
             }
         }
 
@@ -544,17 +551,17 @@ class Encryption extends Action
     }
 
     /**
-     * Whether a raw value, or any item of an array value, is encrypted without a project key.
+     * How many of a raw value, or of the items of an array value, are encrypted without a project key.
      */
-    private function isWithoutProjectKey(mixed $value): bool
+    private function withoutProjectKey(mixed $value): int
     {
         if (\is_array($value)) {
-            return \array_any($value, fn (mixed $item) => $this->isWithoutProjectKey($item));
+            return \array_sum(\array_map(fn (mixed $item) => $this->withoutProjectKey($item), $value));
         }
 
         $envelope = $this->envelope($value);
 
-        return $envelope !== null && !isset($envelope['key']);
+        return $envelope !== null && !isset($envelope['key']) ? 1 : 0;
     }
 
     /**
