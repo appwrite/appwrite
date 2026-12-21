@@ -1,0 +1,644 @@
+{
+    "database": {
+        "name": "Database",
+        "rules": {
+            "$id": {
+                "description": "Database ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "name": {
+                "description": "Database name.",
+                "example": "My Database",
+                "type": "string",
+                "default": ""
+            },
+            "description": {
+                "description": "Optional description for the database.",
+                "example": "Customer orders and invoices.",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Database creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Database update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "enabled": {
+                "description": "If database is enabled. Can be 'enabled' or 'disabled'. When disabled, the database is inaccessible to users, but remains accessible to Server SDKs using API keys.",
+                "example": false,
+                "type": "boolean",
+                "default": true
+            },
+            "type": {
+                "description": "Database type.",
+                "example": "legacy",
+                "type": "enum",
+                "default": "legacy",
+                "enum": [
+                    "legacy",
+                    "tablesdb",
+                    "documentsdb",
+                    "vectorsdb"
+                ]
+            },
+            "status": {
+                "required": false,
+                "description": "Database status. Possible values: `provisioning`, `ready` or `failed`",
+                "example": "ready",
+                "type": "enum",
+                "default": "ready",
+                "enum": [
+                    "provisioning",
+                    "ready",
+                    "failed"
+                ],
+                "enumSDKName": "DatabaseStatus"
+            }
+        }
+    },
+    "embedding": {
+        "name": "Embedding",
+        "rules": {
+            "model": {
+                "description": "Embedding model used to generate embeddings.",
+                "example": "nomic-embed-text",
+                "type": "string",
+                "default": ""
+            },
+            "dimension": {
+                "description": "Number of dimensions for each embedding vector.",
+                "example": 768,
+                "type": "integer",
+                "default": 0
+            },
+            "embedding": {
+                "array": true,
+                "description": "Embedding vector values. If an error occurs, this will be an empty array.",
+                "example": [
+                    0.01,
+                    0.02,
+                    0.03
+                ],
+                "type": "double",
+                "default": []
+            },
+            "error": {
+                "description": "Error message if embedding generation fails. Empty string if no error.",
+                "example": "Error message",
+                "type": "string",
+                "default": ""
+            }
+        }
+    },
+    "collection": {
+        "name": "Collection",
+        "rules": {
+            "$id": {
+                "description": "Collection ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Collection creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Collection update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$permissions": {
+                "array": true,
+                "description": "Collection permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                "example": [
+                    "read(\"any\")"
+                ],
+                "type": "string",
+                "default": ""
+            },
+            "databaseId": {
+                "description": "Database ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "name": {
+                "description": "Collection name.",
+                "example": "My Collection",
+                "type": "string",
+                "default": ""
+            },
+            "description": {
+                "description": "Optional description for the collection.",
+                "example": "Movies available in the catalog.",
+                "type": "string",
+                "default": ""
+            },
+            "enabled": {
+                "description": "Collection enabled. Can be 'enabled' or 'disabled'. When disabled, the collection is inaccessible to users, but remains accessible to Server SDKs using API keys.",
+                "example": false,
+                "type": "boolean",
+                "default": true
+            },
+            "documentSecurity": {
+                "description": "Whether document-level permissions are enabled. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                "example": true,
+                "type": "boolean",
+                "default": false
+            },
+            "attributes": {
+                "array": true,
+                "description": "Collection attributes.",
+                "example": {},
+                "type": [
+                    "attributeBoolean",
+                    "attributeBigint",
+                    "attributeInteger",
+                    "attributeFloat",
+                    "attributeEmail",
+                    "attributeEnum",
+                    "attributeUrl",
+                    "attributeIp",
+                    "attributeDatetime",
+                    "attributeRelationship",
+                    "attributePoint",
+                    "attributeLine",
+                    "attributePolygon",
+                    "attributeVarchar",
+                    "attributeText",
+                    "attributeMediumtext",
+                    "attributeLongtext",
+                    "attributeString"
+                ],
+                "default": []
+            },
+            "indexes": {
+                "array": true,
+                "description": "Collection indexes.",
+                "example": {},
+                "type": "index",
+                "default": []
+            },
+            "bytesMax": {
+                "description": "Maximum document size in bytes. Returns 0 when no limit applies.",
+                "example": 65535,
+                "type": "integer",
+                "default": 0
+            },
+            "bytesUsed": {
+                "description": "Currently used document size in bytes based on defined attributes.",
+                "example": 1500,
+                "type": "integer",
+                "default": 0
+            }
+        }
+    },
+    "vectorsdbCollection": {
+        "name": "VectorsDB Collection",
+        "rules": {
+            "$id": {
+                "description": "Collection ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Collection creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Collection update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$permissions": {
+                "array": true,
+                "description": "Collection permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                "example": [
+                    "read(\"any\")"
+                ],
+                "type": "string",
+                "default": ""
+            },
+            "databaseId": {
+                "description": "Database ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "name": {
+                "description": "Collection name.",
+                "example": "My Collection",
+                "type": "string",
+                "default": ""
+            },
+            "description": {
+                "description": "Optional description for the collection.",
+                "example": "Movies available in the catalog.",
+                "type": "string",
+                "default": ""
+            },
+            "enabled": {
+                "description": "Collection enabled. Can be 'enabled' or 'disabled'. When disabled, the collection is inaccessible to users, but remains accessible to Server SDKs using API keys.",
+                "example": false,
+                "type": "boolean",
+                "default": true
+            },
+            "documentSecurity": {
+                "description": "Whether document-level permissions are enabled. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                "example": true,
+                "type": "boolean",
+                "default": false
+            },
+            "attributes": {
+                "array": true,
+                "description": "Collection attributes.",
+                "example": {},
+                "type": [
+                    "attributeObject",
+                    "attributeVector"
+                ],
+                "default": []
+            },
+            "indexes": {
+                "array": true,
+                "description": "Collection indexes.",
+                "example": {},
+                "type": "index",
+                "default": []
+            },
+            "bytesMax": {
+                "description": "Maximum document size in bytes. Returns 0 when no limit applies.",
+                "example": 65535,
+                "type": "integer",
+                "default": 0
+            },
+            "bytesUsed": {
+                "description": "Currently used document size in bytes based on defined attributes.",
+                "example": 1500,
+                "type": "integer",
+                "default": 0
+            },
+            "dimension": {
+                "description": "Embedding dimension.",
+                "example": 1536,
+                "type": "integer",
+                "default": 0
+            }
+        }
+    },
+    "table": {
+        "name": "Table",
+        "rules": {
+            "$id": {
+                "description": "Table ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Table creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Table update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$permissions": {
+                "array": true,
+                "description": "Table permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                "example": [
+                    "read(\"any\")"
+                ],
+                "type": "string",
+                "default": ""
+            },
+            "databaseId": {
+                "description": "Database ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "name": {
+                "description": "Table name.",
+                "example": "My Table",
+                "type": "string",
+                "default": ""
+            },
+            "description": {
+                "description": "Optional description for the table.",
+                "example": "Movies available in the catalog.",
+                "type": "string",
+                "default": ""
+            },
+            "enabled": {
+                "description": "Table enabled. Can be 'enabled' or 'disabled'. When disabled, the table is inaccessible to users, but remains accessible to Server SDKs using API keys.",
+                "example": false,
+                "type": "boolean",
+                "default": true
+            },
+            "rowSecurity": {
+                "description": "Whether row-level permissions are enabled. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                "example": true,
+                "type": "boolean",
+                "default": false
+            },
+            "columns": {
+                "array": true,
+                "description": "Table columns.",
+                "example": {},
+                "type": [
+                    "columnBoolean",
+                    "columnBigint",
+                    "columnInteger",
+                    "columnFloat",
+                    "columnEmail",
+                    "columnEnum",
+                    "columnUrl",
+                    "columnIp",
+                    "columnDatetime",
+                    "columnRelationship",
+                    "columnPoint",
+                    "columnLine",
+                    "columnPolygon",
+                    "columnVarchar",
+                    "columnText",
+                    "columnMediumtext",
+                    "columnLongtext",
+                    "columnString"
+                ],
+                "default": []
+            },
+            "indexes": {
+                "array": true,
+                "description": "Table indexes.",
+                "example": {},
+                "type": "columnIndex",
+                "default": []
+            },
+            "bytesMax": {
+                "description": "Maximum row size in bytes. Returns 0 when no limit applies.",
+                "example": 65535,
+                "type": "integer",
+                "default": 0
+            },
+            "bytesUsed": {
+                "description": "Currently used row size in bytes based on defined columns.",
+                "example": 1500,
+                "type": "integer",
+                "default": 0
+            }
+        }
+    },
+    "index": {
+        "name": "Index",
+        "rules": {
+            "$id": {
+                "description": "Index ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Index creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Index update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "key": {
+                "description": "Index key.",
+                "example": "index1",
+                "type": "string",
+                "default": ""
+            },
+            "description": {
+                "description": "Optional description for the index.",
+                "example": "Speeds up lookups by email.",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Index type.",
+                "example": "primary",
+                "type": "string",
+                "default": ""
+            },
+            "status": {
+                "description": "Index status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
+                "example": "available",
+                "type": "enum",
+                "default": "",
+                "enum": [
+                    "available",
+                    "processing",
+                    "deleting",
+                    "stuck",
+                    "failed"
+                ]
+            },
+            "error": {
+                "description": "Error message. Displays error generated on failure of creating or deleting an index.",
+                "example": "string",
+                "type": "string",
+                "default": ""
+            },
+            "attributes": {
+                "array": true,
+                "description": "Index attributes.",
+                "example": [],
+                "type": "string",
+                "default": []
+            },
+            "lengths": {
+                "array": true,
+                "description": "Index attributes length.",
+                "example": [],
+                "type": "integer",
+                "default": []
+            },
+            "orders": {
+                "required": false,
+                "array": true,
+                "description": "Index orders.",
+                "example": [],
+                "type": "string",
+                "default": []
+            }
+        }
+    },
+    "row": {
+        "name": "Row",
+        "any": true,
+        "rules": {
+            "$id": {
+                "description": "Row ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$sequence": {
+                "description": "Row sequence ID.",
+                "example": "1",
+                "readOnly": true,
+                "type": "id",
+                "default": ""
+            },
+            "$tableId": {
+                "description": "Table ID.",
+                "example": "5e5ea5c15117e",
+                "readOnly": true,
+                "type": "string",
+                "default": ""
+            },
+            "$databaseId": {
+                "description": "Database ID.",
+                "example": "5e5ea5c15117e",
+                "readOnly": true,
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Row creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Row update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$permissions": {
+                "array": true,
+                "description": "Row permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                "example": [
+                    "read(\"any\")"
+                ],
+                "type": "string",
+                "default": ""
+            }
+        }
+    },
+    "document": {
+        "name": "Document",
+        "any": true,
+        "rules": {
+            "$id": {
+                "description": "Document ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$sequence": {
+                "description": "Document sequence ID.",
+                "example": "1",
+                "readOnly": true,
+                "type": "id",
+                "default": ""
+            },
+            "$collectionId": {
+                "description": "Collection ID.",
+                "example": "5e5ea5c15117e",
+                "readOnly": true,
+                "type": "string",
+                "default": ""
+            },
+            "$databaseId": {
+                "description": "Database ID.",
+                "example": "5e5ea5c15117e",
+                "readOnly": true,
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Document creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Document update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$permissions": {
+                "array": true,
+                "description": "Document permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                "example": [
+                    "read(\"any\")"
+                ],
+                "type": "string",
+                "default": ""
+            }
+        }
+    },
+    "transaction": {
+        "name": "Transaction",
+        "rules": {
+            "$id": {
+                "description": "Transaction ID.",
+                "example": "259125845563242502",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Transaction creation time in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Transaction update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "status": {
+                "description": "Current status of the transaction. One of: pending, committing, committed, rolled_back, failed.",
+                "example": "pending",
+                "type": "string",
+                "default": "pending"
+            },
+            "operations": {
+                "description": "Number of operations in the transaction.",
+                "example": 5,
+                "type": "integer",
+                "default": 0
+            },
+            "expiresAt": {
+                "description": "Expiration time in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            }
+        }
+    }
+}

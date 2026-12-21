@@ -1,0 +1,73 @@
+{
+    "platformBase": {
+        "name": "PlatformBase",
+        "rules": {
+            "$id": {
+                "description": "Platform ID.",
+                "example": "5e5ea5c16897e",
+                "type": "string",
+                "default": ""
+            },
+            "$createdAt": {
+                "description": "Platform creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Platform update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "name": {
+                "description": "Platform name.",
+                "example": "My Web App",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Platform type. Possible values are: windows, apple, android, linux, web.",
+                "example": "web",
+                "type": "enum",
+                "default": "",
+                "enum": [
+                    "windows",
+                    "apple",
+                    "android",
+                    "linux",
+                    "web"
+                ],
+                "enumSDKName": "PlatformType"
+            }
+        }
+    },
+    "policyBase": {
+        "name": "PolicyBase",
+        "rules": {
+            "$id": {
+                "description": "Policy ID.",
+                "example": "password-dictionary",
+                "type": "string",
+                "default": ""
+            }
+        }
+    },
+    "oauth2Base": {
+        "name": "OAuth2Base",
+        "rules": {
+            "$id": {
+                "description": "OAuth2 provider ID.",
+                "example": "github",
+                "type": "string",
+                "default": ""
+            },
+            "enabled": {
+                "description": "OAuth2 provider is active and can be used to create sessions.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    }
+}

@@ -493,56 +493,57 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// The rules of a PHP model file: `(key, default, required, array, sensitive)`.
-    fn php_rules(file: &str) -> Vec<(String, String, bool, bool, bool)> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/Appwrite/Utopia/Response/Model").join(file);
-        let source = std::fs::read_to_string(path).unwrap();
-        source
-            .split("->addRule('")
-            .skip(1)
-            .map(|rest| {
-                let (name, body) = rest.split_once("',").unwrap();
-                let body = body.split_once("])").unwrap().0;
-                let default = body
-                    .split_once("'default' => ")
-                    .map(|(_, d)| d.split_once(",\n").map_or(d, |(d, _)| d).trim().to_owned())
-                    .unwrap_or_default();
-                let flag = |flag: &str| body.contains(&format!("'{flag}' => true"));
-                (name.to_owned(), default, !body.contains("'required' => false"), flag("array"), flag("sensitive"))
+    /// The rules of a model schema in `app/config/models/compute.json`:
+    /// `(key, default, required, array, sensitive)`.
+    fn schema_rules(model_key: &str) -> Vec<(String, serde_json::Value, bool, bool, bool)> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/models/compute.json");
+        let schemas: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let rules = schemas[model_key]["rules"].as_object().unwrap();
+        rules
+            .iter()
+            .map(|(name, rule)| {
+                let default = if rule.get("defaultNow").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    serde_json::Value::String("DateTime::now()".to_owned())
+                } else {
+                    rule.get("default").cloned().unwrap_or(serde_json::Value::Null)
+                };
+                let required = rule.get("required").and_then(|v| v.as_bool()).unwrap_or(true);
+                let array = rule.get("array").and_then(|v| v.as_bool()).unwrap_or(false);
+                let sensitive = rule.get("sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
+                (name.clone(), default, required, array, sensitive)
             })
             .collect()
     }
 
-    fn php_default(default: Default) -> String {
+    fn schema_default(default: Default) -> serde_json::Value {
         match default {
-            Default::Str(SPECIFICATION_DEFAULT) => "APP_COMPUTE_SPECIFICATION_DEFAULT".to_owned(),
-            Default::Str(s) => format!("'{s}'"),
-            Default::Bool(b) => b.to_string(),
-            Default::Int(i) => i.to_string(),
-            Default::Null => "null".to_owned(),
-            Default::List => "[]".to_owned(),
-            Default::Now => "DateTime::now()".to_owned(),
+            Default::Str(s) => serde_json::Value::String(s.to_owned()),
+            Default::Bool(b) => serde_json::Value::Bool(b),
+            Default::Int(i) => serde_json::json!(i),
+            Default::Null => serde_json::Value::Null,
+            Default::List => serde_json::json!([]),
+            Default::Now => serde_json::Value::String("DateTime::now()".to_owned()),
             Default::Strings(_) | Default::Object => unreachable!("no Functions or Sites rule uses {default:?}"),
         }
     }
 
-    /// Each model's rules are the PHP model's, in its order, with its defaults and flags.
+    /// Each model's rules are the schema's, in its order, with its defaults and flags.
     #[test]
     fn the_models_are_php_s() {
-        for (file, model) in [
-            ("Func.php", &FUNCTION),
-            ("Site.php", &SITE),
-            ("Deployment.php", &DEPLOYMENT),
-            ("Execution.php", &EXECUTION),
-            ("Variable.php", &VARIABLE),
-            ("Headers.php", &HEADERS),
+        for (model_key, model) in [
+            ("function", &FUNCTION),
+            ("site", &SITE),
+            ("deployment", &DEPLOYMENT),
+            ("execution", &EXECUTION),
+            ("variable", &VARIABLE),
+            ("headers", &HEADERS),
         ] {
-            let rust: Vec<(String, String, bool, bool, bool)> = model
+            let rust: Vec<(String, serde_json::Value, bool, bool, bool)> = model
                 .rules
                 .iter()
-                .map(|r| (r.key.to_owned(), php_default(r.default), r.required, r.array, r.sensitive))
+                .map(|r| (r.key.to_owned(), schema_default(r.default), r.required, r.array, r.sensitive))
                 .collect();
-            assert_eq!(rust, php_rules(file), "{file}");
+            assert_eq!(rust, schema_rules(model_key), "{model_key}");
         }
     }
 

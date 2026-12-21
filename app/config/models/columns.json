@@ -1,0 +1,675 @@
+{
+    "column": {
+        "name": "Column",
+        "rules": {
+            "key": {
+                "description": "Column Key.",
+                "example": "fullName",
+                "type": "string",
+                "default": ""
+            },
+            "description": {
+                "description": "Optional description for the column.",
+                "example": "Name shown on the public profile.",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Column type.",
+                "example": "string",
+                "type": "string",
+                "default": ""
+            },
+            "status": {
+                "description": "Column status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
+                "example": "available",
+                "type": "enum",
+                "default": "",
+                "enum": [
+                    "available",
+                    "processing",
+                    "deleting",
+                    "stuck",
+                    "failed"
+                ],
+                "enumSDKName": "ColumnStatus"
+            },
+            "error": {
+                "description": "Error message. Displays error generated on failure of creating or deleting an column.",
+                "example": "string",
+                "type": "string",
+                "default": ""
+            },
+            "required": {
+                "description": "Is column required?",
+                "example": true,
+                "type": "boolean",
+                "default": false
+            },
+            "array": {
+                "required": false,
+                "description": "Is column an array?",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            },
+            "$createdAt": {
+                "description": "Column creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Column update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            }
+        }
+    },
+    "columnList": {
+        "name": "Columns List",
+        "rules": {
+            "total": {
+                "description": "Total number of columns in the given table.",
+                "example": 5,
+                "type": "integer",
+                "default": 0
+            },
+            "columns": {
+                "array": true,
+                "description": "List of columns.",
+                "type": [
+                    "columnBoolean",
+                    "columnBigint",
+                    "columnInteger",
+                    "columnFloat",
+                    "columnEmail",
+                    "columnEnum",
+                    "columnUrl",
+                    "columnIp",
+                    "columnDatetime",
+                    "columnRelationship",
+                    "columnPoint",
+                    "columnLine",
+                    "columnPolygon",
+                    "columnVarchar",
+                    "columnText",
+                    "columnMediumtext",
+                    "columnLongtext",
+                    "columnString"
+                ],
+                "default": []
+            }
+        }
+    },
+    "columnString": {
+        "name": "ColumnString",
+        "extends": "column",
+        "conditions": {
+            "type": "string"
+        },
+        "rules": {
+            "size": {
+                "description": "Column size.",
+                "example": 128,
+                "type": "integer",
+                "default": 0
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": "default",
+                "type": "string",
+                "default": null
+            },
+            "encrypt": {
+                "required": false,
+                "description": "Defines whether this column is encrypted or not.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    },
+    "columnInteger": {
+        "name": "ColumnInteger",
+        "extends": "column",
+        "conditions": {
+            "type": "integer"
+        },
+        "rules": {
+            "key": {
+                "description": "Column Key.",
+                "example": "count",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Column type.",
+                "example": "integer",
+                "type": "string",
+                "default": ""
+            },
+            "min": {
+                "required": false,
+                "description": "Minimum value to enforce for new documents.",
+                "example": 1,
+                "type": "integer",
+                "format": "int64",
+                "default": null
+            },
+            "max": {
+                "required": false,
+                "description": "Maximum value to enforce for new documents.",
+                "example": 10,
+                "type": "integer",
+                "format": "int64",
+                "default": null
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": 10,
+                "type": "integer",
+                "default": null
+            }
+        }
+    },
+    "columnBigint": {
+        "name": "ColumnBigInt",
+        "extends": "column",
+        "conditions": {
+            "type": "bigint"
+        },
+        "rules": {
+            "key": {
+                "description": "Column Key.",
+                "example": "count",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Column type.",
+                "example": "bigint",
+                "type": "string",
+                "default": ""
+            },
+            "min": {
+                "required": false,
+                "description": "Minimum value to enforce for new documents.",
+                "example": 1,
+                "type": "integer",
+                "format": "int64",
+                "default": null
+            },
+            "max": {
+                "required": false,
+                "description": "Maximum value to enforce for new documents.",
+                "example": 10,
+                "type": "integer",
+                "format": "int64",
+                "default": null
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": 10,
+                "type": "integer",
+                "format": "int64",
+                "default": null
+            }
+        }
+    },
+    "columnFloat": {
+        "name": "ColumnFloat",
+        "extends": "column",
+        "conditions": {
+            "type": "double"
+        },
+        "rules": {
+            "key": {
+                "description": "Column Key.",
+                "example": "percentageCompleted",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Column type.",
+                "example": "double",
+                "type": "string",
+                "default": ""
+            },
+            "min": {
+                "required": false,
+                "description": "Minimum value to enforce for new documents.",
+                "example": 1.5,
+                "type": "double",
+                "default": null
+            },
+            "max": {
+                "required": false,
+                "description": "Maximum value to enforce for new documents.",
+                "example": 10.5,
+                "type": "double",
+                "default": null
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": 2.5,
+                "type": "double",
+                "default": null
+            }
+        }
+    },
+    "columnBoolean": {
+        "name": "ColumnBoolean",
+        "extends": "column",
+        "conditions": {
+            "type": "boolean"
+        },
+        "rules": {
+            "key": {
+                "description": "Column Key.",
+                "example": "isEnabled",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Column type.",
+                "example": "boolean",
+                "type": "string",
+                "default": ""
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": false,
+                "type": "boolean",
+                "default": null
+            }
+        }
+    },
+    "columnEmail": {
+        "name": "ColumnEmail",
+        "extends": "column",
+        "conditions": {
+            "type": "string",
+            "format": "email"
+        },
+        "rules": {
+            "key": {
+                "description": "Column Key.",
+                "example": "userEmail",
+                "type": "string",
+                "default": ""
+            },
+            "format": {
+                "description": "String format.",
+                "example": "email",
+                "type": "string",
+                "default": "email"
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": "default@example.com",
+                "type": "string",
+                "default": null
+            }
+        }
+    },
+    "columnEnum": {
+        "name": "ColumnEnum",
+        "extends": "column",
+        "conditions": {
+            "type": "string",
+            "format": "enum"
+        },
+        "rules": {
+            "key": {
+                "description": "Column Key.",
+                "example": "status",
+                "type": "string",
+                "default": ""
+            },
+            "elements": {
+                "array": true,
+                "description": "Array of elements in enumerated type.",
+                "example": "element",
+                "type": "string",
+                "default": null
+            },
+            "format": {
+                "description": "String format.",
+                "example": "enum",
+                "type": "string",
+                "default": "enum"
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": "element",
+                "type": "string",
+                "default": null
+            }
+        }
+    },
+    "columnIp": {
+        "name": "ColumnIP",
+        "extends": "column",
+        "conditions": {
+            "type": "string",
+            "format": "ip"
+        },
+        "rules": {
+            "key": {
+                "description": "Column Key.",
+                "example": "ipAddress",
+                "type": "string",
+                "default": ""
+            },
+            "format": {
+                "description": "String format.",
+                "example": "ip",
+                "type": "string",
+                "default": "ip"
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": "192.0.2.0",
+                "type": "string",
+                "default": null
+            }
+        }
+    },
+    "columnUrl": {
+        "name": "ColumnURL",
+        "extends": "column",
+        "conditions": {
+            "type": "string",
+            "format": "url"
+        },
+        "rules": {
+            "key": {
+                "description": "Column Key.",
+                "example": "githubUrl",
+                "type": "string",
+                "default": ""
+            },
+            "format": {
+                "description": "String format.",
+                "example": "url",
+                "type": "string",
+                "default": "url"
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": "https://example.com",
+                "type": "string",
+                "default": null
+            }
+        }
+    },
+    "columnDatetime": {
+        "name": "ColumnDatetime",
+        "extends": "column",
+        "conditions": {
+            "type": "datetime"
+        },
+        "rules": {
+            "key": {
+                "description": "Column Key.",
+                "example": "birthDay",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Column type.",
+                "example": "datetime",
+                "type": "string",
+                "default": ""
+            },
+            "format": {
+                "description": "ISO 8601 format.",
+                "example": "datetime",
+                "type": "datetime",
+                "default": "datetime"
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Only null is optional",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "string",
+                "default": null
+            }
+        }
+    },
+    "columnRelationship": {
+        "name": "ColumnRelationship",
+        "extends": "column",
+        "conditions": {
+            "type": "relationship"
+        },
+        "rules": {
+            "relatedTable": {
+                "description": "The ID of the related table.",
+                "example": "table",
+                "type": "string",
+                "default": null
+            },
+            "relationType": {
+                "description": "The type of the relationship.",
+                "example": "oneToOne|oneToMany|manyToOne|manyToMany",
+                "type": "string",
+                "default": ""
+            },
+            "twoWay": {
+                "description": "Is the relationship two-way?",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            },
+            "twoWayKey": {
+                "description": "The key of the two-way relationship.",
+                "example": "string",
+                "type": "string",
+                "default": ""
+            },
+            "onDelete": {
+                "description": "How deleting the parent document will propagate to child documents.",
+                "example": "restrict|cascade|setNull",
+                "type": "string",
+                "default": "restrict"
+            },
+            "side": {
+                "description": "Whether this is the parent or child side of the relationship",
+                "example": "parent|child",
+                "type": "string",
+                "default": ""
+            }
+        }
+    },
+    "columnPoint": {
+        "name": "ColumnPoint",
+        "extends": "column",
+        "conditions": {
+            "type": "point"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": [
+                    0,
+                    0
+                ],
+                "type": "array",
+                "default": null
+            }
+        }
+    },
+    "columnLine": {
+        "name": "ColumnLine",
+        "extends": "column",
+        "conditions": {
+            "type": "linestring"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": [
+                    [
+                        0,
+                        0
+                    ],
+                    [
+                        1,
+                        1
+                    ]
+                ],
+                "type": "array",
+                "default": null
+            }
+        }
+    },
+    "columnPolygon": {
+        "name": "ColumnPolygon",
+        "extends": "column",
+        "conditions": {
+            "type": "polygon"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": [
+                    [
+                        [
+                            0,
+                            0
+                        ],
+                        [
+                            0,
+                            10
+                        ]
+                    ],
+                    [
+                        [
+                            10,
+                            10
+                        ],
+                        [
+                            0,
+                            0
+                        ]
+                    ]
+                ],
+                "type": "array",
+                "default": null
+            }
+        }
+    },
+    "columnVarchar": {
+        "name": "ColumnVarchar",
+        "extends": "column",
+        "conditions": {
+            "type": "varchar"
+        },
+        "rules": {
+            "size": {
+                "description": "Column size.",
+                "example": 128,
+                "type": "integer",
+                "default": 0
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": "default",
+                "type": "string",
+                "default": null
+            },
+            "encrypt": {
+                "required": false,
+                "description": "Defines whether this column is encrypted or not.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    },
+    "columnText": {
+        "name": "ColumnText",
+        "extends": "column",
+        "conditions": {
+            "type": "text"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": "default",
+                "type": "string",
+                "default": null
+            },
+            "encrypt": {
+                "required": false,
+                "description": "Defines whether this column is encrypted or not.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    },
+    "columnMediumtext": {
+        "name": "ColumnMediumtext",
+        "extends": "column",
+        "conditions": {
+            "type": "mediumtext"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": "default",
+                "type": "string",
+                "default": null
+            },
+            "encrypt": {
+                "required": false,
+                "description": "Defines whether this column is encrypted or not.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    },
+    "columnLongtext": {
+        "name": "ColumnLongtext",
+        "extends": "column",
+        "conditions": {
+            "type": "longtext"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for column when not provided. Cannot be set when column is required.",
+                "example": "default",
+                "type": "string",
+                "default": null
+            },
+            "encrypt": {
+                "required": false,
+                "description": "Defines whether this column is encrypted or not.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    }
+}

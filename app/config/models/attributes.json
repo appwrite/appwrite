@@ -1,0 +1,698 @@
+{
+    "attribute": {
+        "name": "Attribute",
+        "rules": {
+            "key": {
+                "description": "Attribute Key.",
+                "example": "fullName",
+                "type": "string",
+                "default": ""
+            },
+            "description": {
+                "description": "Optional description for the attribute.",
+                "example": "Name shown on the public profile.",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Attribute type.",
+                "example": "string",
+                "type": "string",
+                "default": ""
+            },
+            "status": {
+                "description": "Attribute status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
+                "example": "available",
+                "type": "enum",
+                "default": "",
+                "enum": [
+                    "available",
+                    "processing",
+                    "deleting",
+                    "stuck",
+                    "failed"
+                ],
+                "enumSDKName": "AttributeStatus"
+            },
+            "error": {
+                "description": "Error message. Displays error generated on failure of creating or deleting an attribute.",
+                "example": "string",
+                "type": "string",
+                "default": ""
+            },
+            "required": {
+                "description": "Is attribute required?",
+                "example": true,
+                "type": "boolean",
+                "default": false
+            },
+            "array": {
+                "required": false,
+                "description": "Is attribute an array?",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            },
+            "$createdAt": {
+                "description": "Attribute creation date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            },
+            "$updatedAt": {
+                "description": "Attribute update date in ISO 8601 format.",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "datetime",
+                "default": ""
+            }
+        }
+    },
+    "attributeList": {
+        "name": "Attributes List",
+        "rules": {
+            "total": {
+                "description": "Total number of attributes in the given collection.",
+                "example": 5,
+                "type": "integer",
+                "default": 0
+            },
+            "attributes": {
+                "array": true,
+                "description": "List of attributes.",
+                "type": [
+                    "attributeBoolean",
+                    "attributeBigint",
+                    "attributeInteger",
+                    "attributeFloat",
+                    "attributeEmail",
+                    "attributeEnum",
+                    "attributeUrl",
+                    "attributeIp",
+                    "attributeDatetime",
+                    "attributeRelationship",
+                    "attributePoint",
+                    "attributeLine",
+                    "attributePolygon",
+                    "attributeVarchar",
+                    "attributeText",
+                    "attributeMediumtext",
+                    "attributeLongtext",
+                    "attributeString"
+                ],
+                "default": []
+            }
+        }
+    },
+    "attributeString": {
+        "name": "AttributeString",
+        "extends": "attribute",
+        "conditions": {
+            "type": "string"
+        },
+        "rules": {
+            "size": {
+                "description": "Attribute size.",
+                "example": 128,
+                "type": "integer",
+                "default": 0
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": "default",
+                "type": "string",
+                "default": null
+            },
+            "encrypt": {
+                "required": false,
+                "description": "Defines whether this attribute is encrypted or not.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    },
+    "attributeInteger": {
+        "name": "AttributeInteger",
+        "extends": "attribute",
+        "conditions": {
+            "type": "integer"
+        },
+        "rules": {
+            "key": {
+                "description": "Attribute Key.",
+                "example": "count",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Attribute type.",
+                "example": "integer",
+                "type": "string",
+                "default": ""
+            },
+            "min": {
+                "required": false,
+                "description": "Minimum value to enforce for new documents.",
+                "example": 1,
+                "type": "integer",
+                "format": "int64",
+                "default": null
+            },
+            "max": {
+                "required": false,
+                "description": "Maximum value to enforce for new documents.",
+                "example": 10,
+                "type": "integer",
+                "format": "int64",
+                "default": null
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": 10,
+                "type": "integer",
+                "default": null
+            }
+        }
+    },
+    "attributeBigint": {
+        "name": "AttributeBigInt",
+        "extends": "attribute",
+        "conditions": {
+            "type": "bigint"
+        },
+        "rules": {
+            "key": {
+                "description": "Attribute Key.",
+                "example": "count",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Attribute type.",
+                "example": "bigint",
+                "type": "string",
+                "default": ""
+            },
+            "min": {
+                "required": false,
+                "description": "Minimum value to enforce for new documents.",
+                "example": 1,
+                "type": "integer",
+                "format": "int64",
+                "default": null
+            },
+            "max": {
+                "required": false,
+                "description": "Maximum value to enforce for new documents.",
+                "example": 10,
+                "type": "integer",
+                "format": "int64",
+                "default": null
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": 10,
+                "type": "integer",
+                "format": "int64",
+                "default": null
+            }
+        }
+    },
+    "attributeFloat": {
+        "name": "AttributeFloat",
+        "extends": "attribute",
+        "conditions": {
+            "type": "double"
+        },
+        "rules": {
+            "key": {
+                "description": "Attribute Key.",
+                "example": "percentageCompleted",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Attribute type.",
+                "example": "double",
+                "type": "string",
+                "default": ""
+            },
+            "min": {
+                "required": false,
+                "description": "Minimum value to enforce for new documents.",
+                "example": 1.5,
+                "type": "double",
+                "default": null
+            },
+            "max": {
+                "required": false,
+                "description": "Maximum value to enforce for new documents.",
+                "example": 10.5,
+                "type": "double",
+                "default": null
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": 2.5,
+                "type": "double",
+                "default": null
+            }
+        }
+    },
+    "attributeBoolean": {
+        "name": "AttributeBoolean",
+        "extends": "attribute",
+        "conditions": {
+            "type": "boolean"
+        },
+        "rules": {
+            "key": {
+                "description": "Attribute Key.",
+                "example": "isEnabled",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Attribute type.",
+                "example": "boolean",
+                "type": "string",
+                "default": ""
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": false,
+                "type": "boolean",
+                "default": null
+            }
+        }
+    },
+    "attributeEmail": {
+        "name": "AttributeEmail",
+        "extends": "attribute",
+        "conditions": {
+            "type": "string",
+            "format": "email"
+        },
+        "rules": {
+            "key": {
+                "description": "Attribute Key.",
+                "example": "userEmail",
+                "type": "string",
+                "default": ""
+            },
+            "format": {
+                "description": "String format.",
+                "example": "email",
+                "type": "string",
+                "default": "email"
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": "default@example.com",
+                "type": "string",
+                "default": null
+            }
+        }
+    },
+    "attributeEnum": {
+        "name": "AttributeEnum",
+        "extends": "attribute",
+        "conditions": {
+            "type": "string",
+            "format": "enum"
+        },
+        "rules": {
+            "key": {
+                "description": "Attribute Key.",
+                "example": "status",
+                "type": "string",
+                "default": ""
+            },
+            "elements": {
+                "array": true,
+                "description": "Array of elements in enumerated type.",
+                "example": "element",
+                "type": "string",
+                "default": null
+            },
+            "format": {
+                "description": "String format.",
+                "example": "enum",
+                "type": "string",
+                "default": "enum"
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": "element",
+                "type": "string",
+                "default": null
+            }
+        }
+    },
+    "attributeIp": {
+        "name": "AttributeIP",
+        "extends": "attribute",
+        "conditions": {
+            "type": "string",
+            "format": "ip"
+        },
+        "rules": {
+            "key": {
+                "description": "Attribute Key.",
+                "example": "ipAddress",
+                "type": "string",
+                "default": ""
+            },
+            "format": {
+                "description": "String format.",
+                "example": "ip",
+                "type": "string",
+                "default": "ip"
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": "192.0.2.0",
+                "type": "string",
+                "default": null
+            }
+        }
+    },
+    "attributeUrl": {
+        "name": "AttributeURL",
+        "extends": "attribute",
+        "conditions": {
+            "type": "string",
+            "format": "url"
+        },
+        "rules": {
+            "key": {
+                "description": "Attribute Key.",
+                "example": "githubUrl",
+                "type": "string",
+                "default": ""
+            },
+            "format": {
+                "description": "String format.",
+                "example": "url",
+                "type": "string",
+                "default": "url"
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": "http://example.com",
+                "type": "string",
+                "default": null
+            }
+        }
+    },
+    "attributeDatetime": {
+        "name": "AttributeDatetime",
+        "extends": "attribute",
+        "conditions": {
+            "type": "datetime"
+        },
+        "rules": {
+            "key": {
+                "description": "Attribute Key.",
+                "example": "birthDay",
+                "type": "string",
+                "default": ""
+            },
+            "type": {
+                "description": "Attribute type.",
+                "example": "datetime",
+                "type": "string",
+                "default": ""
+            },
+            "format": {
+                "description": "ISO 8601 format.",
+                "example": "datetime",
+                "type": "datetime",
+                "default": "datetime"
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Only null is optional",
+                "example": "2020-10-15T06:38:00.000+00:00",
+                "type": "string",
+                "default": null
+            }
+        }
+    },
+    "attributeRelationship": {
+        "name": "AttributeRelationship",
+        "extends": "attribute",
+        "conditions": {
+            "type": "relationship"
+        },
+        "rules": {
+            "relatedCollection": {
+                "description": "The ID of the related collection.",
+                "example": "collection",
+                "type": "string",
+                "default": null
+            },
+            "relationType": {
+                "description": "The type of the relationship.",
+                "example": "oneToOne|oneToMany|manyToOne|manyToMany",
+                "type": "string",
+                "default": ""
+            },
+            "twoWay": {
+                "description": "Is the relationship two-way?",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            },
+            "twoWayKey": {
+                "description": "The key of the two-way relationship.",
+                "example": "string",
+                "type": "string",
+                "default": ""
+            },
+            "onDelete": {
+                "description": "How deleting the parent document will propagate to child documents.",
+                "example": "restrict|cascade|setNull",
+                "type": "string",
+                "default": "restrict"
+            },
+            "side": {
+                "description": "Whether this is the parent or child side of the relationship",
+                "example": "parent|child",
+                "type": "string",
+                "default": ""
+            }
+        }
+    },
+    "attributePoint": {
+        "name": "AttributePoint",
+        "extends": "attribute",
+        "conditions": {
+            "type": "point"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": [
+                    0,
+                    0
+                ],
+                "type": "array",
+                "default": null
+            }
+        }
+    },
+    "attributeLine": {
+        "name": "AttributeLine",
+        "extends": "attribute",
+        "conditions": {
+            "type": "linestring"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": [
+                    [
+                        0,
+                        0
+                    ],
+                    [
+                        1,
+                        1
+                    ]
+                ],
+                "type": "array",
+                "default": null
+            }
+        }
+    },
+    "attributePolygon": {
+        "name": "AttributePolygon",
+        "extends": "attribute",
+        "conditions": {
+            "type": "polygon"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": [
+                    [
+                        [
+                            0,
+                            0
+                        ],
+                        [
+                            0,
+                            10
+                        ]
+                    ],
+                    [
+                        [
+                            10,
+                            10
+                        ],
+                        [
+                            0,
+                            0
+                        ]
+                    ]
+                ],
+                "type": "array",
+                "default": null
+            }
+        }
+    },
+    "attributeVarchar": {
+        "name": "AttributeVarchar",
+        "extends": "attribute",
+        "conditions": {
+            "type": "varchar"
+        },
+        "rules": {
+            "size": {
+                "description": "Attribute size.",
+                "example": 128,
+                "type": "integer",
+                "default": 0
+            },
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": "default",
+                "type": "string",
+                "default": null
+            },
+            "encrypt": {
+                "required": false,
+                "description": "Defines whether this attribute is encrypted or not.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    },
+    "attributeText": {
+        "name": "AttributeText",
+        "extends": "attribute",
+        "conditions": {
+            "type": "text"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": "default",
+                "type": "string",
+                "default": null
+            },
+            "encrypt": {
+                "required": false,
+                "description": "Defines whether this attribute is encrypted or not.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    },
+    "attributeMediumtext": {
+        "name": "AttributeMediumtext",
+        "extends": "attribute",
+        "conditions": {
+            "type": "mediumtext"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": "default",
+                "type": "string",
+                "default": null
+            },
+            "encrypt": {
+                "required": false,
+                "description": "Defines whether this attribute is encrypted or not.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    },
+    "attributeLongtext": {
+        "name": "AttributeLongtext",
+        "extends": "attribute",
+        "conditions": {
+            "type": "longtext"
+        },
+        "rules": {
+            "default": {
+                "required": false,
+                "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                "example": "default",
+                "type": "string",
+                "default": null
+            },
+            "encrypt": {
+                "required": false,
+                "description": "Defines whether this attribute is encrypted or not.",
+                "example": false,
+                "type": "boolean",
+                "default": false
+            }
+        }
+    },
+    "attributeObject": {
+        "name": "AttributeObject",
+        "extends": "attribute",
+        "conditions": {
+            "type": "object"
+        },
+        "rules": []
+    },
+    "attributeVector": {
+        "name": "AttributeVector",
+        "extends": "attribute",
+        "conditions": {
+            "type": "vector"
+        },
+        "rules": {
+            "size": {
+                "description": "Vector dimensions.",
+                "example": 1536,
+                "type": "integer",
+                "default": 0
+            }
+        }
+    }
+}
