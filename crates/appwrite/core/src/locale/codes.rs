@@ -8,7 +8,7 @@ use utopia_database::Document;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Code {
-    code: String,
+    pub(crate) code: String,
     name: String,
 }
 

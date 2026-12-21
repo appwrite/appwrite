@@ -364,6 +364,14 @@ impl<'a> ActionContext<'a> {
         self.0.state.organization_scopes.as_deref()
     }
 
+    pub async fn default_email_template(
+        &self,
+        template_id: String,
+        locale: String,
+    ) -> Option<crate::console::email::EmailTemplate> {
+        crate::console::email::render(&self.0.state, template_id, locale).await
+    }
+
     pub fn console_variables(&self) -> Option<&crate::console::variables::Settings> {
         self.0.state.console_variables.as_ref()
     }
