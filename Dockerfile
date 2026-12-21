@@ -65,7 +65,7 @@ COPY crates ./crates
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 # Use a dedicated cache so Cargo can build alongside the PHP extension.
-# Only spec-routes runs here. Skip debug data and server optimizations.
+# The SDK tests run spec-routes and specs. Skip debug data and server optimizations.
 RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
     --mount=type=cache,target=/root/.cargo/registry,sharing=private \
     apk add --no-cache openssl-dev && . "$HOME/.cargo/env" \
@@ -228,6 +228,9 @@ COPY --from=extension /utopia.so /usr/local/lib/php/utopia.so
 RUN echo 'extension=/usr/local/lib/php/utopia.so' > /usr/local/etc/php/conf.d/utopia.ini
 
 FROM base AS production
+
+# The SDK renderer reads Markdown descriptions from the route declarations.
+COPY ./docs/references /usr/src/code/docs/references
 
 RUN rm -rf /usr/src/code/app/config/specs && \
     find /usr -name '*.a' -delete 2>/dev/null || true && \

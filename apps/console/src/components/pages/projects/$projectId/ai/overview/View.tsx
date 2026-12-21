@@ -16,10 +16,13 @@ import {
   useProjectAIUsageChart,
 } from '@/lib/react-query/hooks'
 import {
+  AI_CACHED_INPUT_TOKENS_EVENT_METRIC,
   AI_INPUT_TOKENS_EVENT_METRIC,
   AI_OUTPUT_TOKENS_EVENT_METRIC,
   AI_REQUESTS_EVENT_METRIC,
+  formatAICachedInputShare,
   formatAICount,
+  getAICachedInputShare,
 } from '@/lib/usage/ai-usage'
 import { getStableUsageChartDateRange } from '@/lib/usage/usage-date-range'
 import { sumUsageChartPoints } from '@/lib/usage/usage-events-common'
@@ -130,6 +133,12 @@ function Overview({ projectId }: { projectId: string }) {
     dateRange,
     showUsage,
   )
+  const cachedInputTokensQuery = useProjectAIUsageChart(
+    projectId,
+    AI_CACHED_INPUT_TOKENS_EVENT_METRIC,
+    dateRange,
+    showUsage,
+  )
   const outputTokensQuery = useProjectAIUsageChart(
     projectId,
     AI_OUTPUT_TOKENS_EVENT_METRIC,
@@ -157,6 +166,24 @@ function Overview({ projectId }: { projectId: string }) {
     loading: isInitial(query),
   })
 
+  // Cached tokens are part of the input: the tile is the share of it, `-`
+  // when there was no input to share.
+  const cachedShare = getAICachedInputShare(
+    sumUsageChartPoints(cachedInputTokensQuery.data?.chartPoints ?? []),
+    sumUsageChartPoints(inputTokensQuery.data?.chartPoints ?? []),
+  )
+  const cachedInputTile: OverviewStatTile = {
+    label: t('Cached input'),
+    hint: t('24h'),
+    value:
+      inputTokensQuery.isError ||
+      cachedInputTokensQuery.isError ||
+      cachedShare === null
+        ? '-'
+        : formatAICachedInputShare(cachedShare),
+    loading: isInitial(inputTokensQuery) || isInitial(cachedInputTokensQuery),
+  }
+
   const enabledProviders = providers.providers.filter(
     (provider) => provider.enabled,
   ).length
@@ -166,6 +193,7 @@ function Overview({ projectId }: { projectId: string }) {
       ? [
           usageTile(t('Requests'), requestsQuery),
           usageTile(t('Input tokens'), inputTokensQuery),
+          cachedInputTile,
           usageTile(t('Output tokens'), outputTokensQuery),
         ]
       : []),

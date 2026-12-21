@@ -27,10 +27,20 @@ const LEAD_MIN_AREAS = 3
 /** Navigation re-checks the lead signal at most this often. */
 const LEAD_CHECK_INTERVAL_MS = 2 * 60 * 1000
 /**
- * The Console adds a web platform to every project it creates, right after the
- * project. A web platform stage the Console stamped this soon is that default.
+ * The Console used to add a web platform to every project it created, right
+ * after the project, and those projects keep the stage. A web platform stage
+ * the Console stamped this soon is that default.
  */
 const DEFAULT_PLATFORM_WINDOW_MS = 60 * 1000
+/**
+ * When the change that stopped the seeding was made, before any release could
+ * ship it. A web platform added right after a project created later is the
+ * developer's own. Projects created between this time and the release still
+ * get the default and may count it. Once every account in its first week
+ * registered after the release, the default can't reach the lead check and
+ * both constants can go.
+ */
+const DEFAULT_PLATFORM_SEEDED_UNTIL = Date.parse('2026-12-20T06:00:00.000Z')
 
 type OpenAiAdsQueue = ((...args: unknown[]) => void) & {
   q: unknown[][]
@@ -443,7 +453,7 @@ function parseOpenAiAdsStageTime(at: string | undefined): number {
  * True when the projects completed stages in three or more product areas since
  * the account registered. Stages from before registration (a project shared
  * with an invited member), backfilled stages (`hidden` actor) and the web
- * platform the Console adds to a new project don't count.
+ * platform the Console used to add to a new project don't count.
  */
 export function isOpenAiAdsLead(
   projects: ReadonlyArray<{ $createdAt?: string; onboarding?: object }>,
@@ -467,6 +477,7 @@ export function isOpenAiAdsLead(
       if (
         stage === 'project.createWebPlatform' &&
         progress.actorType === 'admin' &&
+        created < DEFAULT_PLATFORM_SEEDED_UNTIL &&
         at - created < DEFAULT_PLATFORM_WINDOW_MS
       ) {
         continue

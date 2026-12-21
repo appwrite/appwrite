@@ -12,10 +12,16 @@ fn public_imports_resolve() {
     use appwrite::functions as _;
     #[cfg(feature = "health")]
     use appwrite::health as _;
+    #[cfg(feature = "locale")]
+    use appwrite::locale as _;
     #[cfg(feature = "messaging")]
     use appwrite::messaging as _;
     #[cfg(feature = "php-std")]
     use appwrite::php_std as _;
+    #[cfg(feature = "proxy")]
+    use appwrite::proxy as _;
+    #[cfg(feature = "reviews")]
+    use appwrite::reviews as _;
     #[cfg(feature = "sites")]
     use appwrite::sites as _;
     #[cfg(feature = "storage")]

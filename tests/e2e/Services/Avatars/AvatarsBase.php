@@ -5,6 +5,10 @@ namespace Tests\E2E\Services\Avatars;
 use Appwrite\Extend\Exception;
 use Tests\E2E\Client;
 use Utopia\Database\Id;
+use Utopia\Image\Canvas;
+use Utopia\Image\Format;
+use Utopia\Image\Transform;
+use Utopia\System\System;
 
 trait AvatarsBase
 {
@@ -16,6 +20,44 @@ trait AvatarsBase
     private const PHOTO_SURFACE_COLOR = ['r' => 79, 'g' => 79, 'b' => 79];
 
     private const string SCREENSHOT_URL = 'http://screenshot.webapp.com';
+
+    public function testGetStaticAvatar(): void
+    {
+        $headers = ['x-appwrite-project' => $this->getProject()['$id']];
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust !== '') {
+            $this->client->setEndpoint($rust);
+            $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+            $headers['x-appwrite-fallback'] = '1';
+        }
+
+        $root = \dirname(__DIR__, 4) . '/app/config/';
+        foreach (['flags' => 'us', 'browsers' => 'ch', 'credit-cards' => 'visa'] as $set => $code) {
+            $catalog = \json_decode((string) \file_get_contents($root . "avatars/$set.json"), true, flags: JSON_THROW_ON_ERROR);
+            $source = (string) \file_get_contents($root . $catalog[$code]['path']);
+            $path = "/avatars/$set/" . \strtoupper($code);
+            foreach ([[], ['width' => 113, 'height' => 0, 'quality' => 70], ['width' => 64, 'height' => 42, 'quality' => 0]] as $params) {
+                $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+                $this->assertSame(200, $response['headers']['status-code']);
+                $this->assertSame('image/png', $response['headers']['content-type']);
+                $hit = ($response['headers']['x-appwrite-cache'] ?? '') === 'hit';
+                $this->assertSame($hit ? 'private, max-age=15552000' : 'private, max-age=2592000', $response['headers']['cache-control']);
+                $expected = (new Canvas($source))
+                    ->apply(new Transform(width: $params['width'] ?? 100, height: $params['height'] ?? 100))
+                    ->encode(Format::Png, $params['quality'] ?? null);
+                $this->assertTrue($expected === $response['body'], "Unexpected $set PNG");
+            }
+
+            foreach ([['width' => 2001], ['height' => -1], ['quality' => 101]] as $params) {
+                $response = $this->client->call(Client::METHOD_GET, $path, $headers, $params);
+                $this->assertSame(400, $response['headers']['status-code']);
+                $this->assertSame('general_argument_invalid', $response['body']['type']);
+            }
+            $unknown = $this->client->call(Client::METHOD_GET, "/avatars/$set/unknown", $headers);
+            $this->assertSame(400, $unknown['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $unknown['body']['type']);
+        }
+    }
 
     public function testGetCreditCard(): array
     {

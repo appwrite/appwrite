@@ -88,7 +88,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         };
         let queries = vec![
             Query::equal("userInternalId", [user.sequence.to_string()]),
-            Query::equal("sessionInternalId", [session.sequence_i64().to_string()]),
+            Query::equal("sessionInternalId", [session.sequence_text()]),
             Query::equal("providerType", [PUSH]),
             on_provider,
             Query::order_asc("$sequence", None),
@@ -107,7 +107,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     let internal_id = |document: &Document| match document.is_empty() {
         true => Value::Null,
-        false => documents::internal_id(document.sequence_i64()),
+        false => documents::internal_id(&document.sequence_text()),
     };
     let written = match &reused {
         None => {
@@ -118,7 +118,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             target.put("providerInternalId", if empty(&provider_id) { Value::Null } else { internal_id(&provider) });
             target.put("providerType", Value::from(PUSH));
             target.put("userId", Value::from(user.id.as_str()));
-            target.put("userInternalId", documents::internal_id(user.sequence));
+            target.put("userInternalId", documents::internal_id(&user.sequence));
             target.put("sessionId", Value::from(session.id()));
             target.put("sessionInternalId", internal_id(&session));
             target.put("identifier", Value::from(identifier.as_str()));

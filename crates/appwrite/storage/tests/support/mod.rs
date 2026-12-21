@@ -62,16 +62,22 @@ pub fn fake_redis(commands: Commands) -> u16 {
 pub fn recording_redis(commands: Commands, arguments: Arguments) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let kv: Arc<Mutex<std::collections::HashMap<String, String>>> = Arc::default();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (commands, arguments) = (commands.clone(), arguments.clone());
-            std::thread::spawn(move || redis_session(stream, commands, arguments));
+            let (commands, arguments, kv) = (commands.clone(), arguments.clone(), kv.clone());
+            std::thread::spawn(move || redis_session(stream, commands, arguments, kv));
         }
     });
     port
 }
 
-fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
+fn redis_session(
+    stream: TcpStream,
+    commands: Commands,
+    arguments: Arguments,
+    kv: Arc<Mutex<std::collections::HashMap<String, String>>>,
+) {
     let mut writer = stream.try_clone().unwrap();
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -92,14 +98,46 @@ fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
             args.push(String::from_utf8_lossy(&arg).into_owned());
         }
         let name = args.first().map(|a| a.to_uppercase()).unwrap_or_default();
-        let reply: &[u8] = match name.as_str() {
-            "GET" => b"$-1\r\n",
-            "PUBLISH" => b":0\r\n",
-            _ => b"+OK\r\n",
+        let reply: Vec<u8> = match name.as_str() {
+            "SET" => {
+                let key = args.get(1).cloned().unwrap_or_default();
+                let val = args.get(2).cloned().unwrap_or_default();
+                let nx = args.iter().skip(3).any(|a| a.eq_ignore_ascii_case("NX"));
+                let mut map = kv.lock().unwrap();
+                if nx && map.contains_key(&key) {
+                    b"$-1\r\n".to_vec()
+                } else {
+                    map.insert(key, val);
+                    b"+OK\r\n".to_vec()
+                }
+            }
+            "GET" => {
+                let key = args.get(1).map(String::as_str).unwrap_or("");
+                match kv.lock().unwrap().get(key) {
+                    Some(v) => format!("${}\r\n{v}\r\n", v.len()).into_bytes(),
+                    None => b"$-1\r\n".to_vec(),
+                }
+            }
+            "EVAL" => {
+                let script = args.get(1).map(String::as_str).unwrap_or("");
+                let key = args.get(3).map(String::as_str).unwrap_or("");
+                let token = args.get(4).map(String::as_str).unwrap_or("");
+                let mut map = kv.lock().unwrap();
+                if map.get(key).map(String::as_str) == Some(token) {
+                    if script.contains("del") {
+                        map.remove(key);
+                    }
+                    b":1\r\n".to_vec()
+                } else {
+                    b":0\r\n".to_vec()
+                }
+            }
+            "SADD" | "EXPIRE" | "PUBLISH" => b":1\r\n".to_vec(),
+            _ => b"+OK\r\n".to_vec(),
         };
         commands.lock().unwrap().push(format!("{name} {}", args.get(1).map(String::as_str).unwrap_or("")));
         arguments.lock().unwrap().push(args);
-        if writer.write_all(reply).is_err() {
+        if writer.write_all(&reply).is_err() {
             return;
         }
     }
@@ -326,7 +364,7 @@ fn file_attributes() -> Vec<Attribute> {
 }
 
 /// The collections of a project's users, sessions and buckets.
-async fn collections(db: &Database) {
+pub async fn collections(db: &Database) {
     let users = vec![
         Attribute::string("name", 128),
         Attribute::string("email", 320),
@@ -352,7 +390,7 @@ async fn collections(db: &Database) {
         Attribute::string("name", 128),
         Attribute::string("description", 1024),
         Attribute::boolean("fileSecurity"),
-        Attribute::integer("maximumFileSize"),
+        Attribute::integer("maximumFileSize").size(Some(8)).signed(false),
         Attribute::string("allowedFileExtensions", 64).array(true),
         Attribute::string("compression", 10),
         Attribute::boolean("encryption"),
@@ -397,7 +435,7 @@ async fn user(db: &Database, id: &str, session: &str, name: &str) {
 /// Creates bucket `id` with `permissions`, and its files collection
 /// (`bucket_<sequence>`), as `Buckets/Create.php` does. Returns the
 /// collection.
-async fn bucket(db: &Database, id: &str, permissions: Vec<String>, enabled: bool, file_security: bool) -> String {
+pub async fn bucket(db: &Database, id: &str, permissions: Vec<String>, enabled: bool, file_security: bool) -> String {
     let fields = [
         ("enabled", Value::Bool(enabled)),
         ("name", Value::from(id)),
@@ -530,7 +568,7 @@ pub async fn platform_with(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
-    platform_edition(pools, cache, redis_port, shadow, hooks, "self-hosted").await
+    platform_edition(pools, cache, redis_port, shadow, hooks, "self-hosted", "").await
 }
 
 /// [`platform`] configured for Cloud edition (so audit queue publishing runs).
@@ -539,7 +577,16 @@ pub async fn platform_cloud(
     cache: Arc<dyn DynAdapter>,
     redis_port: u16,
 ) -> Platform {
-    platform_edition(pools, cache, redis_port, None, Arc::new(DefaultHooks), "cloud").await
+    platform_edition(pools, cache, redis_port, None, Arc::new(DefaultHooks), "cloud", "").await
+}
+
+pub async fn platform_with_autogravity(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    autogravity_host: &str,
+) -> Platform {
+    platform_edition(pools, cache, redis_port, None, Arc::new(DefaultHooks), "community", autogravity_host).await
 }
 
 async fn platform_edition(
@@ -549,9 +596,11 @@ async fn platform_edition(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
     edition: &str,
+    autogravity_host: &str,
 ) -> Platform {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
+    config.autogravity_host = autogravity_host.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
@@ -654,6 +703,40 @@ pub async fn raw_body(platform: &Platform, method: &str, target: &str, headers: 
     }
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
     Raw { status, headers: response_headers, body }
+}
+
+/// `method target` with a `multipart/form-data` body carrying text `fields` and an optional
+/// uploaded file `(field_name, filename, content_type, bytes)`.
+pub async fn send_multipart(
+    platform: &Platform,
+    target: &str,
+    headers: &[(&str, &str)],
+    fields: &[(&str, &str)],
+    file: Option<(&str, &str, &str, &[u8])>,
+) -> Answer {
+    let boundary = "----AppwriteTestBoundary7MA4YWxkTrZu0gW";
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes());
+        body.extend_from_slice(value.as_bytes());
+        body.extend_from_slice(b"\r\n");
+    }
+    if let Some((field, filename, content_type, bytes)) = file {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"{field}\"; filename=\"{filename}\"\r\n").as_bytes(),
+        );
+        body.extend_from_slice(format!("Content-Type: {content_type}\r\n\r\n").as_bytes());
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    let ct = format!("multipart/form-data; boundary={boundary}");
+    let mut all = headers.to_vec();
+    all.push(("content-type", &ct));
+    let Raw { status, headers, body } = raw_body(platform, "POST", target, &all, Bytes::from(body)).await;
+    Answer { status, body: serde_json::from_slice(&body).unwrap_or_default(), headers }
 }
 
 /// `method target` with a JSON request body.

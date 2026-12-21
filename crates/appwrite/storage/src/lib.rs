@@ -10,7 +10,7 @@
 //! also takes a resource token (`?token=`) for the file.
 //!
 //! The preview serves cached previews and renders a resize; every other transformation is
-//! refused to PHP ([`unported`]). The writes and push stay on PHP.
+//! refused to PHP ([`unported`]). Bucket writes and push stay on PHP.
 
 use appwrite_core::platform::{Group, Labels, Limit, Module, Part, Route};
 use utopia_http::Method;
@@ -20,8 +20,14 @@ pub struct Storage;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Storage];
 const BUCKETS_READ: &[&str] = &["buckets.read"];
+const BUCKETS_WRITE: &[&str] = &["buckets.write"];
 const FILES_READ: &[&str] = &["files.read"];
 const FILES_WRITE: &[&str] = &["files.write"];
+
+/// `[Limit::attempts(['ip', 'method', 'url', 'userId', 'chunkId'], APP_LIMIT_WRITE_RATE_DEFAULT,
+/// seconds: APP_LIMIT_WRITE_RATE_PERIOD_DEFAULT)]`: file creation.
+const CREATE_LIMITS: &[Limit] =
+    &[Limit::attempts(&[Part::Ip, Part::Method, Part::Url, Part::UserId, Part::ChunkId], 60, 60)];
 
 /// `[Limit::attempts(['ip', 'method', 'url', 'userId'], APP_LIMIT_WRITE_RATE_DEFAULT,
 /// seconds: APP_LIMIT_WRITE_RATE_PERIOD_DEFAULT)]`: file updates and deletes.
@@ -43,6 +49,7 @@ macro_rules! route {
         $(audit: ($audit_event:literal, $audit_resource:literal),)?
         $(abuse: $abuse:expr,)?
         usage: $usage:literal,
+        contract: $contract:expr,
         action: $action:path
     ) => {
         appwrite_core::route! {
@@ -55,6 +62,7 @@ macro_rules! route {
             $(audit: Some(appwrite_core::platform::Audit { event: $audit_event, resource: $audit_resource }),)?
             groups: $crate::GROUPS,
             labels: $crate::Labels {
+                contract: Some(&$contract),
                 usage_resource: $usage,
                 $(abuse: $abuse,)?
                 ..$crate::LABELS
@@ -64,7 +72,9 @@ macro_rules! route {
     };
 }
 
+mod contract;
 mod device;
+mod formats;
 mod http;
 mod mimes;
 mod model;
@@ -98,8 +108,12 @@ mod tests {
             .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
             .collect();
         let expected = [
+            ("POST", "/v1/storage/buckets", "createBucket", "createBucket"),
             ("GET", "/v1/storage/buckets/:bucketId", "getBucket", "getBucket"),
             ("GET", "/v1/storage/buckets", "listBuckets", "listBuckets"),
+            ("PUT", "/v1/storage/buckets/:bucketId", "updateBucket", "updateBucket"),
+            ("DELETE", "/v1/storage/buckets/:bucketId", "deleteBucket", "deleteBucket"),
+            ("POST", "/v1/storage/buckets/:bucketId/files", "createFile", "createFile"),
             ("GET", "/v1/storage/buckets/:bucketId/files/:fileId", "getFile", "getFile"),
             ("GET", "/v1/storage/buckets/:bucketId/files", "listFiles", "listFiles"),
             ("PUT", "/v1/storage/buckets/:bucketId/files/:fileId", "updateFile", "updateFile"),
@@ -119,12 +133,13 @@ mod tests {
             assert_eq!(route.groups(), [Group::Api, Group::Storage], "{}", route.path());
             assert_eq!(route.namespace(), "storage", "{}", route.path());
             assert_eq!(route.labels().resource_type, Some("buckets"), "{}", route.path());
-            let is_write = matches!(route.name(), "updateFile" | "deleteFile");
+            let is_file_write = matches!(route.name(), "createFile" | "updateFile" | "deleteFile");
+            let is_write = is_file_write || matches!(route.name(), "createBucket" | "updateBucket" | "deleteBucket");
             assert_eq!(route.event().is_some(), is_write, "{}", route.name());
             assert_eq!(route.audit().is_some(), is_write, "{}", route.name());
             assert!(route.aliases().is_empty(), "{}", route.path());
             assert!(!route.labels().dry_run && !route.labels().cache, "{}", route.path());
-            let has_abuse = is_write || route.name() == "getFilePreview";
+            let has_abuse = is_file_write || route.name() == "getFilePreview";
             assert_eq!(!route.labels().abuse.is_empty(), has_abuse, "{}", route.name());
         }
     }
