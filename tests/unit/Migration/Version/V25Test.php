@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Unit\Migration\Version;
 
 use Appwrite\Alert\Escalations;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Migration\Version\V25;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\None as NoCache;
@@ -17,6 +19,7 @@ use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Index;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Migration\Resource;
 
@@ -999,4 +1002,194 @@ final class V25Test extends TestCase
 
         $this->assertContains('_key_expire', $indexKeys);
     }
+
+    public function testGivesTheConsoleThenEachProjectWithoutAKeyItsFirstKey(): void
+    {
+        $this->withMasterKey(function (): void {
+            $database = $this->platformWithProjects(['old' => 0, 'new' => 1], withKeys: true);
+            $projectKeys = new Keys($database, new Env());
+            $new = $database->getDocument('projects', 'new');
+            $projectKeys->create($new, 1);
+
+            $this->migrateConsole($database);
+
+            $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+            $old = $database->getDocument('projects', 'old');
+            $this->assertSame(32, \strlen($projectKeys->get($console, 1)));
+            $this->assertSame(32, \strlen($projectKeys->get($old, 1)));
+            $this->assertSame(1, $old->getAttribute('encryptionKeyVersion'));
+            // The console's key is made before any project's
+            $this->assertLessThan(
+                (int) $database->getDocument('projectKeys', $old->getSequence() . '-1')->getSequence(),
+                (int) $database->getDocument('projectKeys', 'console-1')->getSequence(),
+            );
+            // A project that has its key keeps it, and gets no other
+            $this->assertCount(1, $database->find('projectKeys', [Query::equal('projectId', ['new'])]));
+        });
+    }
+
+    public function testARerunKeepsEveryKeyAndFinishesAnInterruptedRun(): void
+    {
+        $this->withMasterKey(function (): void {
+            // A run stopped after the project's key and before its version
+            $database = $this->platformWithProjects(['old' => 0], withKeys: true);
+            $projectKeys = new Keys($database, new Env());
+            $old = $database->getDocument('projects', 'old');
+            $projectKeys->create($old, 1);
+            $key = $projectKeys->get($old, 1);
+
+            $this->migrateConsole($database);
+            $console = $projectKeys->get(new Document(['$id' => 'console', '$sequence' => 'console']), 1);
+            $this->migrateConsole($database);
+
+            $this->assertSame($key, $projectKeys->get($old, 1));
+            $this->assertSame($console, $projectKeys->get(new Document(['$id' => 'console', '$sequence' => 'console']), 1));
+            $this->assertSame(1, $database->getDocument('projects', 'old')->getAttribute('encryptionKeyVersion'));
+            $this->assertSame(2, $database->count('projectKeys'));
+        });
+    }
+
+    public function testWithoutTheMasterKeyTheMigrationFails(): void
+    {
+        $database = $this->platformWithProjects(['old' => 0]);
+
+        $this->withMasterKey(function () use ($database): void {
+            \putenv('_APP_OPENSSL_KEY_V3');
+
+            try {
+                $this->migrateConsole($database);
+                $this->fail('A migration without _APP_OPENSSL_KEY_V3 must fail');
+            } catch (\RuntimeException $error) {
+                $this->assertStringContainsString('_APP_OPENSSL_KEY_V3', $error->getMessage());
+            }
+        });
+
+        $this->assertSame(0, $database->count('projectKeys'));
+        $this->assertSame(0, $database->getDocument('projects', 'old')->getAttribute('encryptionKeyVersion'));
+    }
+
+    public function testWithAnotherMasterKeyTheMigrationFailsAndKeepsTheKeys(): void
+    {
+        $this->withMasterKey(function (): void {
+            $database = $this->platformWithProjects(['old' => 0], withKeys: true);
+            $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+            (new Keys($database, new Env()))->create($console, 1);
+            $wrapped = $database->getDocument('projectKeys', 'console-1')->getAttribute('wrappedKey');
+            \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+
+            try {
+                $this->migrateConsole($database);
+                $this->fail('A key that does not open must fail the migration');
+            } catch (\UnexpectedValueException $error) {
+                $this->assertSame('Key version 1 of project console exists and does not open.', $error->getMessage());
+            }
+
+            $this->assertSame($wrapped, $database->getDocument('projectKeys', 'console-1')->getAttribute('wrappedKey'));
+            $this->assertSame(1, $database->count('projectKeys'));
+            $this->assertSame(0, $database->getDocument('projects', 'old')->getAttribute('encryptionKeyVersion'));
+        });
+    }
+
+    public function testAProjectKeyAndItsVersionAreWrittenTogether(): void
+    {
+        $this->withMasterKey(function (): void {
+            // Without the attribute the version write fails, and the key must roll back with it
+            $database = $this->platformWithProjects(['old' => 0], withVersion: false);
+
+            try {
+                $this->migrateConsole($database, withVersion: false);
+                $this->fail('The version write must fail the migration');
+            } catch (\Throwable $error) {
+                $this->assertNotInstanceOf(\UnexpectedValueException::class, $error);
+            }
+
+            $this->assertTrue($database->getDocument('projectKeys', $database->getDocument('projects', 'old')->getSequence() . '-1')->isEmpty());
+        });
+    }
+
+    /**
+     * Runs `$test` with a fresh `_APP_OPENSSL_KEY_V3`, then restores the environment.
+     */
+    private function withMasterKey(callable $test): void
+    {
+        $previous = \getenv('_APP_OPENSSL_KEY_V3');
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+
+        try {
+            $test();
+        } finally {
+            \putenv($previous === false ? '_APP_OPENSSL_KEY_V3' : '_APP_OPENSSL_KEY_V3=' . $previous);
+        }
+    }
+
+    /**
+     * A platform database from the previous release: projects with their key versions, and projectKeys only with `$withKeys`.
+     *
+     * @param array<string, int> $projects
+     */
+    private function platformWithProjects(array $projects, bool $withVersion = true, bool $withKeys = false): Database
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+        $database = (new Database(new Memory(), new Cache(new NoCache())))
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+        $database->createCollection(Collection::create(
+            id: 'projects',
+            attributes: \array_merge(
+                [Attribute::string(key: 'name', size: 128)],
+                $withVersion ? [Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false)] : [],
+            ),
+        ));
+
+        foreach ($projects as $id => $version) {
+            $database->createDocument('projects', new Document(\array_merge(
+                ['$id' => $id, 'name' => $id],
+                $withVersion ? ['encryptionKeyVersion' => $version] : [],
+            )));
+        }
+
+        // A key made before this migration ran, which only a stack that has the collection can hold
+        if ($withKeys) {
+            $schema = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console']['projectKeys'];
+            $database->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
+        }
+
+        return $database;
+    }
+
+    /**
+     * Runs V25 for the console, which migrates last, on `$database` as its platform database.
+     */
+    private function migrateConsole(Database $database, bool $withVersion = true): void
+    {
+        // CE's own schema, not the merged Config an extending image adds to
+        $schema = (static fn (): array => include __DIR__ . '/../../../../app/config/collections.php')()['console'];
+        $collections = ['projectKeys' => $schema['projectKeys']];
+        if ($withVersion) {
+            $collections['projects'] = ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [
+                Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+            ], 'indexes' => []];
+        }
+
+        $migration = new class ($database, $collections) extends V25 {
+            public function __construct(Database $database, array $collections)
+            {
+                $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
+                $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
+                $this->collections = ['console' => $collections];
+            }
+        };
+
+        \ob_start();
+        try {
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+    }
 }
+
