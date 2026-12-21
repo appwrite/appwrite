@@ -509,12 +509,7 @@ trait AvatarsBase
         $headers = $this->avatarReadHeaders();
         $options = new QROptions(['addQuietzone' => true, 'quietzoneSize' => 0]);
 
-        $texts = ['123456789', 'HELLO WORLD', 'München', \str_repeat('a', 512)];
-        // PHP's getMatrix() rejects the single digit zero as empty.
-        if (isset($headers['x-appwrite-fallback'])) {
-            $texts[] = '0';
-        }
-
+        $texts = ['0', '123456789', 'HELLO WORLD', 'München', \str_repeat('a', 512)];
         foreach ($texts as $text) {
             $encoder = (new QRCode($options))->initDataInterface($text);
             $matrix = $encoder->initMatrix((new MaskPatternTester($encoder))->getBestMaskPattern());
