@@ -1005,7 +1005,7 @@ mod tests {
     /// accepted) and the command's name.
     type Received = Arc<std::sync::Mutex<Vec<(usize, String)>>>;
 
-    /// A Redis that answers every command `+OK` (`HGET` misses, `PUBLISH`
+    /// A Redis that answers `PING` with `PONG` (`HGET` misses, `PUBLISH`
     /// reaches no one) and records which connection sent it. Returns its port.
     fn tagging_redis(received: Received) -> u16 {
         tagging_redis_on(0, received)
@@ -1013,6 +1013,10 @@ mod tests {
 
     /// [`tagging_redis`] on `port`, or on a free one for 0.
     fn tagging_redis_on(port: u16, received: Received) -> u16 {
+        tagging_redis_with_ping(port, received, b"+PONG\r\n")
+    }
+
+    fn tagging_redis_with_ping(port: u16, received: Received, ping_reply: &'static [u8]) -> u16 {
         use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1043,7 +1047,7 @@ mod tests {
                             }
                         }
                         let reply: &[u8] = match name.as_str() {
-                            "PING" => b"+PONG\r\n",
+                            "PING" => ping_reply,
                             "HGET" => b"$-1\r\n",
                             "PUBLISH" => b":0\r\n",
                             _ => b"+OK\r\n",
@@ -1128,6 +1132,19 @@ mod tests {
         let cache: HashSet<usize> = senders(&received, "HGET").into_iter().collect();
         assert_eq!(cache.len(), 3, "the cache's three connections: {cache:?}");
         assert!(!cache.contains(&publisher[0]), "the cache stays off pub/sub's connection");
+
+        for reply in [b"+UNEXPECTED\r\n".as_slice(), b"-ERR private adapter detail\r\n"] {
+            let failed = Received::default();
+            let port = tagging_redis_with_ping(0, failed.clone(), reply);
+            let client = redis_client(&local("_APP_CONNECTIONS_PUBSUB", port).url()).unwrap();
+            let connection = ConnectionManager::new(client).await.unwrap();
+            let error = check_pubsub_health(Some(connection)).await.unwrap_err();
+            assert_eq!(error.status(), 500);
+            assert_eq!(error.message, "Pubsub failure on: pubsub");
+            assert_eq!(error.public_message(), "Server Error");
+            assert!(!senders(&failed, "PING").is_empty());
+            assert!(senders(&failed, "PUBLISH").is_empty());
+        }
     }
 
     /// The cache's connection and the spare are timed together, under their own labels, and the
