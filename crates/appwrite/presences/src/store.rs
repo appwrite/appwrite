@@ -1,7 +1,4 @@
 //! A user has one presence, so two requests that write it at once end in one row.
-//!
-//! Without a row lock, such requests can miss a purge of the cached lists: both read the same
-//! permissions, one widens them, and the other writes the old ones back and sees no change.
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::list_cache::ListCache;
 use appwrite_core::{Error, ErrorType};
@@ -24,6 +21,10 @@ impl Stored {
         Self { presence, is_new: true, is_regranted: false }
     }
 
+    fn unchanged(presence: Document) -> Self {
+        Self { presence, is_new: false, is_regranted: false }
+    }
+
     fn replaced(previous: &Document, presence: Document) -> Self {
         let hash = previous.string(HASH);
         let is_regranted = hash.is_some() && hash != presence.string(HASH);
@@ -35,7 +36,12 @@ impl Stored {
 /// one was deleted meanwhile.
 pub async fn upsert(db: &Database, presence: Document) -> Result<Option<Stored>> {
     if !db.adapter().supports(Capability::UpsertOnUniqueIndex) {
-        return db.with_transaction(|| locked(db.clone(), presence.clone())).await;
+        return match transact(db, &presence).await {
+            // Another request may have created the user's presence first: replace that one. The
+            // failed create ended the transaction, so this takes a new one.
+            Err(error) if error.is_a(Kind::Duplicate) => transact(db, &presence).await,
+            stored => stored,
+        };
     }
 
     let mut existing = current(db, &presence).await?;
@@ -56,8 +62,32 @@ pub async fn upsert(db: &Database, presence: Document) -> Result<Option<Stored>>
     let mut presence = presence;
     presence.put("$id", existing.id().into());
 
-    let presence = db.upsert_document(PRESENCES, presence).await?;
-    Ok(Some(Stored::replaced(&existing, presence)))
+    replace(db, presence).await.map(Some)
+}
+
+/// Upserts the presence and reports what the upsert returns.
+async fn replace(db: &Database, presence: Document) -> Result<Stored> {
+    let id = presence.id().to_owned();
+    let mut stored = None;
+    let mut record = |(presence, previous): (Document, Option<Document>)| {
+        stored = Some(match previous {
+            Some(previous) => Stored::replaced(&previous, presence),
+            // Deleted since it was read.
+            None => Stored::created(presence),
+        });
+        Ok(())
+    };
+    db.upsert_documents(PRESENCES, vec![presence], 1, Some(&mut record), None).await?;
+
+    match stored {
+        Some(stored) => Ok(stored),
+        // Nothing changed, so nothing was written.
+        None => Ok(Stored::unchanged(db.get_document(PRESENCES, &id, Vec::new(), false).await?)),
+    }
+}
+
+async fn transact(db: &Database, presence: &Document) -> Result<Option<Stored>> {
+    db.with_transaction(|| locked(db.clone(), presence.clone())).await
 }
 
 async fn locked(db: Database, mut presence: Document) -> Result<Option<Stored>> {
