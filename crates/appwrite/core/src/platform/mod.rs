@@ -83,6 +83,15 @@ impl ReadAhead<'_> {
     }
 }
 
+/// A database failure an edition may answer with a type of its own ([`Hooks::database_failure`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatabaseFailure {
+    /// A database pool lent the request no connection in time.
+    PoolExhausted,
+    /// A commit was sent but its result could not be confirmed.
+    CommitUnconfirmed,
+}
+
 /// Audit labels (`audits.event`, `audits.resource`).
 #[derive(Debug, Clone, Copy)]
 pub struct Audit {
@@ -968,14 +977,14 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
-    /// The type a request is answered with when a database pool lent it no connection in time
-    /// ([`crate::Error::is_pool_exhausted`]): an edition that answers it as a refusal (Cloud's
-    /// `Pool::borrowAndInvoke()` throws `database_unavailable`, 503, for
-    /// `Failure::isPoolExhaustion()`, and `database_outcome_unknown` once the request applied a
-    /// write). `may_have_applied` is whether a write or transaction of the request got a
-    /// connection before ([`utopia_database::adapter::pool::may_have_applied`]).
-    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the pool's `\Exception`.
-    fn pool_exhausted(&self, _may_have_applied: bool) -> Option<crate::ErrorType> {
+    /// The type a request that ended in `failure` ([`crate::Error::database_failure`]) is
+    /// answered with, for an edition with types of its own (Cloud's `Pool` throws
+    /// `database_unavailable`, 503, for `Failure::isPoolExhaustion()`, and
+    /// `database_outcome_unknown` once the request applied a write). `may_have_applied` is
+    /// whether an earlier write or transaction of the request may be stored
+    /// ([`utopia_database::adapter::pool::may_have_applied`]).
+    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the library's exception.
+    fn database_failure(&self, _failure: DatabaseFailure, _may_have_applied: bool) -> Option<crate::ErrorType> {
         None
     }
 
