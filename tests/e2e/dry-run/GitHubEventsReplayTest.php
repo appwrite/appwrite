@@ -47,7 +47,7 @@ final class GitHubEventsReplayTest extends TestCase
                 'X-Appwrite-Shadow-Effects: 1',
                 'X-Appwrite-Shadow-Key: ' . \hash_hmac('sha256', 'rust-shadow', SigningKey::current()),
             ],
-            CURLOPT_POSTFIELDS => \json_encode(['contentType' => 'application/json', 'body' => $body], JSON_THROW_ON_ERROR),
+            CURLOPT_POSTFIELDS => \json_encode(['state' => new \stdClass(), 'contentType' => 'application/json', 'body' => $body], JSON_THROW_ON_ERROR),
         ]);
         $reply = \json_decode((string) \curl_exec($shadow), true, flags: JSON_THROW_ON_ERROR);
 
