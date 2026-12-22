@@ -16,7 +16,7 @@ use utopia_database::adapter::Adapter;
 use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::filter::Callback;
-use utopia_database::{Attribute, Collection, Database, Document, Value};
+use utopia_database::{Attribute, Collection, Database, Document, Query, Value};
 
 const FIXTURE: &str = include_str!("../../../../tests/resources/encryption/project-key-vectors.json");
 
@@ -338,6 +338,31 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     let decoded = database.decode(&definition, unbound, &[]).await.map_err(|e| e.to_string());
     let reason = "An encrypted value needs its project, collection, attribute and row $id.";
     assert!(decoded.as_ref().is_err_and(|m| m.contains(reason)), "{decoded:?}");
+
+    // A group and a distinct row stand for the row their value is bound to, and read with its `$id`.
+    let mut plain = Vec::new();
+    for id in ["group1", "group2"] {
+        let case = serde_json::json!({
+            "projectInternalId": project, "collection": collection, "attribute": attribute, "id": id,
+        });
+        insert(database, &collection, id, &[(&attribute, &seal(&fixture, &case, id.as_bytes()))]).await;
+        plain.push(Value::from(id));
+    }
+    let of = |rows: Vec<Option<Value>>| {
+        let mut values: Vec<Value> = rows.into_iter().map(|value| value.unwrap_or(Value::Null)).collect();
+        values.sort_by_key(utopia_database::value::to_text);
+        values
+    };
+    let among = || Query::equal("$id", ["group1", "group2"]);
+    let queries = vec![among(), Query::count("*", "total"), Query::group_by([attribute.as_str()])];
+    let grouped = database.authorization().skip(database.aggregate(&collection, queries)).await;
+    let grouped = grouped.map(|rows| of(rows.iter().map(|row| row.get_str(&attribute).cloned()).collect()));
+    assert_eq!(grouped.map_err(|e| e.to_string()), Ok(plain.clone()), "groupBy");
+    let queries = vec![among(), Query::distinct(), Query::select([attribute.as_str()])];
+    let read = database.find(&collection, queries, utopia_database::PermissionType::Read);
+    let distinct = database.authorization().skip(read).await;
+    let distinct = distinct.map(|rows| of(rows.iter().map(|row| row.get(&attribute).cloned()).collect()));
+    assert_eq!(distinct.map_err(|e| e.to_string()), Ok(plain), "distinct");
 
     // A value encrypted with the server key reads as before.
     let read = databases.store_and_read("42", "variables", "value", "legacy", &text(legacy, "value")).await;
