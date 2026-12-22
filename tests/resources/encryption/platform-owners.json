@@ -96,6 +96,153 @@
             "owner": null
         },
         {
+            "name": "schedules: function with a missing internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "function",
+                "projectId": "project42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: function with a null internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "function",
+                "projectId": "project42",
+                "projectInternalId": null
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: function with an empty internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "function",
+                "projectId": "project42",
+                "projectInternalId": ""
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: function of a deleted project without an internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "function",
+                "projectId": "deleted",
+                "projectInternalId": null
+            },
+            "owner": null
+        },
+        {
+            "name": "schedules: function of a deleted project with an internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "function",
+                "projectId": "deleted",
+                "projectInternalId": "7"
+            },
+            "owner": "7"
+        },
+        {
+            "name": "schedules: execution with a missing internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "execution",
+                "projectId": "project42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: execution with a null internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "execution",
+                "projectId": "project42",
+                "projectInternalId": null
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: execution with an empty internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "execution",
+                "projectId": "project42",
+                "projectInternalId": ""
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: execution of a deleted project without an internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "execution",
+                "projectId": "deleted",
+                "projectInternalId": null
+            },
+            "owner": null
+        },
+        {
+            "name": "schedules: execution of a deleted project with an internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "execution",
+                "projectId": "deleted",
+                "projectInternalId": "7"
+            },
+            "owner": "7"
+        },
+        {
+            "name": "schedules: message with a missing internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "message",
+                "projectId": "project42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: message with a null internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "message",
+                "projectId": "project42",
+                "projectInternalId": null
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: message with an empty internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "message",
+                "projectId": "project42",
+                "projectInternalId": ""
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: message of a deleted project without an internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "message",
+                "projectId": "deleted",
+                "projectInternalId": null
+            },
+            "owner": null
+        },
+        {
+            "name": "schedules: message of a deleted project with an internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "message",
+                "projectId": "deleted",
+                "projectInternalId": "7"
+            },
+            "owner": "7"
+        },
+        {
             "name": "schedules: unknown resource",
             "collection": "schedules",
             "document": {
