@@ -43,6 +43,11 @@ Reaching your organization's resource limits will have the following effects unt
 - **Storage**
 - File uploads are disabled. Persists across billing periods until the amount of storage used is below the plan limit.
 
+---
+
+- **Code review credits**
+- On the Free plan, reviews stop and the organization's projects are blocked: API requests, sites and functions fail with a `402` `billing_limit_exceeded` error. On Start and Pro, reviews keep running with extra credits unless extra credits are off. See [Credits and billing](/docs/products/reviews/billing).
+
 {% /table %}
 
 ## Switching to Free plan and reaching limits {% #switching-to-free-plan-reaching-resource-limits %}
