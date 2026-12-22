@@ -158,7 +158,7 @@ export function MysqlInlineTableCell({
     setIsEditing(false)
     editSession.endInlineEdit(tableId, rowKey, column.column_name)
     return true
-  }, [column, draft, editSession, identity, originalValue, rowKey, tableId])
+  }, [column, draft, editSession, identity, originalValue, rowKey, t, tableId])
 
   commitLocalEditRef.current = commitLocalEdit
 

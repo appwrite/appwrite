@@ -4,8 +4,8 @@ namespace Appwrite\Platform\Modules\Account;
 
 use Ahc\Jwt\JWT;
 use Appwrite\Auth\AuthDevice;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\MFA\Type;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Bus\Events\SessionCreated;
 use Appwrite\Detector\Detector;
@@ -87,6 +87,17 @@ abstract class Base extends Action
     protected function getOAuth2Provider(string $provider): array
     {
         return Config::getParam('oAuthProviders', [])[$provider] ?? [];
+    }
+
+    /**
+     * Console-only providers are listed so Console login can start a flow, but
+     * they are not available on customer projects.
+     */
+    protected function assertOAuth2ProviderAvailable(string $provider, Document $project): void
+    {
+        if (!empty($this->getOAuth2Provider($provider)['console']) && $project->getId() !== 'console') {
+            throw new Exception(Exception::PROJECT_PROVIDER_UNSUPPORTED);
+        }
     }
 
     protected const OAUTH_DEFAULT_SUCCESS = '/auth/oauth2/success';
@@ -200,7 +211,7 @@ abstract class Base extends Action
         $oauthProvider = null;
         $oauthIdentity = null;
         try {
-            $payload = EncryptionKey::decode($secret, maxAge: 60);
+            $payload = SigningKey::decode($secret, maxAge: 60);
 
             if (empty($payload['provider'])) {
                 throw new Exception(Exception::USER_INVALID_TOKEN);

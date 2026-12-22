@@ -142,6 +142,12 @@ trait MessagingBase
                 'teamId' => 'my-teamid',
                 'bundleId' => 'my-bundleid',
             ],
+            'telnyx' => [
+                'providerId' => Id::unique(),
+                'name' => 'Telnyx1',
+                'apiKey' => 'KEY0123456789ABCDEF',
+                'from' => '+123456789',
+            ],
         ];
         $providers = [];
 
@@ -243,6 +249,11 @@ trait MessagingBase
                 'authKeyId' => 'my-authkeyid',
                 'teamId' => 'my-teamid',
                 'bundleId' => 'my-bundleid',
+            ],
+            'telnyx' => [
+                'name' => 'Telnyx2',
+                'apiKey' => 'KEY0123456789ABCDEF',
+                'from' => '+123456789',
             ],
         ];
 
@@ -802,7 +813,7 @@ trait MessagingBase
                 'name' => 'SMTP1',
                 'host' => 'smtp.appwrite.io',
                 'port' => 587,
-                'security' => 'tls',
+                'encryption' => 'none',
                 'username' => 'my-username',
                 'password' => 'my-password',
                 'fromName' => 'sender name',
@@ -876,6 +887,12 @@ trait MessagingBase
                 'teamId' => 'my-teamid',
                 'bundleId' => 'my-bundleid',
             ],
+            'telnyx' => [
+                'providerId' => Id::unique(),
+                'name' => 'Telnyx1',
+                'apiKey' => 'KEY0123456789ABCDEF',
+                'from' => '+123456789',
+            ],
         ];
 
         foreach ($providersParams as $key => $params) {
@@ -891,6 +908,9 @@ trait MessagingBase
             switch ($key) {
                 case 'apns':
                     $this->assertEquals(false, $response['body']['options']['sandbox']);
+                    break;
+                case 'smtp':
+                    $this->assertSame('none', $response['body']['options']['encryption']);
                     break;
             }
         }
@@ -1273,7 +1293,7 @@ trait MessagingBase
                 'name' => 'SMTP2',
                 'host' => 'smtp.appwrite.io',
                 'port' => 587,
-                'security' => 'tls',
+                'encryption' => 'none',
                 'username' => 'my-username',
                 'password' => 'my-password',
             ],
@@ -1328,6 +1348,11 @@ trait MessagingBase
                 'teamId' => 'my-teamid',
                 'bundleId' => 'my-bundleid',
             ],
+            'telnyx' => [
+                'name' => 'Telnyx2',
+                'apiKey' => 'KEY0123456789ABCDEF',
+                'from' => '+123456789',
+            ],
         ];
 
         foreach (\array_keys($providersParams) as $index => $name) {
@@ -1341,7 +1366,7 @@ trait MessagingBase
             $this->assertEquals($providersParams[$name]['name'], $response['body']['name']);
 
             if ($name === 'smtp') {
-                $this->assertArrayHasKey('encryption', $response['body']['options']);
+                $this->assertSame('none', $response['body']['options']['encryption']);
                 $this->assertArrayHasKey('autoTLS', $response['body']['options']);
                 $this->assertArrayHasKey('mailer', $response['body']['options']);
                 $this->assertArrayNotHasKey('encryption', $response['body']['credentials']);
@@ -1622,6 +1647,83 @@ trait MessagingBase
         ]);
 
         $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Create new Telnyx provider with no credentials
+        $response = $this->client->call(Client::METHOD_POST, '/messaging/providers/telnyx', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'providerId' => Id::unique(),
+            'name' => 'TelnyxNoCreds',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertFalse($response['body']['enabled']);
+        $telnyxWithoutKey = $response['body']['$id'];
+
+        // The sender is validated as an E.164 number on update too
+        $response = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/telnyx/' . $telnyxWithoutKey, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'from' => 'Telnyx',
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Enable Telnyx provider with no API key
+        $response = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/telnyx/' . $telnyxWithoutKey, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'from' => '+16175551212',
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Create new Telnyx provider with no sender
+        $response = $this->client->call(Client::METHOD_POST, '/messaging/providers/telnyx', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'providerId' => Id::unique(),
+            'name' => 'TelnyxNoFrom',
+            'apiKey' => 'KEY0123456789ABCDEF',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertFalse($response['body']['enabled']);
+
+        // Enable Telnyx provider with no sender
+        $response = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/telnyx/' . $response['body']['$id'], [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Supplying the missing API key lets the provider be enabled
+        $response = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/telnyx/' . $telnyxWithoutKey, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'apiKey' => 'KEY0123456789ABCDEF',
+            'from' => '+16175551212',
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertTrue($response['body']['enabled']);
+        $this->assertEquals('+16175551212', $response['body']['options']['from']);
     }
 
     public function testListProviders(): array
@@ -2695,6 +2797,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Appwrite',
             'fromEmail' => 'sender@appwrite.io',
             'enabled' => true,
@@ -3055,7 +3158,7 @@ trait MessagingBase
     private function getImageTokenClaims(string $url): array
     {
         \parse_str((string) \parse_url($url, PHP_URL_QUERY), $query);
-        $payload = \explode('.', (string) $query['jwt'])[1];
+        $payload = \explode('.', (string) $query['token'])[1];
         $claims = \json_decode((string) \base64_decode(\strtr($payload, '-_', '+/')), true);
         $this->assertIsArray($claims);
 
@@ -3852,6 +3955,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Appwrite',
             'fromEmail' => 'attachments@appwrite.io',
             'enabled' => true,
@@ -4154,6 +4258,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Appwrite',
             'fromEmail' => 'sender@appwrite.io',
             'enabled' => true,
@@ -4793,6 +4898,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Sender',
             'fromEmail' => 'sender@appwrite.io',
             'enabled' => true,

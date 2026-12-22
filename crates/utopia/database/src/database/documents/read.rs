@@ -1,6 +1,6 @@
 //! `getDocument()` and the reads writes make.
 
-use md5::{Digest, Md5};
+use std::sync::Arc;
 
 use super::super::keys::json;
 use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
@@ -51,7 +51,7 @@ impl Cached {
 /// serves it only in place of loading that same slot and field itself.
 pub(crate) struct Prefetched {
     document_key: String,
-    field: String,
+    field: CacheField,
     entry: Entry,
     /// When the slot's load started.
     at: std::time::Instant,
@@ -157,7 +157,7 @@ impl Database {
         id: &str,
         queries: &[Query],
         for_update: bool,
-    ) -> Option<(String, String)> {
+    ) -> Option<(String, CacheField)> {
         if collection == METADATA
             || !queries.is_empty()
             || for_update
@@ -171,7 +171,7 @@ impl Database {
             super::super::transactions::ContextState::get(&c.state().document_cache_mutations, &collection_key)
                 .is_some()
         });
-        (!blocked).then(|| (document_key, md5_hex(hash_key)))
+        (!blocked).then(|| (document_key, CacheField::new(hash_key)))
     }
 
     /// The slot of collection `id`'s definition, loaded as a read of the
@@ -190,7 +190,7 @@ impl Database {
         if blocked {
             return Ok(None);
         }
-        let field = md5_hex(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
+        let field = CacheField::new(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
         let at = std::time::Instant::now();
         let entry = match self.cache().load(&document_key, TTL, &field).await {
             Ok(entry) => Ok(self.served_definition(&document_key, &field, entry)),
@@ -213,9 +213,9 @@ impl Database {
         }
         let Ok((_, document_key, hash_key)) = self.cache_keys(collection, Some(id), &[]).await else { return };
         let field = if collection == METADATA {
-            md5_hex(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())))
+            CacheField::new(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())))
         } else {
-            md5_hex(hash_key)
+            CacheField::new(hash_key)
         };
         self.cache().read_ahead(&document_key, TTL, &field);
     }
@@ -227,7 +227,7 @@ impl Database {
             return;
         }
         let Ok((_, document_key, hash_key)) = self.cache_keys(METADATA, Some(id), &[]).await else { return };
-        let field = md5_hex(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
+        let field = CacheField::new(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
         self.cache().read_ahead(&document_key, TTL, &field);
     }
 
@@ -265,6 +265,12 @@ impl Database {
         for_update: bool,
     ) -> BoxFuture<'a, Result<(Document, Option<String>)>> {
         Box::pin(self.read(collection, id, queries, for_update, None))
+    }
+
+    /// The key reads of a document's row share a database read under: its cache slot and field,
+    /// of one cache, as those already name the row and how it is read.
+    fn shared_key(&self, document_key: &str, field: &str) -> String {
+        format!("{:p}\n{}", Arc::as_ptr(&self.cache()), super::fills::slot(document_key, field))
     }
 
     async fn read(
@@ -335,8 +341,11 @@ impl Database {
         // The cache lower-cases keys; the hash key keeps the id's case. A global
         // collection's definition has one key for every tenant, and each tenant
         // its own collection epoch.
-        let field =
-            md5_hex(if definition { format!("{hash_key}:{}", json(&self.inner.adapter.tenant())) } else { hash_key });
+        let field = CacheField::new(if definition {
+            format!("{hash_key}:{}", json(&self.inner.adapter.tenant()))
+        } else {
+            hash_key
+        });
 
         let in_transaction = self.inner.adapter.in_transaction();
         let blocked = self.context().is_some_and(|c| {
@@ -413,7 +422,11 @@ impl Database {
             match super::fills::claim(super::fills::slot(&document_key, &field), loaded_at) {
                 super::fills::Turn::Fill(fill) => filling = Some(fill),
                 super::fills::Turn::Wait(waiting) => {
-                    if waiting.done().await {
+                    // A leader cannot fill a recently purged slot during lease grace.
+                    // On a failed probe keep the ordinary wait and lease checks.
+                    if self.cache().refill_blocked(&document_key).await.unwrap_or(false) {
+                        fill_epoch = None;
+                    } else if waiting.done().await {
                         match self.load_cached_document(&document_key, &field, epoch).await {
                             Ok(c) => cached = c.map(Cached::Document),
                             Err(e) if !e.is_engine_error() => {
@@ -488,7 +501,7 @@ impl Database {
         let transaction_key = if transaction_definition { document_key.to_lowercase() } else { String::new() };
         if transaction_definition {
             let read_in_transaction = self.context().and_then(|c| {
-                c.state().transaction_definitions.get(&transaction_key).and_then(|f| f.get(&field)).cloned()
+                c.state().transaction_definitions.get(&transaction_key).and_then(|f| f.get::<str>(&field)).cloned()
             });
             if let Some(read) = read_in_transaction {
                 let described = self.cache_base_keys(id, None).await?.0;
@@ -509,17 +522,31 @@ impl Database {
             with_join_authorization(collection.clone(), &security, collection_granted || definition)?;
         let adapter_collection = Database::with_join_attributes(adapter_collection, &joins, &joined)?;
         let adapter_collection = self.with_join_indexed(adapter_collection, &joins, &joined)?;
+        // A read the cache cannot serve and that fills no slot others wait for shares its database
+        // read, when every caller would be answered the same: the whole row, whoever asks.
+        let shares = cacheable
+            && !in_transaction
+            && filling.is_none()
+            && queries.is_empty()
+            && (skip_auth || definition || !authorization.status())
+            && self.inner.adapter.shares_reads();
         let adapter = self.inner.adapter.clone();
         let read = || adapter.get_document(&adapter_collection, id, queries.clone(), for_update);
         let read_once = || async { if skip_auth { authorization.skip(read()).await } else { read().await } };
         // A read for update decides a write, so it runs once.
-        let reading = async { if for_update { read_once().await } else { self.replaying(read_once).await } };
+        let reading = async {
+            if for_update {
+                return Ok((read_once().await?, self.is_read_from_replica()));
+            }
+            let read = || async { Ok((self.replaying(read_once).await?, self.is_read_from_replica())) };
+            if shares { super::shared::read(self.shared_key(&document_key, &field), read).await } else { read().await }
+        };
         // The document's independent decodes, for the identity it had when last read, run
         // while it is read: they only need that identity, which the document read back is
         // checked to still have before they are used.
         let identity =
             if decodes_ahead && !for_update { super::identities::recall(&document_key, collection_id) } else { None };
-        let (document, mut ahead) = match &identity {
+        let ((mut document, from_replica), mut ahead) = match &identity {
             Some(identity) => {
                 let (document, ahead) =
                     futures_util::future::join(reading, self.decode_ahead(collection, identity, &selections)).await;
@@ -527,8 +554,7 @@ impl Database {
             }
             None => (reading.await?, None),
         };
-        let mut document = document;
-        if self.is_read_from_replica() {
+        if from_replica {
             fill_epoch = None;
             fill_definition = false;
         }
@@ -579,6 +605,9 @@ impl Database {
         if cacheable && definition {
             let described = self.cache_base_keys(id, None).await?.0;
             state = self.load_document_cache_state(&described).await;
+            // A failed epoch read shows no writer. Saved, it would stop every
+            // reader from caching the collection's documents.
+            fill_definition = fill_definition && (state.value.is_some() || state.blocked_at.is_some());
         }
 
         document = self.cast_after_document(collection, document)?;
@@ -651,7 +680,7 @@ impl Database {
                 .transaction_definitions
                 .entry(transaction_key.clone())
                 .or_default()
-                .insert(field.clone(), document.clone());
+                .insert(field.to_string(), document.clone());
             if !cache_failed {
                 self.queue_definition_refill(&transaction_key, &field, id);
             }
@@ -742,9 +771,22 @@ impl Database {
     }
 }
 
-/// `md5()` of text, in hex.
-fn md5_hex(text: String) -> String {
-    hex::encode(Md5::digest(text.as_bytes()))
+/// A document cache hash field, as PHP's `md5()` spells it.
+#[derive(PartialEq, Eq)]
+struct CacheField([u8; 32]);
+
+impl CacheField {
+    fn new(text: String) -> Self {
+        Self(php_std::string::md5_hex(text.as_bytes()))
+    }
+}
+
+impl std::ops::Deref for CacheField {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        std::str::from_utf8(&self.0).expect("MD5 hex is ASCII")
+    }
 }
 
 #[cfg(test)]

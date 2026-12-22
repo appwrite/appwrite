@@ -64,6 +64,73 @@ fn main() -> Result<(), utopia_dns::Error> {
 }
 ```
 
+## Sign a zone with DNSSEC
+
+`dnssec::Signer` answers queries for a zone like `zone::lookup`, and signs each answer as it is made for clients that ask for signatures. Keys are ECDSA P-256 (algorithm 13).
+
+```rust
+use utopia_dns::dnssec::{Key, Signer};
+use utopia_dns::message::{Edns, Message, Question, Record};
+use utopia_dns::Zone;
+
+fn main() -> Result<(), utopia_dns::Error> {
+    let zone = Zone::new(
+        "example.com",
+        vec![Record::new("www.example.com", Record::TYPE_A).with_ttl(60).with_rdata("192.0.2.1")],
+        Record::new("example.com", Record::TYPE_SOA)
+            .with_ttl(3600)
+            .with_rdata("ns1.example.com hostmaster.example.com 1 7200 3600 1209600 300"),
+    )?;
+
+    // Store this: losing it takes the zone offline. The secret is 32 random bytes, kept elsewhere.
+    let secret = [7; 32];
+    let stored = Key::encrypt(&Key::generate()?, &secret, "example.com")?;
+
+    let key = Key::decrypt(&stored, &secret, "example.com")?;
+    // What the parent zone publishes as the DS record
+    let (tag, digest) = (key.tag(), key.digest("example.com")?);
+    println!("{tag} {} {} {digest}", Key::ALGORITHM, Key::DIGEST_TYPE);
+
+    let signer = Signer::new(key);
+    let query = Message::query(Question::new("www.example.com", Record::TYPE_A), None, true)
+        .with_edns(Edns { dnssec: true, ..Edns::default() });
+    let response = signer.lookup(&query, &zone)?;
+    assert_eq!(response.answers()[1].ty(), Record::TYPE_RRSIG);
+    Ok(())
+}
+```
+
+Publish the DS record only once every nameserver signs and cached unsigned answers have expired. To turn signing off, remove the DS record and keep signing until its TTL has passed. To replace a key, publish both keys, then both DS records, then sign with the new key, and only then remove the old ones (RFC 6781 section 4.1.2).
+
+Missing names are proven with compact denial (RFC 9824), so clients that ask for signatures get `NOERROR` with a proof instead of `NXDOMAIN`.
+
+### Keep the main key in a KMS
+
+A key on every nameserver can be stolen there, and replacing the key a `DS` record names involves the registrar. With a `Keyset`, that main key stays in a KMS and only signs the list of keys. A working key on the nameservers signs the records, and can be replaced without the registrar.
+
+```rust
+use utopia_dns::dnssec::{Key, Keyset, PublicKey, Signer};
+use utopia_dns::Error;
+
+/// `pem` is the main key, which the `DS` record names. `kms` returns its ECDSA SHA-256 signature, DER encoded.
+async fn signer(
+    pem: &str,
+    working: Key,
+    kms: impl AsyncFnOnce(&[u8]) -> Result<Vec<u8>, Error>,
+) -> Result<Signer, Error> {
+    let main = PublicKey::from_pem(pem)?;
+    let working = working.with_flags(Key::WORKING);
+    let keys = [working.public_key().clone()];
+    let keyset = Keyset::sign("example.com", &main, &keys, Keyset::TTL, Keyset::VALIDITY, kms).await?;
+    // Store this for the nameservers
+    let text = keyset.to_string();
+
+    Signer::new(working).with_keyset(Keyset::parse(&text)?)
+}
+```
+
+**Resolvers reject the whole zone once `Keyset::expires_at` has passed**, 7 days after signing with `Keyset::VALIDITY`. Sign a new keyset daily and alert well before. To replace a working key, publish both, wait for the keyset's TTL, sign with the new one, wait for the longest TTL in the zone, then publish only the new one.
+
 ## Import a zone file
 
 `zone::import` reads the master file format; `zone::export` writes it back.
@@ -81,6 +148,22 @@ mail IN MX 10 www", None, 3600)?;
     assert_eq!(zone.records()[1].rdata(), b"www.example.com");
     let file = zone::export(&zone, false);
     assert!(file.starts_with(b"$ORIGIN example.com.\n$TTL 3600\n"));
+    Ok(())
+}
+```
+
+## Read a zone from its nameservers
+
+`zone::Reader` collects a zone's records from the nameservers serving it, for example to bring them along when a domain changes DNS provider. DNS cannot list a zone, so it asks for the names zones usually hold and the names their records point at. Records under other names need a zone file.
+
+```rust,no_run
+use utopia_dns::zone::Reader;
+
+fn main() -> Result<(), utopia_dns::Error> {
+    // The nameservers' addresses.
+    let reader = Reader::new(&["203.0.113.1", "203.0.113.2"])?;
+    let records = utopia_async::run(reader.read("example.com"))?;
+    println!("{} records", records.len());
     Ok(())
 }
 ```

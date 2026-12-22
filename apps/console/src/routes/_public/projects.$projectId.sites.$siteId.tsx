@@ -18,16 +18,6 @@ export const Route = createFileRoute(
   // Site layout data depends on path params only - not logs pagination/filters.
   loaderDeps: () => ({}),
   staleTime: 30_000,
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(
-          loaderData?.site?.name ?? loaderData?.site?.resourceId ?? 'Site',
-          'Sites',
-        ),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     // Only run on client side (SDK requires browser environment)
     if (typeof window === 'undefined') {
@@ -94,6 +84,16 @@ export const Route = createFileRoute(
       console.warn('Failed to fetch site data in loader:', error)
     }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(
+          loaderData?.site?.name ?? loaderData?.site?.$id ?? 'Site',
+          'Sites',
+        ),
+      },
+    ],
+  }),
   component: SiteLayoutPage,
 })
 

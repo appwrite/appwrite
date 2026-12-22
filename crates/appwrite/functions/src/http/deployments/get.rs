@@ -2,33 +2,49 @@
 //! `Modules/Functions/Http/Deployments/Get.php`.
 
 use utopia_database::Value;
-use utopia_http::Response;
+use utopia_http::{Method, Response};
 
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_compute::model::{self, DEPLOYMENT};
+use appwrite_core::platform::params::ProjectUid;
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Error, ErrorType, Result, ok, params};
 
-use crate::READ;
-use crate::model::{self, DEPLOYMENT};
+use crate::{GROUPS, LABELS, READ};
 
-pub const ROUTE: Route = route!(
-    GET "/v1/functions/:functionId/deployments/:deploymentId",
+params! { Params {
+    function_id: param!("functionId", ProjectUid, "Function ID."),
+    deployment_id: param!("deploymentId", ProjectUid, "Deployment ID."),
+} }
+
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::GET, "/v1/functions/:functionId/deployments/:deploymentId",
+    namespace: "functions",
     name: "getDeployment",
     sdk: "getDeployment",
     scopes: READ,
-    usage: "function/{request.functionId}",
-    action: action
+    groups: GROUPS,
+    labels: Labels { usage_resource: "function/{request.functionId}", ..LABELS },
+    summary: "Get deployment",
+    description: "Get a function deployment by its unique ID.",
+    group: "deployments",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("deployment")],
+    serve: Rust(action),
 );
 
 /// `GET /v1/functions/:functionId/deployments/:deploymentId`: a deployment of the function
 /// (untyped deployments predate Sites and are the function's).
-pub async fn action(context: &mut Context) -> Result<Response> {
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        function_id,
+        // The deployment must belong to this function.
+        deployment_id,
+    } = params;
+
     let db = context.db()?;
-    let function_id = context.required_str("functionId", &crate::http::uid(&db))?;
-    let deployment_id = context.required_str("deploymentId", &crate::http::uid(&db))?;
-    let function = db.get_document("functions", &function_id, Vec::new(), false).await?;
-    if function.is_empty() {
-        return Err(Error::new(ErrorType::FunctionNotFound));
-    }
+    let function = crate::http::find_function(&db, &function_id).await?;
+
     let deployment = db.get_document("deployments", &deployment_id, Vec::new(), false).await?;
     if deployment.is_empty() {
         return Err(Error::new(ErrorType::DeploymentNotFound));
@@ -37,10 +53,11 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         None | Some(Value::Null) => false,
         Some(value) => utopia_database::value::to_plain(value).truthy(),
     };
-    if !crate::http::is_text(&deployment, "resourceId", function.id())
-        || (typed && !crate::http::is_text(&deployment, "resourceType", "functions"))
+    if !appwrite_core::database::documents::is_text(&deployment, "resourceId", function.id())
+        || (typed && !appwrite_core::database::documents::is_text(&deployment, "resourceType", "functions"))
     {
         return Err(Error::new(ErrorType::DeploymentNotFound));
     }
-    model::one(context, &DEPLOYMENT, &deployment, &[])
+
+    model::render_one(context.render(), &DEPLOYMENT, &deployment, &[])
 }

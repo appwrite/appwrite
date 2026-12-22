@@ -23,7 +23,7 @@ use super::joins::{
     with_join_authorization,
 };
 use crate::adapter::Find;
-use crate::aggregation::Aggregation;
+use crate::aggregation::{Aggregation, RowId};
 use crate::capability::Capability;
 use crate::collection::{Collection, DOCUMENT_SECURITY};
 use crate::cooperative::Pace;
@@ -67,6 +67,27 @@ pub(crate) struct Fetched {
     pub(crate) joined_by_alias: Joined,
 }
 
+/// The `$id` of the collection read (`""`) or of the join `source`, as the
+/// queries name it.
+fn qualified_id(source: &str) -> String {
+    if source.is_empty() { document::ID.to_owned() } else { format!("{source}.{}", document::ID) }
+}
+
+/// The hidden ids of a distinct read as its collection carries them to the
+/// adapter: by column, the join alias and the encrypted attributes.
+fn distinct_row_ids(ids: &[RowId]) -> Value {
+    let text = |s: &str| Value::Str(Str::from(s));
+    Value::Array(
+        ids.iter()
+            .map(|id| {
+                let mut entry = vec![text(&id.source)];
+                entry.extend(id.attributes.iter().map(|attribute| text(attribute)));
+                (ArrayKey::Str(Str::from(id.column.as_str())), Value::Array(Array::from_list(entry)))
+            })
+            .collect(),
+    )
+}
+
 /// The adapter's collection, its queries and whether authorization is
 /// skipped for the read, or `None` when no document can match.
 type Prepared = Option<(Collection, Vec<Query>, bool)>;
@@ -101,8 +122,14 @@ impl Database {
         queries: Vec<Query>,
         for_permission: PermissionType,
     ) -> Result<Vec<Document>> {
-        let queries = self.rewrite_queries(Event::DocumentFind, definition, queries).await?;
-        self.fetch(definition, queries, for_permission, false).await
+        self.read_with_hooks(
+            Event::DocumentFind,
+            definition,
+            queries,
+            |hook, q| hook.split_find(definition, q),
+            |q| self.fetch(definition, q, for_permission, false),
+        )
+        .await
     }
 
     /// What [`Database::find`] and [`Database::aggregate`] share
@@ -116,9 +143,9 @@ impl Database {
         for_permission: PermissionType,
         aggregate: bool,
     ) -> BoxFuture<'a, Result<Vec<Document>>> {
-        Box::pin(
-            async move { Ok(self.fetch_documents(collection, queries, for_permission, aggregate).await?.documents) },
-        )
+        Box::pin(async move {
+            Ok(self.fetch_documents(collection, queries, for_permission, aggregate, false).await?.documents)
+        })
     }
 
     /// [`Database::fetch`] with what the read handed the adapter
@@ -129,8 +156,9 @@ impl Database {
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> BoxFuture<'a, Result<Fetched>> {
-        Box::pin(self.fetch_documents(collection, queries, for_permission, aggregate))
+        Box::pin(self.fetch_documents(collection, queries, for_permission, aggregate, for_update))
     }
 
     /// [`Database::fetch`]'s body.
@@ -140,6 +168,7 @@ impl Database {
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> Result<Fetched> {
         let query_cache_queries = queries.clone();
         let queries = Database::resolve_one_to_many_joins(collection, queries)?;
@@ -269,7 +298,7 @@ impl Database {
 
         let cursor: Array = match cursor {
             Some(c) => {
-                let c = self.encode(collection, c, true).await?;
+                let c = self.encode_cursor(collection, c, true).await?;
                 let c = self.cast_before(collection, c)?;
                 let c = self.encode_joins(&c, &joined_collections).await?;
                 c.array_copy()
@@ -294,6 +323,16 @@ impl Database {
         )?;
 
         let selections = self.validate_selections(collection, &selects, distinct)?;
+
+        // An encrypted value decodes with the `$id` of its row, which a group and a distinct row do not carry
+        let mut distinct_ids: Vec<RowId> = Vec::new();
+        if is_aggregation {
+            for id in Aggregation::from(self, collection, &by_alias, &queries).row_ids() {
+                queries.push(Query::min(qualified_id(&id.source), id.column));
+            }
+        } else if distinct {
+            distinct_ids = self.distinct_row_ids(collection, &selects, &by_alias);
+        }
 
         let hook = self.relationship_hook();
         let nested = match &hook {
@@ -331,7 +370,10 @@ impl Database {
                 let mut results: Option<Vec<Document>> = None;
                 let mut entry = None;
                 let mut version = String::new();
+                // Rows with a hidden id are not what another reader of the same queries expects cached
                 if let Some(query_cache) = &query_cache
+                    && distinct_ids.is_empty()
+                    && !for_update
                     && collection.id() != METADATA
                     && adapter.supports(Capability::Caching)
                     && !adapter.in_transaction()
@@ -400,8 +442,11 @@ impl Database {
                 match results {
                     Some(results) => results,
                     None => {
-                        let adapter_collection =
+                        let mut adapter_collection =
                             self.read_collection(collection, &joins, &joined_by_id, &security, collection_granted)?;
+                        if !distinct_ids.is_empty() {
+                            adapter_collection.set(super::super::DISTINCT_ROW_IDS, distinct_row_ids(&distinct_ids))?;
+                        }
                         let options = Find {
                             limit: Some(limit.unwrap_or(25)),
                             offset: Some(offset.unwrap_or(0)),
@@ -410,8 +455,9 @@ impl Database {
                             cursor: cursor.clone(),
                             cursor_direction,
                             for_permission,
+                            for_update,
                         };
-                        let results = if self.replays_reads() {
+                        let results = if !for_update && self.replays_reads() {
                             let find = || {
                                 let find = adapter.find(&adapter_collection, queries.clone(), options.clone());
                                 async { if skip_auth { authorization.skip(find).await } else { find.await } }
@@ -476,12 +522,20 @@ impl Database {
             if !node.is_empty() {
                 node.put(document::COLLECTION, Value::Str(Str::from(collection_id)));
             }
+            for id in &distinct_ids {
+                let value = node.get(&id.column).cloned().unwrap_or(Value::Null);
+                node.remove(&id.column);
+                node.put(qualified_id(&id.source), value);
+            }
             let mut node = self.decode(collection, node, &selections).await?;
             if !joined_collections.is_empty() {
                 node = self.decode_joins(node, &joined_collections).await?;
                 for id in &outer_ids {
                     node.remove(id);
                 }
+            }
+            for id in &distinct_ids {
+                node.remove(&qualified_id(&id.source));
             }
             if custom_type {
                 node = self.new_document(collection_id, node.array_copy())?;
@@ -529,9 +583,37 @@ impl Database {
         assert_join_count(parsed.joins.len())
     }
 
+    /// The `$id` each collection a distinct read selects an encrypted
+    /// attribute of needs selected with it: none for one whose `$id` the
+    /// selects name, by itself or in a wildcard, or that select everything.
+    fn distinct_row_ids(&self, collection: &Collection, selects: &[Query], joined_by_alias: &Joined) -> Vec<RowId> {
+        let selected: Vec<String> = selects
+            .iter()
+            .flat_map(|select| select.values().values())
+            .filter_map(|value| match value {
+                QValue::Str(s) => Some(String::from_utf8_lossy(s.as_bytes()).into_owned()),
+                _ => None,
+            })
+            .collect();
+        let selects_all = |source: &str| {
+            let wildcard = if source.is_empty() { "*".to_owned() } else { format!("{source}.*") };
+            selected.iter().any(|s| *s == wildcard || *s == qualified_id(source))
+        };
+        if selected.iter().any(|s| s == "*") {
+            return Vec::new();
+        }
+        let mut ids =
+            Aggregation::from(self, collection, joined_by_alias, &[Query::group_by(selected.clone())]).row_ids();
+        ids.retain(|id| !selects_all(&id.source));
+        ids
+    }
+
     /// The queries the adapter reads for `aggregate()` and `find()`, and for
     /// `count()` and `sum()` over the same rows (`readQueries()`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn read_queries(
         &self,
         collection: &Collection,
@@ -611,19 +693,29 @@ impl Database {
         assert_max(max)?;
 
         let collection = self.silent(self.get_collection(collection)).await?;
-        let queries = self.rewrite_queries(Event::DocumentCount, &collection, queries).await?;
-        let queries = Database::resolve_one_to_many_joins(&collection, queries)?;
+        self.read_with_hooks(
+            Event::DocumentCount,
+            &collection,
+            queries,
+            |hook, q| hook.split_count(&collection, q, max),
+            |q| self.count_in(&collection, q, max),
+        )
+        .await
+    }
+
+    async fn count_in(&self, collection: &Collection, queries: Vec<Query>, max: Option<i64>) -> Result<i64> {
+        let queries = Database::resolve_one_to_many_joins(collection, queries)?;
 
         let mut joined: Option<Joined> = None;
         if self.is_validating() && !queries.is_empty() {
             let resolved = self.resolve_joined_collections(&queries).await?;
-            self.validate_documents_queries(&collection, &queries, Some(&resolved)).await?;
+            self.validate_documents_queries(collection, &queries, Some(&resolved)).await?;
             joined = Some(resolved);
         }
 
-        let collection_granted = self.assert_readable(&collection)?;
+        let collection_granted = self.assert_readable(collection)?;
 
-        let prepared = self.prepare_read(&collection, queries, collection_granted, joined).await?;
+        let prepared = self.prepare_read(collection, queries, collection_granted, joined).await?;
         let count = match prepared {
             None => 0,
             Some((adapter_collection, queries, skip_auth)) => {
@@ -741,32 +833,48 @@ impl Database {
         assert_max(max)?;
 
         let collection = self.silent(self.get_collection(collection)).await?;
-        let queries = self.rewrite_queries(Event::DocumentSum, &collection, queries).await?;
-        let queries = Database::resolve_one_to_many_joins(&collection, queries)?;
+        self.read_with_hooks(
+            Event::DocumentSum,
+            &collection,
+            queries,
+            |hook, q| hook.split_sum(&collection, q, max),
+            |q| self.sum_in(&collection, attribute, q, max),
+        )
+        .await
+    }
+
+    async fn sum_in(
+        &self,
+        collection: &Collection,
+        attribute: &str,
+        queries: Vec<Query>,
+        max: Option<i64>,
+    ) -> Result<Value> {
+        let queries = Database::resolve_one_to_many_joins(collection, queries)?;
 
         let mut joined: Option<Joined> = None;
         if self.is_validating() {
             let resolved = self.resolve_joined_collections(&queries).await?;
             if !queries.is_empty() {
-                self.validate_documents_queries(&collection, &queries, Some(&resolved)).await?;
+                self.validate_documents_queries(collection, &queries, Some(&resolved)).await?;
             }
-            self.validate_sum_attribute(&collection, attribute, &queries, Some(&resolved)).await?;
+            self.validate_sum_attribute(collection, attribute, &queries, Some(&resolved)).await?;
             joined = Some(resolved);
         }
 
         let mut attribute = attribute.to_owned();
-        if !attribute.contains('.') && !self.declares_sum_attribute(&collection, &attribute)? {
+        if !attribute.contains('.') && !self.declares_sum_attribute(collection, &attribute)? {
             let resolved = match joined.take() {
                 Some(j) => j,
                 None => self.resolve_joined_collections(&queries).await?,
             };
-            attribute = self.resolve_sum_attribute(&collection, &attribute, &queries, &resolved)?;
+            attribute = self.resolve_sum_attribute(collection, &attribute, &queries, &resolved)?;
             joined = Some(resolved);
         }
 
-        let collection_granted = self.assert_readable(&collection)?;
+        let collection_granted = self.assert_readable(collection)?;
 
-        let prepared = self.prepare_read(&collection, queries, collection_granted, joined).await?;
+        let prepared = self.prepare_read(collection, queries, collection_granted, joined).await?;
         let sum = match prepared {
             None => Value::Int(0),
             Some((adapter_collection, queries, skip_auth)) => {
@@ -964,7 +1072,7 @@ impl Database {
             .filter(|q| FLOATING_AGGREGATES.contains(&q.method()))
             .map(|q| q.alias().to_owned())
             .collect();
-        let fetched = self.fetch_read(&definition, queries.clone(), PermissionType::Read, true).await?;
+        let fetched = self.fetch_read(&definition, queries.clone(), PermissionType::Read, true, false).await?;
         let aggregation = Aggregation::from(self, &definition, &fetched.joined_by_alias, &queries);
 
         let mut rows: Vec<Array> = Vec::with_capacity(fetched.documents.len());
@@ -1042,20 +1150,7 @@ impl Database {
             buffer: VecDeque::new(),
             done: false,
         };
-        Ok(Box::pin(futures_util::stream::unfold(pages, |mut pages| async move {
-            loop {
-                if let Some(document) = pages.buffer.pop_front() {
-                    return Some((Ok(document), pages));
-                }
-                if pages.done {
-                    return None;
-                }
-                if let Err(e) = pages.next().await {
-                    pages.done = true;
-                    return Some((Err(e), pages));
-                }
-            }
-        })))
+        Ok(cursor_stream(pages))
     }
 
     /// What `find()` checks of the cursor it is given for a joined or
@@ -1200,6 +1295,25 @@ impl Pages {
         self.cursor = last;
         Ok(())
     }
+}
+
+/// Builds the boxed cursor stream outside `async fn cursor` so the `Pin<Box<Unfold<...>>>`
+/// unsize coercion happens in a plain function rather than an async state machine.
+fn cursor_stream(pages: Pages) -> BoxStream<'static, Result<Document>> {
+    Box::pin(futures_util::stream::unfold(pages, |mut pages| async move {
+        loop {
+            if let Some(document) = pages.buffer.pop_front() {
+                return Some((Ok(document), pages));
+            }
+            if pages.done {
+                return None;
+            }
+            if let Err(e) = pages.next().await {
+                pages.done = true;
+                return Some((Err(e), pages));
+            }
+        }
+    }))
 }
 
 /// What `nextPageCheck()` returns: nothing to check, or the checks of a
@@ -1397,7 +1511,10 @@ fn tie_break_direction(
 /// none: the index answers only the distance.
 ///
 /// Fails as [`tie_break_direction`] does.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 pub(crate) fn add_tie_breaks(
     collection: &Collection,
     mut order_attributes: Vec<String>,

@@ -3,11 +3,12 @@ import type { Models } from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
 /**
- * New projects start with a web app for `localhost` only -- never for any
- * hostname (`*`), which would make the project's client API reachable with
- * credentials from every website. A `*` app added by hand is still flagged in
- * the app lists with the recommended next step. The Appwrite API is mocked at
- * the network layer and the real console pages are asserted.
+ * New projects start with no platforms: the Console adds none on its own, so
+ * no origin can reach the client API until the developer adds one. A `*` app
+ * (any hostname) added by hand makes the project's client API reachable with
+ * credentials from every website, so the app lists flag it with the
+ * recommended next step. The Appwrite API is mocked at the network layer and
+ * the real console pages are asserted.
  */
 
 const NOW = '2026-11-11T09:30:00.000+00:00'
@@ -229,9 +230,7 @@ async function useSelfHosted(page: Page) {
 }
 
 test.describe('wildcard web platform (mocked API)', () => {
-  test('a new project starts with a web app for localhost only', async ({
-    page,
-  }) => {
+  test('a new project starts with no platforms', async ({ page }) => {
     await useSelfHosted(page)
     const calls = await mockAppwriteApi(page)
 
@@ -243,22 +242,14 @@ test.describe('wildcard web platform (mocked API)', () => {
     await dialog.locator('#name').fill('Launch')
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
-    await expect.poll(() => calls.platformCreates.length).toBe(1)
+    await expect.poll(() => calls.projectCreates.length).toBe(1)
     const created = calls.projectCreates[0].postDataJSON()
-    const platform = calls.platformCreates[0]
-    expect(platform.headers()['x-appwrite-project']).toBe(created.projectId)
-    expect(platform.postDataJSON()).toMatchObject({
-      name: 'Local development',
-      hostname: 'localhost',
-    })
 
-    // The new project's overview lists it, with nothing to warn about.
+    // The new project opens without the Console adding a platform to it.
     await expect(page).toHaveURL(new RegExp(`/projects/${created.projectId}`), {
       timeout: 60_000,
     })
-    await expect(page.getByText('Local development').first()).toBeVisible({
-      timeout: 60_000,
-    })
+    expect(calls.platformCreates).toHaveLength(0)
     await expect(page.getByTestId('wildcard-platform-warning')).toHaveCount(0)
   })
 

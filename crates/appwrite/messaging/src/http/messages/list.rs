@@ -1,49 +1,40 @@
 //! `GET /v1/messaging/messages`: `Modules/Messaging/Http/Messages/XList.php`.
 
-use utopia_database::{PermissionType, Query};
 use utopia_http::Response;
-use utopia_validators::object::Text;
 
-use appwrite_core::database::cursor::{cursor_id, set_cursor};
-use appwrite_core::database::{LIMIT_COUNT, collections};
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::database::collections;
+use appwrite_core::platform::params::{Bool, QueryList, Text};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Result, ok, params};
 
-use super::redact_image_url;
 use crate::MESSAGES_READ;
-use crate::model::{self, MESSAGE};
+use crate::model::{Message, MessageList};
+
+params! { Params {
+    queries: param!("queries", QueryList(&collections::MESSAGES, "Messages"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: scheduledAt, deliveredAt, deliveredTotal, status, description, providerType, users, targets"),
+    search: param!("search", Text(256, ""), "Search term to filter your list results. Max length: 256 chars."),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/messages",
     name: "listMessages",
     scopes: MESSAGES_READ,
     resource: "messages",
-    action: action
+    summary: "List messages",
+    description: "Get a list of all messages from the current Appwrite project.",
+    group: "messages",
+    params: Params,
+    responses: &[ok!("messageList")],
+    serve: Rust(action)
 );
 
-/// `GET /v1/messaging/messages`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let mut queries = context.queries(&collections::MESSAGES)?;
-    let search = context.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
-    let include_total = context.optional_bool("total", true)?;
-
-    if !search.is_empty() {
-        queries.push(Query::search("search", &search));
-    }
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    if let Some(id) = cursor_id(&queries)? {
-        let cursor = db.authorization().skip(db.get_document("messages", &id, Vec::new(), false)).await?;
-        if cursor.is_empty() {
-            return Err(Error::with_message(
-                ErrorType::GeneralCursorNotFound,
-                format!("Message '{id}' for the 'cursor' value not found."),
-            ));
-        }
-        set_cursor(&mut queries, cursor);
-    }
-    let filters = Query::group_by_type(&queries)?.filters;
-    let messages = db.find("messages", queries, PermissionType::Read).await?;
-    let total = if include_total { db.count("messages", filters, Some(LIMIT_COUNT)).await? } else { 0 };
-    let messages: Vec<_> = messages.into_iter().map(|message| redact_image_url(context, message)).collect();
-    model::list(&MESSAGE, total, &messages)
+    let mut queries = params.queries;
+    queries.search(&params.search);
+    db.authorization().skip(queries.resolve_cursor::<Message>(&db, "messages", "Message", |_| true)).await?;
+    let (messages, total) = queries.find_page::<Message>(&db, "messages", params.total).await?;
+    let messages = messages.into_iter().map(|message| message.for_reader(context)).collect::<Result<_>>()?;
+    Ok(context.ok(&MessageList { total, messages }))
 }

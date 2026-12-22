@@ -26,14 +26,14 @@ pub(super) async fn track_access(context: &mut Context) {
     let threshold = now.add_seconds(-86_400);
     let state = context.state.clone();
     if !dry_run {
-        stamp_project(&state, &context.project, now);
+        stamp_project(&state, &context.project, now, context.scope());
     }
     let Some(user) = &context.user else { return };
     if context.target_user.is_some() || user.accessed_at.map(|a| a >= threshold).unwrap_or(false) {
         return;
     }
     let user_id = user.id.clone();
-    let user_seq = user.sequence;
+    let user_seq = user.sequence.clone();
     let in_project = !context.project.is_console() && context.mode != Mode::Admin;
     let team_ids: Vec<String> = if in_project {
         user.memberships.iter().filter(|m| m.confirm == Some(true)).map(|m| m.team_id.clone()).collect()
@@ -54,6 +54,7 @@ pub(super) async fn track_access(context: &mut Context) {
             Err(_) => return,
         }
     };
+    Databases::scope(&db, &context.scope());
     let teams_db = (!team_ids.is_empty()).then(|| db.clone());
     // Before the action, as in PHP: an action that writes the user returns
     // it with its access time, and the action reads it too.
@@ -64,20 +65,18 @@ pub(super) async fn track_access(context: &mut Context) {
         let updated = db.skip_filters(Some(skipped.as_slice()), db.update_document("users", &user_id, updates)).await;
         if let Err(e) = updated {
             tracing::warn!(error = %e, "user access update failed");
+            return false;
         }
+        true
     };
     // A dry run takes no lock: the lock is a write to Redis.
-    if dry_run {
-        stamp.await;
-    } else {
-        let _ = state.lock.try_with_key(&lock_key, stamp).await;
-    }
+    let saved = if dry_run { stamp.await } else { state.lock.try_with_key(&lock_key, stamp).await.unwrap_or(true) };
     // Outside the user's lock, as in PHP, and before the action: the write
     // moves the teams' `$updatedAt`, which the Teams routes answer with.
     if let Some(db) = teams_db {
         stamp_teams(&db, team_ids, now, threshold).await;
     }
-    if let Some(user) = context.user.as_mut() {
+    if saved && let Some(user) = context.user.as_mut() {
         user.accessed_at = Some(now);
     }
 }
@@ -105,7 +104,7 @@ async fn stamp_teams(db: &Database, team_ids: Vec<String>, now: Timestamp, thres
 /// Updates `project`'s `accessedAt` to `now` in the background when it is older than a day, once
 /// across the processes (the `lock:platform:projects:<id>:accessedAt` lock), without its
 /// sub-queries; the console's is never stamped. Not in shadow mode.
-pub(in crate::platform) fn stamp_project(state: &Arc<State>, project: &Arc<Project>, now: Timestamp) {
+pub(in crate::platform) fn stamp_project(state: &Arc<State>, project: &Arc<Project>, now: Timestamp, scope: String) {
     if state.is_shadow() || project.is_console() || project.accessed_at.is_some_and(|a| a >= now.add_seconds(-86_400)) {
         return;
     }
@@ -113,6 +112,7 @@ pub(in crate::platform) fn stamp_project(state: &Arc<State>, project: &Arc<Proje
     let state = state.clone();
     utopia_async::spawn(async move {
         let Ok(db) = state.databases.platform(Databases::unchecked()) else { return };
+        Databases::scope(&db, &scope);
         let key = format!("lock:platform:projects:{}:accessedAt", project.id);
         let state2 = state.clone();
         let _ = state

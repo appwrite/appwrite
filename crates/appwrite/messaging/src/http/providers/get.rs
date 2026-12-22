@@ -2,29 +2,35 @@
 
 use utopia_http::Response;
 
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::database::documents;
+use appwrite_core::platform::params::ProjectUid;
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Error, ErrorType, Result, ok, params};
 
 use crate::PROVIDERS_READ;
-use crate::http::uid;
-use crate::model::{self, PROVIDER};
+use crate::model::Provider;
+
+params! { Params {
+    provider_id: param!("providerId", ProjectUid, "Provider ID."),
+} }
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/providers/:providerId",
     name: "getProvider",
     scopes: PROVIDERS_READ,
     resource: "providers",
-    action: action
+    summary: "Get provider",
+    description: "Get a provider by its unique ID.\n",
+    group: "providers",
+    params: Params,
+    responses: &[ok!("provider")],
+    serve: Rust(action)
 );
 
-/// `GET /v1/messaging/providers/:providerId`.
-pub async fn action(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    let provider_id = context.required_str("providerId", &uid(&db))?;
-
-    let provider = db.get_document("providers", &provider_id, Vec::new(), false).await?;
-    if provider.is_empty() {
-        return Err(Error::new(ErrorType::ProviderNotFound));
-    }
-    model::one(&PROVIDER, &provider)
+    let provider = documents::get::<Provider>(&db, "providers", &params.provider_id)
+        .await?
+        .ok_or_else(|| Error::new(ErrorType::ProviderNotFound))?;
+    Ok(context.ok(&provider))
 }

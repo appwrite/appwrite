@@ -97,9 +97,9 @@ pub(crate) fn register_default_filters() {
     let defaults: [(&str, Arc<dyn Filter>); 7] = [
         ("json", Arc::new(JsonFilter)),
         ("datetime", Arc::new(DatetimeFilter)),
-        ("point", Arc::new(SpatialFilter(ColumnType::Point, 438, 454))),
-        ("linestring", Arc::new(SpatialFilter(ColumnType::Linestring, 476, 492))),
-        ("polygon", Arc::new(SpatialFilter(ColumnType::Polygon, 514, 530))),
+        ("point", Arc::new(SpatialFilter(ColumnType::Point, 436, 452))),
+        ("linestring", Arc::new(SpatialFilter(ColumnType::Linestring, 474, 490))),
+        ("polygon", Arc::new(SpatialFilter(ColumnType::Polygon, 512, 528))),
         ("vector", Arc::new(VectorFilter)),
         ("object", Arc::new(ObjectFilter)),
     ];
@@ -167,17 +167,59 @@ impl Database {
     /// Fails ([`crate::Kind::NotFound`]) for an unknown filter (`Filter:
     /// <name> not found`), and ([`crate::Kind::Database`]) with a filter's
     /// message when it fails.
-    pub async fn encode(
+    pub async fn encode(&self, collection: &Collection, document: Document, apply_defaults: bool) -> Result<Document> {
+        self.encode_inner(collection, document, apply_defaults, &[], false).await
+    }
+
+    /// [`Database::encode`], leaving attributes in `skip_encode` untouched (used by
+    /// `update_document` so unmodified attributes whose filters were skipped on read stay as
+    /// stored instead of being re-encoded or failing on unregistered filters).
+    pub(crate) async fn encode_skipping(
+        &self,
+        collection: &Collection,
+        document: Document,
+        apply_defaults: bool,
+        skip_encode: &[String],
+    ) -> Result<Document> {
+        self.encode_inner(collection, document, apply_defaults, skip_encode, false).await
+    }
+
+    /// [`Database::encode`] for a `find()` cursor document: skips filters that [`Database::decode`]
+    /// skipped under the current [`Database::is_filtering`] and [`Database::filter_exclusions`]
+    /// settings so a document returned by `find()` can be handed straight back to
+    /// `Query::cursor_after` / `Query::cursor_before` without double-encoding raw values or failing
+    /// on unregistered filters.
+    pub(crate) async fn encode_cursor(
+        &self,
+        collection: &Collection,
+        document: Document,
+        apply_defaults: bool,
+    ) -> Result<Document> {
+        self.encode_inner(collection, document, apply_defaults, &[], true).await
+    }
+
+    async fn encode_inner(
         &self,
         collection: &Collection,
         mut document: Document,
         apply_defaults: bool,
+        skip_encode: &[String],
+        respect_filter_settings: bool,
     ) -> Result<Document> {
         let attributes = collection.attributes_with(self.internal_attributes())?;
         let mut known: Vec<&str> = Vec::with_capacity(attributes.len());
+        let filtering = !respect_filter_settings || self.is_filtering();
+        let excluded: Vec<String> = if respect_filter_settings && filtering {
+            self.filter_exclusions().map(|e| e.iter().map(|(n, _)| n.clone()).collect()).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         for attribute in &attributes {
             let key = attribute.key.as_str();
             known.push(key);
+            if skip_encode.iter().any(|skipped| skipped == key) {
+                continue;
+            }
             let exists = document.has(key);
             let value = if exists { document.raw(key).cloned().unwrap_or(Value::Null) } else { Value::Null };
 
@@ -211,7 +253,8 @@ impl Database {
                 continue;
             }
             let mut value = value;
-            if !attribute.filters.is_empty()
+            if filtering
+                && !attribute.filters.is_empty()
                 && let Value::Array(nodes) = &mut value
             {
                 let keys: Vec<ArrayKey> = nodes.keys().map(|k| k.to_owned()).collect();
@@ -221,7 +264,9 @@ impl Database {
                         continue;
                     }
                     for filter in &attribute.filters {
-                        node = self.encode_attribute(filter, node, &document).await?;
+                        if !excluded.contains(filter) {
+                            node = self.encode_attribute(filter, node, &document).await?;
+                        }
                     }
                     nodes.set(k, node);
                 }
@@ -578,7 +623,7 @@ impl Database {
             let mut data = row;
             data.set(ArrayKey::Str(Str::from(document::COLLECTION)), Value::Str(Str::from(collection.id())));
             let joined = Document::from_row(data)?;
-            let joined = self.encode(collection, joined, false).await?;
+            let joined = self.encode_cursor(collection, joined, false).await?;
             let joined = self.cast_before(collection, joined)?;
             for key in &keys {
                 encoded.put(format!("{alias}.{key}"), joined.raw(key).cloned().unwrap_or(Value::Null));
@@ -906,15 +951,13 @@ fn tables_equal(a: &Array, b: &Array) -> bool {
     a.len() == b.len() && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && values_equal(va, vb))
 }
 
-// ---- The default filters (the closures of `registerDefaultFilters()`) ----
-
 /// Where PHP's `Database.php` is in the image the PHP runtime runs: the
 /// default filters' signatures (`file:line` of their closures) name it, and
 /// cache keys shared with PHP carry them.
 const DATABASE_PHP: &str = "/usr/src/code/vendor/utopia-php/database/src/Database/Database.php";
 
 /// The signature of a default filter whose closures start on `encode` and
-/// `decode` of `Database.php` 10.4.1.
+/// `decode` of `Database.php` 10.5.0.
 fn default_signature(encode: u32, decode: u32) -> String {
     format!("{DATABASE_PHP}:{encode}:{DATABASE_PHP}:{decode}")
 }
@@ -962,7 +1005,7 @@ impl Filter for JsonFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(360, 374)
+        default_signature(358, 372)
     }
 }
 
@@ -993,7 +1036,7 @@ impl Filter for DatetimeFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(407, 426)
+        default_signature(405, 424)
     }
 }
 
@@ -1069,7 +1112,7 @@ impl Filter for VectorFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(550, 569)
+        default_signature(548, 567)
     }
 }
 
@@ -1096,7 +1139,7 @@ impl Filter for ObjectFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(584, 594)
+        default_signature(582, 592)
     }
 }
 
@@ -1105,7 +1148,7 @@ mod tests {
     use super::*;
 
     /// Separate documents with the same attributes are equal, as in
-    /// utopia-php/database 10.4.1, at any depth; a changed attribute is not.
+    /// utopia-php/database 10.5.0, at any depth; a changed attribute is not.
     #[test]
     fn documents_equal_by_value() {
         let document = |json: &str| {
@@ -1183,7 +1226,7 @@ mod tests {
     }
 
     /// The default filters' signatures against the PHP source they name:
-    /// `Database.php` of utopia-php/database 10.4.1 at the path
+    /// `Database.php` of utopia-php/database 10.5.0 at the path
     /// `UTOPIA_DATABASE_PHP` names, when set. Each `self::addFilter(` of
     /// `registerDefaultFilters()` gives the start lines of its two closures.
     #[test]
@@ -1211,9 +1254,9 @@ mod tests {
         let defaults: [&dyn Filter; 7] = [
             &JsonFilter,
             &DatetimeFilter,
-            &SpatialFilter(ColumnType::Point, 438, 454),
-            &SpatialFilter(ColumnType::Linestring, 476, 492),
-            &SpatialFilter(ColumnType::Polygon, 514, 530),
+            &SpatialFilter(ColumnType::Point, 436, 452),
+            &SpatialFilter(ColumnType::Linestring, 474, 490),
+            &SpatialFilter(ColumnType::Polygon, 512, 528),
             &VectorFilter,
             &ObjectFilter,
         ];

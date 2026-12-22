@@ -125,6 +125,17 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Billing address has been removed from': '請求先住所を次から削除しました',
   'Billing address removed': '請求先住所を削除しました',
   'Billing address updated': '請求先住所を更新しました',
+  'Add your billing address': '請求先住所を追加してください',
+  'To comply with Indian government tax regulations, we are required to collect a valid billing address and a Goods and Services Tax Identification Number (GSTIN) from GST-registered businesses. Please provide accurate and up-to-date information to ensure correct tax calculation and invoicing.':
+    'インド政府の税務規則に従い、GST登録事業者からは有効な請求先住所と物品サービス税識別番号（GSTIN）をご提供いただく必要があります。正確な税額計算と請求書発行のため、正確で最新の情報をご入力ください。',
+  'Add a billing address': '請求先住所を追加',
+  'Billing address saved': '請求先住所を保存しました',
+  'Enter a valid 15-character GSTIN.': '有効な 15 文字の GSTIN を入力してください。',
+  'Enter a GSTIN to buy for a business.': '事業者として購入するには GSTIN を入力してください。',
+  GSTIN: 'GSTIN',
+  'Invoices use the billing address of the primary card.':
+    '請求書にはメインカードの請求先住所が使われます。',
+  'Postal code can be at most 10 characters.': '郵便番号は 10 文字以内で入力してください。',
   'Billing alerts': '請求アラート',
   'Billing and payment management only.': '請求と支払いの管理のみ。',
   'Brief summary of your issue': '問題の簡単な概要',
@@ -276,6 +287,7 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Email is required': 'メールは必須です',
   'Enable auto renewal': '自動更新を有効化',
   'Enable budget cap': '予算上限を有効化',
+  'Enable WHOIS privacy': 'WHOIS プライバシーを有効化',
   'Enter coupon code': 'クーポンコードを入力',
   'Enter domain name': 'ドメイン名を入力',
   'Enter organization name': '組織名を入力',
@@ -331,6 +343,14 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Failed to start transfer out': '転出の開始に失敗しました',
   'Failed to transfer domain': 'ドメインの移管に失敗しました',
   'Failed to update auto renewal': '自動更新の更新に失敗しました',
+  'Failed to update WHOIS privacy': 'WHOIS プライバシーの更新に失敗しました',
+  'Could not load this setting. Try again later.':
+    'この設定を読み込めませんでした。後でもう一度お試しください。',
+  'WHOIS privacy': 'WHOIS プライバシー',
+  'WHOIS privacy has been disabled': 'WHOIS プライバシーを無効にしました',
+  'WHOIS privacy has been enabled': 'WHOIS プライバシーを有効にしました',
+  "Hide the registrant's contact details from public WHOIS lookups. Free, for domain extensions that support it.":
+    '登録者の連絡先情報を公開 WHOIS 検索で非表示にします。対応するドメイン拡張子では無料です。',
   'Failed to update backup payment method':
     'バックアップ支払い方法の更新に失敗しました',
   'Failed to update billing address': '請求先住所の更新に失敗しました',
@@ -384,7 +404,6 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'マーケットプレイスでの発見用の任意ラベル。',
   'Only PNG, JPEG, or WebP images are supported':
     'PNG、JPEG、または WebP 画像のみサポートしています',
-  'Upload image': '画像をアップロード',
   Tags: 'タグ',
   'Import Zone File': 'ゾーンファイルをインポート',
   'Import zone file': 'ゾーンファイルをインポート',
@@ -753,6 +772,10 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Your billing address has been updated': '請求先住所を更新しました',
   'Your current plan includes up to': '現在のプランには次まで含まれます',
   'Your feedback': 'フィードバック',
+  'Could you add a bit more detail? A sentence on what went wrong helps us fix it.': 'もう少し詳しく教えていただけますか？何が問題だったかを一文書いていただけると改善に役立ちます。',
+  'How likely are you to recommend Appwrite to someone else?': 'Appwrite を他の人に勧める可能性はどのくらいありますか？',
+  'Not likely': '可能性は低い',
+  'Very likely': '可能性は非常に高い',
   'Your plan changes immediately.': 'プランはすぐに変更されます。',
   'Your support ticket has been submitted': 'サポートチケットを送信しました',
   'Your transfer code': '移管コード',
@@ -842,6 +865,10 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '開始するには最初の DNS レコードを追加してください',
   'Add your first app to share it with other organizations.':
     '他の組織と共有するには、最初のアプリを追加してください。',
+  'All resources except team management.':
+    'チーム管理を除くすべてのリソース。',
+  'Full control over all aspects including team management.':
+    'チーム管理を含むすべての項目を完全に管理できます。',
   'All resources except team management and billing writes.':
     'チーム管理と請求の書き込みを除くすべてのリソース。',
   'Allow OAuth2 Device Authorization Grant (RFC 8628).':
@@ -1378,8 +1405,20 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   Name: '名前',
   Nameserver: 'ネームサーバー',
   Nameservers: 'ネームサーバー',
+  'DNS managed by Appwrite': 'DNS は Appwrite が管理',
+  'Renews automatically': '自動更新',
+  'Auto renewal off': '自動更新オフ',
+  'Expires in {count} days': 'あと {count} 日で期限切れ',
+  'Expires tomorrow': '明日期限切れ',
   'Nameservers not pointed to Appwrite':
     'ネームサーバーが Appwrite を指していません',
+  'Registrant verification pending': '登録者の確認待ち',
+  'Registrant verification overdue': '登録者の確認期限切れ',
+  "Verify the registrant's email address": '登録者のメールアドレスを確認してください',
+  'A verification link was sent to {email}. Open it by {date}, or the domain can be suspended.':
+    '{email} に確認リンクを送信しました。{date} までに開かない場合、ドメインが停止されることがあります。',
+  'A verification link was sent to {email} and was due by {date}. The domain can be suspended until the link is opened.':
+    '{email} に送信した確認リンクの期限は {date} でした。リンクが開かれるまで、ドメインが停止されることがあります。',
   'Appwrite nameservers': 'Appwrite のネームサーバー',
   'External nameservers': '外部のネームサーバー',
   Network: 'ネットワーク',
@@ -1975,4 +2014,64 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Invoices are in billing.': '請求書は「請求」で確認できます。',
   'Now included': 'プランに含まれるもの',
   'Go to organization': '組織へ移動',
+
+  // Compliance page (/compliance)
+  'You aren\'t a member of any organization yet.':
+    'まだどの組織にも所属していません。',
+  'Agreements and guides':
+    '契約とガイド',
+  'Everything your legal and security teams usually ask for.':
+    '法務チームやセキュリティチームから求められる資料をまとめています。',
+  'Sign it and send a copy to':
+    '署名のうえ、写しを次の宛先に送付してください:',
+  'Need more for your security review?':
+    'セキュリティレビューにさらに資料が必要ですか?',
+  'Explore Enterprise':
+    'Enterprise を見る',
+  'HIPAA on Appwrite':
+    'Appwrite と HIPAA',
+  'Shared responsibilities and how to set up projects that store PHI.':
+    '責任分担と、PHI を保存するプロジェクトの設定方法。',
+  'Read the guide':
+    'ガイドを読む',
+  'How Appwrite processes personal data of EU residents on your behalf.':
+    'Appwrite がお客様に代わって EU 居住者の個人データを処理する方法。',
+  'How data is encrypted in transit and at rest.':
+    '転送中および保存時のデータ暗号化の仕組み。',
+  'Only organization owners can manage compliance.':
+    'コンプライアンスを管理できるのは組織のオーナーのみです。',
+  'Ends with this billing cycle':
+    '今回の請求期間の終了とともに終了',
+  'Waiting for payment confirmation':
+    '支払いの確認待ち',
+  'Review payment':
+    '支払いを確認',
+  'Not on this plan':
+    '現在のプランでは利用不可',
+  'Requires a plan upgrade':
+    'プランのアップグレードが必要',
+  'Contact sales to add a BAA':
+    'BAA の追加は営業にお問い合わせください',
+  'What the audit covers and how to add the report to an organization.':
+    '監査の対象範囲と、組織にレポートを追加する方法。',
+  'Paid add-on':
+    '有料アドオン',
+  'Priced and enabled by sales':
+    '料金設定と有効化は営業が担当',
+  'Request add-on':
+    'アドオンを依頼',
+  'Add a business associate agreement, single sign-on, or the SOC 2 report to any of your organizations, and get the documents your security review needs.':
+    'どの組織にもビジネスアソシエイト契約、シングルサインオン、SOC 2 レポートを追加でき、セキュリティレビューに必要な書類も入手できます。',
+  'Add the BAA to each organization that stores, processes, or transmits protected health information (PHI), single sign-on to sign your team in through your identity provider, and the SOC 2 report when your customers or auditors ask for it.':
+    '保護対象保健情報 (PHI) を保存、処理、または送信する組織には BAA を、チームが自社の ID プロバイダー経由でサインインできるようにするにはシングルサインオンを、顧客や監査人から求められた場合は SOC 2 レポートを追加してください。',
+  'Each add-on is billed to its organization\'s subscription. You\'ll see the price before you confirm. Only organization owners can enable add-ons.':
+    '各アドオンはその組織のサブスクリプションに請求されます。料金は確定前に表示されます。アドオンを有効にできるのは組織のオーナーのみです。',
+  'Custom agreements, help with security questionnaires, and SLAs, with SOC 2, the BAA, and SSO included. Our team will walk you through Enterprise.':
+    '個別契約、セキュリティ質問票への対応支援、SLA に加え、SOC 2、BAA、SSO も含まれます。Enterprise プランについては担当チームがご案内します。',
+  'Ready when your next billing cycle starts':
+    '次の請求期間の開始時に利用可能',
+  'Contact sales to add single sign-on':
+    'シングルサインオンの追加は営業にお問い合わせください',
+  'Enable SSO':
+    'SSO を有効にする',
 }

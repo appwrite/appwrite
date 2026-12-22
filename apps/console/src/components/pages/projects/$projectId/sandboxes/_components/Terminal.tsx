@@ -27,6 +27,8 @@ type State =
 interface TerminalProps {
   projectId: string
   sandboxId: string
+  /** Whether this terminal is the one on screen; it takes focus when it becomes so. */
+  active?: boolean
 }
 
 /**
@@ -34,7 +36,11 @@ interface TerminalProps {
  * is read by long polling from a byte offset, keystrokes are posted as input,
  * and the process is killed when the terminal closes.
  */
-export function Terminal({ projectId, sandboxId }: TerminalProps) {
+export function Terminal({
+  projectId,
+  sandboxId,
+  active = true,
+}: TerminalProps) {
   const t = useT()
   const { resolvedTheme } = useTheme()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -144,30 +150,43 @@ export function Terminal({ projectId, sandboxId }: TerminalProps) {
         void flushInput()
       })
 
+      // Refit only on a real change of size, and tell the shell only when
+      // its grid changed: a reflow redraws the prompt and shifts the output.
+      let cols = 0
+      let rows = 0
+      const resize = () => {
+        if (!terminal || !processId) return
+        if (terminal.cols === cols && terminal.rows === rows) return
+        cols = terminal.cols
+        rows = terminal.rows
+        void sandboxes
+          .updateProcessSize({ sandboxId, processId, cols, rows })
+          .catch(() => {
+            // Forget the size so the next observation sends it again.
+            cols = 0
+            rows = 0
+          })
+      }
       observer = new ResizeObserver(() => {
         clearTimeout(resizeTimer)
         resizeTimer = setTimeout(() => {
           if (disposed || !terminal) return
+          if (container.clientWidth === 0 || container.clientHeight === 0)
+            return
           fit.fit()
-          if (!processId) return
-          void sandboxes
-            .updateProcessSize({
-              sandboxId,
-              processId,
-              cols: terminal.cols,
-              rows: terminal.rows,
-            })
-            .catch(() => undefined)
+          resize()
         }, RESIZE_DELAY)
       })
       observer.observe(container)
 
       try {
+        cols = terminal.cols
+        rows = terminal.rows
         const process = await sandboxes.createProcess({
           sandboxId,
           pty: true,
-          cols: terminal.cols,
-          rows: terminal.rows,
+          cols,
+          rows,
         })
         if (disposed) {
           void sandboxes
@@ -176,6 +195,8 @@ export function Terminal({ projectId, sandboxId }: TerminalProps) {
           return
         }
         processId = process.$id
+        // The panel may have changed size while the shell started.
+        resize()
         setState({ kind: 'running' })
         terminal.focus()
         void flushInput()
@@ -209,23 +230,26 @@ export function Terminal({ projectId, sandboxId }: TerminalProps) {
     }
   }, [resolvedTheme])
 
+  // A terminal shown again takes the keyboard back.
+  useEffect(() => {
+    if (active) terminalRef.current?.focus()
+  }, [active])
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="relative h-[480px] overflow-hidden rounded-lg border border-border bg-card p-3">
-        <div ref={containerRef} className="h-full w-full" />
-        {state.kind === 'starting' && (
-          <div className="absolute inset-0 flex items-center justify-center text-[13px] text-muted-foreground">
-            {t('Starting terminal...')}
-          </div>
-        )}
-        {state.kind === 'error' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card/90 px-6 text-center">
-            <p className="text-[13px] text-destructive">{state.message}</p>
-          </div>
-        )}
-      </div>
+    <div className="relative h-full min-h-0 w-full px-3 pt-3 pb-1">
+      <div ref={containerRef} className="h-full w-full" />
+      {state.kind === 'starting' && (
+        <div className="absolute inset-0 flex items-center justify-center text-[13px] text-muted-foreground">
+          {t('Starting terminal...')}
+        </div>
+      )}
+      {state.kind === 'error' && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card/90 px-6 text-center">
+          <p className="text-[13px] text-destructive">{state.message}</p>
+        </div>
+      )}
       {(state.kind === 'exited' || state.kind === 'error') && (
-        <div className="flex justify-end">
+        <div className="absolute end-4 bottom-4">
           <Button
             variant="outline"
             size="sm"

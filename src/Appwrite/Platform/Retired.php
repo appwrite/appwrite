@@ -1,0 +1,326 @@
+<?php
+
+namespace Appwrite\Platform;
+
+use Appwrite\Utopia\Request;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\ResponseInterface;
+use Swoole\Http\Response as SwooleResponse;
+use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
+use Utopia\Client\Client;
+use Utopia\Client\Psr18\ResponseStreamingClientInterface;
+use Utopia\Psr7\Request\Factory;
+use Utopia\System\System;
+
+/**
+ * The modules with no PHP code left: the Rust API serves them (`appwrite_server::RETIRED`, which
+ * crates/appwrite/server/tests/labels.rs holds to this list).
+ *
+ * A proxy sends their routes to the Rust API. What still reaches this process for one of them
+ * came from inside the network (the migrations worker, a build, a function that calls
+ * `http://appwrite/v1`), so it is sent on to the Rust API as it arrived and answered with what
+ * the Rust API answers.
+ */
+final class Retired
+{
+    public const array MODULES = ['users', 'storage', 'teams'];
+
+    /** Set by the Rust API on what it declines to this process: never sent back. */
+    private const string DECLINED = 'x-appwrite-fallback';
+
+    /** Stay below Swoole's 2 MiB default `buffer_output_size` when relaying large downloads. */
+    private const int WRITE_CHUNK_SIZE = 1_048_576;
+
+    private const array HOP = [
+        'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection',
+        'te', 'trailer', 'transfer-encoding', 'upgrade', 'content-length',
+    ];
+
+    private ClientInterface $client;
+
+    public function __construct(private readonly string $endpoint, ?ClientInterface $client = null)
+    {
+        $this->client = $client ?? (new Client(new CurlAdapter(options: [CURLOPT_PATH_AS_IS => true])))
+            ->withConnectTimeout(3)
+            ->withTimeout(120);
+    }
+
+    /** Whether `$request` is for a retired module and did not come from the Rust API. */
+    public static function serves(Request $request): bool
+    {
+        if ($request->getHeaderLine(self::DECLINED) !== '') {
+            return false;
+        }
+
+        $uri = $request->getURI();
+        foreach (self::MODULES as $module) {
+            if ($uri === "/v1/$module" || \str_starts_with($uri, "/v1/$module/")) {
+                // Cloud also registers installations and SSO under /v1/teams.
+                return $module !== 'teams' || self::servesTeams($request->getMethod(), $uri);
+            }
+        }
+
+        return false;
+    }
+
+    private static function servesTeams(string $method, string $uri): bool
+    {
+        if (\str_contains($uri, '//')) {
+            return false;
+        }
+
+        // Only the segments after /v1/teams distinguish these routes.
+        $segments = \array_slice(\explode('/', \rtrim($uri, '/')), 3);
+        $read = $method === 'GET' || $method === 'HEAD';
+
+        return match (\count($segments)) {
+            0 => $read || $method === 'POST',
+            1 => $read || $method === 'PUT' || $method === 'DELETE',
+            2 => match ($segments[1]) {
+                'prefs' => $read || $method === 'PUT',
+                'memberships' => $read || $method === 'POST',
+                default => false,
+            },
+            3 => $segments[1] === 'memberships' && ($read || $method === 'PATCH' || $method === 'DELETE'),
+            4 => $segments[1] === 'memberships' && $segments[3] === 'status' && $method === 'PATCH',
+            default => false,
+        };
+    }
+
+    /** Returns the Rust API endpoint for `$request`, supporting split Storage deployments. */
+    public static function endpoint(Request $request): string
+    {
+        $uri = $request->getURI();
+        if ($uri === '/v1/storage' || \str_starts_with($uri, '/v1/storage/')) {
+            return System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
+        }
+
+        return System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
+    }
+
+    /** Answers `$request` with the Rust API's response to it, or 502 when it cannot be reached. */
+    public function forward(Request $request, SwooleResponse $response): int
+    {
+        $headers = $request->getHeaders();
+        $connection = \explode(',', \strtolower($request->getHeaderLine('connection')));
+        // `Accept-Encoding` is the caller's, or `identity`: the client then leaves the reply's
+        // encoding alone, and it is relayed as the Rust API sent it.
+        foreach ([...self::HOP, ...$connection] as $name) {
+            unset($headers[\trim($name)]);
+        }
+
+        $headers['accept-encoding'] ??= ['identity'];
+
+        $peer = $request->getServer('remote_addr');
+        if ($peer) {
+            $chain = \implode(', ', (array) ($headers['x-forwarded-for'] ?? []));
+            $headers['x-forwarded-for'] = [$chain === '' ? $peer : $chain . ', ' . $peer];
+        }
+
+        $query = (string) $request->getServer('query_string', '');
+        $uri = \rtrim($this->endpoint, '/') . $request->getURI() . ($query === '' ? '' : '?' . $query);
+
+        try {
+            $body = $request->getRawPayload();
+            $contentType = $request->getHeaderLine('content-type', 'application/json');
+
+            if ($body === '' && \str_starts_with(\strtolower($contentType), 'multipart/form-data')) {
+                [$body, $contentType] = self::encodeMultipart($request);
+                $headers['content-type'] = [$contentType];
+            }
+
+            $outgoing = $body === ''
+                ? (new Factory())->createRequest($request->getMethod(), $uri)
+                : (new Factory())->body($request->getMethod(), $uri, $body, $contentType);
+            // Apply Host after the URI is set, which replaces the Host header.
+            foreach ($headers as $name => $values) {
+                $outgoing = $outgoing->withHeader($name, $values);
+            }
+        } catch (\Throwable $error) {
+            \error_log('Forwarding ' . $request->getURI() . ' to the Rust API failed: ' . $error::class);
+            return self::sendUnavailable($response);
+        }
+
+        if ($this->client instanceof ResponseStreamingClientInterface && $this->client->supportsResponseStreaming()) {
+            $meta = null;
+            $flushed = false;
+            $status = 502;
+            $buffer = '';
+            $onResponse = static function (ResponseInterface $answer) use (&$meta, &$status): void {
+                $meta = $answer;
+                $status = $answer->getStatusCode();
+            };
+            $writeChunk = static function (string $chunk) use ($response, &$meta, &$flushed, &$buffer): void {
+                if ($chunk === '') {
+                    return;
+                }
+                if ($flushed) {
+                    self::writeChunks($response, $chunk);
+                    return;
+                }
+                if (\strlen($buffer) + \strlen($chunk) <= self::WRITE_CHUNK_SIZE) {
+                    $buffer .= $chunk;
+                    return;
+                }
+                if ($meta !== null) {
+                    self::writeResponseHeaders($meta, $response);
+                }
+                $flushed = true;
+                if ($buffer !== '') {
+                    self::writeChunks($response, $buffer);
+                    $buffer = '';
+                }
+                self::writeChunks($response, $chunk);
+            };
+
+            try {
+                $answer = $this->client->stream($outgoing, $writeChunk, $onResponse);
+                $status = $answer->getStatusCode();
+                if ($flushed) {
+                    $response->end();
+                } else {
+                    self::writeResponseHeaders($meta ?? $answer, $response);
+                    $response->end($buffer);
+                }
+
+                return $status;
+            } catch (\Throwable $error) {
+                \error_log('Forwarding ' . $request->getURI() . ' to the Rust API failed: ' . $error::class);
+                if ($flushed) {
+                    $response->close();
+                    return $status;
+                }
+
+                return self::sendUnavailable($response);
+            }
+        }
+
+        try {
+            $answer = $this->client->sendRequest($outgoing);
+        } catch (\Throwable $error) {
+            \error_log('Forwarding ' . $request->getURI() . ' to the Rust API failed: ' . $error::class);
+            return self::sendUnavailable($response);
+        }
+
+        self::writeResponseHeaders($answer, $response);
+        $reply = (string) $answer->getBody();
+        if (\strlen($reply) <= self::WRITE_CHUNK_SIZE) {
+            $response->end($reply);
+        } else {
+            self::writeChunks($response, $reply);
+            $response->end();
+        }
+
+        return $answer->getStatusCode();
+    }
+
+    private static function sendUnavailable(SwooleResponse $response): int
+    {
+        $response->status(502);
+        $response->header('Content-Type', 'application/json');
+        $response->end(\json_encode([
+            'message' => 'The Rust API, which serves this route, could not be reached.',
+            'code' => 502,
+            'type' => 'general_server_error',
+        ]));
+
+        return 502;
+    }
+
+    private static function writeResponseHeaders(ResponseInterface $answer, SwooleResponse $response): void
+    {
+        $response->status($answer->getStatusCode());
+        foreach ($answer->getHeaders() as $name => $values) {
+            $name = \strtolower((string) $name);
+            if (\in_array($name, self::HOP, true)) {
+                continue;
+            }
+            // Preserve each Set-Cookie line, including attributes and commas in Expires.
+            $values = \array_map('strval', (array) $values);
+            $response->header($name, $name === 'set-cookie' ? $values : \implode(', ', $values));
+        }
+    }
+
+    private static function writeChunks(SwooleResponse $response, string $body): void
+    {
+        $length = \strlen($body);
+        if ($length <= self::WRITE_CHUNK_SIZE) {
+            $response->write($body);
+            return;
+        }
+
+        for ($offset = 0; $offset < $length; $offset += self::WRITE_CHUNK_SIZE) {
+            $response->write(\substr($body, $offset, self::WRITE_CHUNK_SIZE));
+        }
+    }
+
+    /**
+     * Rebuilds a `multipart/form-data` payload from Swoole's parsed `$post` and `$files` maps.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private static function encodeMultipart(Request $request): array
+    {
+        $boundary = '----AppwriteRetiredForward' . \bin2hex(\random_bytes(16));
+        $swoole = $request->getSwooleRequest();
+        $parts = '';
+
+        foreach ((array) ($swoole->post ?? []) as $name => $value) {
+            self::appendField($parts, $boundary, (string) $name, $value);
+        }
+
+        foreach ((array) ($swoole->files ?? []) as $name => $file) {
+            if (\is_array($file)) {
+                self::appendFile($parts, $boundary, (string) $name, $file);
+            }
+        }
+
+        $parts .= "--{$boundary}--\r\n";
+
+        return [$parts, "multipart/form-data; boundary={$boundary}"];
+    }
+
+    private static function appendField(string &$parts, string $boundary, string $name, mixed $value): void
+    {
+        if (\is_array($value)) {
+            foreach ($value as $key => $nested) {
+                self::appendField($parts, $boundary, "{$name}[{$key}]", $nested);
+            }
+
+            return;
+        }
+
+        $safeName = \str_replace(["\r", "\n", '"'], '', $name);
+        $parts .= "--{$boundary}\r\n"
+            . "Content-Disposition: form-data; name=\"{$safeName}\"\r\n\r\n"
+            . (string) $value . "\r\n";
+    }
+
+    /**
+     * @param array<string, mixed> $file
+     */
+    private static function appendFile(string &$parts, string $boundary, string $name, array $file): void
+    {
+        $tmpName = $file['tmp_name'] ?? '';
+        $filename = (string) ($file['name'] ?? '');
+        $mimeType = (string) ($file['type'] ?? 'application/octet-stream');
+
+        if (!\is_string($tmpName) || $tmpName === '' || !\is_file($tmpName)) {
+            return;
+        }
+
+        $contents = \file_get_contents($tmpName);
+        if ($contents === false) {
+            return;
+        }
+
+        $safeName = \str_replace(["\r", "\n", '"'], '', $name);
+        $safeFilename = \str_replace(["\r", "\n", '"'], '', $filename);
+        $safeType = \str_replace(["\r", "\n"], '', $mimeType !== '' ? $mimeType : 'application/octet-stream');
+
+        $parts .= "--{$boundary}\r\n"
+            . "Content-Disposition: form-data; name=\"{$safeName}\"; filename=\"{$safeFilename}\"\r\n"
+            . "Content-Type: {$safeType}\r\n\r\n"
+            . $contents . "\r\n";
+    }
+}

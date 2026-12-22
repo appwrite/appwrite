@@ -1,24 +1,34 @@
-//! Email addresses (parsed, validated, canonicalized per mail [`Provider`]), optional embedded
-//! free/disposable domain lists (`lists` feature), request validators (`service` feature), and
-//! async outgoing [`Mail`] delivery with mandatory [`Unsubscribe`] enforcement over pluggable
-//! [`Transport`] backends (`mail` feature).
+//! Email addresses and outgoing mail.
+//!
+//! [`Email`] parses an address (trimmed, lower-cased, split at its single `@`), validates it, and
+//! gives its canonical form with its mail [`Provider`]'s aliases removed (Gmail's `+tags` and
+//! dots, for example), so one mailbox counts once. The rest is behind Cargo features: embedded
+//! free and disposable domain lists (`lists`), request validators (`service`), and async
+//! outgoing `Mail` delivery that enforces an `Unsubscribe` policy before any `Transport` is
+//! called (`mail`).
 //!
 //! ## Naming
 //!
 //! - [`Email`] — a parsed email address (`local@domain`).
 //! - [`Provider`] — a mailbox provider (`Gmail`, `Outlook`, `Yahoo`, …) for canonicalization.
-//! - [`Mail`] *(feature `mail`)* — an outgoing email message (`from`, `to`, `subject`, `html`, `attachments`, `headers`).
-//! - [`Transport`] *(feature `mail`)* — an email delivery backend (`SmtpTransport`, `ResendTransport`, `MailgunTransport`, `SendGridTransport`, `MockTransport`).
-//! - [`Mailer`] *(feature `mail`)* — pairs a [`Transport`] with an [`Unsubscribe`] policy so unsubscribe rules are enforced before any transport is called.
+//! - `Mail` *(feature `mail`)* — an outgoing email message (`from`, `to`, `subject`, `html`, `attachments`, `headers`).
+//! - `Transport` *(feature `mail`)* — an email delivery backend (`SmtpTransport`, `ResendTransport`, `MailgunTransport`, `SendGridTransport`, `SesTransport`, `BirdTransport`, `MockTransport`).
+//! - `Mailer` *(feature `mail`)* — pairs a `Transport` with an `Unsubscribe` policy so unsubscribe rules are enforced before any transport is called.
 //!
 //! ## Cargo features
 //!
-//! - `lists` *(default)* — embeds compile-time hash tables (`build.rs`) for free and disposable domains (`Lists`, `DomainList`). Disable via `default-features = false` when you only need parsing or sending.
-//! - `service` — enables `Address` (parsed domain via `utopia-domains`) and `utopia-validators` request validators (implies `lists`), used by Rust services and the PHP extension's `Utopia\Emails\Validator\*` (`emails-validators`).
-//! - `mail` — enables [`Mail`], [`Mailer`], [`Transport`], [`Unsubscribe`] / [`OneClickPolicy`], and the built-in transports (`SmtpTransport`, `ResendTransport`, `MailgunTransport`, `SendGridTransport`, `MockTransport`).
-//! - `telemetry` — records OpenTelemetry `messaging.send` counters in [`Mailer`] (implies `mail`).
+//! - `lists` *(default)* — embeds compile-time hash tables (`build.rs`) for free and disposable domains ([`Lists`], [`DomainList`]). Disable via `default-features = false` when you only need parsing or sending.
+//! - `service` — enables `Address` (parsed domain via `utopia-domains`) and `utopia-validators` request validators (implies `lists`).
+//! - `mail` — enables `Mail`, `Mailer`, `Transport`, `Unsubscribe` / `OneClickPolicy`, and the built-in transports (`SmtpTransport`, `ResendTransport`, `MailgunTransport`, `SendGridTransport`, `SesTransport`, `BirdTransport`, `MockTransport`).
+//! - `telemetry` — records OpenTelemetry `messaging.send` counters in `Mailer` (implies `mail`).
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/emails`. The `service` feature's validators also back the PHP
+//! extension's `Utopia\Emails\Validator\*` classes (`emails-validators`).
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod canonicals;
 mod email;
@@ -68,8 +78,8 @@ pub use crate::template::{
 };
 #[cfg(feature = "mail")]
 pub use crate::transports::{
-    MailgunConfig, MailgunTransport, MockTransport, ResendConfig, ResendTransport, SendGridConfig, SendGridTransport,
-    SmtpConfig, SmtpTransport, parse_smtp_hosts,
+    BirdCategory, BirdTransport, MailgunConfig, MailgunTransport, MockTransport, ResendConfig, ResendTransport,
+    SendGridConfig, SendGridTransport, SesTransport, SmtpConfig, SmtpTransport, parse_smtp_hosts,
 };
 #[cfg(feature = "mail")]
 pub use crate::unsubscribe::{

@@ -146,6 +146,10 @@ impl Adapter for Spy {
         self
     }
 
+    fn pool_name(&self) -> Option<&str> {
+        self.inner.pool_name()
+    }
+
     fn capabilities(&self) -> Capabilities {
         let mut capabilities = self.inner.capabilities();
         for capability in self.without.lock().unwrap().iter() {
@@ -349,6 +353,10 @@ impl Adapter for Spy {
 
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool> {
         self.inner.delete_index(collection, key).await
+    }
+
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.inner.shared_indexes(collection, owner).await
     }
 
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {

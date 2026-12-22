@@ -80,7 +80,7 @@ jobs:
   changes:
     name: Console / Changes
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-changes/runner=standard
     outputs:
       preview: ${{ steps.changes.outputs.preview }}
     steps:
@@ -110,12 +110,7 @@ jobs:
       always()
       && (needs.changes.outputs.preview == 'true'
       || (github.event_name == 'workflow_dispatch' && inputs.platform == 'console'))
-    # gcrunner refuses jobs from forks; those build the image without the layer cache.
-    runs-on: >-
-      ${{ (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
-      && format('gcrunner={0}-console/runner=build', github.run_id)
-      || 'ubuntu-24.04' }}
+    runs-on: gcrunner=${{ github.run_id }}-console/runner=build
     timeout-minutes: 40
     steps:
       - name: Checkout repository

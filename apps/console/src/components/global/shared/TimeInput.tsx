@@ -20,7 +20,8 @@ export type TimeInputValue = {
 
 type TimeSegment = keyof TimeInputValue
 
-const SEGMENT_ORDER: TimeSegment[] = ['hour', 'minute', 'second']
+const HOURS_AND_MINUTES: TimeSegment[] = ['hour', 'minute']
+const SEGMENT_ORDER: TimeSegment[] = [...HOURS_AND_MINUTES, 'second']
 const SEGMENT_MAX: Record<TimeSegment, number> = {
   hour: 23,
   minute: 59,
@@ -250,9 +251,7 @@ export function TimeInput({
   const secondRef = useRef<HTMLInputElement>(null)
   const [activeSegment, setActiveSegment] = useState<TimeSegment>('hour')
 
-  const visibleSegments = showSeconds
-    ? SEGMENT_ORDER
-    : (['hour', 'minute'] as TimeSegment[])
+  const visibleSegments = showSeconds ? SEGMENT_ORDER : HOURS_AND_MINUTES
 
   const focusSegment = useCallback((segment: TimeSegment) => {
     setActiveSegment(segment)

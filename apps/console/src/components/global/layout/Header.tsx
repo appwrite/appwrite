@@ -10,35 +10,35 @@ import {
   MessageSquare,
   ChevronDown,
   LogOut,
-  User,
   Menu,
   Copy,
   Check,
   BotMessageSquare,
   Shield,
+  ShieldCheck,
+  ShieldOff,
   Plus,
   Database,
   Users,
   Folder,
-  FolderOpen,
   Zap,
   Globe,
+  Gauge,
+  GitPullRequest,
   Building2,
   FolderPlus,
   Plug2,
   ArrowUpCircle,
   ArrowLeft,
-  DatabaseZap,
   PanelsTopLeft,
-  ShieldAlert,
   TriangleAlert,
-  Sparkles,
   Eye,
   EyeOff,
   Home,
   LayoutDashboard,
   BookOpen,
   Clock,
+  MessageSquarePlus,
 } from 'lucide-react'
 import {
   useAuth,
@@ -73,6 +73,7 @@ const DEFAULT_CONSOLE_HEADER_DATA: ConsoleHeaderDataSnapshot = {
   zeroAccount: false,
   organizationPlan: undefined,
   isPlanFetched: false,
+  reviewsEnabled: false,
 }
 import {
   canShowConnectSection,
@@ -84,9 +85,17 @@ import {
   canCreateSite,
   canWriteTopics,
   canWriteRules,
-  canShowOrgDomainsTab,
+  canWriteSandboxes,
+  canCreateVideo,
+  canCreateAnalyticsProperty,
+  canWriteMonitors,
+  canWriteReviewRepositories,
+  canSeeProjectNavItem,
   canShowOrgBillingNav,
 } from '@/lib/console-access-checks'
+import { VIDEOS_PRODUCT_ICON as VideosIcon } from '@/lib/videos/product-icon'
+import { ANALYTICS_PRODUCT_ICON as AnalyticsIcon } from '@/lib/analytics/product-icon'
+import { SANDBOXES_PRODUCT_ICON as SandboxesIcon } from '@/lib/sandboxes/product-icon'
 import { useAnalytics } from '@/hooks/use-analytics'
 import {
   UPGRADE_ENTRY_TEST,
@@ -149,6 +158,8 @@ import { resolveInitHref } from '@/lib/init/links'
 import { usePlatform } from '@/hooks/use-keyboard-shortcuts'
 import { formatDisplayKeys } from '@/lib/keyboard-shortcuts/display'
 import { ShortcutGlyphs } from '@/components/global/shared/ShortcutGlyphs'
+import { BeepHeaderPromo } from '@/components/global/shared/beep-header/BeepHeaderPromo'
+import { TerraformPromoPopover } from '@/components/global/shared/TerraformPromoPopover'
 import { AGENT_TOGGLE_SHORTCUT_RAW } from '@/lib/assistant/agent-shortcuts'
 import { useChangelogNavBadge } from '@/hooks/use-changelog-nav-badge'
 import {
@@ -169,8 +180,6 @@ import {
   MarketingSolutionsNavPopover,
 } from '@/components/pages/marketing/MarketingSolutionsNavMenu'
 import { MarketingGitHubStarsLink } from '@/components/pages/marketing/MarketingGitHubStarsLink'
-import { InitWordmark } from '@/components/pages/init/_components/InitWordmark'
-import { isInitSurfaceEnabled } from '@/lib/init/init-surface'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
 
@@ -225,9 +234,9 @@ const SupportPopoverLazy = lazy(() =>
     default: m.SupportPopover,
   })),
 )
-const FeedbackPopoverLazy = lazy(() =>
-  import('@/components/global/shared/FeedbackPopover').then((m) => ({
-    default: m.FeedbackPopover,
+const FeedbackDialogLazy = lazy(() =>
+  import('@/components/global/shared/FeedbackDialog').then((m) => ({
+    default: m.FeedbackDialog,
   })),
 )
 const ExperimentsPopoverLazy = lazy(() =>
@@ -520,27 +529,6 @@ function MarketingMobileNavLink({
   )
 }
 
-/** Init week wordmark linking to `/init`; sits before the GitHub stars link. */
-function MarketingInitLink({ mobile = false }: { mobile?: boolean }) {
-  const link = (
-    <Link
-      to="/init"
-      aria-label="Appwrite Init"
-      {...analyticsAttrs('marketing-nav-init')}
-      className={
-        mobile
-          ? 'link-unstyled flex h-10 w-full items-center justify-start rounded-md px-3 text-foreground transition-colors hover:bg-accent'
-          : cn(MARKETING_NAV_LINK_CLASS, 'text-foreground')
-      }
-      activeProps={{ className: MARKETING_NAV_LINK_ACTIVE_CLASS }}
-    >
-      <InitWordmark className="h-3.5" />
-    </Link>
-  )
-
-  return mobile ? <SheetClose asChild>{link}</SheetClose> : link
-}
-
 interface ConsoleHeaderProps {
   onMenuClick?: () => void
   className?: string
@@ -600,13 +588,19 @@ export function ConsoleHeader({
   const [copiedField, setCopiedField] = useState<string | null>(null)
   const [impersonateDialogOpen, setImpersonateDialogOpen] = useState(false)
   const [switchAccountDialogOpen, setSwitchAccountDialogOpen] = useState(false)
+  const [feedbackDialogOpen, setFeedbackDialogOpen] = useState(false)
   const projectConnectDialog = useProjectConnectDialog()
   const [themeMounted, setThemeMounted] = useState(false)
   const { theme, resolvedTheme } = useTheme()
 
   useEffect(() => {
-    setThemeMounted(true)
-  }, [])
+    if (
+      getConsoleHeaderLogoClass(theme, resolvedTheme, true) !==
+      getConsoleHeaderLogoClass(theme, resolvedTheme, false)
+    ) {
+      setThemeMounted(true)
+    }
+  }, [theme, resolvedTheme])
 
   const headerLogoClassName = getConsoleHeaderLogoClass(
     theme,
@@ -649,6 +643,7 @@ export function ConsoleHeader({
   const zeroAccount = activeConsoleData.zeroAccount
   const organizationPlan = activeConsoleData.organizationPlan
   const isPlanFetched = activeConsoleData.isPlanFetched
+  const reviewsEnabled = activeConsoleData.reviewsEnabled
   const { features, isCloud } = useConsoleProfile()
   const { catalog } = useI18n()
   const headerCopy = catalog.app.header
@@ -694,8 +689,7 @@ export function ConsoleHeader({
   )
   const showMarketingNav = marketingNavItems.length > 0 && !preLaunch
   const showAgent = features.agent && !showMarketingNav && !preLaunch
-  const showNotifications =
-    features.notifications && !showMarketingNav && !preLaunch
+  const showNotifications = !showMarketingNav && !preLaunch
   const showConnectAndCreate = canShowConnectSection(access, features)
   const t = useT()
   const canCreateProjectFlag =
@@ -707,6 +701,26 @@ export function ConsoleHeader({
   const canCreateSiteFlag = canCreateSite(access, features)
   const canCreateTopicFlag = canWriteTopics(access, features)
   const canCreateFirewallRuleFlag = canWriteRules(access, features)
+  // Newer products show here where the sidebar shows them
+  const showSandboxes =
+    features.sandboxes && canSeeProjectNavItem(access, features, 'sandboxes')
+  const canCreateSandboxFlag = canWriteSandboxes(access, features)
+  const showVideos = canSeeProjectNavItem(access, features, 'videos')
+  const canCreateVideoFlag = canCreateVideo(access, features)
+  const showAnalytics =
+    features.analytics && canSeeProjectNavItem(access, features, 'analytics')
+  const canCreateAnalyticsPropertyFlag = canCreateAnalyticsProperty(
+    access,
+    features,
+  )
+  const showMonitors = canSeeProjectNavItem(access, features, 'monitors')
+  const canCreateMonitorFlag = canWriteMonitors(access, features)
+  const showReviews =
+    reviewsEnabled && canSeeProjectNavItem(access, features, 'reviews')
+  const canAddReviewRepositoryFlag = canWriteReviewRepositories(
+    access,
+    features,
+  )
 
   const selfService = organizationPlan?.selfService !== false
 
@@ -725,23 +739,69 @@ export function ConsoleHeader({
   // Format member since date using consistent formatting
   // Account registration can be in various formats (Unix timestamp, ISO string, etc.)
   const memberSince = formatDateMonthYear(
-    headerAccount?.registration ||
-      headerAccount?.createdAt ||
-      headerAccount?.$createdAt,
+    headerAccount?.registration || headerAccount?.$createdAt,
   )
 
-  // Account status (active if account exists)
-  const accountStatus = headerAccount
-    ? headerCopy.accountMenu.active
-    : headerCopy.accountMenu.inactive
-
-  // Check if 2FA is enabled
-  // Appwrite account object may have mfa or twoFactorAuthenticatorEnabled property
-  const is2FAEnabled =
-    headerAccount?.mfa === true ||
-    headerAccount?.twoFactorAuthenticatorEnabled === true
+  const is2FAEnabled = headerAccount?.mfa === true
 
   const isPasswordPwned = headerAccount?.passwordPwned === true
+  const twoFactorLabel = is2FAEnabled
+    ? headerCopy.accountMenu.twoFactorEnabled
+    : headerCopy.accountMenu.twoFactorDisabled
+  // Icons sit in spans: menu items turn off pointer events on SVGs, which
+  // would keep their tooltips from opening.
+  const accountIdentity = (
+    <div className="flex w-full items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+          <span className="truncate">{displayName}</span>
+          {isPasswordPwned && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  role="img"
+                  aria-label={headerCopy.accountMenu.passwordBreached}
+                  className="inline-flex shrink-0"
+                >
+                  <TriangleAlert className="h-3.5 w-3.5 text-red-500" />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p className="text-xs">
+                  {headerCopy.accountMenu.passwordBreached}
+                </p>
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </p>
+        {userEmail && (
+          <p className="truncate text-[12px] text-muted-foreground">
+            {userEmail}
+          </p>
+        )}
+      </div>
+      {features.accountMfa && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span
+              role="img"
+              aria-label={twoFactorLabel}
+              className="inline-flex shrink-0"
+            >
+              {is2FAEnabled ? (
+                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+              ) : (
+                <ShieldOff className="h-4 w-4 text-muted-foreground" />
+              )}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p className="text-xs">{twoFactorLabel}</p>
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </div>
+  )
 
   const hasSidebar = !isOrgOverview
   const showBackToOrganization =
@@ -825,10 +885,7 @@ export function ConsoleHeader({
       variant: upgradeVariant,
     })
   }, [inUpgradeExperiment, upgradeVariant, track])
-  const showChangelogBadge = useChangelogNavBadge()
-  const showOrgDomainsLink = Boolean(
-    orgId && canShowOrgDomainsTab(access, features),
-  )
+  const showChangelogBadge = useChangelogNavBadge((account as Models.User | undefined)?.$id)
   // Cloud: in-app `/home` (signed-in `/` is the console). Self-hosted: appwrite.io.
   const accountMenuMarketingLocal = features.marketing && !preLaunch
   const docsHref = getMarketingPageUrl('/docs', accountMenuMarketingLocal)
@@ -841,10 +898,7 @@ export function ConsoleHeader({
     accountMenuMarketingLocal,
   )
   // The account menu links elsewhere: drop the entry for the page you are on.
-  const accountMenuLinks = getAccountMenuLinks({
-    pathname: location.pathname,
-    showMarketingNav,
-  })
+  const accountMenuLinks = getAccountMenuLinks(location.pathname)
   const { isScreenshotModeActive } = useScreenshotMode()
   const showExperiments =
     !isScreenshotModeActive &&
@@ -964,7 +1018,6 @@ export function ConsoleHeader({
                       />
                     ),
                   )}
-                  {isInitSurfaceEnabled() ? <MarketingInitLink mobile /> : null}
                   <MarketingGitHubStarsLink mobile />
                 </nav>
               </SheetContent>
@@ -1140,15 +1193,23 @@ export function ConsoleHeader({
 
               {/* Connect button - only owners/developers; always visible regardless of project state */}
               {showConnectAndCreate && projectId && (
-                <button
-                  type="button"
-                  {...analyticsAttrs('connect-project')}
-                  className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer hidden @[700px]:flex text-[13px]"
-                  onClick={() => projectConnectDialog?.openConnect()}
+                <TerraformPromoPopover
+                  projectId={projectId}
+                  // Same test as `isProjectActivated`, without its imports.
+                  activated={Boolean(project?.firstAccessedAt)}
+                  connectOpen={projectConnectDialog?.isOpen ?? false}
+                  onSetUp={() => projectConnectDialog?.openConnect('terraform')}
                 >
-                  <Plug2 className="h-4 w-4" />
-                  {headerCopy.actions.connect}
-                </button>
+                  <button
+                    type="button"
+                    {...analyticsAttrs('connect-project')}
+                    className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer hidden @[700px]:flex text-[13px]"
+                    onClick={() => projectConnectDialog?.openConnect()}
+                  >
+                    <Plug2 className="h-4 w-4" />
+                    {headerCopy.actions.connect}
+                  </button>
+                </TerraformPromoPopover>
               )}
 
               {/* Create Button - only owners and developers */}
@@ -1207,10 +1268,7 @@ export function ConsoleHeader({
                               navigate({
                                 to: '/organizations/$orgId',
                                 params: { orgId },
-                                search: { create: 'project' } as Record<
-                                  string,
-                                  unknown
-                                >,
+                                search: { create: 'project' },
                               })
                             }
                           }}
@@ -1308,10 +1366,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/databases',
                                   params: { projectId },
-                                  search: { create: 'database' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'database' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1344,10 +1399,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/auth/users',
                                   params: { projectId },
-                                  search: { create: 'user' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'user' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1380,12 +1432,9 @@ export function ConsoleHeader({
                               {...analyticsAttrs('create-bucket')}
                               onClick={() => {
                                 navigate({
-                                  to: '/projects/$projectId/storage/',
+                                  to: '/projects/$projectId/storage',
                                   params: { projectId },
-                                  search: { create: 'bucket' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'bucket' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1428,6 +1477,41 @@ export function ConsoleHeader({
                               <span>{headerCopy.createMenu.newFunction}</span>
                             </DropdownMenuItem>
                           )}
+                          {showSandboxes ? (
+                            !canCreateSandboxFlag ? (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="block">
+                                    <DropdownMenuItem
+                                      disabled
+                                      className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                                    >
+                                      <SandboxesIcon className="h-4 w-4" />
+                                      <span>{headerCopy.createMenu.newSandbox}</span>
+                                    </DropdownMenuItem>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>{headerCopy.permissions.createSandboxes}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              <DropdownMenuItem
+                                {...analyticsAttrs('create-sandbox')}
+                                onClick={() => {
+                                  navigate({
+                                    to: '/projects/$projectId/sandboxes',
+                                    params: { projectId },
+                                    search: { create: 'sandbox' },
+                                  })
+                                }}
+                                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
+                              >
+                                <SandboxesIcon className="h-4 w-4" />
+                                <span>{headerCopy.createMenu.newSandbox}</span>
+                              </DropdownMenuItem>
+                            )
+                          ) : null}
                           {!canCreateTopicFlag ? (
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -1454,10 +1538,7 @@ export function ConsoleHeader({
                                 navigate({
                                   to: '/projects/$projectId/messaging',
                                   params: { projectId },
-                                  search: { create: 'topic' } as Record<
-                                    string,
-                                    unknown
-                                  >,
+                                  search: { create: 'topic' },
                                 })
                               }}
                               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
@@ -1467,6 +1548,41 @@ export function ConsoleHeader({
                             </DropdownMenuItem>
                           )}
 
+                          {showVideos ? (
+                            !canCreateVideoFlag ? (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="block">
+                                    <DropdownMenuItem
+                                      disabled
+                                      className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                                    >
+                                      <VideosIcon className="h-4 w-4" />
+                                      <span>{headerCopy.createMenu.newVideo}</span>
+                                    </DropdownMenuItem>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>{headerCopy.permissions.createVideos}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              <DropdownMenuItem
+                                {...analyticsAttrs('create-video')}
+                                onClick={() => {
+                                  navigate({
+                                    to: '/projects/$projectId/videos',
+                                    params: { projectId },
+                                    search: { create: 'video' },
+                                  })
+                                }}
+                                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
+                              >
+                                <VideosIcon className="h-4 w-4" />
+                                <span>{headerCopy.createMenu.newVideo}</span>
+                              </DropdownMenuItem>
+                            )
+                          ) : null}
                           <DropdownMenuSeparator />
                           <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                             {headerCopy.createMenu.deploySection}
@@ -1504,13 +1620,91 @@ export function ConsoleHeader({
                             </DropdownMenuItem>
                           )}
 
-                          {isCloud ? (
+                          {showAnalytics || showMonitors ? (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                                {headerCopy.createMenu.observeSection}
+                              </DropdownMenuLabel>
+                              {showAnalytics ? (
+                                !canCreateAnalyticsPropertyFlag ? (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <span className="block">
+                                        <DropdownMenuItem
+                                          disabled
+                                          className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                                        >
+                                          <AnalyticsIcon className="h-4 w-4" />
+                                          <span>{headerCopy.createMenu.newAnalyticsProperty}</span>
+                                        </DropdownMenuItem>
+                                      </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>{headerCopy.permissions.createAnalyticsProperties}</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+                                ) : (
+                                  <DropdownMenuItem
+                                    {...analyticsAttrs('create-analytics-property')}
+                                    onClick={() => {
+                                      navigate({
+                                        to: '/projects/$projectId/analytics/add',
+                                        params: { projectId },
+                                      })
+                                    }}
+                                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
+                                  >
+                                    <AnalyticsIcon className="h-4 w-4" />
+                                    <span>{headerCopy.createMenu.newAnalyticsProperty}</span>
+                                  </DropdownMenuItem>
+                                )
+                              ) : null}
+                              {showMonitors ? (
+                                !canCreateMonitorFlag ? (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <span className="block">
+                                        <DropdownMenuItem
+                                          disabled
+                                          className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                                        >
+                                          <Gauge className="h-4 w-4" />
+                                          <span>{headerCopy.createMenu.newMonitor}</span>
+                                        </DropdownMenuItem>
+                                      </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>{headerCopy.permissions.createMonitors}</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+                                ) : (
+                                  <DropdownMenuItem
+                                    {...analyticsAttrs('create-monitor')}
+                                    onClick={() => {
+                                      navigate({
+                                        to: '/projects/$projectId/monitors',
+                                        params: { projectId },
+                                        search: { create: 'monitor' },
+                                      })
+                                    }}
+                                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
+                                  >
+                                    <Gauge className="h-4 w-4" />
+                                    <span>{headerCopy.createMenu.newMonitor}</span>
+                                  </DropdownMenuItem>
+                                )
+                              ) : null}
+                            </>
+                          ) : null}
+
+                          {isCloud || showReviews ? (
                             <>
                               <DropdownMenuSeparator />
                               <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                                 {headerCopy.createMenu.protectSection}
                               </DropdownMenuLabel>
-                              {!canCreateFirewallRuleFlag ? (
+                              {!isCloud ? null : !canCreateFirewallRuleFlag ? (
                                 <Tooltip>
                                   <TooltipTrigger asChild>
                                     <span className="block">
@@ -1554,6 +1748,40 @@ export function ConsoleHeader({
                                   </span>
                                 </DropdownMenuItem>
                               )}
+                              {showReviews ? (
+                                !canAddReviewRepositoryFlag ? (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <span className="block">
+                                        <DropdownMenuItem
+                                          disabled
+                                          className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                                        >
+                                          <GitPullRequest className="h-4 w-4" />
+                                          <span>{headerCopy.createMenu.reviewRepository}</span>
+                                        </DropdownMenuItem>
+                                      </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>{headerCopy.permissions.addReviewRepositories}</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+                                ) : (
+                                  <DropdownMenuItem
+                                    {...analyticsAttrs('add-review-repository')}
+                                    onClick={() => {
+                                      navigate({
+                                        to: '/projects/$projectId/reviews/repositories',
+                                        params: { projectId },
+                                      })
+                                    }}
+                                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
+                                  >
+                                    <GitPullRequest className="h-4 w-4" />
+                                    <span>{headerCopy.createMenu.reviewRepository}</span>
+                                  </DropdownMenuItem>
+                                )
+                              ) : null}
                             </>
                           ) : null}
                         </>
@@ -1598,7 +1826,6 @@ export function ConsoleHeader({
                   />
                 ),
               )}
-              {isInitSurfaceEnabled() ? <MarketingInitLink /> : null}
               <MarketingGitHubStarsLink />
             </nav>
           </div>
@@ -1654,7 +1881,7 @@ export function ConsoleHeader({
               className={cn(
                 'flex min-w-0 items-center gap-1 @[640px]:gap-2',
                 fadeInAccountCluster &&
-                  'animate-in fade-in-0 duration-700 ease-out motion-reduce:animate-none',
+                  'animate-gpu-fade-in-slow motion-reduce:animate-none',
               )}
             >
           {showGuestHeader ? (
@@ -1820,21 +2047,6 @@ export function ConsoleHeader({
                   <div
                     className={cn(
                       'hidden shrink-0',
-                      showMarketingLinks ? '@[1720px]:flex' : '@[800px]:flex',
-                    )}
-                  >
-                    <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
-                      <FeedbackPopoverLazy
-                        source="navbar"
-                        orgId={orgId}
-                        projectId={projectId ?? ''}
-                      />
-                    </Suspense>
-                  </div>
-
-                  <div
-                    className={cn(
-                      'hidden shrink-0',
                       showMarketingLinks ? '@[1720px]:flex' : '@[900px]:flex',
                     )}
                   >
@@ -1852,6 +2064,9 @@ export function ConsoleHeader({
                   </Suspense>
                 </div>
               ) : null}
+
+              {/* Appwrite Beep: a phone that buzzes beside Notifications, for three weeks */}
+              {showNotifications ? <BeepHeaderPromo /> : null}
 
               {/* Notifications - gated by the notifications profile feature */}
               {showNotifications && (
@@ -1988,45 +2203,30 @@ export function ConsoleHeader({
                   align="end"
                   className="w-64 border-border bg-popover p-1"
                 >
-                  <div className="px-3 py-3 text-start">
-                    <p className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-                      <span className="truncate">{displayName}</span>
-                      {isPasswordPwned && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <TriangleAlert
-                              aria-label={
-                                headerCopy.accountMenu.passwordBreached
-                              }
-                              className="h-3.5 w-3.5 shrink-0 text-red-500"
-                            />
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p className="text-xs">
-                              {headerCopy.accountMenu.passwordBreached}
-                            </p>
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
-                    </p>
-                    {userEmail && (
-                      <p className="text-[12px] text-muted-foreground">
-                        {userEmail}
-                      </p>
-                    )}
-                  </div>
+                  {/* Name and email open the account page. */}
+                  {preLaunch ? (
+                    <div className="px-3 py-3 text-start">
+                      {accountIdentity}
+                    </div>
+                  ) : (
+                    <DropdownMenuItem
+                      asChild
+                      className="flex-col items-stretch gap-0 px-3 py-2.5 text-start hover:bg-accent"
+                    >
+                      <Link
+                        to="/account"
+                        {...analyticsAttrs('account-menu-account')}
+                      >
+                        {accountIdentity}
+                      </Link>
+                    </DropdownMenuItem>
+                  )}
 
                   <DropdownMenuSeparator className="my-1 bg-border" />
 
-                  {preLaunch ? null : (
+                  {/* Console pages already link the organization in the breadcrumb. */}
+                  {showMarketingNav && (
                     <>
-                      <DropdownMenuItem asChild>
-                        <Link to="/account" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <User className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.account}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
                       <DropdownMenuItem asChild>
                         <Link
                           {...(orgId
@@ -2036,24 +2236,12 @@ export function ConsoleHeader({
                               }
                             : { to: '/' })}
                           className={ACCOUNT_MENU_ITEM_CLASS}
+                          {...analyticsAttrs('header-console')}
                         >
-                          <FolderOpen className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.projects}</span>
+                          <LayoutDashboard className="h-4 w-4" />
+                          <span>{headerCopy.accountMenu.goToConsole}</span>
                         </Link>
                       </DropdownMenuItem>
-
-                      {showOrgDomainsLink && orgId ? (
-                        <DropdownMenuItem asChild>
-                          <Link
-                            to="/organizations/$orgId/domains"
-                            params={{ orgId }}
-                            className={ACCOUNT_MENU_ITEM_CLASS}
-                          >
-                            <Globe className="h-4 w-4" />
-                            <span>{headerCopy.accountMenu.domains}</span>
-                          </Link>
-                        </DropdownMenuItem>
-                      ) : null}
 
                       <DropdownMenuSeparator className="my-1 bg-border" />
                     </>
@@ -2072,54 +2260,6 @@ export function ConsoleHeader({
                         </p>
                       </div>
                     )}
-
-                    {/* Account status: activity and 2FA in one list */}
-                    <div>
-                      <p className="text-[11px] text-muted-foreground mb-1.5">
-                        {headerCopy.accountMenu.accountStatus}
-                      </p>
-                      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                        <li className="flex items-center gap-2">
-                          <span className="flex h-3.5 w-3.5 items-center justify-center">
-                            <span
-                              className={cn(
-                                'h-2 w-2 rounded-full',
-                                headerAccount
-                                  ? 'bg-emerald-500'
-                                  : 'bg-muted-foreground',
-                              )}
-                            />
-                          </span>
-                          <p className="text-[14px] text-foreground">
-                            {accountStatus}
-                          </p>
-                        </li>
-                        {features.accountMfa && (
-                          <li className="flex items-center gap-2">
-                            <Shield
-                              className={cn(
-                                'h-3.5 w-3.5',
-                                is2FAEnabled
-                                  ? 'text-emerald-500'
-                                  : 'text-muted-foreground',
-                              )}
-                            />
-                            <p
-                              className={cn(
-                                'text-[14px]',
-                                is2FAEnabled
-                                  ? 'text-foreground'
-                                  : 'text-muted-foreground',
-                              )}
-                            >
-                              {is2FAEnabled
-                                ? headerCopy.accountMenu.twoFactorEnabled
-                                : headerCopy.accountMenu.twoFactorDisabled}
-                            </p>
-                          </li>
-                        )}
-                      </ul>
-                    </div>
 
                     {/* Account ID */}
                     {accountId && (
@@ -2212,24 +2352,6 @@ export function ConsoleHeader({
                         </DropdownMenuItem>
                       )}
 
-                      {accountMenuLinks.includes('console') && (
-                        <DropdownMenuItem asChild>
-                          <Link
-                            {...(orgId
-                              ? {
-                                  to: '/organizations/$orgId',
-                                  params: { orgId },
-                                }
-                              : { to: '/' })}
-                            className={ACCOUNT_MENU_ITEM_CLASS}
-                            {...analyticsAttrs('header-console')}
-                          >
-                            <LayoutDashboard className="h-4 w-4" />
-                            <span>{headerCopy.accountMenu.console}</span>
-                          </Link>
-                        </DropdownMenuItem>
-                      )}
-
                       {accountMenuLinks.includes('docs') && (
                         <DropdownMenuItem asChild>
                           {marketingNavLinksExternal ? (
@@ -2293,6 +2415,19 @@ export function ConsoleHeader({
                           )}
                         </DropdownMenuItem>
                       )}
+
+                      <DropdownMenuItem
+                        className={ACCOUNT_MENU_ITEM_CLASS}
+                        onSelect={() => {
+                          window.setTimeout(() => {
+                            setFeedbackDialogOpen(true)
+                          }, 0)
+                        }}
+                        {...analyticsAttrs('account-menu-feedback')}
+                      >
+                        <MessageSquarePlus className="h-4 w-4" />
+                        <span>{t('Feedback')}</span>
+                      </DropdownMenuItem>
                     </>
                   )}
 
@@ -2307,31 +2442,7 @@ export function ConsoleHeader({
                       <DropdownMenuItem asChild>
                         <Link to="/admin" className={ACCOUNT_MENU_ITEM_CLASS}>
                           <PanelsTopLeft className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.explorer}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link to="/cache" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <DatabaseZap className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.cache}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link to="/blocks" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <ShieldAlert className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.blocks}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link
-                          to="/generator"
-                          className={ACCOUNT_MENU_ITEM_CLASS}
-                        >
-                          <Sparkles className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.generator}</span>
+                          <span>{headerCopy.accountMenu.dashboard}</span>
                         </Link>
                       </DropdownMenuItem>
 
@@ -2399,6 +2510,17 @@ export function ConsoleHeader({
                   <ConsoleAccountSwitcherDialogLazy
                     open={switchAccountDialogOpen}
                     onOpenChange={setSwitchAccountDialogOpen}
+                  />
+                </Suspense>
+              ) : null}
+              {feedbackDialogOpen ? (
+                <Suspense fallback={null}>
+                  <FeedbackDialogLazy
+                    open={feedbackDialogOpen}
+                    onOpenChange={setFeedbackDialogOpen}
+                    source="navbar"
+                    orgId={orgId}
+                    projectId={projectId ?? ''}
                   />
                 </Suspense>
               ) : null}

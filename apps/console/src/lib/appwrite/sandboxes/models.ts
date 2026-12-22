@@ -14,9 +14,6 @@ export type SandboxStatus =
   | 'starting'
   | 'deleting'
 
-/** Image keys Cloud accepts (`app/config/sandboxes.php`). */
-export type SandboxImage = 'node-22' | 'python-3.12' | 'ubuntu-24.04'
-
 export type Sandbox = {
   /** Sandbox ID. */
   $id: string
@@ -108,9 +105,13 @@ export type SandboxOutput = {
 }
 
 export type SandboxPort = {
-  /** Port a process in the sandbox listens on. */
+  /** Port number. */
   port: number
-  /** Public preview URL that reaches the port. Empty where previews are not configured. */
+  /** Whether a process in the sandbox listens on the port right now. */
+  listening: boolean
+  /** Whether the port is public: exposed through the API, with its own URL. */
+  exposed: boolean
+  /** Public URL that reaches the port. Empty unless it is exposed. */
   url: string
 }
 

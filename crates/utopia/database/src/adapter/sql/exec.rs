@@ -378,8 +378,18 @@ impl Sql {
     /// Runs a prepared statement on the connection, keeping its rows,
     /// without the timeouts and the profiler.
     pub(crate) async fn run(&self, prepared: &mut Prepared) -> Result<bool> {
-        let rows = self.connection.lock().await.query(&prepared.sql, &prepared.params).await?;
-        prepared.rows = rows;
+        let mut connection = self.connection.lock().await;
+        prepared.rows = connection.query(&prepared.sql, &prepared.params).await?;
+        // SQLite exposes the generated ID on the connection. Read it under
+        // the statement lock, before another insert can change it.
+        if self.engine == Engine::Sqlite
+            && matches!(prepared.event, Some(Event::DocumentsCreate))
+            && crate::database::readback::capturing()
+            && prepared.rows.affected == 1
+            && let Ok(Value::Int(id)) = connection.last_insert_id().await
+        {
+            prepared.rows.last_insert_id = id.try_into().unwrap_or_default();
+        }
         Ok(true)
     }
 
@@ -660,6 +670,18 @@ fn php_type(value: &Value) -> &'static str {
 mod tests {
     use super::{Param, ParamType, Prepared, format_float};
     use crate::value::Value;
+
+    /// A scan of the values bound so far takes minutes at this size, a lookup well under a second.
+    #[test]
+    fn many_values_bind_in_one_pass() {
+        let started = std::time::Instant::now();
+        let mut prepared = Prepared::new(String::new());
+        for n in 1..=200_000 {
+            prepared.bind_value(n, Value::Int(1), ParamType::Int).unwrap();
+        }
+        assert_eq!(prepared.params.len(), 200_000);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
 
     #[test]
     fn binding_a_parameter_again_replaces_its_value_in_place() {

@@ -318,12 +318,12 @@ export function InitPrizesSection({ event }: InitPrizesSectionProps) {
   const prizes = event.prizes
   const raffle = useInitGiveawayRaffleContext()
 
-  if (!prizes || event.isRecapMode || !raffle) return null
-
-  const sectionTitle = prizes.sectionTitle ?? 'Prizes and giveaways'
   const [isGridFlipped, setIsGridFlipped] = useState(false)
-
-  const isRevealOpen = Boolean(raffle.activeGiveaway || raffle.isGrandPrizeRevealOpen)
+  const isRevealOpen = Boolean(
+    prizes &&
+      !event.isRecapMode &&
+      (raffle?.activeGiveaway || raffle?.isGrandPrizeRevealOpen),
+  )
 
   useEffect(() => {
     if (isRevealOpen) {
@@ -341,6 +341,9 @@ export function InitPrizesSection({ event }: InitPrizesSectionProps) {
     return undefined
   }, [isRevealOpen])
 
+  if (!prizes || event.isRecapMode || !raffle) return null
+
+  const sectionTitle = prizes.sectionTitle ?? 'Prizes and giveaways'
   return (
     <>
       <div className="border-t border-border" aria-hidden />

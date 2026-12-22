@@ -1329,8 +1329,8 @@ export const heAuthStorageDictionary: Record<string, string> = {
     'השתמשו בתוויות השדות שלמטה כפי שהן מופיעות בלוח הבקרה של הספק בעת הזנת פרטי לקוח.',
   'Use the token-based URL below to access this file securely.':
     'השתמשו בכתובת מבוססת הטוקן שלמטה לגישה מאובטחת לקובץ זה.',
-  'Use these variables in your message to insert dynamic content. Click a variable to copy it.':
-    'השתמשו במשתנים אלה בהודעה שלכם כדי להוסיף תוכן דינמי. לחצו על משתנה כדי להעתיק אותו.',
+  'Use these variables in your message to insert dynamic content. Click a variable to insert it at the cursor in the subject or message, or to copy it.':
+    'השתמשו במשתנים אלה בהודעה שלכם כדי להוסיף תוכן דינמי. לחצו על משתנה כדי להוסיף אותו במיקום הסמן בנושא או בהודעה, או כדי להעתיק אותו.',
   User: 'משתמש',
   'User ID': 'מזהה משתמש',
   'User ID:': 'מזהה משתמש:',
@@ -1608,6 +1608,7 @@ export const heAuthStorageDictionary: Record<string, string> = {
   'Failed to update passkey settings': 'עדכון הגדרות מפתחות הגישה נכשל',
   'Set a relying party ID and origins in passkey policies to enable.':
     'כדי להפעיל, הגדירו מזהה צד מסתמך ומקורות במדיניות מפתחות הגישה.',
+  'QR code': 'קוד QR',
   'Passkey policies': 'מדיניות מפתחות גישה',
   'Membership policies': 'מדיניות חברות בצוותים',
   '1 to 30 minutes. Default: 10 minutes when empty.':

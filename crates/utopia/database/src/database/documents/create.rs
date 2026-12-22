@@ -55,6 +55,8 @@ impl Database {
                         }
 
                         let document = self.inner.adapter.create_document(collection, document).await?;
+                        super::super::readback::observe_link_insert(self, collection, &document);
+                        super::super::readback::observe_create(self, collection, &document);
                         self.join(Event::DocumentCreate, || Domain::DocumentCreated {
                             collection: collection.id().to_owned(),
                             document: document.clone(),
@@ -169,6 +171,7 @@ impl Database {
         let mut written: Vec<Written> = Vec::new();
         let has_relationships = !Database::relationship_attributes(&collection)?.is_empty();
 
+        super::super::readback::begin_links(&collection);
         let mut documents = documents;
         let preparation = if has_relationships { self.nested_preparation(None, false) } else { None };
         if let Some(preparation) = &preparation {
@@ -242,6 +245,9 @@ impl Database {
                 let (collection, chunk) = (&collection, chunk.clone());
                 async move {
                     let batch = self.inner.adapter.create_documents(collection, chunk.clone()).await?;
+                    if let [one] = batch.as_slice() {
+                        self.observe_written(collection.id(), one);
+                    }
                     self.join(Event::DocumentsCreate, || Domain::DocumentBatchCreated {
                         collection: collection.id().to_owned(),
                         count: batch.len() as i64,
@@ -267,6 +273,7 @@ impl Database {
 
             if on_next.is_some() || has_relationships {
                 batch = adapter.get_sequences(&collection, batch).await?;
+                super::super::readback::observe(self, &collection, &batch);
             }
 
             if let Some(hook) = self.relationship_hook()
@@ -362,6 +369,7 @@ impl Database {
     async fn write_created(&self, documents: &[(Collection, Document)]) -> Result<()> {
         for (collection, document) in documents {
             let document = self.inner.adapter.create_document(collection, document.clone()).await?;
+            super::super::readback::observe_link_insert(self, collection, &document);
             self.join(Event::DocumentCreate, || Domain::DocumentCreated {
                 collection: collection.id().to_owned(),
                 document: document.clone(),

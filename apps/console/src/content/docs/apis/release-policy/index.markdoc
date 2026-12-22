@@ -53,14 +53,14 @@ Supported versions will continue to receive bug fixes and security updates. Exte
 * 10 years
 ---
 * Self-hosted
-* `1.5.x`
+* `2.x`
 * Latest major version `>= 1.x.x`
 * 10 years
 ---
 * Runtimes
 * [See list](/docs/products/functions/runtimes)
-* 24 months
-* Per vendor
+* Until the language version's end of life
+* None. Retired in [stages](/docs/products/functions/runtimes/lifecycle) after end of life
 {% /table %}
 # API versions {% #api-versions %}
 
@@ -110,67 +110,93 @@ Learn more about updating self-hosted Appwrite
 
 [Appwrite Function runtimes](/docs/products/functions/runtimes) are built around a combination of operating system, programming language, and software libraries that are subject to maintenance and security updates.
 Appwrite will support and maintain runtimes as a package, which covers the specific combination of operating system, programming language, and software libraries.
+This applies to Functions runtimes and to Sites build runtimes.
 
-Appwrite will support the latest stable versions of our [Appwrite Function runtime environment](/docs/products/functions/runtimes) for a minimum of 24 months after its initial release as long as security updates for components of the specific runtime are still provided.
-You can review the [list of supported runtimes](/docs/products/functions/runtimes) on Appwrite.
+Appwrite supports each runtime version until its language version reaches end of life, as published by the language project.
+While a version is supported, Appwrite rebuilds its image regularly with security updates for the operating system and libraries.
+
+After its end of life, a runtime version is retired in stages:
+
+- **Deprecated** at end of life. It can't be picked for new functions and sites, and existing ones keep building and running.
+- **Frozen** 2 months after end of life. New builds are blocked, and active deployments keep serving.
+- **Migrated** 4 months after end of life. Appwrite moves the functions and sites still on the version to a supported version of the same language and rebuilds their active deployments.
+
+The owners of affected projects are notified by email and in the Console before a version is frozen and again before it's migrated.
+The [runtime lifecycle](/docs/products/functions/runtimes/lifecycle) explains each stage and how to upgrade before a migration.
+
+If a runtime version has an actively exploited critical vulnerability that has no upstream fix, Appwrite may freeze or migrate it earlier, with at least 14 days' notice.
+
+Runtime versions that are past their end of life when this policy takes effect, or reach it within six months, follow the same stages, counted from their end of life or from the date Appwrite announces their retirement, whichever is later.
+
+Self-hosted Appwrite follows the same dates, but a stage takes effect only when you upgrade to an Appwrite release made after that date.
 
 In most cases, the end-of-life date of a language version or operating system is known well in advance.
-The links below give end-of-life schedules for each language that Appwrite supports as a managed runtime.
+The links below give the end-of-life schedule of each language that Appwrite supports as a managed runtime.
+For languages that don't publish end-of-life dates, Appwrite announces the dates for each version.
 
 ## Runtimes language {% #runtime-languages %}
 
 {% table %}
 * Language {% width=150 %}
-* LTS policy
+* End-of-life schedule
 ---
 * Node.js
-* [https://nodejs.org](https://nodejs.org)
+* [Node.js release schedule](https://nodejs.org/en/about/previous-releases)
 ---
-* Python
-* [devguide.python.org](https://devguide.python.org)
----
-* Ruby
-* [www.ruby-lang.org](https://www.ruby-lang.org)
----
-* Java
-* [www.oracle.com](https://www.oracle.com)
----
-* .NET Core
-* [dotnet.microsoft.com](https://dotnet.microsoft.com)
----
-* PHP
-* [https://www.php.net](https://www.php.net)
----
-* Dart
-* [https://dart.dev/](https://dart.dev/)
+* Bun
+* [Bun releases](https://bun.sh/blog)
 ---
 * Deno
-* [https://deno.com/runtime](https://deno.com/runtime)
+* [Deno stability and releases](https://docs.deno.com/runtime/fundamentals/stability_and_releases/)
 ---
-* Go
-* [https://go.dev/](https://go.dev/)
+* Python
+* [Python versions](https://devguide.python.org/versions/)
 ---
-* Swift
-* [https://developer.apple.com/swift](https://developer.apple.com/swift)
+* Ruby
+* [Ruby maintenance branches](https://www.ruby-lang.org/en/downloads/branches/)
+---
+* PHP
+* [PHP supported versions](https://www.php.net/supported-versions.php)
+---
+* Java
+* [Eclipse Temurin support](https://adoptium.net/support/)
 ---
 * Kotlin
-* [https://kotlinlang.org](https://kotlinlang.org)
+* [Kotlin releases](https://kotlinlang.org/docs/releases.html)
+---
+* .NET
+* [.NET support policy](https://dotnet.microsoft.com/platform/support/policy/dotnet-core)
+---
+* Go
+* [Go release policy](https://go.dev/doc/devel/release#policy)
+---
+* Rust
+* [Rust release channels](https://forge.rust-lang.org/)
+---
+* Dart
+* [Dart releases](https://dart.dev/get-dart/archive)
+---
+* Flutter
+* [Flutter releases](https://docs.flutter.dev/release/archive)
+---
+* Swift
+* [Swift releases](https://www.swift.org/install/)
 ---
 * C++
-* [https://en.cppreference.com/w/](https://en.cppreference.com/w/)
+* [C++ standards](https://en.cppreference.com/w/)
 {% /table %}
 
 ## Runtimes OS {% #runtime-os %}
 {% table %}
 * OS {% width=150 %}
-* LTS policy
+* End-of-life schedule
 ---
 * Alpine
-* [https://www.alpinelinux.org](https://www.alpinelinux.org)
+* [Alpine releases](https://alpinelinux.org/releases/)
 ---
 * Debian
-* [https://www.debian.org/](https://www.debian.org/)
+* [Debian releases](https://www.debian.org/releases/)
 ---
 * Ubuntu
-* [https://releases.ubuntu.com/](https://releases.ubuntu.com/)
+* [Ubuntu release cycle](https://ubuntu.com/about/release-cycle)
 {% /table %}

@@ -5,6 +5,7 @@
 
 mod support;
 
+use appwrite_core::bus::events::SessionCreated;
 use appwrite_core::config::Config;
 use appwrite_core::database::documents::Attributes;
 use serde_json::json;
@@ -181,6 +182,11 @@ async fn a_password_signs_in() {
     assert_eq!((&mails[0]["variables"]["user"], &mails[0]["variables"]["device"]), (&json!("Neo"), &json!("UNKNOWN")));
     assert!(mails[0]["bodyTemplate"].as_str().unwrap().ends_with("/app/config/locale/templates/email-base.tpl"));
     assert_eq!(mails[0]["smtp"], json!([]));
+    // Each sign-in is one event, and a password proves no address.
+    assert_eq!(
+        stack.dispatched.take(),
+        [(SessionCreated::NAME, "neo".to_owned()), (SessionCreated::NAME, "neo".to_owned())]
+    );
 
     // FAILURE: a wrong password, an unknown address, a session longer than the project's.
     let wrong = json!({"email": "neo@example.com", "password": "wrong horse battery"});
@@ -284,6 +290,7 @@ async fn an_email_code_signs_in_and_claims_the_account() {
     assert_eq!((&answer.body["userId"], &answer.body["provider"]), (&json!("otp"), &json!("token")));
     assert_eq!(answer.body["factors"], json!(["email"]));
     // The code proved the address, and claimed the account it was registered with.
+    assert_eq!(stack.dispatched.verified(), ["otp"]);
     assert_eq!(stack.document("users", "otp").await.boolean("emailVerification"), Some(true));
     assert!(stack.document("tokens", &token_id).await.is_empty(), "the token outlives its session");
     let events: Vec<String> = stack.events().await.into_iter().map(|(name, _)| name).collect();
@@ -393,7 +400,7 @@ async fn an_oauth2_token_signs_in_as_its_identity() {
     let mut token = utopia_database::Document::default();
     token.put("$id", Value::from("ot1"));
     token.put("userId", Value::from("u1"));
-    token.put("userInternalId", Value::from(ada.sequence_i64().to_string().as_str()));
+    token.put("userInternalId", Value::from(ada.sequence_text().as_str()));
     token.put("type", Value::Int(7));
     token.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("oauth-secret").unwrap().as_str()));
     token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
@@ -431,7 +438,7 @@ async fn a_qr_token_signs_in_as_the_user_who_approved_it() {
     let mut token = utopia_database::Document::default();
     token.put("$id", Value::from("qt1"));
     token.put("userId", Value::from("u1"));
-    token.put("userInternalId", Value::from(ada.sequence_i64().to_string().as_str()));
+    token.put("userInternalId", Value::from(ada.sequence_text().as_str()));
     token.put("type", Value::Int(13));
     token.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("qr-secret").unwrap().as_str()));
     token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));

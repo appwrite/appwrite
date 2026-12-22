@@ -1,61 +1,50 @@
 //! `GET /v1/functions/:functionId/variables`: `Modules/Functions/Http/Variables/XList.php`.
 
-use utopia_database::{PermissionType, Query};
-use utopia_http::Response;
+use utopia_http::{Method, Response};
 
-use appwrite_core::database::cursor::{cursor_id, set_cursor};
-use appwrite_core::database::{LIMIT_COUNT, collections};
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_compute::model::{self, VARIABLE};
+use appwrite_core::database::collections;
+use appwrite_core::platform::params::{Bool, ProjectUid, QueryList};
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, ok, params};
 
-use crate::READ;
-use crate::http::{resource_internal_id, uid};
-use crate::model::{self, VARIABLE};
+use crate::{GROUPS, LABELS, READ};
 
-pub const ROUTE: Route = route!(
-    GET "/v1/functions/:functionId/variables",
+params! { Params {
+    function_id: param!("functionId", ProjectUid, "Function unique ID."),
+    queries: param!("queries", QueryList(&collections::VARIABLES, "Variables"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: key, resourceType, resourceId, secret"),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
+
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::GET, "/v1/functions/:functionId/variables",
+    namespace: "functions",
     name: "listVariables",
     sdk: "listVariables",
     scopes: READ,
-    usage: "function/{request.functionId}",
-    action: action
+    groups: GROUPS,
+    labels: Labels { usage_resource: "function/{request.functionId}", ..LABELS },
+    summary: "List variables",
+    description: "Get a list of all variables of a specific function.",
+    group: "variables",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("variableList")],
+    serve: Rust(action),
 );
 
-/// `GET /v1/functions/:functionId/variables`: the function's variables, oldest first.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let db = context.db()?;
-    let function_id = context.required_str("functionId", &uid(&db))?;
-    let mut queries = context.queries(&collections::VARIABLES)?;
-    let include_total = context.optional_bool("total", true)?;
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        function_id,
+        queries,
+        // Skip the count when only the page is requested.
+        total,
+    } = params;
 
-    let function = db.get_document("functions", &function_id, Vec::new(), false).await?;
-    if function.is_empty() {
-        return Err(Error::new(ErrorType::FunctionNotFound));
-    }
-    queries.push(Query::equal("resourceType", ["function"]));
-    queries.push(resource_internal_id(&function));
-    queries.push(Query::order_asc("", None));
-    if let Some(id) = cursor_id(&queries)? {
-        let cursor = db
-            .find_one(
-                "variables",
-                vec![
-                    Query::equal("$id", [id.as_str()]),
-                    Query::equal("resourceType", ["function"]),
-                    resource_internal_id(&function),
-                ],
-            )
-            .await?;
-        if cursor.is_empty() {
-            return Err(Error::with_message(
-                ErrorType::GeneralCursorNotFound,
-                format!("Variable '{id}' for the 'cursor' value not found."),
-            ));
-        }
-        set_cursor(&mut queries, cursor);
-    }
-    let filters = Query::group_by_type(&queries)?.filters;
-    let variables = db.find("variables", queries, PermissionType::Read).await?;
-    let total = if include_total { db.count("variables", filters, Some(LIMIT_COUNT)).await? } else { 0 };
-    model::list(context, &VARIABLE, total, &variables, &[], &[])
+    let db = context.db()?;
+    let function = crate::http::find_function(&db, &function_id).await?;
+
+    let (variables, total) = appwrite_compute::variables::list(&db, &function, "function", queries, total).await?;
+
+    model::render_list(context.render(), &VARIABLE, total, &variables, &[], &[])
 }

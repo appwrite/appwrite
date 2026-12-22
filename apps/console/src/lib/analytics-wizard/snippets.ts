@@ -36,16 +36,12 @@
 
 import type { CodeBlockLanguage } from '@/components/global/shared/CodeBlock'
 
-export const ANALYTICS_PLATFORMS = [
-  'web',
-  'flutter',
-  'react-native',
-  'apple',
-  'android',
-  'rest',
-] as const
+import {
+  ANALYTICS_PLATFORMS,
+  type AnalyticsPlatform,
+} from './platforms'
 
-export type AnalyticsPlatform = (typeof ANALYTICS_PLATFORMS)[number]
+export { ANALYTICS_PLATFORMS, type AnalyticsPlatform }
 
 export type AnalyticsPlatformMeta = {
   id: AnalyticsPlatform
@@ -756,7 +752,8 @@ export async function POST(request: Request) {
       language: 'javascript',
       code: `${proxyHeader(`Worker on the route your-domain.com${proxyPath}`, 'Cloudflare Workers', proxyPath)}
 // Set it with: wrangler secret put ${ANALYTICS_PROXY_KEY_ENV}
-// Plain fetch instead of the SDK: nothing to bundle in the Worker.
+// Plain fetch, not node-appwrite: its HTTP client (undici) throws in Workers.
+// This is the request analytics.createEvent() sends.
 const ENDPOINT = '${endpoint}'
 const PROJECT_ID = '${projectId}'
 const PROPERTY_ID = '${trackingId}'

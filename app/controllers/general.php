@@ -1,6 +1,6 @@
 <?php
 
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 
 require_once __DIR__ . '/../init.php';
 
@@ -43,6 +43,7 @@ use Appwrite\Utopia\Request\Filters\V25 as RequestV25;
 use Appwrite\Utopia\Request\Filters\V26 as RequestV26;
 use Appwrite\Utopia\Request\Filters\V27 as RequestV27;
 use Appwrite\Utopia\Request\Filters\V28 as RequestV28;
+use Appwrite\Utopia\Request\Filters\V29 as RequestV29;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Filters\V16 as ResponseV16;
 use Appwrite\Utopia\Response\Filters\V17 as ResponseV17;
@@ -293,7 +294,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             if (!empty($cookie)) {
                 $payload = [];
                 try {
-                    $payload = EncryptionKey::decode($cookie);
+                    $payload = SigningKey::decode($cookie);
                 } catch (JWTException $error) {
                     // Authorized remains false
                 }
@@ -446,12 +447,13 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
         $headers['x-appwrite-client-ip'] = $ip;
 
         $jwtExpiry = $resource->getAttribute('timeout', 900) + 60; // 1min extra to account for possible cold-starts
-        $jwtObj = new JWT(EncryptionKey::current(), 'HS256', $jwtExpiry, 0);
+        $jwtObj = new JWT(SigningKey::current(), 'HS256', $jwtExpiry, 0);
         $jwtKey = $jwtObj->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
             'projectSequence' => $project->getSequence(),
-            'scopes' => Deployments::scopes($resource)
+            'scopes' => Deployments::scopes($resource),
+            ...Deployments::claims($resource),
         ]);
         $headers['x-appwrite-key'] = API_KEY_EPHEMERAL . '_' . $jwtKey;
         $headers['x-appwrite-trigger'] = 'http';
@@ -949,22 +951,6 @@ Http::init()
         $geoRecord = $geo->get($request->getIP());
         $country = $geoRecord->isEmpty() ? '' : strtolower($geoRecord->getCountryCode());
 
-        $queryKeys = '';
-        $rawQuery = parse_url($uri, PHP_URL_QUERY);
-        if (is_string($rawQuery) && $rawQuery !== '') {
-            $queryKeySet = [];
-            foreach (explode('&', $rawQuery) as $pair) {
-                if ($pair === '') {
-                    continue;
-                }
-                $key = strtolower(urldecode(explode('=', $pair, 2)[0]));
-                if ($key !== '') {
-                    $queryKeySet[$key] = true;
-                }
-            }
-            $queryKeys = implode(',', array_keys($queryKeySet));
-        }
-
         $usage
             ->setPath($uri)
             ->setMethod($request->getMethod())
@@ -977,7 +963,7 @@ Http::init()
             ->setProtocol(strtolower($request->getProtocol()))
             ->setAccept($request->getHeaderLine('accept', ''))
             ->setAcceptLanguage($request->getHeaderLine('accept-language', ''))
-            ->setQueryKeys($queryKeys)
+            ->setQuery((string) $request->getServer('query_string', ''))
             ->setRegion(System::getEnv('_APP_REGION', 'default'))
             ->setService($parts[1] ?? $parts[0])
             ->setResourceType('')
@@ -1111,6 +1097,9 @@ Http::init()
             }
             if (version_compare($requestFormat, '2.8.0', '<')) {
                 $request->addFilter(new RequestV28());
+            }
+            if (version_compare($requestFormat, '2.9.0', '<')) {
+                $request->addFilter(new RequestV29());
             }
         }
         if (!$requestFormat || version_compare($requestFormat, '2.8.0', '>=')) {

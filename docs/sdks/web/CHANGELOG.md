@@ -1,5 +1,10 @@
 # Change Log
 
+## 30.1.0
+
+* Updated the ESM build so bundlers can omit unused SDK services and enums.
+* When manually vendoring `dist/esm/sdk.js`, copy the entire `dist/esm` directory.
+
 ## 30.0.0
 
 * Breaking: Replaced `userId` with `tokenId` on `createSession` and `updateRecoveryOTP`. Token creation returned the existing account's ID, revealing whether an email or phone was registered; tokens are now redeemed by their own `$id`

@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { Key } from 'lucide-react'
-import { useParams } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ServiceHeader } from '../shared/ServiceHeader'
 import { ApiKeysList } from '../shared/ApiKeysList'
-import { ApiKeyDrawer } from './ApiKeyDrawer'
+import { ApiKeyDrawer, type ApiKeyFormData } from './ApiKeyDrawer'
 import { ApiKeysEmptyState } from './_components/ApiKeysEmptyState'
 import {
   useApiKeys,
@@ -38,7 +38,7 @@ export type ApiKeysInitialData = {
   >
   apiKeys: ApiKey[]
   /** Raw listKeys response from loader; passed to useApiKeys to avoid duplicate fetch */
-  apiKeysRaw?: { keys?: unknown[] } | null
+  apiKeysRaw?: Models.KeyList | null
 }
 
 type ViewProps = {
@@ -84,6 +84,26 @@ export function View({ initialData }: ViewProps = {}) {
     setDeleteDialogOpen(false)
   }, [searchValue])
 
+  // A generation links here with the key it was created with: its drawer opens
+  // once, then the param leaves the URL.
+  const navigate = useNavigate()
+  const { keyId: linkedKeyId } = useSearch({ strict: false }) as {
+    keyId?: string
+  }
+  const isLinkedKeyListed = apiKeys.some((key) => key.id === linkedKeyId)
+  useEffect(() => {
+    if (!projectId || !linkedKeyId || isLoading) return
+    if (isLinkedKeyListed) {
+      setSelectedKeyId(linkedKeyId)
+      setUpdateDrawerOpen(true)
+    }
+    void navigate({
+      to: '/projects/$projectId/api-keys',
+      params: { projectId },
+      replace: true,
+    })
+  }, [projectId, linkedKeyId, isLinkedKeyListed, isLoading, navigate])
+
   const handleSearchChange = (value: string) => {
     setSearchValue(value)
   }
@@ -97,11 +117,7 @@ export function View({ initialData }: ViewProps = {}) {
   // Delete mutation
   const deleteMutation = useDeleteApiKey(projectId)
 
-  const handleCreate = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleCreate = (data: ApiKeyFormData) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
         toast.success(t('API key created successfully'))
@@ -123,11 +139,7 @@ export function View({ initialData }: ViewProps = {}) {
     setUpdateDrawerOpen(true)
   }
 
-  const handleUpdateSubmit = (data: {
-    name: string
-    scopes?: string[]
-    expire?: string
-  }) => {
+  const handleUpdateSubmit = (data: ApiKeyFormData) => {
     if (!selectedKeyId) return
 
     updateMutation.mutate(
@@ -299,6 +311,7 @@ export function View({ initialData }: ViewProps = {}) {
         createdKeySecret={createdKeySecret}
         onCopy={handleCopy}
         copiedField={copiedField}
+        projectId={projectId}
       />
 
       {/* Update Drawer */}
@@ -316,6 +329,7 @@ export function View({ initialData }: ViewProps = {}) {
         apiKey={updateKeyData}
         onCopy={handleCopy}
         copiedField={copiedField}
+        projectId={projectId}
       />
 
       {/* Delete Confirmation Dialog */}

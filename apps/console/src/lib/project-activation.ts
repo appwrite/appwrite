@@ -3,8 +3,8 @@ import {
   DEFAULT_ONBOARDING_PROMPT_PLATFORM,
   fillOnboardingPrompt,
   getOnboardingPromptLaunch,
+  ONBOARDING_FIRST_PROMPTS,
   ONBOARDING_PROMPT_PLATFORMS,
-  pickOnboardingFirstPrompt,
 } from '@/lib/onboarding/connect'
 
 /**
@@ -50,23 +50,20 @@ export function getProjectActivationSource(
 
 /**
  * The onboarding flow's first prompt, for an account whose coding agent is
- * already connected to Appwrite MCP: the idea that fits what they said they
- * build (else the task board), on the onboarding's default web platform, so
- * the agent builds a whole app in the project and puts it live.
+ * already connected to Appwrite MCP: the onboarding's first idea (the task
+ * board), on its default web platform, so the agent builds a whole app in
+ * the project and puts it live.
  */
 export function buildProjectFirstPrompt(options: {
   projectName: string
-  /** Onboarding "What are you building?" answers, in the order picked. */
-  building: readonly string[]
-  /** Analytics and Videos join the prompt once they are available. */
+  /** Analytics joins the prompt where it is available. */
   analytics: boolean
-  videos: boolean
   /** Translates each sentence before the project name goes in. */
   translate?: (text: string) => string
 }): string {
-  const { projectName, building, analytics, videos } = options
+  const { projectName, analytics } = options
   const t = options.translate ?? ((text: string) => text)
-  const idea = pickOnboardingFirstPrompt(building)
+  const idea = ONBOARDING_FIRST_PROMPTS[0]!
   const platform =
     ONBOARDING_PROMPT_PLATFORMS.find(
       (item) => item.id === DEFAULT_ONBOARDING_PROMPT_PLATFORM,
@@ -76,7 +73,7 @@ export function buildProjectFirstPrompt(options: {
     platform: t(platform.phrase).replace('{framework}', platform.label),
     launch: t(getOnboardingPromptLaunch(idea, platform.kind)),
     analytics: analytics ? t(idea.analytics) : null,
-    videos: videos && idea.videos ? t(idea.videos) : null,
+    videos: idea.videos ? t(idea.videos) : null,
   })
 }
 

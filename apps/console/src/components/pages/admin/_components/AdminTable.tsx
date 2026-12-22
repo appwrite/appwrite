@@ -7,7 +7,6 @@ import { Pagination } from '@/components/global/shared/Pagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -22,6 +21,7 @@ import {
   type AdminPaging,
 } from '@/lib/react-query/hooks/admin'
 import { cn } from '@/lib/utils'
+import { REVEAL_CLASSNAME } from './Cells'
 import { AdminContextMenu, AdminRowMenu, type AdminMenu } from './RowMenu'
 
 export type AdminColumn<T> = {
@@ -62,7 +62,6 @@ const STICKY_END_CLASSNAME =
   'sticky end-0 bg-background shadow-[inset_1px_0_0_var(--border)]'
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100]
-const SKELETON_ROWS = 8
 
 /**
  * The pick column. The base table cells drop their end padding around a
@@ -107,27 +106,6 @@ export function useAdminPaging(resetKey: unknown) {
   const paging = state.key === key ? state.paging : { ...state.paging, page: 1 }
   const setPaging = (next: AdminPaging) => setState({ key, paging: next })
   return [paging, setPaging] as const
-}
-
-/** Placeholder rows while a list loads. */
-export function SkeletonRows({ columns, rows = SKELETON_ROWS }: { columns: number; rows?: number }) {
-  return (
-    <>
-      {Array.from({ length: rows }, (_, index) => (
-        <TableRow key={index} className="hover:bg-transparent">
-          {Array.from({ length: columns }, (_, column) => (
-            <TableCell key={column} className="px-4 py-3">
-              {/* Two lines, the height of a name over an ID. */}
-              <div className="space-y-1.5 py-0.5">
-                <Skeleton className="h-3.5 w-[70%] max-w-[160px]" />
-                <Skeleton className="h-3 w-[45%] max-w-[110px]" />
-              </div>
-            </TableCell>
-          ))}
-        </TableRow>
-      ))}
-    </>
-  )
 }
 
 /** The pane's message when a list has nothing to show. */
@@ -229,10 +207,13 @@ export function AdminTable<T extends { $id: string }>({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* One scroll area for both axes: a second, sideways-only one inside
-          it would catch trackpad swipes that start slightly diagonal. */}
+          it would catch trackpad swipes that start slightly diagonal.
+          `overscroll-auto` undoes the Console-wide `overscroll-behavior:
+          none` on overflow classes: a table inside a scrolling pane (Usage)
+          has nothing to scroll itself and must pass the wheel on. */}
       <div
         className={cn(
-          'min-h-0 flex-1 overflow-auto transition-opacity',
+          'min-h-0 flex-1 overflow-auto overscroll-auto transition-opacity',
           query.isPlaceholderData && 'opacity-60',
         )}
       >
@@ -272,9 +253,10 @@ export function AdminTable<T extends { $id: string }>({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {query.isPending
-              ? <SkeletonRows columns={columns.length + (hasActions ? 1 : 0) + (selection ? 1 : 0)} />
-              : rows.map((row, index) => {
+            {/* Nothing under the header while the first page loads: the
+                rows fade in when they arrive, and the pagination bar below
+                is already in place. */}
+            {rows.map((row, index) => {
                 const menu = rowMenu?.(row) ?? null
                 return (
                 <AdminContextMenu key={row.$id} menu={menu}>
@@ -283,7 +265,7 @@ export function AdminTable<T extends { $id: string }>({
                       row.$id === selectedId || picked.has(row.$id) ? 'selected' : undefined
                     }
                     onClick={onRowClick ? () => onRowClick(row) : undefined}
-                    className={cn('group/row', onRowClick && 'cursor-pointer')}
+                    className={cn('group/row', REVEAL_CLASSNAME, onRowClick && 'cursor-pointer')}
                   >
                     {selection ? (
                       <TableCell

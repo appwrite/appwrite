@@ -4,10 +4,12 @@
 mod support;
 
 use appwrite_core::auth::jwt;
+use appwrite_core::database::documents::Attributes;
 use serde_json::{Value as Json, json};
 use support::{
     ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, messages, refused, remove_databases, send, stack,
 };
+use utopia_database::{Document, Query, Value};
 
 #[utopia_async::test]
 async fn the_name_is_updated() {
@@ -85,6 +87,70 @@ async fn the_preferences_are_replaced() {
     let missing = stack.send("PATCH", "/v1/account/prefs", &[ADA], json!({})).await;
     assert_eq!(missing.body["message"], "Param \"prefs\" is not optional.");
     remove_databases("prefs");
+}
+
+/// The four actions that inject `requestTimestamp` in PHP refuse a malformed header after the
+/// parameters and before a rule of their own.
+#[utopia_async::test]
+async fn a_malformed_timestamp_is_refused_after_the_params_and_before_the_action() {
+    let stack = stack("request_timestamp", "{}").await;
+    let malformed = ("x-appwrite-timestamp", "not-a-date");
+    let change = json!({"email": "new@example.com", "password": "new-password"});
+    for (method, target, user, body) in [
+        ("PATCH", "/v1/account/email", ADA, change),
+        ("PATCH", "/v1/account/mfa", DEE, json!({"mfa": false})),
+        ("PATCH", "/v1/account/prefs", ADA, json!({"prefs": {"theme": "light"}})),
+        ("DELETE", "/v1/account/sessions/missing", ADA, json!({})),
+        ("DELETE", "/v1/account/sessions/s2", ADA, json!({})),
+    ] {
+        let answer = stack.send(method, target, &[user, malformed], body).await;
+        assert_eq!(refused(&answer), (400, "general_argument_invalid"), "{method} {target}: {}", answer.body);
+        assert_eq!(answer.body["message"], "Invalid X-Appwrite-Timestamp header value", "{method} {target}");
+    }
+    for (target, param) in [("email", "email"), ("mfa", "mfa"), ("prefs", "prefs")] {
+        let answer = stack.send("PATCH", &format!("/v1/account/{target}"), &[ADA, malformed], json!({})).await;
+        assert_eq!(answer.body["message"], format!("Param \"{param}\" is not optional."));
+    }
+    let guest = stack.send("PATCH", "/v1/account/prefs", &[malformed], json!({"prefs": {}})).await;
+    assert_eq!(refused(&guest), (401, "general_unauthorized_scope"));
+    assert_eq!(get(&stack.platform, "/v1/account/prefs", &[ADA]).await.body, json!({"theme": "dark"}));
+    assert_eq!(stack.document("sessions", "s2").await.id(), "s2");
+    assert_ne!(stack.document("users", "u1").await.get("email"), Some(&"new@example.com".into()));
+    assert!(stack.events().await.is_empty() && stack.audits().await.is_empty(), "a refused write left messages");
+
+    // PHP's `empty()` skips "0" as it does a missing header.
+    for accepted in ["0", "2026-12-22T14:00:00.000+00:00"] {
+        let headers = [ADA, ("x-appwrite-timestamp", accepted)];
+        let answer = stack.send("PATCH", "/v1/account/prefs", &headers, json!({"prefs": {"theme": "light"}})).await;
+        assert_eq!(answer.status, 200, "{accepted}: {}", answer.body);
+    }
+    remove_databases("request_timestamp");
+}
+
+/// The expected values are what PHP's `Receipts::withReceipts()` answers for the same input.
+#[utopia_async::test]
+async fn the_console_keeps_the_stored_receipts() {
+    let stack = stack("receipts", "{}").await;
+    let console = [("x-appwrite-project", "console"), ADMIN];
+    let seen: Vec<String> = (100..200).map(|i| format!("é/{i}")).collect();
+    let receipts = json!({"changelog": seen, "other": ["z"], "7": ["dropped"], "text": "dropped"});
+    let mut updates = Document::default();
+    updates.put("prefs", Value::from_json(&json!({"theme": "light", "console.receipts": receipts})));
+    stack.console.authorization().skip(stack.console.update_document("users", "admin", updates)).await.unwrap();
+
+    let stale = json!({"theme": "dark", "console.receipts": {"unknown": ["injected"]}});
+    let answer = stack.send("PATCH", "/v1/account/prefs", &console, json!({"prefs": stale})).await;
+    let kept = json!({"theme": "dark", "console.receipts": {"changelog": seen, "other": ["z"]}});
+    assert_eq!((answer.status, &answer.body["prefs"]), (200, &kept), "{}", answer.body);
+    assert_eq!(get(&stack.platform, "/v1/account/prefs", &console).await.body, kept);
+
+    // The settings take the room they need: the newest entries stay, counted as escaped JSON.
+    let settings = "x".repeat(65335);
+    let answer = stack.send("PATCH", "/v1/account/prefs", &console, json!({"prefs": {"a": settings}})).await;
+    let newest = json!({"a": settings, "console.receipts": {"changelog": seen[89..]}});
+    assert_eq!(answer.status, 200);
+    assert!(answer.body["prefs"] == newest, "{}", answer.body["prefs"]["console.receipts"]);
+    remove_databases("receipts");
 }
 
 #[utopia_async::test]
@@ -337,8 +403,71 @@ async fn a_jwt_stands_for_the_session_the_request_carries() {
     assert_eq!(refused(&none), (500, "general_unknown"));
     let guest = send(&stack.platform, "POST", "/v1/account/jwts", &[]).await;
     assert_eq!(refused(&guest), (401, "general_unauthorized_scope"));
+    assert!(guest.body.get("jwt").is_none());
     assert!(stack.events().await.is_empty() && stack.audits().await.is_empty(), "a JWT left messages");
     remove_databases("jwt");
+}
+
+async fn assert_jwt_refused(stack: &Stack, headers: &[(&str, &str)], reason: &str) {
+    let answer = send(&stack.platform, "POST", "/v1/account/jwts", headers).await;
+    assert_eq!(refused(&answer), (401, reason));
+    assert!(answer.body.get("jwt").is_none());
+}
+
+#[utopia_async::test]
+async fn jwt_issuance_requires_an_active_session_with_all_factors() {
+    let stack = stack("jwt-sessions", r#"{"sessionsInvalidatedAt":"2020-01-01T00:00:00.000+00:00"}"#).await;
+    // Dee signed in at the cutoff. Eve's only session expired. Ada has yet to complete MFA.
+    let mut expired = Document::default();
+    expired.put("expire", Value::from("2021-01-01T00:00:00.000+00:00"));
+    stack.db.update_document("sessions", "s6", expired).await.unwrap();
+    let mut mfa = Document::default();
+    mfa.put("mfa", Value::Bool(true));
+    stack.db.update_document("users", "u1", mfa).await.unwrap();
+
+    assert_jwt_refused(&stack, &[DEE], "general_unauthorized_scope").await;
+    assert_jwt_refused(&stack, &[EVE], "general_unauthorized_scope").await;
+    assert_jwt_refused(&stack, &[ADA], "user_more_factors_required").await;
+
+    let deleted = send(&stack.platform, "DELETE", "/v1/account/sessions/current", &[CY]).await;
+    assert_eq!(deleted.status, 204);
+    assert_jwt_refused(&stack, &[CY], "general_unauthorized_scope").await;
+    remove_databases("jwt-sessions");
+}
+
+#[utopia_async::test]
+async fn jwt_issuance_reports_the_credential_that_failed() {
+    let stack = support::stack_configured("jwt-auth", "{}", |config| config.router_protection = true).await;
+    let expired = jwt::encode(OPENSSL_KEY, serde_json::Map::new(), -60);
+    assert_jwt_refused(&stack, &[("x-appwrite-jwt", &expired)], "user_jwt_invalid").await;
+    // The router renders its refusal as an HTML error page even for SDK requests.
+    let page = send(&stack.platform, "POST", "/v1/account/jwts", &[("host", "unknown.invalid")]).await;
+    assert_eq!(page.status, 401);
+    assert!(page.body.as_str().is_some_and(|html| html.contains("general_access_forbidden")));
+    let unknown = ("x-appwrite-key", "standard_unknown");
+    assert_jwt_refused(&stack, &[unknown], "user_unauthorized").await;
+    assert_jwt_refused(&stack, &[unknown, ADA], "user_unauthorized").await;
+    remove_databases("jwt-auth");
+}
+
+#[utopia_async::test]
+async fn expired_project_and_account_keys_cannot_issue_jwts() {
+    let stack = stack("jwt-keys", "{}").await;
+    for (collection, owner, secret) in [("projects", "p1", "standard_retired"), ("users", "admin", "account_retired")] {
+        let row = stack.console.find_one(collection, vec![Query::equal("$id", [owner])]).await.unwrap();
+        let fields = [
+            ("resourceType", Value::from(collection)),
+            ("resourceInternalId", Value::from(row.sequence_text().as_str())),
+            ("secret", Value::from(secret)),
+            ("expire", Value::from("2020-01-01T00:00:00.000+00:00")),
+        ];
+        stack.console.create_document("keys", support::document(owner, &["any"], &fields)).await.unwrap();
+    }
+    assert_jwt_refused(&stack, &[("x-appwrite-key", "standard_retired")], "project_key_expired").await;
+    let account =
+        [("x-appwrite-project", "console"), ("x-appwrite-user", "admin"), ("x-appwrite-key", "account_retired")];
+    assert_jwt_refused(&stack, &account, "account_key_expired").await;
+    remove_databases("jwt-keys");
 }
 
 #[utopia_async::test]

@@ -6,7 +6,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react'
-import { useLocation, useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, CodeXml, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -27,6 +27,15 @@ import { isFullscreenWizardPath } from '@/lib/console-banners/init-recap-promo-p
 import { canShowGetStartedSection } from '@/lib/console-access-checks'
 import { useT } from '@/lib/i18n/translate'
 import { hasAccountMcpAgentConnected } from '@/lib/mcp-adoption'
+import { ONBOARDING_EVENTS } from '@/lib/onboarding/analytics'
+import {
+  formatCredits,
+  getOnboardingRewardCredits,
+  ONBOARDING_ACTIVATION_REWARD_CREDITS,
+  useOnboardingCreditsVariant,
+} from '@/lib/onboarding/rewards'
+import type { ConsoleAccountCache } from '@/lib/react-query/hooks/auth'
+import { useActivationRewards } from '@/lib/react-query/hooks/onboarding-flow'
 import {
   buildProjectFirstPrompt,
   getProjectActivationSource,
@@ -44,7 +53,6 @@ import {
 import { accountConsentsQueryOptions } from '@/lib/react-query/hooks/account-applications'
 import { registerConsoleRealtimeListener } from '@/lib/realtime/console-hub'
 import { PROJECT_CHANNELS } from '@/lib/realtime/constants'
-import { parseOnboardingPrefs, type UserPrefs } from '@/lib/user-prefs-keys'
 import { cn } from '@/lib/utils'
 
 /**
@@ -86,7 +94,11 @@ export function ProjectActivationBar({
   suppressed?: boolean
 }) {
   const t = useT()
-  const location = useLocation()
+  // The page on screen, not the one loading: hiding for a wizard before it
+  // shows moved the whole page up for a moment.
+  const pathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+  })
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { account } = useAuth()
@@ -139,7 +151,7 @@ export function ProjectActivationBar({
     !isScreenshotModeActive &&
     !!cachedProject &&
     cachedProject.status !== 'paused' &&
-    !isFullscreenWizardPath(location.pathname) &&
+    !isFullscreenWizardPath(pathname) &&
     !scopesLoading &&
     canShowGetStartedSection(access, features)
 
@@ -254,25 +266,48 @@ export function ProjectActivationBar({
     })
   }, [mcpConnected, mcpKnown, waitingShown])
 
-  // `useAuth` types the account loosely; only a signed-in user has prefs.
-  const accountPrefs =
-    account && typeof account === 'object' && 'prefs' in account
-      ? (account.prefs as UserPrefs | undefined)
-      : undefined
-  const building = useMemo(
-    () => parseOnboardingPrefs(accountPrefs).building,
-    [accountPrefs],
-  )
+  // Accounts offered activation credits in the onboarding earn them here
+  // too, when the first request or the agent arrives after the flow closed.
+  const creditsAccount =
+    account && typeof account === 'object' && '$createdAt' in account
+      ? (account as { $id: string; $createdAt: string })
+      : null
+  const creditsVariant = useOnboardingCreditsVariant(creditsAccount)
+  const rewards = useActivationRewards({
+    account: account as ConsoleAccountCache | undefined,
+    orgId:
+      isCloud && creditsVariant === 'activation'
+        ? (cachedProject?.teamId ?? null)
+        : null,
+    projectId,
+    simulation: null,
+    poll: false,
+    onClaimed: (reward) => {
+      const credits = getOnboardingRewardCredits(reward)
+      trackEvent(ONBOARDING_EVENTS.creditsClaimed, {
+        reward,
+        credits,
+        step: 'project',
+      })
+      toast.success(
+        t('{amount} in credits added to your organization.').replace(
+          '{amount}',
+          formatCredits(credits),
+        ),
+      )
+    },
+  })
+  const requestCreditsOffered =
+    rewards.eligible && !rewards.claimed.includes('api')
+
   const firstPrompt = useMemo(
     () =>
       buildProjectFirstPrompt({
         projectName: cachedProject?.name || t('My first project'),
-        building,
         analytics: features.analytics,
-        videos: features.videos,
         translate: t,
       }),
-    [building, cachedProject?.name, features.analytics, features.videos, t],
+    [cachedProject?.name, features.analytics, t],
   )
 
   if (!eligible) return null
@@ -406,12 +441,21 @@ export function ProjectActivationBar({
             {t('Waiting for your first request.')}
           </span>{' '}
           <span className="text-amber-700/75 dark:text-amber-400/75">
-            {t('Project created')}{' '}
-            <DateTooltip
-              date={cachedProject.$createdAt}
-              live
-              className="text-amber-700/75 dark:text-amber-400/75"
-            />
+            {requestCreditsOffered ? (
+              t('{amount} in credits pending.').replace(
+                '{amount}',
+                formatCredits(ONBOARDING_ACTIVATION_REWARD_CREDITS),
+              )
+            ) : (
+              <>
+                {t('Project created')}{' '}
+                <DateTooltip
+                  date={cachedProject.$createdAt}
+                  live
+                  className="text-amber-700/75 dark:text-amber-400/75"
+                />
+              </>
+            )}
           </span>
         </p>
       </div>

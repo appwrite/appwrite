@@ -143,6 +143,7 @@ if (!function_exists('getConsoleDB')) {
         return $ctx['dbForPlatform'] = (new DatabaseFactory($pools, getCache(), new Authorization()))->platform(APP_DATABASE_TIMEOUT_MILLISECONDS_API, metadata: [
             'host' => \gethostname(),
             'project' => '_console',
+            'scope' => 'realtime',
         ]);
     }
 }
@@ -173,6 +174,7 @@ if (!function_exists('getProjectDB')) {
         return $ctx['dbForProject'][$project->getSequence()] = (new DatabaseFactory($pools, getCache(), new Authorization()))->project($project, APP_DATABASE_TIMEOUT_MILLISECONDS_API, metadata: [
             'host' => \gethostname(),
             'project' => $project->getId(),
+            'scope' => 'realtime',
         ]);
     }
 }

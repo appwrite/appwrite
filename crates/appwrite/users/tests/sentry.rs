@@ -316,14 +316,18 @@ fn parse(envelope: &str) -> Json {
 #[utopia_async::test]
 async fn server_errors_are_reported_to_sentry() {
     // Before any other thread reads the environment.
+    // SAFETY: the only test in this binary, so no other test's thread touches the environment, and nothing it starts reads the variable concurrently.
     unsafe { std::env::remove_var("_APP_LOGGING_CONFIG") };
     assert!(appwrite_core::span::exporters().is_empty(), "reporting is on without _APP_LOGGING_CONFIG");
     for invalid in ["https://key@sentry.io/42", "sentry://onlyhost", "sentry://42@sentry.io/"] {
+        // SAFETY: as above.
         unsafe { std::env::set_var("_APP_LOGGING_CONFIG", invalid) };
         assert!(appwrite_core::span::exporters().is_empty(), "{invalid}");
     }
+    // SAFETY: as above.
     unsafe { std::env::set_var("_APP_LOGGING_CONFIG", "sentry://42:key@sentry.example.com/") };
     assert_eq!(appwrite_core::span::exporters().len(), 1);
+    // SAFETY: as above.
     unsafe { std::env::remove_var("_APP_LOGGING_CONFIG") };
 
     let pools = pools().await;

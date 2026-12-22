@@ -4,6 +4,8 @@ use Appwrite\Autogravity\Client as AutogravityClient;
 use Appwrite\Autogravity\Detector as AutogravityDetector;
 use Appwrite\Certificates\Certificates;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
 use Appwrite\Event\Publisher\Audit as AuditPublisher;
@@ -34,10 +36,8 @@ use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Network\Validator\PublicURL;
-use Appwrite\Platform\Modules\Storage\Config\StorageCacheControl;
 use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
-use Appwrite\Screenshots\Client as ScreenshotsClient;
 use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Utopia\Database\Documents\Project;
@@ -59,6 +59,7 @@ use Utopia\Client\Pool as HttpClientPool;
 use Utopia\Client\Psr18\StreamingClientInterface;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
@@ -168,14 +169,6 @@ $container->set('jobs', function () {
     }
 
     return new Jobs($client);
-}, []);
-
-$container->set('screenshots', function () {
-    $client = (new Client(new CurlAdapter()))
-        ->withBaseUri(System::getEnv('_APP_BROWSER_HOST', 'http://appwrite-browser:3000/v1'))
-        ->withTimeout((int) System::getEnv('_APP_SITES_TIMEOUT', 60));
-
-    return new ScreenshotsClient($client);
 }, []);
 
 $container->set('autogravity', function (Cache $cache) {
@@ -421,8 +414,11 @@ $container->set('databaseFactory', fn (Registry $register, Group $pools, Cache $
 $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(
     APP_DATABASE_TIMEOUT_MILLISECONDS_API,
     APP_DATABASE_QUERY_MAX_VALUES,
-    ['host' => \gethostname(), 'project' => 'console']
+    ['host' => \gethostname(), 'project' => 'console', 'scope' => 'boot']
 ), ['databaseFactory']);
+
+// Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
+$container->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
 $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     $cache = $register->get('cache', fresh: true);
@@ -430,8 +426,6 @@ $container->set('cache', function (Registry $register, Telemetry $telemetry) {
 
     return $cache;
 }, ['register', 'telemetry']);
-
-$container->set('cacheControlForStorage', fn () => fn (StorageCacheControl $config): string => \sprintf('private, max-age=%d', $config->maxAge));
 
 // Cloud replaces this with a Fastly purge of the video Surrogate-Key.
 // Self-hosted has no CDN in front of playback, so the default does nothing.

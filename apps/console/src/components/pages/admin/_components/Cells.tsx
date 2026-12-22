@@ -35,12 +35,18 @@ import { PhotoAvatar } from '@/components/global/shared/Avatar'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   ADMIN_ENTITY_LABELS,
   adminEntityLink,
   type AdminEntity,
 } from '@/lib/admin/entities'
+import {
+  BLOCK_LEVEL_LABELS,
+  organizationBlockState,
+  projectBlockState,
+  userBlockState,
+  type BlockState,
+} from '@/lib/admin/blocks'
 import {
   adminOrganizationNamesQueryOptions,
   adminProjectNamesQueryOptions,
@@ -265,6 +271,39 @@ export function StatusBadge({ status }: { status: string | undefined | null }) {
   )
 }
 
+/**
+ * The one mark of a block, wherever Admin shows a user, organization, project
+ * or resource: red when everything is refused, amber when some of it is.
+ * `compact` keeps the icon alone, for narrow rows.
+ */
+export function BlockedBadge({
+  state,
+  label: text,
+  compact,
+  className,
+}: {
+  state: BlockState | undefined
+  /** In place of the level's own label, for blocks on related entities. */
+  label?: string
+  compact?: boolean
+  className?: string
+}) {
+  if (!state) return null
+  const label = text ?? BLOCK_LEVEL_LABELS[state.level]
+  return (
+    <Badge
+      variant={state.level === 'full' ? 'error' : 'warning'}
+      title={`${label}. ${state.detail}`}
+      aria-label={compact ? label : undefined}
+      className={cn(compact && 'px-1', className)}
+    >
+      {/* Its own size and colour, so lists that restyle icons leave it. */}
+      <Ban className="size-3 text-current" />
+      {compact ? null : label}
+    </Badge>
+  )
+}
+
 export function PlanBadge({ plan }: { plan: string | undefined | null }) {
   const canonical = getPlanNameFromTier(plan)
   return (
@@ -331,6 +370,14 @@ export function useAdminNames({
   const people = useQuery(adminUserNamesQueryOptions(users))
   const apps = useQuery(adminProjectNamesQueryOptions(projects))
   return {
+    /** Block state from the same records, so no list pays a call for it. */
+    blocked: {
+      user: (id: string | undefined | null) => userBlockState(id ? people.data?.get(id) : undefined),
+      organization: (id: string | undefined | null) =>
+        organizationBlockState(id ? teams.data?.get(id) : undefined),
+      project: (id: string | undefined | null) =>
+        projectBlockState(id ? apps.data?.get(id)?.blocks : undefined),
+    },
     organization: (id: string | undefined | null) =>
       (id && teams.data?.get(id)?.name) || undefined,
     /** The organization's billing tier, once its record has loaded. */
@@ -369,15 +416,18 @@ export function EntityLink({
     >
       {/* Always two lines: a name that loads after the row takes the
           kind's place instead of making the row taller. */}
-      {entity.name ? (
-        <span className="block truncate text-[13px] font-medium text-foreground group-hover/link:underline">
-          {entity.name}
-        </span>
-      ) : (
-        <span className="block truncate text-[13px] text-muted-foreground group-hover/link:underline">
-          {ADMIN_ENTITY_LABELS[entity.kind]}
-        </span>
-      )}
+      <span className="flex min-w-0 items-center gap-1.5">
+        {entity.name ? (
+          <span className="truncate text-[13px] font-medium text-foreground group-hover/link:underline">
+            {entity.name}
+          </span>
+        ) : (
+          <span className="truncate text-[13px] text-muted-foreground group-hover/link:underline">
+            {ADMIN_ENTITY_LABELS[entity.kind]}
+          </span>
+        )}
+        <BlockedBadge state={entity.blocked} compact />
+      </span>
       <span className="block truncate font-mono text-[11px] text-muted-foreground">
         {entity.id}
       </span>
@@ -426,7 +476,13 @@ export function Stacked({
 }
 
 /**
- * `loading` holds a two-line placeholder (an entity link's height) while the
+ * Content that arrives after the page paints fades in where its space was
+ * kept, rather than replacing a pulsing placeholder.
+ */
+export const REVEAL_CLASSNAME = 'animate-in fade-in-0 duration-200 motion-reduce:animate-none'
+
+/**
+ * `loading` keeps a two-line space (an entity link's height) empty while the
  * value is fetched, so the rows below do not move when it arrives.
  */
 export type Fact = { label: string; value: ReactNode; loading?: boolean }
@@ -443,12 +499,15 @@ export function Facts({ facts }: { facts: Fact[] }) {
           <dt className="shrink-0 text-[13px] text-muted-foreground">
             {fact.label}
           </dt>
-          <dd className="min-w-0 truncate text-end text-[13px] text-foreground">
+          <dd
+            className={cn(
+              'min-w-0 truncate text-end text-[13px] text-foreground',
+              // A fact that was loading fades in once it arrives.
+              fact.loading === false && REVEAL_CLASSNAME,
+            )}
+          >
             {fact.loading ? (
-              <span className="inline-flex flex-col items-end gap-1.5 py-0.5" aria-hidden>
-                <Skeleton className="h-3.5 w-28" />
-                <Skeleton className="h-3 w-36" />
-              </span>
+              <span className="block h-9" aria-hidden />
             ) : (
               fact.value ?? <span className="text-muted-foreground">—</span>
             )}
@@ -459,19 +518,24 @@ export function Facts({ facts }: { facts: Fact[] }) {
   )
 }
 
-/** Titled block inside a detail pane (settings-card look, no footer). */
+/**
+ * Titled block inside a detail pane (settings-card look, no footer). `flush`
+ * drops the body's padding, for a table that runs to the edges.
+ */
 export function Panel({
   title,
   description,
   action,
   children,
   className,
+  flush = false,
 }: {
   title: string
   description?: string
   action?: ReactNode
   children: ReactNode
   className?: string
+  flush?: boolean
 }) {
   return (
     <section
@@ -492,7 +556,7 @@ export function Panel({
         {action}
       </div>
       <div className="border-t border-border" />
-      <div className="px-5 py-4">{children}</div>
+      {flush ? children : <div className="px-5 py-4">{children}</div>}
     </section>
   )
 }

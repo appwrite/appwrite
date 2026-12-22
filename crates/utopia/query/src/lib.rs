@@ -9,27 +9,8 @@
 //! DDL ([`schema`]). A SQL tokenizer ([`tokenizer`]), parser and serializer
 //! ([`ast`]) and a statement classifier ([`classifier`]) read SQL back.
 //!
-//! Values are PHP values ([`Value`], from `php-std`): queries and statements
-//! are shared with PHP, so integers stay distinct from floats and arrays
-//! keep their keys and order.
-//!
-//! PHP: ports `utopia-php/query`.
-//!
-//! | PHP | Rust |
-//! |---|---|
-//! | `Query` | [`Query`] |
-//! | `Method` | [`Method`] |
-//! | `Type`, `CursorDirection`, `OrderDirection`, `NullsPosition` | [`Type`], [`CursorDirection`], [`OrderDirection`], [`NullsPosition`] |
-//! | `Compiler` | [`Compiler`] |
-//! | `QuotesIdentifiers` | [`quote`], [`quote_literal`] |
-//! | `Builder\ParsedQuery` | [`ParsedQuery`] |
-//! | `Exception`, `Exception\ValidationException`, `Exception\UnsupportedException` | [`Error::Query`], [`Error::Validation`], [`Error::Unsupported`] |
-//! | `Builder\*` | [`builder`] |
-//! | `Hook\*` | [`hook`] |
-//! | `Schema\*` | [`schema`] |
-//! | `Tokenizer\*` | [`tokenizer`] |
-//! | `AST\*` | [`ast`] |
-//! | `Classifier\*` | [`classifier`] |
+//! Values are [`Value`], `php-std`'s dynamic value type: integers stay
+//! distinct from floats, and arrays keep their keys and order.
 //!
 //! ```
 //! use utopia_query::Query;
@@ -57,8 +38,32 @@
 //!     ->build();
 //! echo $statement->query, "\n"; // SELECT `name`, `email` FROM `users` WHERE `status` IN (?) AND `age` > ? LIMIT ?
 //! ```
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/query`.
+//!
+//! | PHP | Rust |
+//! |---|---|
+//! | `Query` | [`Query`] |
+//! | `Method` | [`Method`] |
+//! | `Type`, `CursorDirection`, `OrderDirection`, `NullsPosition` | [`Type`], [`CursorDirection`], [`OrderDirection`], [`NullsPosition`] |
+//! | `Compiler` | [`Compiler`] |
+//! | `QuotesIdentifiers` | [`quote`], [`quote_literal`] |
+//! | `Builder\ParsedQuery` | [`ParsedQuery`] |
+//! | `Exception`, `Exception\ValidationException`, `Exception\UnsupportedException` | [`Error::Query`], [`Error::Validation`], [`Error::Unsupported`] |
+//! | `Builder\*` | [`builder`] |
+//! | `Hook\*` | [`hook`] |
+//! | `Schema\*` | [`schema`] |
+//! | `Tokenizer\*` | [`tokenizer`] |
+//! | `AST\*` | [`ast`] |
+//! | `Classifier\*` | [`classifier`] |
+//!
+//! A [`Value`] is a PHP value, so queries and statements are shared with
+//! PHP.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 pub mod ast;
 pub mod builder;

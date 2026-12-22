@@ -71,9 +71,7 @@ describe('buildProjectFirstPrompt', () => {
   test('is the onboarding task board on TanStack Start by default', () => {
     const prompt = buildProjectFirstPrompt({
       projectName: 'Acme',
-      building: [],
       analytics: false,
-      videos: false,
     })
     expect(prompt.startsWith('Build a team task board with TanStack Start')).toBe(true)
     expect(prompt).toContain('my Appwrite project "Acme"')
@@ -82,24 +80,21 @@ describe('buildProjectFirstPrompt', () => {
     expect(prompt).not.toContain('Appwrite Analytics')
   })
 
-  test('opens on the idea that fits what they build', () => {
+  test('adds the Analytics sentence where Analytics is available', () => {
     const prompt = buildProjectFirstPrompt({
       projectName: 'Acme',
-      building: ['website'],
       analytics: true,
-      videos: false,
     })
-    expect(prompt.startsWith('Build a blog with TanStack Start')).toBe(true)
-    expect(prompt).toContain('server-side rendering')
-    expect(prompt).toContain('Appwrite Analytics')
+    expect(prompt.startsWith('Build a team task board with TanStack Start')).toBe(true)
+    expect(prompt).toContain(
+      'Track visits, sign-ups, and new tasks with Appwrite Analytics.',
+    )
   })
 
   test('translates each sentence before the project name goes in', () => {
     const prompt = buildProjectFirstPrompt({
       projectName: 'Acme',
-      building: [],
       analytics: false,
-      videos: false,
       translate: (text) => `[${text}]`,
     })
     expect(prompt.startsWith('[Build a team task board [with TanStack Start]')).toBe(

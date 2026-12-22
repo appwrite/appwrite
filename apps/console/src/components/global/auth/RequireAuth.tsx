@@ -1,4 +1,5 @@
-import { useLoaderData, useNavigate, useLocation } from '@tanstack/react-router'
+import type { Models } from '@appwrite.io/console'
+import { useNavigate, useLocation } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAppwriteExceptionType } from '@/lib/appwrite/exception'
 import { ReactNode, useEffect, useRef, useState } from 'react'
@@ -201,8 +202,7 @@ function useAuthErrorNavigation(error: unknown, location: RouterLocation) {
 }
 
 export interface AuthData {
-  currentUser: unknown
-  account: unknown
+  account: Models.User | undefined
   isLoading: boolean
   /** True until the account query has settled (including before client-only fetch starts). */
   isPending: boolean
@@ -286,7 +286,6 @@ export function RequireAuth({
   fallback = null,
   loadingComponent = null,
 }: RequireAuthProps) {
-  const { currentUser } = useLoaderData({ from: '__root__' })
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -357,7 +356,6 @@ export function RequireAuth({
   }, [needsEmailVerification, location.pathname, location.search, navigate])
 
   const authData: AuthData = {
-    currentUser,
     account,
     isLoading,
     isPending,
@@ -434,7 +432,6 @@ export function RequireAuth({
  * ```
  */
 export function useAuth(): AuthData {
-  const { currentUser } = useLoaderData({ from: '__root__' })
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -470,7 +467,6 @@ export function useAuth(): AuthData {
   const account = applyScreenshotModeAccount(accountData)
 
   return {
-    currentUser,
     account,
     isLoading,
     isPending,

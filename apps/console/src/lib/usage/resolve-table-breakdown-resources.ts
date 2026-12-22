@@ -277,7 +277,7 @@ export function getTableBreakdownResourceRoute(
 
   return {
     to: link.to,
-    params: link.params as unknown as Record<string, string>,
+    params: link.params,
   }
 }
 

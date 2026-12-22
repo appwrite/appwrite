@@ -1,21 +1,56 @@
-//! The Health service (`src/Appwrite/Platform/Modules/Health`): `GET /v1/health/version`,
-//! and the probe the container healthcheck runs against it.
+//! Scoped service health checks and the public version probe.
+#![forbid(unsafe_code)]
 
 mod probe;
 
-use appwrite_core::Result;
-use appwrite_core::action;
-use appwrite_core::platform::{Context, Group, Labels, Module, Route};
-use utopia_http::{Method, Response};
+mod http {
+    pub mod get;
+    pub mod antivirus {
+        pub mod get;
+    }
+    pub mod cache {
+        pub mod get;
+    }
+    pub mod db {
+        pub mod get;
+    }
+    pub mod geo {
+        pub mod get;
+    }
+    pub mod pubsub {
+        pub mod get;
+    }
+    pub mod time {
+        pub mod get;
+    }
+    pub mod usage {
+        pub mod get;
+    }
+    pub mod version {
+        pub mod get;
+    }
+}
+use appwrite_core::platform::{Module, Route};
+
+use serde::Serialize;
 
 pub use probe::probe;
 
+#[derive(Serialize)]
+struct HealthStatus {
+    name: String,
+    ping: u64,
+    status: &'static str,
+}
+
+#[derive(Serialize)]
+struct HealthStatusList {
+    total: usize,
+    statuses: Vec<HealthStatus>,
+}
+
 /// The Health module.
 pub struct Health;
-
-async fn version(context: &mut Context) -> Result<Response> {
-    Ok(context.ok(&serde_json::json!({ "version": appwrite_core::VERSION })))
-}
 
 impl Module for Health {
     fn name(&self) -> &'static str {
@@ -23,20 +58,16 @@ impl Module for Health {
     }
 
     fn routes(&self) -> Vec<Route> {
-        vec![Route {
-            method: Method::GET,
-            path: "/v1/health/version",
-            aliases: &[],
-            name: "getVersion",
-            // PHP declares no `sdk` label here, so the Health service toggle does not apply.
-            namespace: "",
-            sdk_method: "",
-            scopes: &["public"],
-            event: None,
-            audit: None,
-            groups: &[Group::Api, Group::Health],
-            labels: Labels::NONE,
-            action: action!(version),
-        }]
+        vec![
+            http::get::ROUTE,
+            http::antivirus::get::ROUTE,
+            http::cache::get::ROUTE,
+            http::db::get::ROUTE,
+            http::geo::get::ROUTE,
+            http::pubsub::get::ROUTE,
+            http::time::get::ROUTE,
+            http::usage::get::ROUTE,
+            http::version::get::ROUTE,
+        ]
     }
 }

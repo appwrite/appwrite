@@ -1744,7 +1744,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1810,7 +1810,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `count` = `count` + VALUES(`count`), `_updatedAt` = VALUES(`_updatedAt`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `count` = `count` + VALUES(`count`), `_updatedAt` = VALUES(`_updatedAt`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1850,7 +1850,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = COALESCE(`count`, 0) + ?, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_MERGE_PRESERVE(IFNULL(`tags`, JSON_ARRAY()), ?), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = COALESCE(`count`, 0) + ?, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_MERGE_PRESERVE(IFNULL(`tags`, JSON_ARRAY()), ?), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1878,7 +1878,7 @@
             },
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = COALESCE(`price`, 0) * ?, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = COALESCE(`price`, 0) * ?, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1895,7 +1895,7 @@
             },
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1979,7 +1979,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = CONCAT(COALESCE(`note`, ''), ?), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = CONCAT(COALESCE(`note`, ''), ?), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2170,7 +2170,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = COALESCE(`count`, 0) + ?, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = COALESCE(`count`, 0) + ?, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2211,7 +2211,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = COALESCE(`count`, 0) + ?, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = COALESCE(`count`, 0) + ?, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2256,7 +2256,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE\n                        WHEN COALESCE(`count`, 0) > ? - ? THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) + ?\n                    END, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE\n                        WHEN COALESCE(`count`, 0) > ? - ? THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) + ?\n                    END, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2299,7 +2299,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE\n                        WHEN COALESCE(`count`, 0) > ? - ? THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) + ?\n                    END, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE\n                        WHEN COALESCE(`count`, 0) > ? - ? THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) + ?\n                    END, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2346,7 +2346,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = COALESCE(`count`, 0) - ?, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = COALESCE(`count`, 0) - ?, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2387,7 +2387,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = COALESCE(`count`, 0) - ?, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = COALESCE(`count`, 0) - ?, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2432,7 +2432,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE\n                        WHEN COALESCE(`count`, 0) < ? + ? THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) - ?\n                    END, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE\n                        WHEN COALESCE(`count`, 0) < ? + ? THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) - ?\n                    END, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2475,7 +2475,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE\n                        WHEN COALESCE(`count`, 0) < ? + ? THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) - ?\n                    END, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE\n                        WHEN COALESCE(`count`, 0) < ? + ? THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) - ?\n                    END, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2522,7 +2522,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = COALESCE(`price`, 0) * ?, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = COALESCE(`price`, 0) * ?, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2563,7 +2563,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = COALESCE(`price`, 0) * ?, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = COALESCE(`price`, 0) * ?, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2608,7 +2608,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = CASE\n                        WHEN ? > 0 AND COALESCE(`price`, 0) > ? / ? THEN COALESCE(`price`, 0)\n                        WHEN ? < 0 AND COALESCE(`price`, 0) < ? / ? THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) * ?\n                    END, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = CASE\n                        WHEN ? > 0 AND COALESCE(`price`, 0) > ? / ? THEN COALESCE(`price`, 0)\n                        WHEN ? < 0 AND COALESCE(`price`, 0) < ? / ? THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) * ?\n                    END, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2655,7 +2655,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = CASE\n                        WHEN ? > 0 AND COALESCE(`price`, 0) > ? / ? THEN COALESCE(`price`, 0)\n                        WHEN ? < 0 AND COALESCE(`price`, 0) < ? / ? THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) * ?\n                    END, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = CASE\n                        WHEN ? > 0 AND COALESCE(`price`, 0) > ? / ? THEN COALESCE(`price`, 0)\n                        WHEN ? < 0 AND COALESCE(`price`, 0) < ? / ? THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) * ?\n                    END, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2706,7 +2706,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = COALESCE(`price`, 0) / ?, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = COALESCE(`price`, 0) / ?, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2747,7 +2747,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = COALESCE(`price`, 0) / ?, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = COALESCE(`price`, 0) / ?, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2792,7 +2792,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = CASE\n                        WHEN ? != 0 AND COALESCE(`price`, 0) / ? < ? THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) / ?\n                    END, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = CASE\n                        WHEN ? != 0 AND COALESCE(`price`, 0) / ? < ? THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) / ?\n                    END, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2836,7 +2836,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = CASE\n                        WHEN ? != 0 AND COALESCE(`price`, 0) / ? < ? THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) / ?\n                    END, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = CASE\n                        WHEN ? != 0 AND COALESCE(`price`, 0) / ? < ? THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) / ?\n                    END, `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2884,7 +2884,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = MOD(COALESCE(`count`, 0), ?), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = MOD(COALESCE(`count`, 0), ?), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2925,7 +2925,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = MOD(COALESCE(`count`, 0), ?), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = MOD(COALESCE(`count`, 0), ?), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2970,7 +2970,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = POWER(COALESCE(`count`, 0), ?), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = POWER(COALESCE(`count`, 0), ?), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3011,7 +3011,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = POWER(COALESCE(`count`, 0), ?), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = POWER(COALESCE(`count`, 0), ?), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3056,7 +3056,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE WHEN COALESCE(`count`, 0) <> 0 AND ? * LOG(ABS(COALESCE(`count`, 0))) > LOG(?) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), ?) END, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE WHEN COALESCE(`count`, 0) <> 0 AND ? * LOG(ABS(COALESCE(`count`, 0))) > LOG(?) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), ?) END, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3099,7 +3099,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE WHEN COALESCE(`count`, 0) <> 0 AND ? * LOG(ABS(COALESCE(`count`, 0))) > LOG(?) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), ?) END, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE WHEN COALESCE(`count`, 0) <> 0 AND ? * LOG(ABS(COALESCE(`count`, 0))) > LOG(?) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), ?) END, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3146,7 +3146,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE WHEN COALESCE(`count`, 0) > 0 AND ? * LOG(COALESCE(`count`, 0)) > LOG(?) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), ?) END, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE WHEN COALESCE(`count`, 0) > 0 AND ? * LOG(COALESCE(`count`, 0)) > LOG(?) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), ?) END, `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3189,7 +3189,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE WHEN COALESCE(`count`, 0) > 0 AND ? * LOG(COALESCE(`count`, 0)) > LOG(?) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), ?) END, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = CASE WHEN COALESCE(`count`, 0) > 0 AND ? * LOG(COALESCE(`count`, 0)) > LOG(?) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), ?) END, `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3236,7 +3236,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = CONCAT(COALESCE(`title`, ''), ?)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = CONCAT(COALESCE(`title`, ''), ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3277,7 +3277,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = CONCAT(COALESCE(`title`, ''), ?)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = CONCAT(COALESCE(`title`, ''), ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3322,7 +3322,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = REPLACE(`title`, ?, ?)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = REPLACE(`title`, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3364,7 +3364,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = REPLACE(`title`, ?, ?)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = REPLACE(`title`, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3410,7 +3410,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = NOT COALESCE(`active`, FALSE), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = NOT COALESCE(`active`, FALSE), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3450,7 +3450,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = NOT COALESCE(`active`, FALSE), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = NOT COALESCE(`active`, FALSE), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3494,7 +3494,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_MERGE_PRESERVE(IFNULL(`tags`, JSON_ARRAY()), ?), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_MERGE_PRESERVE(IFNULL(`tags`, JSON_ARRAY()), ?), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3533,7 +3533,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_MERGE_PRESERVE(IFNULL(`tags`, JSON_ARRAY()), ?), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_MERGE_PRESERVE(IFNULL(`tags`, JSON_ARRAY()), ?), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3574,7 +3574,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_MERGE_PRESERVE(?, IFNULL(`tags`, JSON_ARRAY())), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_MERGE_PRESERVE(?, IFNULL(`tags`, JSON_ARRAY())), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3613,7 +3613,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_MERGE_PRESERVE(?, IFNULL(`tags`, JSON_ARRAY())), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_MERGE_PRESERVE(?, IFNULL(`tags`, JSON_ARRAY())), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3654,7 +3654,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_ARRAY_INSERT(\n                    `tags`,\n                    CONCAT('$[', ?, ']'),\n                    JSON_EXTRACT(?, '$')\n                ), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_ARRAY_INSERT(\n                    `tags`,\n                    CONCAT('$[', ?, ']'),\n                    JSON_EXTRACT(?, '$')\n                ), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3694,7 +3694,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_ARRAY_INSERT(\n                    `tags`,\n                    CONCAT('$[', ?, ']'),\n                    JSON_EXTRACT(?, '$')\n                ), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = JSON_ARRAY_INSERT(\n                    `tags`,\n                    CONCAT('$[', ?, ']'),\n                    JSON_EXTRACT(?, '$')\n                ), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3736,7 +3736,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE value != ?\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE value != ?\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3775,7 +3775,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE value != ?\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE value != ?\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3816,7 +3816,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(DISTINCT jt.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(DISTINCT jt.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3854,7 +3854,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(DISTINCT jt.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(DISTINCT jt.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3894,7 +3894,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(jt1.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt1\n                    WHERE jt1.value IN (\n                        SELECT value\n                        FROM JSON_TABLE(?, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt2\n                    )\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(jt1.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt1\n                    WHERE jt1.value IN (\n                        SELECT value\n                        FROM JSON_TABLE(?, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt2\n                    )\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3933,7 +3933,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(jt1.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt1\n                    WHERE jt1.value IN (\n                        SELECT value\n                        FROM JSON_TABLE(?, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt2\n                    )\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(jt1.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt1\n                    WHERE jt1.value IN (\n                        SELECT value\n                        FROM JSON_TABLE(?, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt2\n                    )\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3974,7 +3974,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(jt1.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt1\n                    WHERE jt1.value NOT IN (\n                        SELECT value\n                        FROM JSON_TABLE(?, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt2\n                    )\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(jt1.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt1\n                    WHERE jt1.value NOT IN (\n                        SELECT value\n                        FROM JSON_TABLE(?, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt2\n                    )\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4013,7 +4013,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(jt1.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt1\n                    WHERE jt1.value NOT IN (\n                        SELECT value\n                        FROM JSON_TABLE(?, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt2\n                    )\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(jt1.value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt1\n                    WHERE jt1.value NOT IN (\n                        SELECT value\n                        FROM JSON_TABLE(?, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt2\n                    )\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4054,7 +4054,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = JSON_UNQUOTE(?)\n                        WHEN 'notEqual' THEN value != JSON_UNQUOTE(?)\n                        WHEN 'greaterThan' THEN CAST(value AS DECIMAL(65,30)) > CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'greaterThanEqual' THEN CAST(value AS DECIMAL(65,30)) >= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThan' THEN CAST(value AS DECIMAL(65,30)) < CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThanEqual' THEN CAST(value AS DECIMAL(65,30)) <= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'isNull' THEN value IS NULL\n                        WHEN 'isNotNull' THEN value IS NOT NULL\n                        ELSE TRUE\n                    END\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = JSON_UNQUOTE(?)\n                        WHEN 'notEqual' THEN value != JSON_UNQUOTE(?)\n                        WHEN 'greaterThan' THEN CAST(value AS DECIMAL(65,30)) > CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'greaterThanEqual' THEN CAST(value AS DECIMAL(65,30)) >= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThan' THEN CAST(value AS DECIMAL(65,30)) < CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThanEqual' THEN CAST(value AS DECIMAL(65,30)) <= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'isNull' THEN value IS NULL\n                        WHEN 'isNotNull' THEN value IS NOT NULL\n                        ELSE TRUE\n                    END\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4099,7 +4099,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = JSON_UNQUOTE(?)\n                        WHEN 'notEqual' THEN value != JSON_UNQUOTE(?)\n                        WHEN 'greaterThan' THEN CAST(value AS DECIMAL(65,30)) > CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'greaterThanEqual' THEN CAST(value AS DECIMAL(65,30)) >= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThan' THEN CAST(value AS DECIMAL(65,30)) < CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThanEqual' THEN CAST(value AS DECIMAL(65,30)) <= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'isNull' THEN value IS NULL\n                        WHEN 'isNotNull' THEN value IS NOT NULL\n                        ELSE TRUE\n                    END\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = JSON_UNQUOTE(?)\n                        WHEN 'notEqual' THEN value != JSON_UNQUOTE(?)\n                        WHEN 'greaterThan' THEN CAST(value AS DECIMAL(65,30)) > CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'greaterThanEqual' THEN CAST(value AS DECIMAL(65,30)) >= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThan' THEN CAST(value AS DECIMAL(65,30)) < CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThanEqual' THEN CAST(value AS DECIMAL(65,30)) <= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'isNull' THEN value IS NULL\n                        WHEN 'isNotNull' THEN value IS NOT NULL\n                        ELSE TRUE\n                    END\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4146,7 +4146,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = JSON_UNQUOTE(?)\n                        WHEN 'notEqual' THEN value != JSON_UNQUOTE(?)\n                        WHEN 'greaterThan' THEN CAST(value AS DECIMAL(65,30)) > CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'greaterThanEqual' THEN CAST(value AS DECIMAL(65,30)) >= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThan' THEN CAST(value AS DECIMAL(65,30)) < CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThanEqual' THEN CAST(value AS DECIMAL(65,30)) <= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'isNull' THEN value IS NULL\n                        WHEN 'isNotNull' THEN value IS NOT NULL\n                        ELSE TRUE\n                    END\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = JSON_UNQUOTE(?)\n                        WHEN 'notEqual' THEN value != JSON_UNQUOTE(?)\n                        WHEN 'greaterThan' THEN CAST(value AS DECIMAL(65,30)) > CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'greaterThanEqual' THEN CAST(value AS DECIMAL(65,30)) >= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThan' THEN CAST(value AS DECIMAL(65,30)) < CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThanEqual' THEN CAST(value AS DECIMAL(65,30)) <= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'isNull' THEN value IS NULL\n                        WHEN 'isNotNull' THEN value IS NOT NULL\n                        ELSE TRUE\n                    END\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4191,7 +4191,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = JSON_UNQUOTE(?)\n                        WHEN 'notEqual' THEN value != JSON_UNQUOTE(?)\n                        WHEN 'greaterThan' THEN CAST(value AS DECIMAL(65,30)) > CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'greaterThanEqual' THEN CAST(value AS DECIMAL(65,30)) >= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThan' THEN CAST(value AS DECIMAL(65,30)) < CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThanEqual' THEN CAST(value AS DECIMAL(65,30)) <= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'isNull' THEN value IS NULL\n                        WHEN 'isNotNull' THEN value IS NOT NULL\n                        ELSE TRUE\n                    END\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = VALUES(`date`), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = IFNULL((\n                    SELECT JSON_ARRAYAGG(value)\n                    FROM JSON_TABLE(`tags`, '$[*]' COLUMNS(value TEXT PATH '$')) AS jt\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = JSON_UNQUOTE(?)\n                        WHEN 'notEqual' THEN value != JSON_UNQUOTE(?)\n                        WHEN 'greaterThan' THEN CAST(value AS DECIMAL(65,30)) > CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'greaterThanEqual' THEN CAST(value AS DECIMAL(65,30)) >= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThan' THEN CAST(value AS DECIMAL(65,30)) < CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'lessThanEqual' THEN CAST(value AS DECIMAL(65,30)) <= CAST(JSON_UNQUOTE(?) AS DECIMAL(65,30))\n                        WHEN 'isNull' THEN value IS NULL\n                        WHEN 'isNotNull' THEN value IS NOT NULL\n                        ELSE TRUE\n                    END\n                ), JSON_ARRAY()), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4238,7 +4238,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = DATE_ADD(`date`, INTERVAL ? DAY), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = DATE_ADD(`date`, INTERVAL ? DAY), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4281,7 +4281,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = DATE_ADD(`date`, INTERVAL ? DAY), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = DATE_ADD(`date`, INTERVAL ? DAY), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4326,7 +4326,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = DATE_SUB(`date`, INTERVAL ? DAY), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = DATE_SUB(`date`, INTERVAL ? DAY), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4369,7 +4369,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = DATE_SUB(`date`, INTERVAL ? DAY), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
+                "q": "INSERT INTO `bdocs_mariadb`.`ns_docs` (`_createdAt`, `_permissions`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `_uid` = IF(`_uid` = VALUES(`_uid`), `_uid`, (SELECT 1 UNION ALL SELECT 2)), `_permissions` = VALUES(`_permissions`), `_updatedAt` = VALUES(`_updatedAt`), `active` = VALUES(`active`), `count` = VALUES(`count`), `date` = DATE_SUB(`date`, INTERVAL ? DAY), `note` = VALUES(`note`), `price` = VALUES(`price`), `tags` = VALUES(`tags`), `title` = VALUES(`title`)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",

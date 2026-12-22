@@ -12,6 +12,7 @@ mod alert;
 mod config;
 mod db;
 mod delivery;
+mod project_key;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -21,7 +22,7 @@ use std::time::Duration;
 
 use appwrite_logging::Logging;
 use serde_json::Value;
-use utopia_cache::{Cache, Igbinary, Redis as RedisCache};
+use utopia_cache::{AnyCodec, Cache, Compat, Redis as RedisCache};
 use utopia_client::PublicInternet;
 use utopia_queue::{self as queue, Consume, Delivery, Publisher, Worker};
 use utopia_span::{Exporter, Failure, Level, Span, Stdout};
@@ -273,7 +274,10 @@ async fn connect(config: Config) -> Result<(WebhookRunner<LivePlatformStore, Liv
                 .get_connection_manager()
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
-            let raw = Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Igbinary)));
+            // Reads igbinary, MessagePack and JSON entries, as PHP's and the API's
+            // readers do; writes what `_APP_CACHE_CODEC` names, as they do.
+            let writer = AnyCodec::named(&config.redis.cache_codec).map_err(start_err)?;
+            let raw = Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Compat::new(writer))));
             let cache = if config.redis.cache_namespace.is_empty() {
                 raw
             } else {
@@ -744,7 +748,7 @@ mod tests {
             vec![WebhookRecord {
                 id: "wh-1".into(),
                 sequence: "77".into(),
-                name: "Bad\r\nName".into(),
+                name: "Café\r\n通知 🚀".into(),
                 url: url.clone(),
                 http_user: "alice".into(),
                 http_pass: "secret".into(),
@@ -782,7 +786,7 @@ mod tests {
         let (headers, body) = &reqs[0];
         assert_eq!(body, r#"{"hello":"world"}"#);
         assert_eq!(headers["x-appwrite-webhook-id"], "wh-1");
-        assert_eq!(headers["x-appwrite-webhook-name"], "BadName");
+        assert_eq!(headers["x-appwrite-webhook-name"], "Café通知 🚀");
         assert_eq!(headers["x-appwrite-webhook-user-id"], "u1");
         assert_eq!(headers["x-appwrite-webhook-project-id"], "proj-1");
         assert_eq!(headers["x-appwrite-webhook-events"], "users.u1.create,users.*.create");

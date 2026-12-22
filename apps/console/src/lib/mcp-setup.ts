@@ -15,7 +15,7 @@ import {
   MCP_OPENCODE_CONFIG_SNIPPET,
   MCP_SERVER_NAME,
   MCP_SERVER_URL,
-  getCursorMcpInstallUrl,
+  getGrokBuildMcpInstallUrl,
   getSelfHostedClaudeCodeInstallCommand,
   getSelfHostedCodexConfig,
   getSelfHostedMcpEditorConfig,
@@ -40,7 +40,6 @@ export type AgentId =
   | 'codex'
   | 'opencode'
   | 'grok-build'
-  | 'cursor'
   | 'vscode'
   | 'windsurf'
   | 'zed'
@@ -100,19 +99,12 @@ const CLOUD_AGENTS: Agent[] = [
     codes: true,
   },
   {
+    // Cursor until Nov 30, 2026; the `grok` terminal is its companion.
     id: 'grok-build',
     name: 'Grok Build',
-    group: 'Terminal',
+    group: 'Code editors',
     iconPath: '/icons/grok-build.svg',
     docsPath: `${AGENT_DOCS_PATH}/grok-build`,
-    codes: true,
-  },
-  {
-    id: 'cursor',
-    name: 'Cursor',
-    group: 'Code editors',
-    iconPath: '/icons/cursor-ai.svg',
-    docsPath: `${AGENT_DOCS_PATH}/cursor`,
     codes: true,
   },
   {
@@ -177,7 +169,7 @@ const SELF_HOSTED_AGENT_IDS: readonly AgentId[] = [
   'claude-code',
   'codex',
   'opencode',
-  'cursor',
+  'grok-build',
   'vscode',
   'claude-desktop',
   'other',
@@ -305,33 +297,29 @@ function getCloudSetup(id: AgentId, t: Translator): AgentSetup {
       }
     case 'grok-build':
       return {
-        lead: runInTerminal,
-        main: {
-          kind: 'code',
-          language: 'bash',
-          code: `grok mcp add -s user ${MCP_SERVER_NAME} ${MCP_SERVER_URL}`,
-        },
-        then: t(
-          'Then start a new Grok session, run `/mcps`, select `appwrite` and press `i` to sign in.',
-        ),
-        more: [],
-      }
-    case 'cursor':
-      return {
         lead: oneClick,
         main: {
           kind: 'link',
-          href: getCursorMcpInstallUrl(),
-          label: t('Install in {app}').replace('{app}', 'Cursor'),
+          href: getGrokBuildMcpInstallUrl(),
+          label: t('Install in {app}').replace('{app}', 'Grok Build'),
         },
         then: t(
-          'Cursor opens and asks to install it. Then open Cursor Settings, go to MCP and choose Needs login next to `appwrite`.',
+          'Grok Build opens and asks to install it. Then open Customize in the sidebar and sign in to `appwrite`.',
         ),
         more: [
           {
-            text: t('Or add it to `~/.cursor/mcp.json`:'),
+            text: t(
+              'Or add it to `~/.cursor/mcp.json`, which Grok Build still reads:',
+            ),
             language: 'json',
             code: json(MCP_EDITOR_CONFIG_SNIPPET),
+          },
+          {
+            text: t(
+              'In the `grok` terminal, run this, then `/mcps`, select `appwrite` and press `i` to sign in:',
+            ),
+            language: 'bash',
+            code: `grok mcp add -s user ${MCP_SERVER_NAME} ${MCP_SERVER_URL}`,
           },
         ],
       }
@@ -498,9 +486,9 @@ function getSelfHostedSetup(
         json(getSelfHostedOpencodeConfig(projectId, endpoint)),
         'json',
       )
-    case 'cursor':
+    case 'grok-build':
       return config(
-        t('Add this to `~/.cursor/mcp.json`.'),
+        t('Add this to `~/.cursor/mcp.json`, which Grok Build still reads.'),
         editorConfig,
         'json',
       )

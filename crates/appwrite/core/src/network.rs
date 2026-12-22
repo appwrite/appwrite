@@ -142,6 +142,19 @@ pub fn cors_headers(origin: &str, allowed_hosts: &[String], additions: CorsAddit
     headers
 }
 
+/// The CORS headers for a permissive `origin: '*'` route: any origin is echoed back
+/// with credentials disabled (Cloud's `origin: '*'` override in `app/init/resources/request.php`).
+pub fn permissive_cors_headers(origin: &str, additions: CorsAdditions) -> Vec<(&'static str, String)> {
+    vec![
+        ("access-control-allow-methods", CORS_ALLOW_METHODS.to_owned()),
+        ("access-control-allow-headers", joined(CORS_ALLOW_HEADERS, additions.allowed)),
+        ("access-control-expose-headers", joined(CORS_EXPOSE_HEADERS, additions.exposed)),
+        ("access-control-allow-credentials", "false".to_owned()),
+        ("access-control-max-age", "86400".to_owned()),
+        ("access-control-allow-origin", origin.to_owned()),
+    ]
+}
+
 /// The CORS headers for a request a bearer credential authenticates, from an origin
 /// [`cors_headers`] did not allow: the origin's host is allowed, without credentials (Cloud's
 /// `cors` with a bearer key). An origin with no host keeps `headers`.

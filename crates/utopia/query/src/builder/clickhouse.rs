@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::ops::Deref;
 
 use php_std::ArrayKey;
-use php_std::json::Flags;
+use php_std::json::{self, Flags};
 
 use crate::builder::core::{Builder, Dialect, first, key_string};
 use crate::builder::feature::{
@@ -193,81 +193,94 @@ impl Format {
     /// // {"id":1,"note":null}
     /// ```
     pub fn serialize(self, rows: &[Array], columns: Option<&[String]>) -> Result<String> {
-        let mut lines = Vec::with_capacity(rows.len());
-        for row in rows {
-            lines.push(match self {
-                Format::JSONEachRow => json_each_row_line(row, columns)?,
-                Format::TabSeparated => tab_separated_line(row, columns)?,
-            });
+        let mut out = Vec::with_capacity(rows.len() * 48);
+        for (index, row) in rows.iter().enumerate() {
+            if index != 0 {
+                out.push(b'\n');
+            }
+            match self {
+                Format::JSONEachRow => json_each_row_line(&mut out, row, columns)?,
+                Format::TabSeparated => {
+                    let mut first = true;
+                    let mut field = |value: &Value| {
+                        if !first {
+                            out.push(b'\t');
+                        }
+                        first = false;
+                        append_field(&mut out, value)
+                    };
+                    if let Some(columns) = columns {
+                        for column in columns {
+                            field(row.get_str(column).unwrap_or(&Value::Null))?;
+                        }
+                    } else {
+                        for value in row.values() {
+                            field(value)?;
+                        }
+                    }
+                }
+            }
         }
-        Ok(lines.join("\n"))
+        Ok(String::from_utf8(out).expect("JSON and escaped UTF-8 fields are UTF-8"))
     }
 }
 
-/// `$row[$column] ?? null`.
-fn column_value(row: &Array, column: &str) -> Value {
-    row.get(&ArrayKey::from(column)).cloned().unwrap_or(Value::Null)
-}
-
-fn json_each_row_line(row: &Array, columns: Option<&[String]>) -> Result<String> {
+fn json_each_row_line(out: &mut Vec<u8>, row: &Array, columns: Option<&[String]>) -> Result<()> {
     let object = match columns {
         None => row.clone(),
         Some(columns) => {
+            // PHP assigns repeated columns to the same key without moving it.
             let mut ordered = Array::with_capacity(columns.len());
             for column in columns {
-                ordered.set(ArrayKey::from(column.as_str()), column_value(row, column));
+                ordered.set(ArrayKey::from(column.as_str()), row.get_str(column).cloned().unwrap_or(Value::Null));
             }
             ordered
         }
     };
     let flags = Flags::THROW_ON_ERROR | Flags::UNESCAPED_SLASHES | Flags::UNESCAPED_UNICODE;
-    value::json_encode(&Value::Object(object), flags)
-        .map_err(|e| Error::Json { message: e.message().to_owned(), code: e.code().code() })
-}
-
-fn tab_separated_line(row: &Array, columns: Option<&[String]>) -> Result<String> {
-    let mut values = Vec::new();
-    match columns {
-        None => {
-            for v in row.values() {
-                values.push(escape_tab_separated(v)?);
-            }
-        }
-        Some(columns) => {
-            for column in columns {
-                values.push(escape_tab_separated(&column_value(row, column))?);
-            }
-        }
+    // Only composite values can contain enum cases that need converting to backing values.
+    let nested = object.values().any(|v| matches!(v, Value::Array(_) | Value::Object(_) | Value::Ext(_)));
+    let object = Value::Object(object);
+    if nested {
+        value::json_encode(&object, flags).map(|line| out.extend_from_slice(line.as_bytes()))
+    } else {
+        json::encode_into(out, &object, flags, json::DEFAULT_DEPTH, 0)
     }
-    Ok(values.join("\t"))
+    .map_err(|e| Error::Json { message: e.message().to_owned(), code: e.code().code() })
 }
 
-/// One TabSeparated field: `\N` for null, `1`/`0` for booleans, numbers as
-/// PHP prints them, strings with `\`, tab, newline and carriage return escaped.
-fn escape_tab_separated(value: &Value) -> Result<String> {
-    let text = match value {
-        Value::Null => return Ok("\\N".into()),
-        Value::Bool(b) => return Ok(if *b { "1" } else { "0" }.into()),
-        Value::Int(_) | Value::Float(_) => return Ok(value::to_php_string(value)),
-        Value::Str(s) => String::from_utf8_lossy(s.as_bytes()).into_owned(),
+/// A TabSeparated field, using PHP's number formatting and the package's null marker.
+fn append_field(out: &mut Vec<u8>, value: &Value) -> Result<()> {
+    match value {
+        Value::Null => out.extend_from_slice(b"\\N"),
+        Value::Bool(flag) => out.push(if *flag { b'1' } else { b'0' }),
+        Value::Int(n) => json::push_int(out, *n),
+        Value::Float(_) => out.extend_from_slice(value::to_php_string(value).as_bytes()),
+        Value::Str(s) => Format::append_tab_separated(out, String::from_utf8_lossy(s.as_bytes()).as_bytes()),
         other => {
             return Err(Error::Validation(format!(
                 "TabSeparated values must be scalar, null, or stringable. Received: {}",
                 other.debug_type()
             )));
         }
-    };
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            c => out.push(c),
+    }
+    Ok(())
+}
+
+impl Format {
+    /// Append the escaped bytes of one non-null TabSeparated field. The PHP
+    /// extension also accepts binary strings, including invalid UTF-8.
+    pub fn append_tab_separated(out: &mut Vec<u8>, text: &[u8]) {
+        for &byte in text {
+            match byte {
+                b'\\' => out.extend_from_slice(b"\\\\"),
+                b'\t' => out.extend_from_slice(b"\\t"),
+                b'\n' => out.extend_from_slice(b"\\n"),
+                b'\r' => out.extend_from_slice(b"\\r"),
+                _ => out.push(byte),
+            }
         }
     }
-    Ok(out)
 }
 
 /// An `INSERT INTO table [(columns)] FORMAT name` envelope (no bindings),
@@ -1327,7 +1340,10 @@ impl Builder<ClickHouseDialect> {
         Ok(self)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     fn asof_clause<L: AsRef<str>, R: AsRef<str>>(
         &mut self,
         keyword: &str,

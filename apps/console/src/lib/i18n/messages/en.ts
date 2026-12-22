@@ -40,13 +40,19 @@ export const enCatalog = {
         newAgent: 'New Agent',
         buildSection: 'Build',
         deploySection: 'Deploy',
+        observeSection: 'Observe',
         protectSection: 'Protect',
         newDatabase: 'New Database',
         newUser: 'New User',
         newBucket: 'New Bucket',
         newFunction: 'New Function',
+        newSandbox: 'New Sandbox',
         newMessage: 'New Message',
+        newVideo: 'New Video',
+        newAnalyticsProperty: 'New Analytics Property',
+        newMonitor: 'New Monitor',
         newFirewallRule: 'New Firewall Rule',
+        reviewRepository: 'Review a Repository',
         newSite: 'New Site',
       },
       permissions: {
@@ -59,31 +65,29 @@ export const enCatalog = {
         createFirewallRules:
           "You don't have permission to create firewall rules.",
         createSites: "You don't have permission to create sites.",
+        createSandboxes: "You don't have permission to create sandboxes.",
+        createVideos: "You don't have permission to create videos.",
+        createAnalyticsProperties:
+          "You don't have permission to create analytics properties.",
+        createMonitors: "You don't have permission to manage monitors.",
+        addReviewRepositories:
+          "You don't have permission to add repositories.",
       },
       accountMenu: {
         user: 'User',
-        account: 'Account',
-        projects: 'Projects',
-        domains: 'Domains',
+        goToConsole: 'Go to console',
         memberSince: 'Member since',
-        accountStatus: 'Account status',
         accountId: 'Account ID',
         copyAccountId: 'Copy account ID',
         copied: 'Copied!',
-        active: 'Active',
-        inactive: 'Inactive',
         twoFactorEnabled: '2FA enabled',
         twoFactorDisabled: '2FA disabled',
         passwordBreached: 'Password breached',
-        console: 'Console',
         home: 'Home',
         docs: 'Docs',
         changelog: 'Changelog',
         admin: 'Admin',
-        explorer: 'Explorer',
-        cache: 'Cache',
-        blocks: 'Blocks',
-        generator: 'Generator',
+        dashboard: 'Dashboard',
         impersonate: 'Impersonate',
         hideHolidayDecorations: 'Hide holiday decorations',
       },
@@ -236,6 +240,7 @@ export const enCatalog = {
         messaging: 'Messaging',
         videos: 'Videos',
         sandboxes: 'Sandboxes',
+        ai: 'AI',
         reviews: 'Review',
         sites: 'Sites',
         distribution: 'Distribution',
@@ -296,10 +301,22 @@ export const enCatalog = {
     home: {
       seoDescription:
         'Appwrite is an open-source developer platform with Auth, Databases, Storage, Functions, Messaging, and Sites. The open-source cloud for agents and developers.', // pragma: allowlist secret
-      announcementNew: 'Init 5',
-      announcementText: 'Joins and aggregations in TablesDB',
       heroTitleLineOne: 'The open-source cloud for',
       heroTitleLineTwo: 'agents & devs',
+      // The homepage hero title test (`HOME_HERO_TEST`); the lines above are its control.
+      heroTitleVariants: {
+        team: { lineOne: 'Build like a team', lineTwo: 'of hundreds' },
+        backend: {
+          lineOne: 'Backend and hosting',
+          lineTwo: 'for everything you build',
+        },
+        agent: { lineOne: 'Ship what your', lineTwo: 'AI agent builds' },
+        factory: { lineOne: 'Your software factory', lineTwo: 'starts here' },
+        'open-factory': {
+          lineOne: 'The open-source',
+          lineTwo: 'software factory',
+        },
+      },
       heroDescriptionLineOne:
         'Appwrite is an MCP & agent-first, cloud platform for building and scaling apps at the speed of thought.', // pragma: allowlist secret
       heroDescriptionLineTwo:
@@ -326,7 +343,7 @@ export const enCatalog = {
         flutter: 'Flutter',
         claude: 'Claude',
         chatgpt: 'ChatGPT',
-        cursor: 'Cursor',
+        grokBuild: 'Grok Build',
         lovable: 'Lovable',
         opencode: 'OpenCode',
         bun: 'Bun',

@@ -360,12 +360,12 @@ export function ApiExplorer({
     ? getErrorMessage(specQueryError) || t('Failed to load API specification')
     : null
   const selectedOperationRef = useRef<string | undefined>(initialOperationId)
-  const { features, isCloud } = useConsoleProfile()
+  const { features } = useConsoleProfile()
 
   const allowedServices = useMemo(
     () =>
       config.allowedServices ?? getProjectApiExplorerAllowedServices(features),
-    [config.allowedServices, features.nativeDbsMongo, isCloud],
+    [config.allowedServices, features],
   )
 
   const visibleServices = useMemo(
@@ -382,7 +382,7 @@ export function ApiExplorer({
       if (methodScopes.length === 0) return previous
       return { ...previous, ephemeralDraftScopes: methodScopes }
     })
-  }, [activePlatform, selectedMethod?.id])
+  }, [activePlatform, selectedMethod, setServerAuth])
 
   const serviceProductGroups = useMemo(
     () => groupServicesByProduct(visibleServices),
@@ -1200,7 +1200,9 @@ function MethodListPanel({
   // Expand all groups only when the service or search filter changes - not when
   // selecting a method (parent re-renders must not reset manual collapse state).
   useEffect(() => {
-    setExpandedGroupIds(collapsibleGroupIds)
+    setExpandedGroupIds(
+      collapsibleGroupIdsKey ? collapsibleGroupIdsKey.split('\0') : [],
+    )
   }, [service?.id, searchValue, collapsibleGroupIdsKey])
 
   useEffect(() => {

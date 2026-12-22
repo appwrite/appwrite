@@ -94,7 +94,6 @@ function describeAnswers(prefs: OnboardingPrefs): string | null {
       ? `source: ${prefs.source}${prefs.sourceDetail ? ' (+ text)' : ''}`
       : null,
     prefs.role ? `role: ${prefs.role}` : null,
-    prefs.building.length ? `building: ${prefs.building.join(', ')}` : null,
     prefs.projectId ? `project: ${prefs.projectId}` : null,
     prefs.path ? `path: ${prefs.path}` : null,
   ].filter(Boolean)
@@ -299,6 +298,15 @@ export function DebugMenuOnboardingPanel({
               checked={scenario.agentConnected}
               onCheckedChange={(checked) =>
                 setScenario({ agentConnected: checked })
+              }
+            />
+            <ToggleRow
+              id="onboarding-sim-request"
+              label="First request received"
+              description="The project has had its first API request."
+              checked={scenario.firstRequest}
+              onCheckedChange={(checked) =>
+                setScenario({ firstRequest: checked })
               }
             />
             <div className="space-y-1.5">
