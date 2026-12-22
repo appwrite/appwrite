@@ -503,13 +503,13 @@ impl Context {
     /// Publishes a console user's own event to their realtime connections, now.
     pub async fn console_event<T: Serialize>(
         &self,
-        event: &str,
+        pattern: &str,
         params: &[(String, String)],
         user_id: &str,
         payload: &T,
     ) {
-        let Ok(events) = crate::event::generate_events(event, params) else { return };
-        let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
+        let Ok(events) = crate::event::generate_events(pattern, params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, params, None) else { return };
         let Ok(payload) = serde_json::value::to_raw_value(payload) else { return };
         let Some(message) = crate::event::realtime_message(
             crate::database::Project::CONSOLE,
