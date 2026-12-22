@@ -155,7 +155,7 @@ impl Config {
         if raw.is_empty() {
             return 0;
         }
-        parse_php_int(raw).max(0) as u64
+        php_std::format::str_to_int(raw.as_bytes()).max(0) as u64
     }
 
     /// Region identifier, defaulting to `default` (matching `System::getEnv('_APP_REGION', 'default')`).
@@ -403,40 +403,14 @@ fn parse_positive_seconds(raw: &str) -> Option<Duration> {
     if seconds.is_finite() && seconds > 0.0 { Duration::try_from_secs_f64(seconds).ok() } else { None }
 }
 
-/// Parses leading base-10 signed integer prefix matching PHP's `(int) $string`.
-fn parse_php_int(raw: &str) -> i64 {
-    let trimmed = raw.trim_start();
-    let bytes = trimmed.as_bytes();
-    let mut end = 0;
-    if let Some(b'+' | b'-') = bytes.first() {
-        end = 1;
-    }
-    while end < bytes.len() && bytes[end].is_ascii_digit() {
-        end += 1;
-    }
-    trimmed[..end].parse::<i64>().unwrap_or(0)
-}
-
 fn format_userinfo(user: &str, pass: &str) -> String {
+    let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
     match (user, pass) {
         ("", "") => String::new(),
-        ("", pass) => format!(":{}@", percent_encode_userinfo(pass)),
-        (user, "") => format!("{}@", percent_encode_userinfo(user)),
-        (user, pass) => format!("{}:{}@", percent_encode_userinfo(user), percent_encode_userinfo(pass)),
+        ("", pass) => format!(":{}@", encode(pass)),
+        (user, "") => format!("{}@", encode(user)),
+        (user, pass) => format!("{}:{}@", encode(user), encode(pass)),
     }
-}
-
-fn percent_encode_userinfo(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for byte in raw.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(byte as char);
-        } else {
-            use std::fmt::Write as _;
-            let _ = write!(&mut out, "%{byte:02X}");
-        }
-    }
-    out
 }
 
 /// Splits a comma-separated Appwrite `_APP_CONNECTIONS_*` list into entries without splitting

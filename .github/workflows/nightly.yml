@@ -27,7 +27,7 @@ permissions:
 jobs:
   nightly:
     name: Build and publish
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-nightly/runner=image
     timeout-minutes: 120
     steps:
       - name: Resolve the build

@@ -148,6 +148,7 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
  "appwrite-sites",
@@ -221,6 +222,7 @@ name = "appwrite-avatars"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "qrcodegen",
  "serde_json",
  "utopia-async",
  "utopia-http",
@@ -421,7 +423,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "appwrite-proxy"
+name = "appwrite-projects"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
@@ -432,10 +434,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "appwrite-runtimes"
+name = "appwrite-proxy"
 version = "0.1.0"
 dependencies = [
- "utopia-system",
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
 ]
 
 [[package]]
@@ -452,6 +458,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-runtimes"
+version = "0.1.0"
+dependencies = [
+ "utopia-system",
+]
+
+[[package]]
 name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
@@ -464,6 +477,7 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
  "appwrite-sites",
@@ -4169,6 +4183,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5323,6 +5343,7 @@ dependencies = [
  "utopia-clickhouse",
  "utopia-config",
  "utopia-dsn",
+ "utopia-php-std",
  "utopia-queue",
  "utopia-schedule",
  "utopia-span",

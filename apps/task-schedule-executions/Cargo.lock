@@ -2606,6 +2606,7 @@ dependencies = [
  "tokio-rustls",
  "utopia-config",
  "utopia-dsn",
+ "utopia-php-std",
  "utopia-queue",
  "utopia-schedule",
  "utopia-span",

@@ -23,6 +23,7 @@ appwrite-sites.workspace = true
 appwrite-health.workspace = true
 appwrite-locale.workspace = true
 appwrite-messaging.workspace = true
+appwrite-projects.workspace = true
 appwrite-proxy.workspace = true
 appwrite-reviews.workspace = true
 appwrite-storage.workspace = true
