@@ -2478,9 +2478,9 @@ trait DatabasesBase
     }
 
     /**
-     * An encrypted value is bound to its row's `$id` (cloud#9211): groupBy and distinct
-     * over an encrypted string decode each value under the row it came from, and an
-     * aggregate computed from ciphertext (min/max/sum/avg) is refused. count still counts.
+     * An encrypted value has a random IV, so equal values never group or compare equal:
+     * groupBy, distinct and min/max/sum/avg over an encrypted string are refused, while
+     * count and a plain select still work.
      */
     public function testEncryptedStringGroupsDistinctAndAggregates(): void
     {
@@ -2522,31 +2522,27 @@ trait DatabasesBase
         ]);
 
         // Test for SUCCESS
-        $grouped = $list([Query::groupBy(['secret']), Query::count('*', 'total')]);
-        $this->assertSame(200, $grouped['headers']['status-code'], \json_encode($grouped['body']));
-        $rows = $grouped['body'][$this->getRecordResource()];
-        $secrets = \array_column($rows, 'secret');
+        $selected = $list([Query::select(['secret'])]);
+        $this->assertSame(200, $selected['headers']['status-code'], \json_encode($selected['body']));
+        $secrets = \array_column($selected['body'][$this->getRecordResource()], 'secret');
         \sort($secrets);
         $this->assertSame(['alpha', 'beta'], $secrets);
-        foreach ($rows as $row) {
-            $this->assertSame(['secret', 'total'], \array_values(\array_intersect(['$id', '__id', 'secret', 'total'], \array_keys($row))));
-        }
-
-        $distinct = $list([Query::select(['secret']), Query::distinct()]);
-        $this->assertSame(200, $distinct['headers']['status-code'], \json_encode($distinct['body']));
-        $rows = $distinct['body'][$this->getRecordResource()];
-        $secrets = \array_column($rows, 'secret');
-        \sort($secrets);
-        $this->assertSame(['alpha', 'beta'], $secrets);
-        foreach ($rows as $row) {
-            $this->assertSame(['secret'], \array_keys($row));
-        }
 
         $counted = $list([Query::count('secret', 'secrets')]);
         $this->assertSame(200, $counted['headers']['status-code'], \json_encode($counted['body']));
         $this->assertEquals(2, $counted['body'][$this->getRecordResource()][0]['secrets']);
 
         // Test for FAILURE
+        $grouped = $list([Query::groupBy(['secret']), Query::count('*', 'total')]);
+        $this->assertSame(400, $grouped['headers']['status-code'], \json_encode($grouped['body']));
+        $this->assertSame('general_query_invalid', $grouped['body']['type']);
+        $this->assertStringContainsString('Cannot group by encrypted attribute: secret', $grouped['body']['message']);
+
+        $distinct = $list([Query::select(['secret']), Query::distinct()]);
+        $this->assertSame(400, $distinct['headers']['status-code'], \json_encode($distinct['body']));
+        $this->assertSame('general_query_invalid', $distinct['body']['type']);
+        $this->assertStringContainsString('Cannot select distinct encrypted attribute: secret', $distinct['body']['message']);
+
         $aggregates = [
             'min' => Query::min('secret', 'value'),
             'max' => Query::max('secret', 'value'),
