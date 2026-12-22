@@ -220,7 +220,18 @@ async fn a_state_that_cannot_be_read_is_a_bad_request() {
     let sdk = [("x-sdk-name", "web")];
     let too_long = format!("&state={}", "a".repeat(2561));
     // Parameter validation refuses the last two before the state is read.
-    for state in ["&state=not-json", "&state=5", "&state=%7B%22success%22%3A", "&state=", &too_long] {
+    let success_list = "&state=%7B%22success%22%3A%5B%22a%22%5D%7D";
+    let failure_object =
+        "&state=%7B%22success%22%3A%22http%3A%2F%2Flocalhost%22%2C%22failure%22%3A%7B%22a%22%3A%22b%22%7D%7D";
+    for state in [
+        "&state=not-json",
+        "&state=5",
+        "&state=%7B%22success%22%3A",
+        success_list,
+        failure_object,
+        "&state=",
+        &too_long,
+    ] {
         let answer = get(&stack.platform, &format!("{redirect}{state}"), &sdk).await;
         assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{state}: {}", answer.body);
         let page = get(&stack.platform, &format!("{redirect}{state}"), &[]).await;

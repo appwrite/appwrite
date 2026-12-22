@@ -39,6 +39,7 @@ pub const ROUTE: Route = route!(
 /// without one, such as an anonymous one, sets its first password here). The new address is
 /// unverified.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    context.request_timestamp()?;
     let email = params.email;
     let password = params.password;
     let Some(user) = context.user().cloned() else {
