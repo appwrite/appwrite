@@ -25,9 +25,9 @@ faqs:
     answer: "No. It connects to [Appwrite Cloud](/sign-in) through the hosted MCP server. For self-hosted Appwrite, use the [local MCP server](/docs/advanced/self-hosting/mcp) with an AI tool that runs it on your machine."
 ---
 
-If your team builds AI agents in [Autohive](https://www.autohive.com), they can now work with your Appwrite projects too. Someone on support can ask an agent to look up a customer instead of pinging a developer, and if the account needs a fix, the agent can handle that as well. You decide whether it has to ask first.
+A lot of the people who need your app's data aren't developers. Support needs to check whether a customer verified their email, and ops wants to see which function runs failed overnight. Getting those answers usually means pinging a developer who has to drop what they're doing, or giving someone a Console seat with more access than a quick lookup needs.
 
-Today, we're introducing the **Appwrite integration for Autohive**, available now in the Autohive Marketplace. It connects your agents to the hosted [Appwrite MCP server](/docs/tooling/ai/mcp-servers), so there's no API key to manage. You sign in to Appwrite Cloud, pick what Autohive can access, and you're set.
+Today, we're introducing the **Appwrite integration for Autohive**, available now in the [Autohive](https://www.autohive.com) Marketplace. Your team can ask an Autohive agent instead, and the agent works with your Appwrite projects through the hosted [Appwrite MCP server](/docs/tooling/ai/mcp-servers). There's no API key to manage. You sign in to Appwrite Cloud, pick what Autohive can access, and decide whether the agent has to ask before it changes anything.
 
 # What Autohive agents can do with Appwrite
 
