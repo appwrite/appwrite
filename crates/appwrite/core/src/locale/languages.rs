@@ -43,5 +43,5 @@ pub struct LanguageList<'a> {
 
 pub async fn list(languages: &[Language], queries: StaticList, total: bool) -> Result<LanguageList<'_>> {
     let (languages, total) = super::catalog::page(languages, queries, total, Language::document).await?;
-    Ok(LanguageList { languages, total })
+    Ok(LanguageList { total, languages })
 }

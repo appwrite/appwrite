@@ -37,5 +37,5 @@ pub struct CodeList<'a> {
 
 pub async fn list(codes: &[Code], queries: StaticList, total: bool) -> Result<CodeList<'_>> {
     let (locale_codes, total) = super::catalog::page(codes, queries, total, Code::document).await?;
-    Ok(CodeList { locale_codes, total })
+    Ok(CodeList { total, locale_codes })
 }

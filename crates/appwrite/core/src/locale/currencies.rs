@@ -72,5 +72,5 @@ pub struct CurrencyList<'a> {
 
 pub async fn list(currencies: &[Currency], queries: StaticList, total: bool) -> Result<CurrencyList<'_>> {
     let (currencies, total) = super::catalog::page(currencies, queries, total, Currency::document).await?;
-    Ok(CurrencyList { currencies, total })
+    Ok(CurrencyList { total, currencies })
 }

@@ -88,8 +88,8 @@ impl Places {
             queries.find_page(rows, total).await?
         };
         Ok(match self.catalog {
-            Catalog::Continents => PlaceList::Continents { continents: items, total },
-            Catalog::Countries | Catalog::EuropeanUnion => PlaceList::Countries { countries: items, total },
+            Catalog::Continents => PlaceList::Continents { total, continents: items },
+            Catalog::Countries | Catalog::EuropeanUnion => PlaceList::Countries { total, countries: items },
         })
     }
 }

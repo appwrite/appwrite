@@ -65,7 +65,7 @@ impl Phones {
     pub async fn list(self, queries: StaticList, total: bool) -> Result<PhoneList> {
         if queries.is_unfiltered() {
             let total = if total { self.0.len() as i64 } else { 0 };
-            return Ok(PhoneList { phones: self.0, total });
+            return Ok(PhoneList { total, phones: self.0 });
         }
         let rows = self
             .0
@@ -80,6 +80,6 @@ impl Phones {
             })
             .collect::<utopia_database::Result<Vec<_>>>()?;
         let (phones, total) = queries.find_page(rows, total).await?;
-        Ok(PhoneList { phones, total })
+        Ok(PhoneList { total, phones })
     }
 }
