@@ -1,5 +1,6 @@
 <?php
 
+use Appwrite\Functions\Runtimes;
 use Utopia\Config\Config;
 use Utopia\System\System;
 
@@ -11,6 +12,8 @@ $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' :
 $platform = Config::getParam('platform', []);
 $hostname = $platform['consoleHostname'] ?? '';
 $url = $protocol . '://' . $hostname;
+$catalog = Config::getParam('runtimes', []);
+$enabled = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
 
 class SiteUseCases
 {
@@ -49,6 +52,11 @@ foreach ($templates as &$template) {
     if (isset($template['screenshotLight']) && \str_starts_with($template['screenshotLight'], '/')) {
         $template['screenshotLight'] = $url . $template['screenshotLight'];
     }
+    // A default that isn't enabled falls back to the newest enabled version of its runtime.
+    foreach ($template['frameworks'] as &$framework) {
+        $framework['buildRuntime'] = Runtimes::resolve($framework['buildRuntime'], $catalog, $enabled) ?? $framework['buildRuntime'];
+    }
+    unset($framework);
 }
 unset($template);
 
