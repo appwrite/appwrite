@@ -47,7 +47,8 @@ final readonly class PublicKey
      */
     public static function fromPem(string $pem, int $flags = Key::MAIN): self
     {
-        $data = (string) base64_decode((string) preg_replace('/-----[A-Z ]+-----|\s+/', '', $pem), true);
+        $lines = array_filter(explode("\n", $pem), fn (string $line): bool => !str_starts_with($line, '-----'));
+        $data = (string) base64_decode(implode('', $lines), true);
         if (!str_starts_with($data, self::HEADER)) {
             throw new \InvalidArgumentException('DNSSEC key must be a P-256 public key');
         }
