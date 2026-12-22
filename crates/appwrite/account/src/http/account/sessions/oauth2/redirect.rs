@@ -117,14 +117,17 @@ impl Failing {
     }
 }
 
+/// The state comes from the client, so one that cannot be used is not a server fault.
+fn unreadable_state() -> Error {
+    Error::invalid_param("state", "The sign-in state cannot be read. Please start the sign-in again.")
+}
+
 /// `$state[$key]` as the string PHP reads it as: `null` and a missing key are empty, an array
-/// is PHP's `TypeError`.
+/// cannot be read.
 fn state_text(state: &Map<String, Json>, key: &str) -> Result<String> {
     match state.get(key) {
         None | Some(Json::Null) => Ok(String::new()),
-        Some(Json::Object(_) | Json::Array(_)) => {
-            Err(Error::internal(format!("The OAuth2 state's {key} is not a string.")))
-        }
+        Some(Json::Object(_) | Json::Array(_)) => Err(unreadable_state()),
         Some(value) => Ok(oauth2::text(value)),
     }
 }
@@ -199,10 +202,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     let state = if !php_empty(&state_param) {
         let Some(parsed) = adapter.parse_state(&state_param) else {
-            return Err(Error::with_message(
-                ErrorType::GeneralServerError,
-                "Failed to parse login state params as passed from OAuth2 provider",
-            ));
+            return Err(unreadable_state());
         };
         let mut merged = default_state;
         merged.extend(parsed);

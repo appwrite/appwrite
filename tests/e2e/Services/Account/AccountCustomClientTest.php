@@ -4279,6 +4279,28 @@ final class AccountCustomClientTest extends Scope
         $error = \json_decode($failureParams['error'], true);
         $this->assertEquals('user_oauth2_state_invalid', $error['type']);
 
+        // A state that cannot be read is a bad request: JSON for an SDK, the error page for a browser.
+        foreach (['not-json', '5', '{"success":["a"]}', '{"success":"http://localhost","failure":{"a":"b"}}'] as $unreadable) {
+            foreach ([['x-sdk-name' => 'web'], []] as $sdk) {
+                $response = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider . '/redirect', array_merge([
+                    'origin' => 'http://localhost',
+                    'x-appwrite-project' => $projectId,
+                ], $signedInCookieHeader, $sdk), [
+                    'code' => 'abcdef',
+                    'state' => $unreadable,
+                ], followRedirects: false);
+
+                $this->assertSame(400, $response['headers']['status-code']);
+                $this->assertArrayNotHasKey($sessionCookieKey, $response['cookies']);
+
+                if ($sdk === []) {
+                    $this->assertStringStartsWith('text/html', $response['headers']['content-type']);
+                } else {
+                    $this->assertSame('general_argument_invalid', $response['body']['type']);
+                }
+            }
+        }
+
         // The signed-in browser keeps the session it had and gained no identity.
         $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', array_merge([
             'x-appwrite-project' => $projectId,

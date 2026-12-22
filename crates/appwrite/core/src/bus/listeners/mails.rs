@@ -122,7 +122,11 @@ async fn session_alert(context: &mut Context, event: &SessionCreated) -> Result<
         headers: Map::new(),
     };
     let message = mail.message(&context.project, &platform);
-    context.state.publisher.publish_value(&context.state.config.queue_mails, message).await.map_err(Error::internal)
+    let queue = context.state.config.queue_mails.as_str();
+    context.state.publisher.publish_value(queue, message).await.map_err(|error| {
+        tracing::warn!(error, queue, "queue publish failed");
+        Error::internal(error)
+    })
 }
 
 /// `format('F j')` of a `Y-m-d H:i:s.v` date: `December 6`.

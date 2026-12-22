@@ -8,7 +8,7 @@ use php_std::random::Mt19937;
 
 use crate::Error;
 use crate::client::Client;
-use crate::message::Message;
+use crate::message::{Edns, Message, RCODE_SERVFAIL, Record};
 use crate::query::Query;
 use crate::zone::{self, Zone};
 
@@ -110,6 +110,20 @@ impl Proxy {
 
 impl Resolver for Proxy {
     async fn resolve(&self, query: &Query) -> Result<Message, Error> {
-        self.client.query(&query.message).await
+        let response = self.client.query(&query.message).await?;
+        // EDNS is between this server and its upstream (RFC 6891 section 6.1.1): the client gets its own options,
+        // and an extended response code, which only fits in them, is a failure here
+        let extended = Edns::from_message(&response).is_some_and(|edns| edns.extended_response_code != 0);
+        let (header, questions, answers, authority, mut additional) = response.into_parts();
+        additional.retain(|r| r.ty() != Record::TYPE_OPT);
+        Message::response(&header, if extended { RCODE_SERVFAIL } else { header.response_code })
+            .questions(questions)
+            .answers(answers)
+            .authority(authority)
+            .additional(additional)
+            .authoritative(header.authoritative)
+            .truncated(header.truncated)
+            .recursion_available(header.recursion_available)
+            .build()
     }
 }

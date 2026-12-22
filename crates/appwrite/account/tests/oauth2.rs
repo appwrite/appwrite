@@ -217,6 +217,37 @@ async fn a_redirect_without_the_browser_s_nonce_goes_to_the_failure_url() {
 }
 
 #[utopia_async::test]
+async fn a_state_that_cannot_be_read_is_a_bad_request() {
+    let stack = stack("oauth2_unreadable_state", "{}").await;
+    let redirect = "/v1/account/sessions/oauth2/mock/redirect?code=abcdef";
+    let sdk = [("x-sdk-name", "web")];
+    let too_long = format!("&state={}", "a".repeat(2561));
+    // Parameter validation refuses the last two before the state is read.
+    let success_list = "&state=%7B%22success%22%3A%5B%22a%22%5D%7D";
+    let failure_object =
+        "&state=%7B%22success%22%3A%22http%3A%2F%2Flocalhost%22%2C%22failure%22%3A%7B%22a%22%3A%22b%22%7D%7D";
+    for state in [
+        "&state=not-json",
+        "&state=5",
+        "&state=%7B%22success%22%3A",
+        success_list,
+        failure_object,
+        "&state=",
+        &too_long,
+    ] {
+        let answer = get(&stack.platform, &format!("{redirect}{state}"), &sdk).await;
+        assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{state}: {}", answer.body);
+        let page = get(&stack.platform, &format!("{redirect}{state}"), &[]).await;
+        assert_eq!(page.status, 400, "{state}");
+        assert!(page.body.as_str().is_some_and(|html| html.contains("Invalid `state` param")), "{}", page.body);
+    }
+    // Without a state the sign-in ends at the project's URL, which this project does not have.
+    let answer = get(&stack.platform, redirect, &sdk).await;
+    assert_eq!((answer.status, answer.kind()), (400, "project_invalid_success_url"), "{}", answer.body);
+    remove_databases("oauth2_unreadable_state");
+}
+
+#[utopia_async::test]
 async fn a_provider_without_a_port_is_left_to_php() {
     let stack = stack("oauth2_unported", "{}").await;
     let answer = get(&stack.platform, "/v1/account/sessions/oauth2/amazon", &[]).await;
