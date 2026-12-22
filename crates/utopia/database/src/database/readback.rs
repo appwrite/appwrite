@@ -23,6 +23,8 @@ utopia_async::task_local! {
 
 #[derive(Default)]
 struct Capture {
+    /// The table and ID [`capture_create`] waits for.
+    target: Option<(String, String)>,
     snapshot: Option<Created>,
     inserted: Option<u64>,
 }
@@ -142,13 +144,29 @@ pub(crate) fn track_link_update<'a>(
 
 /// Capture the last single insert of a create operation. The outer insert
 /// follows nested inserts. Discard the snapshot unless the operation commits.
-pub async fn capture<F: Future>(write: F) -> (F::Output, Option<Created>) {
-    CAPTURE
-        .scope(RefCell::default(), async {
-            let result = write.await;
-            (result, CAPTURE.with(RefCell::take).snapshot)
-        })
-        .await
+pub fn capture<F: Future>(write: F) -> impl Future<Output = (F::Output, Option<Created>)> {
+    capture_for(None, write)
+}
+
+/// [`capture`] for a write that calls [`Database::create_document`]: only the insert of this row
+/// is kept, so a related row the write creates never stands in for it.
+pub fn capture_create<F: Future>(
+    table: &str,
+    id: &str,
+    write: F,
+) -> impl Future<Output = (F::Output, Option<Created>)> {
+    capture_for(Some((table.to_owned(), id.to_owned())), write)
+}
+
+// Not an `async fn`: another layer around the write would grow the stack of every captured one.
+fn capture_for<F: Future>(
+    target: Option<(String, String)>,
+    write: F,
+) -> impl Future<Output = (F::Output, Option<Created>)> {
+    CAPTURE.scope(RefCell::new(Capture { target, ..Capture::default() }), async {
+        let result = write.await;
+        (result, CAPTURE.with(RefCell::take).snapshot)
+    })
 }
 
 /// Whether a [`capture`] is waiting for this task's insert.
@@ -172,6 +190,19 @@ pub(super) fn observe(db: &Database, collection: &Collection, batch: &[Document]
             capture.snapshot = Some(snapshot);
         });
     }
+}
+
+/// The insert of [`Database::create_document`], when [`capture_create`] waits for this row.
+pub(super) fn observe_create(db: &Database, collection: &Collection, document: &Document) {
+    let _ = CAPTURE.try_with(|slot| {
+        let mut capture = slot.borrow_mut();
+        if capture.target.as_ref().is_some_and(|(table, id)| table == collection.id() && id == document.id()) {
+            let mut snapshot = insert(db, collection, document);
+            // The adapter put the sequence its own insert drew on the document.
+            snapshot.inserted = document.sequence().and_then(|sequence| to_text(sequence).parse().ok());
+            capture.snapshot = Some(snapshot);
+        }
+    });
 }
 
 fn insert(db: &Database, collection: &Collection, document: &Document) -> Snapshot {
