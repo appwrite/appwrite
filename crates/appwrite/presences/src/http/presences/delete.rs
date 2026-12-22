@@ -12,7 +12,7 @@ pub const ROUTE: Route = route!(
     scopes: &["presences.write"],
     event: Some("presences.[presenceId].delete"),
     audit: Some(Audit { event: "presence.delete", resource: "presence/{request.presenceId}" }),
-    groups: GROUPS, labels: Labels::NONE,
+    groups: GROUPS, labels: WRITE,
     summary: "Delete presence",
     description: "/docs/references/presences/delete.md",
     group: "presences", auth: &["Admin", "Key", "Session", "JWT"], content_type: "",

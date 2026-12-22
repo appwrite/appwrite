@@ -135,6 +135,8 @@ impl Input for CacheTtl {
     }
 }
 
+const WRITE: Labels = Labels { dry_run: true, ..Labels::NONE };
+
 /// The usage metric that counts the presences of a project.
 const METRIC: &str = "users.presence";
 

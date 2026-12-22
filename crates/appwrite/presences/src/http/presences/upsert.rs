@@ -23,7 +23,7 @@ pub const ROUTE: Route = route!(
     scopes: &["presences.write"],
     event: Some("presences.[presenceId].upsert"),
     audit: Some(Audit { event: "presence.upsert", resource: "presence/{response.$id}" }),
-    groups: GROUPS, labels: Labels::NONE,
+    groups: GROUPS, labels: WRITE,
     summary: "Upsert presence",
     description: "/docs/references/presences/upsert.md",
     group: "presences", auth: &["Session", "Admin"],

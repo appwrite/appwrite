@@ -1,5 +1,7 @@
-//! A user has one presence. Two requests that write it at once must end in one row, and neither
-//! may lose the other's permissions without the cached lists being dropped.
+//! A user has one presence, so two requests that write it at once end in one row.
+//!
+//! Without a row lock, such requests can miss a purge of the cached lists: both read the same
+//! permissions, one widens them, and the other writes the old ones back and sees no change.
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::list_cache::ListCache;
 use appwrite_core::{Error, ErrorType};
