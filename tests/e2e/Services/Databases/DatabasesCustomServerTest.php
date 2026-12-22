@@ -1445,6 +1445,17 @@ final class DatabasesCustomServerTest extends Scope
                 $url = "$path/$id";
                 $increment = ['data' => ['position' => Operator::increment(2)->toString()]];
                 $updated = $writer->call(Client::METHOD_PATCH, $url, $headers, $increment, followRedirects: false);
+                $cloudRust = $writer === $this->rust && System::getEnv('_APP_EDITION', 'self-hosted') === 'cloud';
+                if ($cloudRust) {
+                    // Cloud declines encoded operators. Check the original row before a plain update.
+                    $this->assertSame(405, $updated['headers']['status-code']);
+                    $this->assertSame('operator', $updated['headers']['x-appwrite-unported-reason'] ?? null);
+                    $unchanged = $this->php->call(Client::METHOD_GET, $url, $key);
+                    $this->assertSame(200, $unchanged['headers']['status-code']);
+                    $this->assertSame(3, $unchanged['body']['position']);
+                    $this->assertSame($seed['body']['$permissions'], $unchanged['body']['$permissions']);
+                    $updated = $writer->call(Client::METHOD_PATCH, $url, $headers, ['data' => ['position' => 5]], followRedirects: false);
+                }
                 $this->assertSame(200, $updated['headers']['status-code']);
                 $this->assertSame(5, $updated['body']['position']);
                 $this->assertSame($seed['body']['$permissions'], $updated['body']['$permissions']);
@@ -1455,8 +1466,13 @@ final class DatabasesCustomServerTest extends Scope
                 $this->assertSame(5, $changed['body']['position']);
 
                 $empty = $writer->call(Client::METHOD_PATCH, $url, $headers, [], followRedirects: false);
-                $this->assertSame(400, $empty['headers']['status-code']);
-                $this->assertSame($path === $rows ? 'row_missing_payload' : 'document_missing_payload', $empty['body']['type']);
+                if ($cloudRust) {
+                    $this->assertSame(405, $empty['headers']['status-code']);
+                    $this->assertSame('writeShape', $empty['headers']['x-appwrite-unported-reason'] ?? null);
+                } else {
+                    $this->assertSame(400, $empty['headers']['status-code']);
+                    $this->assertSame($path === $rows ? 'row_missing_payload' : 'document_missing_payload', $empty['body']['type']);
+                }
                 $stored = $this->php->call(Client::METHOD_GET, $url, $key);
                 $this->assertSame(200, $stored['headers']['status-code']);
                 \ksort($changed['body']);
@@ -1687,7 +1703,10 @@ final class DatabasesCustomServerTest extends Scope
             $this->assertRowView("$rows/$counter", $headers, $tx, ['balance' => 10]);
 
             $routed = $this->client->call(Client::METHOD_POST, "$transaction/operations", $headers, $batch, followRedirects: false);
-            $this->assertSame('rust', $routed['headers']['x-appwrite-backend'] ?? null);
+            // Only the CE gateway sends this operations route to Rust.
+            if (System::getEnv('_APP_EDITION', 'self-hosted') !== 'cloud') {
+                $this->assertSame('rust', $routed['headers']['x-appwrite-backend'] ?? null);
+            }
             $this->assertSame(201, $routed['headers']['status-code']);
             $this->assertSame(3, $routed['body']['operations']);
             $stored = $this->php->call(Client::METHOD_GET, $transaction, $headers, followRedirects: false);
@@ -1839,6 +1858,7 @@ final class DatabasesCustomServerTest extends Scope
             $this->assertSame(201, $created['headers']['status-code']);
         }
 
+        $cloud = System::getEnv('_APP_EDITION', 'self-hosted') === 'cloud';
         $expected = [];
         foreach (['rollback' => $this->php, 'commit' => $this->rust] as $finish => $writer) {
             $id = $this->startTransaction($headers);
@@ -1850,6 +1870,17 @@ final class DatabasesCustomServerTest extends Scope
             $answers = [];
             foreach ($changes as [$path, $params, $rowId, $balance]) {
                 $reply = $writer->call(Client::METHOD_PATCH, $path, $headers + ['x-appwrite-fallback' => '1'], $tx + $params, followRedirects: false);
+                if ($cloud && $writer === $this->rust) {
+                    // A refused numeric PATCH must leave the transaction and both row views untouched.
+                    $this->assertSame(405, $reply['headers']['status-code']);
+                    $this->assertSame('transaction', $reply['headers']['x-appwrite-unported-reason'] ?? null);
+                    $this->assertRowView("$rows/$rowId", $headers, [], ['balance' => 10]);
+                    $this->assertRowView("$rows/$rowId", $headers, $tx, ['balance' => 10]);
+                    $pending = $this->php->call(Client::METHOD_GET, "/tablesdb/transactions/$id", $headers);
+                    $this->assertSame(200, $pending['headers']['status-code']);
+                    $this->assertSame(0, $pending['body']['operations']);
+                    continue;
+                }
                 $this->assertSame(200, $reply['headers']['status-code']);
                 $answers[] = $reply['body'];
                 $stored = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers);
@@ -1858,6 +1889,12 @@ final class DatabasesCustomServerTest extends Scope
                 $this->assertSame($balance, $staged['body']['balance']);
             }
             $transaction = $this->php->call(Client::METHOD_GET, "/tablesdb/transactions/$id", $headers);
+            if ($cloud && $writer === $this->rust) {
+                $this->assertSame(0, $transaction['body']['operations']);
+                $rolledBack = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/$id", $headers, ['rollback' => true]);
+                $this->assertSame(200, $rolledBack['headers']['status-code']);
+                continue;
+            }
             $this->assertSame(2, $transaction['body']['operations']);
             $finished = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/$id", $headers, [$finish => true]);
             $this->assertSame(200, $finished['headers']['status-code']);
@@ -1882,9 +1919,11 @@ final class DatabasesCustomServerTest extends Scope
             $upsert = $this->php->call(Client::METHOD_PUT, "$rows/$rowId", $headers, $tx + ['data' => ['balance' => 20]]);
             $this->assertSame(201, $upsert['headers']['status-code']);
             $direct = $headers + ['x-appwrite-fallback' => '1'];
-            $added = $this->rust->call(Client::METHOD_PATCH, "$documents/$rowId/balance/increment", $direct, $tx + ['value' => 3, 'max' => 23], followRedirects: false);
+            // Cloud stages counters through PHP. Both runtimes must still commit the same three operations.
+            $counterWriter = $cloud ? $this->php : $this->rust;
+            $added = $counterWriter->call(Client::METHOD_PATCH, "$documents/$rowId/balance/increment", $direct, $tx + ['value' => 3, 'max' => 23], followRedirects: false);
             $this->assertSame(200, $added['headers']['status-code']);
-            $subtracted = $this->rust->call(Client::METHOD_PATCH, "$rows/$rowId/balance/decrement", $direct, $tx + ['value' => 2, 'min' => 21], followRedirects: false);
+            $subtracted = $counterWriter->call(Client::METHOD_PATCH, "$rows/$rowId/balance/decrement", $direct, $tx + ['value' => 2, 'min' => 21], followRedirects: false);
             $this->assertSame(200, $subtracted['headers']['status-code']);
             $before = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers);
             $this->assertSame(10, $before['body']['balance']);
@@ -2524,7 +2563,10 @@ final class DatabasesCustomServerTest extends Scope
         }
 
         foreach ($this->families() as $family => $path) {
-            $list = $this->client->call(Client::METHOD_GET, $path, $headers);
+            // Earlier tests can fill the first page. Include all four IDs to check both visibility and isolation.
+            $list = $this->client->call(Client::METHOD_GET, $path, $headers, [
+                'queries' => [Query::equal('$id', \array_values($created))->toString()],
+            ]);
             $this->assertSame(200, $list['headers']['status-code'], $family);
 
             $ids = \array_column($list['body']['transactions'], '$id');

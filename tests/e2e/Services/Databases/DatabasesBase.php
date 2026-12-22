@@ -32029,8 +32029,14 @@ trait DatabasesBase
 
         $offset = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::orderAsc('name'), Query::offset(1), Query::limit(2)]);
         $this->assertSame([$ids['bob'], $ids['cy']], \array_column($offset['body'][$this->getRecordResource()], '$id'));
+    }
+
+    public function testListInATransactionPagesStagedWritesByCursor(): void
+    {
+        [$databaseId, $collectionId, $transactionId, $ids] = $this->stageReadsFixture();
 
         $afterStored = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::orderAsc('name'), Query::cursorAfter(new Document(['$id' => $ids['bob']]))]);
+        $this->assertSame(200, $afterStored['headers']['status-code'], \json_encode($afterStored['body']) ?: '');
         $this->assertSame([$ids['cy'], $ids['ada']], \array_column($afterStored['body'][$this->getRecordResource()], '$id'), 'a cursor on a stored row skips the staged rows before it');
 
         $afterStaged = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::orderAsc('name'), Query::cursorAfter(new Document(['$id' => $ids['abe']]))]);
