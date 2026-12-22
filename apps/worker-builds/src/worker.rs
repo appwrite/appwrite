@@ -104,7 +104,7 @@ pub fn format_failure_logs(previous_logs: &str, raw_message: &str) -> String {
 /// Shared worker services across concurrent build tasks.
 pub struct BuildsContext {
     pub config: Config,
-    pub databases: Databases,
+    pub databases: Arc<Databases>,
     pub cache: Arc<Cache>,
     pub jobs: JobsClient,
     pub realtime: RealtimePublisher,

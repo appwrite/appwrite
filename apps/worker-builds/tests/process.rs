@@ -244,7 +244,14 @@ async fn world(scenario: Scenario) -> World {
     let ctx = BuildsContext {
         jobs: JobsClient::new(url, String::new()),
         config,
-        databases: Databases::new(pools, cache.clone(), "_console", filters::FILTERS_PHP, Vec::new(), Duration::ZERO),
+        databases: Arc::new(Databases::new(
+            pools,
+            cache.clone(),
+            "_console",
+            filters::FILTERS_PHP,
+            Vec::new(),
+            Duration::ZERO,
+        )),
         cache,
         realtime: RealtimePublisher::new(None),
         usage_publisher: Publisher::connect(&redis).await.unwrap(),
