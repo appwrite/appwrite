@@ -4,6 +4,7 @@ namespace Tests\E2E\Services\Notifications;
 
 use Ahc\Jwt\JWT;
 use Tests\E2E\Client;
+use Utopia\Audit\Query as AuditQuery;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\System\System;
@@ -396,6 +397,25 @@ trait NotificationsBase
         $viewedAgain = $this->findConsoleAlert($alertId);
         $this->assertSame($tracked['firstSeen'], $viewedAgain['firstSeen']);
         $this->assertNotSame($tracked['lastSeen'], $viewedAgain['lastSeen']);
+
+        // Self-hosted publishes no audits. Elsewhere each view is audited in the notification's project.
+        if (System::getEnv('_APP_EDITION', 'self-hosted') !== 'self-hosted') {
+            $headers = [...$this->getConsoleAlertHeaders(), 'x-appwrite-project' => $alert['projectId'], 'x-appwrite-mode' => 'admin'];
+            $this->assertEventually(function () use ($headers, $alertId) {
+                $events = $this->client->call(Client::METHOD_GET, '/activities/events', $headers, [
+                    'queries' => [
+                        AuditQuery::equal('event', 'notification.view')->toString(),
+                        AuditQuery::equal('resource', 'notification/' . $alertId)->toString(),
+                    ],
+                ]);
+                $this->assertSame(200, $events['headers']['status-code']);
+                $this->assertCount(2, $events['body']['events']);
+                foreach ($events['body']['events'] as $event) {
+                    $this->assertSame($this->getRoot()['$id'], $event['actorId']);
+                    $this->assertSame('hidden', $event['actorType']);
+                }
+            }, 60_000, 500);
+        }
 
         self::$seededAlertId = null;
     }
