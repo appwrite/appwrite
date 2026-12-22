@@ -10,7 +10,7 @@ Appwrite Functions supports an extensive list of runtimes to meet your unique te
 Below is a list of available Functions runtimes. The Appwrite team continually adds support for new runtimes.
 While still in beta, Appwrite Cloud has limited support for Cloud runtimes. As we continue to improve our Cloud offering, we will add support for more runtimes.
 
-A version with `deprecated` in its name still runs. That version no longer receives runtime updates.
+A version with `deprecated` in its name has reached its end of life. It still runs, but no longer receives runtime updates. [Runtime lifecycle](/docs/products/functions/runtimes/lifecycle) explains when a deprecated version stops accepting builds and when Appwrite moves you to a supported version.
 
 Flutter and Static are for Sites. Every other runtime works for Functions and Sites.
 

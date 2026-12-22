@@ -644,7 +644,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Release policy",
     "description": "Understand how Appwrite releases and versions its platforms and APIs.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 8
   },
   {
     "slug": "apis/response-codes",
@@ -3192,6 +3192,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 3
   },
   {
+    "slug": "products/functions/runtimes/lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
     "slug": "products/functions/templates",
     "title": "Templates",
     "description": "Learn about Appwrite Functions' templates that let you jump start function development to extend your Appwrite APIs.",
@@ -3764,6 +3771,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Learn how to host static web apps on Appwrite Sites.",
     "layout": "article",
     "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/sites/runtime-lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires the build runtimes of Sites once their language version reaches end of life, and how to upgrade your site before it does.",
+    "layout": "article",
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/sites/templates",
