@@ -115,6 +115,11 @@ async fn orders_and_privacy() {
             "DELETE /core/v1/domains/example.org/dnssec/CD34",
         ]
     );
+    s.timeout();
+    assert!(matches!(
+        a.remove_delegation_signer(domain, &signer).await,
+        Err(Error::Unconfirmed { operation: "removeDelegationSigner", .. })
+    ));
     s.reply(200, records);
     s.timeout();
     assert!(matches!(a.remove_dnssec(domain).await, Err(Error::Unconfirmed { operation: "removeDnssec", .. })));

@@ -213,6 +213,11 @@ impl NameCom {
             .ok_or_else(|| op.unclear(code, "Missing refusal message"))?;
         Err(refusal(op, path, code, &format!("{}({})", message, v["details"].as_str().unwrap_or_default())))
     }
+    async fn remove_signer(&self, op: Operation, domain: &str, signer: &DelegationSigner) -> Result<()> {
+        let path = format!("domains/{domain}/dnssec/{}", rawurlencode(signer.digest.as_bytes()));
+        self.request(op, "DELETE", &path, Bytes::new()).await?;
+        Ok(())
+    }
     async fn order(&self, op: Operation, path: &str, mut data: Value, price: Option<f64>) -> Result<(String, Value)> {
         if let Some(price) = price {
             if !price.is_finite() {
@@ -372,17 +377,15 @@ impl Registrar for NameCom {
     async fn add_delegation_signer(&self, domain: &str, signer: &DelegationSigner) -> Result<()> {
         let data = json!({"keyTag":signer.key_tag,"algorithm":signer.algorithm,"digestType":signer.digest_type,
             "digest":signer.digest});
-        self.send(Operation::AddDnssec, &format!("domains/{domain}/dnssec"), Some(data)).await?;
+        self.send(Operation::AddSigner, &format!("domains/{domain}/dnssec"), Some(data)).await?;
         Ok(())
     }
     async fn remove_delegation_signer(&self, domain: &str, signer: &DelegationSigner) -> Result<()> {
-        let path = format!("domains/{domain}/dnssec/{}", rawurlencode(signer.digest.as_bytes()));
-        self.request(Operation::Dnssec, "DELETE", &path, Bytes::new()).await?;
-        Ok(())
+        self.remove_signer(Operation::RemoveSigner, domain, signer).await
     }
     async fn remove_dnssec(&self, domain: &str) -> Result<()> {
         for signer in self.get_delegation_signers(domain).await? {
-            self.remove_delegation_signer(domain, &signer).await?;
+            self.remove_signer(Operation::Dnssec, domain, &signer).await?;
         }
         Ok(())
     }
