@@ -213,6 +213,7 @@ error_types! {
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
     LogNotFound => ("log_not_found", 404, "Log with the requested ID could not be found."),
     DeploymentNotFound => ("deployment_not_found", 404, "Deployment with the requested ID could not be found."),
+    PresenceNotFound => ("presence_not_found", 404, "Presence with the requested ID could not be found."),
     ReviewNotFound => ("review_not_found", 404, "Review with the requested ID could not be found."),
     ResourceAlreadyExists => ("resource_already_exists", 409, "Resource with the requested ID already exists. Please choose a different ID and try again."),
     RuleNotFound => ("rule_not_found", 404, "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists."),
