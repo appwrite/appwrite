@@ -4,18 +4,22 @@
 //! row the `encrypt` encoding of its own document.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 
 use super::s;
 use crate::attribute::Attribute;
+use crate::cache::testing::{Leasable, over};
+use crate::database::cache_fixtures::database_over;
 use crate::database::filters::{Filter, remove_global_filter};
-use crate::database::spy::Spy;
+use crate::database::observed::Observed;
+use crate::database::spy::{Spy, Stage};
 use crate::database::testing::block_on;
 use crate::database::testing_memory::{collection, database_on, doc};
 use crate::database::{Database, Finally};
 use crate::document::Document;
-use crate::error::{Kind, Result};
+use crate::error::{Error, Kind, Result};
 use crate::permission::Permission;
 use crate::query::Query;
 use crate::role::Role;
@@ -57,6 +61,11 @@ fn row(id: &str, project: &str, position: i64) -> Document {
 /// `secrets`, with `secret` and `note` (default `fallback`) encrypted, of size `size`.
 async fn secrets(spy: Arc<Spy>, size: i64) -> Database {
     let db = database_on(spy, "encrypted").await;
+    create_secrets(&db, size).await;
+    db
+}
+
+async fn create_secrets(db: &Database, size: i64) {
     let mut secret = Attribute::string("secret", size);
     secret.filters = vec!["encrypt".to_owned()];
     let mut note = Attribute::string("note", size);
@@ -71,8 +80,7 @@ async fn secrets(spy: Arc<Spy>, size: i64) -> Database {
         Attribute::string("name", 100),
         Attribute::integer("position"),
     ];
-    collection(&db, SECRETS, attributes, permissions, false).await;
-    db
+    collection(db, SECRETS, attributes, permissions, false).await;
 }
 
 async fn read(db: &Database, id: &str) -> Document {
@@ -174,4 +182,52 @@ fn a_mirrored_bulk_update_encrypts_each_destination_row_itself() {
             assert_eq!(copy.get("name"), Some(&s("after")), "destination name of {id}");
         }
     });
+}
+
+/// PHP: `BulkUpdateWithoutTransactionTest` (utopia-php/database#1129). Without a transaction what
+/// each write stored stays stored, so the cache must not keep answering what a row held before.
+/// `failing` is the write that fails, before or after storing its row.
+fn a_failed_bulk_update_leaves_no_stale_row(failing: usize, stage: Stage, stored: [&str; 2]) {
+    let _filters = crate::database::fixtures::global_filters();
+    Database::add_filter("encrypt", Arc::new(Bound));
+    let _restore = Finally::new(|| remove_global_filter("encrypt"));
+    block_on(async {
+        let spy = Spy::memory();
+        let adapter = Observed::new(spy.clone());
+        let db = database_over(adapter.clone(), over(&Leasable::new())).await;
+        create_secrets(&db, 100).await;
+        db.create_documents(SECRETS, vec![row("a", "p", 0), row("b", "p", 1)], 100, None).await.unwrap();
+        // Cached before the update, so a read after it is stale unless the update retires it.
+        for id in ["a", "b"] {
+            read(&db, id).await;
+        }
+
+        adapter.without_transactions();
+        let writes = AtomicUsize::new(0);
+        spy.intercept(move |seen| {
+            let fails = seen.method == "updateDocuments"
+                && seen.stage == stage
+                && writes.fetch_add(1, Ordering::SeqCst) + 1 == failing;
+            if fails { Err(Error::database("write failed")) } else { Ok(()) }
+        });
+        let updates = doc(vec![("secret", s("after")), ("name", s("after"))]);
+        let failed = db.update_documents(SECRETS, updates, Vec::new(), 100, None);
+        assert_eq!(failed.await.unwrap_err().message(), "write failed");
+
+        for (id, stored) in ["a", "b"].into_iter().zip(stored) {
+            let document = read(&db, id).await;
+            assert_eq!(document.get("secret"), Some(&s(&format!("{stored}@p:{id}"))), "secret of {id}");
+            assert_eq!(document.get("name"), Some(&s(stored)), "name of {id}");
+        }
+    });
+}
+
+#[test]
+fn a_bulk_update_whose_later_write_fails_leaves_no_stale_row() {
+    a_failed_bulk_update_leaves_no_stale_row(2, Stage::Before, ["after", "before"]);
+}
+
+#[test]
+fn a_bulk_update_whose_write_fails_after_storing_leaves_no_stale_row() {
+    a_failed_bulk_update_leaves_no_stale_row(1, Stage::After, ["after", "before"]);
 }

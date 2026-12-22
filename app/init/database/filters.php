@@ -316,9 +316,9 @@ Database::addFilter(
     'encrypt',
     // Encrypts with the key of the project that owns the row. A value whose project cannot be found is never written
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
-        // An empty value holds nothing to protect, as null does, and is stored as it is. Empty JSON defaults such as a new
-        // project's smtp are written before the row has the internal id its key is bound to
-        if (\in_array($value, ['', '[]', '{}'], true)) {
+        // A project's row has no key to bind to while it is created, nor at version 0, until `migrate` gives it one: its empty
+        // values, such as smtp's default, are stored as they are. Any other value is encrypted, an empty one too
+        if (\in_array($value, ['', '[]', '{}'], true) && ($collection ?: $document->getCollection()) === 'projects' && !\Appwrite\Encryption\Project\Owner::isDedicated($database) && (($document->getSequence() ?? '') === '' || (int) $document->getAttribute('encryptionKeyVersion', 0) < 1)) {
             return $value;
         }
 
@@ -349,14 +349,14 @@ Database::addFilter(
         $project = \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $collection, $document);
         $projectKeys = new Keys($platform, new Env());
 
-        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $collection, $attribute, $document->getId(), $projectKeys->current($project, $database));
+        return (new Cipher($projectKeys))->encrypt((string) $value, $project, $collection, $attribute, $document->getId(), $projectKeys->current($project, $database, $collection === 'projects' ? $document : null));
     },
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         if (is_null($value)) {
             return;
         }
 
-        // An empty value is stored as it is (see encode)
+        // An empty value may be stored as it is (see encode)
         if (\in_array($value, ['', '[]', '{}'], true)) {
             return $value;
         }

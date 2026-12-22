@@ -143,10 +143,19 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let mut smtp = encrypted("smtp");
     smtp.filters.insert(0, "json".to_owned());
     smtp.default = Value::Array(Default::default());
+    // An extending image adds its own encrypted attributes.
+    let mut ldap = smtp.clone();
+    ldap.key = "ldap".to_owned();
     collection(
         &platform,
         "projects",
-        vec![Attribute::string("name", 128), smtp, Attribute::integer("encryptionKeyVersion")],
+        vec![
+            Attribute::string("name", 128),
+            smtp,
+            ldap,
+            encrypted("secret"),
+            Attribute::integer("encryptionKeyVersion"),
+        ],
     )
     .await;
     collection(&platform, "users", vec![encrypted("password")]).await;
@@ -265,15 +274,34 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     ivs.dedup();
     assert_eq!(ivs.len(), 3, "each row has its own IV");
 
-    // An empty value, such as a new project row's default, is stored as it is.
-    let created = platform
-        .authorization()
-        .skip(platform.create_document("projects", doc(&[("$id", Value::from("gamma"))])))
-        .await
-        .unwrap();
-    // Read past `encrypt` only: `json` decodes `[]`, where an encrypted value would decode to its fields.
-    assert_eq!(stored_value(&platform, "projects", "gamma", "smtp").await, Value::Array(Default::default()));
-    assert_eq!(created.get("smtp"), Some(&Value::Array(Default::default())));
+    // A new project's row has no internal id to bind a key to: any empty value is stored as it is.
+    for (id, empty) in [("new-text", ""), ("new-list", "[]"), ("new-object", "{}")] {
+        write(&platform, "projects", id, "secret", empty).await.unwrap();
+        assert_eq!(stored(&platform, "projects", id, "secret").await, empty);
+        assert_eq!(read(&platform, "projects", id, "secret").await, Ok(Value::from(empty)));
+        // Read past `encrypt` only: `json` decodes `[]`, where an encrypted value would decode to its fields.
+        for settings in ["smtp", "ldap"] {
+            assert_eq!(stored_value(&platform, "projects", id, settings).await, Value::Array(Default::default()));
+        }
+    }
+    let refused = write(&platform, "projects", "new-other", "secret", "plain text").await.unwrap_err();
+    assert!(refused.contains("No owning project"), "{refused}");
+
+    // Nor has the row of a project at version 0, which still updates and keeps them as they are.
+    let update = doc(&[("name", Value::from("after"))]);
+    platform.authorization().skip(platform.update_document("projects", "new-text", update)).await.unwrap();
+    assert_eq!(read(&platform, "projects", "new-text", "name").await, Ok(Value::from("after")));
+    assert_eq!(stored_value(&platform, "projects", "new-text", "smtp").await, Value::Array(Default::default()));
+
+    // Every other empty value is encrypted, and reads back as it was.
+    collection(&alpha, "variables", vec![encrypted("value")]).await;
+    for (id, empty) in [("text", ""), ("list", "[]"), ("object", "{}")] {
+        for (table, attribute) in [("secrets", "secret"), ("variables", "value")] {
+            write(&alpha, table, id, attribute, empty).await.unwrap();
+            assert_eq!(key_of(&stored(&alpha, table, id, attribute).await), format!("{sequence}:1"), "{empty:?}");
+            assert_eq!(read(&alpha, table, id, attribute).await, Ok(Value::from(empty)));
+        }
+    }
 
     // A project made before project keys cannot write an encrypted value of its own row either,
     // until the V25 migration: the version is read from its stored row, never from the one written.
@@ -329,11 +357,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let missing = database("_999").await;
     collection(&missing, "secrets", vec![encrypted("secret")]).await;
     assert!(write(&missing, "secrets", "one", "secret", "plain text").await.is_err());
-    // An empty value needs no key, so it is written even where none could be found.
-    write(&missing, "secrets", "empty", "secret", "").await.unwrap();
-    assert_eq!(stored(&missing, "secrets", "empty", "secret").await, "");
-    assert_eq!(read(&missing, "secrets", "empty", "secret").await, Ok(Value::from("")));
-    missing.authorization().skip(missing.delete_document("secrets", "empty")).await.unwrap();
+    assert!(write(&missing, "secrets", "empty", "secret", "").await.is_err());
     {
         let found = missing
             .authorization()
@@ -378,4 +402,11 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(fields, ["data", "method", "iv", "tag", "version"]);
     assert_eq!((value["method"].as_str(), value["version"].as_str()), (Some("aes-128-gcm"), Some("1")));
     assert_eq!(read(&dedicated, "secrets", "one", "secret").await, Ok(Value::from("plain text")));
+
+    // Its own table named `projects` is no platform row: an empty value is encrypted there too.
+    collection(&dedicated, "projects", vec![encrypted("secret")]).await;
+    write(&dedicated, "projects", "one", "secret", "[]").await.unwrap();
+    let value: Json = serde_json::from_str(&stored(&dedicated, "projects", "one", "secret").await).unwrap();
+    assert_eq!(value["version"].as_str(), Some("1"));
+    assert_eq!(read(&dedicated, "projects", "one", "secret").await, Ok(Value::from("[]")));
 }
