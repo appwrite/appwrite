@@ -106,6 +106,7 @@ impl Commit {
                 create: key.map(|key| Create::observe(key, sampled)),
                 recheck: None,
                 row_sequence: None,
+                pre: None,
                 skip: Some("response"),
             });
         }
@@ -131,6 +132,7 @@ impl Commit {
             outcome.skip = Some("snapshot");
             return;
         };
+        outcome.pre = snapshot.grant_pre_state();
         outcome.skip = Some("send");
         response.after_send(async move {
             let slot = permit;
@@ -153,12 +155,15 @@ impl Commit {
             let word = match utopia_async::timeout(Duration::from_secs(2), snapshot.diagnose_retaining_missing()).await
             {
                 Ok(Ok((Verdict::Match, _, _))) => "match",
-                Ok(Ok((Verdict::Mismatch, Some(detail), _))) => {
+                Ok(Ok((verdict @ (Verdict::Mismatch | Verdict::DriftPreserved), Some(detail), _))) => {
+                    let word = if verdict == Verdict::DriftPreserved { "drift-preserved" } else { "mismatch" };
                     // The initial mismatch is final even if the diagnostic read fails or is cancelled.
                     outcome.skip = None;
-                    outcome.count("mismatch", "none");
+                    outcome.count(word, "none");
                     let mut log = MismatchLog {
                         route: outcome.route,
+                        word,
+                        pre: outcome.pre,
                         create: outcome.create.take(),
                         detail,
                         recheck: "cancelled",
@@ -187,7 +192,7 @@ impl Commit {
                     if proven && result == "absent" { "gone" } else { "missing" }
                 }
                 Ok(Ok((Verdict::Missing, _, _))) => "missing",
-                Ok(Ok((Verdict::Mismatch, None, _))) | Ok(Err(_)) | Err(_) => "error",
+                Ok(Ok((Verdict::Mismatch | Verdict::DriftPreserved, None, _))) | Ok(Err(_)) | Err(_) => "error",
             };
             outcome.skip = None;
             outcome.record(word, "none");
@@ -220,6 +225,8 @@ fn is_update(route: &str) -> bool {
 
 // Only log the comparison labels, never a document or a driver error.
 struct MismatchLog {
+    word: &'static str,
+    pre: Option<&'static str>,
     route: &'static str,
     create: Option<Arc<Create>>,
     detail: Mismatch,
@@ -236,7 +243,7 @@ impl Drop for MismatchLog {
         let adapter = self.detail.engine();
         let row_lock = lock_word(adapter, self.detail.row_locked());
         if is_update(route) {
-            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, "database update readback");
+            tracing::info!(parent: None, route, word = self.word, pre = self.pre, reason = "none", ?fields, recheck, adapter, row_lock, "database update readback");
         } else {
             tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, correlation = self.create.as_ref().map(|c| c.key.as_str()), "database create readback");
         }
@@ -246,6 +253,7 @@ impl Drop for MismatchLog {
 /// One owner from commit through flush and detached verification. A dropped
 /// response, aborted task or early return must still close the accounting.
 struct Outcome {
+    pre: Option<&'static str>,
     route: &'static str,
     counter: Counter,
     create: Option<Arc<Create>>,
@@ -262,7 +270,7 @@ impl Outcome {
     fn record(&self, word: &'static str, reason: &'static str) {
         self.count(word, reason);
         if is_update(self.route) {
-            tracing::info!(parent: None, route = self.route, word, reason, "database update readback");
+            tracing::info!(parent: None, route = self.route, word, pre = self.pre, reason, "database update readback");
         } else {
             tracing::info!(parent: None, route = self.route, word, reason, correlation = self.create.as_ref().map(|c| c.key.as_str()), row_sequence = self.row_sequence, recheck = self.recheck, "database create readback");
         }

@@ -42,32 +42,40 @@ describe('findRoadmapFeedbackOrganizationId', () => {
     billingPlanId: 'tier-1-1',
   }
   const pro = { $id: 'pro', billingPlan: 'tier-1', billingPlanId: 'tier-1' }
-  const otherPro = { $id: 'pro-2', billingPlan: 'tier-1' }
   const scale = { $id: 'scale', billingPlan: 'tier-2' }
   const education = { $id: 'education', billingPlan: 'auto-1' }
   const enterprise = { $id: 'enterprise', billingPlan: 'ent-acme' }
 
-  test('finds the Pro organization', () => {
-    expect(findRoadmapFeedbackOrganizationId([free, pro])).toBe('pro')
+  test('asks an organization on any plan', () => {
+    for (const organization of [
+      free,
+      start,
+      pro,
+      scale,
+      education,
+      enterprise,
+    ]) {
+      expect(findRoadmapFeedbackOrganizationId([organization])).toBe(
+        organization.$id,
+      )
+    }
   })
 
-  test('prefers the organization being viewed when it is on Pro', () => {
-    expect(findRoadmapFeedbackOrganizationId([pro, otherPro], 'pro-2')).toBe(
-      'pro-2',
+  test('prefers the organization being viewed', () => {
+    expect(findRoadmapFeedbackOrganizationId([pro, free], 'free')).toBe('free')
+    expect(findRoadmapFeedbackOrganizationId([free, scale], 'scale')).toBe(
+      'scale',
     )
-    expect(findRoadmapFeedbackOrganizationId([pro, free], 'free')).toBe('pro')
   })
 
-  test('leaves out every plan but Pro', () => {
-    expect(
-      findRoadmapFeedbackOrganizationId([
-        free,
-        start,
-        scale,
-        education,
-        enterprise,
-      ]),
-    ).toBeUndefined()
+  test('falls back to the first organization', () => {
+    expect(findRoadmapFeedbackOrganizationId([free, pro])).toBe('free')
+    expect(findRoadmapFeedbackOrganizationId([free, pro], 'elsewhere')).toBe(
+      'free',
+    )
+  })
+
+  test('skips accounts without an organization', () => {
     expect(findRoadmapFeedbackOrganizationId([])).toBeUndefined()
     expect(findRoadmapFeedbackOrganizationId(undefined)).toBeUndefined()
   })

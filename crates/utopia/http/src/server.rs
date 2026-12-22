@@ -146,6 +146,9 @@ where
         });
     }
 
+    // Stop new TCP handshakes while accepted connections drain. Leaving the
+    // listener open here queues requests that no task will ever accept.
+    drop(listener);
     let _ = stop_tx.send(true);
     // Drain: wait for in-flight requests, up to the grace period.
     let deadline = std::time::Instant::now() + options.shutdown_grace;

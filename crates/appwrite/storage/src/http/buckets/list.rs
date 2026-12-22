@@ -10,6 +10,7 @@ use appwrite_core::database::{LIMIT_COUNT, collections};
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 
+use crate::schema::{self, bucket as bucket_attr};
 use crate::{BUCKETS_READ, model};
 
 appwrite_core::params! { spec Params {
@@ -42,13 +43,13 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let include_total = context.optional_bool("total", true)?;
 
     if !search.is_empty() {
-        queries.push(Query::search("search", &search));
+        queries.push(Query::search(bucket_attr::SEARCH, &search));
     }
     let db = context.db()?;
-    resolve_cursor(&db, "buckets", &mut queries, "Bucket").await?;
+    resolve_cursor(&db, schema::BUCKETS, &mut queries, "Bucket").await?;
     let filters = Query::group_by_type(&queries)?.filters;
-    let buckets = db.find("buckets", queries, PermissionType::Read).await?;
-    let total = if include_total { db.count("buckets", filters, Some(LIMIT_COUNT)).await? } else { 0 };
+    let buckets = db.find(schema::BUCKETS, queries, PermissionType::Read).await?;
+    let total = if include_total { db.count(schema::BUCKETS, filters, Some(LIMIT_COUNT)).await? } else { 0 };
     let items = buckets.iter().map(model::bucket).collect();
-    Ok(model::respond(model::list(total, "buckets", items)))
+    Ok(model::respond(model::list(total, schema::BUCKETS, items)))
 }

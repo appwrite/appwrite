@@ -69,6 +69,7 @@ pub struct Response {
     start: Instant,
     size: usize,
     accept_encoding: String,
+    compression_disabled: bool,
     compression_min_size: usize,
     compression_supported: Vec<String>,
     wire: Wire,
@@ -101,6 +102,7 @@ impl Clone for Response {
             start: self.start,
             size: self.size,
             accept_encoding: self.accept_encoding.clone(),
+            compression_disabled: self.compression_disabled,
             compression_min_size: self.compression_min_size,
             compression_supported: self.compression_supported.clone(),
             wire: self.wire.clone(),
@@ -145,6 +147,7 @@ impl Response {
             start,
             size: 0,
             accept_encoding: String::new(),
+            compression_disabled: false,
             compression_min_size: crate::COMPRESSION_MIN_SIZE_DEFAULT,
             compression_supported: Vec::new(),
             wire: Wire::default(),
@@ -270,11 +273,21 @@ impl Response {
         self
     }
 
+    /// Prevents [`CompressionLayer`](crate::CompressionLayer) from compressing this response,
+    /// even when the client sends `Accept-Encoding`.
+    ///
+    /// PHP: calling `$response->setAcceptEncoding('')` inside an action.
+    pub fn disable_compression(&mut self) -> &mut Self {
+        self.compression_disabled = true;
+        self.accept_encoding.clear();
+        self
+    }
+
     /// Applies an application's compression settings with the client's
     /// `Accept-Encoding` header; does nothing when they are disabled.
     /// [`Http::run`](crate::Http::run) calls it.
     pub fn set_compression(&mut self, accept: &str, settings: &Compression) -> &mut Self {
-        if settings.enabled {
+        if settings.enabled && !self.compression_disabled {
             self.accept_encoding = accept.to_owned();
             self.compression_min_size = settings.min_size;
             self.compression_supported = settings.supported.clone();
@@ -662,7 +675,8 @@ impl Response {
     /// accepts it, the content type is compressible, the body is larger than the minimum size
     /// and not already encoded.
     fn compression_for(&self, length: usize) -> Option<compression::Algorithm> {
-        if self.has_header("Content-Encoding")
+        if self.compression_disabled
+            || self.has_header("Content-Encoding")
             || self.accept_encoding.is_empty()
             || self.accept_encoding == "0"
             || !compression::compressible(&self.content_type)

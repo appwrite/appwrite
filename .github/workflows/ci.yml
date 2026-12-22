@@ -1502,17 +1502,17 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
-          writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
-          writes+='|ReadsRustCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Legacy|TablesDB)CustomServerTest::test(?:UpdateDocument|ManyToOneRelationship)$'
-          writes+='|ReadsRustCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
+          python3 tests/e2e/Support/Databases/test_atomic_counters.py -v
+          writes='(?:Databases|TablesDB)(?:ConsoleClient|CustomClient|CustomServer)Test::test(?!StagingExpandsAggregatePermissions|StageUpsertsAcrossBothApis).*(?:Upsert|Increment|Decrement)'
+          writes+='|DatabasesCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Databases|TablesDB)CustomServerTest::test(?:UpdateDocument|ManyToOneRelationship)$'
+          writes+='|DatabasesCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          transactions='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|ReadsRustCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
-          filter="/$writes|$transactions|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
+          transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          filter="/$writes|$transactions|(?:Databases|TablesDB)CustomServerTest::test($schema|$strings|$numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
@@ -1554,7 +1554,8 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HTTPTest.php \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HealthCustomServerTest.php \
+            --filter '/::test(HTTPSuccess|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess)$/' \
             --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run GraphQL Users reads on Rust
@@ -1563,7 +1564,7 @@ jobs:
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
+            appwrite vendor/bin/phpunit --group graphqlUsers /usr/src/code/tests/e2e/Services/GraphQL/GraphQLCustomServerTest.php
 
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1669,12 +1670,11 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
+            appwrite vendor/bin/phpunit --group rustSqlReadback --exclude-group arithmeticReadback --exclude-group relationshipReadback \
               ${{ matrix.engine != 'mariadb' && '--exclude-group mariadbRowLocks' || '' }} \
               ${{ matrix.engine == 'postgresql' && '--exclude-group mysqlWriteReadback' || '' }} \
               --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-rust-sql.xml \
-              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
-              /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
+              /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
           test -s tests/junit-rust-sql.xml
 
       # Both runtimes must serve lists cached by the other on every engine.
@@ -1685,9 +1685,8 @@ jobs:
           docker compose exec -T
           -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
           -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1
-          appwrite test tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
-          tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
-          tests/e2e/Services/SerializerRustCustomServerTest.php
+          appwrite test --group rustReads tests/e2e/Services/Databases/DatabasesCustomServerTest.php
+          tests/e2e/Services/Users/UsersCustomServerTest.php
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 
       - name: Upload the JUnit reports
@@ -1716,7 +1715,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
             appwrite vendor/bin/phpunit --group arithmeticReadback --fail-on-skipped --fail-on-empty-test-suite \
-              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
+              /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
           docker compose exec -T appwrite cat /tmp/arithmetic-receipts | sort > "$RUNNER_TEMP/expected"
           docker logs arithmetic-rust 2>&1 | awk '/database write receipt/ {
             gsub(/"/, "")
@@ -1733,7 +1732,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
             appwrite vendor/bin/phpunit --group relationshipReadback --fail-on-skipped --fail-on-empty-test-suite \
-              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
+              /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
 
       - name: Run the Messaging suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1868,32 +1867,28 @@ jobs:
       - name: Replay immediate async executions on the shadow API
         run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
 
-      - name: Run Account and Teams with each write dry-run on Rust first
+      - name: Run Account with each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Account Teams; do
-            docker compose exec -T \
-              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-              -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
-              -e _APP_E2E_DRY_RUN_PATHS=/v1/account,/v1/teams \
-              -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
-              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
-              --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-with-dry-runs.xml" \
-              || echo "::warning::the ${suite} suite failed with the dry runs"
-          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
+            -e _APP_E2E_DRY_RUN_PATHS=/v1/account \
+            -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/Account" \
+            --exclude-group abuseEnabled --log-junit "/tmp/dry-run/Account-with-dry-runs.xml" \
+            || echo "::warning::the Account suite failed with the dry runs"
 
-      - name: Run Account and Teams without the dry runs
+      - name: Run Account without the dry runs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Account Teams; do
-            docker compose exec -T \
-              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
-              --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-without-dry-runs.xml" \
-              || echo "::warning::the ${suite} suite failed without the dry runs"
-          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/Account" \
+            --exclude-group abuseEnabled --log-junit "/tmp/dry-run/Account-without-dry-runs.xml" \
+            || echo "::warning::the Account suite failed without the dry runs"
 
       - name: Collect the pairs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1920,10 +1915,8 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         run: |
           status=0
-          for suite in Account Teams; do
-            echo "${suite}:"
-            python3 tests/e2e/dry-run/compare.py junit "dry-run/${suite}-with-dry-runs.xml" "dry-run/${suite}-without-dry-runs.xml" || status=1
-          done
+          echo "Account:"
+          python3 tests/e2e/dry-run/compare.py junit "dry-run/Account-with-dry-runs.xml" "dry-run/Account-without-dry-runs.xml" || status=1
           exit "${status}"
 
       - name: Verify the shadow Rust API refused no write

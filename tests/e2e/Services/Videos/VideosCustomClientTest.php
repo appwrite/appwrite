@@ -11,6 +11,7 @@ use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
 use Tests\E2E\Scopes\VideoCustom;
 use Tests\E2E\Services\Realtime\RealtimeBase;
+use Tests\E2E\Support\Videos\VideosPermissionsScope;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Id;
