@@ -8,6 +8,8 @@ use Appwrite\Database\Factory;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Project\Owner;
 use Appwrite\Encryption\Wrapper\Env;
+use Appwrite\Migration\Version\V25;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
@@ -86,6 +88,9 @@ final class EncryptWriteTest extends TestCase
             Attribute::string(key: 'name', size: 128),
             Attribute::string(key: 'smtp', size: 16384, default: [], filters: ['json', 'encrypt']),
             Attribute::string(key: 'oAuthProviders', size: 16384, default: [], filters: ['json', 'encrypt']),
+            // An extending image adds its own
+            Attribute::string(key: 'ldap', size: 16384, default: [], filters: ['json', 'encrypt']),
+            Attribute::string(key: 'secret', size: 16384, filters: ['encrypt']),
             Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
         ]));
         $this->dbForPlatform->createCollection(Collection::create(id: 'users', attributes: [
@@ -124,20 +129,116 @@ final class EncryptWriteTest extends TestCase
         }
     }
 
-    public function testAnEmptyValueIsStoredAsItIsWithoutAKey(): void
+    #[DataProvider('emptyValues')]
+    public function testAnEmptyValueIsEncryptedAndReadsBack(string $empty): void
     {
-        // Project 999 does not exist: a value needing a key would be refused
-        $database = $this->projectDatabase('999');
+        $sequence = $this->newProject('alpha');
+        $database = $this->projectDatabase($sequence);
 
-        $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => ''])));
-        $this->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => 'empty', 'name' => 'Empty'])));
+        foreach (['database_1_collection_1', 'variables'] as $collection) {
+            $this->secrets($database, $collection);
+            $this->skip(fn () => $database->createDocument($collection, new Document(['$id' => 'one', 'secret' => $empty])));
 
-        $database->purgeCachedDocument('secrets', 'one');
-        $raw = $this->skip(fn () => $database->skipFilters(fn () => $database->getDocument('secrets', 'one'), ['encrypt']))->getAttribute('secret');
-        $this->assertSame('', $raw);
-        $this->assertSame('', $this->read($database, 'secrets', 'one', 'secret'));
-        $this->assertSame([], $this->stored($this->dbForPlatform, 'projects', 'empty', 'smtp'));
-        $this->assertSame([], $this->read($this->dbForPlatform, 'projects', 'empty', 'smtp'));
+            $this->assertSame($sequence . ':1', $this->stored($database, $collection, 'one', 'secret')['key'] ?? null);
+            $this->assertSame($empty, $this->read($database, $collection, 'one', 'secret'));
+        }
+    }
+
+    #[DataProvider('emptyValues')]
+    public function testAnEmptyValueStoredAsItIsStillReads(string $empty): void
+    {
+        $database = $this->projectDatabase($this->newProject('alpha'));
+        $this->storeRaw($database, 'secrets', ['$id' => 'one', 'secret' => $empty]);
+
+        $this->assertSame($empty, $this->read($database, 'secrets', 'one', 'secret'));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function emptyValues(): array
+    {
+        return ['text' => [''], 'list' => ['[]'], 'object' => ['{}']];
+    }
+
+    public function testAnEmptyValueWithoutAKeyIsNeverWritten(): void
+    {
+        $this->assertWriteRefused($this->projectDatabase('999'), 'not found', value: '');
+    }
+
+    #[DataProvider('emptyValues')]
+    public function testANewProjectRowKeepsAnyEmptyValueAsItIs(string $empty): void
+    {
+        // No key version either: the row needs only to have no internal id yet
+        $this->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => 'empty', 'name' => 'Empty', 'secret' => $empty])));
+
+        $raw = $this->skip(fn () => $this->dbForPlatform->skipFilters(fn () => $this->dbForPlatform->getDocument('projects', 'empty'), ['encrypt']))->getAttribute('secret');
+        $this->assertSame($empty, $raw);
+        $this->assertSame($empty, $this->read($this->dbForPlatform, 'projects', 'empty', 'secret'));
+        $this->assertSame([], $this->stored($this->dbForPlatform, 'projects', 'empty', 'ldap'));
+        $this->assertSame([], $this->read($this->dbForPlatform, 'projects', 'empty', 'ldap'));
+    }
+
+    public function testANewProjectRowWithAnyOtherValueIsNeverWritten(): void
+    {
+        foreach ([['ldap' => ['host' => 'plain text']], ['secret' => 'plain text']] as $values) {
+            try {
+                $this->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => 'new', 'name' => 'New', ...$values])));
+                $this->fail('A project row was written without a project key.');
+            } catch (\Throwable $error) {
+                $this->assertStringContainsString('No owning project', $error->getMessage());
+            }
+        }
+
+        $this->assertSame(0, $this->skip(fn () => $this->dbForPlatform->count('projects')));
+    }
+
+    /**
+     * @param array<string, mixed> $smtp
+     */
+    #[DataProvider('settings')]
+    public function testMigrateGivesAProjectMadeBeforeProjectKeysItsKey(array $smtp): void
+    {
+        $sequence = $this->keylessProject('alpha', $smtp);
+
+        $migration = new class ($this->dbForPlatform) extends V25 {
+            public function __construct(Database $database)
+            {
+                $this->dbForProject = $database;
+                $this->dbForPlatform = $database;
+                $this->project = new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]);
+                $this->collections = ['console' => []];
+            }
+        };
+        \ob_start();
+        try {
+            $this->skip(fn () => $migration->execute());
+        } finally {
+            \ob_end_clean();
+        }
+
+        $this->assertSame(1, $this->read($this->dbForPlatform, 'projects', 'alpha', 'encryptionKeyVersion'));
+        $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'projects', 'alpha', 'smtp')['key'] ?? null);
+        $this->assertSame($smtp, $this->read($this->dbForPlatform, 'projects', 'alpha', 'smtp'));
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function settings(): array
+    {
+        return ['empty' => [[]], 'with smtp' => [['enabled' => true, 'password' => 'plain text']]];
+    }
+
+    public function testAProjectWithoutAKeyAndWithEmptySettingsStillUpdates(): void
+    {
+        $this->keylessProject('alpha');
+
+        $this->skip(fn () => $this->dbForPlatform->updateDocument('projects', 'alpha', new Document(['name' => 'after'])));
+
+        $this->assertSame('after', $this->read($this->dbForPlatform, 'projects', 'alpha', 'name'));
+        $this->assertSame([], $this->stored($this->dbForPlatform, 'projects', 'alpha', 'smtp'));
+        $this->assertSame([], $this->read($this->dbForPlatform, 'projects', 'alpha', 'smtp'));
     }
 
     public function testAValueIsWrittenWithItsProjectKeyAndReadsBack(): void
@@ -318,10 +419,10 @@ final class EncryptWriteTest extends TestCase
         return $database;
     }
 
-    private function assertWriteRefused(Database $database, string $reason = '', string $collection = 'secrets', string $attribute = 'secret'): void
+    private function assertWriteRefused(Database $database, string $reason = '', string $collection = 'secrets', string $attribute = 'secret', string $value = 'plain text'): void
     {
         try {
-            $this->skip(fn () => $database->createDocument($collection, new Document(['$id' => 'one', $attribute => 'plain text'])));
+            $this->skip(fn () => $database->createDocument($collection, new Document(['$id' => 'one', $attribute => $value])));
             $this->fail('A value was written without a project key.');
         } catch (\Throwable $error) {
             $this->assertStringNotContainsString('plain text', $error->getMessage());
@@ -346,8 +447,10 @@ final class EncryptWriteTest extends TestCase
 
     /**
      * A project made before project keys: version 0, its encrypted attributes under the server key.
+     *
+     * @param array<string, mixed> $smtp
      */
-    private function keylessProject(string $id): string
+    private function keylessProject(string $id, array $smtp = []): string
     {
         $legacy = function (string $plain): string {
             $iv = \random_bytes(12);
@@ -360,13 +463,13 @@ final class EncryptWriteTest extends TestCase
         $this->storeRaw($this->dbForPlatform, 'projects', [
             '$id' => $id,
             'name' => $id,
-            'smtp' => $legacy('[]'),
+            'smtp' => $legacy(\json_encode($smtp)),
             'oAuthProviders' => $legacy('[]'),
             'encryptionKeyVersion' => 0,
         ]);
         $project = $this->skip(fn () => $this->dbForPlatform->getDocument('projects', $id));
         // Read once through the filter: a seed encrypted a second time would read back as its own JSON
-        $this->assertSame([], $project->getAttribute('smtp'));
+        $this->assertSame($smtp, $project->getAttribute('smtp'));
 
         return $project->getSequence();
     }
@@ -407,9 +510,9 @@ final class EncryptWriteTest extends TestCase
         return $this->databases[$sequence];
     }
 
-    private function secrets(Database $database): void
+    private function secrets(Database $database, string $id = 'secrets'): void
     {
-        $database->createCollection(Collection::create(id: 'secrets', attributes: [
+        $database->createCollection(Collection::create(id: $id, attributes: [
             Attribute::string(key: 'secret', size: 16384, filters: ['encrypt']),
         ]));
     }

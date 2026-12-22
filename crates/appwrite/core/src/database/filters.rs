@@ -245,9 +245,13 @@ impl Filter for Encrypt {
         collection: &str,
     ) -> Result<Value> {
         let refuse = |message: String| utopia_database::Error::new(utopia_database::Kind::Runtime, message);
-        // An empty string is stored as it is, as `filters.php`'s strict `in_array()` keeps it.
+        // A project's row has no key to bind to while it is created, nor at version 0, until `migrate` gives
+        // it one: its empty values are stored as they are. Any other value is encrypted, an empty one too.
         if let Value::Str(text) = &value
             && super::project_keys::is_empty_value(text.as_bytes())
+            && (if collection.is_empty() { document.collection() } else { collection }) == "projects"
+            && (document.sequence().is_none_or(|sequence| to_text(sequence).is_empty())
+                || super::project_keys::version(document) == 0)
         {
             return Ok(value);
         }
@@ -276,7 +280,7 @@ impl Filter for Encrypt {
         }
         let collection = if collection.is_empty() { document.collection() } else { collection };
         let stored = to_text(&value);
-        // An empty value is stored as it is, as `filters.php`'s encode writes it.
+        // An empty value may be stored as it is, as `filters.php`'s encode writes a new project's.
         if super::project_keys::is_empty_value(&stored) {
             return Ok(Value::from(stored.as_str()));
         }

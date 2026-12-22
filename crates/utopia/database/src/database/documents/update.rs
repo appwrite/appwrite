@@ -744,17 +744,24 @@ impl Database {
                                 .await?;
                         } else {
                             // Each row is written with its own ciphertext.
-                            for document in &written {
+                            for (index, document) in written.iter().enumerate() {
                                 let mut own = adapter_updates.clone();
                                 for key in encrypted {
                                     own.put(key.as_str(), document.raw(key).cloned().unwrap_or(Value::Null));
                                 }
                                 let keeps: Vec<String> =
                                     keeps.iter().filter(|id| *id == document.id()).cloned().collect();
-                                self.inner
+                                let stored = self
+                                    .inner
                                     .adapter
                                     .update_documents(collection, &own, vec![document.clone()], &keeps)
-                                    .await?;
+                                    .await;
+                                if let Err(error) = stored {
+                                    // Without a transaction what was stored stays stored: retire the cache of
+                                    // each row a write reached, the failed one included.
+                                    self.retire_documents(collection.id(), &written[..=index]).await.ok();
+                                    return Err(error);
+                                }
                             }
                         }
                         self.join(Event::DocumentsUpdate, || Domain::DocumentBatchUpdated {
@@ -765,15 +772,7 @@ impl Database {
                         })
                         .await?;
 
-                        for document in &written {
-                            self.with_document_tenant(
-                                document,
-                                self.advance_collection_cache_epoch(collection.id(), document.id()),
-                            )
-                            .await?;
-                        }
-
-                        self.queue_document_purges(collection.id(), &written).await?;
+                        self.retire_documents(collection.id(), &written).await?;
 
                         Ok(written)
                     }
