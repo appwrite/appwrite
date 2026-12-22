@@ -419,7 +419,7 @@ impl Job {
             job.bucket = emission.bucket;
             let database_type = job.database.as_ref().map(|database| database.kind.as_str());
             match event::generate_database_events(&emission.event, &job.params, database_type) {
-                Ok(events) => job.trigger(&events, project_payload, trimmed).await,
+                Ok(events) => job.trigger(&events, &emission.event, project_payload, trimmed).await,
                 Err(e) => tracing::warn!(error = %e, pattern = emission.event, "event generation failed"),
             }
         }
@@ -442,7 +442,8 @@ impl Job {
         // Database listener: `users.[userId].create`.
         for (user_id, payload) in &self.created_users {
             let params = vec![("userId".to_owned(), user_id.clone())];
-            let Ok(events) = event::generate_events("users.[userId].create", &params) else { continue };
+            let pattern = "users.[userId].create";
+            let Ok(events) = event::generate_events(pattern, &params) else { continue };
             let payload = raw(payload);
             let message =
                 FunctionMessage::new(&project_payload, &self.actor, &payload, &events, &self.state.config.platform);
@@ -452,7 +453,7 @@ impl Job {
                 self.publish(&self.state.config.queue_webhooks, &message).await;
             }
             if !self.project.is_console() {
-                self.realtime(&events, Some(user_id), &payload).await;
+                self.realtime(&events, pattern, &params, &payload).await;
             }
         }
 
@@ -464,7 +465,7 @@ impl Job {
         if let Some(pattern) = self.event.as_deref().or(self.route.event()).filter(|p| !p.is_empty()) {
             let database_type = self.database.as_ref().map(|database| database.kind.as_str());
             match event::generate_database_events(pattern, &self.params, database_type) {
-                Ok(events) => self.trigger(&events, &project_payload, &trimmed).await,
+                Ok(events) => self.trigger(&events, pattern, &project_payload, &trimmed).await,
                 Err(e) => tracing::warn!(error = %e, pattern, "event generation failed"),
             }
         }
