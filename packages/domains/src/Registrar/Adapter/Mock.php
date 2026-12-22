@@ -388,6 +388,7 @@ class Mock extends Adapter
         $this->transferredDomains = [];
         $this->unverifiedContacts = [];
         $this->privacy = [];
+        $this->delegationSigners = [];
     }
 
     /**
