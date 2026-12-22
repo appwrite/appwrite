@@ -103,7 +103,13 @@ pub fn into_s3_response(uri: &str, result: S3Result<Response>) -> appwrite_core:
         Err(S3Error::Contention) => {
             Ok(send_error("SlowDown", "The object is busy. Please retry.", uri, StatusCode::SERVICE_UNAVAILABLE))
         }
-        Err(S3Error::Appwrite(err)) => Ok(send_error(map_error(&err), err.public_message(), uri, map_status(&err))),
+        Err(S3Error::Appwrite(err)) => {
+            let status = map_status(&err);
+            if status.is_server_error() {
+                tracing::error!(error = %err, kind = err.kind.name(), status = status.as_u16(), uri, "s3 server error");
+            }
+            Ok(send_error(map_error(&err), err.public_message(), uri, status))
+        }
         Err(S3Error::Internal(msg)) => {
             tracing::error!(error = %msg, uri, "s3 internal error");
             Ok(send_error("InternalError", &msg, uri, StatusCode::INTERNAL_SERVER_ERROR))
@@ -245,10 +251,10 @@ pub fn unsupported_subresource(request: &Request) -> bool {
     parse_query_map(request).keys().any(|k| !ALLOWED_SUBRESOURCES.contains(&k.as_str()))
 }
 
-pub fn request_body(request: &Request) -> S3Result<Vec<u8>> {
-    let payload = request.raw_payload();
+pub fn request_body(request: &Request) -> S3Result<Bytes> {
+    let payload = request.body();
     let content_sha256 = request.header_line_or("x-amz-content-sha256", "").trim().to_ascii_uppercase();
-    if content_sha256.starts_with("STREAMING-AWS4-HMAC-SHA256-") {
+    if content_sha256.starts_with("STREAMING-") && content_sha256 != "STREAMING-UNSIGNED-PAYLOAD-TRAILER" {
         return Err(S3Error::Appwrite(Error::with_message(
             ErrorType::GeneralArgumentInvalid,
             "Signed aws-chunked payloads are not supported.",
@@ -256,11 +262,20 @@ pub fn request_body(request: &Request) -> S3Result<Vec<u8>> {
     }
     let content_encoding = request.header_line_or("content-encoding", "");
     if !AwsChunked::applies(&content_sha256, &content_encoding) {
-        return Ok(payload.to_vec());
+        return Ok(payload.clone());
     }
     let declared = request.header_line_or("x-amz-decoded-content-length", "");
-    let declared_len = if declared.is_empty() { None } else { Some(declared.trim().parse::<usize>().unwrap_or(0)) };
-    Ok(AwsChunked::decode(payload, declared_len)?)
+    let declared_len = if declared.is_empty() {
+        None
+    } else {
+        Some(declared.trim().parse::<usize>().map_err(|_| {
+            S3Error::Appwrite(Error::with_message(
+                ErrorType::GeneralArgumentInvalid,
+                "Invalid x-amz-decoded-content-length header.",
+            ))
+        })?)
+    };
+    Ok(Bytes::from(AwsChunked::decode(payload, declared_len)?))
 }
 
 pub fn is_folder_marker(key: &str) -> bool {
@@ -550,21 +565,48 @@ pub fn multipart_lock_key(project_id: &str, upload_id: &str) -> String {
     format!("s3:multipart:{project_id}:{upload_id}")
 }
 
+struct LockReleaseGuard {
+    lock: Option<Distributed>,
+    key: String,
+}
+
+impl Drop for LockReleaseGuard {
+    fn drop(&mut self) {
+        if let Some(lock) = self.lock.take() {
+            let key = std::mem::take(&mut self.key);
+            utopia_async::spawn(async move {
+                if let Err(e) = lock.release().await {
+                    tracing::warn!(key, error = %e, "s3 lock release failed after cancellation");
+                }
+            });
+        }
+    }
+}
+
 /// Acquires a distributed lock (`ttl` 600s, `timeout` 120s) matching PHP's `$locks(...)`.
-pub async fn with_lock<F, Fut, T>(context: &Context, key: &str, ttl: i64, timeout: f64, f: F) -> S3Result<T>
+pub async fn with_lock<F, Fut, T>(
+    state: &appwrite_core::platform::State,
+    key: &str,
+    ttl: i64,
+    timeout: f64,
+    f: F,
+) -> S3Result<T>
 where
     F: FnOnce() -> Fut,
     Fut: Future<Output = S3Result<T>>,
 {
-    let lock = Distributed::new(context.state.lock.redis().clone(), key, ttl);
-    let acquired = match lock.acquire(Wait::from_secs_f64(timeout)).await {
-        Ok(true) => true,
+    let lock = Distributed::new(state.lock.redis().clone(), key, ttl);
+    match lock.acquire(Wait::from_secs_f64(timeout)).await {
+        Ok(true) => {}
         Ok(false) => return Err(S3Error::Contention),
         Err(LockError::Contention(_)) => return Err(S3Error::Contention),
         Err(e) => return Err(S3Error::Internal(format!("Lock error for {key}: {e}"))),
-    };
+    }
+    let mut guard = LockReleaseGuard { lock: Some(lock), key: key.to_owned() };
     let result = f().await;
-    if acquired && let Err(e) = lock.release().await {
+    if let Some(lock) = guard.lock.take()
+        && let Err(e) = lock.release().await
+    {
         tracing::warn!(key, error = %e, "s3 lock release failed");
     }
     result
@@ -660,17 +702,17 @@ pub async fn put_object_locked(
     device: &Arc<dyn Device>,
     bucket: &Document,
     key: &str,
-    body: Vec<u8>,
+    body: Bytes,
     raw_content_type: &str,
     metadata: Map<String, Json>,
 ) -> S3Result<(Document, &'static str)> {
     validate_antivirus(bucket, device.as_ref(), body.len())?;
     let lock_key = object_lock_key(&context.project.id, bucket.id(), key);
-    with_lock(context, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+    with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
         let existing = find_object(db, bucket, key).await?;
         let is_create = existing.is_none();
         let file =
-            put_object(context, db, device, bucket, key, existing.as_ref(), &body, raw_content_type, metadata).await?;
+            put_object(context, db, device, bucket, key, existing.as_ref(), body, raw_content_type, metadata).await?;
         Ok((file, if is_create { "create" } else { "update" }))
     })
     .await
@@ -684,7 +726,7 @@ async fn put_object(
     bucket: &Document,
     key: &str,
     existing: Option<&Document>,
-    body: &[u8],
+    body: Bytes,
     raw_content_type: &str,
     metadata: Map<String, Json>,
 ) -> S3Result<Document> {
@@ -693,29 +735,26 @@ async fn put_object(
         Some(doc) => (doc.string_or_empty(file_attr::FOLDER), doc.string_or_empty(file_attr::NAME)),
     };
     let file_id = existing.map(|d| d.id().to_owned()).filter(|id| !id.is_empty()).unwrap_or_else(unique_id);
-    validate_file_constraints(context, bucket, &name, body.len())?;
-    validate_content(bucket, &name, body)?;
+    let body_len = body.len();
+    validate_file_constraints(context, bucket, &name, body_len)?;
+    validate_content(bucket, &name, &body)?;
 
     let previous_path = existing.map(|d| d.string_or_empty(file_attr::PATH)).unwrap_or_default();
     let path = match existing {
         None => storage_path(device.as_ref(), bucket, &file_id, &name),
         Some(_) => storage_path(device.as_ref(), bucket, &unique_id(), &name),
     };
-    let resolved_ct = content_type(&name, raw_content_type, body);
-    let etag = md5_hex(body);
+    let resolved_ct = content_type(&name, raw_content_type, &body);
+    let etag = md5_hex(&body);
 
     device
-        .write(&path, Bytes::copy_from_slice(body).into(), &resolved_ct)
+        .write(&path, body.into(), &resolved_ct)
         .await
         .map_err(|_| S3Error::Appwrite(Error::with_message(ErrorType::GeneralServerError, "Failed to save object.")))?;
 
-    let size_actual = match device.file_size(&path).await {
-        Ok(sz) => sz as i64,
-        Err(err) => {
-            discard(device.as_ref(), &path).await;
-            return Err(err.into());
-        }
-    };
+    // S3 objects are stored uncompressed and unencrypted (`algorithm: "none"`), so the stored size
+    // equals the uploaded byte count without needing an extra backend `HEAD` round-trip.
+    let size_actual = body_len as i64;
 
     let collection = schema::bucket_collection(&sequence_text(bucket));
     let search = format!("{file_id} {folder} {name}");
@@ -728,7 +767,7 @@ async fn put_object(
         attrs.put(file_attr::PATH, Value::from(path.as_str()));
         attrs.put(file_attr::SIGNATURE, Value::from(etag.as_str()));
         attrs.put(file_attr::MIME_TYPE, Value::from(resolved_ct.as_str()));
-        attrs.put(file_attr::SIZE_ORIGINAL, Value::Int(body.len() as i64));
+        attrs.put(file_attr::SIZE_ORIGINAL, Value::Int(body_len as i64));
         attrs.put(file_attr::SIZE_ACTUAL, Value::Int(size_actual));
         attrs.put(file_attr::SEARCH, Value::from(search.as_str()));
         attrs.put(file_attr::METADATA, meta_val);
@@ -745,7 +784,7 @@ async fn put_object(
         doc.put(file_attr::PATH, Value::from(path.as_str()));
         doc.put(file_attr::SIGNATURE, Value::from(etag.as_str()));
         doc.put(file_attr::MIME_TYPE, Value::from(resolved_ct.as_str()));
-        doc.put(file_attr::SIZE_ORIGINAL, Value::Int(body.len() as i64));
+        doc.put(file_attr::SIZE_ORIGINAL, Value::Int(body_len as i64));
         doc.put(file_attr::SIZE_ACTUAL, Value::Int(size_actual));
         doc.put(file_attr::SEARCH, Value::from(search.as_str()));
         doc.put(file_attr::METADATA, meta_val);
@@ -982,7 +1021,7 @@ pub async fn upload_multipart_part(
     bucket: &Document,
     mut upload: Map<String, Json>,
     part_number: i64,
-    body: Vec<u8>,
+    body: Bytes,
     etag: &str,
 ) -> S3Result<Map<String, Json>> {
     if !(1..=MULTIPART_MAX_PARTS).contains(&part_number) {
@@ -1028,7 +1067,7 @@ pub async fn upload_multipart_part(
     let path = upload.get("path").and_then(Json::as_str).unwrap_or("").to_owned();
     let ct = upload.get("contentType").and_then(Json::as_str).unwrap_or("application/octet-stream").to_owned();
     let body_len = body.len();
-    device.upload(Bytes::from(body).into(), &path, &ct, part_number, chunks, &mut device_meta).await?;
+    device.upload(body.into(), &path, &ct, part_number, chunks, &mut device_meta).await?;
 
     // Expiry may have aborted the staging while this part was written.
     let upload_id = upload.get("uploadId").and_then(Json::as_str).unwrap_or("").to_owned();
@@ -1044,8 +1083,13 @@ pub async fn upload_multipart_part(
     meta_obj.insert("device".into(), Json::Object(device_json));
     upload.insert("metadata".into(), Json::Object(meta_obj));
 
-    let parts_map =
-        upload.entry("parts").or_insert_with(|| Json::Object(Map::new())).as_object_mut().expect("parts is object");
+    // PHP's `json_encode(['parts' => []])` encodes an empty parts map as JSON `[]`; coerce any
+    // non-object value to an empty object so uploads initiated on PHP can continue on Rust.
+    let parts_entry = upload.entry("parts").or_insert_with(|| Json::Object(Map::new()));
+    if !parts_entry.is_object() {
+        *parts_entry = Json::Object(Map::new());
+    }
+    let parts_map = parts_entry.as_object_mut().expect("parts coerced to object");
     parts_map.insert(part_key, json!({ "etag": etag, "checksum": checksum, "size": body_len }));
 
     save_multipart_upload(context, &upload).await?;
@@ -1175,7 +1219,7 @@ pub async fn complete_multipart_upload(
         .unwrap_or_default();
 
     let lock_key = object_lock_key(&context.project.id, bucket.id(), &key);
-    let result = with_lock(context, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+    let result = with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
         if let Some(committed) = find_object(db, bucket, &key).await?
             && committed.string_or_empty(file_attr::PATH) == path
         {
@@ -1288,8 +1332,8 @@ async fn expire_multipart_upload(
     let mp_lock = multipart_lock_key(&context.project.id, upload_id);
     let obj_lock = object_lock_key(&context.project.id, bucket.id(), &key);
 
-    let _ = with_lock(context, &mp_lock, LOCK_TTL_SECS, 0.0, || async {
-        with_lock(context, &obj_lock, LOCK_TTL_SECS, 0.0, || async {
+    let _ = with_lock(&context.state, &mp_lock, LOCK_TTL_SECS, 0.0, || async {
+        with_lock(&context.state, &obj_lock, LOCK_TTL_SECS, 0.0, || async {
             if cache_load_string(context, &state_key, MULTIPART_TTL).await.is_some() {
                 return Ok(());
             }
@@ -1427,6 +1471,8 @@ pub fn map_error(err: &Error) -> &'static str {
         ErrorType::StorageFileNotFound => "NoSuchKey",
         ErrorType::StorageBucketAlreadyExists => "BucketAlreadyOwnedByYou",
         ErrorType::GeneralUnauthorizedScope | ErrorType::UserUnauthorized => "AccessDenied",
+        _ if err.status() == StatusCode::SERVICE_UNAVAILABLE.as_u16() => "SlowDown",
+        _ if err.status() >= StatusCode::INTERNAL_SERVER_ERROR.as_u16() => "InternalError",
         _ => "InvalidRequest",
     }
 }
@@ -1436,6 +1482,8 @@ pub fn map_status(err: &Error) -> StatusCode {
         ErrorType::StorageBucketNotFound | ErrorType::StorageFileNotFound => StatusCode::NOT_FOUND,
         ErrorType::StorageBucketAlreadyExists => StatusCode::CONFLICT,
         ErrorType::GeneralUnauthorizedScope | ErrorType::UserUnauthorized => StatusCode::FORBIDDEN,
+        _ if err.status() == StatusCode::SERVICE_UNAVAILABLE.as_u16() => StatusCode::SERVICE_UNAVAILABLE,
+        _ if err.status() >= StatusCode::INTERNAL_SERVER_ERROR.as_u16() => StatusCode::INTERNAL_SERVER_ERROR,
         _ => StatusCode::BAD_REQUEST,
     }
 }
@@ -1492,5 +1540,53 @@ mod tests {
         assert_eq!(meta["userMetadata"]["author"], "alice");
         assert_eq!(meta["cacheControl"], "max-age=60");
         assert_eq!(meta["contentEncoding"], "gzip");
+    }
+
+    #[test]
+    fn maps_5xx_and_503_errors_to_server_s3_codes() {
+        let server_err = Error::new(ErrorType::GeneralServerError);
+        assert_eq!(map_error(&server_err), "InternalError");
+        assert_eq!(map_status(&server_err), StatusCode::INTERNAL_SERVER_ERROR);
+
+        let unavailable = Error::new(ErrorType::GeneralCacheUnavailable);
+        assert_eq!(map_error(&unavailable), "SlowDown");
+        assert_eq!(map_status(&unavailable), StatusCode::SERVICE_UNAVAILABLE);
+
+        let bad = Error::new(ErrorType::GeneralArgumentInvalid);
+        assert_eq!(map_error(&bad), "InvalidRequest");
+        assert_eq!(map_status(&bad), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn request_body_preserves_zero_byte_and_validates_streaming_headers() {
+        let req = |headers: &[(&str, &str)], body: &'static [u8]| {
+            let mut b = http::Request::builder().method("PUT").uri("/v1/s3/b/k");
+            for (k, v) in headers {
+                b = b.header(*k, *v);
+            }
+            let (parts, ()) = b.body(()).unwrap().into_parts();
+            Request::from_http(&parts, Bytes::from_static(body), None)
+        };
+
+        // Single-byte `"0"` must not be treated as empty.
+        assert_eq!(request_body(&req(&[], b"0")).unwrap(), Bytes::from_static(b"0"));
+
+        // Non-trailer STREAMING-* header must be rejected.
+        let err = request_body(&req(&[("x-amz-content-sha256", "STREAMING-AWS4-ECDSA-P256-SHA256-PAYLOAD")], b"abc"))
+            .unwrap_err();
+        assert!(matches!(err, S3Error::Appwrite(e) if e.kind == ErrorType::GeneralArgumentInvalid));
+
+        // Invalid or negative x-amz-decoded-content-length on chunked upload must be rejected.
+        for bad_len in ["-1", "abc", "12.5"] {
+            let err = request_body(&req(
+                &[
+                    ("x-amz-content-sha256", "STREAMING-UNSIGNED-PAYLOAD-TRAILER"),
+                    ("x-amz-decoded-content-length", bad_len),
+                ],
+                b"0\r\n\r\n",
+            ))
+            .unwrap_err();
+            assert!(matches!(err, S3Error::Appwrite(e) if e.kind == ErrorType::GeneralArgumentInvalid), "{bad_len}");
+        }
     }
 }
