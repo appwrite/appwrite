@@ -165,6 +165,30 @@ $records = $reader->read('example.com');
 
 A read takes a few hundred queries, sent over 10 TCP connections at a time with `Batch`. Time one with `php tests/bench/reader.php example.com`.
 
+## DNSSEC
+
+`DNSSEC\Signer` answers queries for a zone like `Zone\Resolver`, and signs each answer as it is made for clients that ask for signatures. Keys are ECDSA P-256 (algorithm 13).
+
+```php
+use Utopia\DNS\DNSSEC\Key;
+use Utopia\DNS\DNSSEC\Signer;
+
+// Store this: losing it takes the zone offline. $secret is 32 random bytes, kept elsewhere.
+$stored = Key::encrypt(Key::generate(), $secret, 'example.com');
+
+$key = Key::decrypt($stored, $secret, 'example.com');
+
+$signer = new Signer($key, published: [$key]);
+$response = $signer->lookup($query->message, $zone);
+
+// What the parent zone publishes as the DS record
+[$key->tag, Key::ALGORITHM, Key::DIGEST_TYPE, $key->digest('example.com')];
+```
+
+Publish the DS record only once every nameserver signs and cached unsigned answers have expired. To turn signing off, remove the DS record and keep signing until its TTL has passed. To replace a key, publish both keys, then both DS records, then sign with the new key, and only then remove the old ones (RFC 6781 section 4.1.2).
+
+Missing names are proven with compact denial (RFC 9824), so clients that ask for signatures get `NOERROR` with a proof instead of `NXDOMAIN`.
+
 ## Telemetry
 
 `Server::setTelemetry()` accepts any adapter from [`utopia-php/telemetry`](https://github.com/utopia-php/telemetry). Counters (`dns.queries.total`, `dns.responses.total`) and a histogram (`dns.query.duration`) are emitted automatically, enabling Prometheus or OpenTelemetry pipelines with minimal configuration.

@@ -110,7 +110,7 @@ pub(crate) async fn save(
 ) -> Result<Response> {
     let Mutation { database_id, collection_id, document_id, data, permissions, transaction_id } = mutation;
     let db = context.db()?;
-    let timestamp = write::parse_timestamp(context.write_timestamp_header())?;
+    let timestamp = context.request_timestamp()?;
 
     let mut data = write::data(&data);
     if data.is_empty() && permissions.is_none() {
