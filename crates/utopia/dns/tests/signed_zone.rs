@@ -1,8 +1,11 @@
 //! A signed zone asked through the server: every signature is checked without the signer's code, and
 //! every proof lists exactly the types that exist.
 
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
-use utopia_dns::dnssec::{Key, Signer};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{
+    ECDSA_P256_SHA256_ASN1_SIGNING, ECDSA_P256_SHA256_FIXED, EcdsaKeyPair, KeyPair, UnparsedPublicKey,
+};
+use utopia_dns::dnssec::{Key, Keyset, PublicKey, Signer};
 use utopia_dns::message::{Edns, Message, Question, RCODE_NOERROR, Record, domain};
 use utopia_dns::resolver::Resolver;
 use utopia_dns::{Error, Handler, Protocol, Query, Server, Zone};
@@ -152,4 +155,39 @@ async fn answers_are_signed_and_proofs_list_what_exists() {
         assert_eq!(signed[0].ttl(), 30, "{name}");
         assert_signed(signed, &key);
     }
+}
+
+#[utopia_async::test]
+async fn a_main_key_kept_elsewhere_signs_only_the_keys() {
+    let pair = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap();
+    let main = PublicKey::new(&pair.public_key().as_ref()[1..]).unwrap();
+    let working = Key::new(&Key::generate().unwrap()).unwrap().with_flags(Key::WORKING);
+    let kms = async |data: &[u8]| Ok(pair.sign(&SystemRandom::new(), data).unwrap().as_ref().to_vec());
+    let published = [working.public_key().clone()];
+    let keyset = Keyset::sign("keyset.test", &main, &published, Keyset::TTL, Keyset::VALIDITY, kms).await.unwrap();
+    // A signature by any other key would take the zone down
+    let wrong = working.public_key();
+    assert!(Keyset::sign("keyset.test", wrong, &[], Keyset::TTL, Keyset::VALIDITY, kms).await.is_err());
+
+    let stored = Keyset::parse(&keyset.to_string()).unwrap();
+    assert_eq!(stored, keyset);
+    let zone = Zone::new(
+        "keyset.test",
+        vec![Record::new("keyset.test", Record::TYPE_A).with_ttl(60).with_rdata("203.0.113.4")],
+        Record::new("keyset.test", Record::TYPE_SOA)
+            .with_ttl(60)
+            .with_rdata("ns1.appwrite.zone team.appwrite.io 1 7200 1800 1209600 30"),
+    )
+    .unwrap();
+    let key = working.public().to_vec();
+    let server = Server::new(Signed { zone, signer: Signer::new(working).with_keyset(stored).unwrap() });
+    let dnssec = Some(Edns { dnssec: true, ..Edns::default() });
+
+    let keys = ask(&server, "keyset.test", Record::TYPE_DNSKEY, dnssec).await;
+    assert_eq!(types(keys.answers()), [Record::TYPE_DNSKEY, Record::TYPE_DNSKEY, Record::TYPE_RRSIG]);
+    assert_eq!([bytes(&keys.answers()[0]), bytes(&keys.answers()[1])], [main.public().to_vec(), key.clone()]);
+    assert_signed(keys.answers(), main.public());
+    assert_signed(ask(&server, "keyset.test", Record::TYPE_A, dnssec).await.answers(), &key);
+    let missing = ask(&server, "missing.keyset.test", Record::TYPE_A, dnssec).await;
+    assert_signed(&missing.authority()[missing.authority().len() - 2..], &key);
 }

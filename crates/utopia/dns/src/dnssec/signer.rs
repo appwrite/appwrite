@@ -1,24 +1,17 @@
 //! Answers from a zone, signed as they are made.
 
 use std::collections::BTreeMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use php_std::encoding::bin2hex;
 
-use super::Key;
+use super::signature::Draft;
+use super::{Key, Keyset};
 use crate::Error;
 use crate::message::{Edns, Message, RCODE_FORMERR, RCODE_NOERROR, RCODE_NXDOMAIN, Record, domain};
 use crate::zone::{self, Zone};
 
-/// Signatures start in the past and outlive the answer, so resolvers with a
-/// wrong clock accept them.
-const INCEPTION_OFFSET: u32 = 3600;
+/// Signatures outlive the answer, so resolvers with a fast clock accept them.
 const VALIDITY: u32 = 172_800;
-
-/// Types whose record data holds names, signed in lower case (RFC 4034
-/// section 6.2, RFC 6840 section 5.1).
-const NAME_TYPES: [u16; 6] =
-    [Record::TYPE_NS, Record::TYPE_CNAME, Record::TYPE_SOA, Record::TYPE_PTR, Record::TYPE_MX, Record::TYPE_SRV];
 
 /// Answers queries for a zone like [`zone::lookup`], signing each answer as
 /// it is made for clients that ask for signatures.
@@ -33,6 +26,7 @@ const NAME_TYPES: [u16; 6] =
 pub struct Signer {
     /// The first signs the zone's records. All are published.
     keys: Vec<Key>,
+    keyset: Option<Keyset>,
     ttl: i64,
 }
 
@@ -41,7 +35,21 @@ impl Signer {
     ///
     /// PHP: `new Signer($key, [$key])`.
     pub fn new(key: Key) -> Signer {
-        Signer { keys: vec![key], ttl: 3600 }
+        Signer { keys: vec![key], keyset: None, ttl: 3600 }
+    }
+
+    /// Publishes `keyset`, which vouches for the signing key, in place of
+    /// the signer's own keys and time to live.
+    ///
+    /// Fails with [`Error::InvalidArgument`] when the signing key is not in it.
+    ///
+    /// PHP: `new Signer($key, $keyset)`.
+    pub fn with_keyset(mut self, keyset: Keyset) -> Result<Signer, Error> {
+        if !keyset.contains(&self.keys[0]) {
+            return Err(Error::invalid("The signing key must be published"));
+        }
+        self.keyset = Some(keyset);
+        Ok(self)
     }
 
     /// Publishes `key` too, without signing records with it. A key is
@@ -79,6 +87,16 @@ impl Signer {
         }
 
         if ty == Record::TYPE_DNSKEY && name == zone.name() {
+            if let Some(keyset) = &self.keyset {
+                if keyset.zone() != zone.name() {
+                    return Err(Error::invalid("The keyset is not for this zone"));
+                }
+                let mut answers = keyset.keys().to_vec();
+                if signed {
+                    answers.push(keyset.signature().clone());
+                }
+                return answer(query, answers);
+            }
             let mut answers: Vec<Record> = self.keys.iter().map(|key| key.to_record(zone.name(), self.ttl)).collect();
             if signed {
                 let signatures: Vec<Record> =
@@ -183,49 +201,11 @@ fn answer(query: &Message, answers: Vec<Record>) -> Result<Message, Error> {
         .build()
 }
 
-/// `RRSIG` record over a set of records (RFC 4034 section 3).
+/// `RRSIG` record over a set of records.
 fn signature(records: &[Record], key: &Key, zone: &Zone) -> Result<Record, Error> {
-    let first = &records[0];
-    let name = domain::encode(first.name())?;
-    // The root and a leading wildcard label are not counted
-    let labels = first.name().split(|&b| b == b'.').skip_while(|label| label.is_empty() || *label == b"*").count();
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as u32);
-
-    let mut data = first.ty().to_be_bytes().to_vec();
-    data.extend_from_slice(&[Key::ALGORITHM, labels as u8]);
-    for number in [first.ttl() as u32, now.wrapping_add(VALIDITY), now.wrapping_sub(INCEPTION_OFFSET)] {
-        data.extend_from_slice(&number.to_be_bytes());
-    }
-    data.extend_from_slice(&key.tag().to_be_bytes());
-    data.extend_from_slice(&domain::encode(zone.name())?);
-    let mut rdata = data.clone();
-
-    let mut set: Vec<Vec<u8>> = records
-        .iter()
-        .map(|record| {
-            if NAME_TYPES.contains(&record.ty()) {
-                record.clone().with_rdata(record.rdata().to_ascii_lowercase()).encode_rdata()
-            } else {
-                record.encode_rdata()
-            }
-        })
-        .collect::<Result<_, _>>()?;
-    set.sort_unstable();
-    set.dedup();
-    for item in set {
-        data.extend_from_slice(&name);
-        data.extend_from_slice(&first.ty().to_be_bytes());
-        data.extend_from_slice(&first.class().to_be_bytes());
-        data.extend_from_slice(&(first.ttl() as u32).to_be_bytes());
-        data.extend_from_slice(&(item.len() as u16).to_be_bytes());
-        data.extend_from_slice(&item);
-    }
-
-    rdata.extend(key.sign(&data)?);
-    Ok(Record::new(first.name(), Record::TYPE_RRSIG)
-        .with_class(first.class())
-        .with_ttl(first.ttl())
-        .with_rdata(bin2hex(&rdata)))
+    let draft = Draft::new(records, key.tag(), zone.name(), VALIDITY)?;
+    let signature = key.sign(draft.data())?;
+    Ok(draft.finish(&signature))
 }
 
 /// `NSEC` record listing the types a name has.
