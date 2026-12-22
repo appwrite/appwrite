@@ -5,6 +5,9 @@ use php_std::encoding::{base64_encode, rawurlencode};
 use serde_json::{Value, json};
 use time::format_description::well_known::Rfc3339;
 
+// NameCom.php AVAILABILITY_CACHE_TTL, in seconds.
+const AVAILABILITY_TTL: i64 = 60;
+
 /// Name.com registrar using the Core v1 endpoints.
 pub struct NameCom {
     http: Http,
@@ -176,6 +179,16 @@ impl NameCom {
         Ok(v)
     }
 
+    /// Whether availability primed a usable purchase price for this term.
+    /// Use a fresh cache for each batch and check before calling `get_price`.
+    /// This read never makes a pricing request, even on a miss.
+    pub async fn has_purchase_quote(&self, domain: &str, years: u32) -> Result<bool> {
+        let Some(prices) = self.cache.load_with_term::<Prices>(domain, Some(years), AVAILABILITY_TTL).await? else {
+            return Ok(false);
+        };
+        Ok(!prices.complete && prices.new.is_some_and(|price| price.is_finite() && price > 0.0))
+    }
+
     async fn request(&self, op: Operation, method: &str, path: &str, body: Bytes) -> Result<Response<Bytes>> {
         let req = Request::builder()
             .method(method)
@@ -339,6 +352,16 @@ impl Registrar for NameCom {
         }
         Ok(super::Nameservers { successful: true, nameservers, ..Default::default() })
     }
+    async fn remove_dnssec(&self, domain: &str) -> Result<()> {
+        let path = format!("domains/{domain}/dnssec");
+        let v = self.send(Read, &path, None).await?;
+        for record in v["dnssec"].as_array().into_iter().flatten() {
+            let digest = record["digest"].as_str().ok_or_else(|| Kind::Domain.error(0, "Invalid DS record"))?;
+            let path = format!("{path}/{}", rawurlencode(digest.as_bytes()));
+            self.request(Operation::Dnssec, "DELETE", &path, Bytes::new()).await?;
+        }
+        Ok(())
+    }
     async fn update_domain(&self, domain: &str, d: UpdateDetails) -> Result<bool> {
         d.validate()?;
         let mut data = json!({});
@@ -430,9 +453,8 @@ impl Registrar for NameCom {
         Ok(out)
     }
     async fn get_price(&self, domain: &str, years: u32, kind: Registration, ttl: i64) -> Result<Price> {
-        let key = format!("{domain}_{years}");
         let missing = || Kind::PriceNotFound.error(400, format!("Price not found for domain: {domain}"));
-        if let Some(prices) = self.cache.load::<Prices>(&key, ttl).await? {
+        if let Some(prices) = self.cache.load_with_term::<Prices>(domain, Some(years), ttl).await? {
             if let Some(price) = prices.get(kind) {
                 return Ok(price);
             }
@@ -448,7 +470,7 @@ impl Registrar for NameCom {
             premium: v["premium"] == true,
             complete: true,
         };
-        let cached = self.cache.load::<String>(&format!("{domain}_availability"), 60).await?;
+        let cached = self.cache.load::<String>(&format!("{domain}_availability"), AVAILABILITY_TTL).await?;
         let mut cacheable = true;
         let availability = match cached.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
             Some(a) => a,
@@ -468,7 +490,7 @@ impl Registrar for NameCom {
             return Err(missing());
         }
         if cacheable {
-            self.cache.save(&key, &prices).await?;
+            self.cache.save(&format!("{domain}_{years}"), &prices).await?;
         }
         prices.get(kind).ok_or_else(missing)
     }

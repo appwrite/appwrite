@@ -324,7 +324,8 @@ impl Sql {
         let alias = DEFAULT_ALIAS;
 
         // Fast path: a plain list ordered by `$sequence`.
-        if queries.is_empty()
+        if !for_update
+            && queries.is_empty()
             && cursor.is_empty()
             && !authorize
             && !self.shared_tables()
@@ -995,6 +996,9 @@ impl Sql {
                     &join_aliases,
                     &self.join_wildcard_selections(collection, joins),
                 );
+                if has_distinct {
+                    self.apply_distinct_row_ids(builder, collection, &selections, joins, alias);
+                }
                 drop_selects = true;
                 has_selection_projection = true;
             } else if !joins.is_empty() {

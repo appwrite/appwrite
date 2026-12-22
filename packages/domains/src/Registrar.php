@@ -122,6 +122,14 @@ class Registrar
     }
 
     /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry
+     */
+    public function removeDnssec(string $domain): void
+    {
+        $this->adapter->removeDnssec($domain);
+    }
+
+    /**
      * Contacts whose email verification is still pending
      *
      * @return list<Verification>

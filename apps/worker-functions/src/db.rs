@@ -3,6 +3,7 @@
 mod mongo;
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
@@ -19,6 +20,7 @@ use utopia_dsn::Dsn;
 
 use crate::config::{Config, OpenSslKeys};
 use crate::events::{DeploymentPayload, FunctionRecord, ProjectContext, UserContext};
+use crate::project_key;
 
 /// Decrypted claim of a one-shot execution schedule (`schedules` collection).
 #[derive(Debug, Clone)]
@@ -360,104 +362,33 @@ impl Databases {
             }
         }
     }
+}
 
-    /// Atomically claims an active one-shot execution schedule (`SELECT ... FOR UPDATE`, sets
-    /// `active = false`, commits, and decrypts `data`).
-    pub async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
-        let table = self.platform_table("schedules");
-        match &self.platform {
-            Backend::Mongo(db) => {
-                let now = mongo::date(now_sql)?;
-                let row = db
-                    .collection::<Document>(&table)
-                    .find_one_and_update(
-                        doc! { "_uid": schedule_id, "active": true },
-                        doc! { "$set": { "active": false, "resourceUpdatedAt": now, "_updatedAt": now } },
-                    )
-                    .collation(mongo::uid_collation())
-                    .await
-                    .map_err(mongo::error)?;
-                row.map(|r| {
-                    self.decode_encrypted_json_object(r.get_str("data").unwrap_or_default())
-                        .map(|data| ClaimedSchedule { data })
-                })
-                .transpose()
-            }
-            Backend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
-                let mut tx = conn
-                    .start_transaction(mysql_async::TxOpts::default())
-                    .await
-                    .map_err(|e| format!("start tx: {e}"))?;
-                let row: Option<MysqlRow> = tx
-                    .exec_first(
-                        format!("SELECT `active`, `data` FROM `{table}` WHERE `_uid` = ? LIMIT 1 FOR UPDATE"),
-                        (schedule_id,),
-                    )
-                    .await
-                    .map_err(|e| format!("select schedule for update: {e}"))?;
-                let Some(row) = row else {
-                    let _ = tx.rollback().await;
-                    return Ok(None);
-                };
-                let active = mysql_bool(&row, 0);
-                if !active {
-                    let _ = tx.rollback().await;
-                    return Ok(None);
-                }
-                let raw_data = mysql_str(&row, 1);
-                tx.exec_drop(
-                    format!(
-                        "UPDATE `{table}` SET `active` = 0, `resourceUpdatedAt` = ?, `_updatedAt` = ? WHERE `_uid` = ?"
-                    ),
-                    (now_sql, now_sql, schedule_id),
-                )
-                .await
-                .map_err(|e| format!("claim schedule update: {e}"))?;
-                tx.commit().await.map_err(|e| format!("claim schedule commit: {e}"))?;
+pub(crate) trait ScheduleStore {
+    async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String>;
+    async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String>;
+    async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String>;
+}
 
-                let data = self.decode_encrypted_json_object(&raw_data)?;
-                Ok(Some(ClaimedSchedule { data }))
-            }
-            Backend::Postgres { cfg, client } => {
-                let mut guard = pg_guard(cfg, client).await?;
-                let client = guard.as_mut().expect("pg_guard ensures client");
-                let tx = client.transaction().await.map_err(|e| format!("start tx: {}", pg_err(&e)))?;
-                let row = tx
-                    .query_opt(
-                        &format!(r#"SELECT "active", COALESCE("data", '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1 FOR UPDATE"#),
-                        &[&schedule_id],
-                    )
-                    .await
-                    .map_err(|e| format!("select schedule for update: {}", pg_err(&e)))?;
-                let Some(row) = row else {
-                    let _ = tx.rollback().await;
-                    return Ok(None);
-                };
-                let active: bool = row.get(0);
-                if !active {
-                    let _ = tx.rollback().await;
-                    return Ok(None);
-                }
-                let raw_data: String = row.get(1);
-                tx.execute(
-                    &format!(
-                        r#"UPDATE "{table}" SET "active" = FALSE, "resourceUpdatedAt" = $1::text::timestamp, "_updatedAt" = $1::text::timestamp WHERE "_uid" = $2"#
-                    ),
-                    &[&now_sql, &schedule_id],
-                )
-                .await
-                .map_err(|e| format!("claim schedule update: {}", pg_err(&e)))?;
-                tx.commit().await.map_err(|e| format!("claim schedule commit: {}", pg_err(&e)))?;
-
-                let data = self.decode_encrypted_json_object(&raw_data)?;
-                Ok(Some(ClaimedSchedule { data }))
-            }
+impl ScheduleStore for Databases {
+    /// Claims an active one-shot execution schedule (`active = false`) and returns its decrypted
+    /// `data`, or `None` when it is missing or already claimed. The data decrypts before the claim,
+    /// so a value that does not decrypt leaves the schedule active for the retried message.
+    async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
+        let Some((stored, mut project, project_id)) = self.active_schedule(schedule_id).await? else { return Ok(None) };
+        // Older schedules name their project only by its ID, as PHP's `Owner` resolves them
+        if project.is_empty() {
+            project = self.get_project(&project_id).await?.map(|row| row.context.sequence).unwrap_or_default();
         }
+        let data = self.decode_encrypted_json_object(&stored, &project, schedule_id).await?;
+        if !self.claim(schedule_id, now_sql).await? {
+            return Ok(None);
+        }
+        Ok(Some(ClaimedSchedule { data }))
     }
 
     /// Releases a schedule claim (`active = true`) when publishing the follow-up message fails.
-    pub async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String> {
+    async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String> {
         let table = self.platform_table("schedules");
         match &self.platform {
             Backend::Mongo(db) => {
@@ -499,7 +430,7 @@ impl Databases {
     }
 
     /// Deletes a claimed schedule row (and its `_perms` rows).
-    pub async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String> {
+    async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String> {
         let table = self.platform_table("schedules");
         let perms_table = self.platform_table("schedules_perms");
         match &self.platform {
@@ -533,6 +464,97 @@ impl Databases {
                     .execute(&format!(r#"DELETE FROM "{perms_table}" WHERE "_document" = $1"#), &[&schedule_id])
                     .await;
                 Ok(affected > 0)
+            }
+        }
+    }
+}
+
+impl Databases {
+    /// The stored `data`, `projectInternalId` and `projectId` of an active schedule; `None` when it
+    /// is missing or already claimed.
+    async fn active_schedule(&self, schedule_id: &str) -> Result<Option<(String, String, String)>, String> {
+        let table = self.platform_table("schedules");
+        match &self.platform {
+            Backend::Mongo(db) => {
+                let row = db
+                    .collection::<Document>(&table)
+                    .find_one(doc! { "_uid": schedule_id, "active": true })
+                    .collation(mongo::uid_collation())
+                    .await
+                    .map_err(mongo::error)?;
+                Ok(row.map(|row| {
+                    (mongo::text(&row, "data"), mongo::text(&row, "projectInternalId"), mongo::text(&row, "projectId"))
+                }))
+            }
+            Backend::Mysql(pool) => {
+                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
+                let row: Option<MysqlRow> = conn
+                    .exec_first(
+                        format!("SELECT `data`, `projectInternalId`, `projectId` FROM `{table}` WHERE `_uid` = ? AND `active` = 1 LIMIT 1"),
+                        (schedule_id,),
+                    )
+                    .await
+                    .map_err(|e| format!("select schedule: {e}"))?;
+                Ok(row.map(|row| (mysql_str(&row, 0), mysql_str(&row, 1), mysql_str(&row, 2))))
+            }
+            Backend::Postgres { cfg, client } => {
+                let guard = pg_guard(cfg, client).await?;
+                let client = guard.as_ref().expect("pg_guard ensures client");
+                let row = client
+                    .query_opt(
+                        &format!(r#"SELECT COALESCE("data", ''), COALESCE("projectInternalId"::text, ''), COALESCE("projectId", '') FROM "{table}" WHERE "_uid" = $1 AND "active" LIMIT 1"#),
+                        &[&schedule_id],
+                    )
+                    .await
+                    .map_err(|e| format!("select schedule: {}", pg_err(&e)))?;
+                Ok(row.map(|row| (row.get(0), row.get(1), row.get(2))))
+            }
+        }
+    }
+
+    /// Sets `active = false` on the schedule if it is still active: `false` when another message
+    /// claimed it first.
+    async fn claim(&self, schedule_id: &str, now_sql: &str) -> Result<bool, String> {
+        let table = self.platform_table("schedules");
+        match &self.platform {
+            Backend::Mongo(db) => {
+                let now = mongo::date(now_sql)?;
+                let result = db
+                    .collection::<Document>(&table)
+                    .update_one(
+                        doc! { "_uid": schedule_id, "active": true },
+                        doc! { "$set": { "active": false, "resourceUpdatedAt": now, "_updatedAt": now } },
+                    )
+                    .collation(mongo::uid_collation())
+                    .await
+                    .map_err(mongo::error)?;
+                Ok(result.matched_count > 0)
+            }
+            Backend::Mysql(pool) => {
+                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
+                conn.exec_drop(
+                    format!(
+                        "UPDATE `{table}` SET `active` = 0, `resourceUpdatedAt` = ?, `_updatedAt` = ? WHERE `_uid` = ? AND `active` = 1"
+                    ),
+                    (now_sql, now_sql, schedule_id),
+                )
+                .await
+                .map_err(|e| format!("claim schedule: {e}"))?;
+                Ok(conn.affected_rows() > 0)
+            }
+            Backend::Postgres { cfg, client } => {
+                let guard = pg_guard(cfg, client).await?;
+                let client = guard.as_ref().expect("pg_guard ensures client");
+                let claimed = client
+                    .execute(
+                        &format!(
+                            r#"UPDATE "{table}" SET "active" = FALSE, "resourceUpdatedAt" = $1::text::timestamp, "_updatedAt" = $1::text::timestamp WHERE "_uid" = $2 AND "active""#
+                        ),
+                        &[&now_sql, &schedule_id],
+                    )
+                    .await
+                    .map_err(|e| format!("claim schedule: {}", pg_err(&e)))?;
+                Ok(claimed > 0)
             }
         }
     }
@@ -634,28 +656,31 @@ impl Databases {
         let fn_table = target.table("functions");
         let vars_table = target.table("variables");
 
+        // Each variable as stored: its `resourceType`, `$id`, key and value.
+        let mut variables: Vec<(String, String, String, String)> = Vec::new();
         let mut func = match target.backend {
             Backend::Mongo(db) => {
                 let Some(row) = mongo::by_id(db, &fn_table, function_id, target.tenant).await? else { return Ok(None) };
-                let mut function = FunctionRecord::from_json(&mongo::payload(row)?).ok_or("missing function id")?;
+                let function = FunctionRecord::from_json(&mongo::payload(row)?).ok_or("missing function id")?;
                 // PHP resolves varsProject and vars independently, each capped at APP_LIMIT_SUBQUERY.
-                for (filter, values) in [
-                    (doc! { "resourceType": "project" }, &mut function.vars_project),
-                    (doc! { "resourceType": "function", "resourceInternalId": &function.sequence }, &mut function.vars),
+                for (filter, kind) in [
+                    (doc! { "resourceType": "project" }, "project"),
+                    (doc! { "resourceType": "function", "resourceInternalId": &function.sequence }, "function"),
                 ] {
-                    let mut variables = db
+                    let mut rows = db
                         .collection::<Document>(&vars_table)
                         .find(mongo::scope(filter, target.tenant))
-                        .projection(doc! { "key": 1, "value": 1 })
+                        .projection(doc! { "_uid": 1, "key": 1, "value": 1 })
                         .sort(doc! { "_id": 1 })
                         .limit(1000)
                         .await
                         .map_err(mongo::error)?;
-                    while variables.advance().await.map_err(mongo::error)? {
-                        let row = variables.deserialize_current().map_err(mongo::error)?;
+                    while rows.advance().await.map_err(mongo::error)? {
+                        let row = rows.deserialize_current().map_err(mongo::error)?;
+                        let id = row.get_str("_uid").map_err(mongo::error)?.into();
                         let key = row.get_str("key").map_err(mongo::error)?.into();
-                        let value = self.decrypt_or_plain(row.get_str("value").map_err(mongo::error)?);
-                        values.push((key, value));
+                        let value = row.get_str("value").map_err(mongo::error)?.into();
+                        variables.push((kind.into(), id, key, value));
                     }
                 }
                 function
@@ -677,7 +702,7 @@ impl Databases {
                 let Some(row) = row else { return Ok(None) };
 
                 let seq = mysql_str(&row, 1);
-                let mut f = FunctionRecord {
+                let f = FunctionRecord {
                     id: mysql_str(&row, 0),
                     sequence: seq.clone(),
                     name: mysql_str(&row, 2),
@@ -697,7 +722,7 @@ impl Databases {
                 let var_rows: Vec<MysqlRow> = if let Some(tenant) = target.numeric_tenant::<i64>()? {
                     conn.exec(
                         format!(
-                            "SELECT `resourceType`, `key`, `value` FROM `{vars_table}` \
+                            "SELECT `resourceType`, `_uid`, `key`, `value` FROM `{vars_table}` \
                              WHERE `_tenant` = ? AND (`resourceType` = 'project' OR (`resourceType` = 'function' AND `resourceInternalId` = ?)) \
                              LIMIT 2000"
                         ),
@@ -707,7 +732,7 @@ impl Databases {
                 } else {
                     conn.exec(
                         format!(
-                            "SELECT `resourceType`, `key`, `value` FROM `{vars_table}` \
+                            "SELECT `resourceType`, `_uid`, `key`, `value` FROM `{vars_table}` \
                              WHERE (`resourceType` = 'project' OR (`resourceType` = 'function' AND `resourceInternalId` = ?)) \
                              LIMIT 2000"
                         ),
@@ -718,15 +743,7 @@ impl Databases {
                 .map_err(|e| format!("select variables: {e}"))?;
 
                 for vr in var_rows {
-                    let rt = mysql_str(&vr, 0);
-                    let key = mysql_str(&vr, 1);
-                    let raw_val = mysql_str(&vr, 2);
-                    let val = self.decrypt_or_plain(&raw_val);
-                    if rt == "project" {
-                        f.vars_project.push((key, val));
-                    } else {
-                        f.vars.push((key, val));
-                    }
+                    variables.push((mysql_str(&vr, 0), mysql_str(&vr, 1), mysql_str(&vr, 2), mysql_str(&vr, 3)));
                 }
                 f
             }
@@ -754,7 +771,7 @@ impl Databases {
 
                 let seq: String = row.get(1);
                 let timeout_i64: i64 = row.get(6);
-                let mut f = FunctionRecord {
+                let f = FunctionRecord {
                     id: row.get(0),
                     sequence: seq.clone(),
                     name: row.get(2),
@@ -773,7 +790,7 @@ impl Databases {
                     client
                         .query(
                             &format!(
-                                r#"SELECT COALESCE("resourceType", ''), COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
+                                r#"SELECT COALESCE("resourceType", ''), "_uid"::text, COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
                                    WHERE "_tenant" = $1 AND ("resourceType" = 'project' OR ("resourceType" = 'function' AND "resourceInternalId" = $2)) LIMIT 2000"#
                             ),
                             &[&tenant, &seq],
@@ -783,7 +800,7 @@ impl Databases {
                     client
                         .query(
                             &format!(
-                                r#"SELECT COALESCE("resourceType", ''), COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
+                                r#"SELECT COALESCE("resourceType", ''), "_uid"::text, COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
                                    WHERE ("resourceType" = 'project' OR ("resourceType" = 'function' AND "resourceInternalId" = $1)) LIMIT 2000"#
                             ),
                             &[&seq],
@@ -793,19 +810,23 @@ impl Databases {
                 .map_err(|e| format!("select variables: {}", pg_err(&e)))?;
 
                 for vr in var_rows {
-                    let rt: String = vr.get(0);
-                    let key: String = vr.get(1);
-                    let raw_val: String = vr.get(2);
-                    let val = self.decrypt_or_plain(&raw_val);
-                    if rt == "project" {
-                        f.vars_project.push((key, val));
-                    } else {
-                        f.vars.push((key, val));
-                    }
+                    variables.push((vr.get(0), vr.get(1), vr.get(2), vr.get(3)));
                 }
                 f
             }
         };
+
+        // Variables are read as stored, then decrypted here, off the project database's connection,
+        // each bound to its row.
+        let mut keys = HashMap::new();
+        for (kind, id, key, stored) in variables {
+            let value = self.open(&stored, &project.sequence, "variables", "value", &id, &mut keys).await?;
+            if kind == "project" {
+                func.vars_project.push((key, value));
+            } else {
+                func.vars.push((key, value));
+            }
+        }
 
         // Ensure sensible default timeout when stored as 0 or empty.
         if func.timeout == 0 {
@@ -1026,8 +1047,95 @@ impl Databases {
             .unwrap_or_else(|| stored.to_owned())
     }
 
-    fn decode_encrypted_json_object(&self, stored: &str) -> Result<Map<String, Value>, String> {
-        let plain = self.decrypt_or_plain(stored);
+    /// The plaintext of `stored`, the `attribute` of the `collection` row `id` of project
+    /// `project` (an internal id). A project-key value decrypts with its key or fails; any other
+    /// shape is a legacy envelope or, when that does not open, plaintext. `keys` keeps the key
+    /// rows read for one project.
+    async fn open(
+        &self,
+        stored: &str,
+        project: &str,
+        collection: &str,
+        attribute: &str,
+        id: &str,
+        keys: &mut HashMap<u64, Option<project_key::Row>>,
+    ) -> Result<String, String> {
+        let Some(fields) = project_key::fields(stored) else {
+            return Ok(self.decrypt_or_plain(stored));
+        };
+        let sealed = project_key::Sealed::parse(&fields, project, &format!("{collection}.{attribute}"))?;
+        let row = match keys.entry(sealed.version) {
+            Entry::Occupied(row) => row.into_mut(),
+            Entry::Vacant(slot) => slot.insert(self.project_key(project, sealed.version).await?),
+        };
+        let plain = sealed.open(row.as_ref(), project, collection, attribute, id, |version| {
+            self.keys.versions.get(version).cloned()
+        })?;
+        String::from_utf8(plain).map_err(|_| format!("Encrypted value of {collection}.{attribute} is not UTF-8."))
+    }
+
+    /// The `projectKeys` row of `version` of the key of project `project`; `None` when missing.
+    async fn project_key(&self, project: &str, version: u64) -> Result<Option<project_key::Row>, String> {
+        let table = self.platform_table("projectKeys");
+        let id = project_key::row_id(project, version);
+        match &self.platform {
+            Backend::Mongo(db) => {
+                let row = mongo::by_id(db, &table, &id, None).await?;
+                Ok(row.map(|row| project_key::Row {
+                    wrapped_key: mongo::text(&row, "wrappedKey"),
+                    wrapper: mongo::text(&row, "wrapper"),
+                    wrapper_version: mongo::text(&row, "wrapperVersion"),
+                    algorithm: mongo::text(&row, "algorithm"),
+                }))
+            }
+            Backend::Mysql(pool) => {
+                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
+                let row: Option<MysqlRow> = conn
+                    .exec_first(
+                        format!(
+                            "SELECT `wrappedKey`, `wrapper`, `wrapperVersion`, `algorithm` FROM `{table}` WHERE `_uid` = ? LIMIT 1"
+                        ),
+                        (&id,),
+                    )
+                    .await
+                    .map_err(|e| format!("select project key {id}: {e}"))?;
+                Ok(row.map(|row| project_key::Row {
+                    wrapped_key: mysql_str(&row, 0),
+                    wrapper: mysql_str(&row, 1),
+                    wrapper_version: mysql_str(&row, 2),
+                    algorithm: mysql_str(&row, 3),
+                }))
+            }
+            Backend::Postgres { cfg, client } => {
+                let guard = pg_guard(cfg, client).await?;
+                let client = guard.as_ref().expect("pg_guard ensures client");
+                let row = client
+                    .query_opt(
+                        &format!(
+                            r#"SELECT COALESCE("wrappedKey", ''), COALESCE("wrapper", ''), COALESCE("wrapperVersion", ''), COALESCE("algorithm", '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#
+                        ),
+                        &[&id],
+                    )
+                    .await
+                    .map_err(|e| format!("select project key {id}: {}", pg_err(&e)))?;
+                Ok(row.map(|row| project_key::Row {
+                    wrapped_key: row.get(0),
+                    wrapper: row.get(1),
+                    wrapper_version: row.get(2),
+                    algorithm: row.get(3),
+                }))
+            }
+        }
+    }
+
+    /// The `data` of the `schedules` row `id` of project `project`, decrypted and decoded.
+    async fn decode_encrypted_json_object(
+        &self,
+        stored: &str,
+        project: &str,
+        id: &str,
+    ) -> Result<Map<String, Value>, String> {
+        let plain = self.open(stored, project, "schedules", "data", id, &mut HashMap::new()).await?;
         if plain.trim().is_empty() {
             return Ok(Map::new());
         }
@@ -1173,10 +1281,6 @@ fn mysql_u64(row: &MysqlRow, idx: usize, default: u64) -> u64 {
     }
 }
 
-fn mysql_bool(row: &MysqlRow, idx: usize) -> bool {
-    mysql_bool_default(row, idx, false)
-}
-
 fn mysql_bool_default(row: &MysqlRow, idx: usize, default: bool) -> bool {
     match row.as_ref(idx) {
         Some(MysqlValue::Int(i)) => *i != 0,
@@ -1232,6 +1336,66 @@ mod tests {
         let (pool, ns, is_shared) =
             resolve_shard_target("appwrite://database_db_main", "42", &shared, &mapping).unwrap();
         assert_eq!((pool.as_str(), ns.as_str(), is_shared), ("database_db_main", "_42", false));
+    }
+
+    /// A one-shot schedule whose `data` names a project key the platform has no row for, on a
+    /// table that refuses to set `active` back to true, as a database failing mid-release would.
+    /// An older schedule, `s2`, has no `projectInternalId`: its `projectId` tells whose key it names.
+    #[tokio::test]
+    #[ignore = "needs a Postgres server at POSTGRES_URL"]
+    async fn a_schedule_that_does_not_decrypt_stays_active_when_its_release_would_fail() {
+        let url = std::env::var("POSTGRES_URL").expect("POSTGRES_URL");
+        let cfg: tokio_postgres::Config = url.parse().unwrap();
+        let client = connect_postgres(&cfg).await.unwrap();
+        let ns = format!("_claim{}", std::process::id());
+        client
+            .batch_execute(&format!(
+                r#"
+                CREATE TABLE "{ns}_schedules" ("_uid" text, "active" boolean, "data" text, "projectInternalId" bigint, "projectId" text, "resourceUpdatedAt" timestamp, "_updatedAt" timestamp);
+                CREATE TABLE "{ns}_projects" ("_uid" text, "_id" bigint, "_createdAt" timestamp, "teamId" text, "teamInternalId" text, "region" text, "database" text, "accessedAt" timestamp, "_permissions" text);
+                INSERT INTO "{ns}_projects" ("_uid", "_id", "_createdAt", "_permissions") VALUES ('p7', 7, NOW(), '["read(\"any\")"]');
+                CREATE TABLE "{ns}_projectKeys" ("_uid" text, "wrappedKey" text, "wrapper" text, "wrapperVersion" text, "algorithm" text);
+                CREATE FUNCTION "{ns}_refuse_release"() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'release refused'; END $$ LANGUAGE plpgsql;
+                CREATE TRIGGER "refuse_release" BEFORE UPDATE ON "{ns}_schedules" FOR EACH ROW
+                    WHEN (NEW."active" AND NOT OLD."active") EXECUTE FUNCTION "{ns}_refuse_release"();
+                "#
+            ))
+            .await
+            .unwrap();
+        let data = serde_json::json!({ "data": "AA==", "iv": "00".repeat(12), "tag": "00".repeat(16), "key": "7:1" });
+        client
+            .execute(
+                &format!(r#"INSERT INTO "{ns}_schedules" VALUES ('s1', TRUE, $1, 7, 'p7', NOW(), NOW()), ('s2', TRUE, $1, NULL, 'p7', NOW(), NOW())"#),
+                &[&data.to_string()],
+            )
+            .await
+            .unwrap();
+        let db = Databases {
+            platform: Backend::Postgres { cfg: Box::new(cfg), client: Arc::new(Mutex::new(Some(client))) },
+            platform_ns: ns.clone(),
+            shards: HashMap::new(),
+            shared_tables: Vec::new(),
+            migration_mapping: HashMap::new(),
+            keys: OpenSslKeys { versions: HashMap::new(), signing: String::new() },
+        };
+
+        let claimed = db.claim_schedule("s1", "2026-12-18 00:00:00").await;
+        let older = db.claim_schedule("s2", "2026-12-18 00:00:00").await;
+        let Backend::Postgres { client, .. } = &db.platform else { unreachable!() };
+        let guard = client.lock().await;
+        let client = guard.as_ref().unwrap();
+        let active: bool =
+            client.query_one(&format!(r#"SELECT bool_and("active") FROM "{ns}_schedules""#), &[]).await.unwrap().get(0);
+        client
+            .batch_execute(&format!(
+                r#"DROP TABLE "{ns}_schedules"; DROP TABLE "{ns}_projects"; DROP TABLE "{ns}_projectKeys"; DROP FUNCTION "{ns}_refuse_release"();"#
+            ))
+            .await
+            .unwrap();
+
+        assert!(active, "the retried message must find the schedule still active");
+        assert_eq!(claimed.unwrap_err(), "Project key 7-1 not found.");
+        assert_eq!(older.unwrap_err(), "Project key 7-1 not found.");
     }
 
     #[test]

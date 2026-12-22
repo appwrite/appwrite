@@ -56,10 +56,13 @@
 //! PHP: `Utopia\Database\Adapter`, `Adapter\Limits`, `Adapter\Profile`,
 //! `Adapter\CursorBoundary`, `Adapter\Timeout`, `Adapter\Feature\*`.
 
+pub(crate) mod dsn;
 #[cfg(feature = "mongo")]
 pub mod mongo;
 #[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub mod sql;
+
+pub use dsn::connect;
 
 use std::any::Any;
 use std::future::Future;
@@ -640,6 +643,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// adapter they built instead).
     fn as_any(&self) -> &dyn Any;
 
+    /// The name of the pool the connections come from (`Pool::getPool()->name`), when they
+    /// come from one.
+    fn pool_name(&self) -> Option<&str> {
+        None
+    }
+
     /// The capabilities the adapter supports (`capabilities()`): by default
     /// key, array and unique indexes.
     fn capabilities(&self) -> Capabilities {
@@ -649,6 +658,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// Whether the adapter supports `capability` (`supports()`).
     fn supports(&self, capability: Capability) -> bool {
         self.capabilities().contains(capability)
+    }
+
+    /// Whether every handle over one cache reads the same rows, so reads of a row at the same
+    /// time may answer each other. False for an adapter that answers from writes of its own.
+    fn shares_reads(&self) -> bool {
+        true
     }
 
     /// The adapter's limits (`limits()`), built once per shared-tables mode.
@@ -929,6 +944,19 @@ pub trait Adapter: Send + Sync + 'static {
         self.state().lock().in_transaction > 0
     }
 
+    /// Whether a read for update now keeps its row until the transaction
+    /// ends, so no other write can delete it first. `false` when unknown.
+    /// No PHP counterpart.
+    fn locks_rows(&self) -> bool {
+        false
+    }
+
+    /// The engine behind this adapter, for diagnostics only: `postgres`, `mariadb`, `mysql`,
+    /// `sqlite`, `mongodb` or `memory`, and `unknown` for one that does not say. No PHP counterpart.
+    fn engine_name(&self) -> &'static str {
+        "unknown"
+    }
+
     /// The connections a read could be lent right now without waiting, of how many the pool
     /// holds: `None` for an adapter that is no pool (it has the one connection), none to spare
     /// inside a transaction (its calls share the pinned one). A caller that would run reads at
@@ -1125,6 +1153,21 @@ pub trait Adapter: Send + Sync + 'static {
         document: Document,
         skip_permissions: bool,
     ) -> Result<Document>;
+
+    /// Update a validated document with the keys the caller supplied and
+    /// any generated update timestamp. Adapters that require the complete
+    /// row retain the ordinary update path.
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        let _ = requested;
+        self.update_document(collection, id, document, skip_permissions).await
+    }
 
     /// Applies `updates` to `documents` (`updateDocuments()`);
     /// `skip_permissions` are the ids whose permissions the update keeps.

@@ -165,6 +165,7 @@ const ADMIN_SCOPES: &[&str] = &[
     "insights.write",
     "reports.read",
     "reports.write",
+    "reviews.read",
 ];
 
 const KEY_SCOPES: &[&str] = &["global", "health.read", "graphql"];

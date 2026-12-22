@@ -30,7 +30,7 @@ const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
 /// hook when the request succeeds; a refused request gives back the hits
 /// it reserved, since being refused is not a failed attempt.
 pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
-    let limits: &'static [Limit] = context.route.labels.abuse;
+    let limits: &'static [Limit] = context.route.labels().abuse;
     let trusted = context.is_key() || context.is_privileged();
     let multiplier = if context.state.config.abuse_increased_projects.contains(&context.project.id) { 100 } else { 1 };
     context.abuse_params = if limits.is_empty() { Vec::new() } else { values(context) };
@@ -116,7 +116,7 @@ pub(in crate::platform) async fn give_back(context: &Context) {
     }
     let trusted = context.is_key() || context.is_privileged();
     let now = Timestamp::now().unix();
-    for limit in context.route.labels.abuse.iter().filter(|limit| limit.counts(trusted)) {
+    for limit in context.route.labels().abuse.iter().filter(|limit| limit.counts(trusted)) {
         release(context, limit, now).await;
     }
 }
@@ -141,7 +141,7 @@ fn values(context: &Context) -> Vec<(String, String)> {
         (Part::UserId.to_string(), context.user.as_ref().map(|u| u.id.clone()).unwrap_or_default()),
         (Part::UserAgent.to_string(), context.request.header_or_empty("user-agent").to_owned()),
         (Part::Ip.to_string(), context.ip.clone()),
-        (Part::Url.to_string(), context.route.path.to_owned()),
+        (Part::Url.to_string(), context.route.path().to_owned()),
         (Part::Method.to_string(), context.request.method().to_string()),
         (Part::ChunkId.to_string(), chunk.to_string()),
     ];

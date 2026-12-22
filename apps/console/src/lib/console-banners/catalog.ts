@@ -56,6 +56,8 @@ export const TERRAFORM_PROMO_BANNER_ID = 'terraform-promo-2026-12'
 export const BEEP_PROMO_BANNER_ID = 'beep-promo-2026-11'
 /** A small phone in the console header that buzzes, promoting Appwrite Beep. */
 export const BEEP_HEADER_PROMO_BANNER_ID = 'beep-header-promo-2026-12'
+/** Asks long-standing customers, on any plan, about the 2027 roadmap. */
+export const ROADMAP_FEEDBACK_BANNER_ID = 'roadmap-feedback-2026-12'
 /** GPU compute for video renditions, on a video's Renditions page. */
 export const VIDEOS_GPU_BANNER_ID = 'videos-gpu-renditions-2026-11'
 export const HALLOWEEN_BANNER_ID = 'halloween-2026-10'
@@ -288,6 +290,29 @@ export const BEEP_HEADER_PROMO_BANNER_END_MS = Date.UTC(
 )
 
 /**
+ * 2027 roadmap feedback: one month, Thu 17 Dec 2026 through Sun 17 Jan 2027
+ * (inclusive, UTC), while next year's plan is still open.
+ */
+export const ROADMAP_FEEDBACK_BANNER_START_MS = Date.UTC(
+  2026,
+  11,
+  17,
+  0,
+  0,
+  0,
+  0,
+)
+export const ROADMAP_FEEDBACK_BANNER_END_MS = Date.UTC(
+  2027,
+  0,
+  17,
+  23,
+  59,
+  59,
+  999,
+)
+
+/**
  * Halloween console decorations (header cobwebs, sidebar scene, terminal tape).
  * Seven days ending on Halloween (inclusive, UTC).
  */
@@ -455,6 +480,16 @@ export const CONSOLE_BANNERS: readonly ConsoleBannerDefinition[] = [
     endMs: BEEP_HEADER_PROMO_BANNER_END_MS,
     cloudOnly: true,
     event: 'beep-header-promo-phone',
+  },
+  {
+    id: ROADMAP_FEEDBACK_BANNER_ID,
+    title: '2027 roadmap feedback',
+    scope: 'console',
+    placement: 'header',
+    startMs: ROADMAP_FEEDBACK_BANNER_START_MS,
+    endMs: ROADMAP_FEEDBACK_BANNER_END_MS,
+    cloudOnly: true,
+    event: 'roadmap-feedback-banner-open',
   },
   {
     id: HALLOWEEN_BANNER_ID,

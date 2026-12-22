@@ -229,6 +229,27 @@ class NameCom extends Adapter
     }
 
     /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/delete-dnssec
+     */
+    public function removeDnssec(string $domain): void
+    {
+        try {
+            /** @var list<array{digest: string}> $records */
+            $records = $this->send('GET', "/core/v1/domains/{$domain}/dnssec")['dnssec'] ?? [];
+
+            foreach ($records as $record) {
+                $this->send('DELETE', "/core/v1/domains/{$domain}/dnssec/" . rawurlencode($record['digest']));
+            }
+        } catch (RateLimitException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            throw new DomainsException('Failed to remove DNSSEC: ' . $e->getMessage(), $e->getCode(), $e);
+        }
+    }
+
+    /**
      * Contacts whose email verification is still pending, across the account
      *
      * Name.com adds a record about every 10 minutes after a registration or a
@@ -295,7 +316,11 @@ class NameCom extends Adapter
         try {
             $result = $this->send('POST', '/core/v1/contacts/verify/' . rawurlencode($verificationId) . ':resend', []);
 
-            return ($result['sent'] ?? false) === true;
+            if (!is_bool($result['sent'] ?? null)) {
+                throw new DomainsException('Missing verification confirmation');
+            }
+
+            return $result['sent'];
         } catch (RateLimitException $e) {
             throw $e;
         } catch (Exception $e) {
@@ -722,7 +747,17 @@ class NameCom extends Adapter
         }
 
         try {
-            $this->send('PATCH', "/core/v1/domains/{$domain}", $data);
+            $result = $this->send('PATCH', "/core/v1/domains/{$domain}", $data);
+            if (($result['domainName'] ?? null) !== $domain) {
+                throw new DomainsException('Missing domain update confirmation');
+            }
+
+            foreach ($data as $field => $expected) {
+                if (($result[$field] ?? null) !== $expected) {
+                    throw new DomainsException('Missing domain update confirmation');
+                }
+            }
+
             return true;
         } catch (RateLimitException|DomainsException $e) {
             throw $e;

@@ -6,6 +6,20 @@
 //! Names and record data are bytes: DNS does not require them to be UTF-8,
 //! and a server echoes a question exactly as it arrived.
 //!
+//! A [`Server`] decodes each packet, asks a [`resolver::Resolver`] (such as
+//! [`resolver::Memory`] over a [`Zone`]) and encodes the response. It is the
+//! [`Handler`] its adapter, [`adapter::Network`], calls for every packet
+//! received over [`adapter::Udp`], [`adapter::Tcp`] or [`adapter::Http`], so
+//! a server can also be tried without sockets. A [`Client`] sends queries,
+//! and [`lookup::Recursive`] finds a hostname's addresses through the
+//! recursive resolvers it is given. The validators return what they found:
+//! [`validator::Name`] and [`validator::Caa`] the problem, if any, and
+//! [`validator::Dns`] a [`validator::DnsCheck`].
+//!
+//! # PHP
+//!
+//! This crate replaces `utopia-php/dns`.
+//!
 //! | PHP | Rust |
 //! |---|---|
 //! | `Utopia\DNS\Message` | [`message::Message`]; `Message::response()` is [`message::Message::response`] with a [`message::ResponseBuilder`] |
@@ -20,6 +34,8 @@
 //! | `Utopia\DNS\Zone` | [`Zone`] |
 //! | `Zone\Resolver::lookup()` | [`zone::lookup`], [`zone::lookup_with`] (a seeded shuffle) |
 //! | `Zone\File::import()`, `export()` | [`zone::import`], [`zone::export`] |
+//! | `Zone\Reader::read()` | [`zone::Reader::read`] (async) |
+//! | `Utopia\DNS\Batch` | none: [`zone::Reader`] awaits several [`Client`] queries at once |
 //! | `Utopia\DNS\Resolver` | [`resolver::Resolver`] |
 //! | `Resolver\Memory` | [`resolver::Memory`] |
 //! | `Resolver\Proxy`, `Cloudflare`, `Google` | [`resolver::Proxy`], [`resolver::Proxy::cloudflare`], [`resolver::Proxy::google`] |
@@ -36,8 +52,8 @@
 //! | `Validator\DNS` | [`validator::Dns`] (async, reporting a [`validator::DnsCheck`]) |
 //! | `InvalidArgumentException`, `DecodingException`, `PartialDecodingException`, `ImportException`, `Exception`, `ValueError` | [`Error`], one variant each |
 //!
-//! PHP: the Native adapter is a blocking select loop and the Swoole one
-//! runs Swoole workers; Rust has one adapter on Network, whose TCP transport
+//! The PHP Native adapter is a blocking select loop and the Swoole one runs
+//! Swoole workers; Rust has one adapter on Network, whose TCP transport
 //! follows `Native\Tcp`'s limits. PHP's validators keep their state on the
 //! object (`getDescription()` after `isValid()`); Rust returns it.
 

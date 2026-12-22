@@ -13,6 +13,7 @@ use utopia_cache::{Adapter, Cache, DynAdapter, Memory, ReadAhead};
 struct Counted {
     inner: Memory,
     loads: AtomicUsize,
+    versions: AtomicUsize,
 }
 
 impl Adapter for Counted {
@@ -43,6 +44,13 @@ impl Adapter for Counted {
     }
     fn name(&self, key: Option<&str>) -> &str {
         self.inner.name(key)
+    }
+    fn supports_versioning(&self) -> bool {
+        true
+    }
+    async fn version(&self, key: &str) -> utopia_cache::Result<String> {
+        self.versions.fetch_add(1, Ordering::SeqCst);
+        self.inner.version(key).await
     }
 }
 
@@ -115,12 +123,52 @@ async fn only_the_same_field_and_ttl_are_served() {
 }
 
 #[utopia_async::test]
+async fn a_version_read_ahead_serves_one_lease() {
+    let (adapter, cache) = cache();
+    let version = cache.lease("docs:1").await.unwrap();
+    ReadAhead::scope(async {
+        cache.read_ahead_lease("DOCS:1");
+        assert_eq!(cache.lease("docs:1").await.unwrap(), version);
+        assert_eq!(adapter.versions.load(Ordering::SeqCst), 2);
+        // Served once: the next lease reads again.
+        assert_eq!(cache.lease("docs:1").await.unwrap(), version);
+        assert_eq!(adapter.versions.load(Ordering::SeqCst), 3);
+        // Another key's version is not served.
+        cache.read_ahead_lease("docs:1");
+        utopia_async::sleep(std::time::Duration::from_millis(5)).await;
+        assert_ne!(cache.lease("docs:2").await.unwrap(), version);
+        assert_eq!(adapter.versions.load(Ordering::SeqCst), 5);
+    })
+    .await;
+}
+
+#[utopia_async::test]
+async fn a_write_to_the_key_drops_its_version() {
+    let (_, cache) = cache();
+    let version = cache.lease("docs:1").await.unwrap();
+    ReadAhead::scope(async {
+        cache.read_ahead_lease("docs:1");
+        utopia_async::sleep(std::time::Duration::from_millis(20)).await;
+        cache.save("docs:1", &Value::from("Ada"), "f", 0).await.unwrap();
+        assert_ne!(cache.lease("docs:1").await.unwrap(), version);
+        let saved = cache.lease("docs:1").await.unwrap();
+        cache.read_ahead_lease("docs:1");
+        utopia_async::sleep(std::time::Duration::from_millis(20)).await;
+        cache.flush().await.unwrap();
+        assert_ne!(cache.lease("docs:1").await.unwrap(), saved);
+    })
+    .await;
+}
+
+#[utopia_async::test]
 async fn nothing_is_read_ahead_outside_a_scope() {
     let (adapter, cache) = cache();
     assert!(!ReadAhead::active());
     cache.read_ahead("docs:1", 60, "f");
+    cache.read_ahead_lease("docs:1");
     utopia_async::sleep(std::time::Duration::from_millis(20)).await;
     assert_eq!(adapter.loads.load(Ordering::SeqCst), 0);
+    assert_eq!(adapter.versions.load(Ordering::SeqCst), 0);
     assert_eq!(cache.load("docs:1", 60, "f").await.unwrap(), None);
     assert_eq!(adapter.loads.load(Ordering::SeqCst), 1);
 }

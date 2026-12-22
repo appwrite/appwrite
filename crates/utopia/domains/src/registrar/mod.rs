@@ -296,18 +296,38 @@ impl Cache {
     }
     // Allocate the prefixed key once and preserve Utopia Cache's ASCII case folding.
     fn key(key: &str) -> String {
-        let mut key = ["rust:domain:", key].concat();
-        key.make_ascii_lowercase();
-        key
+        Self::key_with_term(key, None)
+    }
+    fn key_with_term(key: &str, years: Option<u32>) -> String {
+        use std::fmt::Write;
+        const PREFIX: &str = "rust:domain:";
+        // Leave room for the separator and every digit of a u32.
+        let suffix = if years.is_some() { 1 + u32::MAX.ilog10() as usize + 1 } else { 0 };
+        let mut out = String::with_capacity(PREFIX.len() + key.len() + suffix);
+        out.push_str(PREFIX);
+        out.push_str(key);
+        out.make_ascii_lowercase();
+        if let Some(years) = years {
+            write!(out, "_{years}").expect("writing to a String");
+        }
+        out
     }
     fn now() -> i64 {
         use std::time::{SystemTime, UNIX_EPOCH};
         SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64)
     }
     async fn load<T: serde::de::DeserializeOwned>(&self, key: &str, ttl: i64) -> Result<Option<T>> {
+        self.load_with_term(key, None, ttl).await
+    }
+    async fn load_with_term<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &str,
+        years: Option<u32>,
+        ttl: i64,
+    ) -> Result<Option<T>> {
         match &self.0 {
             Some(c) => {
-                let bytes = c.dyn_load_bytes(&Self::key(key), "").await?;
+                let bytes = c.dyn_load_bytes(&Self::key_with_term(key, years), "").await?;
                 Ok(bytes.and_then(|b| utopia_cache::Native.decode(&b, ttl, Self::now())))
             }
             None => Ok(None),
@@ -347,6 +367,9 @@ pub trait Registrar: Send + Sync {
     async fn update_domain(&self, domain: &str, details: UpdateDetails) -> Result<bool>;
     /// Change delegation.
     async fn update_nameservers(&self, domain: &str, hosts: &[String]) -> Result<Nameservers>;
+    /// Turn off DNSSEC by removing every DS record from the registry.
+    /// Resolvers can keep the removed records until their TTL expires.
+    async fn remove_dnssec(&self, domain: &str) -> Result<()>;
     /// List pending verifications if supported.
     async fn get_unverified_contacts(&self) -> Result<Vec<Verification>> {
         Ok(vec![])
@@ -409,6 +432,7 @@ enum Operation {
     Renew,
     Update,
     Nameservers,
+    Dnssec,
     Resend,
     Cancel,
 }
@@ -421,6 +445,7 @@ impl Operation {
             Self::Renew => "renew",
             Self::Update => "updateDomain",
             Self::Nameservers => "updateNameservers",
+            Self::Dnssec => "removeDnssec",
             Self::Resend => "resendVerification",
             Self::Cancel => "cancelPurchase",
         };
@@ -449,6 +474,9 @@ mod tests {
 
         let key = "Example.NET_1";
         assert_eq!(Cache::key(key), "rust:domain:example.net_1");
+        for years in [1, 2, 10, u32::MAX] {
+            assert_eq!(Cache::key_with_term("Example.NET", Some(years)), Cache::key(&format!("Example.NET_{years}")));
+        }
         assert_eq!(cache.load::<Price>(key, 60).await.unwrap(), None);
         let price = Price { price: 12.99, premium: true };
         cache.save(key, &price).await.unwrap();

@@ -3,8 +3,8 @@
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
 use Appwrite\Auth\AuthDevice;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Auth\Validator\PasswordPwned\Appwrite as PasswordPwnedAppwrite;
 use Appwrite\Auth\Validator\PasswordPwned\HIBP as PasswordPwnedHIBP;
 use Appwrite\Auth\Validator\PasswordPwned\Mock as PasswordPwnedMock;
@@ -12,6 +12,8 @@ use Appwrite\Auth\Validator\PasswordPwned\None as PasswordPwnedNone;
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Databases\TransactionState;
 use Appwrite\Deployment\Deployments;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
@@ -241,6 +243,9 @@ return function (Container $context): void {
         APP_DATABASE_QUERY_MAX_VALUES,
         ['host' => \gethostname(), 'project' => 'console', 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
     ), ['databaseFactory', 'request']);
+
+    // Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
+    $context->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
     $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Request $request) {
 
@@ -548,7 +553,7 @@ return function (Container $context): void {
             }
 
             try {
-                $payload = EncryptionKey::decode($authJWT);
+                $payload = SigningKey::decode($authJWT);
             } catch (JWTException $error) {
                 throw new Exception(Exception::USER_JWT_INVALID, 'Failed to verify JWT. ' . $error->getMessage());
             }
@@ -703,7 +708,7 @@ return function (Container $context): void {
         $authJWT = $request->getHeaderLine('x-appwrite-jwt', '');
         if (! $sessionId && ! empty($authJWT)) {
             try {
-                $payload = EncryptionKey::decode($authJWT);
+                $payload = SigningKey::decode($authJWT);
             } catch (JWTException) {
                 return;
             }
@@ -1093,79 +1098,6 @@ return function (Container $context): void {
 
         return $key;
     }, ['request', 'project', 'team', 'user']);
-
-    $context->set('resourceToken', function ($project, $dbForProject, $request, Authorization $authorization) {
-        $tokenJWT = $request->getParam('token');
-
-        if (! \is_string($tokenJWT)) {
-            return new Document([]);
-        }
-
-        if (! empty($tokenJWT) && ! $project->isEmpty()) { // JWT authentication
-            // Use a large but reasonable maxAge to avoid auto-exp when token has no expiry
-            try {
-                $payload = EncryptionKey::decode($tokenJWT, RESOURCE_TOKEN_ALGORITHM, RESOURCE_TOKEN_MAX_AGE, RESOURCE_TOKEN_LEEWAY);
-            } catch (JWTException $error) {
-                return new Document([]);
-            }
-
-            $tokenId = $payload['tokenId'] ?? '';
-            if (empty($tokenId)) {
-                return new Document([]);
-            }
-
-            try {
-                $token = $authorization->skip(fn () => $dbForProject->getDocument('resourceTokens', $tokenId));
-            } catch (\Utopia\Database\Exception\NotFound) {
-                return new Document([]);
-            }
-
-            if ($token->isEmpty()) {
-                return new Document([]);
-            }
-
-            $expiry = $token->getAttribute('expire');
-
-            if ($expiry !== null) {
-                $now = new \DateTime();
-                $expiryDate = new \DateTime($expiry);
-
-                if ($expiryDate < $now) {
-                    return new Document([]);
-                }
-            }
-
-            return match ($token->getAttribute('resourceType')) {
-                TOKENS_RESOURCE_TYPE_FILES => (function () use ($token, $dbForProject, $authorization) {
-                    $sequences = explode(':', $token->getAttribute('resourceInternalId'));
-                    $ids = explode(':', $token->getAttribute('resourceId'));
-
-                    if (count($sequences) !== 2 || count($ids) !== 2) {
-                        return new Document([]);
-                    }
-
-                    $accessedAt = $token->getAttribute('accessedAt', 0);
-                    if (empty($accessedAt) || DatabaseDateTime::formatTz(DatabaseDateTime::addSeconds(new \DateTime(), -APP_RESOURCE_TOKEN_ACCESS)) > $accessedAt) {
-                        $token->setAttribute('accessedAt', DatabaseDateTime::now());
-                        $authorization->skip(fn () => $dbForProject->updateDocument('resourceTokens', $token->getId(), new Document([
-                            'accessedAt' => $token->getAttribute('accessedAt')
-                        ])));
-                    }
-
-                    return new Document([
-                        'bucketId' => $ids[0],
-                        'fileId' => $ids[1],
-                        'bucketInternalId' => $sequences[0],
-                        'fileInternalId' => $sequences[1],
-                    ]);
-                })(),
-
-                default => throw new Exception(Exception::TOKEN_RESOURCE_TYPE_INVALID),
-            };
-        }
-
-        return new Document([]);
-    }, ['project', 'dbForProject', 'request', 'authorization']);
 
     $context->set('operations', fn (): Operations => new Operations(), []);
 

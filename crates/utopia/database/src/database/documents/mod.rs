@@ -15,6 +15,7 @@
 //! | `numeric.rs` | `increaseDocumentAttribute()`, `decreaseDocumentAttribute()` |
 //! | `delete.rs` | `deleteDocument()`, `deleteDocuments()`, `deleteBatch()`, `stillMatching()`, `withoutStored()` |
 //! | `identities.rs` | (Rust only) the identities of documents whose independent decodes start with their read |
+//! | `shared.rs` | (Rust only) the database reads that reads the cache cannot serve share |
 //! | `relationship_queries.rs` | `validateRelationshipSelects()`, `withoutRelationshipQueries()` |
 
 mod cache;
@@ -43,6 +44,7 @@ mod relationship_queries;
 mod resolved_read_tests;
 #[cfg(all(test, feature = "sqlite", feature = "memory"))]
 mod rows_tests;
+mod shared;
 mod update;
 mod upsert;
 #[cfg(all(test, feature = "sqlite"))]

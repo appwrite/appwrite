@@ -102,3 +102,40 @@ cargo fmt --all --check
 ## License
 
 BSD-3-Clause. See [LICENSE](LICENSE).
+
+### SES and Bird
+
+With the `mail` feature, pass a `SesTransport` or `BirdTransport` to the same
+`Mailer` used for other transports. Set Reply-To explicitly when the sender
+should receive replies. Both transports report primary recipients only.
+
+- SES takes at most 50 primary recipients. It creates a content-addressed
+  template on a missing-template rejection and retries only rejected entries.
+  Attachments use a separate raw MIME request for each recipient.
+- Bird takes at most 100 primary recipients. The key prefix selects the region.
+  Batches split by estimated bytes and fall back to individual messages only
+  on a batch validation error for the To field.
+
+An unconfirmed send can include accepted recipients. Reconcile it before any
+manual retry. Run the offline fixtures with
+`cargo test -p utopia-emails --features mail --test providers`.
+
+### Injecting a client
+
+Enable the `mail` feature and add `utopia-client` directly to your dependencies.
+
+```toml
+[dependencies]
+utopia-emails = { git = "https://github.com/appwrite/appwrite", features = ["mail"] }
+utopia-client = { git = "https://github.com/appwrite/appwrite" }
+```
+
+Mailgun, Resend, SendGrid, SES and Bird accept a replacement HTTP client.
+It supplies its own timeouts. Use a single-attempt adapter so the caller
+retains control over retries after a lost response.
+
+```rust
+use utopia_emails::{ResendConfig, ResendTransport};
+let client = utopia_client::Client::new().with_follow_redirects(false);
+let transport = ResendTransport::new(ResendConfig::new("example")).with_client(client);
+```

@@ -12,12 +12,11 @@ use std::any::Any;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use aws_lc_rs::{digest, hmac};
 use base64::Engine as _;
 use bytes::Bytes;
 use indexmap::IndexMap;
 use md5::{Digest as _, Md5};
-use ring::digest as ring_digest;
-use ring::hmac as ring_hmac;
 use time::{Date, Month, OffsetDateTime, Time, UtcOffset, Weekday};
 
 pub use client::{Client, HttpClient, Method, Payload, Request, Response, Retry, TransportError};
@@ -1403,12 +1402,12 @@ fn set(headers: &mut Vec<(String, String)>, name: &str, value: String) {
 }
 
 fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
-    let key = ring_hmac::Key::new(ring_hmac::HMAC_SHA256, key);
-    ring_hmac::sign(&key, data).as_ref().to_vec()
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
+    hmac::sign(&key, data).as_ref().to_vec()
 }
 
 fn sha256_hex(data: &[u8]) -> String {
-    hex::encode(ring_digest::digest(&ring_digest::SHA256, data).as_ref())
+    hex::encode(digest::digest(&digest::SHA256, data).as_ref())
 }
 
 fn format_http_date(dt: OffsetDateTime) -> String {
@@ -1631,7 +1630,7 @@ impl Hashed {
     /// Hashes a body without holding it in memory. The SHA-256 digest is signed
     /// (`x-amz-content-sha256`), so it must be known before the first byte goes
     /// out: an in-memory [`Body`] is hashed directly in one pass via hardware-
-    /// accelerated `ring::digest::SHA256`; a streamed body is read chunk by
+    /// accelerated `aws_lc_rs::digest::SHA256`; a streamed body is read chunk by
     /// chunk to hash it and rewound for sending (keeping at most a chunk or two
     /// in memory).
     ///
@@ -1649,7 +1648,7 @@ impl Hashed {
             });
         }
         data.rewind().await.map_err(Error::Body)?;
-        let mut sha256 = ring_digest::Context::new(&ring_digest::SHA256);
+        let mut sha256 = digest::Context::new(&digest::SHA256);
         let mut length = 0u64;
         let mut first = None;
         loop {

@@ -8,67 +8,99 @@ use serde_json::Value as Json;
 use serde_json::value::RawValue;
 use utopia_database::database::Hook;
 use utopia_database::{Array, Document, Kind, Value};
-use utopia_http::Response;
-use utopia_validators::object::Nullable;
+use utopia_http::{Method, Response};
 
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::unported::refuse;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
 use appwrite_core::{Error, ErrorType, Result, event};
 
-use crate::api::{self, Parents};
+use crate::api::Parents;
 use crate::metadata::{Graph, Metadata};
 use crate::staging;
 use crate::unported::Unported;
 use crate::write::{self, DELETE_LIMITS, RelatedUpdates};
-use crate::{Api, DOCUMENTS_WRITE, model};
+use crate::{Api, DOCUMENTS_WRITE, GROUPS, LABELS, model};
 
-pub const ROUTE: Route = route!(
-    DELETE "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+use crate::http::databases::collections::documents::get::TransactionId;
+use crate::write::WriteDatabaseId;
+use appwrite_core::params;
+use appwrite_core::platform::params::ProjectUid;
+use appwrite_core::platform::params::SdkOptions;
+
+params! { Params {
+    database_id: param!("databaseId", WriteDatabaseId, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
+    document_id: param!("documentId", ProjectUid, "Document ID."),
+    transaction_id: param!("transactionId", TransactionId, "Transaction ID for staging the operation."),
+} }
+
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::DELETE, "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
     namespace: "databases",
     name: "deleteDocument",
     sdk: "deleteDocument",
     scopes: DOCUMENTS_WRITE,
     event: Some("databases.[databaseId].collections.[collectionId].documents.[documentId].delete"),
-    audit: ("document.delete", "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}"),
-    abuse: DELETE_LIMITS,
-    check_relationships: Api::Collections,
-    usage: "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}",
-    action: action
+    audit: Some(Audit { event: "document.delete", resource: "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}" }),
+    groups: GROUPS,
+    labels: Labels {
+        usage_resource: "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}",
+        abuse: DELETE_LIMITS,
+        dry_run: true,
+        before_auth: Some(crate::write::before_auth),
+        before_abuse: Some(|context| Box::pin(crate::write::check_relationships(context, Api::Collections))),
+        ..LABELS
+    },
+    summary: "Delete document",
+    description: "/docs/references/databases/delete-document.md",
+    group: "documents",
+    auth: &["Admin", "Session", "Key", "JWT"],
+    content_type: "",
+    params: Params,
+    responses: &[(204, "none")],
+    sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.deleteRow" },
+    serve: Rust(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        database_id,
+        collection_id,
+        document_id,
+        // A staged delete publishes its event at commit.
+        transaction_id,
+    } = params;
+
+    delete(context, Api::Collections, database_id, collection_id, document_id, transaction_id).await
+}
 
 /// The event of a related document a delete changed.
 const UPDATE: &str = "databases.[databaseId].collections.[collectionId].documents.[documentId].update";
 
-/// `DELETE /v1/databases/:databaseId/collections/:collectionId/documents/:documentId`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    delete(context, Api::Collections).await
-}
-
 /// `Documents\Delete::action()`: the document `documentId` (`rowId`) deleted, each of its
 /// relationships' `onDelete` applied; staged in `transactionId` when one is named.
-pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> {
-    write::transaction_param(context)?;
+pub(crate) async fn delete(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    database_id: String,
+    collection_id: String,
+    document_id: String,
+    transaction_id: Option<String>,
+) -> Result<Response> {
     let db = context.db()?;
-    let uid = api::uid(&db);
-    let database_id = context.required_str("databaseId", &uid)?;
-    let collection_id = context.required_str(api.group_param(), &uid)?;
-    let document_id = context.required_str(api.resource_param(), &uid)?;
-    let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
-
-    let parents = write::parents(context, api, &db, &database_id, &collection_id).await?;
-    let databases_db = write::delete_database(context, &parents).await?;
-    if !transaction_id.is_null() && parents.has_relationships() {
-        return Err(refuse(context, Unported::Transaction));
+    let parents = write::checked_parents(context, api, &db, &database_id, &collection_id).await?;
+    let databases_db = write::open_write_database(context, &parents.database).await?;
+    if transaction_id.is_some() && parents.has_relationships() {
+        return Err(context.refuse(Unported::Transaction));
     }
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;
 
-    if let Json::String(transaction_id) = &transaction_id {
-        write::request_timestamp(context)?;
+    if let Some(transaction_id) = &transaction_id {
+        write::parse_timestamp(context.write_timestamp_header())?;
         let transaction = staging::transaction(context, &db, transaction_id).await?;
         let known = staging::known(&db, &transaction).await?;
-        if staging::document(context, &databases_db, &known, &parents.table, &document_id).await?.is_empty() {
+        if staging::staged_document(context, &databases_db, &known, &parents.table, &document_id).await?.is_empty() {
             return Err(api.not_found(&document_id));
         }
         let not_ready = || Error::new(ErrorType::TransactionNotReady);
@@ -77,7 +109,7 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
         let log = staging::log(&parents, &transaction, Some(&document_id), "delete", Array::new());
         staging::stage(context, &db, transaction_id, vec![log], max).await?;
         // `$queueForEvents->reset()`.
-        context.events.event = Some(String::new());
+        context.events().event = Some(String::new());
         return Ok(context.no_content());
     }
 
@@ -91,10 +123,19 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
     let recorder = Arc::new(RelatedUpdates::default());
     let hook = recorder.hook();
     databases_db.add_hook(hook.clone())?;
-    let timestamp = write::request_timestamp(context)?;
+    let timestamp = write::parse_timestamp(context.write_timestamp_header())?;
     let delete =
         databases_db.with_request_timestamp(timestamp, databases_db.delete_document(&parents.table, &document_id));
-    let deleted = crate::receipt::record(context, &parents, &databases_db, delete, |_| None).await;
+    let deleted = crate::receipt::record_with_commit(
+        context,
+        &parents,
+        &databases_db,
+        delete,
+        |_| None,
+        Some(document.id()),
+        |_| {},
+    )
+    .await;
     databases_db.remove_hook(&hook);
     let related = recorder.take();
     if let Err(error) = deleted {
@@ -110,11 +151,11 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
 
     let database_sequence = parents.database_sequence();
     context.resource_metric(write::METRIC_WRITES, 1, "database", parents.database.id(), &database_sequence);
-    context.response_headers.push(("x-debug-operations", "1".to_owned()));
+    context.debug_operations(1);
 
-    context.events.payload = Some(model::payload(api, document.clone()));
-    context.events.sensitive = write::sensitive(&parents.collection);
-    write::event(context, &parents, &database_id, document.id());
+    context.events().payload = Some(model::payload(api, document.clone()));
+    context.events().sensitive = write::sensitive(&parents.collection);
+    write::publish_event(context, &parents, &database_id, document.id());
 
     // The delete happened: failing to tell the related documents' subscribers must not fail it.
     related_updates(context, api, &db, &parents, related).await;
@@ -125,7 +166,7 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
 /// `triggerRelationshipUpdates()`: an update for each related document the delete changed, sent
 /// to realtime now, with the document as its collection's model renders it.
 async fn related_updates(
-    context: &Context,
+    context: &ActionContext<'_>,
     api: Api,
     db: &utopia_database::Database,
     parents: &Parents,
@@ -207,10 +248,10 @@ async fn related_updates(
         let text = php_std::json::to_string(&trimmed, php_std::json::Flags::UNESCAPED_UNICODE)
             .unwrap_or_else(|_| "[]".to_owned());
         let Ok(raw) = RawValue::from_string(text) else { continue };
-        let Some(message) = event::realtime_message(&context.project.id, &target, None, &events, &raw) else {
+        let Some(message) = event::realtime_message(&context.project().id, &target, None, &events, &raw) else {
             continue;
         };
-        if let Err(error) = context.state.publish("realtime", &message).await {
+        if let Err(error) = context.publish_realtime(&message).await {
             tracing::warn!(%error, "realtime publish failed");
         }
     }

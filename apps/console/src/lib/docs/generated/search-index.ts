@@ -4926,7 +4926,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/functions/executions",
     "title": "Execution",
     "description": "Learn how Appwrite handles serverless function executions. More specifically, execution status, details and function logging.",
-    "excerpt": "Each time an Appwrite Function runs, an **execution** is created. Each execution has a unique ID. If you enable execution logs in your function, you can find function executions logged in the **Executions** tab. Execution table In your function's **Executions** tab, you will see a table of your recent executions. Here's the information shown on this table. - Column - Description --- - Execution ID - Unique identifier for each execution --- - Status - The current status of the…",
+    "excerpt": "Each time an Appwrite Function runs, an **execution** is created. Each execution has a unique ID. If you enable execution logs in your function, you can find function executions logged in the **Executions** tab. Your function's **Logs** tab also shows everything a deployment writes to stdout and stderr across all of its executions. See runtime logs. Execution table In your function's **Executions** tab, you will see a table of your recent executions. Here's the information shown on this table. -…",
     "breadcrumbs": [
       "Functions",
       "Concepts",
@@ -4945,6 +4945,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "products/functions/logs",
+    "title": "Logs",
+    "description": "Read what your Appwrite Functions write to stdout and stderr, in the Console or through the API, with level detection, filters, a volume chart, and live tail.",
+    "excerpt": "Appwrite keeps every line your function writes to standard output (stdout) and standard error (stderr) while its runtime is up. These are your function's **runtime logs**. They include: - Output from and . - Output from your language's own print and console functions, such as or . - Output from logging libraries. - Uncaught exceptions. You can read them in your function's **Logs** tab, on your project's **Logs** page, and through the API. Runtime logs and execution logs Appwrite Functions…",
+    "breadcrumbs": [
+      "Functions",
+      "Concepts",
+      "Logs"
+    ]
+  },
+  {
     "slug": "products/functions/quick-start",
     "title": "Start with Functions",
     "description": "Get started quickly with Appwrite Functions. Follow a step-by-step guide to create your first serverless function, define triggers, and execute code.",
@@ -4959,11 +4970,22 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/functions/runtimes",
     "title": "Runtimes",
     "description": "Choose the right runtime environment for your serverless functions in Appwrite. Explore available runtimes, dependencies, and runtime-specific considerations.",
-    "excerpt": "Appwrite Functions supports an extensive list of runtimes to meet your unique tech preferences. Not all runtimes are available on Appwrite Cloud yet. Check the list below to know which ones are available on Appwrite Cloud. Available runtimes Below is a list of available Functions runtimes. The Appwrite team continually adds support for new runtimes. While still in beta, Appwrite Cloud has limited support for Cloud runtimes. As we continue to improve our Cloud offering, we will add support for…",
+    "excerpt": "Appwrite Functions supports an extensive list of runtimes to meet your unique tech preferences. Not every runtime version is enabled on Appwrite Cloud. The **Appwrite Cloud** column of each table shows where a version is available. Available runtimes Each table below lists the versions of one runtime and when Appwrite retires each of them. The runtime lifecycle explains what each stage means. - **End of life** is the month the language project stops supporting the version. From that month the…",
     "breadcrumbs": [
       "Functions",
       "Concepts",
       "Runtimes"
+    ]
+  },
+  {
+    "slug": "products/functions/runtimes/lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
+    "excerpt": "Each runtime version, such as or , packages one version of a language with an operating system and its libraries. Language projects support each version for a fixed period. After its end of life (EOL), a version stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you. This applies to Functions runtimes and to Sites build runtimes, which also serve server-side rendered (SSR) sites.…",
+    "breadcrumbs": [
+      "Functions",
+      "Concepts",
+      "Runtime lifecycle"
     ]
   },
   {
@@ -5650,8 +5672,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
   {
     "slug": "products/sites/logs",
     "title": "Logs",
-    "description": "Learn how Appwrite Sites handles logs",
-    "excerpt": "Each time a URL path on an Appwrite Site is requested, a log is created. Each log has a unique ID. You can find site logs logged in the **Logs** tab. Logs table In your site's **Logs** tab, you will see a table of your recent logs. The following information is shown in this table: | Column | Description | | --- | --- | | Log ID | Unique identifier for each log | | Status code | The…",
+    "description": "Read what your Appwrite Site writes to stdout and stderr, and inspect each request it serves, with status codes, paths, headers, and durations.",
+    "excerpt": "Appwrite Sites keep two kinds of logs: - **Runtime logs** are every line your site's server-side code writes to standard output (stdout) and standard error (stderr). That includes and output, your framework's server output, and uncaught errors. They are in your site's **Logs** tab. - **Request logs** record each request your site serves, with its status code, method, path, duration, and headers. They are in your site's **Requests** tab. Runtime logs Runtime logs come from your site's server-side code, so…",
     "breadcrumbs": [
       "Sites",
       "Concepts",
@@ -5865,6 +5887,28 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
       "Sites",
       "Rendering",
       "Static"
+    ]
+  },
+  {
+    "slug": "products/sites/runtime-lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires the build runtimes of Sites once their language version reaches end of life, and how to upgrade your site before it does.",
+    "excerpt": "Each site builds on a runtime version, such as or , which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. After the language version's end of life (EOL), it stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you. Sites that only serve static files use the runtime, which has no…",
+    "breadcrumbs": [
+      "Sites",
+      "Concepts",
+      "Runtime lifecycle"
+    ]
+  },
+  {
+    "slug": "products/sites/runtimes",
+    "title": "Runtimes",
+    "description": "The build runtimes and versions Sites can use on Appwrite Cloud, and when each version reaches end of life and is retired.",
+    "excerpt": "Each site builds on a runtime version, such as or , which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. Each framework has a default build runtime, which you can change in the site's **Settings**. The tables below list the versions available for Sites on Appwrite Cloud, and when Appwrite retires each of them. The runtime lifecycle explains what each stage means. - **End of life** is…",
+    "breadcrumbs": [
+      "Sites",
+      "Concepts",
+      "Runtimes"
     ]
   },
   {

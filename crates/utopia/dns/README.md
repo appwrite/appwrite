@@ -85,6 +85,22 @@ mail IN MX 10 www", None, 3600)?;
 }
 ```
 
+## Read a zone from its nameservers
+
+`zone::Reader` collects a zone's records from the nameservers serving it, for example to bring them along when a domain changes DNS provider. DNS cannot list a zone, so it asks for the names zones usually hold and the names their records point at. Records under other names need a zone file.
+
+```rust,no_run
+use utopia_dns::zone::Reader;
+
+fn main() -> Result<(), utopia_dns::Error> {
+    // The nameservers' addresses.
+    let reader = Reader::new(&["203.0.113.1", "203.0.113.2"])?;
+    let records = utopia_async::run(reader.read("example.com"))?;
+    println!("{} records", records.len());
+    Ok(())
+}
+```
+
 ## Serve
 
 A `Server` answers with a resolver; the `Network` adapter listens on UDP, TCP and DNS over HTTPS. `Handler::handle` is what the adapter calls for each packet, so a server can be tried without sockets.

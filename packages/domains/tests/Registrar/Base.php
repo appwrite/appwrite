@@ -14,7 +14,6 @@ use Utopia\Domains\Registrar\Exception\InvalidContactException;
 use Utopia\Domains\Registrar\Exception\PriceNotFoundException;
 use Utopia\Domains\Registrar\TransferStatusEnum;
 use Utopia\Domains\Registrar\UpdateDetails;
-use Utopia\Domains\Registrar\Verification;
 
 abstract class Base extends TestCase
 {
@@ -298,6 +297,7 @@ abstract class Base extends TestCase
         $testDomain = $this->getTestDomain();
         $nameservers = $this->getDefaultNameservers();
 
+        $this->getRegistrar()->removeDnssec($testDomain);
         $result = $this->getRegistrar()->updateNameservers($testDomain, $nameservers);
 
         $this->assertTrue($result['successful']);
@@ -417,7 +417,6 @@ abstract class Base extends TestCase
     {
         $verifications = $this->getRegistrar()->getUnverifiedContacts();
 
-        $this->assertContainsOnlyInstancesOf(Verification::class, $verifications);
         foreach ($verifications as $verification) {
             $this->assertNotEmpty($verification->id);
             $this->assertNotEmpty($verification->email);

@@ -13,6 +13,7 @@ use support::{
     ADA, Commands, OPENSSL_KEY, all_rows, bearer, document, fake_redis, key, platform_with, pools, remove_databases,
     seed, send_body, strings,
 };
+use utopia_database::Attribute;
 use utopia_telemetry::NoTelemetry;
 
 #[derive(Default)]
@@ -277,14 +278,9 @@ async fn job_snapshot_and_caller() {
     let key = key(&["executions.write"]);
     for caller in [ADA, ("x-appwrite-jwt", &token), ("x-appwrite-key", &key)] {
         let start = php_std::datetime::time();
-        let reply = dry(
-            &api,
-            "fn1",
-            &[caller],
-            json!({"async":true,"method":"PATCH","path":"/test?q=x",
-            "headers":{"Content-Type":"text/plain","X-Test":"private","agent":false,"empty":null},"body":"0"}),
-        )
-        .await;
+        let form = json!({"async":true,"method":"PATCH","path":"/test?q=x",
+            "headers":{"Content-Type":"text/plain","X-Test":"private","agent":false,"empty":null},"body":"0"});
+        let reply = dry(&api, "fn1", &[caller], form.clone()).await;
         assert_eq!(reply["status"], 202, "{}", reply["body"]["type"]);
         let queue = &reply["effects"]["queues"];
         assert_eq!(queue[0]["queue"], "v1-functions");
@@ -307,6 +303,8 @@ async fn job_snapshot_and_caller() {
         assert_eq!(claims["purpose"], "key");
         assert_eq!(claims["projectSequence"], job["project"]["$sequence"]);
         assert_eq!(claims["scopes"], json!(["users.read"]));
+        assert_eq!(claims["functionId"], "fn1");
+        assert!(claims.get("siteId").is_none());
         let snapshot = &queue[1]["payload"];
         assert_eq!(snapshot["execution"], job["execution"]);
         assert_eq!(snapshot["project"], job["project"]);
@@ -321,7 +319,7 @@ async fn job_snapshot_and_caller() {
         assert!(!reply["body"].to_string().contains("private"));
         if caller.0 == "x-appwrite-key" {
             let fixture: Value =
-                serde_json::from_str(include_str!("../../../../tests/e2e/Services/Functions/async-job.json")).unwrap();
+                serde_json::from_str(include_str!("../../../../tests/e2e/Support/Functions/async-job.json")).unwrap();
             assert_eq!(normalized(job), fixture);
             assert_eq!(execution["$permissions"], json!([]));
             assert_eq!(job["jwt"], "");
@@ -345,6 +343,16 @@ async fn job_snapshot_and_caller() {
             && m["region"] == api.state().config.region
             && m["resourcePath"] == "function/fn1"
             && m["status"] == 202));
+        // Another run of the same request sends as many bytes but for the time it took.
+        let again = dry(&api, "fn1", &[caller], form.clone()).await;
+        let sent = |reply: &Value| {
+            let jobs = reply["effects"]["queues"].as_array().unwrap();
+            let usage = jobs.iter().find(|job| job["queue"] == "v1-stats-usage").unwrap();
+            let metrics = usage["payload"]["metrics"].as_array().unwrap();
+            let outbound = metrics.iter().find(|m| m["key"] == "network.outbound").unwrap();
+            outbound["value"].as_u64().unwrap() - reply["speed"].as_str().unwrap().len() as u64
+        };
+        assert_eq!(sent(&reply), sent(&again));
     }
     assert_eq!(all_rows(&seeded.platform, &seeded.project).await, before);
     assert_eq!(shadow.blocked_total(), 0);
@@ -354,15 +362,26 @@ async fn job_snapshot_and_caller() {
 struct Failure {
     at: &'static str,
     calls: std::sync::Mutex<Vec<String>>,
+    finished: utopia_async::sync::Notify,
+    messages: std::sync::Mutex<Vec<Value>>,
 }
 impl appwrite_core::queue::Broker for Failure {
-    fn publish<'a>(&'a self, queue: &'a str, _: &'a Value) -> BoxFuture<'a, Result<(), String>> {
+    fn publish<'a>(&'a self, queue: &'a str, message: &'a Value) -> BoxFuture<'a, Result<(), String>> {
         self.calls.lock().unwrap().push(queue.to_owned());
+        self.messages.lock().unwrap().push(message.clone());
         Box::pin(async move { if queue == self.at { Err("no acknowledgement".into()) } else { Ok(()) } })
     }
 }
 struct Failing(Arc<Failure>);
 impl Hooks for Failing {
+    fn execution_usage<'a>(&'a self, context: &'a Context, message: &'a mut Value) -> BoxFuture<'a, ()> {
+        Box::pin(async move { message["edition"] = json!(context.project.id) })
+    }
+
+    fn shutdown<'a>(&'a self, _: &'a appwrite_core::platform::Finished) -> BoxFuture<'a, ()> {
+        Box::pin(async { self.0.finished.notify_one() })
+    }
+
     fn broker<'a>(
         &'a self,
         _: &'a appwrite_core::config::Config,
@@ -371,19 +390,53 @@ impl Hooks for Failing {
     }
 }
 
+async fn subscribe_webhook(seeded: &support::Seeded) {
+    let project = seeded.platform.get_document("projects", "p1", vec![], false).await.unwrap();
+    seeded
+        .platform
+        .create_document(
+            "webhooks",
+            document(
+                "hook",
+                &[],
+                &[
+                    ("projectInternalId", project.sequence().unwrap().clone()),
+                    ("enabled", true.into()),
+                    ("events", strings(&["functions.*.executions.*.create"])),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+}
+
 #[utopia_async::test]
 async fn no_retry_or_decline_once_publish_starts() {
     let pools = pools("uncertain").await;
-    seed(&pools).await;
-    for (at, status) in [("v1-functions", 500), ("v1-executions", 202), ("v1-stats-usage", 202)] {
-        let recorder = Arc::new(Failure { at, calls: Default::default() });
-        let api = platform_with(
+    let seeded = seed(&pools).await;
+    subscribe_webhook(&seeded).await;
+    for (at, status, step) in [
+        ("v1-functions", 500, "uncertain"),
+        ("v1-executions", 202, "waiting"),
+        ("v1-deletes", 202, "retention"),
+        ("v1-webhooks", 202, "event"),
+        ("v1-stats-usage", 202, "usage"),
+    ] {
+        let recorder = Arc::new(Failure {
+            at,
+            calls: Default::default(),
+            finished: Default::default(),
+            messages: Default::default(),
+        });
+        let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
+        let api = support::configured_platform(
             &pools,
             None,
             fake_redis(Commands::default()),
             None,
             Arc::new(Failing(recorder.clone())),
-            Arc::new(NoTelemetry),
+            telemetry.clone(),
+            |config| config.executions_limit_on_route = true,
         )
         .await;
         let reply = send_body(
@@ -396,13 +449,27 @@ async fn no_retry_or_decline_once_publish_starts() {
         .await;
         assert_eq!(reply.status, status, "{}", reply.kind());
         assert!(!reply.headers.contains_key("x-appwrite-unported-reason"));
+        // Webhooks and usage run in the background after the 202.
+        if status == 202 {
+            utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
+                .await
+                .expect("execution shutdown did not finish");
+        }
         let calls = recorder.calls.lock().unwrap();
-        assert_eq!(calls.iter().filter(|q| *q == "v1-functions").count(), 1);
         if status == 500 {
             assert_eq!(calls.as_slice(), ["v1-functions"]);
         } else {
-            assert_eq!(calls[..2], ["v1-functions", "v1-executions"]);
+            assert_eq!(
+                calls.as_slice(),
+                ["v1-functions", "v1-executions", "v1-deletes", "v1-webhooks", "v1-stats-usage"],
+                "{at}"
+            );
         }
+        let failures =
+            telemetry.points(utopia_telemetry::Kind::Counter, "functions.execution.publish.failures").expect(at);
+        assert_eq!(failures.len(), 1, "{at}");
+        assert_eq!(failures[0].value, utopia_telemetry::Number::Int(1));
+        assert_eq!(failures[0].attributes, [("step".to_owned(), step.into())]);
     }
     remove_databases("uncertain");
 }
@@ -411,29 +478,13 @@ async fn no_retry_or_decline_once_publish_starts() {
 async fn subscribers_get_only_the_rendered_execution() {
     let pools = pools("subscribers").await;
     let seeded = seed(&pools).await;
+    // Put the only subscriber beyond the first page of the sequence cursor.
+    for i in 0..100 {
+        seeded.project.create_document("functions", document(&format!("other{i}"), &[], &[])).await.unwrap();
+    }
     let events = strings(&["functions.*.executions.*.create"]);
-    seeded
-        .project
-        .create_document("functions", document("listener", &[], &[("events", events.clone())]))
-        .await
-        .unwrap();
-    let project = seeded.platform.get_document("projects", "p1", vec![], false).await.unwrap();
-    seeded
-        .platform
-        .create_document(
-            "webhooks",
-            document(
-                "hook",
-                &[],
-                &[
-                    ("projectInternalId", project.sequence().unwrap().clone()),
-                    ("enabled", true.into()),
-                    ("events", events),
-                ],
-            ),
-        )
-        .await
-        .unwrap();
+    seeded.project.create_document("functions", document("listener", &[], &[("events", events)])).await.unwrap();
+    subscribe_webhook(&seeded).await;
     let api = platform_with(
         &pools,
         None,
@@ -454,6 +505,11 @@ async fn subscribers_get_only_the_rendered_execution() {
     for queue in ["v1-functions", "v1-webhooks"] {
         let event = queues.iter().skip(2).find(|q| q["queue"] == queue).expect(queue);
         assert_eq!(event["payload"]["payload"], reply["body"]);
+        if queue == "v1-functions" {
+            for field in ["function", "functionId", "deployment", "execution"] {
+                assert_eq!(event["payload"].get(field), Some(&Value::Null), "{field}");
+            }
+        }
         assert_eq!(
             event["payload"]["events"][0],
             format!("functions.fn1.executions.{}.create", reply["body"]["$id"].as_str().unwrap())
@@ -461,6 +517,78 @@ async fn subscribers_get_only_the_rendered_execution() {
         assert!(!event.to_string().contains("private"));
     }
     remove_databases("subscribers");
+}
+
+#[utopia_async::test]
+async fn a_failed_subscriber_lookup_is_retried_counted_and_not_cached() {
+    let pools = pools("lookup").await;
+    let seeded = seed(&pools).await;
+    subscribe_webhook(&seeded).await;
+    // The invoked function still loads. Only the subscriber scan selects this attribute.
+    seeded.project.delete_attribute("functions", "events").await.unwrap();
+
+    for (failures, sent) in [(1, 1), (0, 2)] {
+        let recorder = Arc::new(Failure {
+            at: "none",
+            calls: Default::default(),
+            finished: Default::default(),
+            messages: Default::default(),
+        });
+        let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
+        let api = support::configured_platform(
+            &pools,
+            None,
+            fake_redis(Commands::default()),
+            None,
+            Arc::new(Failing(recorder.clone())),
+            telemetry.clone(),
+            |_| {},
+        )
+        .await;
+        let reply = send_body(
+            &api,
+            "POST",
+            "/v1/functions/fn1/executions",
+            &[("content-type", "application/json")],
+            r#"{"async":true}"#.into(),
+        )
+        .await;
+        assert_eq!(reply.status, 202, "{}", reply.kind());
+        utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
+            .await
+            .expect("execution shutdown did not finish");
+
+        // The job itself, then the subscriber message once the lookup works.
+        let calls = recorder.calls.lock().unwrap().clone();
+        assert_eq!(calls.iter().filter(|q| *q == "v1-functions").count(), sent, "{calls:?}");
+        for queue in ["v1-webhooks", "v1-stats-usage"] {
+            assert_eq!(calls.iter().filter(|q| *q == queue).count(), 1, "{calls:?}");
+        }
+        // Each try reads the cached list first, and only a full scan is saved.
+        let operations = |name: &str| {
+            let points = telemetry.points(utopia_telemetry::Kind::Histogram, "cache.operation.duration").unwrap();
+            points.iter().filter(|p| p.attributes.contains(&("operation".to_owned(), name.into()))).count()
+        };
+        assert_eq!(operations("loadNative"), failures + 1);
+        assert_eq!(operations("saveNativeWithLease"), 1 - failures);
+        let points =
+            telemetry.points(utopia_telemetry::Kind::Counter, "functions.events.lookup.failures").unwrap_or_default();
+        assert_eq!(points.len(), failures);
+        if let [point] = points.as_slice() {
+            assert_eq!(point.value, utopia_telemetry::Number::Int(1));
+            let attributes = [("route".to_owned(), "createExecution".into()), ("reason".to_owned(), "error".into())];
+            assert_eq!(point.attributes, attributes);
+
+            seeded.project.create_attribute("functions", Attribute::string("events", 256).array(true)).await.unwrap();
+            let events = strings(&["functions.*.executions.*.create"]);
+            seeded
+                .project
+                .create_document("functions", document("listener", &[], &[("events", events)]))
+                .await
+                .unwrap();
+        }
+    }
+    remove_databases("lookup");
 }
 
 fn normalized(job: &Value) -> Value {
@@ -540,7 +668,7 @@ async fn replay_and_body_limit() {
     )
     .await;
     let fixture: Value =
-        serde_json::from_str(include_str!("../../../../tests/e2e/Services/Functions/async-job.json")).unwrap();
+        serde_json::from_str(include_str!("../../../../tests/e2e/Support/Functions/async-job.json")).unwrap();
     let mut deployment = fixture["deployment"].clone();
     deployment["$collection"] = json!("deployments");
     deployment["$permissions"] = json!([]);
@@ -566,4 +694,128 @@ async fn replay_and_body_limit() {
         assert_eq!(reply["status"], status);
     }
     remove_databases("replay");
+}
+
+// One executor answer on a local socket; returns its URL and the request it got.
+fn executor(answer: &'static str) -> (String, Arc<std::sync::Mutex<String>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let seen = Arc::new(std::sync::Mutex::new(String::new()));
+    let captured = seen.clone();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 8192];
+        loop {
+            let n = socket.read(&mut chunk).unwrap();
+            buf.extend_from_slice(&chunk[..n]);
+            let text = String::from_utf8_lossy(&buf).into_owned();
+            if let Some(end) = text.find("\r\n\r\n") {
+                let length = text[..end]
+                    .lines()
+                    .find_map(|l| {
+                        l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse().ok())
+                    })
+                    .unwrap_or(0);
+                if n == 0 || buf.len() >= end + 4 + length {
+                    break;
+                }
+            }
+            if n == 0 {
+                break;
+            }
+        }
+        *captured.lock().unwrap() = String::from_utf8_lossy(&buf).into_owned();
+        let _ = socket.write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                answer.len()
+            )
+            .as_bytes(),
+        );
+    });
+    (url, seen)
+}
+
+#[utopia_async::test]
+async fn sync_executions_run_on_the_executor() {
+    let pools = pools("sync").await;
+    let seeded = seed(&pools).await;
+    let db = &seeded.project;
+    db.create_attribute("functions", Attribute::string("version", 16)).await.unwrap();
+    db.create_attribute("functions", Attribute::string("framework", 64)).await.unwrap();
+    db.create_attribute("deployments", Attribute::string("startCommand", 256)).await.unwrap();
+    let function = document("fn1", &[], &[("version", "v5".into()), ("framework", "nestjs".into())]);
+    db.update_document("functions", "fn1", function).await.unwrap();
+    // Console persists the framework default. It runs from the server root, not the source directory.
+    let deployment = document("d1", &[], &[("startCommand", "bash helpers/express/server.sh".into())]);
+    db.update_document("deployments", "d1", deployment).await.unwrap();
+
+    let (url, seen) = executor(
+        r#"{"statusCode":201,"body":"hello","headers":{"content-type":"text/plain","x-private":"1"},"logs":"log","errors":""}"#,
+    );
+    let recorder = Arc::new(Failure {
+        at: "",
+        calls: Default::default(),
+        finished: Default::default(),
+        messages: Default::default(),
+    });
+    let api = support::configured_platform(
+        &pools,
+        None,
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(Failing(recorder.clone())),
+        Arc::new(NoTelemetry),
+        |config| config.executor_host = url,
+    )
+    .await;
+    // A multipart reply must be declined before consuming the one executor answer.
+    let declined = send_body(
+        &api,
+        "POST",
+        "/v1/functions/fn1/executions",
+        &[("content-type", "application/json"), ("accept", "multipart/form-data, application/json")],
+        "{}".into(),
+    )
+    .await;
+    assert_eq!(declined.status, 405);
+    assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("executionForm"));
+    assert!(seen.lock().unwrap().is_empty());
+
+    let reply = send_body(
+        &api,
+        "POST",
+        "/v1/functions/fn1/executions",
+        &[("content-type", "application/json"), ("accept", "application/json")],
+        r#"{"async":false,"body":"ping","path":"/x"}"#.into(),
+    )
+    .await;
+    assert_eq!(reply.status, 201, "{}", reply.kind());
+    assert!(!reply.headers.contains_key("x-appwrite-unported-reason"));
+    assert_eq!(reply.body["status"], "completed");
+    assert_eq!(reply.body["responseStatusCode"], 201);
+    assert_eq!(reply.body["responseBody"], "hello");
+    // The model keeps logs for keys.
+    assert_eq!(reply.body["logs"], "");
+    // The stored headers keep the allowlist; the reply carries them all plus the execution id.
+    let names: Vec<_> = reply.body["responseHeaders"].as_array().unwrap().iter().map(|h| h["name"].clone()).collect();
+    assert_eq!(names, ["content-type", "x-private", "x-appwrite-execution-id"]);
+    let request = seen.lock().unwrap().clone();
+    assert!(request.contains("APPWRITE_FUNCTION_ID") && request.contains("ping"));
+    assert!(request.contains(r#"nohup helpers/start.sh "bash helpers/express/server.sh""#));
+    utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
+        .await
+        .expect("execution shutdown did not finish");
+    let calls = recorder.calls.lock().unwrap();
+    assert!(calls.starts_with(&["v1-executions".to_owned(), "v1-stats-usage".to_owned()]), "{calls:?}");
+    assert!(!calls.contains(&"v1-functions".to_owned()));
+    // The edition completes the execution's usage. The request's own goes through `Hooks::usage`.
+    let messages = recorder.messages.lock().unwrap();
+    let usage: Vec<_> = messages.iter().filter(|message| message["metrics"].is_array()).collect();
+    assert_eq!(usage.len(), 2);
+    assert_eq!((&usage[0]["metrics"][0]["key"], &usage[0]["edition"]), (&json!("executions"), &json!("p1")));
+    assert!(usage[1].get("edition").is_none());
+    remove_databases("sync");
 }

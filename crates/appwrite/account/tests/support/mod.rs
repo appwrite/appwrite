@@ -24,6 +24,7 @@ use utopia_cache::{Adapter, DynAdapter, Memory};
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Attribute, Collection, Database, Document, Index, PermissionType, Value};
+use utopia_telemetry::{Kind, MemoryTelemetry};
 
 /// What signs JWTs (`_APP_OPENSSL_KEY_V1`) in these tests.
 pub const OPENSSL_KEY: &str = "account-test-openssl-key";
@@ -747,13 +748,29 @@ pub async fn platform_configured(
     hooks: Arc<dyn Hooks>,
     configure: impl FnOnce(&mut Config),
 ) -> Platform {
+    let metrics = Arc::new(MemoryTelemetry::new());
+    platform_measured(pools, cache, redis_port, shadow, edition, hooks, metrics, configure).await
+}
+
+/// [`platform_configured`], its metrics recorded in `metrics`.
+#[allow(clippy::too_many_arguments)]
+pub async fn platform_measured(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+    hooks: Arc<dyn Hooks>,
+    metrics: Arc<MemoryTelemetry>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
-    config.openssl_key = OPENSSL_KEY.to_owned();
-    config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
+    config.signing_key = OPENSSL_KEY.to_owned();
+    config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
@@ -765,7 +782,7 @@ pub async fn platform_configured(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
+    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap().with_telemetry(metrics);
     Platform::new(Arc::new(state))
 }
 
@@ -855,6 +872,7 @@ pub struct Stack {
     pub sent: Arguments,
     /// The databases' connections, for a second platform over them.
     pub pools: HashMap<String, Connections>,
+    pub metrics: Arc<MemoryTelemetry>,
 }
 
 pub async fn stack(test: &str, auths: &str) -> Stack {
@@ -869,10 +887,11 @@ pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&m
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
     let hooks: Arc<dyn Hooks> = Arc::new(DefaultHooks);
-    let platform = platform_configured(&pools, cache.clone(), redis, None, "cloud", hooks, configure)
+    let metrics = Arc::new(MemoryTelemetry::new());
+    let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), configure)
         .await
         .module(&appwrite_account::Account);
-    Stack { platform, console, db, cache, sent, pools }
+    Stack { platform, console, db, cache, sent, pools, metrics }
 }
 
 /// [`stack`] with the mock OAuth2 provider's routes too.
@@ -883,14 +902,27 @@ pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
     let hooks: Arc<dyn Hooks> = Arc::new(DefaultHooks);
-    let platform = platform_configured(&pools, cache.clone(), redis, None, "cloud", hooks, |_| {})
+    let metrics = Arc::new(MemoryTelemetry::new());
+    let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), |_| {})
         .await
         .module(&appwrite_account::Account)
         .module(&appwrite_account::mock::Mock);
-    Stack { platform, console, db, cache, sent, pools }
+    Stack { platform, console, db, cache, sent, pools, metrics }
 }
 
 impl Stack {
+    /// The requests to `route` counted (`rust.writes.results`) under `result`.
+    pub fn results(&self, route: &str, result: &str) -> f64 {
+        let expected = [("http.route", route), ("result", result)];
+        let points = self.metrics.points(Kind::Counter, "rust.writes.results").unwrap_or_default();
+        let counted = |point: &&utopia_telemetry::Point| {
+            expected
+                .iter()
+                .all(|(name, value)| point.attributes.iter().any(|(n, v)| n == name && *v == (*value).into()))
+        };
+        points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
+    }
+
     pub async fn send(&self, method: &str, target: &str, headers: &[(&str, &str)], body: Json) -> Answer {
         send_json(&self.platform, method, target, headers, Some(&body)).await
     }

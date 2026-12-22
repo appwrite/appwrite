@@ -293,6 +293,10 @@ impl Adapter for Spy {
         self
     }
 
+    fn pool_name(&self) -> Option<&str> {
+        self.inner.pool_name()
+    }
+
     fn capabilities(&self) -> Capabilities {
         let mut capabilities = self.inner.capabilities();
         for c in self.added.lock().unwrap().iter() {
@@ -309,6 +313,10 @@ impl Adapter for Spy {
             return false;
         }
         self.added.lock().unwrap().contains(&capability) || self.inner.supports(capability)
+    }
+
+    fn shares_reads(&self) -> bool {
+        self.inner.shares_reads()
     }
 
     fn limits(&self) -> Arc<Limits> {
@@ -799,6 +807,14 @@ impl Adapter for Spy {
 
     fn served_by_replica(&self) -> bool {
         self.inner.served_by_replica()
+    }
+
+    fn locks_rows(&self) -> bool {
+        self.inner.locks_rows()
+    }
+
+    fn engine_name(&self) -> &'static str {
+        self.inner.engine_name()
     }
 }
 

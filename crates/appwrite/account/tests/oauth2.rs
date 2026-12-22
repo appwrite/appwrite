@@ -101,6 +101,8 @@ fn location(answer: &Answer) -> &str {
     answer.headers.get("location").map(String::as_str).unwrap_or_default()
 }
 
+const REDIRECT: &str = "/v1/account/sessions/oauth2/:provider/redirect";
+
 /// Starts a flow at `start` and follows the provider back to the redirect with code `abcdef`.
 async fn sign_in(platform: &Platform, start: &str, headers: &[(&str, &str)]) -> Answer {
     let started = get(platform, start, headers).await;
@@ -186,6 +188,8 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     let traded = stack.send("POST", "/v1/account/sessions/token", &[], exchange).await;
     assert_eq!(traded.status, 201, "{}", traded.body);
     assert_eq!(traded.body["provider"], json!("mock"));
+    assert_eq!(stack.results(REDIRECT, "success"), 2.0);
+    assert_eq!(stack.results("/v1/account/sessions/oauth2/:provider", "success"), 0.0, "a start signs nobody in");
     remove_databases("oauth2_sign_in");
 }
 
@@ -205,6 +209,7 @@ async fn a_redirect_without_the_browser_s_nonce_goes_to_the_failure_url() {
     let error: Json = serde_json::from_str(query(to)["error"].as_str().unwrap()).unwrap();
     assert_eq!(error["type"], json!("user_oauth2_state_invalid"));
     assert_eq!(error["code"], json!(401));
+    assert_eq!(["success", "validation"].map(|result| stack.results(REDIRECT, result)), [0.0, 1.0]);
     remove_databases("oauth2_state");
 }
 
@@ -261,4 +266,88 @@ async fn the_mock_provider_refuses_a_wrong_secret() {
     let user = get(&platform, "/v1/mock/tests/general/oauth2/user-no-email?token=123456", &[]).await;
     assert_eq!(user.body, json!({"id": 3, "name": "User Name NoEmail"}));
     remove_databases("oauth2_mock");
+}
+
+/// Cloud gives the Console its provider settings from the process environment. Model a
+/// split deployment without changing the environment shared by the test process.
+struct ConsoleProviders;
+
+impl appwrite_core::platform::Hooks for ConsoleProviders {
+    fn init<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<()>> {
+        let project = Arc::make_mut(&mut context.project);
+        project.oauth_providers = json!({
+            "githubEnabled": true, "githubAppid": "fixture", "githubSecret": "",
+            "googleEnabled": true, "googleAppid": "fixture", "googleSecret": "fixture",
+        });
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[utopia_async::test]
+async fn only_an_incomplete_console_provider_uses_the_php_fallback() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+
+    let stack = stack("oauth2_console_config", "{}").await;
+    let php = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", php.local_addr().unwrap());
+    let platform = platform_configured(
+        &stack.pools,
+        stack.cache.clone(),
+        support::fake_redis(Commands::default()),
+        None,
+        "cloud",
+        Arc::new(ConsoleProviders),
+        |config| config.fallback = Some(endpoint),
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let server = std::thread::spawn(move || {
+        for stream in php.incoming().take(3) {
+            let mut reader = BufReader::new(stream.unwrap());
+            for line in reader.by_ref().lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            reader.get_mut().write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").unwrap();
+        }
+    });
+    let console = &[("x-appwrite-project", "console")];
+    let path = "/v1/account/sessions/oauth2/github";
+    let standalone = platform_configured(
+        &stack.pools,
+        stack.cache.clone(),
+        support::fake_redis(Commands::default()),
+        None,
+        "cloud",
+        Arc::new(ConsoleProviders),
+        |config| config.fallback = None,
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let incomplete = get(&standalone, path, console).await;
+    assert_eq!(incomplete.status, 412);
+    assert!(incomplete.headers["content-type"].starts_with("text/html"));
+    assert!(incomplete.body.as_str().unwrap().contains("Please configure the provider app ID and app secret key"));
+    assert!(!incomplete.headers.contains_key("set-cookie"));
+
+    let sdk = get(&standalone, path, &[("x-appwrite-project", "console"), ("x-sdk-name", "Web")]).await;
+    assert_eq!(sdk.status, 412);
+    assert_eq!(sdk.body["type"], "project_provider_disabled");
+
+    let project = get(&platform, path, &[]).await;
+    assert_eq!(project.status, 412);
+    assert!(project.body.to_string().contains("Please configure the provider app ID"));
+    assert_eq!(get(&platform, "/v1/account/sessions/oauth2/google", console).await.status, 301);
+    for target in [path, "/v1/account/tokens/oauth2/github", "/v1/account/sessions/oauth2/github/redirect"] {
+        let answer = get(&platform, target, console).await;
+        assert_eq!(answer.status, 204);
+        assert!(!answer.headers.contains_key("set-cookie"));
+    }
+    server.join().unwrap();
+    remove_databases("oauth2_console_config");
 }

@@ -579,6 +579,7 @@ Use the status-style badge variants so all badges share the same design (tinted 
 - `messaging` - Email, push, SMS, providers, topics → `services/messaging.ts`
 - `sites`, `migrations`, `proxy`, `tokens`, `graphql`, `realtime`, `health`, `locale`, `project` → See service files
 - `reviews` - AI code review of GitHub pull requests: reviews with their findings, and the repositories they run for → **not** from the SDK yet. `sdk.forProject(id).reviews` is the hand-written client in `@/lib/appwrite/reviews`. Keep it in step with `src/Appwrite/Platform/Modules/Reviews`, and delete it for the generated service once a Console SDK release carries it. The Review section shows only when `features.reviews` is on and console variables report `_APP_REVIEWS_ENABLED` (`isReviewsEnabled`), because self-hosted instances run the review service only when they opt in.
+- `ai` - AI generations (text, image, speech, video), model providers with the models they offer, guardrails, and the project's AI data policy → `services/ai.ts`; the data policy is `project.updateAIDataPolicy`, read with `project.getPolicy`. Read `createTextGenerationStream` through `readTextGenerationStream` (`@/lib/ai/text-stream`), which adds an `AbortSignal` to it. The AI product is Cloud only, behind `features.ai`, and needs a plan with `supportsAI` (`shared/AIPlanGate.tsx`). A guardrail checks only the API keys, functions and sites whose `guardrailIds` list it: pick them with `shared/GuardrailsPicker.tsx`.
 
 **Usage**: Always check service files for exact method signatures. Methods support object/positional args. List methods support `queries`, `search`, `total`.
 
@@ -1708,6 +1709,25 @@ After flagging a post:
 
 1. Run `bun run generate:blog-manifest` and `bun run generate:cover-manifest`, and commit the regenerated files.
 2. Run `bun run lint:removed-blog-links` (also in CI) and remove every link it reports: drop "related reading" list items and `arrow_link` blocks, unwrap or rewrite inline links so the sentence still reads well. Point legacy redirects that targeted the post at `/home`.
+
+### Runtime version tables
+
+The version tables on the runtimes page and the runtime lifecycle page are generated, and have no fixed column widths so they fit the docs column. Never edit the `src/content/docs-partials/runtimes-*.md` partials by hand.
+
+- **Source of truth:** `src/lib/docs/runtimes.json`. It holds each version's architectures, upstream end-of-life date and `deprecated` flag (copied from the runtime catalog), and the lists of runtimes enabled on Appwrite Cloud.
+- **When it changes:**
+  - a release of `appwrite/runtimes` adds or removes a version;
+  - Cloud enables or disables a runtime;
+  - an upstream end-of-life date is set.
+- **`asOf`:** the date the per-runtime summary ("next end of life") is computed from. Move it to today whenever you edit the file.
+- **Sites frameworks:** the framework table reads each framework's default `buildRuntime` from `app/config/frameworks.json` at the repository root (`APPWRITE_REPO` overrides the path), so regenerate after changing a default.
+- **Sites runtimes page:** `src/content/docs/products/sites/runtimes` has one section per runtime with a version in the Cloud Sites list, each including `runtimes-sites-<id>.md`. When Cloud enables Sites on another runtime, add its section there.
+- **After editing it:** run `bun run generate:runtime-docs` (`generate:docs` runs it too) and commit the regenerated partials.
+- **How stages are dated:**
+  - Dates come only for runtimes whose `policy` is `fixed` and whose version has an end of life.
+  - Stages count from the end of life, or from `schedule.announced` (the day the schedule was published) when that is later. Builds are blocked `frozenAfterMonths` after it, and the version is migrated `migratedAfterMonths` after it.
+  - Versions counted from the announcement month form the first cohort (`runtimes-cohort.md`), one row per runtime. Never move `announced` later once published: it would push the first cohort's dates back.
+  - Every other version shows a dash.
 
 ### Static OG images
 

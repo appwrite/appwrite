@@ -16,6 +16,7 @@
 //! PHP: replaces the Swoole and FPM adapters, keeping the behaviour the
 //! Swoole adapter defines (`max_concurrency`, `max_wait_time`).
 
+pub(crate) mod after_send;
 mod app;
 mod compression_layer;
 mod header_timer;
@@ -112,19 +113,24 @@ where
         utopia_async::spawn(async move {
             let keep_alive = options.keep_alive;
             let header_read_timeout = options.header_read_timeout;
+            let pending = after_send::Pending::default();
+            let io = after_send::Flush(Io::new(stream), pending.clone());
             let service = service_fn(move |req: hyper::Request<Incoming>| {
                 let app = app.clone();
                 let options = options.clone();
                 let in_flight = in_flight.clone();
                 let buffered = buffered.clone();
-                detached(app, req, remote, options, in_flight, buffered)
+                let pending = pending.clone();
+                async move {
+                    detached(app, req, remote, options, in_flight, buffered).await.map(|response| pending.arm(response))
+                }
             });
             let conn = http1::Builder::new()
                 .keep_alive(keep_alive)
                 .title_case_headers(true)
                 .timer(HeaderTimer::default())
                 .header_read_timeout(header_read_timeout)
-                .serve_connection(Io::new(stream), service);
+                .serve_connection(io, service);
             utopia_async::pin!(conn);
             utopia_async::select! {
                 result = conn.as_mut() => {
@@ -140,6 +146,9 @@ where
         });
     }
 
+    // Stop new TCP handshakes while accepted connections drain. Leaving the
+    // listener open here queues requests that no task will ever accept.
+    drop(listener);
     let _ = stop_tx.send(true);
     // Drain: wait for in-flight requests, up to the grace period.
     let deadline = std::time::Instant::now() + options.shutdown_grace;

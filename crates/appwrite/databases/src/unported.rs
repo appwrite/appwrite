@@ -10,7 +10,7 @@ use appwrite_core::unported::Reason;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unported {
     /// A `transactionId`: a read or a staged write that needs what the port of `TransactionState`
-    /// does not replay, a staged write of a collection with relationships, or a staged upsert,
+    /// does not replay, a staged write of a collection with relationships, a staged upsert, or a batch staging an upsert,
     /// increment or decrement.
     Transaction,
     /// A database whose `database` DSN names another server than the project's (a dedicated
@@ -37,12 +37,10 @@ pub enum Unported {
     DatabaseReplicas,
     /// A schema type without a Rust response model.
     SchemaModel,
-    /// A transaction list shares the database get path.
-    TransactionList,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 13] = [
+pub const ALL: [Unported; 12] = [
     Unported::Transaction,
     Unported::DedicatedDatabase,
     Unported::Join,
@@ -55,7 +53,6 @@ pub const ALL: [Unported; 13] = [
     Unported::PoolWait,
     Unported::DatabaseReplicas,
     Unported::SchemaModel,
-    Unported::TransactionList,
 ];
 
 impl Reason for Unported {
@@ -73,7 +70,6 @@ impl Reason for Unported {
             Unported::PoolWait => "poolWait",
             Unported::DatabaseReplicas => "databaseReplicas",
             Unported::SchemaModel => "schemaModel",
-            Unported::TransactionList => "transactionList",
         }
     }
 
@@ -91,7 +87,6 @@ impl Reason for Unported {
             Unported::PoolWait => "Lists wait long for the database's connections here.",
             Unported::DatabaseReplicas => "Cloud database replica details are served by PHP.",
             Unported::SchemaModel => "This schema model is served by PHP.",
-            Unported::TransactionList => "Transaction lists are served by PHP.",
         }
     }
 }
@@ -136,7 +131,6 @@ mod tests {
                 "poolWait",
                 "databaseReplicas",
                 "schemaModel",
-                "transactionList"
             ]
         );
     }

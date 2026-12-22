@@ -964,4 +964,30 @@ export const heMongoDictionary: Record<string, string> = {
   'Backups could not be loaded': 'לא ניתן היה לטעון את הגיבויים',
   'Database settings could not be loaded':
     'לא ניתן היה לטעון את הגדרות מסד הנתונים',
+  'The plan MongoDB picks for the query and the indexes it uses. The query itself does not run.':
+    'התוכנית ש-MongoDB בוחר לשאילתה והאינדקסים שהוא משתמש בהם. השאילתה עצמה לא רצה.',
+  'Connections open to this database at the latest metrics sample.':
+    'החיבורים הפתוחים למסד הנתונים הזה בדגימת המדדים האחרונה.',
+  'Data and indexes this database stores on disk, from the storage stats of its collections, compared to provisioned capacity.':
+    'הנתונים והאינדקסים שמסד הנתונים הזה שומר בדיסק, לפי נתוני האחסון של האוספים שלו, בהשוואה לקיבולת שהוקצתה.',
+  'Documents stored in this database and their average size, from the storage stats of its collections. Time series collections count their buckets, not their measurements.':
+    'המסמכים השמורים במסד הנתונים הזה וגודלם הממוצע, לפי נתוני האחסון של האוספים שלו. אוספי סדרות זמן נספרים לפי הדליים שלהם, לא לפי המדידות.',
+  'Connections are not available in the Console':
+    'החיבורים אינם זמינים בקונסולה',
+  'Listing and ending connections needs $currentOp and killOp, which the Console cannot run on this database. Connect with mongosh and run db.currentOp() to see them. The Monitor tab charts how many connections are open.':
+    'הצגה וסגירה של חיבורים דורשות את $currentOp ואת killOp, שהקונסולה לא יכולה להריץ במסד הנתונים הזה. התחברו עם mongosh והריצו db.currentOp() כדי לראות אותם. הלשונית Monitor מציגה בתרשים כמה חיבורים פתוחים.',
+  'The Console cannot read or change the profiler on this database, because it cannot run the profile command. To record slow operations, connect with mongosh and run db.setProfilingLevel(1, { slowms: 100 }). Operations it records appear below.':
+    'הקונסולה לא יכולה לקרוא או לשנות את ה-profiler במסד הנתונים הזה, כי היא לא יכולה להריץ את הפקודה profile. כדי לתעד פעולות איטיות, התחברו עם mongosh והריצו db.setProfilingLevel(1, { slowms: 100 }). הפעולות שהוא מתעד יופיעו למטה.',
+  'Operations the profiler records appear here. It records nothing until it is turned on.':
+    'הפעולות שה-profiler מתעד מופיעות כאן. הוא לא מתעד דבר עד שמפעילים אותו.',
+  'Renaming needs the renameCollection command, which the Console cannot run on this database. Connect with mongosh to rename the collection.':
+    'שינוי שם דורש את הפקודה renameCollection, שהקונסולה לא יכולה להריץ במסד הנתונים הזה. התחברו עם mongosh כדי לשנות את שם האוסף.',
+  'Checking needs the validate command, which the Console cannot run on this database. Connect with mongosh and run db.collection.validate().':
+    'הבדיקה דורשת את הפקודה validate, שהקונסולה לא יכולה להריץ במסד הנתונים הזה. התחברו עם mongosh והריצו db.collection.validate().',
+  'Custom field': 'שדה מותאם אישית',
+  'This filter uses operators the filter list cannot show. Edit it in Advanced.':
+    'המסנן הזה משתמש באופרטורים שרשימת המסננים לא יכולה להציג. ערכו אותו במצב מתקדם.',
+  'Hide the query editor': 'הסתרת עורך השאילתה',
+  'Write the query as text, with projection, sort and other options':
+    'כתיבת השאילתה כטקסט, עם הטלה, מיון ואפשרויות נוספות',
 }

@@ -42,3 +42,45 @@ async fn send_sms(provider: Provider, number: String, content: String) -> Result
     send(&sender, &Sms { content, ..Default::default() }, &[number]).await
 }
 ```
+
+## Push
+
+Enable the `push` feature for `push::Apns`, `push::Fcm` and the local
+`push::Mock` request catcher. Both providers multiplex over HTTP/2. APNS uses a P-256 signing key.
+FCM accepts service account JSON and caches each access token until shortly before expiry. APNS reuses
+its signed token for up to 59 minutes. Both accept up to 5000 devices and send at most 25 requests at once.
+An expired device gets `Status::Expired`. A proven connection failure before sending, HTTP 429 or HTTP 503
+allows retry. Lost replies, HTTP 408, other 5xx responses and unexpected non-error statuses get
+`Status::Unconfirmed` and are never replayed. FCM 401 and the APNS reasons `ExpiredProviderToken` and
+`InvalidProviderToken` trigger one credential refresh and one retry for just the devices refused for that
+reason. A second token refusal is final. FCM exchanges the credential once for the retry batch.
+APNS signs a new token locally.
+
+Run `cargo test -p utopia-messaging --features push` to exercise local
+HTTP/2 negotiation, generated signing keys and recorded requests.
+With the repository PHP dependencies installed, run
+`php crates/utopia/messaging/tests/fixtures/push.php` from the repository root
+to verify the same payload fixtures against PHP. Both suites generate ephemeral
+signing keys and intercept all provider requests.
+
+### Custom SMS adapters
+
+Run `cargo add async-trait@0.1` in your crate. The example uses the
+`#[async_trait::async_trait]` macro, which requires a direct dependency.
+
+Implement `Adapter<Sms>` for one attempt and return a status for each destination
+in input order. This example accepts messages locally.
+
+```rust
+use utopia_messaging::{Adapter, Channel, Error, Sms, Status};
+struct Local;
+#[async_trait::async_trait]
+impl Adapter<Sms> for Local {
+    fn name(&self) -> &'static str { "Local" }
+    fn channel(&self) -> Channel { Channel::Sms }
+    fn max_messages_per_request(&self) -> usize { 1 }
+    async fn process(&self, _: &Sms, to: &[String]) -> Result<Vec<Status>, Error> {
+        Ok(vec![Status::Success; to.len()])
+    }
+}
+```

@@ -113,7 +113,7 @@ where
 }
 
 async fn serve_tls(require_client_cert: bool, tls12_only: bool) -> SocketAddr {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(SERVER_CERT).map(|c| c.unwrap()).collect();
     let key = PrivateKeyDer::from_pem_slice(SERVER_KEY).unwrap();
 

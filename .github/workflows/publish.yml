@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-publish:
     name: Build and Publish
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-build-publish/runner=image
 
     steps:
     - name: Checkout repository
@@ -56,7 +56,7 @@ jobs:
 
   rust-apps:
     name: Build and Publish / ${{ matrix.app }}
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-rust-apps-${{ strategy.job-index }}/runner=image
     strategy:
       fail-fast: false
       matrix:

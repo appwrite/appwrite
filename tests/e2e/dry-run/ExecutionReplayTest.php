@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\DryRun;
 
+use Appwrite\Auth\SigningKey;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
@@ -18,7 +19,7 @@ final class ExecutionReplayTest extends Scope
 
     public function testImmediateExecutionReplay(): void
     {
-        $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/../Services/Functions/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
+        $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/../Support/Functions/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
         $project = $this->getProject();
         $shadow = \curl_init('http://appwrite-rust-shadow/v1/functions/fn1/executions');
         $this->assertNotFalse($shadow);
@@ -32,7 +33,7 @@ final class ExecutionReplayTest extends Scope
                 'X-Appwrite-Key: ' . $project['apiKey'],
                 'X-Appwrite-Shadow: 1',
                 'X-Appwrite-Shadow-Effects: 1',
-                'X-Appwrite-Shadow-Key: ' . \hash_hmac('sha256', 'rust-shadow', \getenv('_APP_OPENSSL_KEY_V1') ?: ''),
+                'X-Appwrite-Shadow-Key: ' . \hash_hmac('sha256', 'rust-shadow', SigningKey::current()),
             ],
         ]);
         $state = [

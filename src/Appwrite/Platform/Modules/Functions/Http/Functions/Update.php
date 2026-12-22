@@ -276,7 +276,7 @@ class Update extends Base
         }
 
         // Git disconnect logic. Disconnecting only when providerRepositoryId is empty, allowing for continue updates without disconnecting git
-        if ($isConnected && ($providerRepositoryId !== null && empty($providerRepositoryId))) {
+        if ($isConnected && empty($providerRepositoryId)) {
             $repositories = $dbForPlatform->find('repositories', [
                 Query::equal('projectInternalId', [$project->getSequence()]),
                 Query::equal('resourceInternalId', [$function->getSequence()]),

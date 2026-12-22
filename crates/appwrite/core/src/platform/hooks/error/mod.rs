@@ -22,11 +22,16 @@ use crate::response::ErrorModel;
 pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     let state = &context.state;
     let error = edition(&*state.hooks, error, utopia_database::adapter::pool::may_have_applied());
+    if context.route.has_group(crate::platform::Group::S3) {
+        failed(state, Some(context), &error);
+        return s3_xml(&error, context.request.uri());
+    }
     // Routes labelled `error` show browsers the error page; SDKs send
     // `accept: text/html` too, so only requests without `x-sdk-name`. An error thrown with its
     // own view (the router's refusals) shows the page to every client.
     let view = context.error_view.as_deref();
-    if view.is_some() || (context.route.labels.error_page && context.request.header_or_empty("x-sdk-name").is_empty()) {
+    if view.is_some() || (context.route.labels().error_page && context.request.header_or_empty("x-sdk-name").is_empty())
+    {
         failed(state, Some(context), &error);
         let url = if state.config.development {
             format!("{}://localhost", state.config.link_scheme)
@@ -110,6 +115,40 @@ fn json(state: &State, error: &Error) -> Response {
     );
     response.extensions_mut().insert(crate::telemetry::ErrorKind(error.kind.name()));
     response
+}
+
+/// S3 XML error response for init-hook and unhandled errors on `Group::S3` routes
+/// (Cloud `general.php`'s `s3` error hook).
+fn s3_xml(error: &Error, resource: &str) -> Response {
+    let refused = error.status() < 500;
+    let status = if refused { StatusCode::FORBIDDEN } else { StatusCode::INTERNAL_SERVER_ERROR };
+    let code = if refused { "AccessDenied" } else { "InternalError" };
+    let message = if refused { error.public_message() } else { "We encountered an internal error. Please try again." };
+    let mut id = [0u8; 8];
+    let _ = getrandom::fill(&mut id);
+    let request_id = hex::encode(id);
+    let xml = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>{code}</Code><Message>{}</Message><Resource>{}</Resource><RequestId>{request_id}</RequestId></Error>",
+        xml_escape(message),
+        xml_escape(resource),
+    );
+    let mut response = Response::with_body(status, "application/xml", xml);
+    response.extensions_mut().insert(crate::telemetry::ErrorKind(error.kind.name()));
+    response
+}
+
+fn xml_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 #[cfg(test)]

@@ -36,7 +36,7 @@
 //!
 //! A write a shadow process is sent is still a 405, unless its route opted in
 //! ([`crate::platform::Labels::dry_run`]) and the request is marked `X-Appwrite-Shadow: 1`. The
-//! request must also carry the process's key ([`key`] of `_APP_OPENSSL_KEY_V1`) in [`KEY_HEADER`], since a
+//! request must also carry the process's key ([`key`] of [`secret`]) in [`KEY_HEADER`], since a
 //! dry run's effects hold the documents it wrote, password hashes included: without it, or when
 //! the process has no key, it is a 401 and nothing runs. Then the action runs as a dry run
 //! ([`DryRun`]) and nothing is written:
@@ -62,7 +62,7 @@
 //! password validation, session attributes) run, and a client of their own is not recorded.
 //!
 //! With `X-Appwrite-Shadow-Effects: 1` the answer is a 200 holding
-//! `{"mode", "status", "body", "effects": {"database", "cache": {"purged", "saved"}, "queues",
+//! `{"mode", "status", "speed", "body", "effects": {"database", "cache": {"purged", "saved"}, "queues",
 //! "pubsub", "skipped"}}`; without it, the response alone.
 //!
 //! ## The two modes
@@ -127,7 +127,8 @@
 //! * `shadow.dry_run.results` {`result` ([`WriteResult`]), `http.route`}: how the dry runs that
 //!   ran ended, each also logged (`rust_shadow_dry_run_result`) with its status and error type;
 //! * `rust.writes.results` {`result` ([`WriteResult`]), `http.route`}: how the writes a live process
-//!   served ended, so a route PHP no longer serves can be compared with its PHP baseline;
+//!   served ended, so a route PHP no longer serves can be compared with its PHP baseline. The
+//!   OAuth2 redirect counts too, by its error when it redirects to the failure URL;
 //! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
 //!   became of them;
 //! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
@@ -202,10 +203,13 @@ pub struct Shadow {
 }
 
 impl Shadow {
-    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of `_APP_OPENSSL_KEY_V1`.
-    pub fn from_env() -> Option<Arc<Shadow>> {
-        (utopia_system::env_or("_APP_RUST_SHADOW", "disabled") == "enabled")
-            .then(|| Arc::new(Shadow::new(key(&utopia_system::env_raw("_APP_OPENSSL_KEY_V1").unwrap_or_default()))))
+    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of [`secret`]; an error when
+    /// it is enabled without a signing key.
+    pub fn from_env() -> Result<Option<Arc<Shadow>>, String> {
+        if utopia_system::env_or("_APP_RUST_SHADOW", "disabled") != "enabled" {
+            return Ok(None);
+        }
+        Ok(Some(Arc::new(Shadow::new(key(&secret(&utopia_system::env_raw)?)))))
     }
 
     /// Shadow mode that runs the dry runs carrying `key` ([`KEY_HEADER`]); none when it is empty.
@@ -436,8 +440,18 @@ pub const KEY_HEADER: &str = "x-appwrite-shadow-key";
 /// What [`key`] signs.
 const KEY_LABEL: &[u8] = b"rust-shadow";
 
+/// What [`key`] is derived from, read through `raw` (`env_raw`): the current signing key
+/// (`_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`), an error when it is not set. The key is
+/// never stored: senders derive it from the same variables.
+pub fn secret(raw: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+    let version = utopia_system::env_value(raw("_APP_SIGNING_KEY_CURRENT")).unwrap_or_else(|| "1".to_owned());
+    raw(&format!("_APP_SIGNING_KEY_V{version}"))
+        .filter(|signing| !signing.is_empty())
+        .ok_or_else(|| format!("_APP_SIGNING_KEY_V{version} is not set. Set it to sign tokens."))
+}
+
 /// The key a dry run carries: the hex HMAC-SHA256 of `rust-shadow` under `secret`
-/// (`_APP_OPENSSL_KEY_V1`), as PHP's `hash_hmac('sha256', 'rust-shadow', $secret)` gives it, so
+/// ([`secret`]), as PHP's `hash_hmac('sha256', 'rust-shadow', $secret)` gives it, so
 /// every process holding the secret knows it. Empty for an empty secret, which runs no dry run.
 pub fn key(secret: &str) -> String {
     use hmac::{Hmac, Mac};
@@ -449,7 +463,7 @@ pub fn key(secret: &str) -> String {
     mac.update(KEY_LABEL);
     mac.finalize().into_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
 }
-/// `1`: answer with `{"mode", "status", "body", "effects"}` instead of the response alone.
+/// `1`: answer with `{"mode", "status", "speed", "body", "effects"}` instead of the response alone.
 pub const EFFECTS_HEADER: &str = "x-appwrite-shadow-effects";
 /// The content type of a replayed write: the write wrapped with the state it started from
 /// (the [module docs](self)).
@@ -1350,6 +1364,27 @@ mod tests {
         assert!(!shadow.admits(&request(&key("another-key"))));
         assert!(!Shadow::new(key("")).admits(&request("")));
     }
+
+    /// The secret is the current signing key; without one there is no secret, whatever
+    /// `_APP_OPENSSL_KEY_V<n>` holds.
+    #[test]
+    fn the_secret_is_the_signing_key() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned())
+        };
+        let missing = env(&[("_APP_OPENSSL_KEY_V1", "first")]);
+        assert_eq!(secret(&missing).unwrap_err(), "_APP_SIGNING_KEY_V1 is not set. Set it to sign tokens.");
+        let signing = env(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_SIGNING_KEY_V1", "signing-one")]);
+        assert_eq!(secret(&signing).unwrap(), "signing-one");
+        let rotated = env(&[
+            ("_APP_OPENSSL_KEY_V1", "first"),
+            ("_APP_SIGNING_KEY_V1", "signing-one"),
+            ("_APP_SIGNING_KEY_V2", "signing-two"),
+            ("_APP_SIGNING_KEY_CURRENT", "2"),
+        ]);
+        assert_eq!(secret(&rotated).unwrap(), "signing-two");
+    }
+
     use utopia_cache::{Cache, Memory};
 
     #[test]
@@ -1382,6 +1417,7 @@ mod tests {
         shadow.set_telemetry(&metrics);
         let cache = Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing.clone(), shadow.clone())));
 
+        crate::platform::params::check_cache_health(&cache).await.unwrap();
         assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")));
         assert!(!cache.save("k", &CacheValue::from("w"), "", 0).await.unwrap());
         assert!(!cache.save("other", &CacheValue::from("w"), "", 0).await.unwrap());
@@ -1411,6 +1447,7 @@ mod tests {
     struct Peeks {
         inner: Memory,
         peeks: AtomicU64,
+        ping: utopia_cache::Result<bool>,
     }
 
     impl utopia_cache::Adapter for Peeks {
@@ -1433,7 +1470,7 @@ mod tests {
             utopia_cache::Adapter::flush(&self.inner).await
         }
         async fn ping(&self) -> utopia_cache::Result<bool> {
-            Ok(true)
+            self.ping.clone()
         }
         async fn size(&self) -> utopia_cache::Result<i64> {
             utopia_cache::Adapter::size(&self.inner).await
@@ -1453,11 +1490,27 @@ mod tests {
         }
     }
 
+    #[utopia_async::test]
+    async fn shadow_cache_health_reports_failed_pings_without_adapter_details() {
+        use crate::platform::params::check_cache_health;
+
+        let shadow = Arc::new(Shadow::default());
+        for ping in [Ok(false), Err(utopia_cache::Error::Runtime("private adapter detail".into()))] {
+            let backing = Arc::new(Peeks { inner: Memory::new(), peeks: AtomicU64::new(0), ping });
+            let cache = Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing, shadow.clone())));
+            let error = check_cache_health(&cache).await.unwrap_err();
+            assert_eq!(error.status(), 500);
+            assert_eq!(error.message, "Cache failure on: cache");
+            assert_eq!(error.public_message(), "Server Error");
+        }
+        assert_eq!(shadow.blocked(Blocked::Cache), 0);
+    }
+
     /// A mutation record with a version and no value cannot be filled by a shadow: reading its
     /// epoch fails after one read of the record, not after every attempt.
     #[utopia_async::test]
     async fn an_epoch_the_shadow_cannot_fill_fails_after_one_read() {
-        let peeks = Arc::new(Peeks { inner: Memory::new(), peeks: AtomicU64::new(0) });
+        let peeks = Arc::new(Peeks { inner: Memory::new(), peeks: AtomicU64::new(0), ping: Ok(true) });
         let backing = Cache::from_dyn(peeks.clone());
         backing.lease("collection#state").await.unwrap();
         let cache = Arc::new(Cache::from_dyn(Arc::new(ReadOnlyCache::new(peeks.clone(), Arc::new(Shadow::default())))));

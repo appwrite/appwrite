@@ -189,6 +189,9 @@ impl Registrar for Mock {
     async fn update_nameservers(&self, _domain: &str, hosts: &[String]) -> Result<Nameservers> {
         Ok(Nameservers { successful: true, nameservers: hosts.to_vec(), ..Default::default() })
     }
+    async fn remove_dnssec(&self, _domain: &str) -> Result<()> {
+        Ok(())
+    }
     async fn get_unverified_contacts(&self) -> Result<Vec<Verification>> {
         Ok(self.state().unverified.values().cloned().collect())
     }

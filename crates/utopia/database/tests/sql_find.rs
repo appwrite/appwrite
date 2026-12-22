@@ -277,11 +277,11 @@ mod sql_find {
                             &get(scenario, "cursorDirection").map_or("after".to_owned(), text),
                         )
                         .unwrap(),
+                        for_update: false,
                         for_permission: PermissionType::from_name(
                             &get(scenario, "forPermission").map_or("read".to_owned(), text),
                         )
                         .unwrap(),
-                        for_update: false,
                     };
                     adapter.find(&collection, queries, options).await.map(documents)
                 }
@@ -709,11 +709,11 @@ mod capture {
                                 &get(scenario, "cursorDirection").map_or("after".to_owned(), text),
                             )
                             .unwrap(),
+                            for_update: false,
                             for_permission: PermissionType::from_name(
                                 &get(scenario, "forPermission").map_or("read".to_owned(), text),
                             )
                             .unwrap(),
-                            for_update: false,
                         };
                         adapter.find(&collection, queries, options).await.map(|_| ())
                     }

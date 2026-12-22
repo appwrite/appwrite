@@ -145,7 +145,8 @@ type OnError<D> = Box<dyn Fn(&Error, Option<&Row<D>>) + Send + Sync>;
 ///   additions, updates and removals, including hard deletes.
 /// - Leadership and the watermark share one claim: replicas sharing a
 ///   [`Store`] elect one dispatcher, a standby takes over when the claim
-///   expires, and a deposed leader's late commit is fenced. Failover trades
+///   expires, and a deposed leader's late commit is fenced. The leader renews
+///   its claim while its handler runs. Failover trades
 ///   duplicates, never losses; [`Occurrence::key`] lets consumers drop them.
 ///
 /// One instance is one loop: reconciliation, selection and the commit all
@@ -560,11 +561,11 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
 
             if due > self.now() {
                 self.wait(due).await?;
+            }
 
-                // Only a waited batch can have outlived the tick's election.
-                if self.elect().await?.is_none() {
-                    return Ok(());
-                }
+            // The wait, or the batches before this one, can have outlived the tick's election.
+            if self.elect().await?.is_none() {
+                return Ok(());
             }
 
             batch.retain(|occurrence| self.is_current(occurrence));
@@ -576,7 +577,16 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             let delay = (self.now() - due).as_seconds_f64().max(0.0);
             let count = batch.len();
 
-            if let Err(error) = handler(batch).await {
+            let (handled, held) = {
+                let mut handling = pin!(handler(batch));
+                tokio::select! {
+                    biased;
+                    handled = &mut handling => (handled, true),
+                    // The new leader sends this window again; what is in flight still settles.
+                    () = self.hold() => (handling.await, false),
+                }
+            };
+            if let Err(error) = handled {
                 self.metrics.error("dispatch");
                 return Err(Error::Handler(error));
             }
@@ -585,8 +595,36 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             for _ in 0..count {
                 self.metrics.dispatch_delay.record(delay, &[]);
             }
+            if !held {
+                return Ok(());
+            }
         }
         Ok(())
+    }
+
+    /// Renews the claim three times a lease, so a handler slower than the lease keeps it.
+    /// Returns once another instance has taken it.
+    async fn hold(&mut self) {
+        loop {
+            self.clock.sleep(self.lease / 3).await;
+            match self.renew().await {
+                Ok(true) => {}
+                Ok(false) => return,
+                // The next renewal may succeed, and the commit meets the same store.
+                Err(_) => self.metrics.error("lease"),
+            }
+        }
+    }
+
+    /// Extends the claim by a lease; `false` when this instance no longer holds it.
+    async fn renew(&mut self) -> Result<bool, Error> {
+        match self.store.load().await? {
+            Some(claim) if claim.token == self.token => {
+                let renewed = Claim { expires_at: later(self.now(), self.lease), ..claim };
+                self.store.swap(Some(&self.token), &renewed).await
+            }
+            _ => Ok(false),
+        }
     }
 
     /// Advances the watermark past the last tick's window, renews the
@@ -685,6 +723,14 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             }
 
             self.sync_if_due().await?;
+
+            // With nothing loaded yet, a tick would find nothing due and commit the window as
+            // covered: every run in it would be lost. The first load that succeeds catches up.
+            if self.last_sync_at.is_none() {
+                self.next_sync_at = None;
+                pause = self.tick;
+                continue;
+            }
 
             let occurrences = self.tick().await?;
             self.deliver(occurrences, handler).await?;
