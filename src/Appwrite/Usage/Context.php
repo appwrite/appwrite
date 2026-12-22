@@ -251,8 +251,7 @@ class Context
     {
         $names = [];
         foreach (\explode('&', $query) as $pair) {
-            $name = \strtolower(\urldecode(\explode('=', $pair, 2)[0]));
-            $name = (string) \preg_replace('/\[[0-9]+\]/', '[]', $name);
+            $name = $this->mergeNumberedBrackets(\strtolower(\urldecode(\explode('=', $pair, 2)[0])));
             if (
                 $name === ''
                 || \strlen($name) > self::QUERY_NAME_MAX_BYTES
@@ -269,6 +268,22 @@ class Context
         }
 
         return $this->setQueryKeys(\implode(',', $names));
+    }
+
+    /**
+     * Writes each `[<digits>]` as `[]`, so `queries[0]` and `queries[1]` are one name.
+     */
+    private function mergeNumberedBrackets(string $name): string
+    {
+        $parts = \explode('[', $name);
+        foreach ($parts as $index => $part) {
+            $end = \strpos($part, ']');
+            if ($index > 0 && $end !== false && \ctype_digit(\substr($part, 0, $end))) {
+                $parts[$index] = \substr($part, $end);
+            }
+        }
+
+        return \implode('[', $parts);
     }
 
     /**
