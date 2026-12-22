@@ -2005,6 +2005,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/functions/executions',
           },
           {
+            label: 'Logs',
+            href: '/docs/products/functions/logs',
+          },
+          {
             label: 'Domains',
             href: '/docs/products/functions/domains',
           },

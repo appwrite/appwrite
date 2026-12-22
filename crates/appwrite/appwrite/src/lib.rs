@@ -5,6 +5,10 @@
 
 #[cfg(feature = "account")]
 pub use appwrite_account as account;
+#[cfg(feature = "avatars")]
+pub use appwrite_avatars as avatars;
+#[cfg(feature = "console")]
+pub use appwrite_console as console;
 #[cfg(feature = "core")]
 pub use appwrite_core as core;
 #[cfg(feature = "databases")]
@@ -13,8 +17,18 @@ pub use appwrite_databases as databases;
 pub use appwrite_functions as functions;
 #[cfg(feature = "health")]
 pub use appwrite_health as health;
+#[cfg(feature = "locale")]
+pub use appwrite_locale as locale;
 #[cfg(feature = "messaging")]
 pub use appwrite_messaging as messaging;
+#[cfg(feature = "projects")]
+pub use appwrite_projects as projects;
+#[cfg(feature = "proxy")]
+pub use appwrite_proxy as proxy;
+#[cfg(feature = "reviews")]
+pub use appwrite_reviews as reviews;
+#[cfg(feature = "s3")]
+pub use appwrite_s3 as s3;
 #[cfg(feature = "sites")]
 pub use appwrite_sites as sites;
 #[cfg(feature = "storage")]

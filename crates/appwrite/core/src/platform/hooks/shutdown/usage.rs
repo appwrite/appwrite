@@ -25,13 +25,13 @@ impl Job {
         // `usage.resource`), nothing is filled: the metrics keep the resource the action last set
         // (`setResource()`, as a database read sets its database), else none, and the stats
         // worker reads the resource from the path.
-        let (resource_type, resource_id, resource_internal_id, resource_path) = match &self.usage_resource_path {
+        let (resource_type, resource_id, resource_internal_id, resource_path) = match &self.usage_resource {
             None => ("project".to_owned(), self.project.id.clone(), self.project.sequence.clone(), String::new()),
-            Some(path) => {
+            Some(resource) => {
                 let last =
                     self.metrics.iter().rev().find_map(|m| m.resource.clone().map(|r| (r, m.resource_id.clone())));
                 let ((kind, internal_id), id) = last.unwrap_or_default();
-                (kind, id.unwrap_or_default(), internal_id, path.clone())
+                (kind, id.unwrap_or_default(), internal_id, resource.render())
             }
         };
         let base = |key: &str, value: i64| Metric {

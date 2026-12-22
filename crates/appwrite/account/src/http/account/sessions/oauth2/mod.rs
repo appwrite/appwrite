@@ -34,12 +34,12 @@ impl Input for ProviderName {
 
 impl Parameter for ProviderName {
     fn description(&self, text: &str) -> String {
-        let providers: Vec<_> = config::PROVIDERS.iter().filter(|p| !p.mock).map(|p| p.key).collect();
+        let providers: Vec<_> = config::PROVIDERS.iter().filter(|p| !p.mock && !p.console).map(|p| p.key).collect();
         format!("{text}: {}.", providers.join(", "))
     }
 
     fn metadata(&self) -> Json {
-        let excluded: Vec<_> = config::PROVIDERS.iter().filter(|p| p.mock).map(|p| p.key).collect();
+        let excluded: Vec<_> = config::PROVIDERS.iter().filter(|p| p.mock || p.console).map(|p| p.key).collect();
         serde_json::json!({"validator":"WhiteList","values":config::keys(),"default":"","enum":{"name":"OAuthProvider","exclude":excluded}})
     }
 }
@@ -143,6 +143,17 @@ pub(crate) fn app_secret(project: &Project, provider: &str) -> Json {
     setting(project, &format!("{provider}Secret")).cloned().unwrap_or_else(|| Json::String("{}".to_owned()))
 }
 
+/// A split deployment can share the Console app IDs but mount provider secrets only on PHP.
+/// Defer before starting a flow or exchanging a code. Project settings still come from the database.
+fn browser_credentials(context: &mut ActionContext<'_>, provider: &str) -> Result<(String, Json)> {
+    let id = app_id(context.project(), provider);
+    let secret = app_secret(context.project(), provider);
+    if context.project().is_console() && !id.is_empty() && secret == "" && context.fallback_serves() {
+        return Err(context.refuse(Unported::OAuth2ConsoleConfig));
+    }
+    Ok((id, secret))
+}
+
 /// `[$provider . 'Enabled'] ?? false`, as a condition.
 pub(crate) fn enabled(context: &ActionContext<'_>, provider: &str) -> bool {
     context.project().oauth_flag(&format!("{provider}Enabled"))
@@ -217,8 +228,8 @@ pub(crate) async fn start(context: &mut ActionContext<'_>, params: Params, token
             "This provider is disabled. Please enable the provider from your Appwrite console to continue.",
         ));
     }
-    let app_id = app_id(context.project(), &provider);
-    let app_secret = decrypt_secret(&app_secret(context.project(), &provider));
+    let (app_id, app_secret) = browser_credentials(context, &provider)?;
+    let app_secret = decrypt_secret(&app_secret);
     if php_std::value::empty(&Json::String(app_id.clone())) || oauth2::empty(Some(&app_secret)) {
         return Err(Error::with_message(
             ErrorType::ProjectProviderDisabled,

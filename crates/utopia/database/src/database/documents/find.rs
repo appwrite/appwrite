@@ -122,9 +122,9 @@ impl Database {
         for_permission: PermissionType,
         aggregate: bool,
     ) -> BoxFuture<'a, Result<Vec<Document>>> {
-        Box::pin(
-            async move { Ok(self.fetch_documents(collection, queries, for_permission, aggregate).await?.documents) },
-        )
+        Box::pin(async move {
+            Ok(self.fetch_documents(collection, queries, for_permission, aggregate, false).await?.documents)
+        })
     }
 
     /// [`Database::fetch`] with what the read handed the adapter
@@ -135,8 +135,9 @@ impl Database {
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> BoxFuture<'a, Result<Fetched>> {
-        Box::pin(self.fetch_documents(collection, queries, for_permission, aggregate))
+        Box::pin(self.fetch_documents(collection, queries, for_permission, aggregate, for_update))
     }
 
     /// [`Database::fetch`]'s body.
@@ -146,6 +147,7 @@ impl Database {
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> Result<Fetched> {
         let query_cache_queries = queries.clone();
         let queries = Database::resolve_one_to_many_joins(collection, queries)?;
@@ -275,7 +277,7 @@ impl Database {
 
         let cursor: Array = match cursor {
             Some(c) => {
-                let c = self.encode(collection, c, true).await?;
+                let c = self.encode_cursor(collection, c, true).await?;
                 let c = self.cast_before(collection, c)?;
                 let c = self.encode_joins(&c, &joined_collections).await?;
                 c.array_copy()
@@ -338,6 +340,7 @@ impl Database {
                 let mut entry = None;
                 let mut version = String::new();
                 if let Some(query_cache) = &query_cache
+                    && !for_update
                     && collection.id() != METADATA
                     && adapter.supports(Capability::Caching)
                     && !adapter.in_transaction()
@@ -416,8 +419,9 @@ impl Database {
                             cursor: cursor.clone(),
                             cursor_direction,
                             for_permission,
+                            for_update,
                         };
-                        let results = if self.replays_reads() {
+                        let results = if !for_update && self.replays_reads() {
                             let find = || {
                                 let find = adapter.find(&adapter_collection, queries.clone(), options.clone());
                                 async { if skip_auth { authorization.skip(find).await } else { find.await } }
@@ -999,7 +1003,7 @@ impl Database {
             .filter(|q| FLOATING_AGGREGATES.contains(&q.method()))
             .map(|q| q.alias().to_owned())
             .collect();
-        let fetched = self.fetch_read(&definition, queries.clone(), PermissionType::Read, true).await?;
+        let fetched = self.fetch_read(&definition, queries.clone(), PermissionType::Read, true, false).await?;
         let aggregation = Aggregation::from(self, &definition, &fetched.joined_by_alias, &queries);
 
         let mut rows: Vec<Array> = Vec::with_capacity(fetched.documents.len());

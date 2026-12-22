@@ -6,7 +6,7 @@ import {
   siteDeploymentsQueryOptions,
   siteQueryOptions,
 } from '@/lib/react-query/hooks'
-import { isCloudProfile, isFeatureEnabled } from '@/lib/console-profiles'
+import { isCloudProfile } from '@/lib/console-profiles'
 import {
   prefetchRuntimeLogs,
   RUNTIME_LOGS_DEPLOYMENTS_LIMIT,
@@ -29,8 +29,8 @@ export const Route = createFileRoute(
 )({
   validateSearch: searchSchema,
   beforeLoad: ({ params }) => {
-    // Cloud only: self-hosted doesn't serve `/v1/logs`, even with the flag on.
-    if (!isCloudProfile() || !isFeatureEnabled('runtimeLogs')) {
+    // Cloud only: self-hosted doesn't serve `/v1/logs`.
+    if (!isCloudProfile()) {
       throw redirect({
         to: '/projects/$projectId/sites/$siteId',
         params,

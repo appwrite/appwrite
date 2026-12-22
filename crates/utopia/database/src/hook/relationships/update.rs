@@ -519,7 +519,8 @@ impl Relationships {
 
                     if !related.is_empty() && attributes_differ(&related, &value) {
                         let related_id = related.id().to_owned();
-                        db.update_document(rc, &related_id, value.clone()).await?;
+                        let update = db.update_document(rc, &related_id, value.clone());
+                        crate::database::readback::track_link_update(rc, update).await?;
                         db.purge_cached_document(rc, &related_id).await?;
                     }
 

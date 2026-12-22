@@ -280,10 +280,8 @@ fn tls(cert: &PathBuf, key: &PathBuf) -> Result<tokio_rustls::TlsAcceptor, Error
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| failed("certificate"))?;
     let key = PrivateKeyDer::from_pem_file(key).map_err(|_| failed("key"))?;
-    // rustls 0.23.48 deprecated the ring provider (no post-quantum key exchange). Keep ring until the workspace chooses a post-quantum provider.
-    #[allow(deprecated)]
-    let tls_provider = rustls::crypto::ring::default_provider();
-    let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(tls_provider))
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|_| failed("configuration"))?
         .with_no_client_auth()
@@ -543,5 +541,31 @@ impl std::fmt::Debug for Network {
         f.debug_struct("Network")
             .field("transports", &self.transports.iter().map(Transport::kind).collect::<Vec<_>>())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustls::NamedGroup;
+
+    use super::tls;
+
+    #[test]
+    fn https_acceptor_offers_x25519mlkem768_first() {
+        let rcgen::CertifiedKey { cert, key_pair } =
+            rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let directory = std::env::temp_dir().join(format!("utopia-dns-tls-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let certificate = directory.join("certificate.pem");
+        let key = directory.join("key.pem");
+        std::fs::write(&certificate, cert.pem()).unwrap();
+        std::fs::write(&key, key_pair.serialize_pem()).unwrap();
+
+        let acceptor = tls(&certificate, &key);
+        std::fs::remove_dir_all(&directory).unwrap();
+
+        let acceptor = acceptor.unwrap();
+        let groups = &acceptor.config().crypto_provider().kx_groups;
+        assert_eq!(groups.first().map(|group| group.name()), Some(NamedGroup::X25519MLKEM768));
     }
 }

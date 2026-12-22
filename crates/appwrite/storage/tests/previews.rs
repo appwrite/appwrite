@@ -114,7 +114,7 @@ async fn a_miss_renders_and_the_next_request_hits() {
     assert_eq!(miss.status, 200, "{}", String::from_utf8_lossy(&miss.body));
     assert_eq!(miss.header("content-type"), "image/png");
     assert_eq!(miss.header("x-appwrite-cache"), "miss");
-    assert_eq!(miss.header("cache-control"), "no-cache, no-store, must-revalidate, private, max-age=2592000");
+    assert_eq!(miss.header("cache-control"), "private, max-age=2592000");
     assert_eq!((miss.header("pragma"), miss.header("expires")), ("no-cache", "0"));
     assert_eq!(decoded(&miss.body), (40, 20, utopia_image::Format::Png));
     // The bytes are the library's own for this transform.
@@ -416,17 +416,56 @@ async fn autogravity_detects_caches_and_validates() {
     cleanup(test);
 }
 
-/// What this port leaves to PHP: HEIC output (`libheif` is not linked), refused with
-/// `general_not_implemented` and its reason, nothing rendered or recorded.
+/// HEIC and AVIF inputs decode through `libheif`, and `output=heic` encodes directly when the
+/// host's `libheif` provides an HEVC encoder (or returns `storage_file_type_unsupported` when
+/// it does not) — never refusing as unported.
 #[utopia_async::test]
-async fn the_rest_is_refused_to_php() {
-    let (platform, db) = serving("previews-refused").await;
-    let answer = preview(&platform, "png", "output=heic", &[ADA]).await;
-    assert_eq!(answer.kind(), "general_not_implemented");
-    assert_eq!(answer.header("x-appwrite-unported-reason"), "previewCodec");
-    settle().await;
-    assert!(db.find("cache", Vec::new(), utopia_database::PermissionType::Read).await.unwrap().is_empty());
-    cleanup("previews-refused");
+async fn heic_and_avif_previews_render_through_libheif() {
+    let test = "previews-libheif";
+    let (platform, db) = serving(test).await;
+    let dir = directory(test);
+
+    let heic_bytes = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../packages/image/tests/resources/resize/100x100.heic"),
+    )
+    .unwrap();
+    put(&db, &dir, "heic", "photo.heic", "image/heic", &heic_bytes).await;
+
+    let from_heic = preview(&platform, "heic", "width=24&output=jpg", &[ADA]).await;
+    assert_eq!(from_heic.status, 200, "{}", String::from_utf8_lossy(&from_heic.body));
+    assert_eq!(from_heic.header("content-type"), "image/jpeg");
+    assert_eq!(from_heic.header("x-appwrite-unported-reason"), "");
+    assert_eq!(utopia_image::Canvas::dimensions(&from_heic.body).unwrap(), (24, 24));
+
+    let avif_bytes = utopia_image::Canvas::decode(&image(OutputFormat::Png), utopia_image::Limits::default())
+        .unwrap()
+        .encode(OutputFormat::Avif, Some(60))
+        .unwrap();
+    assert_eq!(utopia_image::Format::detect(&avif_bytes).unwrap(), utopia_image::Format::Avif);
+    put(&db, &dir, "avif-in", "photo.heic", "image/heic", &avif_bytes).await;
+
+    let from_avif = preview(&platform, "avif-in", "width=20&output=png", &[ADA]).await;
+    assert_eq!(from_avif.status, 200, "{}", String::from_utf8_lossy(&from_avif.body));
+    assert_eq!(from_avif.header("content-type"), "image/png");
+    assert_eq!(from_avif.header("x-appwrite-unported-reason"), "");
+    assert_eq!(utopia_image::Canvas::dimensions(&from_avif.body).unwrap(), (20, 15));
+
+    let to_heic = preview(&platform, "png", "width=16&output=heic", &[ADA]).await;
+    assert_eq!(to_heic.header("x-appwrite-unported-reason"), "");
+    let has_hevc_encoder = utopia_image::Canvas::blank(4, 4, "#000000", utopia_image::Limits::default())
+        .unwrap()
+        .encode(OutputFormat::Heic, None)
+        .is_ok();
+    if has_hevc_encoder {
+        assert_eq!(to_heic.status, 200, "{}", String::from_utf8_lossy(&to_heic.body));
+        assert_eq!(to_heic.header("content-type"), "image/heic");
+        assert_eq!(utopia_image::Format::detect(&to_heic.body).unwrap(), utopia_image::Format::Heic);
+    } else {
+        assert_eq!((to_heic.status, to_heic.kind().as_str()), (400, "storage_file_type_unsupported"));
+    }
+
+    cleanup(test);
 }
 
 /// PHP's own answers: invalid params, a damaged image and a missing file.
@@ -443,6 +482,25 @@ async fn php_errors() {
     assert_eq!((missing.status, missing.kind().as_str()), (404, "storage_file_not_found"));
 
     cleanup("previews-errors");
+}
+
+#[utopia_async::test]
+async fn image_resolution_exceeded_reports_declared_dimensions() {
+    let test = "previews-resolution-exceeded";
+    let (platform, db) = serving(test).await;
+    let bomb = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/resources/disk-a/image-bomb.png"),
+    )
+    .unwrap();
+    put(&db, &directory(test), "bomb", "image-bomb.png", "image/png", &bomb).await;
+
+    let answer = preview(&platform, "bomb", "", &[ADA]).await;
+    assert_eq!((answer.status, answer.kind().as_str()), (400, "storage_image_resolution_exceeded"));
+    let body: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    let message = body["message"].as_str().unwrap_or_default();
+    assert!(message.contains("60000x1"), "unexpected message: {message}");
+
+    cleanup(test);
 }
 
 /// `Get.php:156-158`: a bucket without transformations refuses all but a key or a privileged user.
@@ -508,7 +566,7 @@ async fn edition_hook_controls_preview_cache_control() {
     let miss = preview(&platform, "png", "width=32", &[ADA]).await;
     assert_eq!(miss.status, 200, "{}", String::from_utf8_lossy(&miss.body));
     assert_eq!(miss.header("x-appwrite-cache"), "miss");
-    assert_eq!(miss.header("cache-control"), "no-cache, no-store, must-revalidate, public, max-age=2592000");
+    assert_eq!(miss.header("cache-control"), "public, max-age=2592000");
 
     settle().await;
     let hit = preview(&platform, "png", "width=32", &[ADA]).await;
@@ -521,7 +579,7 @@ async fn edition_hook_controls_preview_cache_control() {
     assert_eq!(auto_miss.status, 200, "{}", String::from_utf8_lossy(&auto_miss.body));
     assert_eq!(auto_miss.header("x-appwrite-cache"), "miss");
     assert_eq!(auto_miss.header("vary"), "Accept");
-    assert_eq!(auto_miss.header("cache-control"), "no-cache, no-store, must-revalidate, private, max-age=2592000");
+    assert_eq!(auto_miss.header("cache-control"), "private, max-age=2592000");
 
     settle().await;
     let auto_hit = preview(&platform, "png", "width=32&output=auto", &[ADA, ("accept", "image/webp")]).await;
@@ -529,6 +587,44 @@ async fn edition_hook_controls_preview_cache_control() {
     assert_eq!(auto_hit.header("x-appwrite-cache"), "hit");
     assert_eq!(auto_hit.header("vary"), "Accept");
     assert_eq!(auto_hit.header("cache-control"), "private, max-age=15552000");
+
+    cleanup(test);
+}
+
+struct StarterPlanHooks;
+
+impl Hooks for StarterPlanHooks {
+    fn plan(&self, _context: &Context) -> Option<serde_json::Map<String, serde_json::Value>> {
+        let mut plan = serde_json::Map::new();
+        plan.insert("imageTransformations".to_owned(), serde_json::Value::from(-1));
+        Some(plan)
+    }
+}
+
+/// Edition billing hooks decide whether a plan blocks previews before the action runs.
+/// Once allowed past init (e.g. billing disabled or exempt org), the action serves the preview
+/// rather than refusing it as unported.
+#[utopia_async::test]
+async fn starter_plan_preview_serves_when_edition_allows_it() {
+    let test = "previews-starter-plan";
+    let _ = cache_root();
+    let pools = pools(test).await;
+    let (_, db) = seed(&pools).await;
+    cache_collection(&db).await;
+    let dir = directory(test);
+    put(&db, &dir, "png", "photo.png", "image/png", &image(OutputFormat::Png)).await;
+    let platform = platform_with(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(StarterPlanHooks),
+    )
+    .await;
+
+    let answer = preview(&platform, "png", "width=32", &[ADA]).await;
+    assert_eq!(answer.status, 200, "{}", String::from_utf8_lossy(&answer.body));
+    assert_eq!(answer.header("content-type"), "image/png");
 
     cleanup(test);
 }

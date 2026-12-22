@@ -316,6 +316,8 @@ class Update extends Action
             $pushData['channelId'] = $channelId;
         }
 
+        $bucket = new Document([]);
+        $file = new Document([]);
         if (!\is_null($image)) {
             [$bucketId, $fileId] = CompoundUID::parse($image);
 
@@ -342,22 +344,36 @@ class Update extends Action
         if (!empty($pushData['image'])) {
             // Reissue on every update so the token tracks the current delivery time.
             // files.read for this image was already enforced before any mutation above.
+            if ($bucket->isEmpty()) {
+                $bucket = $dbForProject->getDocument('buckets', $pushData['image']['bucketId']);
+                if ($bucket->isEmpty()) {
+                    throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
+                }
+                $file = $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $pushData['image']['fileId']);
+                if ($file->isEmpty()) {
+                    throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
+                }
+            }
+
             $scheduleTime = $scheduledAt ?? $currentScheduledAt;
             $delivery = \is_null($scheduleTime) ? \time() : (new \DateTime($scheduleTime))->getTimestamp();
 
             $encoder = new JWT(SigningKey::current(), 'HS256', APP_PUSH_IMAGE_TOKEN_DURATION, 0);
 
             $jwt = $encoder->encode([
-                'bucketId' => $pushData['image']['bucketId'],
-                'fileId' => $pushData['image']['fileId'],
+                'resourceType' => TOKENS_RESOURCE_TYPE_FILES,
                 'projectId' => $project->getId(),
+                'bucketId' => $bucket->getId(),
+                'fileId' => $file->getId(),
+                'bucketInternalId' => (string) $bucket->getSequence(),
+                'fileInternalId' => (string) $file->getSequence(),
                 'exp' => $delivery + APP_PUSH_IMAGE_TOKEN_DURATION,
             ]);
 
             $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') == 'disabled' ? 'http' : 'https';
             $endpoint = "$protocol://{$platform['apiHostname']}/v1";
 
-            $pushData['image']['url'] = "{$endpoint}/storage/buckets/{$pushData['image']['bucketId']}/files/{$pushData['image']['fileId']}/push?project={$project->getId()}&jwt={$jwt}";
+            $pushData['image']['url'] = "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?project={$project->getId()}&token={$jwt}";
         }
 
         $message->setAttribute('data', $pushData);

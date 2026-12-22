@@ -121,6 +121,15 @@
                 "filter": ""
             },
             {
+                "name": "_APP_OPENSSL_KEY_V3",
+                "description": "Master key that wraps each project's own encryption key. It never encrypts data or signs tokens itself, so never set `_APP_OPENSSL_KEY_CURRENT` to 3. It must be 32 random bytes in base64 (`openssl rand -base64 32`). The installer and the upgrade command generate it when it is missing. Changing it makes the stored project keys unreadable. **Keep it a secret and have a backup for it**.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
                 "name": "_APP_OPENSSL_KEY_CURRENT",
                 "description": "Version of `_APP_OPENSSL_KEY_V{version}` that encrypts new data. It never signs tokens; `_APP_SIGNING_KEY_V{version}` does. Defaults to 1.",
                 "introduction": "2.7.0",
@@ -456,6 +465,24 @@
             {
                 "name": "_APP_CONSOLE_GOOGLE_SECRET",
                 "description": "Google OAuth 2.0 client secret used for signing in to the Appwrite console. You can find it alongside the client ID in the Google Cloud Console under APIs & Services > Credentials.",
+                "introduction": "2.0.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_CONSOLE_CHATGPT_APP_ID",
+                "description": "OpenAI OAuth client ID used for Sign in with ChatGPT on the Appwrite console. You receive it from OpenAI when your app is approved for Sign in with ChatGPT. This signs developers into the console project only and is not a project Auth OAuth2 provider.",
+                "introduction": "2.0.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_CONSOLE_CHATGPT_SECRET",
+                "description": "OpenAI OAuth client secret used for Sign in with ChatGPT on the Appwrite console. Store it with the matching _APP_CONSOLE_CHATGPT_APP_ID. This signs developers into the console project only and is not a project Auth OAuth2 provider.",
                 "introduction": "2.0.0",
                 "default": "",
                 "required": false,
@@ -1058,9 +1085,9 @@
             },
             {
                 "name": "_APP_SMTP_SECURE",
-                "description": "SMTP secure connection protocol. Empty by default, change to 'tls' or 'ssl' if running on a secure connection.",
+                "description": "SMTP secure connection protocol: 'tls' for STARTTLS (the default), 'ssl' for implicit TLS, or 'none' to send mail and credentials in plaintext. An empty value is deprecated and also sends in plaintext.",
                 "introduction": "",
-                "default": "",
+                "default": "tls",
                 "required": false,
                 "question": "",
                 "filter": ""
@@ -2362,8 +2389,26 @@
                 "filter": ""
             },
             {
+                "name": "_APP_RUST_MODULES",
+                "description": "Which modules the Rust API serves: `all` (the default) or `retired`, the modules with no PHP code left. With `retired`, Rust declines every other module and its fallback sends those requests to PHP.",
+                "introduction": "",
+                "default": "all",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
                 "name": "_APP_RUST_GRAPHQL_ENDPOINT",
-                "description": "Internal URL of the live Rust API for supported GraphQL Users reads. Leave empty to execute fields in PHP.",
+                "description": "Internal URL of the Rust API. The PHP API sends it the GraphQL fields and every request it receives for a module that has no PHP code left (Users, Storage). Leaving it empty removes those fields and routes from the PHP API.",
+                "introduction": "",
+                "default": "http://appwrite-rust",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_RUST_STORAGE_ENDPOINT",
+                "description": "Optional internal URL of a dedicated Rust Storage API service. When set, Storage GraphQL fields and retired Storage requests are forwarded here instead of _APP_RUST_GRAPHQL_ENDPOINT.",
                 "introduction": "",
                 "default": "",
                 "required": false,

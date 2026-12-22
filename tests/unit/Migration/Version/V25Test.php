@@ -651,7 +651,9 @@ final class V25Test extends TestCase
                 $this->dbForProject = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => [
-                    'projects' => ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [], 'indexes' => []],
+                    'projects' => ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [
+                        Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+                    ], 'indexes' => []],
                 ]];
             }
         };
@@ -663,10 +665,49 @@ final class V25Test extends TestCase
             \ob_end_clean();
         }
 
-        $this->assertSame(['name'], \array_map(
+        $this->assertSame(['name', 'encryptionKeyVersion'], \array_map(
             fn (Attribute $attribute): string => $attribute->key,
             $database->getCollection('projects')->attributes()
         ));
+    }
+
+    public function testCreatesProjectKeysForAConsoleFromPreviousRelease(): void
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+
+        // CE's own schema, not the merged Config an extending image adds to
+
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
+        $migration = new class ($database, $schema) extends V25 {
+            public function __construct(Database $database, array $schema)
+            {
+                $this->dbForProject = $database;
+                $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
+                $this->collections = ['console' => ['projectKeys' => $schema]];
+            }
+        };
+
+        \ob_start();
+        try {
+            $migration->execute();
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+
+        $projectKeys = $database->getCollection('projectKeys');
+        $this->assertSame(
+            \array_map(fn (Attribute $attribute): string => $attribute->key, $schema['attributes']),
+            \array_map(fn (Attribute $attribute): string => $attribute->key, $projectKeys->attributes())
+        );
+        $this->assertSame(['_key_project_version'], \array_map(fn (Index $index): string => $index->key, $projectKeys->indexes()));
     }
 
     public function testReadsTheExpiryOfCertificatesIssuedBeforeTheRelease(): void

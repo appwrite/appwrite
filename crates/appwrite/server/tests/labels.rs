@@ -13,16 +13,34 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use appwrite_core::platform::{Limit, Route};
-use appwrite_server::MODULES;
+use appwrite_server::{MODULES, RETIRED};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
 const DIFFERENCES: &[(&str, &str, &str)] = &[
-    // The preview loads and writes its own response cache, which reads the storage device tier
-    // (`_APP_CONNECTIONS_STORAGE_CACHE`) that core's filesystem-only cache hooks lack; the
-    // `cache` labels stay off so those hooks do not run on it too.
-    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache"),
-    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache.resource"),
-    ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview", "cache.resourceType"),
+    // S3 actions run in `groups(['s3'])` (not `api`): PHP sets default `event`/`audits.resource`/`usage.resource`
+    // labels on `Base.php` that `api` hooks never read, and sets events/audits explicitly in write actions.
+    // Rust omits those unused default labels (so `shutdown::Job` never emits an event on reads), sets
+    // `resourceType = buckets` explicitly (mirroring Cloud's `general.php`), and splits verb files for `route_layout`.
+    ("GET", "/v1/s3", "getName"),
+    ("GET", "/v1/s3", "event"),
+    ("GET", "/v1/s3", "audits.resource"),
+    ("GET", "/v1/s3", "resourceType"),
+    ("GET", "/v1/s3", "usage.resource"),
+    ("PUT", "/v1/s3", "getName"),
+    ("PUT", "/v1/s3", "event"),
+    ("PUT", "/v1/s3", "audits.resource"),
+    ("PUT", "/v1/s3", "resourceType"),
+    ("PUT", "/v1/s3", "usage.resource"),
+    ("POST", "/v1/s3", "getName"),
+    ("POST", "/v1/s3", "event"),
+    ("POST", "/v1/s3", "audits.resource"),
+    ("POST", "/v1/s3", "resourceType"),
+    ("POST", "/v1/s3", "usage.resource"),
+    ("DELETE", "/v1/s3", "getName"),
+    ("DELETE", "/v1/s3", "event"),
+    ("DELETE", "/v1/s3", "audits.resource"),
+    ("DELETE", "/v1/s3", "resourceType"),
+    ("DELETE", "/v1/s3", "usage.resource"),
 ];
 
 fn root() -> PathBuf {
@@ -210,31 +228,66 @@ fn actions(directory: &Path, found: &mut Vec<Action>) {
             continue;
         }
         let source = std::fs::read_to_string(&file).unwrap();
-        let quoted = |marker: &str| -> Vec<String> {
+        // S3 actions (`Get`, `Create`, `Delete`) inherit their path, alias and labels from `Base.php`.
+        let effective = if source.contains("extends Base")
+            && file.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) == Some("S3")
+        {
+            let base = std::fs::read_to_string(file.parent().unwrap().join("Base.php")).unwrap();
+            let prefix = base
+                .split_once("const PREFIX = '")
+                .and_then(|(_, rest)| rest.split_once('\''))
+                .map(|(v, _)| v)
+                .unwrap_or("");
+            let expanded = base
+                .replace("self::PREFIX . '/*'", &format!("'{prefix}/*'"))
+                .replace("self::PREFIX", &format!("'{prefix}'"));
+            format!("{source}\n{expanded}")
+        } else {
             source
+        };
+        let quoted = |marker: &str| -> Vec<String> {
+            effective
                 .split(marker)
                 .skip(1)
                 .filter_map(|rest| rest.split_once('\'').map(|(value, _)| value.to_owned()))
                 .collect()
         };
         let Some(path) = quoted("->setHttpPath('").into_iter().next() else { continue };
-        let method = source
-            .split_once("HTTP_REQUEST_METHOD_")
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(method, _)| method.to_owned())
-            .unwrap_or_default();
+        let methods: Vec<String> = if let Some((_, rest)) = effective.split_once("->setHttpMethods([") {
+            let list = rest.split_once(']').map_or(rest, |(l, _)| l);
+            list.split("HTTP_REQUEST_METHOD_")
+                .skip(1)
+                .filter_map(|m| m.split(|c: char| !c.is_ascii_uppercase()).next().map(str::to_owned))
+                .collect()
+        } else {
+            let method = effective
+                .split_once("HTTP_REQUEST_METHOD_")
+                .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_uppercase()).next())
+                .map(str::to_owned)
+                .unwrap_or_default();
+            vec![method]
+        };
         let mut labels = BTreeMap::new();
-        for rest in source.split("->label(").skip(1) {
+        for rest in effective.split("->label(").skip(1) {
             let Some((name, rest)) = rest.trim_start().strip_prefix('\'').and_then(|rest| rest.split_once("',")) else {
                 continue;
             };
             labels.insert(name.to_owned(), rest[..expression(rest)].trim().to_owned());
         }
-        if let Some((_, rest)) = source.split_once("->groups(") {
+        if let Some((_, rest)) = effective.split_once("->groups(") {
             labels.insert("groups".to_owned(), rest[..expression(rest)].trim().to_owned());
         }
         let aliases = quoted("->httpAlias('");
-        found.push(Action { file, source, method, path, aliases, labels });
+        for method in methods {
+            found.push(Action {
+                file: file.clone(),
+                source: effective.clone(),
+                method,
+                path: path.clone(),
+                aliases: aliases.clone(),
+                labels: labels.clone(),
+            });
+        }
     }
 }
 
@@ -393,7 +446,9 @@ fn every_rust_route_keeps_its_php_labels() {
     actions(&root().join("src/Appwrite/Platform/Modules"), &mut php);
     let mut found = BTreeSet::new();
     let mut report = Vec::new();
-    for route in MODULES.iter().flat_map(|(module, _)| module.rust_routes()) {
+    // A retired module's Rust routes are the only source of its labels.
+    let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
+    for route in modules.flat_map(|(module, _)| module.rust_routes()) {
         let method = route.method().as_str();
         let matches: Vec<&Action> =
             php.iter().filter(|action| action.method == method && action.path == route.path()).collect();
@@ -419,4 +474,15 @@ fn every_rust_route_keeps_its_php_labels() {
         .collect();
     let stale: Vec<_> = allowed.difference(&found).collect();
     assert!(unexpected.is_empty() && stale.is_empty(), "differences:\n{unexpected:#?}\nstale allowances:\n{stale:#?}");
+}
+
+/// The PHP API sends on what it receives for a retired module (`Appwrite\Platform\Retired`): its
+/// list is this crate's.
+#[test]
+fn php_forwards_the_retired_modules() {
+    let source = std::fs::read_to_string(root().join("src/Appwrite/Platform/Retired.php")).unwrap();
+    let declared = source.lines().find_map(|line| line.trim().strip_prefix("public const array MODULES = ")).unwrap();
+    let modules: Vec<&str> =
+        declared.trim_matches(['[', ']', ';']).split(',').map(|module| module.trim().trim_matches('\'')).collect();
+    assert_eq!(modules, RETIRED);
 }

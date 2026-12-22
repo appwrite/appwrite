@@ -22,8 +22,6 @@ export const ONBOARDING_EVENTS = {
   sourceSelected: 'Onboarding Source Selected',
   /** `audience`: who they build for. */
   audienceSelected: 'Onboarding Audience Selected',
-  /** `building`: one event per kind of product picked. */
-  buildingSelected: 'Onboarding Building Selected',
   /** `region`. */
   projectCreated: 'Onboarding Project Created',
   projectCreationFailed: 'Onboarding Project Creation Failed',

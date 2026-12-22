@@ -34,7 +34,7 @@ use tower::{Service, ServiceBuilder};
 use utopia_database::{Authorization, Database};
 use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Router};
 
-pub use context::{Context, EventState, Mode, Store};
+pub use context::{Context, Emission, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
 pub use params::ActionContext;
 pub use read_ahead::remember;
@@ -135,6 +135,7 @@ pub struct Route {
 pub enum Group {
     /// `api`: authentication, scopes, abuse and events.
     Api,
+    General,
     /// `auth`: the project's authentication methods apply.
     Auth,
     /// `session`: the route creates a session.
@@ -158,20 +159,33 @@ pub enum Group {
     /// `messaging`, a project service the console has none of.
     Messaging,
     Account,
+    Advisor,
+    Alerts,
+    Avatars,
+    Escalations,
+    GraphQL,
     Health,
     Locale,
+    Migrations,
     Notifications,
     /// `mock`: the routes the e2e suites stand in for third parties with, served in development
     /// only.
     Mock,
     Presences,
+    Project,
     Projects,
     Proxy,
+    Reviews,
+    /// `s3`: the S3 compatibility gateway (SigV4 auth, XML errors, no `api` hooks).
+    S3,
     Storage,
     Teams,
     Token,
     Tokens,
     Usage,
+    Vcs,
+    Videos,
+    Webhooks,
     /// `transactions`: the databases' transactions.
     Transactions,
     Users,
@@ -515,6 +529,7 @@ macro_rules! route {
           description: $description:expr,
           $(group: $group:expr,)?
           auth: $auth:expr,
+          $(preview_only: $preview_only:expr,)?
           $(preview_only_platforms: $preview_only_platforms:expr,)?
           $(method_type: $method_type:expr,)?
           $(content_type: $content_type:expr,)?
@@ -543,6 +558,7 @@ macro_rules! route {
             $crate::platform::Labels {
                 $(contract: Some(&$crate::platform::params::Contract {
                     summary: $summary, description: $description, group: $crate::route!(@or [None] $(Some($group))?), auth: $auth,
+                    preview_only: $crate::route!(@or [false] $($preview_only)?),
                     preview_only_platforms: $crate::route!(@or [&[]] $($preview_only_platforms)?),
                     method_type: $crate::route!(@or [None] $(Some($method_type))?),
                     content_type: $crate::route!(@or [None] $(Some($content_type))?),
@@ -835,6 +851,27 @@ pub trait Hooks: Send + Sync + 'static {
         _context: &'a Context,
         _db: &'a Database,
         _user: &'a utopia_database::Document,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Synchronous edition listeners for the PHP EmailVerified event. Invitation
+    /// acceptance invokes them after the transaction commits and before the response.
+    fn email_verified<'a>(&'a self, _project: &'a Project, _user: &'a User) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Self-hosted installations allow one console organization.
+    fn single_organization(&self) -> bool {
+        true
+    }
+
+    /// Editions may protect a membership that owns a billing resource.
+    fn validate_membership_delete<'a>(
+        &'a self,
+        _db: &'a Database,
+        _team: &'a Team,
+        _profile: &'a User,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }

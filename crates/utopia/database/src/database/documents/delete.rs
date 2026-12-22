@@ -233,6 +233,8 @@ impl Database {
         let mut found = 0;
         let mut modified = 0;
         let mut ids: Vec<String> = Vec::new();
+        // Read now: a deadlock ends the transaction, and the batches with it.
+        let enclosed = adapter.in_transaction();
 
         loop {
             if limit != 0 && limit < batch_size && limit > 0 {
@@ -273,7 +275,7 @@ impl Database {
             let deleted = match deleted {
                 Ok(deleted) => deleted,
                 Err(e) if e.is_a(Kind::Contention) => {
-                    if modified > 0 && !adapter.in_transaction() {
+                    if modified > 0 && !enclosed {
                         self.announce_batch_deleted(&collection, modified, ids).await?;
                     }
                     return Err(e);
@@ -441,6 +443,8 @@ impl Database {
                 queries,
                 PermissionType::Delete,
                 false,
+                // Keep the rechecked image stable through the conditional batch delete.
+                self.adapter().locks_rows(),
             ))))
             .await?;
 

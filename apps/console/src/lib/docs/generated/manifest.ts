@@ -378,7 +378,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 34
+    "readingTimeMinutes": 35
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",
@@ -2209,7 +2209,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Monitoring",
     "description": "Check database health, watch lifecycle states, and inspect active connections on your native MySQL database.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/databases/mysql/network-security",
@@ -2489,7 +2489,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Monitoring",
     "description": "Watch compute, connections, storage, and workload metrics live, inspect active connections, and check database health on your PostgreSQL database.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "products/databases/postgresql/network-security",
@@ -3171,6 +3171,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 6
   },
   {
+    "slug": "products/functions/logs",
+    "title": "Logs",
+    "description": "Read what your Appwrite Functions write to stdout and stderr, in the Console or through the API, with level detection, filters, a volume chart, and live tail.",
+    "layout": "article",
+    "readingTimeMinutes": 8
+  },
+  {
     "slug": "products/functions/quick-start",
     "title": "Start with Functions",
     "description": "Get started quickly with Appwrite Functions. Follow a step-by-step guide to create your first serverless function, define triggers, and execute code.",
@@ -3628,9 +3635,9 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "products/sites/logs",
     "title": "Logs",
-    "description": "Learn how Appwrite Sites handles logs",
+    "description": "Read what your Appwrite Site writes to stdout and stderr, and inspect each request it serves, with status codes, paths, headers, and durations.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/sites/migrations/vercel",

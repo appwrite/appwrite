@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "148b3cdec2efec7f06fe57ba858d035c",
+    "content-hash": "c0d1d3b230aaec2cbfd2e2156eeb21da",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4469,16 +4469,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.5.1",
+            "version": "10.5.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "61440b183656dfa91bf708e0d6796db25738fe8f"
+                "reference": "b29e8d5d7beff0dc29c535cf4d70375ac77a579f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/61440b183656dfa91bf708e0d6796db25738fe8f",
-                "reference": "61440b183656dfa91bf708e0d6796db25738fe8f",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/b29e8d5d7beff0dc29c535cf4d70375ac77a579f",
+                "reference": "b29e8d5d7beff0dc29c535cf4d70375ac77a579f",
                 "shasum": ""
             },
             "require": {
@@ -4536,10 +4536,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.5.1"
+                "source": "https://github.com/utopia-php/database/tree/10.5.3"
             },
-            "time": "2026-12-11T07:24:12+00:00",
-            "published-time": "2026-12-11T07:32:47+00:00"
+            "time": "2026-12-21T22:08:24+00:00",
+            "published-time": "2026-12-21T22:11:42+00:00"
         },
         {
             "name": "utopia-php/fetch",
@@ -7906,16 +7906,16 @@
         },
         {
             "name": "twig/twig",
-            "version": "v3.31.1",
+            "version": "v3.32.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/twigphp/Twig.git",
-                "reference": "6f6ec372231b53d1d564567a78beb8844cafa132"
+                "reference": "8e37d923b298a6a82023b741ec49db46bf443689"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/twigphp/Twig/zipball/6f6ec372231b53d1d564567a78beb8844cafa132",
-                "reference": "6f6ec372231b53d1d564567a78beb8844cafa132",
+                "url": "https://api.github.com/repos/twigphp/Twig/zipball/8e37d923b298a6a82023b741ec49db46bf443689",
+                "reference": "8e37d923b298a6a82023b741ec49db46bf443689",
                 "shasum": ""
             },
             "require": {
@@ -7970,7 +7970,7 @@
             ],
             "support": {
                 "issues": "https://github.com/twigphp/Twig/issues",
-                "source": "https://github.com/twigphp/Twig/tree/v3.31.1"
+                "source": "https://github.com/twigphp/Twig/tree/v3.32.1"
             },
             "funding": [
                 {
@@ -7982,7 +7982,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-24T12:48:40+00:00"
+            "time": "2026-12-21T07:59:46+00:00",
+            "published-time": "2026-12-21T08:00:16+00:00"
         }
     ],
     "aliases": [],
