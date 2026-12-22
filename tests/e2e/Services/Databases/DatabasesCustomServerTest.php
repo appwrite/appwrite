@@ -2360,6 +2360,9 @@ final class DatabasesCustomServerTest extends Scope
         if (!in_array(System::getEnv('_APP_DB_ADAPTER'), ['mariadb', 'mysql', 'postgresql'], true)) {
             $this->markTestSkipped('Requires a PostgreSQL, MySQL or MariaDB writer');
         }
+        if (System::getEnv('_APP_DATABASE_SHARED_TABLES', '') !== '') {
+            $this->markTestSkipped('Requires dedicated tables');
+        }
 
         $php = (new Client())->setEndpoint('http://appwrite/v1');
         $headers = [
@@ -2410,7 +2413,8 @@ final class DatabasesCustomServerTest extends Scope
         $children = "{$container}_collection_" . $sequence($container, 'children');
         // Table name alone: servers quote it their own way in the statements they report.
         $name = substr($children, (int) strrpos($children, '.') + (str_contains($children, '.') ? 1 : 0));
-        $waiting = $db->prepare($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql'
+        $postgres = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql';
+        $waiting = $db->prepare($postgres
             ? "SELECT COUNT(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND POSITION(? IN query) > 0"
             : "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID <> CONNECTION_ID() AND LOCATE(?, INFO) > 0
                 AND (INFO LIKE '%FOR UPDATE%' OR INFO LIKE 'UPDATE %')");
@@ -2423,9 +2427,13 @@ final class DatabasesCustomServerTest extends Scope
         try {
             $this->assertSame(1, $db->exec("UPDATE $children SET note = 'newer' WHERE _uid = 'child'"));
             $deadline = microtime(true) + 10;
-            [$response] = $this->client->callConcurrently([[$method, $url, $headers, $body, $php->getEndpoint()]], onProgress: function () use ($db, $waiting, $name, $deadline): void {
+            [$response] = $this->client->callConcurrently([[$method, $url, $headers, $body, $php->getEndpoint()]], onProgress: function () use ($db, $postgres, $waiting, $name, $deadline): void {
                 if (!$db->inTransaction()) {
                     return;
+                }
+                if ($postgres) {
+                    // A transaction keeps the first activity it read until this drops it.
+                    $db->exec('SELECT pg_stat_clear_snapshot()');
                 }
                 $waiting->execute([$name]);
                 if ($waiting->fetchColumn() > 0) {
