@@ -1046,6 +1046,23 @@ pub async fn cloud_stack(test: &str) -> Stack {
     stack_for_edition(pools(test).await, Arc::new(Memory::new()), "cloud").await
 }
 
+/// [`stack`] for `edition` that also serves the routes PHP serves outside development.
+#[allow(dead_code)]
+pub async fn ready_stack(test: &str, edition: &str) -> Stack {
+    let pools = pools(test).await;
+    let seeded = seed(&pools).await;
+    let sent = Arguments::default();
+    let redis = recording_redis(Commands::default(), sent.clone());
+    let cache = Arc::new(Memory::new());
+    let platform = platform_configured(&pools, cache, redis, None, edition, Arc::new(DefaultHooks), |config| {
+        config.development = true;
+        config.ready_routes = true;
+    })
+    .await
+    .module(&appwrite_databases::Databases);
+    Stack { platform, seeded, sent }
+}
+
 async fn stack_for_edition(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>, edition: &str) -> Stack {
     let seeded = seed(&pools).await;
     let sent = Arguments::default();

@@ -3,7 +3,7 @@
 //! transaction's own state, the caller's right to the write, then one `transactionLogs` row per
 //! operation, which the commit replays.
 //!
-//! A write of a collection with relationships is left to PHP, as is any the transaction's
+//! A single write of a collection with relationships is left to PHP, as is any the transaction's
 //! operations do not replay for here ([`Staged::Unported`]). Every refusal comes before the
 //! first write, so PHP serves the request whole.
 

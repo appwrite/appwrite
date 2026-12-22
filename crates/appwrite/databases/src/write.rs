@@ -15,7 +15,8 @@ use utopia_database::hook::{Lifecycle, Named, Selective};
 use utopia_database::relationship::{RelationshipSide, RelationshipType};
 use utopia_database::validator::key::Key;
 use utopia_database::value::{Ext, Str, to_text};
-use utopia_database::{Array, Database, Document, Kind, Operator, Permission, PermissionType, Role, Value};
+use utopia_database::{Array, Database, Document, Kind, Operator, Permission, PermissionType, Query, Role, Value};
+use utopia_query::{Method, Object, Value as QValue};
 use utopia_validators::object::{Input, Type, Validator, Verdict};
 
 use appwrite_core::database::list_cache::ListCache;
@@ -546,6 +547,32 @@ pub(crate) fn relationships(collection: &Document) -> Vec<(String, Document)> {
         )
         .map(|attribute| (attribute.get("key").map(to_text).unwrap_or_default(), attribute))
         .collect()
+}
+
+/// `touchesRelationships()`: whether a bulk write sets a relationship attribute of `collection` in
+/// one of its `documents`, or one of its `queries` names one or a path through one.
+pub(crate) fn touches_relationships(collection: &Document, documents: &[&Array], queries: &[Query]) -> bool {
+    let relationships: Vec<String> = relationships(collection).into_iter().map(|(name, _)| name).collect();
+    documents.iter().any(|document| {
+        relationships.iter().any(|name| document.contains_key(&ArrayKey::normalize(Str::from(name.as_str()))))
+    }) || queries.iter().any(|query| names_relationship(query, &relationships))
+}
+
+fn names_relationship(query: &utopia_query::Query, relationships: &[String]) -> bool {
+    let named = |attribute: &[u8]| {
+        let first = attribute.split(|byte| *byte == b'.').next().unwrap_or_default();
+        relationships.iter().any(|name| name.as_bytes() == first)
+    };
+    match query.method() {
+        Method::And | Method::Or => query.values().values().any(
+            |value| matches!(value, QValue::Ext(Object::Query(nested)) if names_relationship(nested, relationships)),
+        ),
+        // These name their attributes in their values.
+        Method::Select | Method::Exists | Method::NotExists => {
+            query.values().values().any(|value| matches!(value, QValue::Str(name) if named(name.as_bytes())))
+        }
+        _ => named(query.attribute().as_bytes()),
+    }
 }
 
 /// A relationship attribute's `relatedCollection` (flattened from its `options` by

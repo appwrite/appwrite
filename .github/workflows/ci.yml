@@ -1972,7 +1972,7 @@ jobs:
           schema+='|(?:OneToOne|OneToMany|ManyToOne|ManyToMany)Relationship'
           schema+='|UpdateSpatialAttributes|SpatialAttributesMixedCollection|SpatialColCreateOnExistingData(?:WithDefaults)?'
           schema+='|Bulk(?:Update|Upsert|Delete|Operators|WritesRequireKeyOrPrivilegedUser)|BulkUpdateIntoAUniqueIndexIsAConflict|BulkUpsertOfARepeatedIdNamesTheId'
-          schema+='|Bulk(?:Update|Delete)WithJoinQueryRejected|Bulk(?:Update|Upsert|Delete)Operations'
+          schema+='|Bulk(?:Update|Delete)WithJoinQueryRejected|Bulk(?:Update|Upsert|Delete)Operations|BulkOperationsWithRelationships'
           schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description|Enum(?:ComparesDefaultExactly)?)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'

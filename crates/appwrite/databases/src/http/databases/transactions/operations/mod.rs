@@ -9,7 +9,7 @@ use std::collections::hash_map::Entry;
 use http::StatusCode;
 use serde_json::Value as Json;
 use utopia_database::value::{ArrayKey, Str, list};
-use utopia_database::{Array, Authorization, Database, Document, PermissionType, Value};
+use utopia_database::{Array, Authorization, Database, Document, PermissionType, Query, Value};
 use utopia_http::Response;
 use utopia_validators::object::{ArrayList, Input, Type, Validator, Verdict};
 
@@ -209,10 +209,7 @@ pub(crate) async fn stage(
         };
         if bulk(action) {
             if parents.has_relationships() {
-                return Err(Error::with_message(
-                    ErrorType::GeneralBadRequest,
-                    format!("Bulk operations are not supported for {} with relationship attributes", api.group_param()),
-                ));
+                validate_bulk_relationships(api, parents, action, &operation["data"])?;
             }
             let data = bulk_data(context, action, &operation["data"])?;
             let id = operation.get(api.resource_param()).and_then(Json::as_str);
@@ -339,6 +336,44 @@ fn normalize_permissions(context: &ActionContext<'_>, data: &mut Array) -> Resul
         let permissions = permissions_of(permissions)?;
         let permissions = write::permissions(context, Some(permissions))?.unwrap_or_default();
         data.set(key("$permissions"), list(permissions.iter().map(|p| Value::from(p.as_str()))));
+    }
+    Ok(())
+}
+
+/// `validateBulkRelationships()`: refuses the bulk operations the direct bulk endpoints refuse on
+/// a collection with relationship attributes.
+fn validate_bulk_relationships(api: Api, parents: &Parents, action: &str, data: &Json) -> Result<()> {
+    if action == "bulkCreate" {
+        return Err(Error::with_message(
+            ErrorType::GeneralBadRequest,
+            format!("Bulk create is not supported for {} with relationship attributes", api.group_param()),
+        ));
+    }
+    let items = |value: &Json| match value {
+        Json::Array(items) => items.clone(),
+        Json::Object(items) => items.values().cloned().collect(),
+        _ => Vec::new(),
+    };
+    let (documents, queries) = if action == "bulkUpsert" {
+        (items(data), Vec::new())
+    } else {
+        let queries = items(&data["queries"]);
+        let queries: Vec<&str> = queries.iter().filter_map(Json::as_str).collect();
+        (vec![data["data"].clone()], Query::parse_queries(&queries, false)?)
+    };
+    let documents: Vec<Value> = documents.iter().map(Value::from_json).collect();
+    let documents: Vec<&Array> = documents
+        .iter()
+        .filter_map(|document| match document {
+            Value::Array(document) => Some(document),
+            _ => None,
+        })
+        .collect();
+    if write::touches_relationships(&parents.collection, &documents, &queries) {
+        return Err(Error::with_message(
+            ErrorType::GeneralBadRequest,
+            "Bulk operations cannot set or query relationship attributes",
+        ));
     }
     Ok(())
 }

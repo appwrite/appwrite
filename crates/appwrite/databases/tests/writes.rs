@@ -12,7 +12,7 @@ use support::{
     remove_databases, send_json, set_encryption_key, settle, stack,
 };
 use utopia_database::relationship::RelationshipDeleteAction;
-use utopia_database::{Attribute, Document, Relationship, Value};
+use utopia_database::{Attribute, Document, Query, Relationship, Value};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
 const NOTES: &str = "/v1/databases/legacy/collections/notes/documents";
@@ -264,6 +264,115 @@ async fn bulk_and_staged_writes_are_left_to_php() {
     assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
     assert!(log.lines().is_empty());
     remove_databases("create-bulk");
+}
+
+/// `testBulkOperationsWithRelationships`: a bulk write of a collection with relationships keeps
+/// each row's links, and a bulk delete applies their delete rules.
+#[utopia_async::test]
+async fn bulk_writes_keep_the_relationships_they_do_not_name() {
+    for (test, base, plural) in [
+        ("bulk-related", "/v1/databases/legacy/collections", "documents"),
+        ("bulk-related-rows", "/v1/tablesdb/legacy/tables", "rows"),
+    ] {
+        let stack = support::ready_stack(test, "self-hosted").await;
+        let (posts, authors) = (format!("{base}/posts/{plural}"), format!("{base}/authors/{plural}"));
+        let key = write_key();
+        let headers = [("x-appwrite-key", key.as_str())];
+        let read = async |target: &str, path: &str| {
+            let select = Query::select(["*", path]).to_json().unwrap();
+            let select: String = select.bytes().map(|byte| format!("%{byte:02X}")).collect();
+            stack.get(&format!("{target}?queries[]={select}"), &headers).await.body
+        };
+
+        let titled = |title: &str| Query::equal("title", [title]).to_json().unwrap();
+        let body = json!({"data": {"title": "Updated"}, "queries": [titled("Hello")]});
+        let updated = keyed(&stack, "PATCH", &posts, body).await;
+        assert_eq!((updated.status, updated.body["total"].clone()), (200, json!(1)), "{}", updated.raw);
+        assert_eq!(updated.body[plural][0]["$id"], "p1");
+        let post = read(&format!("{posts}/p1"), "author.*").await;
+        assert_eq!((&post["title"], &post["author"]["$id"]), (&json!("Updated"), &json!("a1")), "{post}");
+
+        let body = json!({plural: [{"$id": "p1", "title": "Upserted"}, {"$id": "p3", "title": "New"}]});
+        let upserted = keyed(&stack, "PUT", &posts, body).await;
+        assert_eq!((upserted.status, upserted.body["total"].clone()), (200, json!(2)), "{}", upserted.raw);
+        let post = read(&format!("{posts}/p1"), "author.*").await;
+        assert_eq!((&post["title"], &post["author"]["$id"]), (&json!("Upserted"), &json!("a1")), "{post}");
+
+        // The author's posts restrict its delete, so nothing of the batch goes.
+        let restricted = keyed(&stack, "DELETE", &authors, json!({"queries": []})).await;
+        assert_eq!(restricted.status, 403, "{}", restricted.raw);
+        assert_eq!(read(&format!("{authors}/a2"), "posts.*").await["name"], "Nobody");
+
+        let body = json!({"queries": [titled("Upserted")]});
+        let deleted = keyed(&stack, "DELETE", &posts, body).await;
+        assert_eq!((deleted.status, deleted.body["total"].clone()), (200, json!(1)), "{}", deleted.raw);
+        let author = read(&format!("{authors}/a1"), "posts.*").await;
+        let left: Vec<&Json> = author["posts"].as_array().unwrap().iter().map(|post| &post["$id"]).collect();
+        assert_eq!(left, ["p2"], "{author}");
+        remove_databases(test);
+    }
+}
+
+/// `touchesRelationships()`: a bulk write that sets or queries a relationship is refused, and
+/// writes nothing.
+#[utopia_async::test]
+async fn bulk_writes_refuse_the_relationships_they_name() {
+    let stack = support::ready_stack("bulk-touches", "self-hosted").await;
+    let posts = "/v1/databases/legacy/collections/posts/documents";
+    let title = json!({"title": "Changed"});
+    let update = "Bulk update cannot set or query relationship attributes";
+    let upsert = "Bulk upsert cannot set relationship attributes";
+    let delete = "Bulk delete cannot query relationship attributes";
+    let mut cases = vec![
+        ("PATCH", json!({"data": {"title": "Changed", "author": "a2"}}), update),
+        ("PATCH", json!({"data": {"author": null}}), update),
+        ("PUT", json!({"documents": [{"$id": "p1", "title": "Changed"}, {"$id": "p2", "author": null}]}), upsert),
+    ];
+    let named = || Query::equal("author", ["a1"]);
+    for query in [
+        named().to_json().unwrap(),
+        Query::equal("author.name", ["Ada"]).to_json().unwrap(),
+        Query::is_null("author").to_json().unwrap(),
+        r#"{"method":"exists","values":["author"]}"#.to_owned(),
+        r#"{"method":"notExists","values":["title","author"]}"#.to_owned(),
+        Query::select(["title", "author.name"]).to_json().unwrap(),
+        Query::order_asc("author", None).to_json().unwrap(),
+        Query::or([Query::equal("title", ["Hello"]), Query::and([Query::equal("title", ["World"]), named()])])
+            .to_json()
+            .unwrap(),
+    ] {
+        cases.push(("PATCH", json!({"data": title, "queries": [query]}), update));
+        cases.push(("DELETE", json!({"queries": [query]}), delete));
+    }
+    for (method, body, message) in cases {
+        let refused = keyed(&stack, method, posts, body.clone()).await;
+        assert_eq!((refused.status, refused.kind()), (400, "general_bad_request"), "{method} {body}: {}", refused.raw);
+        assert_eq!(refused.body["message"], message, "{method} {body}");
+    }
+    let key = write_key();
+    let listed = stack.get(posts, &[("x-appwrite-key", &key)]).await;
+    let titles: Vec<&Json> = listed.body["documents"].as_array().unwrap().iter().map(|post| &post["title"]).collect();
+    assert_eq!(titles, ["Hello", "World"]);
+    remove_databases("bulk-touches");
+}
+
+/// Cloud leaves a bulk delete that can change related rows to PHP, as it does a single one.
+#[utopia_async::test]
+async fn cloud_bulk_deletes_with_relationships_are_left_to_php() {
+    let stack = support::ready_stack("bulk-related-cloud", "cloud").await;
+    let first = json!({"queries": [Query::limit(1).to_json().unwrap()]});
+    for (collections, plural) in
+        [("/v1/databases/legacy/collections", "documents"), ("/v1/tablesdb/legacy/tables", "rows")]
+    {
+        for collection in ["posts", "authors"] {
+            let target = format!("{collections}/{collection}/{plural}");
+            let refused = keyed(&stack, "DELETE", &target, first.clone()).await;
+            assert_eq!(refused.headers["x-appwrite-unported-reason"], "relationshipWrite", "{target}");
+        }
+        let deleted = keyed(&stack, "DELETE", &format!("{collections}/books/{plural}"), first.clone()).await;
+        assert_eq!((deleted.status, deleted.body["total"].clone()), (200, json!(1)), "{}", deleted.raw);
+    }
+    remove_databases("bulk-related-cloud");
 }
 
 /// Exercise the real fallback transport. Repeat with the loop marker to observe the reason
