@@ -56,7 +56,7 @@ test('only a provider forwarding host counts as forwarding', () => {
   expect(is('MX', 'eforward3.registrar-servers.com')).toBe(true)
   expect(is('CNAME', 'shop.example.com')).toBe(false)
   expect(is('CNAME', 'www.porkbun.com')).toBe(false)
-  expect(is('CNAME', 'porkbun.com')).toBe(false)
+  expect(is('CNAME', 'fwd-other.porkbun.com')).toBe(false)
   expect(is('TXT', 'fwd1.porkbun.com')).toBe(false)
   expect(is('CNAME', 'fwd1.porkbun.com.example.com')).toBe(false)
 })

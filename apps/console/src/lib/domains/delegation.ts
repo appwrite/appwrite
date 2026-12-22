@@ -111,17 +111,25 @@ export function isDelegationSettling(
 }
 
 // Hosts that forward URLs or email, and only for domains using that provider's DNS.
-const FORWARDING_HOSTS: Record<string, string[]> = {
-  'porkbun.com': ['uixie', 'pixie', 'fwd'],
-  'registrar-servers.com': ['eforward'],
-}
+const FORWARDING_HOSTS = [
+  'uixie.porkbun.com',
+  'pixie.porkbun.com',
+  'fwd1.porkbun.com',
+  'fwd2.porkbun.com',
+  'eforward1.registrar-servers.com',
+  'eforward2.registrar-servers.com',
+  'eforward3.registrar-servers.com',
+  'eforward4.registrar-servers.com',
+  'eforward5.registrar-servers.com',
+]
 
 /** Whether a record points at a DNS provider's own forwarding, which stops once the DNS moves. */
 export function isProviderForwarding(
   record: Pick<Models.DnsRecord, 'type' | 'value'>,
 ): boolean {
-  if (!['ALIAS', 'CNAME', 'MX'].includes(record.type)) return false
-  const labels = record.value.toLowerCase().split('.').filter(Boolean)
-  const hosts = FORWARDING_HOSTS[labels.slice(-2).join('.')] ?? []
-  return hosts.some((host) => labels.at(-3)?.startsWith(host))
+  const value = record.value.toLowerCase()
+  return (
+    ['ALIAS', 'CNAME', 'MX'].includes(record.type) &&
+    FORWARDING_HOSTS.includes(value.endsWith('.') ? value.slice(0, -1) : value)
+  )
 }
