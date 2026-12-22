@@ -18,16 +18,21 @@ class Batch
 {
     /**
      * @param int $concurrency connections open at a time
+     *
+     * @throws \InvalidArgumentException When $concurrency is not at least 1
      */
     public function __construct(
         private readonly int $concurrency = 10,
         private readonly int $port = 53,
     ) {
+        if ($concurrency < 1) {
+            throw new \InvalidArgumentException('Concurrency must be at least 1.');
+        }
     }
 
     /**
-     * The answer to each question, or why there is none, under the question's key and in the order they
-     * came. Once a server times out, its questions not sent yet fail too rather than wait as well.
+     * The answer to each question, or why there is none, under the question's key. The first to finish
+     * comes first. Once a server times out, its questions not sent yet fail too rather than wait as well.
      *
      * @param array<int, array{string, Question}> $questions server address and question
      * @param float $timeout seconds each question has, from connecting to the full answer

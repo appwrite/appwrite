@@ -42,6 +42,13 @@ final class BatchTest extends TestCase
         $this->assertLessThan(1, microtime(true) - $start);
     }
 
+    public function testConcurrencyMustBePositive(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new Batch(concurrency: 0);
+    }
+
     /**
      * @param resource $server
      */
