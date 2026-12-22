@@ -899,6 +899,13 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// What [`Hooks::shutdown`] needs of a successful `api` request beyond [`Finished`], taken while
+    /// its context exists: `context.user` is the one the action set. Keep small owned values, not
+    /// the context. Not called for a failed request or in shadow mode, which run no such hook.
+    fn finishing(&self, _context: &Context) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        None
+    }
+
     /// Runs after a successful `api` request's shutdown work, in the same background task: the
     /// `shutdown` hooks an edition registers for its groups. Never called in shadow mode, which
     /// has no shutdown work.
@@ -1046,6 +1053,8 @@ pub struct Finished {
     pub params: Vec<(String, String)>,
     /// The request's authorization, shared by its databases.
     pub authorization: Arc<Authorization>,
+    /// What [`Hooks::finishing`] kept of the request.
+    pub kept: Option<Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 impl Finished {
