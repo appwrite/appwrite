@@ -1,4 +1,4 @@
-These versions reached their end of life by December 2026, when Appwrite announced this schedule. They're frozen in February 2027 and migrated in April 2027.
+These versions reach their end of life no later than December 2026, the month Appwrite announced this schedule. They're frozen in February 2027 and migrated in April 2027.
 
 {% table %}
 

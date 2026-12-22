@@ -144,7 +144,9 @@ function scheduled(
 }
 
 // Stages count from the end of life, or from the announcement of the schedule
-// for versions already past it (the first cohort), whichever is later.
+// for versions already past it, whichever is later. Versions counted from the
+// announcement month, including those reaching end of life later that month,
+// form the first cohort: their dates are the same either way.
 function counted(version: Version & { eol: string }): string {
   return version.eol > announced ? version.eol : announced
 }
@@ -277,7 +279,7 @@ files.set(
 
 files.set(
   `${PREFIX}cohort.md`,
-  `These versions reached their end of life by ${longMonth(announced)}, when Appwrite announced this schedule. They're frozen in ${longMonth(announced, frozenAfterMonths)} and migrated in ${longMonth(announced, migratedAfterMonths)}.\n\n` +
+  `These versions reach their end of life no later than ${longMonth(announced)}, the month Appwrite announced this schedule. They're frozen in ${longMonth(announced, frozenAfterMonths)} and migrated in ${longMonth(announced, migratedAfterMonths)}.\n\n` +
     table(
       ['Runtime', 'Versions', 'Frozen', 'Migrated'],
       data.runtimes.flatMap((runtime) => {
