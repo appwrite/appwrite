@@ -1590,7 +1590,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Presences/PresencesCustomServerTest.php \
-            --filter '/::testListCacheInvalidated/' --fail-on-skipped --fail-on-empty-test-suite
+            --filter '/::test(ListCacheInvalidated|ExpiredPresence)/' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
