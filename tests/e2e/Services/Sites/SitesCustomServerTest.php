@@ -3378,6 +3378,38 @@ final class SitesCustomServerTest extends Scope
         $this->assertArrayHasKey('installCommand', $framework['adapters'][0]);
         $this->assertArrayHasKey('buildCommand', $framework['adapters'][0]);
         $this->assertArrayHasKey('outputDirectory', $framework['adapters'][0]);
+
+        // The test env enables static-1,node-22 only, so the node-24 default falls back to node-22.
+        $nextjs = \array_values(\array_filter($frameworks['body']['frameworks'], fn (array $framework) => $framework['key'] === 'nextjs'))[0];
+        $this->assertSame('node-22', $nextjs['buildRuntime']);
+        $this->assertSame(['node-22'], $nextjs['runtimes']);
+
+        $site = $this->createSite([
+            'buildRuntime' => $nextjs['buildRuntime'],
+            'framework' => 'nextjs',
+            'adapter' => 'ssr',
+            'name' => 'Framework Default Site',
+            'siteId' => ID::unique(),
+        ]);
+        $this->assertEquals(201, $site['headers']['status-code']);
+        $this->assertSame('node-22', $site['body']['buildRuntime']);
+
+        $templates = $this->client->call(Client::METHOD_GET, '/sites/templates', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), ['queries' => [Query::limit(100)->toString()]]);
+        $this->assertEquals(200, $templates['headers']['status-code']);
+
+        $nodeDefaults = [];
+        foreach ($templates['body']['templates'] as $template) {
+            foreach ($template['frameworks'] as $templateFramework) {
+                if (\str_starts_with($templateFramework['buildRuntime'], 'node-')) {
+                    $nodeDefaults[] = $templateFramework['buildRuntime'];
+                }
+            }
+        }
+        $this->assertNotEmpty($nodeDefaults);
+        $this->assertSame(['node-22'], \array_values(\array_unique($nodeDefaults)));
     }
 
     public function testListFrameworksWithQueries(): void
