@@ -281,9 +281,9 @@ class Encryption extends Action
 
         return [
             ['projects', [Query::equal('$sequence', [$sequence])]],
-            ['schedules', [Query::equal('projectInternalId', [$sequence]), Query::equal('region', [$region]), Query::notEqual('resourceType', [self::SCHEDULE_BACKUP])]],
-            // A backup schedule has no projectInternalId: it is found by its projectId, which is never filled in here
-            ['schedules', [Query::equal('region', [$region]), Query::equal('resourceType', [self::SCHEDULE_BACKUP]), Query::equal('projectId', [$project->getId()])]],
+            // By projectId, which every schedule has: a backup schedule and older ones have no projectInternalId. A row
+            // that belongs to another project, such as a deleted one of the same ID, is left to it
+            ['schedules', [Query::equal('projectId', [$project->getId()]), Query::equal('region', [$region])]],
             ['webhooks', [Query::equal('projectInternalId', [$sequence])]],
             ['installations', [Query::equal('projectInternalId', [$sequence])]],
             ['keys', [Query::equal('resourceType', [RESOURCE_TYPE_PROJECTS]), Query::equal('resourceInternalId', [$sequence])]],

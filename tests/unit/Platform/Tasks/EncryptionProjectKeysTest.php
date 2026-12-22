@@ -379,6 +379,26 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertArrayNotHasKey('key', $this->envelope($this->dbForPlatform, 'schedules', 'elsewhere', 'data'));
     }
 
+    public function testAScheduleWithoutAnInternalIdMovesOntoTheKeyOfTheProjectItNames(): void
+    {
+        $sequence = $this->project->getSequence();
+        $schedule = ['projectId' => 'project', 'region' => 'default', 'data' => $this->legacy('{"hour":3}')];
+        foreach ([SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE] as $type) {
+            $this->raw($this->dbForPlatform, 'schedules', [...$schedule, '$id' => $type, 'resourceType' => $type, 'projectInternalId' => null]);
+        }
+        // Left by a deleted project of the same ID
+        $this->raw($this->dbForPlatform, 'schedules', [...$schedule, '$id' => 'deleted', 'resourceType' => SCHEDULE_RESOURCE_TYPE_FUNCTION, 'projectInternalId' => '999']);
+
+        $this->assertSame(3, $this->move(commit: false));
+        $this->assertSame(3, $this->move(commit: true));
+
+        foreach ([SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE] as $type) {
+            $this->assertSame($sequence . ':1', $this->envelope($this->dbForPlatform, 'schedules', $type, 'data')['key'] ?? null, $type);
+            $this->assertSame('{"hour":3}', $this->dbForPlatform->getDocument('schedules', $type)->getAttribute('data'), $type);
+        }
+        $this->assertArrayNotHasKey('key', $this->envelope($this->dbForPlatform, 'schedules', 'deleted', 'data'));
+    }
+
     public function testAMovedValueDecryptsOnlyInItsOwnRow(): void
     {
         $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
