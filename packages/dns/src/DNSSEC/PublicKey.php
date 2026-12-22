@@ -16,6 +16,8 @@ final readonly class PublicKey
     private const string HEADER = "\x30\x59\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\xce\x3d\x03\x01\x07\x03\x42\x00\x04";
     private const int POINT_LENGTH = 64;
     private const int PROTOCOL = 3;
+    /** Bytes before the point in wire format. */
+    private const int PREFIX_LENGTH = 4;
 
     /** The key as the zone publishes it, in wire format. */
     public string $public;
@@ -54,6 +56,20 @@ final readonly class PublicKey
         }
 
         return new self(substr($data, \strlen(self::HEADER)), $flags);
+    }
+
+    /**
+     * @param Record $record DNSKEY record, as toRecord() returns it
+     */
+    public static function fromRecord(Record $record): self
+    {
+        $data = (string) hex2bin($record->rdata);
+        $flags = \strlen($data) === self::PREFIX_LENGTH + self::POINT_LENGTH ? unpack('n', $data)[1] ?? null : null;
+        if (!\is_int($flags) || substr($data, 2, 2) !== pack('CC', self::PROTOCOL, Key::ALGORITHM)) {
+            throw new \InvalidArgumentException('DNSSEC key must be a P-256 public key');
+        }
+
+        return new self(substr($data, self::PREFIX_LENGTH), $flags);
     }
 
     /**

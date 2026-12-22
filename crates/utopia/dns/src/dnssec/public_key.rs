@@ -1,8 +1,10 @@
 //! The public half of a zone's DNSSEC key.
 
 use aws_lc_rs::digest::{SHA256, digest};
-use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1, UnparsedPublicKey};
-use php_std::encoding::bin2hex;
+use aws_lc_rs::signature::{
+    ECDSA_P256_SHA256_ASN1, ECDSA_P256_SHA256_FIXED, EcdsaVerificationAlgorithm, UnparsedPublicKey,
+};
+use php_std::encoding::{bin2hex, hex2bin};
 use rustls::pki_types::SubjectPublicKeyInfoDer;
 use rustls::pki_types::pem::PemObject;
 
@@ -57,6 +59,18 @@ impl PublicKey {
         PublicKey::new(der.strip_prefix(&HEADER).ok_or_else(invalid)?)
     }
 
+    /// The key in a `DNSKEY` record, as [`PublicKey::to_record`] returns it.
+    ///
+    /// Fails with [`Error::InvalidArgument`] when it is not a P-256 key.
+    ///
+    /// PHP: `PublicKey::fromRecord()`.
+    pub fn from_record(record: &Record) -> Result<PublicKey, Error> {
+        hex2bin(record.rdata())
+            .filter(|public| public.len() == PREFIX + POINT && public[2..PREFIX] == [PROTOCOL, Key::ALGORITHM])
+            .map(|public| PublicKey { public })
+            .ok_or_else(invalid)
+    }
+
     /// The same key with other flags: [`Key::MAIN`] or [`Key::WORKING`].
     ///
     /// PHP: `$flags`.
@@ -99,8 +113,17 @@ impl PublicKey {
     ///
     /// PHP: `verify()`.
     pub fn verify(&self, data: &[u8], signature: &[u8]) -> bool {
+        self.verify_with(&ECDSA_P256_SHA256_ASN1, data, signature)
+    }
+
+    /// The same for the two 32-byte integers DNSSEC uses as signature.
+    pub(super) fn verify_integers(&self, data: &[u8], signature: &[u8]) -> bool {
+        self.verify_with(&ECDSA_P256_SHA256_FIXED, data, signature)
+    }
+
+    fn verify_with(&self, algorithm: &'static EcdsaVerificationAlgorithm, data: &[u8], signature: &[u8]) -> bool {
         let point = [&[4], &self.public[PREFIX..]].concat();
-        UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, point).verify(data, signature).is_ok()
+        UnparsedPublicKey::new(algorithm, point).verify(data, signature).is_ok()
     }
 }
 

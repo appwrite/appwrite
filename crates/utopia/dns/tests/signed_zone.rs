@@ -171,6 +171,19 @@ async fn a_main_key_kept_elsewhere_signs_only_the_keys() {
 
     let stored = Keyset::parse(&keyset.to_string()).unwrap();
     assert_eq!(stored, keyset);
+    // Whoever stores a keyset can check it: one that was changed or belongs to another zone takes the domain offline
+    assert!(stored.verify());
+    assert_eq!(stored.main().unwrap(), main);
+    let text = keyset.to_string();
+    let last = if text.ends_with('0') { "1" } else { "0" };
+    for changed in [
+        text.replacen("keyset.test", "other.test", 1),
+        text.replacen("3600", "60", 1),
+        text.lines().enumerate().filter(|(line, _)| *line != 2).map(|(_, line)| line).collect::<Vec<_>>().join("\n"),
+        format!("{}{last}", &text[..text.len() - 1]),
+    ] {
+        assert!(!Keyset::parse(&changed).unwrap().verify(), "{changed}");
+    }
     let zone = Zone::new(
         "keyset.test",
         vec![Record::new("keyset.test", Record::TYPE_A).with_ttl(60).with_rdata("203.0.113.4")],

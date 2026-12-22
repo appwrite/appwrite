@@ -211,6 +211,8 @@ $signer = new Signer($working, Keyset::parse($text));
 
 **Resolvers reject the whole zone once `$keyset->expiresAt` has passed**, 7 days after signing by default. Sign a new keyset daily and alert well before. To replace a working key, publish both, wait for the keyset's TTL, sign with the new one, wait for the longest TTL in the zone, then publish only the new one.
 
+`$keyset->verify()` tells whether resolvers would accept a stored keyset now, and `$keyset->main()` returns the key the DS record has to name. Check both before you replace a keyset.
+
 ## Telemetry
 
 `Server::setTelemetry()` accepts any adapter from [`utopia-php/telemetry`](https://github.com/utopia-php/telemetry). Counters (`dns.queries.total`, `dns.responses.total`) and a histogram (`dns.query.duration`) are emitted automatically, enabling Prometheus or OpenTelemetry pipelines with minimal configuration.

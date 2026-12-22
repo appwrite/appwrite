@@ -88,7 +88,23 @@ final readonly class Keyset
         ]);
     }
 
-    public function contains(Key $key): bool
+    /**
+     * The main key, which the parent's DS record has to name.
+     */
+    public function main(): PublicKey
+    {
+        return PublicKey::fromRecord($this->keys[0]);
+    }
+
+    /**
+     * Whether resolvers accept the keyset now, once they trust its main key. parse() doesn't check this.
+     */
+    public function verify(): bool
+    {
+        return Signature::verify($this->signature, $this->keys, $this->main(), $this->zone);
+    }
+
+    public function contains(Key|PublicKey $key): bool
     {
         return array_any($this->keys, fn (Record $record): bool => $record->rdata === bin2hex($key->public));
     }

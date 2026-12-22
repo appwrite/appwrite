@@ -4,13 +4,10 @@ use std::fmt;
 
 use php_std::encoding::{bin2hex, hex2bin};
 
-use super::signature::{Draft, from_der};
-use super::{Key, PublicKey};
+use super::PublicKey;
+use super::signature::{Draft, EXPIRATION, from_der};
 use crate::Error;
 use crate::message::Record;
-
-/// Where a signature's expiration is in its record data.
-const EXPIRATION: std::ops::Range<usize> = 8..12;
 
 /// The keys a zone publishes, signed by its main key ahead of time.
 ///
@@ -112,8 +109,29 @@ impl Keyset {
         self.expires_at
     }
 
+    /// The main key, which the parent's `DS` record has to name.
+    ///
+    /// Fails with [`Error::InvalidArgument`] when a stored keyset has
+    /// something else in its place.
+    ///
+    /// PHP: `main()`.
+    pub fn main(&self) -> Result<PublicKey, Error> {
+        PublicKey::from_record(&self.keys[0])
+    }
+
+    /// Whether resolvers accept the keyset now, once they trust its main key.
+    /// [`Keyset::parse`] doesn't check this.
+    ///
+    /// PHP: `verify()`.
+    pub fn verify(&self) -> bool {
+        self.main().is_ok_and(|main| {
+            Draft::of(&self.signature, &self.keys, main.tag(), self.zone())
+                .is_some_and(|(draft, integers)| main.verify_integers(draft.data(), &integers))
+        })
+    }
+
     /// Whether the keyset publishes `key`.
-    pub fn contains(&self, key: &Key) -> bool {
+    pub fn contains(&self, key: &PublicKey) -> bool {
         let rdata = bin2hex(key.public());
         self.keys.iter().any(|record| record.rdata() == rdata.as_bytes())
     }
