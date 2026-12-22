@@ -209,6 +209,31 @@ async fn distinct_refuses_a_bound_selection() {
     }
 }
 
+/// A wildcard also selects the `$id` of the rows it covers, so no two of them are equal whatever their ciphertext:
+/// a distinct read of `alias.*` is allowed, as one of `*` is, and decodes.
+#[utopia_async::test]
+async fn distinct_reads_a_bound_attribute_through_a_join_wildcard() {
+    let (reader, writer) = databases().await;
+    let mut twin = Document::default();
+    for (key, value) in [("$id", "n3"), ("customerId", "c1"), ("secret", "notes|n3|one")] {
+        twin.put(key, Value::from(value));
+    }
+    writer.create_document("notes", twin).await.unwrap();
+
+    let queries = || vec![note(), Query::distinct(), Query::select(["name", "note.*"])];
+    let mut rows: Vec<Vec<String>> = found(&reader, queries())
+        .await
+        .into_iter()
+        .map(|row| {
+            let value = |key: &str| row.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_default();
+            vec![value("name"), value("note.$id"), value("note.secret")]
+        })
+        .collect();
+    rows.sort();
+    assert_eq!(rows, [["ann", "n1", "one"], ["ann", "n3", "one"], ["bob", "n2", "two"]]);
+    assert_eq!(reader.count("customers", queries(), None).await.unwrap(), 3);
+}
+
 /// `count()` and `sum()` over distinct rows read the rows `find()` returns, so they refuse the selections it refuses,
 /// also when validation is skipped (`testCountAndSumRefuseADistinctEncryptedSelection`).
 #[utopia_async::test]
