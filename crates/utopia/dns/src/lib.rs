@@ -1,6 +1,6 @@
 //! DNS servers and clients: a message encoder and decoder, zones and zone
 //! files, resolvers, a network server adapter over UDP, TCP (with the PROXY
-//! protocol) and DNS over HTTPS, a client, a recursive address lookup, and
+//! protocol) and DNS over HTTPS, DNSSEC signing, a client, a recursive address lookup, and
 //! validators for record names, CAA values and served records.
 //!
 //! Names and record data are bytes: DNS does not require them to be UTF-8,
@@ -23,6 +23,7 @@
 //! | PHP | Rust |
 //! |---|---|
 //! | `Utopia\DNS\Message` | [`message::Message`]; `Message::response()` is [`message::Message::response`] with a [`message::ResponseBuilder`] |
+//! | `Message\Edns` | [`message::Edns`]; the `edns` arguments are [`message::Message::with_edns`] and [`message::Message::encode_with_edns`] |
 //! | `Message::query()`, `decode()`, `encode()`, `validate()` | [`message::Message::query`], [`message::Message::decode`], [`message::Message::encode`], [`message::Message::validate`] |
 //! | `Message::MAX_SIZE`, `MAX_UDP_SIZE`, `RCODE_*` | [`message::MAX_SIZE`], [`message::MAX_UDP_SIZE`], [`message::RCODE_NOERROR`] and the other `RCODE_*` |
 //! | `Message\Header` | [`message::Header`] (public fields; [`message::Header::validate`] is the constructor's check) |
@@ -33,9 +34,11 @@
 //! | `Message\Domain` | [`message::domain`] ([`message::domain::encode`], [`message::domain::decode`]) |
 //! | `Utopia\DNS\Zone` | [`Zone`] |
 //! | `Zone\Resolver::lookup()` | [`zone::lookup`], [`zone::lookup_with`] (a seeded shuffle) |
+//! | `Zone\Resolver::records()` | [`zone::records`] |
 //! | `Zone\File::import()`, `export()` | [`zone::import`], [`zone::export`] |
 //! | `Zone\Reader::read()` | [`zone::Reader::read`] (async) |
 //! | `Utopia\DNS\Batch` | none: [`zone::Reader`] awaits several [`Client`] queries at once |
+//! | `DNSSEC\Key`, `DNSSEC\Signer` | [`dnssec::Key`], [`dnssec::Signer`] |
 //! | `Utopia\DNS\Resolver` | [`resolver::Resolver`] |
 //! | `Resolver\Memory` | [`resolver::Memory`] |
 //! | `Resolver\Proxy`, `Cloudflare`, `Google` | [`resolver::Proxy`], [`resolver::Proxy::cloudflare`], [`resolver::Proxy::google`] |
@@ -62,6 +65,7 @@
 
 pub mod adapter;
 mod client;
+pub mod dnssec;
 mod error;
 pub mod lookup;
 pub mod message;

@@ -38,14 +38,14 @@ final readonly class Resolver
             );
         }
 
-        // Names at or below a delegation belong to other nameservers
+        // Names at or below a delegation belong to other nameservers. Only its DS record is ours (RFC 4035 section 3.1.4.1).
         $delegation = $zone->delegation($question->name);
-        if ($delegation !== null) {
+        if ($delegation !== null && ($question->type !== Record::TYPE_DS || $question->name !== $delegation)) {
             return self::referral($query, $zone, $delegation);
         }
 
         // Step 1: Select best matching records for the query
-        $records = self::selectBestRecords($query, $zone);
+        $records = self::records($question->name, $zone);
 
         if ($records === []) {
             // SOA is stored separately; if querying SOA at the zone apex, return it
@@ -70,19 +70,17 @@ final readonly class Resolver
     }
 
     /**
-     * Select the best matching records for a query
+     * The records, of every type, that answer a name: its own, or those of the wildcard that covers it
      *
      * @return list<Record>
      */
-    private static function selectBestRecords(Message $query, Zone $zone): array
+    public static function records(string $name, Zone $zone): array
     {
-        $question = $query->questions[0] ?? throw new \RuntimeException('Not reachable');
-
         // First, try exact match
 
         $exactMatches = array_filter(
             $zone->records,
-            fn (\Utopia\DNS\Message\Record $r): bool => $r->name === $question->name,
+            fn (\Utopia\DNS\Message\Record $r): bool => $r->name === $name,
         );
 
         if ($exactMatches !== []) {
@@ -91,7 +89,7 @@ final readonly class Resolver
 
         // No exact match - try wildcard matching
         // Find the closest enclosing wildcard
-        $wildcardRecord = self::findClosestWildcard($question->name, $zone);
+        $wildcardRecord = self::findClosestWildcard($name, $zone);
 
         if ($wildcardRecord instanceof \Utopia\DNS\Message\Record) {
             // Return all records at the wildcard name
